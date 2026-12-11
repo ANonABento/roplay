@@ -381,9 +381,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 for G in PERIODS:
                     # Mac timing without the stale rule: every Mac K=3 answer is over stale_after_s old, so with it
                     # the Mac rows would only say "too slow to act on" (counted in the thor rows' stale_dropped)
-                    for timing, lat, stale in (("mac_nostale", lambda r: r["s"], False), ("thor_est", thor_latency, True)):
+                    timings = [("mac_nostale", lambda r: r["s"], False)]
+                    if load_config()["models"][m].get("thor_estimate"):
+                        timings.append(("thor_est", thor_latency, True))
+                    for timing, lat, stale in timings:
                         out["glance"][f"{m}|k{k}|G{G:g}|{timing}"] = score_glance(labels, R, rows, k, G, lat, stale)
-                out["glance"][f"{m}|k{k}|cost"] = cost(rows, k)
+                c = cost(rows, k)
+                if not load_config()["models"][m].get("thor_estimate"):
+                    c.pop("thor_est_s_median", None), c.pop("thor_est_s_p90", None)
+                out["glance"][f"{m}|k{k}|cost"] = c
         text = json.dumps(out, indent=1, default=str)
         if a.out:
             a.out.parent.mkdir(parents=True, exist_ok=True)

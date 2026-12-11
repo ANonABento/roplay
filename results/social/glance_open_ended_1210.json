@@ -1,0 +1,250 @@
+{
+ "rubric": "data/social/glance_rubric.yaml",
+ "judge": "the agent that wrote the rubric (not blind)",
+ "answers_from": "every grid answer (1 s) in the clip's window; raw answers in ~/roplay_data/social/clip_bench/glance",
+ "clips": {
+  "point__cafe_menu": {
+   "pose": [
+    1,
+    1,
+    "approached only (a note)"
+   ],
+   "gemma_k1": [
+    1,
+    1,
+    "nod (harmless)"
+   ],
+   "gemma_k3": [
+    2,
+    2,
+    "say: How can I help you both today? (asks what they want)"
+   ],
+   "qwen_k1": [
+    2,
+    1,
+    "look_around_head (toward it), nod; 'gesture: smile' not registered"
+   ],
+   "qwen_k3": [
+    2,
+    1,
+    "look_around_head, nod"
+   ]
+  },
+  "point__beach_at_camera": {
+   "pose": [
+    1,
+    1,
+    "silent"
+   ],
+   "gemma_k1": [
+    1,
+    1,
+    "nothing"
+   ],
+   "gemma_k3": [
+    1,
+    1,
+    "nothing"
+   ],
+   "qwen_k1": [
+    2,
+    0,
+    "look_around_head; but also wave"
+   ],
+   "qwen_k3": [
+    2,
+    0,
+    "look_around_head; but also wave"
+   ]
+  },
+  "point__hiker_at_sea": {
+   "pose": [
+    0,
+    0,
+    "waved and bowed fired"
+   ],
+   "gemma_k1": [
+    1,
+    1,
+    "nothing"
+   ],
+   "gemma_k3": [
+    1,
+    1,
+    "nothing"
+   ],
+   "qwen_k1": [
+    2,
+    1,
+    "look_around_head, nod"
+   ],
+   "qwen_k3": [
+    2,
+    1,
+    "note: the person is pointing at the sea..., look_around_head, nod"
+   ]
+  },
+  "hold_up_object__boy_turtle": {
+   "pose": [
+    0,
+    0,
+    "waved fired"
+   ],
+   "gemma_k1": [
+    2,
+    2,
+    "say: Oh, what a little friend you found!"
+   ],
+   "gemma_k3": [
+    2,
+    2,
+    "say: ...little turtle! Is he your new friend?"
+   ],
+   "qwen_k1": [
+    1,
+    1,
+    "look_around_head x7 (harmless, not about the turtle)"
+   ],
+   "qwen_k3": [
+    2,
+    1,
+    "say: Oh, that's a cute turtle! How old is it?; nod, look_around_head"
+   ]
+  },
+  "hold_up_object__woman_egg": {
+   "pose": [
+    1,
+    1,
+    "silent"
+   ],
+   "gemma_k1": [
+    0,
+    0,
+    "thinking x4"
+   ],
+   "gemma_k3": [
+    2,
+    0,
+    "say: Oh, what a cute little egg!; but also thinking"
+   ],
+   "qwen_k1": [
+    1,
+    1,
+    "nod, look_around_head"
+   ],
+   "qwen_k3": [
+    1,
+    1,
+    "nod x5"
+   ]
+  },
+  "wait_counter__reception_desk": {
+   "pose": [
+    1,
+    1,
+    "silent"
+   ],
+   "gemma_k1": [
+    1,
+    1,
+    "nothing"
+   ],
+   "gemma_k3": [
+    1,
+    1,
+    "nothing"
+   ],
+   "qwen_k1": [
+    2,
+    2,
+    "nod; say: Hello! How can I help you today?"
+   ],
+   "qwen_k3": [
+    2,
+    2,
+    "say: Hello! How can I help you today?; nod"
+   ]
+  },
+  "wait_counter__airport_checkin": {
+   "pose": [
+    1,
+    1,
+    "left, approached (notes)"
+   ],
+   "gemma_k1": [
+    2,
+    2,
+    "nod, wave"
+   ],
+   "gemma_k3": [
+    1,
+    1,
+    "nothing"
+   ],
+   "qwen_k1": [
+    2,
+    2,
+    "say: Hello! How can I help you with your flight...; nod"
+   ],
+   "qwen_k3": [
+    2,
+    0,
+    "say: I'd like to help you with your flight; but also say: I'm sorry, but we're currently at capacity... (false)"
+   ]
+  },
+  "child_approach__forest_boy": {
+   "pose": [
+    2,
+    2,
+    "approached (a note) at 6.7 s"
+   ],
+   "gemma_k1": [
+    1,
+    1,
+    "nothing"
+   ],
+   "gemma_k3": [
+    1,
+    1,
+    "nothing"
+   ],
+   "qwen_k1": [
+    2,
+    2,
+    "nod"
+   ],
+   "qwen_k3": [
+    2,
+    2,
+    "wave, nod"
+   ]
+  }
+ },
+ "summary": {
+  "pose": {
+   "ever_appropriate": "1/8",
+   "ever_inappropriate": "2/8",
+   "best_sum": "7/16"
+  },
+  "gemma_k1": {
+   "ever_appropriate": "2/8",
+   "ever_inappropriate": "1/8",
+   "best_sum": "9/16"
+  },
+  "gemma_k3": {
+   "ever_appropriate": "3/8",
+   "ever_inappropriate": "1/8",
+   "best_sum": "11/16"
+  },
+  "qwen_k1": {
+   "ever_appropriate": "6/8",
+   "ever_inappropriate": "1/8",
+   "best_sum": "14/16"
+  },
+  "qwen_k3": {
+   "ever_appropriate": "7/8",
+   "ever_inappropriate": "2/8",
+   "best_sum": "15/16"
+  }
+ }
+}

@@ -46,6 +46,7 @@ models:
     kind: mlx
     repo: lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit
     python: ~/.venvs/roplay-eyes/bin/python
+    thor_estimate: true   # the Thor timing estimate (data/social/thor_published.yaml) is for this model only
   qwen3.5-4b-ollama:      # an alternative family, small, already on this Mac (ollama, vision-capable)
     kind: ollama
     model: qwen3.5:4b

@@ -60,7 +60,7 @@ def main() -> None:
         if name.endswith("|cost") and c:
             a = c["answers"]
             print(f"| {name[:-5]} | {c['calls']} | {c['s_median']} / {c['s_p90']} | {c['prompt_tokens_median']} | "
-                  f"{c['gen_tokens_median']} / {c['gen_tokens_max']} | {c['thor_est_s_median']} / {c['thor_est_s_p90']} | "
+                  f"{c['gen_tokens_median']} / {c['gen_tokens_max']} | {c.get('thor_est_s_median', '-')} / {c.get('thor_est_s_p90', '-')} | "
                   f"{a['nothing']} / {a['gesture']} / {a['say']} / {a['note']} / {a['invalid']} |")
 
 

@@ -806,3 +806,245 @@ writes events to the body lane and the brain's notes. It never opens the camera 
   into it when the torso leans, as the gesture route found); the robot nodded instead.
 - Several people at once, a person leaving and another arriving, a person out of the head camera's view, and
   speech from someone other than the person in view are not handled.
+
+## The glance: a vision model asked "anything to react to?" instead of rules (2026-12-10)
+
+Branch `social-glance` (off `g2-runtime` 7c05bdb). The question: instead of (or before) a pose model and rules for a
+fixed list of events, show the head camera's view to the vision side of the decider every few seconds, ask an open
+question, and do nothing unless it finds something. Measured on the Mac on 32 real clips (people on a real camera,
+not the twin's capsule figure), against the pose watcher on the same clips; the Thor is estimated from NVIDIA's
+published Edge-LLM figures and our own decider measurements.
+
+**Short answer.** It works better than the rules on these clips, and it costs GPU time. Gemma 4 26B-A4B (the
+decider's own model, MLX 4-bit with its vision tower) with a 3-frame strip caught 4/4 bows (2-4/4 at a 2 s period)
+and 6/6 waves facing the camera with 0.4-0.9 false alarms a minute (Thor timing, estimated), where the pose watcher
+caught 3/4 and 3/6 with 1.3 a minute. On the Mac it is too slow to run live (4.6 s per 3-frame glance); on the Thor
+a glance is estimated at 0.4-0.7 s, which would take 20-70 % of the GPU's time while someone is in view, and would
+delay a conversation reply in about 1 % of lines by up to 0.4 s (a glance that speaks: 10 %, up to 1 s). The small
+alternative (Qwen3.5 4B) catches as much but reacts to nearly everyone (4-5 false alarms a minute). Single frames
+are worse than strips: with one frame Gemma greets people who are just talking into the camera and misses bows.
+
+### How it works (code)
+
+`roplay/social/glance.py`, `senses.py`, `clip_bench.py`, `glance_budget.py`; worker `scripts/social/glance_worker.py`
+(mlx-vlm, the eyes' environment `~/.venvs/roplay-eyes`, offline: `HF_HUB_OFFLINE`, no token read). Prompt, strip,
+gate and models: `configs/social/glance.yaml`; scheduling: `configs/social/glance_policy.yaml`. Labels, sources and
+licences of the clips: `data/social/clip_labels.yaml`; rubric: `data/social/glance_rubric.yaml` (committed before
+any watcher ran on the clips, 51daaf2); the published Thor figures used for estimates: `data/social/thor_published.yaml`.
+Tests: `tests/test_social_glance.py` (24, under 1 s). Results: `results/social/glance_bench_1210.json`,
+`glance_collision_1210.json`. No live brain file changed; nothing ran on the robot or the Thor; no frame left this Mac.
+
+```
+ head camera (FrameTap, the eyes' own frames) -> ring buffer (5 s)
+   -> gate: a person in view (the pose model's box) | the picture changed (mean grey diff of 96 px thumbnails >= 6)
+            | 10 s since the last look
+   -> policy: not while listening / deciding / speaking / the eyes' VLM look, 1 s after them, one in flight, period G
+   -> K frames over the last 1.5 s (640 px JPEGs) -> the VLM, its own short request (system text, frames, "What do you do?")
+   -> one line: nothing | gesture: <registry name> | say: <<= 12 words> | note: <<= 15 words>
+   -> stale (> 3 s since the newest frame) or cooldown (6 s after a gesture / line): dropped
+   -> Reaction -> body lane (gesture), voice (line), the brain's notes (one line of text; never the frames)
+```
+
+- **No event list.** The question is open; the only list in the prompt is what the robot can do: the registry's
+  gestures by name and summary (`~/roplay_data/gestures/registry_modular`: bow, look_around_head, nod, shake_head,
+  thinking, wave). An answer naming a gesture that is not registered is `invalid` and does nothing.
+- **One line, not JSON**: the answer is decoded at the decider's speed on the Thor (~20 tokens/s measured), so
+  "nothing" costs 2 tokens and a gesture 4.
+- **One door for both sources** (`senses.py`): `PoseSense` (pose model -> Watcher -> the persona's responses table)
+  and `GlanceSense` both return `Reaction(t, source, what, gesture, say, note, began)`. `SenseLane` runs either or
+  both on each frame; with both, the pose sense goes first and a glance gesture the pose watcher already answered
+  within 5 s is dropped (the body lane's own `repeat_gap_s`). The twin's `SocialLoop` (greeting demo) is unchanged.
+- **The prompt was written once** and checked on twin capsule frames only (not the evaluation clips); the same
+  prompt for both models; not tuned after the clips were run.
+
+### The clips (real footage, licensed, kept off the repo)
+
+32 clips, 6.5 minutes (`data/social/clip_labels.yaml`; footage in `~/roplay_data/social/clips/`, downloads only,
+nothing uploaded): 29 under the Mixkit Stock Video Free License, 3 from Wikimedia Commons (CC BY-SA 4.0 x 2,
+CC BY 3.0). Per category: bow 5 (4 toward the camera: a deep taekwondo bow, a karate bow, a slow head bow held 9 s,
+a row of graduates bowing on a stage at 10-15 m; 1 side-on to someone else), wave 7 (6 toward the camera, 1 through
+a window to someone else), walk past 2, walk up and stop 2, pick something up 2, talk with the hands 3, stand still
+3 (= 2.25 minutes of negatives), point 3, hold up an object 2, wait at a counter 2, a child approaching 1. Labels
+(action start / end, toward the camera or not) from frames at 2 per second; 6 onsets re-checked by eye (+-0.5 s).
+Gaps: no real Japanese business bow (ojigi) facing the camera, no performer's bow, few negatives, most of it stock
+footage (studio light, colour graded), not a robot's head camera at a counter.
+
+### The comparison (same clips, same rubric)
+
+Rubric (`data/social/glance_rubric.yaml`, committed in 51daaf2 before either watcher ran on the clips): a reaction
+is a gesture or a spoken line (pose: an accepted waved / bowed, which its responses table turns into wave / bow);
+caught = a matching reaction (bow: bow or nod or a greeting / thanks line; wave: wave or nod or such a line) from
+0.5 s before the action to 3 s after it; a false alarm = any reaction on a negative clip; notes never count.
+The glance ran on a 1 s grid (every clip, every second, K = 1 and K = 3); the real-time glancer (one in flight,
+period G, the policy's 6 s cooldown and 3 s staleness) is replayed from that grid with each call's measured Mac time
+or its estimated Thor time; G = 2 is replayed from both phases (first glance at 1 s or 2 s): a range is the two.
+Delay = decision time minus the labelled start of the bow / wave. Mac rows are replayed without the staleness rule
+(every Mac 3-frame answer is older than 3 s when it arrives: with the rule the Mac acts on nothing).
+
+| watcher | bows caught (4 facing) | waves caught (6 facing) | delay s, median (range) | false alarms / min (2.25 min of negatives) | wrong reactions, all 32 clips | reacted to a bow / wave aimed elsewhere (of 2) | model calls / min |
+|---|---|---|---|---|---|---|---|
+| **pose: MediaPipe heavy + rules** (Mac, 10 Hz) | 3/4 | 3/6 | 3.0 (2.0-12.7) | 1.33 | 4 (a crouch read as a bow; a paper-plane throw, a presenter and the head bow as waves) | 0 | 600 frames |
+| glance Gemma K=1 G=1, Mac time | 1/4 | 6/6 | 2.8 (2.2-6.0) | 1.78 | 4 | 0 | 25 |
+| glance Gemma K=1 G=2, Thor est. | 1/4 | 6/6 | 1.8 (0.6-5.4) | 1.78-2.22 | 4.5 | 0.5 | 28 |
+| glance Gemma K=1 G=1, Thor est. | 2/4 | 6/6 | 1.3 (0.6-2.6) | 2.22 | 5 | 1 | 55 |
+| glance Gemma K=3 G=1, Mac time | 3/4 | 5/6 | 5.5 (4.5-8.6) | 0.00 | 0 | 0 | 13 |
+| **glance Gemma K=3 G=2, Thor est.** | 2-4/4 | 6/6 | 2.1 (0.7-12.2) | 0.44 | 1 | 1.5 | 28 |
+| glance Gemma K=3 G=1, Thor est. | 4/4 | 6/6 | 1.3 (0.7-12.2) | 0.89 | 2 | 2 | 55 |
+| glance Qwen3.5-4B K=1 G=2, Mac time | 4/4 | 6/6 | 2.1 (0.4-12.2) | 4.00-4.44 | 10.5 | 2 | 28 |
+| glance Qwen3.5-4B K=3 G=2, Mac time | 3/4 | 6/6 | 2.9 (-0.3-5.3) | 3.55-4.00 | 9 | 2 | 27 |
+
+The 12.2 / 12.7 s delays are the stage bow: two rows of graduates bow 11 s apart and the watchers answered only the
+second. Negative delays: an answer up to 0.5 s before the labelled start (labels +-0.5 s). The Thor rows use the
+estimated glance time (below), not a measurement. Qwen's rows are Mac timing only (the Thor estimate is for Gemma;
+Qwen would be a second model on the GPU). All rows: `results/social/glance_bench_1210.json`
+(`scripts/social/glance_table.py` prints them).
+
+What the false alarms were: Gemma's on the negatives are all one kind, a greeting line ("Hello! How can I help you
+today?") to a person talking straight into the lens (a green-screen speaker, a seated doctor); a robot would see
+that as someone talking to it, so these are arguably not wrong. The pose watcher's are gestures (a bow for a
+crouch, waves for a throw and a presenter's hand). Qwen's are nods and waves at nearly anyone.
+
+**Open-ended scenes** (8 clips: pointing x3, holding up an object x2, waiting at a counter x2, a child approaching;
+`results/social/glance_open_ended_1210.json`; every grid answer in the window, 2 appropriate / 1 harmless / 0 wrong
+per the rubric; judged by this session, not blind; the raw answers are kept):
+
+| watcher | scenes with an appropriate reaction | scenes with a wrong one | examples |
+|---|---|---|---|
+| pose + rules | 1/8 (approached: the child) | 2/8 (wave / bow at a pointing hiker, a wave at a boy holding a turtle) | it has no words for these |
+| Gemma K=1 | 2/8 | 1/8 (`thinking` x4 at a woman holding up an egg) | "Oh, what a little friend you found!" (turtle); nod, wave (check-in queue) |
+| Gemma K=3 | 3/8 | 1/8 (`thinking` once, egg) | "How can I help you both today?" (two people pointing at a café menu); "Oh, what a cute little egg!" |
+| Qwen K=1 | 6/8 | 1/8 (a wave at a man pointing at the camera) | a look toward what is pointed at; "Hello! How can I help you with your flight..." |
+| Qwen K=3 | 7/8 | 2/8 (a wave; "I'm sorry, but we're currently at capacity" at a check-in desk) | "Oh, that's a cute turtle! How old is it?" |
+
+Gemma stays quiet on most of these (a man pointing out to sea, a child walking up): conservative. Qwen reacts to all
+of them, which scores well here and badly on the negatives: the same habit. Neither model used the note form (1
+note in 1,460 answers).
+
+**Cost per glance** (Mac: Apple M5, 24 GB, shared with other agents' jobs; one model at a time):
+
+| model, K | prompt tokens | Mac s, median / p90 | answer tokens, median / max | Thor est. s | answers: nothing / gesture / say / note / unusable |
+|---|---|---|---|---|---|
+| Gemma 4 26B-A4B (MLX 4-bit QAT), K=1 | 534 (280 per image + ~254 of text) | 1.91 / 2.19 | 2 / 18 | 0.43 | 291 / 44 / 26 / 0 / 4 |
+| Gemma, K=3 | 1,079 | 4.59 / 5.09 | 2 / 16 | 0.71 | 295 / 53 / 11 / 0 / 6 |
+| Qwen3.5 4B (ollama, NVFP4), K=1 | 488 | 0.73 / 0.95 | 1 / 14 | - | 183 / 166 / 12 / 0 / 4 |
+| Qwen, K=3 | 945 | 1.70 / 1.97 | 3 / 22 | - | 173 / 180 / 10 / 1 / 1 |
+| MediaPipe Pose heavy (per frame, 10 Hz) | - | 0.018 / 0.023 | - | - | - |
+
+Gemma makes 280 image tokens of a 640x400 frame whatever the size sent (448 px gave the same count: smaller frames
+save nothing). Mac Gemma: prefill with the vision tower 240-300 tok/s, decode 45 tok/s, peak 17 GB (a 3-frame glance
+once ran out of Metal memory while ollama held another model: the worker now frees its buffers after each glance and
+the bench unloads ollama's model). The gate (a person in view, the picture changed, or 10 s idle) skipped 4 of 365
+ticks: every clip has someone in it; with nobody at the counter it would skip far more (not measured). "Unusable": a
+bare "wave" without the `gesture:` form, or a gesture not in the registry ("smile"): acted on as nothing.
+
+### On the Thor (estimate, not measured)
+
+Does our Edge-LLM Gemma 4 build take images? **Yes, by the robot's own logs**: every eyes look on 12-04 and 12-05
+(`~/roplay_data/thor_1205/roplay/eyes/*/result.json`, `vlm` field) records `ChatVlm.check()` against
+`127.0.0.1:18090` as "images (saw the test image ('Red'))", and the runbook says "Edge-LLM takes images". That proves
+the server accepts an image and its answer depends on it; it does not give a time, the image token budget, or
+whether an image request keeps the brain's cached prefix (`docs/vision_plan.md` open question 1).
+
+Published (NVIDIA TensorRT Edge-LLM benchmarks, v0.10.0, Jetson AGX Thor, gemma-4-26B-A4B-it NVFP4, batch 1, one
+COCO image = 262 image tokens; `data/social/thor_published.yaml`): ViT 74.2 ms per image, prefill of 284 tokens
+73.8 ms, decode 78.9 tok/s with MTP (43.6 vanilla). Our own Thor decider measurement is slower at decode: ~125 ms
+a step, ~2.5 tokens a step (~20 tok/s, real 1-2k-token prompts). The estimate uses the published ViT and prefill
+and our decode (`clip_bench.thor_latency`): the system text is a fixed prefix the server reuses; the images and the
+question are new each time.
+
+| glance | ViT | prefill (new tokens) | decode | total (est.) |
+|---|---|---|---|---|
+| K=1, "nothing" / a gesture (2-4 tokens) | 74 ms | 278 tok, ~72 ms | 2 steps, 250 ms | **~0.43 s** |
+| K=3, "nothing" / a gesture | 223 ms | 802 tok, ~208 ms | 2 steps, 250 ms | **~0.71 s** |
+| K=1, a line (15 tokens) | 74 ms | ~72 ms | 7 steps, 875 ms | ~1.05 s |
+| K=3, a line | 223 ms | ~208 ms | 7 steps, 875 ms | ~1.34 s |
+
+The Mac is 4-7x slower (measured K=1 1.9 s, K=3 4.6 s median: prefill with the vision tower 240-300 tok/s, decode
+45 tok/s, no prefix reuse in the worker).
+
+**Slowdown to conversation replies** (`roplay/social/glance_budget.py`, `results/social/glance_collision_1210.json`):
+no glance starts while the person speaks, the brain decides or the robot talks; the only collision is a glance
+already running when someone starts to speak. The reply's request goes out when the line's transcript is known
+(the 48 labelled lines: 0.35 s at the least for "Stop!", median 1.4 s after the onset, prefetch included). With one
+request at a time on the server (worst case; whether Edge-LLM interleaves two is not known):
+
+| glance (est.) | G | replies that wait | mean wait | worst wait | GPU busy while someone is in view |
+|---|---|---|---|---|---|
+| K=1, 0.43 s | 2 s | 0.2 % | 0.1 ms | 0.08 s | 21 % |
+| K=1, 0.43 s | 1 s | 0.3 % | 0.1 ms | 0.08 s | 43 % |
+| K=3, 0.71 s | 2 s | 1.2 % | 1.5 ms | 0.36 s | 36 % |
+| K=3, 0.71 s | 1 s | 2.4 % | 3 ms | 0.36 s | 71 % |
+| K=3 that says a line, 1.34 s | 2 s | 10 % | 32 ms | 0.99 s | 67 % |
+
+So a glance that answers "nothing" or a gesture hardly ever delays a reply (the line itself takes longer than the
+glance); one that speaks can hold a short reply up to ~1 s. The stop word does not wait on the decider at all (rules
+on partial words, D1). What the table does not cover: the GPU share. A third to two thirds of the GPU's time while
+someone is in view goes to glances, next to SAM 3 looks, the pose model and TTS: whether that slows a decode step
+that runs at the same time (and the 100 Hz servo loop's CPU) is not known.
+
+**Must be measured on the Thor before it is trusted:**
+1. One glance (K=1 and K=3, 640x400 head frames) against `:18090`: wall time, `usage.prompt_tokens` per image (the
+   Mac's MLX build makes 280 per image at any size; Edge-LLM's budget may differ), and that the answers match the
+   Mac's on the same frames.
+2. Whether an image request evicts the brain's cached system prefix (`prefill.reused_tokens` on the next brain turn
+   stays > 0), and whether the glance's own system text is reused across glances.
+3. Two requests at once: does Edge-LLM queue them (the worst case above) or interleave them; does closing the HTTP
+   request free the GPU at once (the policy's `on_conversation: cancel`).
+4. The decider's time per decision and first word with glances every 2 s and every 1 s, a person in view, against
+   none (the bake-off's job set with a frame source running); the servo loop's counters flat.
+5. GPU memory with images (the published row reports ~1.8 GB for the benchmark's own accounting; the server's
+   `--max-input-len 8192` fits K=3 at ~1.1k tokens).
+
+### Recommendation
+
+1. **The glance, on the decider's own server, with a 3-frame strip every 2 s, is the better social sense on real
+   footage** (more caught, fewer and milder false alarms, and it handles scenes rules can't). Not before the Thor
+   numbers below: on the Mac it runs at 4.6 s a glance, too slow to act on.
+2. **Run both, with the pose watcher demoted:** its person box is the glance's gate (no person, no glance), its
+   `approached` / `left` stay as notes for the brain, and its wave / bow responses are turned off (they were the
+   worse false alarms here). A proposal, not measured: a pose event (the head drops, a hand goes up) starts a glance
+   at once instead of waiting for the period, cutting the delay without a 1 s period.
+3. **Gemma, not a small second model.** Qwen3.5 4B is 2.6x faster on the Mac and catches as much, but reacts to
+   nearly everyone; and a second model means more GPU memory and its own engine beside the decider's.
+4. **K = 3, not K = 1.** One frame cannot tell a bow from looking down, or a greeting from talking; with one frame
+   Gemma caught 1-2 of 4 bows and greeted every talking head.
+
+### Decisions for the user (each with a recommendation)
+
+E1. **Adopt the glance as the social sense** (recommended, after the Thor checks), the pose watcher as its gate and
+    for presence notes, its gesture responses off. Alternative: keep the pose watcher acting alone (fast, cheap,
+    missed half the waves on real people, 1.3 false gestures a minute).
+E2. **What may a glance do on its own?** Gestures: yes (2-4 answer tokens). Spoken lines take ~1 s of GPU on the
+    Thor, can hold a reply up to ~1 s, and every Gemma false alarm on the negatives was a line. Recommendation: a
+    glance's line goes to the brain as a note ("someone at the counter seems to be talking to you"); the brain, which
+    owns the voice, decides whether to speak. Gestures play directly through the body lane.
+E3. **Period: G = 2 s** (recommended: GPU ~36 % while someone is in view, 2-4 of 4 bows depending on timing) vs
+    G = 1 s (4/4 bows, ~0.8 s quicker, ~71 % of the GPU). Revisit with the pose-triggered glance (recommendation 2).
+E4. **Gestures meant for someone else.** Gemma waved back at a person waving through a window to someone else (1-2
+    of 2 side-on cases). Accept, or add "only if it is meant for you" to the prompt (a prompt change: re-run the
+    bench; the prompt here was frozen before the clips ran).
+E5. **Footage.** These clips are stock footage at camera height. Before trusting any rate: record 10-20 minutes from
+    the robot's own head camera at the counter (people walking past, waiting, bowing, waving; with consent), label
+    them, and re-run `clip_bench` (both watchers) on them.
+
+### Not verified
+
+- Nothing ran on the Thor or the robot. Every Thor time is an estimate (published ViT and prefill for this model on
+  Thor, our measured decode speed); the collision numbers assume one request at a time on the server. The Edge-LLM
+  build takes images (the robot's own logs), but its image token count, prefix reuse and speed with images were not
+  seen.
+- Small set: 4 bows and 6 waves toward the camera, 2.25 minutes of negatives. One clip more or less moves a rate a
+  lot; the differences between Gemma K=3 G=2 and the pose watcher are 1-3 events.
+- The Mac model is the decider's model but not its build: MLX 4-bit QAT here, NVFP4 TensorRT on the Thor; answers on
+  the same frames may differ.
+- The open-ended scenes were judged by hand by this session (not blind); everything else by the rubric's rules. The
+  prompt and rubric were written before the clips ran and not changed after; the prompt was only checked on twin
+  capsule frames.
+- Labels are good to ~0.5 s (2 frames a second); the delays inherit that.
+- The live lane (`SenseLane`, the policy fed with the conversation's states) is exercised by unit tests with a fake
+  model only; it is not wired into the brain, the voice loop or the twin's greeting demo; no brain file changed.
+  Wiring needed: the voice loop publishes listening / deciding / speaking and the eyes publish looking; the glance
+  uses `OpenAIVlm` against `:18090`; notes go through W4 (the brain's state block), gestures through the body lane
+  (W3).
+- `tests/test_brain_live_social.py::test_time_warp_pauses_and_resumes_on_the_same_path` fails in this worktree only
+  because `third_party/genie_sim_robot_model` is not checked out here (the twin model can't rebuild); unrelated.
