@@ -512,6 +512,18 @@ class RehearsedSkills(SimSkills):
             self._arms_back()
             raise
         r.data = dict(r.data or {}, rehearsal=rec)
+        if rec.get("ready_plan") and r.status == "failed" and r.stage == "plan" and self.held is None:
+            # the real arm's planner refused the grip a ready plan rehearsed, before anything moved (twin bench 12-10:
+            # once in 30, "grip ... isn't available"; never seen with a fresh rehearsal): today's path on the same look
+            # -- a fresh rehearsal from the joints now, then the real pick -- once
+            import logging
+
+            logging.getLogger("roplay.voice").warning("[voice] arm     the real pick refused the ready plan's grip (%s): "
+                                                      "rehearsing afresh", r.say)
+            self.ready_fallbacks = getattr(self, "ready_fallbacks", 0) + 1
+            self._tube(None)
+            self._arms_back()
+            return self.pick(obj)
         self._remember(obj, "pick")
         self._log_hook(self.on_real, "pick", obj.object_id, r)
         if not r.ok:
