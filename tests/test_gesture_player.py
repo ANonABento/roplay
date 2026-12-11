@@ -26,6 +26,7 @@ class HeadArm(FakeArm):
     def __init__(self, joints, **kw):
         super().__init__(joints, **kw)
         self.head_moves = []  # (target, speed sent)
+        self.head_stream = []  # (row, control period) of the vendor's head servo stream
         self.on_head = None
 
     def move_head_joint(self, q, vel):
@@ -34,6 +35,14 @@ class HeadArm(FakeArm):
             self.q[n] = self.c[n] = float(v)
         if self.on_head is not None:
             self.on_head(self)
+
+    def move_head_joint_servo(self, q, period):
+        self.head_stream.append((list(q), float(period)))
+        for n, v in zip(HEAD, q):
+            self.q[n] = self.c[n] = float(v)
+        if self.on_head is not None:
+            self.on_head(self)
+        return 0
 
 
 @pytest.fixture
@@ -51,6 +60,11 @@ def rig(g2, monkeypatch):  # noqa: F811
     gate.rearm()  # the gate open, as after START / GO
     yield arm, real_g2, gate, robot
     robot.release()
+
+
+def _head_sent(arm):
+    """Every head command the stub got: one-shot moves and streamed rows."""
+    return arm.head_moves + arm.head_stream
 
 
 def _cfg(**kw):
@@ -214,7 +228,7 @@ def test_stop_between_head_moves_ends_a_head_gesture(rig):
             gate.stop("console STOP")
 
     arm.on_head = head
-    rec = GP.play(robot, plan, _cfg())
+    rec = GP.play(robot, plan, _cfg(head_mode="oneshot"))
     assert not rec["ok"] and rec["moved"] and rec["abort"]["kind"] == "stop"
     assert len(arm.head_moves) == 2 < rec["head"]["moves"]
 
@@ -224,7 +238,7 @@ def test_a_head_gesture_plays_as_vendor_moves_under_the_cap(rig, tmp_path, monke
     arm, _, gate, robot = rig
     plan = _plan(robot, HEAD, np.vstack([_swing(robot, HEAD, 0.08, 150, col=2)] * 2))
     seen = []
-    rec = GP.play(robot, plan, _cfg(), on_progress=seen.append)
+    rec = GP.play(robot, plan, _cfg(head_mode="oneshot"), on_progress=seen.append)
     assert rec["ok"], rec["why"]
     ratio = rec["head"]["command_peak_ratio"]
     assert arm.head_moves and all(v[0] * ratio <= 0.3 + 1e-9 for _, v in arm.head_moves)  # real peak <= the cap
@@ -242,7 +256,7 @@ def test_an_arm_and_head_gesture_streams_the_arm_and_moves_the_head_beside_it(ri
     names = HEAD + R_ARM
     rows = np.hstack([_swing(robot, HEAD, 0.06, 400, col=0), _swing(robot, R_ARM, 0.05, 400)])
     plan = _plan(robot, names, rows)
-    rec = GP.play(robot, plan, _cfg())
+    rec = GP.play(robot, plan, _cfg(head_mode="oneshot"))
     assert rec["ok"], rec["why"]
     arm_sent = [q for n, q in arm.sent if n == R_ARM]
     assert len(arm_sent) >= 400 and arm.head_moves  # every planned arm tick, through RealG2's guarded servo
@@ -278,7 +292,7 @@ def test_the_head_send_and_the_arm_ticks_never_reach_the_vendor_at_once(rig):
     arm.move_head_joint = guarded(head, 0.003)
     names = HEAD + R_ARM
     rows = np.hstack([_swing(robot, HEAD, 0.06, 400, col=0), _swing(robot, R_ARM, 0.05, 400)])
-    rec = GP.play(robot, _plan(robot, names, rows), _cfg())
+    rec = GP.play(robot, _plan(robot, names, rows), _cfg(head_mode="oneshot"))
     assert rec["ok"], rec["why"]
     assert len(arm.head_moves) > 1 and overlaps == []
     assert rec["head"]["send_ms"]["n"] == len(arm.head_moves) and rec["head"]["send_ms"]["max"] >= 3.0
@@ -298,6 +312,64 @@ def test_the_head_keeps_inside_the_vendors_command_range():
     a_lo, a_hi = P.joints["idx21_arm_l_joint1"]
     m = P.control.limit_margin_rad
     assert P.safe_range("idx21_arm_l_joint1") == pytest.approx((a_lo + m, a_hi - m))
+
+
+def test_a_head_gesture_streams_every_planned_row_at_the_plans_tick(rig):
+    """head_mode stream (robot 12-12 probe): one vendor head-servo call a tick with the plan's own row and period, no
+    one-shot moves, the record says so."""
+    arm, _, gate, robot = rig
+    plan = _plan(robot, HEAD, np.vstack([_swing(robot, HEAD, 0.08, 150, col=2)] * 2))
+    rec = GP.play(robot, plan, _cfg(head_mode="stream"))
+    assert rec["ok"], rec["why"]
+    assert not arm.head_moves and len(arm.head_stream) == len(plan.q)
+    assert np.allclose([q for q, _ in arm.head_stream], plan.q) and {p for _, p in arm.head_stream} == {plan.dt}
+    assert rec["head"]["mode"] == "stream" and rec["head"]["ticks"] == len(plan.q)
+
+
+def test_an_arm_and_head_gesture_streams_both_in_one_thread_tick_by_tick(rig):
+    import threading
+
+    arm, _, gate, robot = rig
+    names = HEAD + R_ARM
+    rows = np.hstack([_swing(robot, HEAD, 0.06, 400, col=0), _swing(robot, R_ARM, 0.05, 400)])
+    threads = set()
+    arm.on_head = lambda a: threads.add(threading.get_ident())
+    rec = GP.play(robot, _plan(robot, names, rows), _cfg(head_mode="stream"))
+    assert rec["ok"], rec["why"]
+    arm_sent = [q for n, q in arm.sent if n == R_ARM]
+    assert len(arm.head_stream) == len(rows) and len(arm_sent) >= len(rows) and not arm.head_moves
+    assert threads == {threading.get_ident()}  # the head went from the play's own thread: no second GDK caller
+
+
+def test_stop_mid_head_stream_ends_it(rig):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, HEAD, np.vstack([_swing(robot, HEAD, 0.08, 150, col=2)] * 3))
+
+    def head(a):
+        if len(a.head_stream) == 100:
+            gate.stop("console STOP")
+
+    arm.on_head = head
+    rec = GP.play(robot, plan, _cfg(head_mode="stream"))
+    assert not rec["ok"] and rec["moved"] and rec["abort"]["kind"] == "stop"
+    assert len(arm.head_stream) == 100
+
+
+def test_a_head_that_does_not_follow_its_stream_stops_the_play(rig):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, HEAD, _swing(robot, HEAD, 0.08, 300, col=2))
+    start = list(robot.joint_positions(HEAD))
+    arm.on_head = lambda a: a.q.update(zip(HEAD, start))  # the vendor took the rows but the head stayed put
+    rec = GP.play(robot, plan, _cfg(head_mode="stream"))
+    assert not rec["ok"] and rec["abort"]["kind"] == "head" and "commanded path" in rec["why"]
+
+
+def test_the_vendor_refusing_a_head_row_stops_the_play(rig):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, HEAD, _swing(robot, HEAD, 0.08, 300, col=2))
+    arm.move_head_joint_servo = lambda q, period: 1
+    rec = GP.play(robot, plan, _cfg(head_mode="stream"))
+    assert not rec["ok"] and rec["abort"]["kind"] == "head" and "refused tick 0" in rec["why"]
 
 
 # --- a twin rehearsal, then the robot ---------------------------------------------------------------------------------
@@ -355,13 +427,13 @@ def test_act_from_a_brain_turn_plays_on_the_robot_and_refuses_what_is_not_cleare
     b.hear("Hi")
     acts = [r for r in b.tb.log if r.tool == "act"]
     assert acts and acts[0].status == "done", acts[0].say
-    assert arm.head_moves and not [n for n, _ in arm.sent if n == R_ARM]  # the nod: the head, no arm
+    assert _head_sent(arm) and not [n for n, _ in arm.sent if n == R_ARM]  # the nod: the head, no arm
     assert acts[0].data["speed"]["in_use"]["mode"] == "near"
-    n_moves = len(arm.head_moves)
+    n_moves = len(_head_sent(arm))
     b.hear("Wave at me")
     acts = [r for r in b.tb.log if r.tool == "act"]
     assert acts[-1].status == "refused" and "hasn't been cleared" in acts[-1].say, [(a.args, a.status, a.say) for a in acts]
-    assert len(arm.head_moves) == n_moves and not [n for n, _ in arm.sent if n == R_ARM]  # nothing moved
+    assert len(_head_sent(arm)) == n_moves and not [n for n, _ in arm.sent if n == R_ARM]  # nothing moved
     # the same nod again from the same pose: the rehearsal is reused
     assert rg.acts.act("nod").status == "done" and len(rg.cache) == 1
 
@@ -424,13 +496,13 @@ def test_the_console_player_plays_a_bench_record_and_prints_its_result(rig, tmp_
     assert GP.main([str(d / "nod.yaml"), "nod", str(tmp_path / "rec.json")]) == 0
     cap = capsys.readouterr()
     out = json.loads(cap.out.strip().splitlines()[-1][len("RESULT "):])
-    assert out["ok"] and out["speed"]["in_use"]["mode"] == "near" and arm.head_moves
+    assert out["ok"] and out["speed"]["in_use"]["mode"] == "near" and _head_sent(arm)
     assert out["record"], cap.err[-500:]
     saved = json.loads(open(out["record"]).read())
     assert saved["frames"]["meas"] and saved["tracking"]["head"]["path_max_mrad"] <= 10.0 + 1e-6
     assert not gate.owns_motion()  # the player let go of the robot
     # a manifest changed since: refused, nothing moved
     (d / "nod.yaml").write_text((d / "nod.yaml").read_text() + "\n")
-    n = len(arm.head_moves)
+    n = len(_head_sent(arm))
     assert GP.main([str(d / "nod.yaml"), "nod", str(tmp_path / "rec.json")]) == 1
-    assert "changed" in capsys.readouterr().out and len(arm.head_moves) == n
+    assert "changed" in capsys.readouterr().out and len(_head_sent(arm)) == n

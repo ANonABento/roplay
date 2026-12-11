@@ -22,13 +22,19 @@ every servo tick the skill commanded (its `plan`: the way in from the start, the
      (safe ranges, the speed and link rules on the requested step, the rehearsal tube set around this plan, the motion
      gate: PAUSE holds and RESUME rejoins the path, STOP and a lost dead-man (the gate latches STOP) end it with
      MotionStopped; one mover: RealG2 holds the motion lock);
-   - the head: the G2 has no head stream, so its part goes as the vendor's one-shot head moves, the way the eyes'
-     sweep moves it (capture_view.py): waypoints of the rehearsed head track within `head_path_tol_rad`, each at the
-     rehearsed segment's own peak speed (never over the robot's cap), sent at peak / the profile's
-     head_motion.command_peak_ratio (the vendor's speed is about a mean); the gate checked before each move (a PAUSE
-     waits, a STOP ends it), a long move cut to `head_move_max_s`, the motion gate's head-moving record held meanwhile.
-     With an arm (the wave) the head's moves go from a second thread on the arm stream's clock (config
-     `head_with_arms`).
+   - the head (config `head_mode`):
+     `stream` (the default since robot 12-12): the vendor's head servo stream (Robot.move_head_joint_servo), one
+     planned row per tick in the same loop as the arm ticks (one thread: the GDK is not thread-safe, GDK_LOCK_NOTE),
+     each step checked against the speed in use, the vendor's return code checked, the measured head kept within
+     `head_track_stop_rad` of what was commanded over the last `head_track_window_s` (it trails by ~110 ms: probe
+     12-12, head_servo_probe.py); alone (a nod) it runs on the plan's own clock with the gate and dead-man every tick.
+     `oneshot` (before 12-12): the vendor's one-shot head moves (move_head_joint) the way the eyes' sweep moves it
+     (capture_view.py): waypoints of the rehearsed head track within `head_path_tol_rad`, each at the rehearsed
+     segment's own peak speed (never over the robot's cap), sent at peak / the profile's
+     head_motion.command_peak_ratio; the gate checked before each move, a long move cut to `head_move_max_s`. Each
+     call blocks for its whole move (>= ~1.4 s however short: the 12-12 nod took 42 s for 13 s planned, in chunks), and
+     with an arm (`head_with_arms: thread`) from a second thread it holds the arm stream for that time.
+     Either way the motion gate's head-moving record is held meanwhile.
 5. **Writes a record** ($ROPLAY_DATA/gesture_play/<time>_<gesture>.json): the speed in use and the rehearsal's, the
    start check, commanded vs measured joints at `record_hz`, the tracking error (arm: commanded vs measured at the
    same tick, the arm's ~78 ms lag included; head: distance of the measured head from the rehearsed head path), why it
@@ -71,7 +77,8 @@ class PlayRefused(RuntimeError):
 
 
 class HeadNotThere(RuntimeError):
-    """A vendor head move did not reach its waypoint in its time: the head's real pose is not what was planned."""
+    """A vendor head move did not reach its waypoint in its time, or the streamed head left its commanded path: the
+    head's real pose is not what was planned."""
 
 
 # --- the speed ------------------------------------------------------------------------------------------------------
@@ -226,8 +233,9 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
     if _moves(plan.q, parts["torso"], TORSO_STILL_RAD) and not (cfg.get("torso") and getattr(robot, "torso", False)):
         out.append("it moves the torso, and torso motion is not cleared on the robot (robot_play.yaml torso: false)")
     if (_moves(plan.q, parts["head"], float(cfg["head_path_tol_rad"])) and _moves(plan.q, parts["arm"], 0.0)
-            and cfg.get("head_with_arms") != "thread"):
-        out.append("it moves the head and an arm together, and head_with_arms is not 'thread' (robot_play.yaml)")
+            and cfg.get("head_mode") != "stream" and cfg.get("head_with_arms") != "thread"):
+        out.append("it moves the head and an arm together, and neither head_mode is 'stream' nor head_with_arms "
+                   "'thread' (robot_play.yaml)")
     for k, row in enumerate(plan.q):
         if bad := position_violations(P, {**plan.start, **dict(zip(plan.names, row.tolist()))}):
             out.append(f"tick {k} ({k * plan.dt:.2f} s) is outside the robot's limits: {bad[0]}")
@@ -366,6 +374,48 @@ class VendorHead:
                 raise HeadNotThere(f"the head did not reach {[round(x, 3) for x in target]} in {est_s + float(self.cfg['head_move_lead_s']):.1f} s "
                                    f"(at {[round(x, 3) for x in now]})")
             time.sleep(0.01)
+
+
+class HeadStream:
+    """The head as the vendor's servo stream (module doc, 4: head_mode stream): `send(k)` commands the plan's head row
+    k (move_head_joint_servo, one call per tick, from the caller's thread only), after checking its step against the
+    speed in use; then the measured head must lie within head_track_stop_rad of a command sent in the last
+    head_track_window_s (it trails its command), else HeadNotThere."""
+
+    def __init__(self, robot, plan: "Plan", cols: Sequence[int], cap_rad_s: float, cfg: Dict[str, Any]):
+        self.r, self.plan, self.cols = robot, plan, list(cols)
+        self.names = [plan.names[c] for c in self.cols]
+        self.step_max = float(cap_rad_s) * plan.dt * (1.0 + float(cfg["head_step_tol"]))
+        self.track_stop = float(cfg["head_track_stop_rad"])
+        self.window = max(1, int(round(float(cfg["head_track_window_s"]) / plan.dt)))
+        self.prev = np.asarray(robot.joint_positions(self.names), float)
+        self.sent: List[np.ndarray] = []
+        self.call_s: List[float] = []
+        self.track_max = 0.0
+
+    def send(self, k: int) -> None:
+        q = np.asarray(self.plan.q[k, self.cols], float)
+        if (step := float(np.abs(q - self.prev).max())) > self.step_max:
+            raise HeadNotThere(f"head step {step * 1e3:.1f} mrad at tick {k} is over the speed in use "
+                               f"({self.step_max * 1e3:.1f} mrad a tick)")
+        t0 = time.monotonic()
+        rc = self.r.robot.move_head_joint_servo([float(x) for x in q], float(self.plan.dt))
+        self.call_s.append(time.monotonic() - t0)
+        if rc not in (0, None):
+            raise HeadNotThere(f"the vendor's head stream refused tick {k} (returned {rc})")
+        self.prev = q
+        self.sent = (self.sent + [q])[-self.window:]
+        meas = np.asarray(self.r.joint_positions(self.names), float)
+        off = min(float(np.abs(meas - c).max()) for c in self.sent)
+        self.track_max = max(self.track_max, off)
+        if off > self.track_stop:
+            raise HeadNotThere(f"the head is {off * 1e3:.0f} mrad from its commanded path at tick {k} "
+                               f"(at most {self.track_stop * 1e3:.0f})")
+
+    def summary(self) -> Dict[str, Any]:
+        c = sorted(self.call_s)
+        return {"mode": "stream", "ticks": len(c), "track_max_mrad": round(self.track_max * 1e3, 2),
+                "call_ms": {"p50": round(1e3 * c[len(c) // 2], 3), "max": round(1e3 * c[-1], 3)} if c else None}
 
 
 # --- the record ---------------------------------------------------------------------------------------------------------
@@ -508,11 +558,14 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         if sends := getattr(head, "send_s", None):  # how long each head send held the arm stream (GDK_LOCK_NOTE)
             rec.setdefault("head", {})["send_ms"] = {"n": len(sends), "max": round(1e3 * max(sends), 2),
                                                      "mean": round(1e3 * sum(sends) / len(sends), 2)}
+        if hs is not None:
+            rec["head"] = hs.summary()
         if not ok:
             rec["abort"] = {"kind": kind or "refused", "why": why, "at_tick": prog.k if prog else None}
         return rec
 
     prog: Optional[Progress] = None
+    hs: Optional[HeadStream] = None
     problems = check_plan(plan, robot, cfg, use)
     if problems:
         rec["checks"] = problems
@@ -534,9 +587,12 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
     from roplay.runtime.g2 import profile_extra
 
     ratio = float(profile_extra.section(robot.profile, "head_motion")[0]["command_peak_ratio"])
-    moves = head_moves(plan, head_cols, float(use["cap_rad_s"]), ratio, cfg) if head_cols else []
-    rec["head"] = {"moves": len(moves), "command_peak_ratio": ratio,
-                   "peaks_rad_s": sorted({round(m.peak, 3) for m in moves})[-3:]}
+    streamed = cfg.get("head_mode") == "stream"
+    moves = head_moves(plan, head_cols, float(use["cap_rad_s"]), ratio, cfg) if head_cols and not streamed else []
+    hs = HeadStream(robot, plan, head_cols, float(use["cap_rad_s"]), cfg) if head_cols and streamed else None
+    rec["head"] = ({"mode": "stream"} if hs else
+                   {"mode": "oneshot", "moves": len(moves), "command_peak_ratio": ratio,
+                    "peaks_rad_s": sorted({round(m.peak, 3) for m in moves})[-3:]})
     gdk_lock = getattr(head, "gdk_lock", None) or threading.Lock()
     head = head or (VendorHead(robot, [plan.names[k] for k in head_cols], ratio, cfg, gate, gdk_lock) if moves else None)
     prog = Progress(plan, float(cfg["progress_every_s"]), on_progress)
@@ -570,7 +626,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
             head_err.append(e)
 
     try:
-        if moves:
+        if moves or hs:
             gate.head_moving(who, time.time() + head_bound + plan.duration_s)
         prog.state = "moving"
         prog.tell(force=True)
@@ -589,6 +645,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                         raise head_err[0]
                     with gdk_lock:  # GDK_LOCK_NOTE
                         robot.servo(names, row.tolist())
+                        if hs is not None:  # the head's row of the same tick, from this same thread
+                            hs.send(k)
                     rec["moved"] = True
                     prog.k = k
                     prog.state = "moving"
@@ -606,6 +664,22 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 stop.set()
                 if hasattr(robot, "set_tube"):
                     robot.set_tube(None)
+        elif hs is not None:  # the head alone, streamed on the plan's clock: the gate and the dead-man every tick
+            nxt = time.monotonic()
+            for k in range(len(plan.q)):
+                _wait_open(gate, prog, stop)
+                if dm := gate.deadman():
+                    raise gate.MotionStopped(dm)
+                now = time.monotonic()
+                if now < nxt:
+                    time.sleep(nxt - now)
+                nxt = max(nxt + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: on from now, no catching up
+                hs.send(k)
+                rec["moved"] = True
+                prog.k = k
+                prog.state = "moving"
+                recorder.sample(k)
+                prog.tell()
         elif moves:  # the head alone: its moves in this thread, a sampler beside them
             alive = threading.Event()
 
@@ -651,7 +725,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         out = done(False, f"{type(e).__name__}: {e}"[:300], fatal=True, kind="error")
     finally:
         stop.set()
-        if moves:
+        if moves or hs:
             gate.head_still()
         try:
             with gdk_lock:

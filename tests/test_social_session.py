@@ -159,7 +159,7 @@ def test_real_gestures_prerehearsed_so_the_first_act_does_not_wait(rig, tmp_path
     t = b.hear("Hi")
     acts = [r for r in b.tb.log if r.tool == "act"]
     assert t.calls == ["act(clip=nod)"] and acts[-1].status == "done", acts[-1].say
-    assert ran == ["nod"] and arm.head_moves  # played from the kept rehearsal
+    assert ran == ["nod"] and arm.head_stream  # played from the kept rehearsal (streamed: robot_play.yaml head_mode)
     assert pre._kick.is_set()  # the robot moved: a new pass is due
 
 

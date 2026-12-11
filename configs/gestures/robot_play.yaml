@@ -42,6 +42,20 @@ head_move_lead_s: 2.0
 # joints every 10 ms while move_head_joint blocked), so the arm's 100 Hz stream goes on. "refuse": such a gesture is
 # refused instead (if the robot shows command gaps over 15 ms while the head moves).
 head_with_arms: thread
+# How the head plays (gesture_player module doc, 4). "stream": the vendor's head servo stream
+# (move_head_joint_servo), one row a tick in the arm's own loop. Robot 12-12 (head_servo_probe.py, a 0.05 rad turn
+# over 2 s at 100 Hz): it tracked within 5.4 mrad, trailing by ~110 ms, steps under 1 mrad, a call 0.09 ms (max 1.2),
+# held its end. "oneshot": the one-shot moves above (blocking >= ~1.4 s each; from a second thread beside the arm
+# the GDK broke: uuid mismatch, SIGSEGV, a hang -- gesture_player GDK_LOCK_NOTE).
+head_mode: stream
+# A streamed head step may be this share over the speed in use x dt before it is refused (the plan was timed at that
+# speed; = real_g2.SPEED_TOL, the arm's margin for rounding).
+head_step_tol: 0.01
+# The streamed head must lie within head_track_stop_rad (rad, worst head joint) of a command sent in the last
+# head_track_window_s, else the play stops. Probe 12-12: 5.4 mrad worst at 0.047 rad/s with a ~110 ms trail; the window
+# is ~2x that trail, the stop is ~5x the probe's worst (faster gestures trail farther; tighten once measured).
+head_track_window_s: 0.25
+head_track_stop_rad: 0.03
 
 # --- the record -----------------------------------------------------------------------------------------------------
 # Commanded vs measured joints, sampled this often (= roplay.factory.bench.run.FPS: what the console's view replays).
