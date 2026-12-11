@@ -55,6 +55,32 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
+## Plan 12-10: rules, then speed, then vision, then try (read this first)
+
+**Goal (user, 12-10):** "pick X" and the robot is moving within a couple of seconds, and it gets it.
+**Now (estimate per item):** hear + decide ~1-2 s, fresh look ~12-15 s (warm) / 22-26 s (one-shot), rehearsal
+~15-25 s (40-60 s with retries), motion ~29 s at NEAR caps (~15 s at class speeds): ~60-70 s, first motion
+~30-40 s after the words. What fails picks today is mostly the rehearsal's vetoes on guessed physics and missing
+data, not the safety layer; the safety layer is what makes it slow.
+
+**Principles (user, 12-10):** agnostic: a person is an obstacle like any other (no person-specific slow mode);
+real failures are data (the twin doesn't veto on made-up worst cases); still protect the hardware and people.
+
+**Order:**
+1. **Rules** (`docs/research/safety_review_1210.md`, inventory `safety_inventory_1210.md`):
+   D9 fixes (finger offset, RESET line check, one look-age limit) -> D2 best-guess physics, twin slip ranks
+   instead of vetoes, lift-and-check on -> D5 hand speeds (twin first) -> D3 head speed scaled to the measured
+   ratio + dead-man -> D4 side sweep on -> D7 tube trip recovers -> D8 read back while starting -> D1 interim
+   (class speeds in supervised sessions with the operator at the e-stop). D6 (gaps from measured eye error) and
+   D10 (torso, stance, scene bounds) wait for their data.
+2. **Speed:** pre-planning (a rehearsed pick ready for every item while idle; the words choose one: first motion
+   ~1-2 s), the always-ready scene (looks kept fresh in the background), start moving while the last cm are
+   checked; the **live obstacle watch** (LiDAR + head depth, any new or moving thing; speed from separation),
+   which also keeps the ready scene valid. Target ~1-3 s words -> first motion, ~8-12 s pick + drop.
+3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat, the capture session at this table
+   (answer key ready) with the gripper bench and 10-20 teleop picks (physics + grip priors).
+4. **Try:** demo 1 on the robot, three items in a row.
+
 ## Plan 12-08: qualify each stage on real data, then the demo (read this first)
 
 **Why (user, 12-08):** the work so far ran the whole demo as the test of every stage, so a weak stage only showed up
