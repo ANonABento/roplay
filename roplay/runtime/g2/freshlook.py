@@ -30,7 +30,16 @@ import os
 import time
 from typing import Any, Callable, Dict, Optional
 
-LOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_LOOK_MAX_AGE_S", "300"))
+def _profile_look_age(embodiment_id: str = "agibot_g2_omnipicker") -> float:
+    """The robot profile's `scene_checks.max_look_age_s`: RealG2's scene check refuses an older look anyway, so one
+    number holds both (12-10 review D9: this was 300 s, the scene check 120 s, and the stricter one silently won)."""
+    from roplay.runtime.g2.profile_extra import DEFAULTS, _raw
+
+    v = ((_raw(embodiment_id) or {}).get("scene_checks") or {}).get("max_look_age_s")
+    return float(v if v is not None else DEFAULTS["scene_checks"]["max_look_age_s"])
+
+
+LOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_LOOK_MAX_AGE_S") or _profile_look_age())
 FUTURE_TOL_S = 2.0  # a capture time this far ahead of now is not a fresh look (the wall clock stepped back)
 
 

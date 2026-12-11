@@ -104,7 +104,8 @@ were unclear or there are several candidates.
 - **RESET's drive home** had no clearance check (B14). **Done 12-10:** the console checks the straight line in the
   twin first (`roplay/runtime/g2/home_line.py`: the robot itself and the newest look's table and items) and refuses
   a blocked one with the reason.
-- **Two look-age limits** (300 s fresh-look rule, 120 s scene check: E1, E3). Use one. With the always-ready
+- **Two look-age limits** (300 s fresh-look rule, 120 s scene check: E1, E3). **Done 12-10:** one number, the profile's
+  `scene_checks.max_look_age_s` (120 s; the stricter one already won). With the always-ready
   scene (a look kept fresh in the background), the limit matters less.
 - **Gripper force:** no force limit in our code (F4). Note only for now: fragile items later.
 

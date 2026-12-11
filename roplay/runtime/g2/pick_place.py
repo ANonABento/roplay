@@ -9,7 +9,7 @@
 
 The scene file (roplay.sim.tabletop) says where the table, the bin and the items are. A real run
 refuses unless it is a fresh eyes look (roplay.runtime.g2.freshlook: look.json / result.json beside
-it, captured less than --look-max-age s ago -- default $ROPLAY_LOOK_MAX_AGE_S or 300 -- and after
+it, captured less than --look-max-age s ago -- default $ROPLAY_LOOK_MAX_AGE_S or the profile's scene_checks.max_look_age_s (120) -- and after
 the robot last moved). It also needs the dead-man (a console open and driving; ROPLAY_NO_DEADMAN=1
 for a bench run) and no other process moving the robot (motion_gate.own_motion).
 
