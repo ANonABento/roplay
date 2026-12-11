@@ -4,7 +4,10 @@ nothing reaches a robot; the stub stands where the robot's skill player would.""
 
 import asyncio
 import json
+import sys
 import time
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
 
 import pytest
 
@@ -132,6 +135,95 @@ def test_cancelled_bench_spawn_releases_its_reservation(app, monkeypatch):
             await starting
         await asyncio.wait_for(stopping, 2)
         assert not bench.runs
+
+    run(go())
+
+
+@asynccontextmanager
+async def _bench_child(source, *, limit=1 << 16):
+    proc = await asyncio.create_subprocess_exec(sys.executable, "-c", source, limit=limit,
+                                                stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE)
+    try:
+        yield proc
+    finally:
+        proc.stdin.close()
+        if proc.returncode is None:
+            proc.kill()
+        await proc.communicate()
+
+
+def test_bench_worker_timeout_includes_input_drain():
+    async def go():
+        messages = []
+        async with _bench_child("import time; time.sleep(20)") as proc:
+            req = {"large_request": "x" * (2 << 20)}
+            await asyncio.wait_for(B.Bench(None)._lines(proc, req, messages.append, 0.1), 2)
+            assert [msg["t"] for msg in messages] == ["error"]
+            assert "took over" in messages[0]["why"]
+            assert proc.returncode is not None and proc.stdout.at_eof()
+
+    run(go())
+
+
+def test_cancelling_a_bench_worker_reaps_the_child():
+    async def go():
+        ready = asyncio.Event()
+        source = 'import sys, time; sys.stdin.read(); print(\'{"t":"ready"}\', flush=True); time.sleep(20)'
+        async with _bench_child(source) as proc:
+            task = asyncio.create_task(B.Bench(None)._lines(proc, {}, lambda _: ready.set(), 20))
+            await asyncio.wait_for(ready.wait(), 2)
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await asyncio.wait_for(task, 2)
+            assert proc.returncode is not None and proc.stdout.at_eof()
+
+    run(go())
+
+
+def test_bench_worker_io_error_reaps_the_child():
+    async def go():
+        messages = []
+        source = "import os, time; os.close(0); print('ready', flush=True); time.sleep(20)"
+        async with _bench_child(source) as proc:
+            assert await asyncio.wait_for(proc.stdout.readline(), 2) == b"ready\n"
+            await asyncio.wait_for(B.Bench(None)._lines(proc, {}, messages.append, 20), 2)
+            assert [msg["t"] for msg in messages] == ["error"]
+            assert "I/O failed" in messages[0]["why"]
+            assert proc.returncode is not None and proc.stdout.at_eof()
+
+    run(go())
+
+
+def test_bench_worker_reaps_child_when_stdout_is_paused():
+    async def go():
+        source = "import sys, time; sys.stdin.read(); sys.stdout.write('x' * (1 << 20)); sys.stdout.flush(); time.sleep(20)"
+        async with _bench_child(source, limit=64) as proc:
+            with pytest.raises(ValueError):
+                await asyncio.wait_for(B.Bench(None)._lines(proc, {}, lambda _: None, 20), 2)
+            assert proc.returncode is not None and proc.stdout.at_eof()
+
+    run(go())
+
+
+def test_timed_out_bench_worker_does_not_finish_as_success(monkeypatch):
+    bench = B.Bench(SimpleNamespace(data="", tasks=set()))
+    source = 'import sys, time; sys.stdin.read(); print(\'{"t":"result"}\', flush=True)'
+    monkeypatch.setattr(B, "RUNNER", ("-c", f"{source}; time.sleep(20)"))
+    monkeypatch.setattr(B, "RUN_TIMEOUT_S", 1)
+
+    async def go():
+        worker = await bench.start("run", {})
+        task, = bench.c.tasks
+        await asyncio.wait_for(task, 3)
+        assert worker.state == "error" and "took over" in worker.error
+        assert worker.result is not None and worker.proc.returncode is not None
+        assert bench.running() is None
+
+        monkeypatch.setattr(B, "RUNNER", ("-c", source))
+        retry = await bench.start("run", {})
+        task, = bench.c.tasks
+        await asyncio.wait_for(task, 3)
+        assert retry.state == "done" and bench.running() is None
 
     run(go())
 
