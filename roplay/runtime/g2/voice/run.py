@@ -287,6 +287,12 @@ def main(argv=None):
     else:
         system, ending = _session(args.hold_file)
         respond, table = _build_brain(args, prof, face, ending)
+    def live_table():  # this session's table (a warm process's next session has its own); defined before anything
+        return sessions.table if sessions is not None else table  # that reads it (hear_table runs at load, 12-12)
+
+    def live_respond():
+        return sessions.respond if sessions is not None else respond
+
     # the opening line, written by the session's LLM while the models load (roplay.voice.greeting)
     greeting = [start_greeting(args, prof) if args.cmd == "loop" else None]
     tts_ = tts() if args.cmd == "loop" else None
@@ -414,12 +420,6 @@ def main(argv=None):
             interrupt.on("resume", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("cancel", getattr(on_hold, "cancel_pending", lambda: None))
             interrupt.on("resume", out.resume)
-        def live_table():
-            return sessions.table if sessions is not None else table
-
-        def live_respond():
-            return sessions.respond if sessions is not None else respond
-
         # a real word over the robot holds the arm too (while it moves): with the words that held it (S8)
         interrupt.on("hold", lambda: live_table() is not None and live_table().reflex.trip(interrupt.hold_why))
         # speech (a possible barge-in or a real word): the ready-plan loop starts no new background work for a moment
