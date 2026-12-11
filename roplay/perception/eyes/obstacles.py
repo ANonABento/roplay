@@ -329,7 +329,7 @@ def _table_rect(view, square: bool = False) -> Optional[Dict]:
         hh, ww = view.frames.color.shape[:2]  # (12-05 looks: a 30 px strip at the left edge, 40-56 cm low)
         below &= (px[:, 0] >= BORDER_PX) & (px[:, 0] < ww - BORDER_PX) & (px[:, 1] >= BORDER_PX) & \
             (px[:, 1] < hh - BORDER_PX)
-    out["border_masked"] = round(1.0 - below.sum() / n_below, 3) if n_below else 0.0
+    out["border_masked"] = round(float(1.0 - below.sum() / n_below), 3) if n_below else 0.0  # a plain float: it goes into the scene yaml (S2)
     if tall.any():
         tree = robot_tree(view.frames.joints)
         if tree is not None:
