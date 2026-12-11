@@ -138,6 +138,8 @@ class RehearsedSkills(SimSkills):
         # the width): the next look of the same item rehearses with what was measured. $ROPLAY_ITEM_MEMORY_WRITE=0: off
         self.remember = os.environ.get("ROPLAY_ITEM_MEMORY_WRITE", "1") != "0"
         self.remembered: List[Dict] = []  # what this session wrote (id, result), for the run log
+        self._last_bin_drop: Optional[Dict] = None
+        self._pending_drop_invalid = False
 
     @property
     def torso_on(self) -> bool:
@@ -409,6 +411,7 @@ class RehearsedSkills(SimSkills):
         self._use_arm_of(rec["grip"])  # (a widened retry's other arm: its pick and drop plan with it)
         if self.torso_on:
             self._torso_for_real(rec.get("torso", False))  # (held, or free: as the rehearsal that passed)
+        self._pending_drop_invalid = False
         self.next_drop = rec.get("drop")  # ... and, if it goes in the bin, the drop spot that passed
         from roplay.sim.rehearse import rehearsed_segment
 
@@ -422,12 +425,13 @@ class RehearsedSkills(SimSkills):
         if start:  # after the drop the empty hand goes back where the rehearsal's did (its start pose, the session's
             # start pose, or the ready pose); without it the real retreat searched a carry spot and left the tube
             self.rest = {**start, **(self.home_pose or {}), **(rest or {})}
-        self._tube(traj)
-        if self.on_stage is not None:
-            self.on_stage("moving")
         try:
+            self._tube(traj)
+            if self.on_stage is not None:
+                self.on_stage("moving")
             r = super().pick(obj)
         except BaseException:
+            self._invalidate_pending_drop()
             self._tube(None)
             self._arms_back()
             raise
@@ -435,6 +439,7 @@ class RehearsedSkills(SimSkills):
         self._remember(obj, "pick")
         self._log_hook(self.on_real, "pick", obj.object_id, r)
         if not r.ok:
+            self._invalidate_pending_drop()
             self._tube(None)  # what comes next (a put-back, a recovery) isn't the rehearsed path
             if self.held is None:
                 self._arms_back()
@@ -480,7 +485,15 @@ class RehearsedSkills(SimSkills):
             else:
                 self.r.set_tube(traj, **({"rad": self.tube_rad} if self.tube_rad is not None else {}))
 
+    def _invalidate_pending_drop(self) -> None:
+        self.next_drop = self.next_carry = self.next_lower = self.next_retreat = None
+        self._pending_drop_invalid = True
+
     def discard(self, obj) -> Receipt:
+        if self.held is not None and self.held.item == obj.object_id and self._pending_drop_invalid:
+            return self._rc("discard", "refused", "The pick failed and I need a rehearsal to discard the item.",
+                            self.r.now(), stage="plan", data={"holding": obj.object_id})
+        self._last_bin_drop = None
         self.only_drop, self.next_drop = getattr(self, "next_drop", None), None
         self.replay_retreat, self.next_retreat = getattr(self, "next_retreat", None), None
         self.replay_carry, self.next_carry = getattr(self, "next_carry", None), None
@@ -498,11 +511,25 @@ class RehearsedSkills(SimSkills):
             self._remember(obj, "carry", result="slipped")  # it fell out on the way: the grip didn't hold it
         self._log_hook(self.on_real, "discard", obj.object_id, r)
         spot = (r.data or {}).get("spot_xyz")
-        it = next((i for i in self.r.scene.items if i.name == obj.object_id), None)
-        if r.ok and spot and it is not None:  # it lies in the bin now: the next drops go beside it, not onto it
-            self.binned.append({"kind": it.kind, "shape": it.shape, "dims": list(it.dims), "x": float(spot[0]),
-                                "y": float(spot[1]), "mass": float(it.mass)})
+        if r.ok and spot:  # provisional occupancy if no camera evidence arrives
+            self._last_bin_drop = self._remember_bin_spot(obj, (float(spot[0]), float(spot[1])))
         return r
+
+    def _remember_bin_spot(self, obj, xy: Tuple[float, float]) -> Optional[Dict]:
+        item = next((i for i in self.r.scene.items if i.name == obj.object_id), None)
+        if item is None:
+            return None
+        spot = {"kind": item.kind, "shape": item.shape, "dims": list(item.dims), "x": xy[0], "y": xy[1],
+                "mass": float(item.mass)}
+        self.binned.append(spot)
+        return spot
+
+    def observe_bin_drop(self, obj, xy: Tuple[float, float]) -> None:
+        """Record where the camera saw the current discard land for subsequent rehearsals."""
+        if self._last_bin_drop is None:
+            self._last_bin_drop = self._remember_bin_spot(obj, xy)
+        else:
+            self._last_bin_drop.update(x=xy[0], y=xy[1])
 
     def _weigh_at_rest(self, obj) -> Optional[Dict]:
         """The pick's weighing when it had no loaded window of its own (lift probe off, no weigh hold): a few quick
@@ -574,8 +601,8 @@ class RehearsedSkills(SimSkills):
             logging.getLogger("roplay.voice").warning("item memory not written for %s: %s", obj.object_id, e)
 
     def _with_binned(self, scene):
-        """The scene a rehearsal runs on, with what this session dropped in the bin standing on its floor where it
-        was let go. The eyes' look (and the mirror's items on the table) leave the bin's contents out, so every drop
+        """The scene a rehearsal runs on, with this session's drops standing on the bin floor at the camera's
+        observed position or the release position. The eyes' look leaves the bin's contents out, so every drop
         planned the same spot and the items stacked up: the third one perched on top, above the rim (twin 12-06)."""
         if not self.binned:
             return scene

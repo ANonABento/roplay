@@ -30,6 +30,26 @@ def test_open_stop_pause_rearm(gate):
     gate.check()
 
 
+def test_rearm_preserves_pause_when_its_timestamp_write_failed(gate, monkeypatch):
+    write = gate._write
+
+    def fail_pause_timestamp(path, value):
+        if path == gate._pause_file():
+            raise OSError("pause timestamp not saved")
+        write(path, value)
+
+    with monkeypatch.context() as m:
+        m.setattr(gate, "_write", fail_pause_timestamp)
+        with pytest.raises(OSError, match="timestamp not saved"):
+            gate.pause("console")
+
+    assert gate.state() == ("pause", "console")
+    paused_at = gate.last_pause_time()
+    assert paused_at == gate.closed_at()
+    gate.rearm()
+    assert gate.last_pause_time() == paused_at and gate.state() is None
+
+
 def test_lost_heartbeat_latches_stop(gate, monkeypatch):
     gate.heartbeat()
     assert gate.state() is None

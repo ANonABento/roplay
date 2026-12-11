@@ -8,7 +8,7 @@ The arm may only reach into a table the eyes saw recently, and after the last ti
   (data/robot/a4/demo_table.yaml) is not;
 - was captured less than LOOK_MAX_AGE_S ago ($ROPLAY_LOOK_MAX_AGE_S, default 300 s);
 - was captured after the last real motion (motion_gate.last_motion_time(): every motion loop's
-  MOVING record, the gripper's included).
+  MOVING record, the gripper's included), and after the last operator pause.
 
 The capture time is the raw frame's (raw/<label>.json "t", written by capture_view.py when
 eyes_scene.py grabs a frame). A scene made from a saved frame (eyes_scene.py <saved look> ...) has
@@ -133,7 +133,15 @@ def check_look(scene_path: str, max_age_s: Optional[float] = None, now: Optional
                                            f"changed since): look again"}
     if lm is not None and lm >= t:
         return {**out, "ok": False, "why": f"the robot moved {lm - t:.0f} s after this look: look again"}
-    return {**out, "ok": True, "why": f"fresh eyes look ({now - t:.0f} s old, after the last motion)"}
+    from roplay.runtime.g2 import motion_gate
+
+    try:
+        paused = motion_gate.last_pause_time()
+    except (OSError, ValueError):
+        return {**out, "ok": False, "why": "could not read the workspace's last pause: look again"}
+    if paused is not None and paused >= t:
+        return {**out, "ok": False, "why": "the workspace was paused after this look: look again"}
+    return {**out, "ok": True, "why": f"fresh eyes look ({now - t:.0f} s old, after the last motion and pause)"}
 
 
 def newest_fresh_look(looks_dir: str, **kw) -> Dict[str, Any]:
