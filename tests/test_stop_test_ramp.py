@@ -1,7 +1,8 @@
 """The robot-day speed ramp's stop-test override (roplay/runtime/g2/stop_test.py --ramp, g2common.Servo.allow_ramp).
 
 Only stop_test.py, run as the main program from its own directory, with --ramp, a cap <= Servo.RAMP_MAX_VEL
-(2.0 rad/s, a code constant) and the phrase typed at a terminal, may run a Servo above MAX_VEL (0.3); it then
+(g2math.RAMP_CEILING: the vendor's fastest rated arm joint, a code constant) and the joint's own rated speed, a swing
+inside the joint's rated acceleration, and the phrase typed at a terminal, may run a Servo above MAX_VEL (0.3); it then
 needs the console's dead-man on every tick. Every other process and entry point stays at 0.3. The stop test
 runs here as a subprocess over a fake vendor GDK (nothing touches hardware)."""
 
@@ -136,7 +137,8 @@ def test_the_stop_test_at_0_3_writes_its_cap(bench):
 
 @pytest.mark.parametrize("args, typed, why", [
     (["--cap", "0.6"], None, "only the speed ramp runs there (--ramp)"),  # no flag
-    (["--ramp", "--cap", "2.5"], "RAMP 2.50 EMPTY", "the ramp's ceiling is 2.0 rad/s"),  # over the code constant
+    (["--ramp", "--cap", "5.0"], "RAMP 5.00 EMPTY", "the ramp's ceiling is 4.7 rad/s"),  # over the code constant
+    (["--ramp", "--cap", "4.0"], "RAMP 4.00 EMPTY", "are rated to 3.6 rad/s"),  # over joint 4's own rating
     (["--ramp", "--cap", "0.6"], None, "stdin is not a terminal"),  # piped / scripted, not typed
     (["--ramp", "--cap", "0.6"], "RAMP 0.60", "not confirmed"),  # the workspace not confirmed EMPTY
     (["--ramp", "--cap", "0.6"], "RAMP 0.50 EMPTY", "not confirmed"),  # another step's phrase
@@ -259,7 +261,7 @@ def test_no_other_entry_point_can_raise_the_servo_ceiling(servo_mod):
         sv.send([0.5])
     steps = [abs(b[0] - a[0]) for a, b in zip([[-1.0]] + arm.sent, arm.sent)]
     assert max(steps) == pytest.approx(0.3 / 100)
-    assert g2common.Servo.RAMP_MAX_VEL == 2.0 and g2common.Servo.MAX_VEL == 0.3
+    assert g2common.Servo.RAMP_MAX_VEL == 4.7 and g2common.Servo.MAX_VEL == 0.3
 
 
 def test_only_the_stop_test_calls_the_ramp_override():
@@ -275,8 +277,9 @@ def test_only_the_stop_test_calls_the_ramp_override():
     assert sorted(calls) == ["roplay/runtime/g2/g2common.py", "roplay/runtime/g2/stop_test.py"], calls
     assert private == []
     g2c = (G2 / "g2common.py").read_text()
-    # (12-08: the ceiling is g2math.HARD_CEILING, a code constant = roplay.embodiment.profile.HARD_CEILING_RAD_S)
-    assert re.search(r"^\s+RAMP_MAX_VEL = HARD_CEILING\b", g2c, re.M) and "environ" not in g2c.split("RAMP_MAX_VEL")[1][:200]
+    # (12-12: the ramp's ceiling is g2math.RAMP_CEILING, a code constant = the vendor's fastest rated arm joint, above
+    # HARD_CEILING on purpose: the ramp measures the stops that would lift it)
+    assert re.search(r"^\s+RAMP_MAX_VEL = RAMP_CEILING\b", g2c, re.M) and "environ" not in g2c.split("RAMP_MAX_VEL =")[1][:200]
     assert re.search(r"^HARD_CEILING = 2\.0\b", (G2 / "g2math.py").read_text(), re.M)
     assert "RAMP_MAX_VEL" not in (ROOT / "configs" / "robots" / "agibot_g2_omnipicker.yaml").read_text()
 

@@ -25,6 +25,27 @@ LIMIT_MARGIN = 0.035  # rad; the controller's reactive "limit zone" raises error
 # roplay.embodiment.profile.HARD_CEILING_RAD_S, the one speed nothing can raise (code, never config)
 NEAR_VEL = 0.3
 HARD_CEILING = 2.0
+# The vendor's arm joint limits, joints 1..7 (rad/s, rad/s^2): AgiBot's motion-control model files on the Thor
+# (~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/{left,right}_arm.yaml velocity / acceleration; = the
+# profile's gesture_envelope.joints, tests/test_vendor_envelope.py pins them) and the arm firmware's speed limit
+# (~/app/conf/hal/genie_arm_config/J*.xml link_velocity_limit; = speed_caps.arm_firmware_vel_limit_rad_s). The stop
+# test's ramp exists to measure stops ABOVE HARD_CEILING (the evidence that lifts it): it may run a joint up to that
+# joint's rated speed under the firmware's (RAMP_CEILING the fastest), its swing's acceleration inside the joint's.
+VENDOR_ARM_VEL = (3.9, 3.9, 3.6, 3.6, 4.7, 4.7, 4.7)
+VENDOR_ARM_ACC = (17.44, 17.44, 17.44, 20.0, 17.44, 17.44, 17.44)
+ARM_FIRMWARE_VEL = 7.33
+RAMP_CEILING = min(max(VENDOR_ARM_VEL), ARM_FIRMWARE_VEL)
+
+
+def ramp_joint_cap(k: int) -> float:
+    """The fastest the stop test's ramp may run arm joint k (1..7): its rated speed, under the firmware's."""
+    return min(VENDOR_ARM_VEL[k - 1], ARM_FIRMWARE_VEL)
+
+
+def swing_amp_for(peak: float, acc: float) -> float:
+    """The smallest amplitude (rad) of a sine swing peaking at `peak` rad/s whose acceleration (peak^2 / amplitude)
+    stays at `acc` rad/s^2."""
+    return float(peak) ** 2 / float(acc)
 # The head's vendor command (move_head_joint) takes its speed as about a mean, not a peak: measured 12-10 (a 0.3 rad
 # yaw, positions every 10 ms in a parallel thread) commanded 0.30 -> peak 0.75 rad/s, 0.15 -> 0.39. Head commands go
 # out at peak / HEAD_PEAK_RATIO so the real peak stays at the cap (= the profile's head_motion.command_peak_ratio;
