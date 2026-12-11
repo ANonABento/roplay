@@ -115,6 +115,29 @@ class SimRobot:
         # hardware twins only): the real arm's command dead time per joint, as {actuator id: [dead_s, [(t, q)]]}
         self._delay: Optional[Dict[int, list]] = None
 
+    def use_measured_body_response(self) -> Dict[str, Tuple[float, float]]:
+        """Opt-in, as use_measured_arm_response, for the torso and the head (g2_model.BODY_RESPONSE_MEASURED: the
+        vendor's waist command delay and the 12-12 probes): each such joint's command reaches its actuator after its
+        dead time, with its D term. For a hardware twin, never the rehearsal twin. Returns {joint: (dead s, kv)}."""
+        from roplay.sim.g2_model import BODY_RESPONSE_MEASURED
+
+        return self._use_response(BODY_RESPONSE_MEASURED)
+
+    def _use_response(self, table: Dict[str, Tuple[float, float]]) -> Dict[str, Tuple[float, float]]:
+        """Apply {joint: (dead s, kv)} to this twin's actuators (the joints it has), keeping any applied before."""
+        applied: Dict[str, Tuple[float, float]] = {}
+        if self._delay is None:
+            self._delay = {}
+        for n, (dead, kv) in table.items():
+            if n not in self._act:
+                continue
+            a = self._act[n]
+            self.m.actuator_biasprm[a, 2] = -kv
+            if dead > 0:
+                self._delay[a] = [dead, [(self.now(), self._target[n])], n]
+            applied[n] = (dead, kv)
+        return applied
+
     def use_measured_arm_response(self) -> Dict[str, Tuple[float, float]]:
         """Opt-in: make this twin's arm joints answer like the real arm measured (g2_model.ARM_RESPONSE_MEASURED,
         docs/research/arm_lag_fit.md): each arm joint's command reaches its actuator after the measured dead
@@ -125,17 +148,7 @@ class SimRobot:
         Returns {joint: (dead s, kv)} as applied. Joints without a measured entry are left as they are."""
         from roplay.sim.g2_model import ARM_RESPONSE_MEASURED
 
-        applied: Dict[str, Tuple[float, float]] = {}
-        self._delay = {}
-        for n, (dead, kv) in ARM_RESPONSE_MEASURED.items():
-            if n not in self._act:
-                continue
-            a = self._act[n]
-            self.m.actuator_biasprm[a, 2] = -kv
-            if dead > 0:
-                self._delay[a] = [dead, [(self.now(), self._target[n])], n]
-            applied[n] = (dead, kv)
-        return applied
+        return self._use_response(ARM_RESPONSE_MEASURED)
 
     def _apply_delay(self) -> None:
         """Before a physics step: each delayed actuator gets the command that was current `dead` s ago."""
