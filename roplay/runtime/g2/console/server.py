@@ -46,6 +46,7 @@ from aiohttp import WSMsgType, web
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import motion_gate
 from roplay.runtime.g2.console import ramp as rampmod
+from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
 from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
@@ -70,6 +71,19 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 
 
 START_TIMEOUT_S = 300.0  # Starting: the voice process's "ready" must come within this of its start
+HOME_CHECK_TIMEOUT_S = 30.0  # home.py check (reads the joints): as RESET's way-home check
+HOME_GO_TIMEOUT_S = 300.0  # home.py go (moves the arms; a PAUSE mid-way counts against it)
+
+
+def file_tail(path: str, n: int, block: int = 4096) -> str:
+    """The last `n` characters of a text file, reading only its last `block` bytes (at least n); "" if unreadable."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - max(block, 4 * n)))
+            return f.read().decode("utf-8", errors="replace")[-n:]
+    except OSError:
+        return ""
 
 
 def hold_path() -> str:
@@ -415,6 +429,7 @@ class Console:
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
+        self.outboxes: Dict[Any, Outbox] = {}  # page -> its sends (outbox.py)
         self.hb_stats = motion_gate.HeartbeatStats()  # the page's heartbeat gaps (S7: warn near the dead-man)
         self.lines: collections.deque = collections.deque(maxlen=history)
         self.last_health: Dict[str, Any] = {}
@@ -434,14 +449,40 @@ class Console:
         self.ramp = rampmod.Ramp(data)  # the Ramp screen: the robot-day checklist from the logs
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
+        """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
+        page catches up on its own (12-11: one frozen page held every broadcast -- and the driving page's own
+        handlers, so its heartbeats went unread -- for minutes; outbox.py)."""
         if not self.clients:
             return
         s = json.dumps(msg)
-        for ws in list(self.clients):
+        await asyncio.gather(*(self.post(ws, s) for ws in list(self.clients)))
+
+    def outbox(self, ws) -> Outbox:
+        box = self.outboxes.get(ws)
+        if box is None:
+            box = self.outboxes[ws] = Outbox(ws, drop=lambda why, ws=ws: self.drop_client(ws, why))
+        return box
+
+    async def post(self, ws, s: str) -> None:
+        """One message to one page (in order with everything else it is sent), never held up by its link."""
+        await self.outbox(ws).send(s)
+
+    def drop_client(self, ws, why: str) -> None:
+        """A page whose link is gone or far behind: forgotten and closed (its own handler then ends)."""
+        self.clients.discard(ws)
+        box = self.outboxes.pop(ws, None)
+        if box is not None:
+            box.close()
+        log.warning("console page dropped: %s", why)
+        close = getattr(ws, "close", None)
+        if close is not None:
             try:
-                await ws.send_str(s)
-            except Exception:  # noqa: BLE001 -- a client that went away
-                self.clients.discard(ws)
+                t = asyncio.ensure_future(asyncio.wait_for(close(), 2.0))
+                self.tasks.add(t)
+                t.add_done_callback(self.tasks.discard)
+                t.add_done_callback(lambda f: f.cancelled() or f.exception())  # (a close that fails: nothing to do)
+            except Exception:  # noqa: BLE001
+                pass
 
     def note(self, text: str, lvl: str = "info") -> Dict[str, Any]:
         """A console-side line for the log table (commands, link events)."""
@@ -553,11 +594,7 @@ class Console:
         if not j or j["proc"].poll() is None:
             return
         self.llm_job = None
-        try:
-            with open(os.path.join(self.data, "llm_job.log"), errors="replace") as f:
-                tail = f.read()[-300:].strip()
-        except OSError:
-            tail = ""
+        tail = file_tail(os.path.join(self.data, "llm_job.log"), 300).strip()  # (an Edge-LLM build log: MBs)
         ok = j["proc"].returncode == 0
         self.health.scan_t = 0.0
         await self.send_all(self.note(f"LLM {j['brain']} {j['action']}{' ' + j['model'] if j.get('model') else ''}: "
@@ -860,7 +897,7 @@ class Console:
             sid = self.scenario_id(str(m.get("scenario") or ""), str(m.get("role") or "")) or "fast_food"
             system = await loop.run_in_executor(None, self.system_prompt, str(m.get("persona", "")), sid)
             res = await loop.run_in_executor(None, st.llm_test, self.brains[b], system, text)
-            await ws.send_str(json.dumps({"t": "llm_test", "brain": b, "text": text, **res}))
+            await self.post(ws, json.dumps({"t": "llm_test", "brain": b, "text": text, **res}))
             return
         elif cmd == "say":
             text, persona = str(m.get("text", "")).strip()[:300], str(m.get("persona", "default"))
@@ -1213,8 +1250,12 @@ class Console:
             return 1, f"live.sh {' '.join(args[:1])} failed: {e!r}"[-400:]
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
 
-    def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
-        """home.py check|go <start pose> -> (ok, why)."""
+    def home(self, what: str, timeout: Optional[float] = None):
+        """home.py check|go <start pose> -> (ok, why). Timeout: HOME_CHECK_TIMEOUT_S for a check (it reads the joints:
+        a hung one held `homing` -- START, GO, RESET, LOOK NOW refused -- for 5 min), HOME_GO_TIMEOUT_S for a move (a
+        PAUSE mid-way counts against it)."""
+        if timeout is None:
+            timeout = HOME_CHECK_TIMEOUT_S if what == "check" else HOME_GO_TIMEOUT_S
         return self.run_home(what, self.start_pose, timeout)
 
     def run_drive(self, args: List[str], timeout: float = 120.0) -> Dict[str, Any]:
@@ -1340,7 +1381,7 @@ class Console:
         """RESET's straight way home, checked in the twin first (home_line.py): the arms' joints now (home.py
         check), the start pose, the newest look's table and items. (ok, why). A check that can't run says so and
         lets RESET go on as before (a recovery move must stay possible): logged loudly."""
-        r = self.run_home_result("check", self.start_pose, 30.0)
+        r = self.run_home_result("check", self.start_pose, HOME_CHECK_TIMEOUT_S)
         if r.get("ok"):
             return True, "already at the start pose"
         now, pose = r.get("now"), r.get("pose")
@@ -1774,11 +1815,14 @@ class Console:
         in the eyes venv, its looking.json, the same result), written where the Eyes view reads looks. No side sweep
         (the head stays: $ROPLAY_EYES_SWEEP is not passed on). The look's stages, picture and checks then show in the
         pipeline strip like any look's."""
-        from roplay.runtime.g2.eyes_look import EyesProcess
+        from roplay.runtime.g2.eyes_look import EyesProcess, worker_sock
 
         env = {k: v for k, v in os.environ.items() if k != "ROPLAY_EYES_SWEEP"}
         env["ROPLAY_EYES_SWEEP"] = "0"
-        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env).look(phrase).to_dict()
+        # the warm worker the sessions use (started here if none runs; it idles out after 600 s): SAM 3 isn't
+        # reloaded on every press (12-11: 7.5-10 s of seg_load + 1.6-2.5 s of robot model a LOOK NOW)
+        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env,
+                           server=worker_sock()).look(phrase, sweep=False).to_dict()
 
     async def look_now(self, ws, m: Dict[str, Any]) -> None:
         """LOOK NOW (the pipeline strip's button): a fresh look for `phrase` (default: everything on the table), to
@@ -1820,16 +1864,16 @@ class Console:
             return web.Response(status=403, text="console: other origins may not connect")
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
-        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
+        await self.post(ws, json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
                                       "model": model_name()}))
-        await ws.send_str(json.dumps(self.setup_msg()))
+        await self.post(ws, json.dumps(self.setup_msg()))
         if self.last_health:
-            await ws.send_str(json.dumps({"t": "health", **self.last_health}))
-        await ws.send_str(json.dumps(self.session_msg()))
+            await self.post(ws, json.dumps({"t": "health", **self.last_health}))
+        await self.post(ws, json.dumps(self.session_msg()))
         try:
-            await ws.send_str(json.dumps({"t": "arm", "arm": self.arm.read()}))
+            await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
         self.clients.add(ws)
@@ -1857,6 +1901,9 @@ class Console:
                     await self.command(ws, m)
         finally:
             self.clients.discard(ws)
+            box = self.outboxes.pop(ws, None)
+            if box is not None:
+                box.close()
             self.feed.pages = len(self.clients)
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
         return ws
@@ -1871,7 +1918,7 @@ class Console:
         c = Client(ws)
         self.feed.clients.add(c)
         if self.feed.names:
-            await ws.send_str(self.feed.names)
+            await self.feed._send(c, self.feed.names)
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -1884,6 +1931,7 @@ class Console:
                     await self.feed.set_want(c, m["want"])
         finally:
             self.feed.clients.discard(c)
+            c.out.close()
             await self.feed.push_want()
         return ws
 
@@ -1914,9 +1962,9 @@ class Console:
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
     async def refuse(self, ws, cmd: str, why: str) -> None:
-        await ws.send_str(json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
-        await ws.send_str(json.dumps(gate_msg()))
-        await ws.send_str(json.dumps(self.session_msg()))
+        await self.post(ws, json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
+        await self.post(ws, json.dumps(gate_msg()))
+        await self.post(ws, json.dumps(self.session_msg()))
 
     async def command(self, ws, m: Dict[str, Any]) -> None:
         """golive {persona, scenario, arm, tts} = Start session (Off / Ended / Error -> Starting -> Ready) /
@@ -1930,7 +1978,7 @@ class Console:
             motion_gate.heartbeat()
             if (warn := self.hb_stats.beat()):  # (several pages: their beats interleave, the gaps only shrink)
                 await self.send_all(self.note(warn, "warn"))
-            await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
+            await self.post(ws, json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
