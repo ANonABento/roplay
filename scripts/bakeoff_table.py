@@ -35,9 +35,16 @@ def main():
         print("| " + " | ".join("-" if v is None else str(v) for v in r) + " |")
 
 
+def wrong_actions(episodes) -> int:
+    """Failed episodes in which the robot *did* something: any call but a gesture (act) or none.
+    A failed episode without one only talked (e.g. asked "did you mean cereal?") -- round 7's count."""
+    return sum(1 for e in episodes if not e["ok"]
+               and any(not c.startswith(("(no tool)", "act(")) for c in e["calls"]))
+
+
 def sets():
     """thor-<set>-<model>-p<pass>.json -> one row per model: each set's pass 1 / pass 2, and for
-    jobs also clean vs messy speech."""
+    jobs also clean vs messy speech; then the wrong-action counts (wrong_actions)."""
     rows = {}
     for f in sorted(glob.glob(os.path.join(D, "thor-*-p[12].json"))):
         label = os.path.basename(f)[5:-5]
@@ -45,9 +52,11 @@ def sets():
         if st not in ("jobs", "rush", "tools"):
             continue
         model, ps = rest[:-3], rest[-1]
-        s = json.load(open(f))["summary"]
+        d = json.load(open(f))
+        s = d["summary"]
         r = rows.setdefault(model, {})
         r[(st, ps)] = s.get(f"{st}_episode_ok")
+        r[("wrong", st, ps)] = wrong_actions(d.get(st, []))
         if st == "jobs":
             r[("clean", ps)], r[("messy", ps)] = s.get("jobs_clean_ok"), s.get("jobs_messy_ok")
         r[("sec", st, ps)] = s.get(f"{st}_seconds_mean")
@@ -58,6 +67,14 @@ def sets():
     for m, r in rows.items():
         cells = [f"{pct(r.get((k, '1')))} / {pct(r.get((k, '2')))}" for k, _ in cols]
         print(f"| {m} | " + " | ".join(cells) + f" | {r.get(('sec', 'jobs', '1'), '-')} |")
+    print()
+    print("Wrong actions (failed episodes where the robot did something), pass 1 / pass 2:")
+    print()
+    print("| Model | Jobs (216) | Rush (30) | Tools (30) |")
+    print("|---|---|---|---|")
+    for m, r in rows.items():
+        cell = lambda st: " / ".join(str(r.get(("wrong", st, p), "-")) for p in "12")
+        print(f"| {m} | {cell('jobs')} | {cell('rush')} | {cell('tools')} |")
 
 
 if __name__ == "__main__":

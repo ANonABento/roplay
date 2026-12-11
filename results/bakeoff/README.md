@@ -7,6 +7,8 @@ Raw results of every decider bake-off run (`scripts/bakeoff.py`, run on the Thor
   second hard-set pass (sampling noise); `<label>.log` is the run log.
 - `<label>.loop_before` / `.loop_after`: the robot's control-loop counters and memory around the run.
 - `queue_*.out`: the run queues. `invalid/`: runs that don't count (models that think regardless).
+- `-r8` / `*-r8-p<n>`: round 8 (2026-12-10, Qwen4-35B-A3B + a Gemma llama.cpp control on that day's
+  harness, both on :18091 beside the demo brain).
 - Round suffixes: none = round 1, `-v2` harness fixes, `-v3` "<Who>:" cut, `-v4` stop strings,
   `-v5` Edge-LLM without stop strings. `-trt13` / `-trt16` = TensorRT Edge-LLM (TensorRT version),
   `-spec` = speculative decoding.

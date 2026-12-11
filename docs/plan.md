@@ -698,6 +698,61 @@ Gemma 4 26B-A4B NVFP4 on Edge-LLM, untrained, with streaming speech, default sam
 drafting) and the chain-6 MTP draft. The teacher study (`docs/teacher_plan.md`) waits until the robot
 does a full order end to end.
 
+Round 8, 2026-12-10: Qwen4-35B-A3B (Alibaba, 2026-12-04, Apache 2.0; MoE, ~3B active, plus a 20B
+n-gram embedding table and 1 MTP layer; linear + sparse attention). Accuracy first, on llama.cpp
+(ggml-org Q4_K_M, a separate llama.cpp b13146 build in `/data/roplay/llama.cpp-qwen4`; the bake-off
+one is untouched), thinking off (`enable_thinking: false` + `--reasoning off`; its template rejects
+round 1's `reasoning_effort: 0.0`). It never thought (no token-cap hits) and its tool calls parsed.
+The harness has changed since round 7 (pick-retry golds, brain fixes), so Gemma was re-run as a
+control on the same harness and engine (llama.cpp Q4_K_M, old build). Both ran on :18091 beside the
+demo brain, which kept serving :18090 (`BAKEOFF_PORT=18091 scripts/thor_bakeoff.sh`, `SETS=`).
+Results: `results/bakeoff/thor-*-r8*`.
+
+| Set | Gemma 26B-A4B (control) | Qwen4-35B-A3B |
+|---|---|---|
+| Main calls / episodes | **96.9 / 85.2 %** | 91.5 / 85.2 % |
+| Hard pass 1 / 2 | **97.2 / 97.2 %** | 80.6 / 83.3 % |
+| New jobs, clean speech (108) | 76.9 / 76.9 % | **86.1 / 83.3 %** |
+| New jobs, messy speech (108) | **63.0 / 63.9 %** | 57.4 / 60.2 % |
+| Rush (30) | **90.0 / 86.7 %** | 63.3 / 60.0 % |
+| Tools (30) | **96.7 / 96.7 %** | 80.0 / 80.0 % |
+| Median / p90 s per decision (main) | 1.21 / 2.05 | 1.01 / 1.47 |
+
+Wrong actions (failed episodes where the robot did something other than a gesture, round 7's count),
+pass 1 / pass 2:
+
+| Set | Gemma (control) | Qwen4 | (round 7, Edge-LLM: Gemma / Qwen3.8) |
+|---|---|---|---|
+| Jobs (216) | **26 / 28** | 28 / 30 | 25–29 / 9–12 |
+| Rush (30) | **2 / 3** | 10 / 11 | 4 / 3 |
+| Tools (30) | **1 / 1** | 4 / 3 | 3–4 / 0–2 |
+
+- **Out: weak at multi-turn order keeping.** Rush `shift_of_five` 0/3 both passes (loses track over
+  five customers), `count_fix` 1/3, `many_changes` / `same_again` 1–2/3; hard set `second_order`,
+  `distraction`, `chat_then_order` 1–2/3 (says "coming right up" and calls nothing). More wrong
+  actions than Gemma on every set (rush 10–11 vs 2–3).
+- Its one win is clean-speech jobs (86 vs 77 %), still below Qwen3.8's 97 % (round 7); on messy
+  speech it is the weakest of the four.
+- 14 of its 174 failed episodes had a format slip (a bare `{"name": "order", ...}` JSON call or a
+  "**" reply). Even all fixed, it stays well below Gemma; no parser change was made.
+- Speed doesn't rescue it: ~1.0 s per decision on llama.cpp (35 tok/s decode), about Gemma's
+  llama.cpp speed. Gemma's control ran while the llama.cpp build used the CPU, so its 1.21 s is a bit
+  high. Step 4 (Edge-LLM) was not run: Edge-LLM 0.12.1 (2026-12-08) claims day-0 Qwen4-35B-A3B
+  support with DFlash2 / DDTree drafts (our 0.12.0 only has the pre-release `qwen4_exp`). There is
+  no NVIDIA or Qwen NVFP4 checkpoint, only community ones (e.g. RadixArk).
+- Harness drift: on today's harness Gemma (llama.cpp) scores 77 % on clean jobs vs round 7's 89 %
+  (Edge-LLM NVFP4). Engine and harness changes are mixed together here; to separate them, re-run the
+  production Gemma (Edge-LLM) on today's harness before the next comparison with round 7 numbers.
+- Robot: `loop_interval_warn_count` stayed 0 over all 14 runs. `miss_joint_cmd_count` rose +113 once,
+  during a console motion run (17:32–17:36). The guard had frozen the candidate server and client
+  then, so the misses came from that session. Otherwise it rose by at most +1 per run.
+  `joint_cmd_latency_warn_count` climbed at its usual background rate.
+
+Decision (proposed): **Qwen4-35B-A3B is out.** It is about as fast as Gemma but weaker on the hard
+set, rush and tools, and it makes more wrong actions. Gemma 26B-A4B stays the demo decider. The
+weights stay on the Thor (`/data/roplay/bakeoff_models/Qwen4-35B-A3B-Q4_K_M-*`, 34 GB, plus the MTP
+sidecar), and the separate llama.cpp build stays in `/data/roplay/llama.cpp-qwen4`.
+
 
 ## Phases
 

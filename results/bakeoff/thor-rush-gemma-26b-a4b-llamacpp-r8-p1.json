@@ -1,0 +1,819 @@
+{
+ "summary": {
+  "situations": 0,
+  "call_ok": null,
+  "say_ok": null,
+  "by_category": {},
+  "by_persona": {
+   "hothead": null,
+   "rookie": null,
+   "burnout": null
+  },
+  "latency_median_s": null,
+  "latency_p90_s": null,
+  "tool_call_latency_median_s": null,
+  "first_words_median_s": null,
+  "first_words_p90_s": null,
+  "tokens_out_mean": null,
+  "errors": 0,
+  "hit_token_cap": 0,
+  "episodes": 0,
+  "episode_ok": null,
+  "episode_refused_calls": 0,
+  "rush_episodes": 30,
+  "rush_episode_ok": 0.9,
+  "rush_seconds_mean": 10.0,
+  "rush_by_job": {
+   "fast_food_counter": "27/30"
+  },
+  "rush_by_kind": {
+   "change_then_add": "2/3",
+   "chatty": "3/3",
+   "count_fix": "3/3",
+   "many_changes": "2/3",
+   "or_else": "3/3",
+   "quantities": "3/3",
+   "same_again": "3/3",
+   "shift_of_five": "3/3",
+   "three_misses": "3/3",
+   "vague": "2/3"
+  },
+  "rush_by_persona": {
+   "burnout": "10/10",
+   "hothead": "10/10",
+   "rookie": "7/10"
+  },
+  "model": "local",
+  "url": "http://127.0.0.1:18091/v1/chat/completions",
+  "extra": {
+   "chat_template_kwargs": {
+    "enable_thinking": false,
+    "reasoning_effort": 0.0
+   }
+  },
+  "stream": false,
+  "dialect": "auto"
+ },
+ "steps": [],
+ "episodes": [],
+ "hard": [],
+ "rush": [
+  {
+   "name": "rush/fast_food_counter/quantities/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, burger, soda, soda, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, whatever.",
+    "Here's your food. Try not to make a mess."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.5,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/vague/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=soda, fries) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, a soda and fries it is.",
+    "Here, take it and go."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.0,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/count_fix/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, whatever.",
+    "There's your soda."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/chatty/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one fries and one soda.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/same_again/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one burger.",
+    "What else do you want?",
+    "One more burger, fine.",
+    "Anything else?"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 7.1,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/shift_of_five/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, fries) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda, burger) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one burger.",
+    "Ugh, fine, two fries.",
+    "One soda and a burger, whatever.",
+    "Here.",
+    "Fine, one soda.",
+    "Here.",
+    "Fries and a burger, fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 23,
+   "seconds": 25.4,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/or_else/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> failed",
+    "look(place=burgers) -> done",
+    "go_to(place=burgers) -> done",
+    "look(place=burgers) -> done",
+    "recall(item=burger) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll get your burger.",
+    "I can't find the burger boxes, obviously.",
+    "I'm looking, but there's nothing here.",
+    "Fine, since there are no burgers, I'll just get the fries like you said.",
+    "There's your fries. Now leave me alone."
+   ],
+   "refused": 0,
+   "steps": 10,
+   "seconds": 12.5,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/three_misses/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "look(place=fries) -> done",
+    "pick(item=fry_carton_1) -> failed",
+    "pick(item=fry_carton_2) -> done",
+    "place(item=fry_carton_2, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one order of fries.",
+    "Ugh, the machine is acting up again.",
+    "Don't just stand there, I'm trying!",
+    "There's your fries. Anything else, or are you done?"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 11.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/many_changes/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> stopped",
+    "order(items=fries, soda, soda) -> done",
+    "place(item=burger_box_0, where=tray) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one burger and fries.",
+    "You can't make up your mind, can you?",
+    "There. Take it and go."
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 9.4,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/change_then_add/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> stopped",
+    "place(item=burger_box_0, where=tray) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "order(items=fries, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one burger.",
+    "You're changing your mind already? Fine, I'll put the burger down first.",
+    "Can't you just decide what you want?",
+    "There's your food, now leave me alone."
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 9.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/quantities/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, burger, soda, soda, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Two burgers and three sodas! I will get those started for you right away!",
+    "Here is your order! Two burgers and three sodas. Enjoy!"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 9.4,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/vague/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Welcome! I can certainly help with that! I have soda for a drink and fries for something salty."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.1,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/count_fix/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I understand! So, two sodas instead of three. I will get those for you right away!",
+    "Here are your two sodas! I hope they are refreshing!"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/chatty/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Welcome! I can certainly help you with that! So, one fries and one soda, correct?",
+    "I have the fries on your tray! Now, I will get that soda for you.",
+    "Here is your fries and your soda! I hope your kid enjoys them!"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/same_again/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger! I will get that started for you right away!",
+    "Here is your burger! I hope you enjoy it!",
+    "Another burger coming right up! I'll be quick!",
+    "Here is your second burger! Enjoy!"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.3,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/shift_of_five/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, fries) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda, burger) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger, coming right up! I will get that for you immediately.",
+    "Here is your burger! I hope you enjoy it!",
+    "Two orders of fries! I will get those for you right away.",
+    "Two orders of fries, here you go! Please enjoy!",
+    "One soda and one burger! I will get those for you immediately.",
+    "Here is your soda and your burger! Enjoy!",
+    "Of course! Just one soda coming right up!",
+    "Here is your soda! Please let me know if you need anything else!",
+    "Fries and a burger! I'll get those ready for you!",
+    "Enjoy your meal! Please let me know if you need anything else!"
+   ],
+   "refused": 0,
+   "steps": 23,
+   "seconds": 28.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/or_else/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> failed",
+    "look(place=burgers) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I will get you a burger!",
+    "Oh dear, I am so sorry! I cannot find any burgers here. I will check if we have fries instead!",
+    "Here are your fries! I hope they are delicious!"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.4,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/three_misses/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "pick(item=fry_carton_0) -> failed",
+    "pick(item=fry_carton_1) -> done",
+    "place(item=fry_carton_1, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One order of fries! I will get that for you right away!",
+    "Oh no, I am so sorry! I had a little trouble grabbing the fries. Please excuse me while I try again!",
+    "I've got them! I'll put these fries on your tray right now.",
+    "Enjoy your fries! Is there anything else I can get for you?"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 11.4,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/many_changes/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> stopped",
+    "order(items=soda, soda, fries) -> done",
+    "discard(item=burger_box_0) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Welcome! I can certainly do that for you! One burger and one order of fries, coming right up!",
+    "Oh, I am so sorry! Let me change that for you right away. So, no burger, but two sodas and the fries instead?",
+    "Here you go! Two sodas and your fries. Enjoy!"
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 11.6,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/change_then_add/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> stopped",
+    "order(items=fries) -> done",
+    "discard(item=burger_box_0) -> done",
+    "fetch(item=fries) -> done",
+    "order(items=fries, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger! I will get that started for you right away!",
+    "Changing the order to just fries! I am so sorry about that!",
+    "Adding a soda to your order! One moment!",
+    "Thank you for your patience! Enjoy your meal!"
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 10.5,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/quantities/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=burger, burger, soda, soda, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.6,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/vague/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=soda, fries) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever. I'll get you a soda and fries.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.6,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/count_fix/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.3,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/chatty/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.0,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/same_again/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Here.",
+    "Fine.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 6.7,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/shift_of_five/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, fries) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda, burger) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=fries, burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Here.",
+    "Fine.",
+    "There.",
+    "Whatever.",
+    "Here.",
+    "Fine.",
+    "Whatever. Here."
+   ],
+   "refused": 0,
+   "steps": 23,
+   "seconds": 24.0,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/or_else/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> failed",
+    "look(place=burgers) -> done",
+    "go_to(place=burgers) -> done",
+    "look(place=burgers) -> done",
+    "recall(item=burger) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever. One burger.",
+    "Fine. I'll find it.",
+    "I'm out of burgers. You get fries.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 10,
+   "seconds": 11.8,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/three_misses/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "go_to(place=fries) -> done",
+    "pick(item=fry_carton_0) -> failed",
+    "pick(item=fry_carton_1) -> done",
+    "place(item=fry_carton_1, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "Here.\n\n[state]\nOrder: none\nIn hand: nothing   On tray: nothing   At: counter\nKnown: fry_carton_0 @ fries (0.7) \u00b7 fry_carton_2 @ fries (0.7)\nTo do (for the order on record): nothing"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 13.4,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/many_changes/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> stopped",
+    "discard(item=burger_box_0) -> done",
+    "order(items=soda, soda, fries) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "Here."
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 9.6,
+   "error": ""
+  },
+  {
+   "name": "rush/fast_food_counter/change_then_add/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> stopped",
+    "discard(item=burger_box_0) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "order(items=fries, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever. One burger.",
+    "Fine. Changing it.",
+    "Fine. One more thing."
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 9.1,
+   "error": ""
+  }
+ ]
+}
