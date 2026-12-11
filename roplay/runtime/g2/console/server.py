@@ -1620,6 +1620,26 @@ class Console:
                                  headers={"Cache-Control": "no-store"})
 
     # ---- LOOK NOW: a vision check on demand (no session needed; nothing moves) ----------------------------
+    def look_in_flight(self, max_age_s: float = 300.0) -> Dict[str, Any]:
+        """$ROPLAY_DATA/eyes/looking.json while a look runs, or {}: none, older than `max_age_s`, or its process
+        gone (12-10: a console restart killed a LOOK NOW mid-look; its marker showed a look for 5 minutes)."""
+        try:
+            with open(os.path.join(self.looks_dir(), "looking.json")) as f:
+                x = json.load(f)
+            if not isinstance(x, dict) or time.time() - float(x.get("since") or 0) > max_age_s:
+                return {}
+        except (OSError, ValueError, TypeError):
+            return {}
+        pid = x.get("pid")
+        if isinstance(pid, int) and pid > 0:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return {}
+            except PermissionError:  # alive, someone else's
+                pass
+        return x
+
     def look_busy(self) -> Optional[str]:
         """Why a LOOK NOW can't start now (None: it can)."""
         if self.looking_now:
@@ -1628,13 +1648,8 @@ class Console:
             return "a session is live: its own looks show here (one camera user at a time)"
         if self.homing:
             return f"RESET is {self.homing}"
-        try:
-            with open(os.path.join(self.looks_dir(), "looking.json")) as f:
-                x = json.load(f)
-            if isinstance(x, dict) and time.time() - float(x.get("since") or 0) < LOOK_NOW_TIMEOUT_S:
-                return f"a look for “{x.get('phrase', '?')}” is in flight"
-        except (OSError, ValueError, TypeError):
-            pass
+        if (x := self.look_in_flight(LOOK_NOW_TIMEOUT_S)):
+            return f"a look for “{x.get('phrase', '?')}” is in flight"
         return None
 
     def run_look(self, phrase: str) -> Dict[str, Any]:
@@ -1674,15 +1689,8 @@ class Console:
 
     async def looking(self, request: web.Request) -> web.StreamResponse:
         """A look in flight ($ROPLAY_DATA/eyes/looking.json, written by the live session's eyes): what it is
-        looking for and since when, or {} when none (a file older than 5 min is a crashed look's)."""
-        try:
-            with open(os.path.join(self.looks_dir(), "looking.json")) as f:
-                x = json.load(f)
-            if not isinstance(x, dict) or time.time() - float(x.get("since") or 0) > 300:
-                x = {}
-        except (OSError, ValueError, TypeError):
-            x = {}
-        return web.json_response(x, headers={"Cache-Control": "no-store"})
+        looking for and since when, or {} when none (older than 5 min, or its process gone: a killed look's)."""
+        return web.json_response(self.look_in_flight(), headers={"Cache-Control": "no-store"})
 
     async def look_png(self, request: web.Request) -> web.StreamResponse:
         p = self._look_path(request.match_info["stamp"])

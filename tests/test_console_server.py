@@ -908,3 +908,24 @@ def test_look_now_runs_the_sessions_look_with_the_sweep_off(console, monkeypatch
     monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
     r = c.run_look("the cube")
     assert r["kind"] == "none" and got["out"] == c.looks_dir() and got["env"]["ROPLAY_EYES_SWEEP"] == "0"
+
+
+def test_a_killed_looks_marker_is_not_a_look_in_flight(console):
+    """12-10: a console restart killed a LOOK NOW mid-look; its looking.json named a dead process for 5 minutes."""
+    import subprocess
+    import sys
+
+    c, ws, gate, run = console
+    os.makedirs(c.looks_dir(), exist_ok=True)
+    p = os.path.join(c.looks_dir(), "looking.json")
+    dead = subprocess.Popen([sys.executable, "-c", "pass"])
+    dead.wait()
+    with open(p, "w") as f:
+        json.dump({"phrase": "the items", "since": time.time(), "pid": dead.pid}, f)
+    assert c.look_in_flight() == {} and c.look_busy() is None
+    with open(p, "w") as f:
+        json.dump({"phrase": "the items", "since": time.time(), "pid": os.getpid()}, f)  # alive
+    assert c.look_in_flight()["phrase"] == "the items" and "in flight" in c.look_busy()
+    with open(p, "w") as f:
+        json.dump({"phrase": "the items", "since": time.time() - 400, "pid": os.getpid()}, f)  # too old
+    assert c.look_in_flight() == {}
