@@ -308,3 +308,62 @@ joints within 5e-15 rad.
    drops the non-touching contacts first (the same contacts in the same order); the IK step's integrate skips mink's
    `mj_makeConstraint` (no equality task here); the grasp search's FK builds its rotations without `np.stack` copies
    (the same numbers).
+
+## 3. Decision checks
+
+| check | result |
+|---|---|
+| 41 recorded-look rehearsals (`data/robot/a1/*/scene*.yaml`, up to 3 items each, both arms, no prior; the 12-11 look's obj_6 / obj_4 / obj_5), 105040d vs this branch, workers off | **41/41 the same verdict, why, hits, grip, drop, tries, grips tried, violations**; 6 differ in a counter (gate checks / physics steps / a stage time, round-off in the path), none in a decision |
+| twin bench (`scripts/analysis/dynamic_speed_twin.py --speed near`, the kept 10 scenes), 105040d and this branch back to back, every `rehearse_grips` recorded | both **8/10, 28/30** (= `results/dynamic_speed_1210b`); 32/34 rehearsals decide the same |
+| the 2 that differ (demo_table 1 the can: grip `side10@+65^36~` vs `^24~`; demo_table 4 the can: drop `spot5t3` vs `spot0`) | both runs reproduce exactly. Their **inputs differ**: the earlier items' twin motion differs at round-off, so the next look sees the can 3 um (18 um) elsewhere and the arm 1.6e-8 rad (1e-5 rad) off. **Replayed with the same inputs, 105040d and this branch decide the same** (base's inputs -> base's grip and drop on both; this branch's inputs -> this branch's on both, 105040d included) |
+| quick tests: `test_rehearsal_speed` (incl. 4 new), `test_ik`, `test_grab_gates`, `test_motion_timing`, `test_rehearsal_gate`, `test_motion_gate`, `test_gate_cadence`, `test_grasp_search`, `test_fingers`, `test_ready_plans` | pass; `test_stance` 3 failures (the known pre-existing 3) |
+
+New tests (`tests/test_rehearsal_speed.py`): the reduced QP against mink's whole-model QP (same verdicts / problems /
+iterations, joints < 1e-9 rad, streaming steps too); the near-pair rows bit for bit against every-pair rows over a 120-
+step walk with an item moved; the line memo (reused within 1e-6 rad, solved again for another scene / target / start);
+the timing config cache (file change, env override, no leaking edits).
+
+**Note: the 12-05 golden fixture is stale at 105040d already.** `test_recorded_looks_rehearse_exactly_as_before` and
+`..._the_same_with_workers` (10 slow tests) fail on unmodified 105040d (a clean archive): the fixture pins the path
+bit for bit and later work changed it. Not regenerated here (the decision checks above replace it for this work);
+whoever owns it should regenerate it at a known-good commit.
+
+The bench's closed loop is sensitive: 3 um of item position flips which of two near-equal grip tilts ranks first.
+Any change that moves a bit of the twin's motion (this one, a MuJoCo upgrade, another Mac) will show such flips; the
+outcome counts stayed the same.
+
+## 4. What's left, and what I'd propose (not done)
+
+Per warm rehearsal on this Mac now (5.0 s): physics + the per-step gate 1.5 s; arm IK 1.3 s (of which ~40 % is
+failing solves running their 6 restarts: lines that miss at their last points, the way home's line tries, shortlist
+waypoints 3-8 cm out of reach); grasp-search batched IK 0.7 s; unseen-space grid 0.3 s; `min_gap` 0.3 s; the jointplan
+RRT 0.3 s.
+
+- **Precompute per look, before the request** (the ready-plans work merged at 8d691ad is the place): the unseen-space
+  grid (0.3 s), the grasp search's stage 1 for every item (0.9 s), and the drop's shortlist for the bin with the arm
+  empty. Decision-identical only where its inputs are exactly the request's (the look's scene, the start joints).
+- **Stop at a 1e-9 rad IK step instead of 1e-12** (`ik.STALL_STEP`): ~12 % of IK iterations, joints move < 1e-8 rad.
+  Not done: it changes answers in the last bits (the bar here was the very decisions).
+- **Restarts in a line's point solve**: a restart's answer is used only if it ends within PATH_JUMP of the seed, which
+  random starts almost never do; skipping them would save ~0.4 s, but can change a line's verdict in principle. Not
+  done.
+- **The drop's dry-run reach**: `_reach_miss` dry-runs the grab's reach (line + RRT, ~0.45 s) for every drop candidate
+  that passes the IK, though the drop's carry is `reach_while_leaning`. Worth a look by whoever owns the drop's checks
+  (a check, so not touched here).
+- **Workers on the Thor** (`ROPLAY_REHEARSAL_PAR`, off there pending a fork check with CUDA in the voice process): the
+  drop shortlist and the next try would overlap. With 3 busy pinned cores the gain is small.
+- **GPU batched IK** (`curobo_service`) would change the IK and so the decisions; not tried (the CPU path was not
+  exhausted, and the bar was the same decisions).
+- 3-5 s on the Thor is out of reach for this pipeline on CPU: the physics alone (~1.5 s Mac, ~4-5 s Thor) and the
+  sequential line IK set the floor.
+
+## 5. Files
+
+- `roplay/motion/ik.py`: `_solve_reduced`, `_projector_free`, `_CollisionLimit.rows_free / _near_pairs / _epoch`,
+  `_SafetyLimit.rows_free`, `ArmIK._integrate`; `$ROPLAY_IK_REDUCED=0` restores mink's QP.
+- `roplay/motion/grab.py`: `line_reach` memo (`LINE_REUSE_TOL`, `_line_key`, `_line_reach`).
+- `roplay/motion/timing.py`: `_config` cache. `roplay/sim/gate.py`: the touch prefilter.
+  `roplay/motion/grasp_search.py`: `_walk` without `np.stack`.
+- `tests/test_rehearsal_speed.py`: 4 new tests.
+- Measurement scripts (scratchpad, not committed): `prof.py`, `stages.py`, `bench_ik.py`, `micro.py`, `bench_cap.py`,
+  `looks.py`, `compare.py`, `replay.py`.
