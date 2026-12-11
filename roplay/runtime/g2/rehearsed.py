@@ -237,15 +237,16 @@ class RehearsedSkills(SimSkills):
                 break
         return out, plans, notes
 
-    def plan_ahead(self, look, item: str, joints: Dict[str, float], memo=None) -> Tuple[Dict, Tuple]:
+    def plan_ahead(self, look, item: str, joints: Dict[str, float], memo=None, ready: bool = False) -> Tuple[Dict, Tuple]:
         """A rehearsal of picking `item` on the look `look` (TabletopMeas) from `joints`, worked out ahead
         (roplay.runtime.g2.ready_plans): the very rehearsal rehearse_pick would run on that look from those joints,
-        ending at the start pose (nothing is ordered yet), with the grip families this item / kind must avoid now.
-        Nothing noted, logged or recorded (that happens when a pick uses it). Returns (inputs, run_rehearsal's)."""
+        ending at the start pose (`ready` False: a request of one item) or at a ready pose by the table when one
+        passes (`ready`: more of an order to come), with the grip families this item / kind must avoid now. Nothing
+        noted, logged or recorded (that happens when a pick uses it). Returns (inputs, run_rehearsal's)."""
         it = next((i for i in look.items if i.name == item), None)
         kind = it.kind.replace("_", " ") if it is not None else item
         avoid = set(self.missed.get(item, ())) | set(self.grip_log.bad(kind))
-        inp = self.rehearsal_inputs(item, avoid, look=look, joints=joints, ready=False)
+        inp = self.rehearsal_inputs(item, avoid, look=look, joints=joints, ready=bool(ready and self.use_ready))
         return inp, self.run_rehearsal(inp, memo)
 
     def rehearse_pick(self, item: str, avoid=()) -> Tuple[bool, str, Dict]:
@@ -263,22 +264,26 @@ class RehearsedSkills(SimSkills):
 
         t_wall = time.perf_counter()
         xy = inp["xy"]
-        plan, self.ready_plan = getattr(self, "ready_plan", None), None
+        cands, self.ready_plan = getattr(self, "ready_plan", None), None
+        cands = [] if cands is None else list(cands) if isinstance(cands, (list, tuple)) else [cands]
+        # (the one ending where this pick should end first: a ready pose with more to come, else the start pose)
+        cands.sort(key=lambda p: bool(p.inputs.get("ready")) != bool(inp["ready"]))
         used: Optional[Dict] = None
-        if plan is not None:  # rehearsed ahead on this table, if nothing it was rehearsed from has changed since
+        plan = None
+        for cand in cands:  # rehearsed ahead on this table, if nothing it was rehearsed from has changed since
             from roplay.runtime.g2 import ready_plans
 
-            why = ready_plans.mismatch(plan, inp, self)
+            why = ready_plans.mismatch(cand, inp, self)
             if why is None:
+                plan = cand
                 out, plans, notes = plan.result
                 used = plan.receipt()
                 if self.on_stage is not None:
                     self.on_stage("ready")
-            else:
-                import logging
+                break
+            import logging
 
-                logging.getLogger("roplay.voice").info("[voice] arm     ready plan for %s not used (%s): rehearsing",
-                                                       item, why)
+            logging.getLogger("roplay.voice").info("[voice] arm     ready plan for %s not used (%s)", item, why)
         if used is None:
             if self.on_stage is not None:
                 self.on_stage("rehearsing")

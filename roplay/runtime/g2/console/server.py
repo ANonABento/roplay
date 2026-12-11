@@ -108,7 +108,8 @@ LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~
 # 1.5 rad/s, arm points under 1.0 m/s) with only the operator, at the console with the e-stop, near the robot -- the
 # supervised default until a live obstacle watch sets the speed from separation; "near" = the old NEAR caps
 SPEEDS = ("operator", "near")
-SETTINGS = {"speed": "operator", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+READY_PLANS = ("off", "on")  # ready plans (roplay.runtime.g2.ready_plans): off until the robot's eyes can name a kept frame
+SETTINGS = {"speed": "operator", "ready_plans": "off", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
@@ -564,6 +565,8 @@ class Console:
                 out["endpoint"] = d["endpoint"]
             if d.get("speed") in SPEEDS:
                 out["speed"] = d["speed"]
+            if d.get("ready_plans") in READY_PLANS:
+                out["ready_plans"] = d["ready_plans"]
             for k in ("local_model", "edge_model"):
                 if isinstance(d.get(k), str) and len(d[k]) < 200:
                     out[k] = d[k]
@@ -652,7 +655,7 @@ class Console:
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role", "--eyes", "--speed") \
+                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -674,7 +677,8 @@ class Console:
                 if sc["id"] == "cleanup":
                     out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
                     if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
-                        out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator")]
+                        out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator"),
+                                "--ready-plans", self.settings.get("ready_plans", "off")]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or _model("turn")]
 
@@ -722,6 +726,9 @@ class Console:
             elif k == "speed":
                 if v not in SPEEDS:
                     return await self.refuse(ws, cmd, f"speed is one of {', '.join(SPEEDS)}")
+            elif k == "ready_plans":
+                if v not in READY_PLANS:
+                    return await self.refuse(ws, cmd, f"ready_plans is one of {', '.join(READY_PLANS)}")
             elif k in ("local_model", "edge_model"):
                 if v not in {m["id"] for m in self.models().get(k[:-6], [])}:
                     return await self.refuse(ws, cmd, f"no model {v!r} on the robot")

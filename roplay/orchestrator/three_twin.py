@@ -620,7 +620,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
             return
         w0 = time.time()
         time.sleep(0.5)  # (the loop notices what the last request changed)
-        got = t.ready.wait_ready(ready_wait_s)
+        # (a request of one item ends at the start pose: those plans are all it can use; an order: every ending)
+        got = t.ready.wait_ready(ready_wait_s, endings=(False,) if requests == "single" else None)
         idle_waits.append({"before": label, "waited_s": round(time.time() - w0, 1), "ready": bool(got),
                            "plans": {k: v.get("ok") for k, v in t.ready.summary()["plans"].items()}})
 

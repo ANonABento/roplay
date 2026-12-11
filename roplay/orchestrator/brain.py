@@ -438,6 +438,11 @@ class Brain:
             self._tell(r)
             self.msgs.append({"role": "tool", "tool_call_id": cid,
                               "content": f"[{r.status}] {r.say}\n{self._state()}"})
+            if (r.data or {}).get("readback_while") and not self.cancel.is_set():
+                # D8: the order said back as the arm starts -- the decider goes on to fetch in this turn; a no or a
+                # correction is a barge-in (the arm holds, their words come next)
+                turn.readback = turn.readback or "while_moving"
+                self._harness_says(turn, r.data["readback_while"])
             if (r.data or {}).get("readback"):
                 if not self.cancel.is_set():
                     # the order was written down: the harness reads it back and the person answers next (no motion

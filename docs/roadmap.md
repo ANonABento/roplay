@@ -77,6 +77,15 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    ~1-2 s), the always-ready scene (looks kept fresh in the background), start moving while the last cm are
    checked; the **live obstacle watch** (LiDAR + head depth, any new or moving thing; speed from separation),
    which also keeps the ready scene valid. Target ~1-3 s words -> first motion, ~8-12 s pick + drop.
+   **Pre-planning built (12-10, twin; `docs/research/preplanning_1210.md`):** ready plans (`roplay/runtime/g2/ready_plans.py`):
+   while idle a background loop keeps a look fresh and rehearses a pick + drop of every item on it (one niced forked
+   worker at a time, called off the moment the session needs the CPU; paused while a turn, a tool, speech or motion runs);
+   the look step claims the plan for the item the words name and the pick uses it only if the rehearsal it would run now
+   is the same (look within the profile's age limit and after the last motion, scene unchanged near the path within the
+   eyes' measured 4 mm repeat, joints within START_TOL, same settings / code / grip memory), else today's path. Setting
+   `ROPLAY_READY_PLANS` / console `ready_plans`, default off: the robot's eyes can't yet name a phrase on a frame they
+   already took (the warm worker's next step). D8 (read back while starting) behind `ROPLAY_READBACK_WHILE_MOVING`, off.
+   Bench results: see the research page.
 3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat, the capture session at this table
    (answer key ready) with the gripper bench and 10-20 teleop picks (physics + grip priors).
 4. **Try:** demo 1 on the robot, three items in a row.

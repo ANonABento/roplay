@@ -111,6 +111,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",
                     help="--brain tools, cleanup / ping_pong (demo 1): the table job on a simulated robot, or the "
                          "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
+    ap.add_argument("--ready-plans", choices=["on", "off"], default=None,
+                    help="cleanup: keep a look fresh and every item's pick rehearsed in the background while idle "
+                         "(roplay.runtime.g2.ready_plans; $ROPLAY_READY_PLANS; default off)")
     ap.add_argument("--speed", choices=["near", "operator"], default="near",
                     help="--arm real: near = the NEAR caps (0.3 rad/s, link points 0.25 m/s); operator = the class "
                          "speeds with only the operator at the e-stop near the robot (ROPLAY_OPERATOR_ONLY=1, loud; "
@@ -414,6 +417,10 @@ def main(argv=None):
 
         # a real word over the robot holds the arm too (while it moves): with the words that held it (S8)
         interrupt.on("hold", lambda: live_table() is not None and live_table().reflex.trip(interrupt.hold_why))
+        # speech (a possible barge-in or a real word): the ready-plan loop starts no new background work for a moment
+        for ev in ("pause", "hold"):
+            interrupt.on(ev, lambda: live_table() is not None and hasattr(live_table(), "ready_hold")
+                         and live_table().ready_hold("the person is speaking"))
         # the job in progress (a tool that may move the arm): while it runs, only a stop word, a correction or
         # words naming an item / the bin stop it; other speech is answered after it (12-08 decision, VO-01/02)
         interrupt.job = lambda: getattr(live_respond(), "tool_running", lambda: None)()
@@ -584,6 +591,8 @@ def _build_brain(args, prof, face, ending=None):
             dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))  # Gemma on Edge-LLM (models.yaml)
             try:
                 eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
+                if getattr(args, "ready_plans", None) is not None:  # (TableLive.open reads it)
+                    os.environ["ROPLAY_READY_PLANS"] = "1" if args.ready_plans == "on" else "0"
                 if args.speed == "operator":  # read once when the arm is made (speed_policy.operator_only: loud)
                     os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,

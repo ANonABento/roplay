@@ -475,7 +475,11 @@ class ToolBox:
         rb = self.readback
         if rb is not None:
             left = self._missing()
-            if rb.needed(left):  # say it back; nothing that moves runs before the person's yes
+            if rb.needed(left) and rb.may_start(left) is None:  # D8 (flag, off by default): said as the arm starts
+                data["readback_while"] = rb.announce(left)
+                notes.append(f"Said back to the {self.words['who']} as you start: {data['readback_while']!r}. Fetch "
+                             f"now; if they say no or correct it, the arm stops and their words come next.")
+            elif rb.needed(left):  # say it back; nothing that moves runs before the person's yes
                 data["readback"] = rb.ask(left)
                 notes.append(f"Read back to the {self.words['who']}: {data['readback']!r}. Wait for their answer "
                              f"(nothing moves before their yes).")

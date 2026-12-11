@@ -449,6 +449,9 @@ class TableLive:
                     r.exit()
 
         self.brain.hear = hear
+        rb = getattr(self.brain.tb, "readback", None)
+        if rb is not None:  # D8 (ROPLAY_READBACK_WHILE_MOVING, off by default): words clear + a ready pick -> say it
+            rb.start_while = self.ready.words_clear  # back as the arm starts
         self.ready.start()
         self.out["ready_plans"] = {"on": True}
         log.info("[voice] ready   ready plans on: a look kept fresh and every item rehearsed while idle")

@@ -212,3 +212,23 @@ def test_twin_eyes_kept_frame_names_as_a_look_does(tmp_path):
     from roplay.runtime.g2.freshlook import look_time
 
     assert abs(look_time(kept.scene) - eyes.kept["t0"]) < 1e-3  # its capture time is the frame's
+
+
+def test_d8_read_back_while_moving_is_off_by_default_and_needs_clear_words():
+    from roplay.orchestrator import readback as R
+
+    rb = R.ReadBack()
+    assert rb.while_moving is False or R.WHILE_MOVING  # (off unless $ROPLAY_READBACK_WHILE_MOVING)
+    rb.while_moving = False
+    rb.start_while = lambda items: None
+    assert "off" in rb.may_start(["can"])  # the flag off: ask first, as today
+    rb.while_moving = True
+    rb.start_while = None
+    assert rb.may_start(["can"])  # no check of the words: ask first
+    rb.start_while = lambda items: "'the cap' is none on the table"
+    assert "cap" in rb.may_start(["cap"])
+    rb.start_while = lambda items: None
+    assert rb.may_start(["can"]) is None
+    said = rb.announce(["can"])
+    assert rb.pending is None and rb.confirmed == ["can"] and "can" in said and "?" not in said
+    assert rb.block("fetch") is None  # nothing waits: the fetch may run

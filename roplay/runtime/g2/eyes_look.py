@@ -577,7 +577,15 @@ class TwinEyes:
         r, fr = twin_look(meas, start, seed=self.seed, frames=frames or 1)
         view = build_scene(fr)
         seg = TwinSegmenter(r, meas)
-        ov = look_objects(view, seg)
+        try:
+            ov = look_objects(view, seg)
+        finally:
+            # the twin camera's renderer closed in this thread: the kept frame outlives this call and may be dropped in
+            # another thread, and a GL context left to the garbage collector there deadlocks on macOS (CGLLockContext,
+            # two threads; TableLive.twin_frame). Naming on the kept frame renders nothing (ov.enc is kept)
+            cams = getattr(r, "_cameras", None)
+            if cams is not None:
+                cams.close()
         self._n_kept += 1
         kept = {"t0": t0, "meas": meas, "ov": ov, "seg": seg, "frames": fr, "id": f"{os.getpid()}-{self._n_kept}"}
         self.kept = kept

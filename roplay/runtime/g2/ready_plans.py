@@ -579,7 +579,8 @@ class ReadyPlanner:
             lk = self.look
             return {"state": self.state, "priority": self.priority, "stats": dict(self.stats),
                     "look_age_s": round(time.time() - lk["t"], 1) if lk else None,
-                    "plans": {oid: p.receipt() for oid, p in self.plans.items()}, "skipped": dict(self.skipped),
+                    "plans": {f"{k[0]}{'/ready' if k[1] else ''}": p.receipt() for k, p in self.plans.items()},
+                    "skipped": dict(self.skipped),
                     "events": self.events[-60:]}
 
     # -- the session's signals ----------------------------------------------------------------------------------------
@@ -709,7 +710,7 @@ class ReadyPlanner:
             self.state = "ready"
             self.ready_evt.set()
             return False
-        self.state = f"rehearsing {job[0]} ({job[1]!r})"
+        self.state = f"rehearsing {job[0]} ({job[1]!r}{', ending at a ready pose' if job[2] else ''})"
         self._plan(*job)
         return True
 
@@ -757,8 +758,8 @@ class ReadyPlanner:
                "order": order, "named": {}, "paused": False, "scene": None}
         # the last look's plans, confirmed on this one (their phrase named on it, their things where they were)
         old = dict(self.plans) if self.look is not None else {}
-        kept_plans: Dict[str, ReadyPlan] = {}
-        for p in old.values():
+        kept_plans: Dict[Tuple[str, bool], ReadyPlan] = {}
+        for key, p in old.items():
             res = t.eyes.look_kept(p.phrase, kept)
             new["named"][p.phrase] = res
             if res.kind != "chosen" or not res.scene:
@@ -772,7 +773,7 @@ class ReadyPlanner:
                 self._event("plan dropped", item=p.oid, why=w)
                 continue
             p.confirmed.append(str(new["id"]))
-            kept_plans[p.oid] = p
+            kept_plans[key] = p
             self.stats["confirmed"] += 1
         if any(r.scene for r in new["named"].values()):
             new["scene"] = next(r.scene for r in new["named"].values() if r.scene)
@@ -782,13 +783,21 @@ class ReadyPlanner:
         self._event("look", secs=round(secs, 2), objects=len(objects), words=len(phrases), kept_plans=len(kept_plans))
         return True
 
-    def _next_job(self) -> Optional[Tuple[str, str]]:
+    def endings(self) -> Tuple[bool, ...]:
+        """The plans each item gets: ending at the start pose (a request of one item: rehearsed first for every item),
+        then -- when the session waits at a ready pose between an order's items -- ending at a ready pose (the first
+        item of an order with more to come: the next item's rehearsal starts where today's would)."""
+        sk = self.t.skills
+        return (False, True) if getattr(sk, "use_ready", False) and getattr(sk, "home_pose", None) else (False,)
+
+    def _next_job(self) -> Optional[Tuple[str, str, bool]]:
         lk = self.look
         if lk is None:
             return None
-        for oid in lk["order"]:
-            if oid not in self.plans and oid not in self.skipped:
-                return oid, lk["objects"][oid][0]
+        for ready in self.endings():
+            for oid in lk["order"]:
+                if (oid, ready) not in self.plans and oid not in self.skipped:
+                    return oid, lk["objects"][oid][0], ready
         return None
 
     def _named(self, lk: Dict[str, Any], phrase: str):
@@ -800,8 +809,9 @@ class ReadyPlanner:
                 lk["scene"] = res.scene
         return res
 
-    def _plan(self, oid: str, phrase: str) -> None:
-        """Rehearse a pick of `oid` (named by `phrase`) on the ready look, from the robot's joints now."""
+    def _plan(self, oid: str, phrase: str, ready: bool = False) -> None:
+        """Rehearse a pick of `oid` (named by `phrase`) on the ready look, from the robot's joints now, ending at the
+        start pose or (`ready`) at a ready pose by the table."""
         t, sk = self.t, self.t.skills
         lk = self.look
         res = self._named(lk, phrase)
@@ -824,7 +834,7 @@ class ReadyPlanner:
         memo = self._memo.setdefault(str(lk["id"]), {})
         t0 = time.perf_counter()
         word = phrase
-        got = self._rehearse(lambda: sk.plan_ahead(meas, oid, joints, memo=memo), oid)
+        got = self._rehearse(lambda: sk.plan_ahead(meas, oid, joints, memo=memo, ready=ready), oid)
         secs = time.perf_counter() - t0
         self.stats["rehearsals"] += 1
         self.stats["rehearse_s"] += secs
@@ -844,8 +854,9 @@ class ReadyPlanner:
                       scene_path=res.scene, meas=meas, inputs=inp, result=result, fp=fp, rehearse_s=secs, path=path,
                       near_m=near)
         with self._lock:
-            self.plans[oid] = p
-        self._event("planned", item=oid, phrase=phrase, ok=p.ok, secs=round(secs, 2),
+            self.plans[(oid, bool(ready))] = p
+        self._event("planned", item=oid, phrase=phrase, ends="ready pose" if ready else "start", ok=p.ok,
+                    secs=round(secs, 2),
                     why=None if p.ok else str(out.get("why"))[:160])
 
     def _rehearse(self, fn: Callable[[], Any], oid: str) -> Optional[Any]:
@@ -888,10 +899,32 @@ class ReadyPlanner:
             self._done.set()
 
     # -- the session's look step -----------------------------------------------------------------------------------------
-    def claim(self, word: str) -> Tuple[Optional[Any], Optional[ReadyPlan], Dict[str, Any]]:
-        """(the look named for `word`, its ready plan, a record) when the item the words name has a ready plan that
-        may be used now (the look fresh by the profile's limit, nothing moved, the scene as rehearsed); else
-        (None, None, record with `why_not`): the look step takes its own look, as before."""
+    def _usable(self, oid: str, res) -> Tuple[List[ReadyPlan], Optional[str]]:
+        """The passed plans of `oid` (each ending) whose table is unchanged on the look `res`, and why there are none."""
+        from roplay.sim.tabletop import load
+
+        with self._lock:
+            have = [p for e in (False, True) if (p := self.plans.get((oid, e))) is not None]
+        if not have:
+            return [], f"{oid} has no ready plan yet" + (f" ({self.skipped[oid]})" if oid in self.skipped else "")
+        ok = [p for p in have if p.ok]
+        if not ok:
+            return [], "its ready rehearsal didn't pass: rehearsing it again"
+        now = load(res.scene)
+        out, why = [], None
+        for p in ok:
+            w = scene_diff(p.meas, now, path=p.path, near_m=p.near_m, item=oid)
+            if w is None:
+                out.append(p)
+            else:
+                why = f"the table changed: {w}"
+        return out, (None if out else why)
+
+    def claim(self, word: str) -> Tuple[Optional[Any], Optional[List[ReadyPlan]], Dict[str, Any]]:
+        """(the look named for `word`, its ready plans -- each ending that passed, for the pick to choose from --, a
+        record) when the item the words name has a ready plan that may be used now (the look fresh by the profile's
+        limit, nothing moved, the scene as rehearsed); else (None, None, record with `why_not`): the look step takes
+        its own look, as before."""
         t = self.t
         rec: Dict[str, Any] = {"word": word}
         from roplay.runtime.g2.freshlook import LOOK_MAX_AGE_S
@@ -905,38 +938,64 @@ class ReadyPlanner:
                 res = self._named(lk, phrase)
             if res.kind != "chosen" or not res.chosen or not res.scene:
                 why = f"on the ready look {phrase!r} is {res.kind}"
+        plans: List[ReadyPlan] = []
         if why is None:
             oid = res.chosen
             rec["item"] = oid
-            if self._target == oid:  # being rehearsed now: its result comes sooner than a new rehearsal's
+            plans, why = self._usable(oid, res)
+            if not plans and self._target == oid:  # being rehearsed now: sooner than a new rehearsal would be
                 t_w = time.time()
                 self._done.wait(WAIT_INFLIGHT_S)
                 rec["waited_s"] = round(time.time() - t_w, 2)
-            else:
-                self.cancel("the person asked for another item")
-            with self._lock:
-                plan = self.plans.get(oid)
-            if plan is None:
-                why = f"{oid} has no ready plan yet" + (f" ({self.skipped[oid]})" if oid in self.skipped else "")
-            elif not plan.ok:
-                why = "its ready rehearsal didn't pass: rehearsing it again"
-            else:
-                from roplay.sim.tabletop import load
-
-                w = scene_diff(plan.meas, load(res.scene), path=plan.path, near_m=plan.near_m, item=oid)
-                why = f"the table changed: {w}" if w else None
+                plans, why = self._usable(oid, res)
+            self.cancel("the person asked for an item")  # (whatever else it was doing: the arm moves next)
         if why is not None:
             rec["why_not"] = why
             self.stats["not_claimed"] += 1
             self._event("not claimed", word=word, why=why)
             return None, None, rec
         with self._lock:
-            self.plans.pop(plan.oid, None)  # used once: the arm moves next
+            for e in (False, True):
+                self.plans.pop((plans[0].oid, e), None)  # used once: the arm moves next
         self.stats["claimed"] += 1
-        rec.update(used=True, **plan.receipt())
-        self._event("claimed", word=word, item=plan.oid, look_age_s=rec["look_age_s"])
-        return res, plan, rec
+        rec.update(used=True, endings=["ready pose" if p.inputs.get("ready") else "start" for p in plans],
+                   **plans[0].receipt())
+        self._event("claimed", word=word, item=plans[0].oid, look_age_s=rec["look_age_s"], plans=len(plans))
+        return res, plans, rec
 
-    def wait_ready(self, timeout: float) -> bool:
-        """Until every object on a fresh ready look has a plan (or `timeout` s): the bench's idle wait."""
-        return self.ready_evt.wait(timeout)
+    def words_clear(self, words: Sequence[str]) -> Optional[str]:
+        """D8 (the read-back said as the arm starts): why not (None: go) -- every word names exactly one thing on the
+        fresh ready look (none / several: the read-back asks first), and the first one's pick has a ready plan that
+        passed on a table unchanged since. Nothing is claimed here (the look step claims it)."""
+        from roplay.runtime.g2.freshlook import LOOK_MAX_AGE_S
+
+        lk = self.look
+        why = self.stale(lk, max_age=LOOK_MAX_AGE_S)
+        if why or not words:
+            return why or "nothing ordered"
+        first = None
+        for w in words:
+            phrase = self.t._phrase(w)
+            with self.t._eyes_lock:
+                res = self._named(lk, phrase)
+            if res.kind != "chosen" or not res.chosen:
+                return f"{phrase!r} is {res.kind} on the table"
+            first = first or res
+        plans, why = self._usable(first.chosen, first)
+        return None if plans else f"the first item's pick isn't ready ({why})"
+
+    def wait_ready(self, timeout: float, endings: Optional[Sequence[bool]] = None) -> bool:
+        """Until every object on a fresh ready look has a plan (or `timeout` s): the bench's idle wait. `endings`: only
+        these (e.g. (False,): ending at the start pose, all a request of one item can use); None: every one."""
+        if endings is None:
+            return self.ready_evt.wait(timeout)
+        t_end = time.time() + timeout
+        while time.time() < t_end:
+            lk = self.look
+            if lk is not None and self.busy() is None and self.stale(lk) is None and not any(
+                    (oid, e) not in self.plans and oid not in self.skipped for e in endings for oid in lk["order"]):
+                return True
+            if self.ready_evt.is_set():
+                return True
+            time.sleep(0.2)
+        return False
