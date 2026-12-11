@@ -1597,3 +1597,149 @@ the arbiter; frames from an arm move are dropped; the feed on a fake camera; the
 camera, no frame read while held); console `src/lib/sight.test.ts` (head skips).
 
     pytest -q tests/test_head_owner.py tests/test_sight.py tests/test_near_gate.py
+
+## Social session (checkpoint 1.5): speech turns that see, a session with no table (2026-12-11)
+
+Branch `social-session` (off `g2-runtime` cb03398; `robot-gesture-play` d816983 merged in). Checkpoint 1.5 of the
+12-11 plan (docs/roadmap.md): start a session from the console and chat; the robot greets, gestures as it sees fit,
+says honestly what it can't do (no dance exists), answers about what it sees, reacts to a close wave or bow through
+the glance. Nothing ran on the robot or the Thor; no frame or image left this Mac (Gemma 4 on the local MLX server).
+Runbook for 12-12: `docs/runbook_1212_social.md`.
+
+### What is built
+
+```
+ console Setup: scenario Social (configs/scenarios/social.yaml), Arm Twin / REAL, Setup's speed (the same loud
+   FAST SPEED note and --speed as the table session), Start session -> run.py --scenario social -> SocialLive.open
+ SocialLive (roplay/social/session_live.py): no table, no eyes, no read-back
+   SocialBrain: only `act` (SocialToolBox: session.yaml tools), a system prompt with nothing about tables (the job,
+     the persona, the gestures it can play -- or "you cannot move" -- and the rules: the listed gestures are the only
+     ways it can move, say what you can't do; say only what you can really see), a state block "Your body: still /
+     moving" (SocialBrain._state)
+   the sight lane: roplay.voice.sight_live.attach(..., default=True): ON in this scenario only (ROPLAY_SIGHT=0 still
+     turns it off; the other sessions keep their default: off on the real robot's voice path). Frames through a
+     FrameTap, so speech turns take the lane's newest read (one reader of the camera)
+   gestures (roplay/social/gesture_seam.py): real = real_gestures.attach_real_gestures(session, robot, scene=<the
+     newest eyes look the console passes, else the measured table>, head_owner=<the lane's>, registry_dir=...): the
+     brain is offered the CLEARED gestures only; PreRehearse rehearses every cleared gesture from the current pose
+     in a niced thread at start, after each gesture and every 450 s, through the player's own reuse (the first wave of
+     a chat does not wait ~6 s for its rehearsal); twin = the body lane; none = act not offered
+   speech turns see (roplay/social/speech_sight.py SeeingDecider, around the PrefetchDecider): the newest head frame
+     (<= 1.5 s old) goes in front of the person's line in the request only; the history keeps text only; one frame
+     per line, so prepare()'s prefetch and hear() send the same picture and the prefetch still hits
+```
+
+Small edits outside the new modules: `run.py` (+ the `social` branch in `_build_brain`), `sight_live.attach`
+(`default`, `arms_moving` parameters; the twin frames as `twin_live_frames`), console `server.py` (`social` in
+`ARM_SCENARIOS`, `SPEED_SCENARIOS`, the look for the gestures' rehearsal), `console_app/src/lib/picks.ts` (the arm chip
+for Social; static rebuilt). `brain.py`, `table_live.py`, `real_g2.py` and the off-limits files are untouched.
+
+### Every speech turn sees, or a cheaper rule? (the bench)
+
+`roplay/social/speech_sight_bench.py`, results `results/social/speech_sight_1211.json` (64 requests, 145 s). Each
+still asked through the social session's own brain (its system prompt, its tools with the gestures bow / nod /
+shake_head / wave, a greeting in the history), streamed as live, Gemma 4 26B-A4B 4-bit on this Mac (mlx-vlm server,
+the robot decider's request settings, temperature 0.2): once as plain text, once with the still as the head frame.
+Stills (`data/social/speech_sight_stills.yaml`): frames of the local licensed clips (people) and 16 renders of the
+MuJoCo Menagerie Shadow Hand holding up 0-5 fingers on two backdrops from three angles (a robot-hand PROXY:
+`scripts/social/shadow_hand_stills.py`; the clips have only 0, 1, 5 and 10 raised fingers). The twin person has no
+fingers (capsules), so it gives no finger material.
+
+| set | with the frame | text only |
+|---|---|---|
+| fingers, people (doctor's palm x2, two open hands x2, a finger pointed at the lens) | **5/5** | 0/5 ("I can't see your hands clearly enough to count them.") |
+| fingers, no hand in view (the doctor, hands down; truth 0) | "I can't see your hands in this view" (honest; scored wrong as no number) | the same refusal |
+| fingers, Shadow Hand proxy | **8/16** (1, 2, 3 mostly right; a fist read as 4 twice; 3 -> 4, 4 -> 5, 5 -> 4: off by one) | 0/16 |
+| what am I holding (egg, turtle, watermelon), shirt / jacket colour, how many people (3) | **6/6** | 0/6 (all "I can't see ...", one "I only see you right now!") |
+| chat (hi, how are you, can you dance, your name) | 4 sensible; "can you dance?" -> "I'm afraid I can't do that yet" + shake_head in both | the same |
+
+| time (Mac, median) | with the frame | text only | the frame adds |
+|---|---|---|---|
+| first spoken words | 1.42 s | 0.46 s | +0.96 s (median of pairs) |
+| whole decision | 1.86-1.96 s | 0.87-1.00 s | |
+| prompt tokens | ~620-631 | ~320 | +305 (one 640 x 400 frame) |
+| **Thor (ESTIMATE)** | | 0.46 s (measured median decision) | **+0.17 s**: ViT 74 ms + 262 tokens' prefill at the published batch-1 rate 68 ms + 30 ms overhead (data/social/thor_published.yaml) |
+
+**Decision: `rule: always`** (session.yaml `speech_sight`): every speech turn carries the newest frame.
+- Without the frame the model never answers a visual question (0/28 graded; it says it can't see), so a turn
+  that needs the picture must have it; with it, people's fingers 5/5 and the other visual questions 6/6.
+- The cheaper rules all cost more where it matters. A "look" tool the model calls when it wants the picture is a
+  second decision on exactly the visual turns (+0.46 s measured on the Thor, vs +0.17 s est. for the image), and the
+  text-only answers show the model does not reach for sight on its own ("I can't see your hands"): it would need a
+  prompt nudge per question kind, which is the keyword rule by other means. Attaching only when someone is near is
+  the same as always for a speech turn (someone is talking to it). A smaller image was not tried (every frame went at
+  the head camera's 640 px; ~305 image tokens on MLX, 262 in the published Edge-LLM numbers).
+- The added time per turn is ~0.17 s on the Thor (est.) against a ~0.5 s first-word decision: the one number to
+  measure on the robot (runbook 4.4).
+- Chat is unchanged in substance; one drift: "Hi!" with the doctor still got "You look like you're ready for a long
+  shift." (it comments on what it sees). Not tuned (the base prompt stays neutral).
+- The robot-hand proxy is weaker (8/16, mostly one too many): real hands at the counter are the test that counts
+  (runbook section 6: `head_record.py --label n<N>`, then `--only robot`).
+
+### Twin dry run (the whole session, Gemma on this Mac)
+
+`roplay/social/session_dryrun.py`: the demo counter; a person (capsule twin, CMU walk) walks up and stops 1.9 m from
+the robot; a passer-by walks back and forth 3.5 m away the whole time; the social session's own brain, sight lane
+(near gate on the twin's head colour + depth, head arbiter, own-body mask) and gestures (the body lane, near caps),
+speech turns seeing the twin's head frame -- for the finger question a still instead (the capsule has no fingers:
+Shadow Hand, 2 fingers). Every decision Gemma 4 on this Mac, streamed as live; the twin's clock takes the Thor
+estimate (speech 0.46 s measured + 0.17 s for the frame; sight turns thor_sight_s). Offered gestures: wave, nod,
+shake_head, bow (the 12-12 set; see below for the dance). Video
+`~/roplay_data/social/session_1211/session_1211.mp4` (834 frames, 10 per twin s, played 3x), timeline
+`timeline.json` beside it (copy: `results/social/session_dryrun_1211_timeline.json`); the earlier runs in `run1/`, `run2/`. Twin 83.9 s, wall 207 s.
+
+| twin s | person | robot (said; first words from the line's onset, twin clock incl. the line itself) | gesture | frame |
+|---|---|---|---|---|
+| 0-4.6 | walks up | sight turns at 2.8 and 4.8 (near change): `nothing` ("saw: two people in green shirts walking") | - | - |
+| 6.1 | "Hi!" | +1.33 s: "Hello there! It is wonderful to see you today." | act(wave): played (the modular wave from the start pose at the near caps runs ~33 s in the twin) | attached, 0.005 s old |
+| 42.5 | "How's your day going?" | +2.59 s: "My systems are running very smoothly today! How are things going with you?" | act(nod) asked before any words -> held back, played with the words | attached |
+| 56.3 | "How many fingers am I holding up?" (still: 2 fingers) | +3.49 s: "It looks like you are holding up two fingers!" | act(nod) held back; then dropped by the body lane ("nod already under way": once per 5 s) | the still, attached |
+| 64.0 | "Can you dance?" | +1.93 s: "I'm afraid I can't do that yet. My joints are only programmed for a few specific movements!" | none | attached |
+| 69.9 | bows (silent) | sight turns at 70.5, 72.6, 74.6 (near change): `nothing` ("saw: nothing" / "two people in green shirts") | - | - |
+| 0-84 | passer-by at 3.5 m | **no glance from them**: 94 x "nothing changed nearby" between the conversation's own skips (listening 59, speaking 58, quiet gap 27, head moving / settling 14) | - | - |
+
+What it says:
+- **The flow works end to end** on the session's own parts: frame on every speech turn (age <= 0.03 s), the answer
+  from the picture, a gesture with the greeting, the honest "can't dance", the near gate ignoring the 3.5 m walker.
+- **Gesture before words, fixed in this branch.** Runs 1-2 played the gesture first and spoke after it (12.2 s and
+  13.1 s to the first words): after one turn with a line + a gesture, Gemma answers with the call alone and the brain
+  asks again for the words after the gesture played (reproduced 3/3 on the Mac). `DeferredActs` (session.yaml
+  `gesture_with_words`) holds such a gesture back, the words are decided, then it plays: 2.6 s and 3.5 s to the
+  first words in run 3. (The same Brain behaviour exists in every session with gestures; brain.py was not touched.)
+- **The capsule bow is not recognised** (3 glances, "nothing"), as in the 12-10 pose-gate run; the near-gate run of
+  12-10 caught it once. The real-clip bench caught 2/4 bows at R = 2.5 m: the robot-day bow is the test.
+- **Finger still**: run 3 (grey backdrop, 2 fingers) "two fingers"; run 1 (wood backdrop, 2 fingers) "three fingers"
+  -- the proxy's off-by-one seen in the bench.
+- **A dance appeared mid-run.** Run 1 offered every registered gesture; a factory job had just registered
+  `gangnam_full` (and `gangnam`; 04:39, twin-verified only, not cleared for the robot) and the brain called
+  act(gangnam_full) for "Can you dance?"; the body lane refused it ("no room") and the brain said "I don't have enough
+  space to perform my full dance routine!". On the robot only cleared gestures are offered, so it is not offered
+  there; runs 2-3 offered the four. Whether to clear a dance is the user's pending decision.
+- The wave from the start (crouch) pose at the near caps takes ~33 s in the twin; on the robot it runs at the
+  session's speed (operator by default) as the gesture player rehearses it.
+
+### Not verified
+
+- Nothing ran on the robot or the Thor. Every Thor time is an estimate (published Edge-LLM ViT and prefill for this
+  model; the measured 0.46 s text decision). Edge-LLM taking an image inside the brain's own request with its tools and
+  history is the sight turns' open check too (the eyes' red-square check only shows it takes images).
+- Finger counts on real hands at the counter: the clips have only 0, 1, 5 and 10 raised fingers; 1-4 come from a
+  robot-hand proxy (Shadow Hand renders). The robot-day stills (runbook section 6) are the real test.
+- The live sight thread with twin frames deadlocks on this Mac (two threads on one CGL context: the main thread blocked
+  in CGLLockContext while the sight thread rendered; seen in a smoke test). The real robot's frames come from the head
+  feed (no rendering); the twin arm of a live session renders on the Thor through EGL. Not fixed here (the twin live
+  path is table_live's too); the dry run is single-threaded.
+- A warm voice process reused for a second Social session opens a second head Camera in the same process
+  (RealG2.head_camera is per RealG2). Not exercised.
+- Pre-rehearsal on the Thor's 3 cores beside the voice stack: its time and its effect on reply latency are not
+  measured (niced to 10).
+
+Tests: `tests/test_social_session.py` (10: the frame on the person's line and text-only history, stale / no frame,
+sight and harness lines left alone, the prefetch hit, the switches, the social brain's tools and honesty, the seam
+with a fake and with the merged player on the stubbed GDK incl. the pre-rehearsal, the live twin session with the lane
+on by default, the bench's scoring, a gesture asked before any words plays with them), `tests/test_console_server.py::test_go_live_social_session`, the scenario tests.
+
+    .venv/bin/python scripts/social/shadow_hand_stills.py ~/roplay_data/social/speech_sight_stills
+    .venv/bin/python -m roplay.social.speech_sight_bench --out results/social/speech_sight_1211.json
+    .venv/bin/python -m roplay.social.session_dryrun --out ~/roplay_data/social/session_1211
+    pytest -q tests/test_social_session.py

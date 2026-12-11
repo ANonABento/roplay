@@ -101,7 +101,11 @@ the variable in the console's environment however you start it). A console resta
    count said and the strip time; the bench (section 6) re-runs on those frames. Also "What am I holding?" with a can,
    "What colour is my shirt?".
 5. **Chat**: "Hi!" (a reply; a gesture if the model picks one), small talk, "Can you dance?" (pass: it says it can't;
-   it must not claim a dance or call one: there is no dance in the registry).
+   it must not claim a dance). Note: a twin-only dance, `gangnam_full` (and `gangnam`), appeared in
+   `registry_modular` on 12-11 04:39 from a factory job; it is not cleared for the robot, so the session does not
+   offer it. Do not clear it in the Library for this checkpoint: the dance source is the user's open decision. When a
+   gesture comes as the model's whole answer, it plays as the words are spoken, not before them (`[voice] social  nod
+   asked before any words: it plays with them`).
 6. **Gestures in the chat** (after section N cleared them): "Can you wave?" -> the wave at the session's speed from
    the kept rehearsal (log: `[voice] gesture wave: done (Did wave.)`, no long pause before it; then a new
    `pre-rehearsed` pass from the pose after it). A bow is refused on the robot (torso not cleared): the player's
@@ -121,7 +125,10 @@ the variable in the console's environment however you start it). A console resta
   `ROPLAY_SIGHT=0` (chat and seeing speech turns stay); seeing turns misbehaving: `ROPLAY_SPEECH_SIGHT=0`.
 - **Known:** a warm voice process reused for a second Social session opens the head camera again in the same process
   (RealG2.head_camera is per RealG2): if the second session's feed line shows no frames, END SESSION and start fresh
-  (`live.sh stop`, then Start session).
+  (`live.sh stop`, then Start session). In the twin the glance did not recognise the capsule person's bow (3 glances,
+  "nothing"; the 12-10 run caught it once): a real bow at the counter is the test (the clip bench caught 2 of 4 bows
+  at R = 2.5 m). The model sometimes comments on how the person looks ("You look like you're ready for a long
+  shift."): it sees the picture on every turn.
 
 ## 6. What to record
 
