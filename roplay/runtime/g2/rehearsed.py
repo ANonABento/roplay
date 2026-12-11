@@ -188,6 +188,7 @@ class RehearsedSkills(SimSkills):
 
         names = list(self.P.joints)
         if joints is None:
+            self.head_settled()
             joints = dict(zip(names, self.r.joint_positions(names), strict=True))
         if isinstance(look, str):
             look = self.look_meas
@@ -205,6 +206,24 @@ class RehearsedSkills(SimSkills):
                 "runs": runs, "avoid": sorted(avoid), "cap_rad_s": session_cap_rad_s(self.P, robot=self.r),
                 "rest": dict(self.home_pose) if self.home_pose else None,
                 "ready": bool(self.then_ready and self.use_ready) if ready is None else bool(ready)}
+
+    def head_settled(self) -> Optional[str]:
+        """Before reading the joints a rehearsal starts from: wait while an eyes look's head is still turning back
+        (motion_gate.head_busy / wait_head, 12-11; as pick_place does), so the twin's head isn't planned mid-turn
+        beside the arms. Returns why it couldn't wait (the joints are read anyway: START_TOL / a ready plan's joint
+        check catch a head that moved on), else None."""
+        gate = getattr(self.r, "gate", None)
+        busy = getattr(gate, "head_busy", None)
+        if busy is None or busy() is None:
+            return None
+        try:
+            gate.wait_head(gate=False)
+            return None
+        except Exception as e:  # noqa: BLE001 -- MotionStopped after its bound: said, never a crash
+            import logging
+
+            logging.getLogger("roplay.voice").warning("[voice] arm     the head is still turning back: %s", e)
+            return str(e)
 
     def run_rehearsal(self, inp: Dict, memo=None) -> Tuple[Dict, List[Dict], List[Tuple]]:
         """The rehearsal runs of `inp` (rehearsal_inputs), one after another until one passes: (the last run's

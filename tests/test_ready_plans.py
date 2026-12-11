@@ -214,6 +214,25 @@ def test_twin_eyes_kept_frame_names_as_a_look_does(tmp_path):
     assert abs(look_time(kept.scene) - eyes.kept["t0"]) < 1e-3  # its capture time is the frame's
 
 
+def test_rehearsals_and_ready_plans_wait_for_the_head_to_come_back():
+    """(12-11 head return) a look's head still turning back: the rehearsal waits before reading its start joints, and
+    the background loop does no work (the head joints are part of every plan's start pose: mismatch holds them)."""
+    from roplay.runtime.g2.rehearsed import RehearsedSkills
+    from roplay.voice import table_live as TL
+
+    calls = []
+    gate = SimpleNamespace(head_busy=lambda: "capture_view.py pid 1, back in ~2 s",
+                           wait_head=lambda gate=True: calls.append(gate) or 1.5)
+    assert RehearsedSkills.head_settled(SimpleNamespace(r=SimpleNamespace(gate=gate))) is None and calls == [False]
+    t = TL.TableLive.__new__(TL.TableLive)
+    t.__dict__.update(_closed=False, down=None, brain=SimpleNamespace(tb=SimpleNamespace(world=SimpleNamespace(holding=None))),
+                      skills=SimpleNamespace(held=None, activity=""), reflex=SimpleNamespace(paused_at=None), eyes=object(),
+                      robot=SimpleNamespace(gate=gate))
+    assert "head" in t.ready_idle()
+    gate.head_busy = lambda: None
+    assert t.ready_idle() is None
+
+
 def test_an_aged_ready_look_keeps_its_plans_for_the_new_look_to_confirm():
     sess = SimpleNamespace(_moves=3, real=False, look_secs=[])
     pl = rp.ReadyPlanner(sess, relook_s=10.0)

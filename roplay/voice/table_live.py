@@ -487,6 +487,9 @@ class TableLive:
             return "the system is paused"
         if self.eyes is None:
             return "no eyes"
+        busy = getattr(getattr(self.robot, "gate", None), "head_busy", None)
+        if busy is not None and (why := busy()) is not None:  # (12-11) a look's head still turning back: the
+            return f"the head is turning back ({why})"  # plans' start joints (the head's too) wait for it
         return None
 
     def ready_words(self) -> List[str]:
