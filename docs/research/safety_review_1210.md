@@ -86,6 +86,13 @@ time (12-08 twin: 563 of 771 s).
 **Proposal:** raise them in the twin (e.g. 0.25 / 0.15 / 0.4 m/s), check the tube and the grip outcomes, then
 the robot.
 **Decide:** yes / no (twin first).
+**Bench 12-10** (`results/dynamic_speed_1210b`, the kept demo scenes, 10 x 3 items; after fixing the bench's gate
+folder): NEAR 8/10 three in a row, 28/30, 27.1 s/item (= the 12-08 reference); operator speed 7/10, 27/30,
+14.3 s/item, tube max 30 mrad, no safety stops; operator + hand scale 2.5: identical (14.1 s). **The hand-line
+caps don't bind**: at operator speed the approach class (0.4 rad/s, 1.0 rad/s²) is 427 of 636 class-seconds.
+`hand_speed_scale` stays 1.0 (no gain). The one extra miss at operator speed (demo_table 0 and 4: the cube) is
+the gap widening with speed (20 -> 26 mm at 1.5 rad/s, D7 of the inventory): the reach to a near-edge cube
+fails by 55 mm. Next speed knobs: the approach class, and the gap from measured error (D6).
 
 ### D6. Clearance gaps from measured error, not guesses
 **Now:** 20 mm rehearsal gap, 23 mm planner gap, 30 mm trunk gap and a 10 mm lean-sag allowance (D2, D10-D12),
