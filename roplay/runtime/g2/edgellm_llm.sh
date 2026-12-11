@@ -21,11 +21,16 @@
 # (EDGELLM_MEM_MAX, default 60G, no swap), so a build that runs out is killed alone, never the robot stack.
 NICE=${ROPLAY_LLM_NICE:-5}
 E=${EDGELLM_DIR:-/data/roplay/edgellm}
+# EDGELLM_VENV: another Edge-LLM venv on the same TensorRT libs (e.g. $E/venv16-0121 for 0.12.1).
+# BAKEOFF_PORT=18091: a candidate beside the demo brain -- its own pid/log (serve-18091.*), and
+# start/stop never touch the boot service or :18090.
 if [ "${TRT:-13}" = 16 ]; then V=$E/venv16 X=$E/x16/usr; LIB=$X/lib/aarch64-linux-gnu:$X/local/cuda-13.2/targets/sbsa-linux/lib
 else V=$E/venv X=$E/x/usr; LIB=$X/lib/aarch64-linux-gnu:/usr/local/cuda/lib64; fi
-PID=$E/serve.pid LOG=$E/serve.log PORT=${BAKEOFF_PORT:-18090}
+V=${EDGELLM_VENV:-$V}
+PORT=${BAKEOFF_PORT:-18090}; SFX=; [ "$PORT" = 18090 ] || SFX=-$PORT
+PID=$E/serve$SFX.pid LOG=$E/serve$SFX.log
 UNIT=roplay-edgellm
-stop() { systemctl --user is-active -q "$UNIT" 2>/dev/null && systemctl --user stop "$UNIT"
+stop() { [ -z "$SFX" ] && systemctl --user is-active -q "$UNIT" 2>/dev/null && systemctl --user stop "$UNIT"
          [ -f "$PID" ] && kill "$(cat "$PID")" 2>/dev/null; rm -f "$PID"; sleep 3; }
 health() { env -u LD_LIBRARY_PATH /usr/bin/curl -s "127.0.0.1:$PORT/v1/models"; }
 # the demo brain (the boot service's model)

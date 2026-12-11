@@ -76,7 +76,12 @@ def main(argv=None) -> int:
                     help="--real: the eyes look may be at most this old (s)")
     ap.add_argument("--tube", type=float, default=None,
                     help="--real: how far (rad, worst joint) real commands may get from the rehearsed path")
+    ap.add_argument("--stop-at", choices=("pregrasp",), default=None,
+                    help="--real: the reach check -- run the rehearsed reach only as far as the pre-grasp (the "
+                         "fingers never close), hold, take one shot from every camera, then home the rehearsed way")
     args = ap.parse_args(argv)
+    if args.stop_at and not args.real:
+        ap.error("--stop-at needs --real (without it nothing moves anyway: the rehearsal alone runs)")
 
     log = {"item": args.item, "t": time.strftime("%Y-%m-%d %H:%M:%S"), "argv": list(argv if argv is not None else sys.argv[1:]),
            "scene_file": str(Path(args.scene).resolve()), "models": _models()}
@@ -248,6 +253,21 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
         meas_rec = MeasuredRecorder(robot, read_all, sk)  # logging only: samples in each command's slack
         out: dict = {"item": args.item, "ok": False, "why": "not finished"}
         log["real"] = out
+        if args.stop_at == "pregrasp":
+            try:
+                out = reach_check(args, robot, sk, reh, meas, home, arms, log)
+            except (MotionStopped, SafetyViolation) as e:
+                out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}", "held_for_operator": True}
+                print("[reach] stopped: the arm holds where it is; --recover brings it home", flush=True)
+            finally:
+                robot.set_tube(None)
+                meas_rec.detach()
+                out["traj"] = meas_rec.to_dict()
+                out["safety"] = robot.receipt()
+                log["real"] = out
+            print(f"[reach] {out.get('why') or 'done'}", flush=True)
+            print(f"[safety] {_receipt_line(out['safety'])}", flush=True)
+            return 0 if out.get("ok") else 1
         try:
             from roplay.motion.grasp_search import RehearsedGrip
 
@@ -301,6 +321,82 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
         return 0 if out.get("ok") else 1
     finally:
         robot.release()
+
+
+def pregrasp_cut(seg):
+    """The rehearsed reach (rehearse.rehearsed_segment "pick:reach": one blended motion through the pre-grasp
+    into the grasp) cut where the line into the grasp begins: the samples up to and including the first one
+    marked "pick:grasp" (the hand at the pre-grasp). The rehearsal's timing is dropped ("_t", "_stage"), so
+    _replay times the same waypoints again and the arm comes to rest at the cut instead of stopping mid-motion.
+    None if the segment never reaches the grasp stage (nothing to cut at: don't guess)."""
+    if not seg:
+        return None
+    k = next((i for i, w in enumerate(seg) if str(w.get("_stage", "")).startswith("pick:grasp")), None)
+    if k is None or k < 1:
+        return None
+    return [{j: v for j, v in w.items() if not j.startswith("_")} for w in seg[:k + 1]]
+
+
+def reach_check(args, robot, sk, reh, meas, home, arms, log) -> dict:
+    """The reach check (runbook stage 2: the real hand-to-item error): the rehearsed reach as far as the pre-grasp,
+    within the rehearsal's tube; the fingers never close. Holds there, takes one shot from every camera (head depth +
+    colour, both wrists: capture_view, read-only) with the joints, then goes home the rehearsed way (straight up,
+    then home: rehearse_recover_now, with the item still in the twin). selfcal / the wrist image say the error."""
+    import subprocess
+
+    from roplay.sim.rehearse import recover, rehearsed_segment
+
+    out: dict = {"item": args.item, "ok": False, "why": "not finished", "check": "reach to pre-grasp"}
+    arm = ((reh.get("pick") or {}).get("data") or {}).get("arm") or (arms[0] if len(arms) == 1 else None)
+    cut = pregrasp_cut(rehearsed_segment(reh.get("traj"), "pick:reach"))
+    if not arm or not cut:
+        out["why"] = "refused: no rehearsed reach to cut at the pre-grasp (or no arm named)"
+        return out
+    robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
+    last = sk._replay(cut, arm, "reach_check")
+    robot.set_tube(None)
+    if last is None:
+        out["why"] = "refused: the arm isn't where the rehearsed reach starts (nothing moved)"
+        return out
+    robot.end_servo()
+    robot.settle_time()
+    names = list(robot.profile.joints)
+    at = dict(zip(names, robot.joint_positions(names), strict=True))
+    out["at_pregrasp"] = at
+    out["cut_end"] = cut[-1]
+    errs = [abs(at[j] - cut[-1][j]) for j in cut[-1] if j in at]  # where it rests vs the cut's end
+    out["cut_err_mrad"] = round(max(errs) * 1e3, 1) if errs else None
+    shot_dir = DATA / "reach_check" / time.strftime("%Y%m%d_%H%M%S")
+    shot_dir.mkdir(parents=True, exist_ok=True)
+    import shlex
+
+    here = os.path.dirname(os.path.abspath(__file__))
+    note = f"reach check {args.item} ({arm} arm at the pre-grasp); scene {args.scene}"
+    # as eyes_scene._local_capture: the robot's own env and system python3 (the GDK's), not this venv
+    env = {k: v for k, v in os.environ.items() if k not in ("VIRTUAL_ENV", "PYTHONHOME", "PYTHONPATH")}
+    env["PATH"] = os.pathsep.join(p for p in env.get("PATH", "").split(os.pathsep) if not p.startswith(sys.prefix))
+    py = os.environ.get("ROPLAY_CAPTURE_PY", "python3")
+    cmd = (f"source ~/app/env.sh ~/app >/dev/null 2>&1; cd {shlex.quote(here)} && {py} capture_view.py "
+           f"{shlex.quote(str(shot_dir))} pregrasp --frames 5 --note {shlex.quote(note)}")
+    cap = subprocess.run(["bash", "-c", cmd], env=env, capture_output=True, text=True, timeout=90)
+    out["shots"] = str(shot_dir)
+    out["capture_rc"] = cap.returncode
+    if cap.returncode != 0:
+        print(f"[reach] capture failed (rc {cap.returncode}): {cap.stderr[-300:]}", flush=True)
+    else:
+        print(f"[reach] shots at the pre-grasp: {shot_dir}", flush=True)
+    rr = rehearse_recover_now(meas, at, home, torso=args.torso, arms=arms, drop=())
+    out["recover_rehearsal"] = rr
+    if not rr.get("ok"):
+        out.update(why=f"at the pre-grasp; the way home didn't rehearse cleanly ({rr.get('why')}): the arm holds; "
+                       f"--recover when it's clear", held_for_operator=True)
+        return out
+    recover(robot, sk, home, out)
+    home_ok = bool((out.get("recover") or {}).get("home_ok"))
+    out.update(ok=home_ok and cap.returncode == 0,
+               why=None if home_ok and cap.returncode == 0 else
+               ("home, but the capture failed" if home_ok else f"the way home stopped: {out.get('recover')}"))
+    return out
 
 
 def rehearse_recover_now(meas, joints_now, home, torso=False, arms=None, drop=()) -> dict:

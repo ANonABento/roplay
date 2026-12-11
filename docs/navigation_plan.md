@@ -24,7 +24,7 @@ the brain, built from a few small skills it doesn't see.
 | RealG2 base calls | `roplay/runtime/g2/real_g2.py:832-868` | refuse unless built with `base=`; the voice loop builds it without one (demo 1) |
 | brain tools `go_to` / `hand_over` | `roplay/orchestrator/tools.py:106,114`; refused on the robot in `roplay/runtime/g2/rehearsed.py:336` ("I don't drive yet") and by `_driver()` in `real_g2.py:839` | twin only |
 | venue = tables + stations (stand spot = table edge + standoff) | `configs/venues/demo_booth.yaml`, `demo_booth_shelf.yaml`; `roplay/sim/venue.py` | made-up numbers, not measured |
-| console Navigation pane: LiDAR from above, odometry trail, stations, hold-to-drive (1 s hold, release cancels) | `console_app/src/components/Navigation.tsx`, `console_app/src/nav.ts`; server `roplay/runtime/g2/console/server.py:573-766,1139-1173` | stations saved **in odometry**, tagged with the boot id (stale after every restart) |
+| console Operate minimap and drive pad: LiDAR from above, odometry trail, stations, hold-to-drive (1 s hold, release cancels) | [`Minimap.tsx`](../console_app/src/pages/operate/Minimap.tsx), [`DrivePad.tsx`](../console_app/src/pages/operate/DrivePad.tsx), [`nav.ts`](../console_app/src/lib/nav.ts), [`server.py`](../roplay/runtime/g2/console/server.py) | stations saved **in odometry**, tagged with the boot id (stale after every restart) |
 | object memory with last-seen pose + confidence decay | `roplay/storage/schemas.py:333` (`ObjectMemoryEntry`, `MemoryState`) | schema only (stage-0 era), not fed by the eyes |
 | eyes: SAM 3 text + tracker heads -> 3-D objects | `roplay/perception/eyes/segment.py`, `objects.py` | runs per look at a table, not while driving |
 

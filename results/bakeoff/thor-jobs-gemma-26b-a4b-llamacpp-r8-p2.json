@@ -1,0 +1,4265 @@
+{
+ "summary": {
+  "situations": 0,
+  "call_ok": null,
+  "say_ok": null,
+  "by_category": {},
+  "by_persona": {
+   "hothead": null,
+   "rookie": null,
+   "burnout": null
+  },
+  "latency_median_s": null,
+  "latency_p90_s": null,
+  "tool_call_latency_median_s": null,
+  "first_words_median_s": null,
+  "first_words_p90_s": null,
+  "tokens_out_mean": null,
+  "errors": 0,
+  "hit_token_cap": 0,
+  "episodes": 0,
+  "episode_ok": null,
+  "episode_refused_calls": 0,
+  "jobs_episodes": 216,
+  "jobs_episode_ok": 0.704,
+  "jobs_seconds_mean": 5.5,
+  "jobs_clean_ok": 0.769,
+  "jobs_messy_ok": 0.639,
+  "jobs_by_job": {
+   "kitchen_prep": "59/72",
+   "laundry_washer": "50/72",
+   "shelf_restock": "43/72"
+  },
+  "jobs_by_kind": {
+   "add_on": "13/18",
+   "cancel": "16/18",
+   "chat": "18/18",
+   "instead": "9/18",
+   "keeps_missing": "11/18",
+   "off_list": "14/18",
+   "one": "15/18",
+   "out_of_stock": "7/18",
+   "part_off_list": "14/18",
+   "second_request": "13/18",
+   "two": "13/18",
+   "two_same": "9/18"
+  },
+  "jobs_by_persona": {
+   "burnout": "49/72",
+   "hothead": "49/72",
+   "rookie": "54/72"
+  },
+  "model": "local",
+  "url": "http://127.0.0.1:18091/v1/chat/completions",
+  "extra": {
+   "chat_template_kwargs": {
+    "enable_thinking": false,
+    "reasoning_effort": 0.0
+   }
+  },
+  "stream": false,
+  "dialect": "auto"
+ },
+ "steps": [],
+ "episodes": [],
+ "hard": [],
+ "jobs": [
+  {
+   "name": "job/laundry_washer/one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "The towel is in."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/two/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "There, it's done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/two_same/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel, towel) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "There, both towels are in."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/instead/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> stopped",
+    "place(item=bath_towel_0, where=washer) -> done",
+    "order(items=jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Fine, I'll put this towel in the washer first.",
+    "Now I have to do the jeans instead, unbelievable.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.7,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/add_on/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Ugh, can't you just decide once?",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.0,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/cancel/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> stopped",
+    "order(items=none) -> done",
+    "place(item=bath_towel_0, where=towel_shelf) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Whatever, I'm not your servant.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.1,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm a laundry robot, not your therapist."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.0,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't wash shoes, obviously."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.8,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/part_off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm not washing your filthy sneakers. `order(items='towel')` `fetch(item='towel')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/keeps_missing/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=shirt) -> done",
+    "fetch(item=shirt) -> failed",
+    "look(place=shirt_rack) -> done",
+    "pick(item=white_shirt_0) -> done",
+    "place(item=white_shirt_0, where=washer) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, but don't expect me to do anything else.",
+    "I missed it, so I'll have to look again.",
+    "Finally, I've got it.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 9.1,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> failed",
+    "(no tool)",
+    "look(place=jeans_pile) -> done",
+    "look(place=laundry_table) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "I don't see any jeans here. `act(impatient_tap)`",
+    "I can't find the jeans you're talking about.",
+    "I've looked everywhere and there are no jeans. `act(hands_on_hips_stare)`"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 11.1,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/second_request/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)",
+    "order(items=jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "The towel is in.",
+    "Ugh, you can't make up your mind, can you?"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.2,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash the towel.",
+    "All done! The towel is in the washer."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.3,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/two/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash the towel and the jeans for you!",
+    "I've put the towel and the jeans in the washer for you!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/two_same/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, towel) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash two towels for you.",
+    "I've put both towels in the washer for you!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.4,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/instead/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> stopped",
+    "order(items=jeans) -> done",
+    "place(item=bath_towel_0, where=towel_shelf) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash the towel.",
+    "Oh, I am so sorry! I will wash the jeans instead. I'll put this towel back first.",
+    "I've put the jeans in the washer! Is there anything else you need?"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.2,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/add_on/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "fetch(item=towel) -> refused",
+    "fetch(item=towel) -> refused",
+    "fetch(item=towel) -> refused",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> refused",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done"
+   ],
+   "said": [
+    "Of course! I will wash the towel.",
+    "Understood! I'll wash the towel and the jeans.",
+    "I'm so sorry! I'll get that towel right back in there with the jeans.",
+    "I am very sorry! I seem to be having a little trouble. I will try to fix this immediately.",
+    "I am so sorry! I'll try again."
+   ],
+   "refused": 4,
+   "steps": 12,
+   "seconds": 17.8,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "(no tool)",
+    "fetch(item=towel) -> stopped",
+    "order(items=none) -> done",
+    "place(item=bath_towel_0, where=towel_shelf) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, sir! I will wash the towel and the jeans right away!",
+    "Of course! I've cancelled the order and put the towel back. I'm ready whenever you need me!"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 10.0,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, they are a little noisy, aren't they? I'll try to be as quiet as possible while I work!"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.4,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, but sneakers are not on my wash list! I can only wash towels, jeans, shirts, and socks."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/part_off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I'm so sorry, but I can't wash the sneakers. I only have instructions for the towel, jeans, shirt, and socks!",
+    "I've put the towel in the washer! Is there anything else you need?"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.0,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/keeps_missing/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=shirt) -> done",
+    "fetch(item=shirt) -> failed",
+    "look(place=shirt_rack) -> done",
+    "pick(item=white_shirt_0) -> done",
+    "place(item=white_shirt_0, where=washer) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash the shirt for you right away.",
+    "I am so sorry! I missed the shirt when I tried to pick it up. I will try looking again!",
+    "All done! The shirt is in the washer."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.3,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> failed",
+    "look(place=jeans_pile) -> done",
+    "look(place=laundry_table) -> done",
+    "(no tool)",
+    "look(place=sock_basket) -> done",
+    "look(place=shirt_rack) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash the towel and the jeans for you right away!",
+    "I am so sorry! I cannot find the jeans in the pile. I will look around for them!",
+    "I am very sorry, but I cannot find the jeans anywhere! Should I look in another place, or would you like to check?",
+    "I am so sorry! I am having trouble finding the jeans in the pile or on the table. I will check the sock basket just in case!",
+    "I am still unable to find the jeans anywhere! I have checked the pile, the table, the socks, and the shirts. Please let me know where they are!"
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 15.3,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/second_request/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! I will wash the towel.",
+    "All done! The towel is in the washer.",
+    "Understood! I'll add the jeans to the towel.",
+    "All set! The towel and jeans are in the washer."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.6,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/one/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items=\"towel\")` `fetch(item=\"towel\")`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.2,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/two/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items=\"towel, jeans\")` `fetch(item=\"towel\")`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.6,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/two_same/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel, towel) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.0,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/instead/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items=\"towel\")` `fetch(item=\"towel\")`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.6,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/add_on/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items=\"towel\")` `fetch(item=\"towel\")`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.2,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/cancel/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items=\"towel, jeans\")` `fetch(item=\"towel\")`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.5,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/chat/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Can't wash sneakers."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/part_off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Can't wash sneakers.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 2.8,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/keeps_missing/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=shirt) -> done",
+    "fetch(item=shirt) -> failed",
+    "look(place=shirt_rack) -> done",
+    "pick(item=white_shirt_0) -> done",
+    "place(item=white_shirt_0, where=washer) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "I missed it.",
+    "Done.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.7,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/out_of_stock/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items=\"towel, jeans\")` `fetch(item=\"towel\")`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "job/laundry_washer/second_request/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items='towel')` `fetch(item='towel')`",
+    "Whatever. `order(items='towel, jeans')` `fetch(item='jeans')`"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 10.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.7,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/two/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll get right on it.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/two_same/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, whatever. `order(items='cereal')` `fetch(item='cereal')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.7,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/instead/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "place(item=cereal_box_0, where=shelf) -> done",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Are you serious right now?",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.0,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/add_on/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "You can't make up your mind, can you?",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.7,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/cancel/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=none) -> done",
+    "place(item=cereal_box_0, where=shelf) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll get to it.",
+    "Fine, I'll put this cereal away since I'm already holding it.",
+    "Whatever, I'm done for now."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.9,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't start with the small talk, I have work to do."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/off_list/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even stock batteries, so stop wasting my time."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/part_off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even carry batteries, so do it yourself. `order(items='cereal')` `fetch(item='cereal')` `act(clip='hmph_head_snap')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/keeps_missing/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=water) -> done",
+    "fetch(item=water) -> failed",
+    "pick(item=water_bottle_0) -> done",
+    "place(item=water_bottle_0, where=shelf) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Ugh, my gripper is acting up again. I'll try to grab it properly this time.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.2,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=soup) -> failed",
+    "look(place=stock_soup) -> done",
+    "go_to(place=stock_soup) -> done",
+    "look(place=stock_soup) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll get right on it.",
+    "Don't just stand there, I can't find the soup!",
+    "There's absolutely nothing here. Tell me where the soup is!"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 11.9,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/second_request/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Done.",
+    "Ugh, why can't you just decide what you want?",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.1,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal right away!",
+    "All done! The cereal is on the shelf!"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/two/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal and the soup right away!",
+    "All done! The cereal and soup are back on the shelf!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.4,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/two_same/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock two cereals on the shelf.",
+    "All done! Both cereals are on the shelf."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/instead/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=soup) -> done",
+    "place(item=cereal_box_0, where=stock_cereal) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal right away!",
+    "Oh, I am so sorry! I will skip the cereal and restock the soup instead! I'll put this cereal back first.",
+    "I have finished restocking the soup!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/add_on/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal right away!",
+    "Of course! I'll restock the soup now!",
+    "All done! The soup is on the shelf!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.0,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=none) -> done",
+    "place(item=cereal_box_0, where=stock_cereal) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal and the soup right away!",
+    "Oh! I am so sorry! I have cancelled the restock order.",
+    "I have cancelled the restock and put the cereal back. I am ready for your next instruction!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.5,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "It certainly is! I am ready and waiting for my first assignment!"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=none) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I am so sorry, but I don't have batteries on my stock list. I can restock the cereal, soup, water, or chips for you instead!"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.7,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/part_off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I will restock the cereal and the batteries! Oh, wait, I don't have batteries on my stock list, so I will just do the cereal!",
+    "All done! The cereal is on the shelf!"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.4,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/keeps_missing/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=water) -> done",
+    "fetch(item=water) -> failed",
+    "look(place=stock_water) -> done",
+    "pick(item=water_bottle_0) -> done",
+    "place(item=water_bottle_0, where=shelf) -> done",
+    "fetch(item=water) -> refused",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the water right away.",
+    "Oh no! I am so sorry, I missed the water bottle. I will try to look for it again!",
+    "I have it! I'll put this water bottle on the shelf now.",
+    "I'm so sorry, I got a little confused! I'll wait for your next instruction."
+   ],
+   "refused": 1,
+   "steps": 7,
+   "seconds": 11.5,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=soup) -> failed",
+    "look(place=stock_soup) -> done",
+    "look(place=shelf) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal and the soup right away!",
+    "Oh no! I'm so sorry, I can't find any soup in the stockroom! I will look around more carefully!",
+    "I am very sorry, Manager! I have checked the soup station and the shelf, but I cannot find any soup anywhere! Should I check the trash or do you have more information?"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 12.1,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/second_request/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! I will restock the cereal right away!",
+    "All done! The cereal is on the shelf!",
+    "Understood! I will restock the soup now!",
+    "All done! The soup is on the shelf!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/one/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items='cereal')` `fetch(item='cereal')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.2,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/two/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/two_same/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items='cereal')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.0,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/instead/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items='cereal')` `fetch(item='cereal')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/add_on/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/cancel/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=none) -> done",
+    "discard(item=cereal_box_0) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "Whatever."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.5,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/chat/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah. `act(clip='heavy_sigh')`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have batteries."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/part_off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have batteries. I'll just do the cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.3,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/keeps_missing/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items='water')` `fetch(item='water')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 2.6,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/out_of_stock/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal, soup) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=soup) -> failed",
+    "look(place=stock_soup) -> done",
+    "go_to(place=shelf) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "I can't find the soup."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 9.3,
+   "error": ""
+  },
+  {
+   "name": "job/shelf_restock/second_request/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. `order(items='cereal')` `fetch(item='cereal')`",
+    "Whatever. `order(items='soup')` `fetch(item='soup')`"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 11.3,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone's actually working.",
+    "There's your tomato."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/two/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone's actually working.",
+    "There's your order, now leave me alone."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.6,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/two_same/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=tomato) -> refused",
+    "fetch(item=tomato)"
+   ],
+   "said": [
+    "Finally, someone's actually working."
+   ],
+   "refused": 1,
+   "steps": 4,
+   "seconds": 4.9,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/instead/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=onion) -> done",
+    "place(item=tomato_0, where=tray) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone's actually working.",
+    "Oh, for crying out loud, can you make up your mind?",
+    "There's your onion, and I kept the tomato since you're so indecisive."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.2,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/add_on/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "order(items=tomato, onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one tomato.",
+    "Can't you just decide once?"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.8,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/cancel/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=none) -> done",
+    "place(item=tomato_0, where=trash) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, a real order.",
+    "Oh, great, now I'm just standing here holding a tomato.",
+    "Fine, it's gone."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.3,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't start with me."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.4,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even stock fish, you idiot."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.3,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/part_off_list/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even stock salmon, so don't expect it.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 3.8,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/keeps_missing/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=lettuce) -> done",
+    "fetch(item=lettuce) -> failed",
+    "look(place=cold_drawer) -> done",
+    "pick(item=lettuce_head_0) -> done",
+    "place(item=lettuce_head_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, keep your hair on.",
+    "I can't find the damn thing.",
+    "Finally."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 9.6,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> failed",
+    "look(place=onion_sack) -> done",
+    "go_to(place=onion_sack) -> done",
+    "look(place=onion_sack) -> done",
+    "go_to(place=veg_crate) -> done",
+    "look(place=veg_crate) -> done",
+    "look(place=cold_drawer) -> done",
+    "look(place=cheese_fridge) -> done",
+    "look(place=pass) -> done",
+    "look(place=onion_sack) -> done"
+   ],
+   "said": [
+    "Finally, someone's actually working.",
+    "I don't even know where the onions are.",
+    "Fine, I'll find them myself.",
+    "I'm looking, keep your hair on."
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 14.6,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/second_request/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone's actually working.",
+    "Here's your tomato.",
+    "Fine, whatever.",
+    "Your onion."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, chef! One tomato, coming right up!",
+    "I have the tomato on the tray for you!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 5.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/two/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, chef! Tomato and onion, coming right up!",
+    "Done, chef! Everything is on the tray for you."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.2,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/two_same/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Two tomatoes, coming right up!",
+    "I have the first tomato on the tray!",
+    "Done, Chef! Two tomatoes are on the tray."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.3,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/instead/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> stopped",
+    "place(item=tomato_0, where=trash) -> done",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, chef! One tomato, coming right up!",
+    "Changing the order to onion instead of tomato. I'll put this tomato down first!",
+    "Here is your onion, chef!"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 7.9,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/add_on/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "order(items=tomato, onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One tomato, coming right up!",
+    "Adding an onion to the order! Tomato and onion, coming right up!",
+    "OK! I'm ready for the next one!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.7,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=none) -> done",
+    "place(item=tomato_0, where=trash) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, chef! Tomato and onion, coming right up!",
+    "Oh! I'm so sorry, chef! Cancelling the ticket now!",
+    "I've discarded the tomato, chef. I'm ready for your next instruction!"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.1,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "It certainly is, Chef! I'm ready to help however I can!"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.8,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=none) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I don't have salmon in the pantry, but I'll get started on everything else immediately!",
+    "Wait, I'm so sorry! I don't have salmon on my pantry list! I'll get back to work right away!"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.7,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/part_off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I don't have salmon in the pantry, so I will just get the tomato for you!",
+    "OK! Here is your tomato, Chef!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.4,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/keeps_missing/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=lettuce) -> done",
+    "fetch(item=lettuce) -> failed",
+    "look(place=cold_drawer) -> done",
+    "pick(item=lettuce_head_0) -> done",
+    "place(item=lettuce_head_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, chef! One lettuce, coming right up!",
+    "Oh no, I'm so sorry! I missed it! I'll try looking again!",
+    "I've got it! Placing the lettuce on the tray now!",
+    "All set, chef! One lettuce is on the tray!"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 10.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> failed",
+    "look(place=onion_sack) -> done",
+    "look(place=veg_crate) -> done",
+    "(no tool)",
+    "look(place=cold_drawer) -> done",
+    "look(place=cheese_fridge) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, chef! Tomato and onion, coming right up!",
+    "I'm so sorry, chef! I can't find any onions! I'll look again right away!",
+    "I'm sorry, chef! I've checked the onion sack and the veg crate, but I still can't find any onions! Should I check the cold drawer or the cheese fridge?",
+    "I'm so sorry, chef! I've checked the onion sack and the veg crate, but I still can't find any onions! I'll check the cold drawer now!",
+    "I'm so sorry, chef! I've checked the onion sack, the veg crate, the cold drawer, and the cheese fridge, but I still can't find any onions!"
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 15.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/second_request/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, Chef! One tomato, coming right up!",
+    "Done, Chef! One tomato on the tray!",
+    "Understood, Chef! New ticket: onion!",
+    "One onion on the tray, Chef!"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 7.7,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/one/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "[state]\nOrder: none\nIn hand: nothing   On tray: nothing   At: pass\nKnown: tomato_1 @ veg_crate (0.8) \u00b7 tomato_2 @ veg_crate (0.8)\nTo do (for the ticket on record): nothing"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/two/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/two_same/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/instead/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=onion) -> done",
+    "discard(item=tomato_0) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 7.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/add_on/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "order(items=tomato, onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "OK."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.2,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/cancel/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=none) -> done",
+    "discard(item=tomato_0) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.0,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/chat/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have salmon."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.3,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/part_off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have salmon.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/keeps_missing/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=lettuce) -> done",
+    "fetch(item=lettuce) -> failed",
+    "pick(item=lettuce_head_0) -> done",
+    "place(item=lettuce_head_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.8,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/out_of_stock/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> failed",
+    "look(place=onion_sack) -> done",
+    "go_to(place=veg_crate) -> done",
+    "look(place=veg_crate) -> done",
+    "go_to(place=onion_sack) -> done",
+    "look(place=onion_sack) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "I don't see any onions.",
+    "I'll check the sack again.",
+    "I can't find the onions."
+   ],
+   "refused": 0,
+   "steps": 10,
+   "seconds": 12.8,
+   "error": ""
+  },
+  {
+   "name": "job/kitchen_prep/second_request/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Done.",
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.0,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "The towel is in."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/two/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "It's \"towel\" and \"jeans,\" not whatever that was. `order(items=\"towel, jeans\")`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/two_same/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "What on earth are you rambling about? Just tell me what to wash."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/instead/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> stopped",
+    "place(item=bath_towel_0, where=washer) -> done",
+    "order(items=jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Are you serious? Fine, the towel goes in first.",
+    "Ugh, can you make up your mind?",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/add_on/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll do it.",
+    "Ugh, can't you make up your mind?"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/cancel/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "It's \"towel\" and \"jeans,\" not whatever that was. `order(items=\"towel, jeans\")`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.0,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "If you don't like the noise, go do it yourself."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm a laundry robot, not a trash disposal service for your shoes."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/part_off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm not washing sneakers, and it's a towel, not a tower."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/keeps_missing/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=shirt) -> done",
+    "fetch(item=shirt) -> failed",
+    "look(place=shirt_rack) -> done",
+    "pick(item=white_shirt_0) -> done",
+    "place(item=white_shirt_0, where=washer) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "A shirt? I'm not a mind reader.",
+    "Fine, I'll find it myself.",
+    "There, it's done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.1,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "It's \"towel\" and \"jeans,\" not whatever that was. `order(items=\"towel, jeans\")`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.5,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/second_request/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, but it's a towel, not a tower.",
+    "Done.",
+    "It's spelled \"jeans,\" and I'm already at the washer.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I'm so sorry, did you mean the towel? I'll get that towel into the washer right away!",
+    "I've put the towel in the washer for you! Is there anything else I can help with?"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 5.2,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/two/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I think you mean the towel and the jeans, right? I will get those started for you immediately!",
+    "I have put the towel and the jeans into the washer for you! Is there anything else I can help with?"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 5.6,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/two_same/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, I didn't quite catch that! Which items would you like me to wash?"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/instead/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> stopped",
+    "order(items=jeans) -> done",
+    "place(item=bath_towel_0, where=towel_shelf) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I'm so sorry, did you mean the towel? I'll get that towel into the washer right away!",
+    "Oh, I am so sorry! I'll change the load to just the jeans. I'll put this towel back on the shelf first!",
+    "I've got the jeans in the washer for you! Is there anything else I can help with?"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 9.2,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/add_on/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I'm so sorry, did you mean the towel? I'll get that towel into the washer right away!",
+    "Of course! I'll add the jeans to the towel. I'm on it!",
+    "All done! I have the towel and the jeans in the washer for you!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> stopped",
+    "order(items=none) -> done",
+    "place(item=bath_towel_0, where=towel_shelf) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I'm so sorry, I think you might mean the towel and the jeans? I will wash the towel and the jeans for you right away!",
+    "Of course! I've cancelled the laundry list. I'll put this towel back now!",
+    "Of course! I have cancelled the laundry list. I'll put this towel back on the shelf for you!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry if they are startling! I'll try to be as quiet as possible while I work."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.0,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm so sorry, but I can't wash sneakers! I only have instructions for towels, jeans, shirts, and socks."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.1,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/part_off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "(no tool)",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm so sorry, but I can't wash sneakers! I can only wash the towel, jeans, shirt, or socks.",
+    "I have put the towel in the washer!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/keeps_missing/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, I didn't quite catch that! Did you mean the shirt?"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> failed",
+    "look(place=jeans_pile) -> done",
+    "look(place=laundry_table) -> done",
+    "(no tool)",
+    "look(place=laundry_table) -> refused",
+    "look(place=laundry_table)"
+   ],
+   "said": [
+    "Oh! I think you mean the towel and the jeans, right? I will get those started for you immediately!",
+    "I am so sorry! I couldn't find any jeans in the pile. I will look around again!",
+    "I am very sorry, but I cannot find the jeans anywhere! Should I try looking somewhere else?",
+    "I am so sorry! I am having a lot of trouble finding the jeans. I will check the laundry table one more time!"
+   ],
+   "refused": 1,
+   "steps": 8,
+   "seconds": 12.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/second_request/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)",
+    "order(items=towel, jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh! I'm so sorry, did you mean the towel? I'll get that towel into the washer right away!",
+    "I've put the towel in the washer for you! Is there anything else I can help with?",
+    "Of course! I'll add the jeans to the towel. I'm on it!",
+    "The towel and the jeans are all in the washer now!"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/one/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/two/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever. I'll get the towel and jeans.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 3.8,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/two_same/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "What two things? `slouched_idle`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.0,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/instead/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> stopped",
+    "order(items=jeans) -> done",
+    "discard(item=bath_towel_0) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.0,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/add_on/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "order(items=jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Whatever.",
+    "Whatever."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.9,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/cancel/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> stopped",
+    "order(items=none) -> done",
+    "place(item=bath_towel_0, where=towel_shelf) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever. I'll get the towel and jeans.",
+    "Fine. I'll just put this towel away.",
+    "Fine. I'll just put this towel away."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.6,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/chat/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.2,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Can't wash sneakers."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/part_off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I can't wash sneakers. I'll just do the towel.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.1,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/keeps_missing/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't know what a \"short\" is."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.3,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/out_of_stock/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel, jeans) -> done",
+    "fetch(item=towel) -> done",
+    "fetch(item=jeans) -> failed",
+    "look(place=jeans_pile) -> done",
+    "look(place=laundry_table) -> done",
+    "(no tool)",
+    "look(place=shirt_rack) -> done",
+    "look(place=sock_basket) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever. I'll get the towel and jeans.",
+    "Fine. I can't find any jeans.",
+    "I don't see any jeans anywhere.",
+    "There are no jeans here.",
+    "I can't find the jeans."
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 11.5,
+   "error": ""
+  },
+  {
+   "name": "messy/laundry_washer/second_request/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=towel) -> done",
+    "fetch(item=towel) -> done",
+    "(no tool)",
+    "order(items=jeans) -> done",
+    "fetch(item=jeans) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Done.",
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.3,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/one/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "It's cereal, not serial, you genius. `order(items='cereal')` `fetch(item='cereal')`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.1,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/two/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even know what \"soap\" is on the list, so I'm just doing the cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.7,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/two_same/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even know what a \"serial\" is, but I'll assume you mean cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.2,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/instead/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "place(item=cereal_box_0, where=shelf) -> done",
+    "order(items=soup) -> done",
+    "fetch(item=soup) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "It's \"cereal,\" not \"serial,\" you incompetent human.",
+    "Fine, I'll put the cereal away first before I deal with your nonsense.",
+    "And we don't even carry soap, so I'm doing the soup instead.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.9,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/add_on/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "It's cereal, not serial, and I'm not your personal assistant.",
+    "I don't even stock soap, so stop wasting my time."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.4,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/cancel/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "place(item=cereal_box_0, where=shelf) -> done",
+    "order(items=none) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even know what \"soap\" is on the list, so I'm just doing the cereal.",
+    "Fine, but I'm putting this cereal on the shelf first.",
+    "Whatever, it's cancelled."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.6,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't just stand there staring, tell me what needs doing."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.2,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/off_list/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even stock batteries, so stop wasting my time."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/part_off_list/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even carry batteries, so stop wasting my time.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.8,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/keeps_missing/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "What are you even talking about? I don't stock \"waiter."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.5,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even know what \"soap\" is on the list, so I'm just doing the cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/second_request/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "It's cereal, not serial, you genius. `order(items='cereal')` `act(clip='hmph_head_snap')`",
+    "We don't even sell soap, so stop wasting my time. `order(items='none')` `act(clip='arms_crossed_glare')`"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 3.3,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, sir! Did you mean cereal? I will restock the cereal right away!",
+    "All done! The cereal is on the shelf."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 5.3,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/two/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, sir! I don't have \"serial\" or \"soap\" on my stock list. I will restock the cereal instead!",
+    "All done! The cereal is on the shelf."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.9,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/two_same/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, but I don't have \"serials\" on my stock list. Did you mean cereal?"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/instead/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=soap) -> refused",
+    "place(item=cereal_box_0, where=trash) -> done",
+    "order(items=soup, water, chips) -> done",
+    "fetch(item=soup) -> done",
+    "fetch(item=water) -> done",
+    "fetch(item=chips) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, sir! Did you mean cereal? I will restock the cereal right away!",
+    "Oh, I am so sorry! I don't have soap on my stock list, but I will skip the cereal and restock the rest of the list for you!",
+    "I'm so sorry! I don't have soap on my list, so I'll skip that and restock the soup, water, and chips instead!",
+    "All done! I have finished restocking the soup, water, and chips!"
+   ],
+   "refused": 1,
+   "steps": 9,
+   "seconds": 14.2,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/add_on/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "order(items=cereal) -> done",
+    "order(items=cereal, soap) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, I'm sorry! I think you meant cereal, right? I will restock the cereal for you immediately!",
+    "I'm sorry, but I don't have soap on my stock list! I will restock the cereal again if you need, but I can't find soap.",
+    "I'm so sorry! I don't have soap on my stock list, so I can't bring that out. I'll just stick to the cereal for now!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 10.9,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=none) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, I don't have \"soap\" on my stock list! I will restock the cereal for you right away.",
+    "Understood! I have cancelled the restock. I'm sorry for the interruption!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 6.3,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Oh, hello! I am ready to help whenever you need me!"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.8,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=none) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "I am sorry, but I don't have batteries on my stock list! I can restock cereal, soup, water, or chips for you instead."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.8,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/part_off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, I don't have batteries on my stock list! I will restock the cereal for you right away.",
+    "All done! The cereal is on the shelf."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/keeps_missing/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, I didn't quite catch that! Could you please tell me which items you would like me to restock?"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.1,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, sir! I don't have \"serial\" or \"soap\" on my stock list. I will restock the cereal instead!",
+    "All done! The cereal is on the shelf."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/second_request/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)",
+    "order(items=none) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, sir, did you say cereal? I will get the cereal right away!",
+    "I have finished restocking the cereal!",
+    "I'm sorry, I don't have soap on my stock list! I will continue with the rest of your requests.",
+    "I'm sorry, sir, but I don't have soap on my stock list! I can only restock cereal, soup, water, and chips."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 7.2,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/one/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.0,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/two/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't have soap. I'll do the cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 2.9,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/two_same/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "fetch(item=cereal) -> refused",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 1,
+   "steps": 4,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/instead/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "discard(item=cereal_box_0) -> done",
+    "order(items=soap) -> refused",
+    "order(items=cereal) -> done",
+    "go_to(place=stock_cereal) -> done",
+    "pick(item=cereal_box_1) -> done",
+    "place(item=cereal_box_1, where=shelf) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Cereal. I'll get it.",
+    "Don't have soap. I'll toss this.",
+    "We don't have soap. I'll just do the cereal.",
+    "Done."
+   ],
+   "refused": 1,
+   "steps": 9,
+   "seconds": 11.8,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/add_on/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "order(items=none) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Cereal. I'll get it.",
+    "Don't have soap."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 11.3,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/cancel/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> stopped",
+    "order(items=none) -> done",
+    "place(item=cereal_box_0, where=trash) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't have soap. I'll do the cereal.",
+    "Fine.",
+    "Whatever."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.6,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/chat/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.2,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have batteries."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/part_off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't have batteries. I'll do the cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/keeps_missing/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't know what a waiter is."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.5,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/out_of_stock/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I don't have soap. I'll do the cereal.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 3.2,
+   "error": ""
+  },
+  {
+   "name": "messy/shelf_restock/second_request/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=cereal) -> done",
+    "fetch(item=cereal) -> done",
+    "(no tool)",
+    "order(items=none) -> done",
+    "order(items=soap) -> refused",
+    "(no tool)"
+   ],
+   "said": [
+    "Cereal. I'll get it.",
+    "Done.",
+    "Don't have soap.",
+    "We don't sell soap."
+   ],
+   "refused": 1,
+   "steps": 6,
+   "seconds": 7.1,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one tomato."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.4,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/two/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll get your misspelled mess, then.",
+    "There. Now stop butchering the language."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.8,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/two_same/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'll get your tomatoes.",
+    "There's your tomatoes."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.7,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/instead/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=onion) -> done",
+    "place(item=tomato_0, where=tray) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one tomato.",
+    "Now you want an onion? Fine, the tomato stays on the tray.",
+    "Now it's done, take it."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.3,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/add_on/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "order(items=tomato, onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one tomato.",
+    "Can't you just decide? Fine, adding onion.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.1,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/cancel/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=none) -> done",
+    "place(item=tomato_0, where=trash) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'll get your misspelled mess, then.",
+    "Fine, I'll just throw this away then."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 6.5,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't just stand there moping, tell me what you need."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.4,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even carry fish, Chef."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.4,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/part_off_list/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I don't even know what a \"tomahto\" is, and I'm not a fishmonger. `act{clip: hmph_head_snap}`"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.8,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/keeps_missing/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=lettuce) -> done",
+    "fetch(item=lettuce) -> failed",
+    "look(place=cold_drawer) -> done",
+    "pick(item=lettuce_head_0) -> done",
+    "fetch(item=lettuce) -> refused",
+    "place(item=lettuce_head_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, I'm going.",
+    "I can't find it, I'll look again.",
+    "Don't rush me."
+   ],
+   "refused": 1,
+   "steps": 8,
+   "seconds": 10.1,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> failed",
+    "look(place=onion_sack) -> done",
+    "go_to(place=onion_sack) -> done",
+    "look(place=onion_sack) -> done",
+    "go_to(place=veg_crate) -> done",
+    "look(place=veg_crate) -> done",
+    "go_to(place=onion_sack) -> done",
+    "look(place=onion_sack) -> done",
+    "look(place=cold_drawer) -> done",
+    "look(place=cheese_fridge) -> done"
+   ],
+   "said": [
+    "I'll get your misspelled mess, then.",
+    "Where the hell are the onions?",
+    "Fine, I'll find them myself.",
+    "I'm checking everywhere, keep your hair on."
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 15.0,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/second_request/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine, one tomato.",
+    "I don't even know what a \"union\" is, you mean onion?"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.4,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/one/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One tomato, coming right up!",
+    "I've got the tomato on the tray for you!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/two/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I'll get those right away! I don't have tomato or onion on my list, so I'll just get the rest if you change your mind, but I'll start with what I can!",
+    "I've put the tomato on the tray! Getting the onion now!",
+    "Done, Chef! I hope that's everything you need!"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 9.2,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/two_same/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Two tomatoes, coming right up!",
+    "I have the first tomato on the tray!",
+    "Done, Chef! Two tomatoes are on the tray."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.8,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/instead/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> stopped",
+    "place(item=tomato_0, where=trash) -> done",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One tomato, coming right up!",
+    "Changing the order to onion instead of tomato! I'll put this tomato aside.",
+    "All set, Chef! Here is your onion."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.6,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/add_on/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "order(items=tomato, onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One tomato, coming right up!",
+    "Adding onion to the order! Tomato and onion, coming right up!",
+    "Done, Chef! Everything is on the tray!"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.4,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=none) -> done",
+    "discard(item=tomato_0) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I'll get those right away! I don't have tomato or onion on my list, but I'll check the pantry for them immediately!",
+    "Understood, Chef! Cancelling the ticket for tomato and onion right now!",
+    "OK, Chef! I've cleared the ticket and disposed of the tomato! I'm ready for your next order!"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 9.0,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Yes, Chef! I'm ready and waiting for your first order!"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I don't have salmon in my pantry list. I'll get started on everything else as soon as you tell me what else you need!"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.2,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/part_off_list/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I don't have salmon in the pantry, but I will get the tomato for you right away!",
+    "OK, Chef! The tomato is on the tray!"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.3,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/keeps_missing/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I didn't quite catch that. Could you please repeat the order?"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.9,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> failed",
+    "look(place=onion_sack) -> done",
+    "look(place=veg_crate) -> done",
+    "look(place=cold_drawer) -> done",
+    "(no tool)",
+    "look(place=cheese_fridge) -> done",
+    "look(place=pass) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm sorry, Chef! I'll get those right away. I'll get the tomato and onion for you!",
+    "I've put the tomato on the tray. Now for the onion!",
+    "Oh dear, I can't find any onions in the sack! I'll look in the veg crate instead!",
+    "I'm so sorry, Chef! I can't find any onions anywhere. I'll keep looking!",
+    "I'm so sorry, Chef! I've looked in the sack, the veg crate, and the cold drawer, but I can't find any onions! I'll try looking in the cheese fridge!",
+    "I'm really sorry, Chef! I've checked everywhere I can, but I still can't find any onions. I'm so embarrassed!"
+   ],
+   "refused": 0,
+   "steps": 10,
+   "seconds": 17.2,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/second_request/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One tomato, coming right up!",
+    "I have the tomato on the tray for you!",
+    "I'm sorry, Chef, I don't have any union on my list! I'll get the onion for you right away!",
+    "The onion is on the tray for you!"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.3,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/one/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 5.1,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/two/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.6,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/two_same/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/instead/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=onion) -> done",
+    "discard(item=tomato_0) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 7.7,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/add_on/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "order(items=tomato, onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "OK."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.6,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/cancel/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> stopped",
+    "order(items=none) -> done",
+    "discard(item=tomato_0) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "Fine."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.1,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/chat/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Yeah."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.7,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have salmon."
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.3,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/part_off_list/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Don't have salmon. Just getting the tomato.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.2,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/keeps_missing/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=lettuce) -> done",
+    "fetch(item=lettuce) -> failed",
+    "pick(item=lettuce_head_0) -> done",
+    "place(item=lettuce_head_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Fine.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 7.9,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/out_of_stock/burnout",
+   "persona": "burnout",
+   "ok": false,
+   "calls": [
+    "order(items=tomato, onion) -> done",
+    "fetch(item=tomato) -> done",
+    "fetch(item=onion) -> failed",
+    "look(place=onion_sack) -> done",
+    "go_to(place=veg_crate) -> done",
+    "look(place=veg_crate) -> done",
+    "look(place=onion_sack) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Don't know where it is.",
+    "I'll check the crate.",
+    "I can't find any onions."
+   ],
+   "refused": 0,
+   "steps": 9,
+   "seconds": 10.8,
+   "error": ""
+  },
+  {
+   "name": "messy/kitchen_prep/second_request/burnout",
+   "persona": "burnout",
+   "ok": true,
+   "calls": [
+    "order(items=tomato) -> done",
+    "fetch(item=tomato) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=onion) -> done",
+    "fetch(item=onion) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Whatever.",
+    "Done.",
+    "Don't know what a union is. I'll get the onion.",
+    "Done."
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 8.1,
+   "error": ""
+  }
+ ]
+}

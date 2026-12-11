@@ -889,8 +889,15 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
             if o is None and allow_new and m.score >= 0.5:  # named, no raised points: flat or clear
                 o, why = _flat_object(ov, m), "no depth: placed from its footprint"
             if o is not None:
-                from roplay.perception.eyes.tidy import item_or_why
+                from roplay.perception.eyes.tidy import item_or_why, piece_of
 
+                par = piece_of(ov, o)
+                if par is not None:  # a piece of something already there (a sticker on the cube): that thing
+                    if par in pool:
+                        sc = m.score * 0.9
+                        if sc > scored.get(par.oid, (0, ""))[0]:
+                            scored[par.oid] = (sc, f"'{noun}' {m.score:.2f}, a piece of it ({why})")
+                    continue
                 why_not = item_or_why(ov, o)
                 if why_not is not None:  # named, but scenery (off the table, out of reach, a sliver): not offered
                     ov.scenery.append((o, why_not))
@@ -1079,17 +1086,22 @@ def _carve(ov: ObjectView, m: Mask) -> Optional[SeenObject]:
         return None
     eye = view.T_color[:3, 3]
     si = view.regions[host.regions[0]].surface if host.regions else view.surfaces.index(view.work_surface)
+    sz = _surface_under(view, si, np.median(view.cloud[idx, :2], axis=0))
+    f = fit_shape(view.cloud[idx], sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
+    piece = SeenObject(_new_oid(ov), view.cloud[idx], m.mask, list(host.regions), f["shape"], f["pose"], f["extents"],
+                       f["rms"], m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
+                       hull=f.get("hull"), roundness=f.get("roundness"), fits=f["fits"], idx=idx,
+                       held=_at_hand(ov, m.mask))
+    from roplay.perception.eyes.tidy import FRAGMENT_SHARE, _piece_share
+
+    if _piece_share(view, piece, host, {}) >= FRAGMENT_SHARE:
+        return None  # a piece of the host by the tidy's rule 1 (a sticker on the cube, 12-11): nothing carved
     hz = _surface_under(view, si, np.median(view.cloud[rest, :2], axis=0))  # the host's surface, under each part
     hf = fit_shape(view.cloud[rest], hz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
     host.points, host.idx, host.mask = view.cloud[rest], rest, host.mask & ~m.mask
     host.set_fit(hf)
     host.surface_z = hz
-    sz = _surface_under(view, si, np.median(view.cloud[idx, :2], axis=0))
-    f = fit_shape(view.cloud[idx], sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, superquadric=False)
-    return SeenObject(_new_oid(ov), view.cloud[idx], m.mask, list(host.regions), f["shape"], f["pose"], f["extents"],
-                      f["rms"], m.score, sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)),
-                      hull=f.get("hull"), roundness=f.get("roundness"), fits=f["fits"], idx=idx,
-                      held=_at_hand(ov, m.mask))
+    return piece
 
 
 def _main_blob(mask: np.ndarray) -> np.ndarray:

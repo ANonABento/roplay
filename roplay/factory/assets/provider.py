@@ -238,12 +238,23 @@ def write_clip_folder(frames, items: list[str], segmenter, out: str | Path, sour
     Per frame and item the phrase's best instance is the mask; with several instances, the one nearest to the
     item's mask in the frame before (the best-scored one in the first frame). The phrase "hand" gives hand.png
     (written even when empty: a detector ran and found none). Returns clip.json's content; `mask_notes` there says
-    per item in how many frames it was found and in how many the phrase had several instances."""
+    per item in how many frames it was found and in how many the phrase had several instances.
+
+    On a repeat export, each rewritten frame's item masks and intrinsics reflect the new export."""
     import cv2
 
     out = Path(out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
+    clip_meta = out / "clip.json"
+    try:
+        previous = json.loads(clip_meta.read_text())
+    except (FileNotFoundError, json.JSONDecodeError):
+        previous = {}
     keys = {_words(it): _words(it).replace(" ", "_") for it in items}
+    mask_names = {f"mask_{key}.png" for key in keys.values()}
+    previous_items = previous.get("items") if isinstance(previous, dict) else None
+    if isinstance(previous_items, dict):
+        mask_names.update(f"mask_{key}.png" for key in previous_items.values())
     notes = {name: {"frames_found": 0, "frames_with_several": 0} for name in keys}
     last: dict[str, np.ndarray] = {}
     ids = []
@@ -255,14 +266,24 @@ def write_clip_folder(frames, items: list[str], segmenter, out: str | Path, sour
         d = out / str(fid)
         d.mkdir(exist_ok=True)
         cv2.imwrite(str(d / "rgb.jpg"), cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR), [cv2.IMWRITE_JPEG_QUALITY, 95])
+        frame_meta = d / "frame.json"
         if K is not None:
             k = [float(x) * (scale if scale < 1 else 1.0) for x in K]
-            (d / "frame.json").write_text(json.dumps({"K": k}))
+            frame_meta.write_text(json.dumps({"K": k}))
+        elif frame_meta.is_file():
+            old_meta = json.loads(frame_meta.read_text())
+            if "K" in old_meta:
+                del old_meta["K"]
+                if old_meta:
+                    frame_meta.write_text(json.dumps(old_meta))
+                else:
+                    frame_meta.unlink()
         enc = segmenter.encode(rgb)
         hand = np.zeros(rgb.shape[:2], dtype=bool)
         for m in segmenter.text(enc, HAND_PHRASE, MASK_MIN_SCORE):
             hand |= m.mask
         cv2.imwrite(str(d / "hand.png"), hand.astype(np.uint8) * 255)
+        stale_masks = {p for p in d.glob("mask_*.png") if p.name in mask_names and p.is_file()}
         for name, key in keys.items():
             hits = [m for m in segmenter.text(enc, name, MASK_MIN_SCORE) if m.mask.any()]
             if not hits:
@@ -272,11 +293,16 @@ def write_clip_folder(frames, items: list[str], segmenter, out: str | Path, sour
             last[name] = centre(pick)
             notes[name]["frames_found"] += 1
             notes[name]["frames_with_several"] += len(hits) > 1
-            cv2.imwrite(str(d / f"mask_{key}.png"), pick.mask.astype(np.uint8) * 255)
+            mask_path = d / f"mask_{key}.png"
+            if not cv2.imwrite(str(mask_path), pick.mask.astype(np.uint8) * 255):
+                raise OSError(f"could not write item mask to {mask_path}")
+            stale_masks.discard(mask_path)
+        for mask_path in stale_masks:
+            mask_path.unlink(missing_ok=True)
         ids.append(str(fid))
     meta = {"source": source, "frames": ids, "items": keys, "mask_notes": notes,
             "masks": f"phrase prompts through {type(segmenter).__name__}; hand phrase '{HAND_PHRASE}'"}
-    (out / "clip.json").write_text(json.dumps(meta, indent=1))
+    clip_meta.write_text(json.dumps(meta, indent=1))
     return meta
 
 
