@@ -4,11 +4,13 @@
                                                      and/or act(<gesture>) -> the modular gesture plays
     they ask for the can in the bin               -> speech turns as before (order, fetch)
     while it picks they ask about the weather     -> the arm slows, chat, answered beside the task (as before)
-    they say thank you and bow                    -> a sight turn sees the bow (the pose gate's head_down trigger
-                                                     starts it at once) -> a bow back, or what has room at the table
+    they say thank you and bow                    -> a sight turn sees the bow (the near gate: the bow changes the
+                                                     view within R at once) -> a bow back, or what has room
+    (--walker X) someone walks back and forth behind the counter X m away the whole time -> no glance from them
 
-The pose watcher is only the gate (MediaPipe heavy on the twin's own head-camera frames: someone in view, the
-triggers) and the approached / left notes; its own wave / bow answers are off. Sight turns go to Gemma 4 26B-A4B
+When to glance: the near gate (roplay.social.near_gate, configs/social/glance_policy.yaml): something changed within R
+of the robot since the last glance (the twin's head depth, registered; the robot's own body cut out), at most once per
+gap. No pose model. Sight turns go to Gemma 4 26B-A4B
 (the decider's model) on this Mac (mlx-vlm's local OpenAI-style server; offline; nothing leaves the Mac); speech turns
 to the stand-in decider (roplay.orchestrator.next.gold), as in the first greeting run.
 
@@ -47,6 +49,7 @@ REGISTRY_MODULAR = Path(os.environ.get("ROPLAY_GESTURE_DATA", Path.home() / "rop
 SIGHT_URL = "http://127.0.0.1:8097/v1/chat/completions"
 SIGHT_MODEL = "lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit"
 CHARS_PER_TOKEN = 4.0  # the request's text, in tokens (an estimate for the prefill share only)
+WALKER_DEMO_S = 120.0  # the walker's choreography covers this much twin time (the demo runs ~60 s)
 
 
 def thor_sight_s(k: int, gen_tokens: int, text_chars: int, path: Path = THOR) -> float:
@@ -101,17 +104,18 @@ class SightRouter:
         return self.text.stream(messages, tools, max_sentences, soft_chars)
 
 
-def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[Path] = None, bow: str = "with_thanks",
-          sight_url: str = SIGHT_URL, sight_model: str = SIGHT_MODEL, registry: Path = REGISTRY_MODULAR):
+def build(persona: str = "rookie", out: Optional[Path] = None, bow: str = "with_thanks",
+          sight_url: str = SIGHT_URL, sight_model: str = SIGHT_MODEL, registry: Path = REGISTRY_MODULAR,
+          walker_m: Optional[float] = None):
     from roplay.orchestrator.decider import OpenAIDecider
     from roplay.orchestrator.next.body_lane import StepHub
     from roplay.orchestrator.next.gold import GoldDecider
     from roplay.orchestrator.next.live_session import live_table_session
-    from roplay.orchestrator.sight import SightLane, twin_frames, twin_states
+    from roplay.orchestrator.sight import SightLane, own_body_mask, twin_depth, twin_frames, twin_states
     from roplay.orchestrator.table_bench import SCENE
     from roplay.sim.tabletop import load
     from roplay.skills.registry import SkillRegistry
-    from roplay.social.event_bench import make_source
+    from roplay.social.near_twin import WALKER_PREFIX, walker_choreography
     from roplay.social.twin_person import ClipRef, Choreography, TwinPerson, load_clip, place
 
     meas = load(SCENE)
@@ -122,6 +126,9 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
     wave, fps_v = load_clip(ClipRef(*WAVE))
     ch.add("wave", t_arrive + WAVE_AFTER_S, place(wave, SPOT, np.pi), fps_v)
     person = TwinPerson(ch)
+    walker = None
+    if walker_m is not None:  # back and forth behind the counter for the whole demo (long enough for any run)
+        walker = TwinPerson(walker_choreography(walker_m, WALKER_DEMO_S), prefix=WALKER_PREFIX)
     reg = SkillRegistry.load(registry)
     state: Dict = {}
 
@@ -153,7 +160,8 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
         state["router"] = r
         return r
 
-    s = live_table_session(meas, persona, [], None, mode="pause_rules", registry=reg, scene_extras=[person.add_to],
+    s = live_table_session(meas, persona, [], None, mode="pause_rules", registry=reg,
+                           scene_extras=[person.add_to] + ([walker.add_to] if walker is not None else []),
                            customer=DemoCustomer(list(script), Ears()), decider_for=decider_for)
     state["s"] = s
     if s.lane.side is not None:
@@ -180,17 +188,17 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
                         if now >= end:
                             ch.add("bow", now + BOW_AFTER_S, bow_placed, fps_b)
         person.pose(r.m, r.d, now)
+        if walker is not None:
+            walker.pose(r.m, r.d, now)
 
     def arms_moving() -> bool:
         act = s.skills.activity or ""
         arms = any(p in ("l_arm", "r_arm") for p in s.body.busy()) and s.body.playing
         return arms or act.startswith(ARM_ACTIVITIES)
 
-    src = make_source(pose)
     frames = twin_frames(r)
-    lane = SightLane(s.brain, frames, src, twin_states(r, s.customer.ears), arms_moving,
-                     tell=lambda t, what: s.brain.notes.append((t, what)), persona=persona,
-                     out=(out / "sight") if out is not None else None, wall=r.now)
+    lane = SightLane(s.brain, frames, twin_depth(r), twin_states(r, s.customer.ears), arms_moving,
+                     out=(out / "sight") if out is not None else None, wall=r.now, own=own_body_mask())
     state["lane"] = lane
     lane.watch_turns(r.now)
     s.idle_hooks.append(lambda now: (direct(now), lane.tick(now)))
@@ -202,7 +210,8 @@ def build(pose: str = "mediapipe:heavy", persona: str = "rookie", out: Optional[
         rec = Recorder(r, out / "greeting_glance.mp4", captions=lambda t: captions(s, lane, ch, t),
                        head=lambda: frames()[1])
         hub.add(lambda: rec.tick(r.now()))
-    return s, person, ch, lane, src, rec, state
+    state["walker"] = walker
+    return s, person, ch, lane, rec, state
 
 
 def captions(s, lane, ch, t: float) -> List[str]:
@@ -241,9 +250,11 @@ def timeline(s, lane, ch, router) -> Dict:
         if x.kind == "glance":
             r = x.data["result"]
             rows.append({"t": round(x.t, 3), "who": "sight", "what": "glance", "why": x.why, "answer": r.kind,
-                         "seen": r.seen, "said": r.said, "calls": r.calls, "raw": r.raw[:120]})
+                         "seen": r.seen, "said": r.said, "calls": r.calls, "raw": r.raw[:120],
+                         "change": x.data.get("change"), "near": x.data.get("near"), "person": ch.doing(x.t) or "standing"})
         else:
-            rows.append({"t": round(x.t, 3), "who": "sight", "what": "skip", "why": x.why})
+            rows.append({"t": round(x.t, 3), "who": "sight", "what": "skip", "why": x.why, "n": x.data.get("n", 1),
+                         "until": x.data.get("until")})
     for x in s.body.log:
         rows.append({"who": "body lane", **x})
     for r in s.brain.tb.log:
@@ -257,7 +268,7 @@ def timeline(s, lane, ch, router) -> Dict:
                  "skipped": {}}
     for x in lane.log:
         if x.kind == "skip":
-            lat["skipped"][x.why] = lat["skipped"].get(x.why, 0) + 1
+            lat["skipped"][x.why] = lat["skipped"].get(x.why, 0) + x.data.get("n", 1)
     for name, label in (("wave", "wave"), ("bow", "bow")):
         seg = next((g for g in ch.segments if g.name == name), None)
         if seg is None:
@@ -277,8 +288,8 @@ def timeline(s, lane, ch, router) -> Dict:
     return {"rows": rows, "latencies": lat, "sight_calls": router.calls}
 
 
-def main(out: Path, pose: str = "mediapipe:heavy", persona: str = "rookie", timeout: float = 600.0,
-         bow: str = "with_thanks") -> int:
+def main(out: Path, persona: str = "rookie", timeout: float = 600.0, bow: str = "with_thanks",
+         walker_m: Optional[float] = None) -> int:
     import logging
 
     os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
@@ -289,7 +300,7 @@ def main(out: Path, pose: str = "mediapipe:heavy", persona: str = "rookie", time
     vlog = logging.getLogger("roplay.voice")
     vlog.addHandler(fh)
     vlog.setLevel(logging.INFO)
-    s, person, ch, lane, src, rec, state = build(pose, persona, out, bow)
+    s, person, ch, lane, rec, state = build(persona, out, bow, walker_m=walker_m)
     try:
         s.run(timeout=timeout)
         s.run(timeout=timeout, until=s.skills.now() + (6.0 if bow == "with_thanks" else 14.0))
@@ -298,7 +309,8 @@ def main(out: Path, pose: str = "mediapipe:heavy", persona: str = "rookie", time
         if rec is not None:
             rec.close()
     tl = timeline(s, lane, ch, state["router"])
-    tl.update(wall_s=round(time.time() - t0, 1), twin_s=round(s.skills.now(), 2), pose=pose,
+    tl.update(wall_s=round(time.time() - t0, 1), twin_s=round(s.skills.now(), 2), gate="near (configs/social/glance_policy.yaml)",
+              walker_m=walker_m,
               video=str(rec.path) if rec else None, video_frames=rec.frames if rec else 0,
               timing="sight turns: Thor ESTIMATE on the twin clock (thor_sight_s); speech decisions 0.46 s (measured median)",
               sight_model=SIGHT_MODEL + " (MLX, this Mac)", gestures=str(REGISTRY_MODULAR))

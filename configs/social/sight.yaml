@@ -2,7 +2,7 @@
 # turn triggered by sight instead of speech: the same decider, the same system prompt and history, the same answer (a
 # spoken line and/or one tool call, or nothing). The frames go with that one request only; afterwards the history
 # keeps one short text line of what was seen and what the robot did, never the images. "nothing" leaves the history
-# as it was. When to look: configs/social/glance_policy.yaml (the Scheduler); the strip (K frames over span_s, JPEG
+# as it was. When to look: configs/social/glance_policy.yaml (the near gate); the strip (K frames over span_s, JPEG
 # size) and the prompt variant: configs/social/glance.yaml.
 
 # --- switches (each overridden by its environment variable: 1 on, 0 off) -------------------------------------------
@@ -11,7 +11,6 @@
 env_sight: ROPLAY_SIGHT        # sight turns
 env_gestures: ROPLAY_GESTURES  # act(clip) plays a registered gesture (twin only: no gesture player on the robot yet)
 gesture_registry: ~/roplay_data/gestures/registry_modular   # the gestures act may play ($ROPLAY_GESTURE_REGISTRY)
-twin_pose_source: mediapipe:heavy   # the gate's pose model on a twin's rendered frames (roplay.social.event_bench)
 
 # --- the request (a user message: the frames, then this text, then the state block) --------------------------------
 # {k_text}: glance.yaml k_text_one / k_text_many; {extra}: the prompt variant's words (glance.yaml variants).
@@ -42,7 +41,8 @@ seen_max_chars: 80            # what the history keeps of it
 # --- what stays in the history (text only) ---------------------------------------------------------------------------
 history: "[sight] You looked ({k} frames, the last {span:.1f} s) and saw: {seen}."
 
-# --- the pose watcher's notes for the brain (approached / left), in the state block --------------------------------
+# --- notes for the brain's state block (SightNotes; the pose watcher's approached / left until 12-10: the near-gated
+# lane adds none, the brain reads arrivals from the frames) -------------------------------------------------------
 notes_kept: 3                  # the last few
 notes_max_age_s: 60.0          # older ones are dropped
 notes_line: "Seen without you: {notes}."

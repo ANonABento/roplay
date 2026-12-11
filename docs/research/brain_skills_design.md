@@ -382,6 +382,8 @@ arm back at its start pose).
 - **A bow with "thank you" is answered by the speech turn** (a line and a nod as one reply).
 - **Base prompt kept** ("meant for you" did worse on the clips).
 - **Pointing at a target** (a gesture given a 3-D target) is parked (`docs/roadmap.md`, Later).
+- **Second round: one rule for when to glance** -- something changed within R of the robot since the last glance, at
+  most once per gap (2 s); no pose gate, no rule triggers, no whole-frame skip (section "One rule for when to glance").
 
 ## Open questions
 
@@ -1301,3 +1303,186 @@ F4. **A bow said with "thank you" is the speech turn's to answer** (conversation
 F5. **Gemma answered greetings in words, never with a gesture, in the brain's sight turns on the twin** (the bench's
     standalone glance chose gestures 53 times in 365): check on robot-day footage before deciding whether a sight
     turn should be nudged toward gestures (the line costs ~1 s of decode on the Thor, est.; a gesture name 2 tokens).
+
+## One rule for when to glance: something changed nearby (2026-12-10, second round)
+
+Branch `glance-near-gate` (off `g2-runtime` 6a6074b). User decision: drop the pose model as the glance's gate, the three
+rule triggers and the whole-frame "no change" skip (background motion defeated the skip; background people counted as
+"in view"). **One rule: glance when something changed within R metres of the robot since the last glance, at most
+once per gap (2 s); otherwise no glance.** Conversation first and the cooldown after a reaction stay. Nothing ran on
+the robot or the Thor; no frame left this Mac (the depth model, Gemma and the twin are local).
+
+### The gate (code)
+
+`roplay/social/near_gate.py` (`NearScheduler`, `NearChangeGate`, `OwnBodyMask`); numbers and their sources:
+`configs/social/glance_policy.yaml` `near`. The pose-gated policy is archived as it was
+(`configs/social/archive/glance_policy_pose_1210.yaml`; `roplay.social.pose_gate`, `glance.Scheduler` and
+`trigger_bench` stay, the bench runs them as the comparison). The sight lane (`roplay.orchestrator.sight.SightLane`)
+takes colour + depth frames instead of a pose source; `attach_twin`, the live thread (`roplay.voice.sight_live`) and
+the greeting demo pass the twin's head depth (`twin_depth`). The "approached / left" notes are gone (the brain reads
+arrivals from the frames; `SightNotes` stays, unused: the prompt is byte for byte as before without notes).
+
+```
+ head colour + depth (registered to colour, the driver's way) -> both shrunk to 160 x 100 (grey by area, depth nearest)
+   NEAR     a pixel with a depth reading under R in this frame or in the reference (the last glance's newest view)
+   CHANGED  grey moved > 20 levels AND depth moved > max(3 cm, 4 x sqrt(2) x sigma(z)) or gained / lost a reading
+   NOT ME   the robot's own pixels: its model at the frame's joints (the eyes' 3-D self filter, as the in-hand and
+            drop checks use it on the robot), out to R + 1 m
+   share = near & changed & not me, of the whole view; the strip's 3 frames, the most of them
+   glance  when share >= min_share (a hand and forearm at R, old place + new) or >= 2 % of the view lost its reading
+           and changed colour (something closer than the camera reads), the gap since the last glance has passed,
+           nobody is speaking / deciding / talking / looking (+ 1 s), the robot's arms are still, no glance is running,
+           and the 6 s cooldown after a reaction is over
+   skip reasons (the console's Sight view): "nothing changed nearby", "busy: <state>", "busy: quiet gap after the
+           conversation", "busy: own arms moving", "busy: a glance is running", "cooldown", "no depth frame"
+```
+
+- **Grey AND depth.** Colour alone is light (auto-exposure, shadows a passer-by casts on the near floor); depth alone is
+  sensor noise and the dropouts at every depth edge; a person moving changes both. `signal: color | depth | either` is
+  one line to switch (benched below).
+- **Invalid depth (0).** A pixel with no reading in either frame is not near; gaining or losing a reading counts as a
+  depth change (near in the other frame); a share of the view that lost its reading and changed colour means
+  something is closer than the camera reads (a palm over it): a glance. No depth stream at all: no glance, "no depth
+  frame" (the real robot has no frame stream for the lane yet, design W5).
+- **First view.** The first view is the reference (a person already standing still is not news); after the robot's
+  own arms or head moved (pick, gesture: `blind_when_arms_move`), the next view is.
+- **The robot's own body**: generalised from the old "skip while the arms move" to a pixel mask from the model at
+  the frame's joints, so the robot in view never counts (holding a can up, the arm settling after a move). The skip
+  while a pick or gesture runs stays (a policy line): during those the view is the robot's business.
+- **Distance = range, not z.** R is compared with the metres along each pixel's ray (the depth's z times the ray's
+  length, from the head camera's intrinsics). The head looks down at the counter, so the depth image's z reads an
+  upright passer-by nearer than they are: in the twin the 3 m walker's z was 2.39 m and the gate glanced 13 times in
+  30 s by z, never by range (`near.distance`).
+
+### Clip bench (real footage, ESTIMATED depth)
+
+`roplay/social/near_bench.py`, results `results/social/glance_near_1210.json`. Same 32 clips, rubric
+(`data/social/glance_rubric.yaml`), Gemma 4 26B-A4B K = 3 answers and ESTIMATED Thor timing as the 12-10 trigger
+bench; the live lane's `NearScheduler` replayed at 10 Hz. A glance at a time the cache lacked was asked of Gemma on this
+Mac for that exact time (593 new calls in 2 rounds, ~5 s each, `<work>/glance/<model>.exact.jsonl`, rows marked
+`near_bench`); no answer is missing in any row below. The comparison row is the archived `trigger_bench`
+"G2+rule-trigger+skip" (both phases of its 2 s clock; it reproduces the 12-10 table's numbers).
+
+**Depth is estimated**: the stock clips have none. Depth Anything V2 Metric Small (Indoor = Hypersim, Outdoor =
+Virtual KITTI 2; run locally on MPS, offline; `scripts/social/clip_depth_worker.py`), 160 x 90 per frame at 10 Hz,
+~4 min for both models on all clips. Licence: the upstream repository puts the Small model under Apache-2.0 (Base /
+Large / Giant: CC-BY-NC-4.0); the Metric Small cards on Hugging Face state none of their own: bench use only, not
+shipped. The primary is the Indoor model on every clip: the per-clip indoor / outdoor choice decided first
+(`data/social/clip_scenes.yaml`, from the written descriptions) put the Outdoor model on close-ups it reads as far (the
+boy holding a turtle "close to the lens": 6.6 m; the night walker "until her face fills most of the frame": 4.8 m;
+Indoor: 1.0 m, 1.8 m); Indoor reads the far stage ("10-15 m") at 4.9 m, still outside every R swept. Both other
+choices are scored. The clips' lenses are not known, so the bench compares R with the estimate's z. The estimate's own
+noise, measured on the still clips at pixels under 4 m whose grey did not change (2 s apart): p99 |dz|/z = 0.23 for
+Indoor (the dune and the smoker flicker; the seated doctor alone: 0.027), used as the bench's relative depth threshold
+(`near.depth_noise.rel`; 0 on the robot).
+
+| config | bows (4) | waves (6) | delay s, median | false alarms / min | aimed elsewhere (of 2) | glances / min | glances on the 2 walk-past clips | GPU share, all clip time (Thor est.) |
+|---|---|---|---|---|---|---|---|---|
+| **current default: G = 2 + rule triggers + skip** (pose gate) | 2-4/4 | 6/6 | 1.2-1.6 | 0.44 | 1 | 28.6-30.3 | 8 | 0.34-0.36 (0.40-0.42 of the time someone is in view) |
+| near gate R = 1.0 | 0/4 | 2/6 | 1.5 | 0 | 0 | 2.6 | 0 | 0.03 |
+| near gate R = 1.5 | 0/4 | 4/6 | 0.6 | 0 | 1 | 9.2 | 0 | 0.11 |
+| near gate R = 2.0 | 1/4 | 5/6 | 0.8 | 0.44 | 2 | 15.2 | 0 | 0.18 |
+| **near gate R = 2.5 (the default)** | 2/4 | 5/6 | 0.8 | 0 | 1 | 20.9 | 0 | 0.24 |
+| near gate R = 3.0 | 1/4 | 5/6 | 1.9 | 0 | 1 | 24.2 | 4 | 0.28 |
+| R = 2.5, threshold x0.5 | 2/4 | 5/6 | 1.4 | 0 | 1 | 21.7 | 0 | 0.25 |
+| R = 2.5, threshold x2 | 2/4 | 5/6 | 0.9 | 0.44 | 2 | 19.7 | 0 | 0.23 |
+| R = 2.5, colour only | 2/4 | 4/6 | 0.9 | 0 | 2 | 23.4 | 6 | 0.27 |
+| R = 2.5, colour or depth | 2/4 | 4/6 | 0.9 | 0 | 2 | 23.4 | 6 | 0.27 |
+| R = 2.5, depth model per clip (indoor / outdoor) | 2/4 | 2/6 | 0.9 | 0 | 1 | 15.9 | 0 | 0.18 |
+| R = 2.5, Outdoor depth on every clip | 0/4 | 0/6 | - | 0 | 0 | 0.3 | 0 | 0.00 |
+
+The near rows block glances during the 6 s cooldown after a reaction (as the live lane does); the pose-era replay
+only dropped the reactions. Without the block R = 2.5 makes 24.2 glances a minute with the same catches.
+
+What it says:
+- **Background motion no longer costs glances.** The walk-past clips (office workers at "8-10 m", a man crossing a
+  plaza) got 8 glances under the current default and none at R <= 2.5; the three still scenes 18 (dune in the wind 7,
+  smoker 4, seated doctor 7) against 3 (all on the dune, where the Indoor estimate flickers). Glances a minute -27 to
+  -31 %; GPU share 0.24 vs 0.34-0.36 of all clip time.
+- **No false alarm at R = 2.5** (the current default greets the green-screen speaker talking into the lens, 0.44 a
+  minute; at R = 2.0 the near gate does too, at a time the 2.5 run was in its cooldown).
+- **It misses what happens beyond R, by design**: the stage bow (12 people at "10-15 m"), the three men waving against
+  a wall (estimated 3.6 m), and the slow meditative head bow (2.0 m: a head lowering over 9 s changes too few pixels
+  per 2 s; the current default caught it in one phase, 4.7 s late). Of the 6 bows / waves whose person the estimate
+  puts within 2.5 m (torso median), the near gate caught 5, the current default 5-6.
+- **Quicker when it catches**: delay median 0.8 s vs 1.2-1.6 s (a glance starts as soon as the change passes the
+  threshold and the gap allows, not on a 2 s clock or a pose rule's start).
+- **Both signals matter**: colour only or either signal at R = 2.5 glanced at the walk-past clips 6 times and lost a
+  wave; the threshold x0.5 / x2 changed little here (in the twin, x0.5 let the 3 m passer-by in: below).
+- **This bench cannot set R**: the people in stock footage stand where the camera operator put them (1-12 m,
+  estimated), the depth is a monocular estimate (the two models disagree by up to 4x on the same person: the seated
+  doctor 2.7 m Indoor, 11.8 m Outdoor) and no clip is a counter. R comes from the twin's counter geometry (below) and is
+  to be checked on robot-day footage with real depth.
+
+### Twin: the far walker and the counter person (twin depth, sensor noise on)
+
+`roplay/social/near_twin.py`, results `results/social/glance_near_twin_1210.json` (one head frame a second:
+`~/roplay_data/social/near_twin_1210/`). The demo table, head at the demo's social gaze; the twin's own head colour and
+registered depth with its sensor flaws (range-squared depth noise, holes, edge dropouts, colour noise, exposure
+flicker); 30 s per scene; the gate only (a glance = the scheduler's go, 0.8 s each, Thor estimate); every
+configuration replayed on the same rendered frames. Passer-by: CMU 2_01 (a plain walk; twin_person's "walk", 138_11,
+is a "Story" whose arms reach 0.7 m toward the robot), back and forth across the view behind the counter.
+
+| scene | geometry (from the head camera) | R = 1.5 | R = 2.0 | **R = 2.5** | R = 3.0 | R = 2.5 by z | R = 2.5, x0.5 | R = 2.5, colour or depth |
+|---|---|---|---|---|---|---|---|---|
+| walker, 3.0 m from the robot | hips 2.79-3.32 m, nearest point 2.47 m | 0 | 0 | **0** | 15 | 13 | 7 | 15 |
+| walker, 3.5 m | nearest point 2.96 m | 0 | 0 | **0** | 0 | 0 | 0 | 15 |
+| walker, 4.0 m | nearest point 3.46 m | 0 | 0 | **0** | 0 | 0 | 0 | 15 |
+| counter person: walks up, waves, bows | standing hips 1.80 m, nearest point 1.34 m | 0 | 7 | **7** (walk-up 2, wave 2, bow 2, after it 1) | 8 | 8 | 8 | 15 |
+| counter person + walker at 3.5 m | as above | 0 | 7 | **7, at the same times as without the walker** | 8 | 8 | 8 | 15 |
+
+Own body: nobody in view, the robot's right arm swinging through it, the arms-moving skip OFF so only the mask stands
+in the way: mask on 0 glances in 16 s, mask off 8 (every gap); mask off with the policy's arms-moving skip: 0. The mask
+costs 3.5-3.8 ms a frame on this Mac (median per scene; p90 under 4.3 ms).
+
+- **R = 2.5 sits between the counter person and the passer-by**: 1.5 never saw the person at the demo table (hips
+  1.80 m), 3.0 glanced at the 3 m passer-by every gap; 2.0 works here but leaves 0.2 m behind the standing hips.
+- **Grey AND depth keeps the passer-by out**: either one alone glanced every gap in every scene (shadows on the near
+  floor; depth noise and edge dropouts). Half the geometric threshold let the 3 m walker in 7 times.
+
+### The greeting demo on the near gate (Gemma on this Mac, Thor-estimated time)
+
+`python -m roplay.social.greeting --sense glance --bow after_reply --walker 3.5`: the 12-10 demo plus a person walking
+back and forth behind the counter 3.5 m away the whole time; the twin's own head depth (this session builder renders
+without sensor noise). Video `~/roplay_data/social/greeting_glance_near_1210/greeting_glance.mp4`, timeline
+`results/social/greeting_glance_near_1210_timeline.json`.
+
+| twin s | what happened |
+|---|---|
+| 1.4 | glance (near change: the person walking up): `say: Hello! I am ready to help you with the items on the table!` |
+| 5.6 | the person starts to wave; the robot is still saying its line (busy: speaking), then the 1 s quiet gap |
+| 8.32 | glance: `say: I am ready to help!` -> the wave answered 4.2 s after it began (Thor est.), in words |
+| 9.9-48.3 | the order, the pick with the weather chat, "Thank you so much!" / "You're welcome!" (no glance: busy) |
+| 49.5 | the bow starts; 50.18 glance: `nothing` (the head just starting down); 52.26 glance: `gesture: bow` (saw: "person bowing to you") -> answered 2.7 s after it began (est.); the body lane's bow did not fit (failed), its fallback nod played |
+
+Four glances in 54 twin seconds, none started by the walker (between them "nothing changed nearby" while the walker
+crossed). Against the 12-10 run (pose gate): the bow is now answered with a bow gesture (then three glances during and
+after it answered "nothing"); the wave in words as then.
+
+### Must be set on robot day (from the head camera's own footage at the real counter)
+
+1. **R**: where people stand at the real counter (the twin's demo table puts their hips 1.8 m from the head camera; a
+   counter 0.6-0.8 m deep would put them nearer) and where passers-by walk. R goes between the two.
+2. **Depth noise** (`near.depth_noise.sigma_at_1m_m`: 5 mm from A0's robot measurement, x4 sigma): the p99 of the
+   still-scene frame-to-frame depth change at 1-3 m from the real head depth, and how many edge pixels drop per frame.
+3. **The threshold** (`min_share`, a hand and forearm at R) and **pixel_delta** (20 grey levels) against the real
+   camera's auto-exposure: count "nothing changed nearby" vs glances over 10-20 minutes with people walking past.
+4. **The own-body mask** on real frames (the self filter's pad is the eyes' 3 cm; 6 cm on the wrist camera modules).
+5. A head-camera frame stream for the lane on the real robot (W5) does not exist yet: with `ROPLAY_SIGHT=1` on the
+   real arm the lane still stays off and says so.
+
+### Not verified
+
+- Nothing ran on the robot or the Thor; every Thor time is the glance section's estimate.
+- The clip bench's depth is a monocular estimate on stock footage; its "within R" counts depend on it. The twin's depth
+  is rendered, its noise the twin's model.
+- The greeting demo's session builder renders without sensor noise; the gate-only twin run had it on.
+- The own-body mask was checked in the twin only, where the model is the robot exactly; on the robot the gap between
+  model and reality is the eyes' (1.5-3 cm forearm slivers, 2026-12-01).
+
+Tests: `tests/test_near_gate.py` (11), `tests/test_sight.py` (17: the lane on the near gate, the archived scheduler and
+pose gate), console `src/lib/sight.test.ts` (the new skip reasons, `gateText`).
+
+    python -m roplay.social.near_bench depth | noise | fill | score --out results/social/glance_near_1210.json
+    python -m roplay.social.near_twin --out results/social/glance_near_twin_1210.json --frames ~/roplay_data/social/near_twin_1210
+    python -m roplay.social.greeting --sense glance --bow after_reply --walker 3.5 --out ~/roplay_data/social/greeting_glance_near_1210

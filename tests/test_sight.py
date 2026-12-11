@@ -1,5 +1,6 @@
-"""Sight turns (roplay.orchestrator.sight): the glance as a brain turn; the scheduler (period, triggers, skip when
-nothing changed); the pose gate; gestures through act; the console's sight lines. Fast: fake deciders and frames."""
+"""Sight turns (roplay.orchestrator.sight): the glance as a brain turn; the lane on the near gate; the archived
+pose-era scheduler and pose gate; gestures through act; the console's sight lines. Fast: fake deciders and frames.
+The near gate itself: tests/test_near_gate.py."""
 
 import json
 import logging
@@ -12,8 +13,9 @@ from roplay.orchestrator.decider import Decision, ScriptedDecider
 from roplay.orchestrator.sight import (ACTED, NOTHING, GestureActs, SightLane, SightNotes, Strip, load_sight_config,
                                        parse_reply, switch)
 from roplay.persona import load_all
-from roplay.social.glance import ChangeGate, Scheduler, load_policy
+from roplay.social.glance import POLICY_POSE, ChangeGate, Scheduler, load_policy
 from roplay.social.pose_gate import APPEARED, HAND_UP, PoseGate
+from roplay.social.near_gate import DepthFrame
 from roplay.social.pose_source import PersonPose, PoseFrame
 from tests.test_brain import ROLE, _box
 
@@ -103,11 +105,11 @@ def test_switch_env_wins(monkeypatch):
     assert switch("sight", True) and not switch("sight", False)
 
 
-# --- the scheduler ------------------------------------------------------------------------------------------------
+# --- the archived pose-era scheduler (the clip bench's comparison) -------------------------------------------------
 def _sched(**kw):
     from dataclasses import replace
 
-    return Scheduler(replace(load_policy(), **kw))
+    return Scheduler(replace(load_policy(POLICY_POSE), **kw))
 
 
 def test_period_slots_and_skips():
@@ -170,7 +172,7 @@ def _person(t, wrist_y=300.0, nose_y=100.0):
 
 
 def test_pose_gate_triggers_on_arrival_and_a_hand_going_up():
-    g = PoseGate({**load_policy().triggers, "appeared": True})
+    g = PoseGate({**load_policy(POLICY_POSE).triggers, "appeared": True})
     v = g.feed(_person(0.0))
     assert v.person and APPEARED in v.triggers
     trig = []
@@ -202,46 +204,56 @@ def test_gesture_acts_routes_registered_gestures():
 
 
 # --- the lane and its log lines ---------------------------------------------------------------------------------------
-class _Pose:
-    def __init__(self):
-        self.person = True
-
-    def detect(self, rgb, t):
-        return _person(t) if self.person else PoseFrame(t, (640, 400), [])
-
-    def close(self):
-        pass
+def _scene(person_at=None, z_person=1.8):
+    """A 400 x 640 colour + depth view: a far wall (5 m) and, optionally, a person-sized block at column `person_at`."""
+    rgb = np.full((400, 640, 3), 90, np.uint8)
+    z = np.full((400, 640), 5.0, np.float32)
+    if person_at is not None:
+        rgb[100:400, person_at:person_at + 80] = 200
+        z[100:400, person_at:person_at + 80] = z_person
+    return rgb, z
 
 
 def test_lane_glances_skips_and_logs(caplog, tmp_path):
     b, dec, sk = _brain([Decision("say: Hi! | saw: a person waving\ngesture: wave")])
     b.tb.clips = ["wave"]
     clock = {"t": 0.0}
-    rng = np.random.default_rng(0)
-    img = {"f": rng.integers(0, 255, (400, 640, 3), dtype=np.uint8)}
-    pose = _Pose()
-    lane = SightLane(b, lambda: (clock["t"], img["f"]), pose, out=tmp_path, wall=lambda: 1.0e9 + clock["t"])
+    view = {"col": 100}
+    lane = SightLane(b, lambda: (clock["t"], _scene(view["col"])[0]),
+                     lambda: DepthFrame(clock["t"], _scene(view["col"])[1]), out=tmp_path, wall=lambda: 1.0e9 + clock["t"])
     caplog.set_level(logging.INFO, logger="roplay.voice")
-    got = []
-    for i in range(100):  # 10 s at 10 Hz
+    for i in range(140):  # 14 s at 10 Hz; the near person steps aside at 3 s, then stands
         clock["t"] = round(i * 0.1, 2)
-        r = lane.tick(clock["t"])
-        if r is not None:
-            got.append(r)
-    lines = [json.loads(r.getMessage().split("sight   ", 1)[1]) for r in caplog.records if "[voice] sight" in r.getMessage()]
-    glances = [x for x in lines if x["kind"] == "glance"]
-    assert glances and glances[0]["said"] == "Hi!" and glances[0]["calls"] == ["act(clip=wave)"]
-    assert len(glances[0]["frames"]) == 3 and (tmp_path / glances[0]["frames"][0]).is_file()
-    assert any(x["kind"] == "skip" and x["why"] == "cooldown after a reaction" for x in lines)
-    assert any(x["kind"] == "skip" and x["why"] == "no change" for x in lines)  # the same frame, after the cooldown
-    pose.person = False
-    for i in range(100, 140):
-        clock["t"] = round(i * 0.1, 2)
-        img["f"] = rng.integers(0, 255, (400, 640, 3), dtype=np.uint8)
+        view["col"] = 100 if clock["t"] < 3.0 else 300
         lane.tick(clock["t"])
     lines = [json.loads(r.getMessage().split("sight   ", 1)[1]) for r in caplog.records if "[voice] sight" in r.getMessage()]
-    no_person = [x for x in lines if x["kind"] == "skip" and x["why"] == "no person"]
-    assert len(no_person) == 1  # a run of the same reason is logged once (then every skip_log_every_s)
+    glances = [x for x in lines if x["kind"] == "glance"]
+    assert len(glances) == 1 and 3.0 <= glances[0]["t"] <= 3.2  # at once when the near person moved
+    assert glances[0]["said"] == "Hi!" and glances[0]["calls"] == ["act(clip=wave)"] and glances[0]["why"] == "near change"
+    assert len(glances[0]["frames"]) == 3 and (tmp_path / glances[0]["frames"][0]).is_file()
+    whys = [x["why"] for x in lines if x["kind"] == "skip"]
+    assert "nothing changed nearby" in whys and whys.count("cooldown") == 1  # a run is logged once
+    runs = [x for x in lane.log if x.kind == "skip"]
+    assert sum(x.data["n"] for x in runs) > len(runs)  # ... and kept as one record per run
+
+
+def test_lane_far_change_and_no_depth_never_glance():
+    b, dec, sk = _brain([Decision("say: Hi!")])
+    clock = {"t": 0.0}
+
+    def col():
+        return int(clock["t"] * 40) % 500  # a person-sized thing walking across
+
+    lane = SightLane(b, lambda: (clock["t"], _scene(col(), 3.5)[0]), lambda: DepthFrame(clock["t"], _scene(col(), 3.5)[1]))
+    for i in range(100):
+        clock["t"] = round(i * 0.1, 2)
+        lane.tick(clock["t"])
+    assert not lane.results and dec.seen == []  # at 3.5 m: outside R
+    blind = SightLane(b, lambda: (clock["t"], _scene(col())[0]), None)
+    for i in range(30):
+        clock["t"] = round(i * 0.1, 2)
+        blind.tick(clock["t"])
+    assert not blind.results and {x.why for x in blind.log} == {"no depth frame"}
 
 
 def test_voicelog_reads_sight_lines():

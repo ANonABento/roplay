@@ -1,0 +1,449 @@
+{
+ "rows": [
+  {
+   "t": 0.0,
+   "who": "person",
+   "what": "starts walk",
+   "end": 4.617
+  },
+  {
+   "t": 1.3,
+   "who": "sight",
+   "what": "skip",
+   "why": "nothing changed nearby",
+   "n": 1,
+   "until": null
+  },
+  {
+   "t": 1.4,
+   "who": "sight",
+   "what": "glance",
+   "why": "near change",
+   "answer": "acted",
+   "seen": "person standing in front of table",
+   "said": "Hello! I am ready to help you with the items on the table!",
+   "calls": [],
+   "raw": "say: Hello! I am ready to help you with the items on the table! | saw: person standing in front of table",
+   "change": 0.4355,
+   "near": 0.1943125,
+   "person": "walk"
+  },
+  {
+   "t": 3.424,
+   "who": "robot",
+   "what": "says",
+   "text": "Hello! I am ready to help you with the items on the table!"
+  },
+  {
+   "t": 3.524,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: speaking",
+   "n": 39,
+   "until": 7.323999999999415
+  },
+  {
+   "t": 5.617,
+   "who": "person",
+   "what": "starts wave",
+   "end": 8.308
+  },
+  {
+   "t": 7.424,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: quiet gap after the conversation",
+   "n": 9,
+   "until": 8.223999999999416
+  },
+  {
+   "t": 8.324,
+   "who": "sight",
+   "what": "glance",
+   "why": "near change",
+   "answer": "acted",
+   "seen": "person standing in front of table",
+   "said": "I am ready to help!",
+   "calls": [],
+   "raw": "say: I am ready to help! | saw: person standing in front of table",
+   "change": 0.031625,
+   "near": 0.24425,
+   "person": "standing"
+  },
+  {
+   "t": 9.848,
+   "who": "robot",
+   "what": "says",
+   "text": "I am ready to help!"
+  },
+  {
+   "t": 9.948,
+   "who": "person",
+   "what": "says",
+   "text": "Could you put the can in the bin, please?"
+  },
+  {
+   "t": 9.948,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: listening",
+   "n": 30,
+   "until": 12.84800000000096
+  },
+  {
+   "t": 12.948,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: quiet gap after the conversation",
+   "n": 1,
+   "until": null
+  },
+  {
+   "t": 13.408,
+   "who": "robot",
+   "what": "says",
+   "text": "Sure."
+  },
+  {
+   "t": 13.408,
+   "who": "brain tool",
+   "what": "order",
+   "status": "done",
+   "args": {
+    "items": "can"
+   },
+   "end": 13.408
+  },
+  {
+   "t": 13.868,
+   "who": "person",
+   "what": "says",
+   "text": "How was the weather today?"
+  },
+  {
+   "t": 13.868,
+   "who": "brain tool",
+   "what": "look",
+   "status": "done",
+   "args": {
+    "place": "table"
+   },
+   "end": 13.868
+  },
+  {
+   "t": 13.868,
+   "who": "brain tool",
+   "what": "pick",
+   "status": "done",
+   "args": {
+    "item": "can_0"
+   },
+   "end": 28.068
+  },
+  {
+   "t": 13.868,
+   "who": "brain tool",
+   "what": "fetch",
+   "status": "done",
+   "args": {
+    "item": "can"
+   },
+   "end": 44.258
+  },
+  {
+   "t": 16.128,
+   "who": "robot",
+   "what": "says",
+   "text": "I've been indoors all day, but it looks bright out there!"
+  },
+  {
+   "t": 28.068,
+   "who": "brain tool",
+   "what": "discard",
+   "status": "done",
+   "args": {
+    "item": "can_0"
+   },
+   "end": 44.258
+  },
+  {
+   "t": 44.718,
+   "who": "robot",
+   "what": "says",
+   "text": "Done,"
+  },
+  {
+   "t": 44.718,
+   "who": "robot",
+   "what": "says",
+   "text": "it's in the bin."
+  },
+  {
+   "t": 45.518,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: speaking",
+   "n": 4,
+   "until": 45.81800000001003
+  },
+  {
+   "t": 45.918,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: quiet gap after the conversation",
+   "n": 4,
+   "until": 46.21800000001052
+  },
+  {
+   "t": 46.318,
+   "who": "person",
+   "what": "says",
+   "text": "Thank you so much!"
+  },
+  {
+   "t": 46.318,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: listening",
+   "n": 15,
+   "until": 47.71800000001235
+  },
+  {
+   "t": 47.818,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: quiet gap after the conversation",
+   "n": 1,
+   "until": null
+  },
+  {
+   "t": 48.278,
+   "who": "robot",
+   "what": "says",
+   "text": "You're welcome!"
+  },
+  {
+   "t": 48.278,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: speaking",
+   "n": 7,
+   "until": 48.77800000001365
+  },
+  {
+   "t": 48.878,
+   "who": "sight",
+   "what": "skip",
+   "why": "busy: quiet gap after the conversation",
+   "n": 9,
+   "until": 49.67800000001475
+  },
+  {
+   "t": 49.484,
+   "who": "person",
+   "what": "starts bow",
+   "end": 53.001
+  },
+  {
+   "t": 49.778,
+   "who": "sight",
+   "what": "skip",
+   "why": "nothing changed nearby",
+   "n": 4,
+   "until": 50.07800000001524
+  },
+  {
+   "t": 50.178,
+   "who": "sight",
+   "what": "glance",
+   "why": "near change",
+   "answer": "nothing",
+   "seen": "",
+   "said": "",
+   "calls": [],
+   "raw": "nothing",
+   "change": 0.0055,
+   "near": 0.2443125,
+   "person": "bow"
+  },
+  {
+   "t": 52.256,
+   "who": "sight",
+   "what": "glance",
+   "why": "near change",
+   "answer": "acted",
+   "seen": "person bowing to you",
+   "said": "",
+   "calls": [
+    "act(clip=bow)"
+   ],
+   "raw": "gesture: bow | saw: person bowing to you",
+   "change": 0.034875,
+   "near": 0.2415,
+   "person": "bow"
+  },
+  {
+   "who": "body lane",
+   "t": 53.41,
+   "what": "request",
+   "asked": "bow",
+   "verdict": "play",
+   "gesture": "bow",
+   "why": "free",
+   "for": "brain act"
+  },
+  {
+   "who": "body lane",
+   "t": 53.41,
+   "what": "start",
+   "gesture": "bow",
+   "asked": "bow",
+   "for": "brain act"
+  },
+  {
+   "who": "body lane",
+   "t": 53.41,
+   "what": "end",
+   "gesture": "bow",
+   "status": "failed",
+   "say": "Not started: no room for bow here even at 33% of its size: arm_l_link7|table_work would be -5.6 mm apart (23.0 needed) on the gesture. Nothing moved.",
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "scale": null,
+   "t_start": 53.41
+  },
+  {
+   "who": "body lane",
+   "t": 53.41,
+   "what": "start",
+   "gesture": "nod",
+   "asked": "bow",
+   "for": "brain act"
+  },
+  {
+   "t": 53.41,
+   "who": "brain tool",
+   "what": "act",
+   "status": "done",
+   "args": {
+    "clip": "bow"
+   },
+   "end": 63.06
+  },
+  {
+   "who": "body lane",
+   "t": 63.06,
+   "what": "end",
+   "gesture": "nod",
+   "status": "done",
+   "say": "Did nod.",
+   "lead_in_s": 0.0,
+   "clip_s": 8.7,
+   "lead_out_s": 0.95,
+   "scale": 1.0,
+   "t_start": 53.41
+  }
+ ],
+ "latencies": {
+  "glances": 4,
+  "acted": 3,
+  "skipped": {
+   "nothing changed nearby": 5,
+   "busy: speaking": 50,
+   "busy: quiet gap after the conversation": 24,
+   "busy: listening": 45
+  },
+  "wave: motion starts at": 5.62,
+  "wave: motion start -> first sight turn that acted (answer in, Thor est.)": 4.23,
+  "wave: answered with": {
+   "seen": "person standing in front of table",
+   "said": "I am ready to help!",
+   "calls": [],
+   "started_by": "near change"
+  },
+  "wave: body lane": [
+   "bow: failed",
+   "nod: done"
+  ],
+  "bow: motion starts at": 50.68,
+  "bow: motion start -> first sight turn that acted (answer in, Thor est.)": 2.73,
+  "bow: answered with": {
+   "seen": "person bowing to you",
+   "said": "",
+   "calls": [
+    "act(clip=bow)"
+   ],
+   "started_by": "near change"
+  },
+  "bow: body lane": [
+   "bow: failed",
+   "nod: done"
+  ],
+  "sight calls (Mac wall s, Thor est. s)": [
+   [
+    38.28,
+    2.025
+   ],
+   [
+    26.71,
+    1.525
+   ],
+   [
+    40.6,
+    0.779
+   ],
+   [
+    12.22,
+    1.154
+   ]
+  ]
+ },
+ "sight_calls": [
+  {
+   "t_twin": 3.424,
+   "mac_s": 38.28,
+   "thor_est_s": 2.025,
+   "prompt_tokens": 1907,
+   "gen_tokens": 27,
+   "content": "say: Hello! I am ready to help you with the items on the table! | saw: person standing in front of table",
+   "calls": []
+  },
+  {
+   "t_twin": 9.848,
+   "mac_s": 26.71,
+   "thor_est_s": 1.525,
+   "prompt_tokens": 1959,
+   "gen_tokens": 18,
+   "content": "say: I am ready to help! | saw: person standing in front of table",
+   "calls": []
+  },
+  {
+   "t_twin": 50.956,
+   "mac_s": 40.6,
+   "thor_est_s": 0.779,
+   "prompt_tokens": 2463,
+   "gen_tokens": 2,
+   "content": "nothing",
+   "calls": []
+  },
+  {
+   "t_twin": 53.41,
+   "mac_s": 12.22,
+   "thor_est_s": 1.154,
+   "prompt_tokens": 2463,
+   "gen_tokens": 11,
+   "content": "gesture: bow | saw: person bowing to you",
+   "calls": []
+  }
+ ],
+ "wall_s": 218.5,
+ "twin_s": 63.16,
+ "gate": "near (configs/social/glance_policy.yaml)",
+ "walker_m": 3.5,
+ "video": "/Users/bentomac/roplay_data/social/greeting_glance_near_1210/greeting_glance.mp4",
+ "video_frames": 627,
+ "timing": "sight turns: Thor ESTIMATE on the twin clock (thor_sight_s); speech decisions 0.46 s (measured median)",
+ "sight_model": "lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit (MLX, this Mac)",
+ "gestures": "/Users/bentomac/roplay_data/gestures/registry_modular"
+}

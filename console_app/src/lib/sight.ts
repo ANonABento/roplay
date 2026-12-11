@@ -1,18 +1,22 @@
 /* Sight: what the robot's glances saw and did (the voice log's "[voice] sight {...}" lines, roplay.orchestrator.sight).
-   A glance is a brain turn triggered by sight: its answer is a line and/or a gesture (act), or nothing. Skipped glances
-   carry the reason (busy, no person, no change, ...). Pure helpers: the conversation's marker and the panel's rows. */
+   A glance is a brain turn triggered by sight: its answer is a line and/or a gesture (act), or nothing. It happens
+   when something changed within R of the robot since the last glance (the near gate), at most once per gap; skipped
+   ones carry the reason ("nothing changed nearby", "busy: speaking", "cooldown", ...). Pure helpers: the
+   conversation's marker and the panel's rows. */
 
 export interface SightRec {
   sight: 'glance' | 'skip' | 'note' | string
   t?: number; wall?: number; ts?: string
-  why?: string                 // glance: "period" / "trigger: hand_up"; skip: the reason
+  why?: string                 // glance: "near change"; skip: the reason ("nothing changed nearby", "busy: ...", "cooldown")
   answer?: 'acted' | 'nothing' | string
   said?: string; calls?: string[]; seen?: string; raw?: string; dropped?: string[]
   frames?: string[]            // the strip's small copies, relative to the console's data/sight folder
   frames_t?: number[]
   latency_ms?: number          // the decision's own time, measured where it ran
   est_ms?: number              // a twin run's stand-in: the estimated time on the robot (the twin's clock used it)
-  person?: boolean; people?: number; change?: number
+  near?: number                // the share of the view within R (the near gate)
+  change?: number              // the share of the view that changed nearby since the last glance
+  person?: boolean; people?: number  // pose-era lines (before the near gate): who was in view
   n?: number; since?: number   // skip: how many slots in this run
   note?: string
 }
@@ -43,10 +47,20 @@ export function skipText(r: SightRec): string {
   return `skipped: ${why}` + (r.n && r.n > 1 ? ` ×${r.n}` : '')
 }
 
-/** "period" / "trigger: hand_up" -> a short chip label. */
+/** "near change" (or a pose-era "period" / "trigger: hand_up") -> a short chip label. */
 export function startedBy(why?: string): string {
   if (!why) return ''
   return why.startsWith('trigger: ') ? why.slice(9).replace(/_/g, ' ') : why
+}
+
+const pct = (x: number) => `${(x * 100).toFixed(1)}%`
+/** What the gate saw: "near 23.4% · changed 0.8%" (pose-era lines: "2 in view" / "nobody in view"). */
+export function gateText(r: SightRec): string {
+  const parts: string[] = []
+  if (r.near != null) parts.push(`near ${pct(r.near)}`)
+  else if (r.person != null) parts.push(r.person ? `${r.people ?? 1} in view` : 'nobody in view')
+  if (r.change != null) parts.push(`changed ${pct(r.change)}`)
+  return parts.join(' · ')
 }
 
 const sec = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(1)} s` : `${Math.round(ms)} ms`

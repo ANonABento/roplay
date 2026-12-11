@@ -34,6 +34,9 @@ import yaml
 REPO = Path(__file__).resolve().parents[2]
 CONFIG = REPO / "configs" / "social" / "glance.yaml"
 POLICY = REPO / "configs" / "social" / "glance_policy.yaml"
+# the pose-gated policy of 12-10 (period + pose triggers + whole-frame skip), kept for the archived bench
+# (roplay.social.trigger_bench) and the pose gate's tests; the live lane uses POLICY (roplay.social.near_gate)
+POLICY_POSE = REPO / "configs" / "social" / "archive" / "glance_policy_pose_1210.yaml"
 WORKER = REPO / "scripts" / "social" / "glance_worker.py"
 NOTHING, GESTURE, SAY, NOTE, INVALID = "nothing", "gesture", "say", "note", "invalid"
 KINDS = (NOTHING, GESTURE, SAY, NOTE)
@@ -205,9 +208,9 @@ class MotionGate:
 # --- scheduling -----------------------------------------------------------------------------------------------------
 @dataclass
 class GlancePolicy:
-    """configs/social/glance_policy.yaml. `may_start(now, states)`: conversation first."""
+    """configs/social/glance_policy.yaml. `may_start(now, states)`: conversation first. `gap_s` (the near gate's "at
+    most once per") and `period_s` (the archived pose-era clock) stand in for each other when only one is given."""
 
-    period_s: float
     skip_when: List[str]
     quiet_after_s: float
     blind_when_arms_move: bool
@@ -215,6 +218,9 @@ class GlancePolicy:
     stale_after_s: float
     cooldown_s: float
     on_conversation: str
+    period_s: Optional[float] = None
+    gap_s: Optional[float] = None
+    near: Dict = field(default_factory=dict)
     skip_no_change: bool = False
     change: Dict = field(default_factory=dict)
     refresh_s: Optional[float] = None
@@ -225,6 +231,14 @@ class GlancePolicy:
     last_busy: Optional[float] = None  # when a skip_when state was last on
     in_flight: int = 0
     last_act: Optional[float] = None
+
+    def __post_init__(self) -> None:
+        if self.period_s is None and self.gap_s is None:
+            raise ValueError("a glance policy needs gap_s (or the archived period_s)")
+        if self.period_s is None:
+            self.period_s = self.gap_s
+        if self.gap_s is None:
+            self.gap_s = self.period_s
 
     def may_start(self, now: float, states: Sequence[str] = (), arms_moving: bool = False) -> Tuple[bool, str]:
         busy = [s for s in states if s in self.skip_when]
@@ -309,10 +323,13 @@ class Slot:
     why: str  # "period" / "trigger: <kind>" when it goes; the skip reason otherwise
     trigger: str = ""
     change: Optional[float] = None
+    near: Optional[float] = None  # the near gate's share of the view within R (roplay.social.near_gate)
 
 
 class Scheduler:
-    """When to glance (glance_policy.yaml), shared by the live sight lane and the bench replay (same rules, same order):
+    """ARCHIVED (the pose-gated lane of 12-10; the live lane uses roplay.social.near_gate.NearScheduler). Kept for the
+    clip bench's comparison (roplay.social.trigger_bench) with configs/social/archive/glance_policy_pose_1210.yaml.
+    When to glance (that policy), shared by the then sight lane and the bench replay (same rules, same order):
     a slot comes every period (a fixed clock from the first step, or `phase`) or when a pose-gate trigger arrives (at
     most one per `trigger_gap_s`, kept `trigger_hold_s` while blocked; a triggered glance is an extra one: the
     period's clock goes on). A slot is skipped while the conversation has the GPU (or
