@@ -66,15 +66,17 @@ SERVER_CONNECT_S = 20.0  # a worker just started binds its socket within this (t
 SAM3_THOR = spec("segmenter", "torch")["robot_path"]  # SAM 3 converted for torch on the Thor (robot day G2)
 SIDE_M = 0.10  # candidates further apart than this sideways are told apart by side, else by distance
 # The side sweep (eyes_scene.py --sweep): the head turns left and right for a shot each while a look is processed,
-# so the space beside the table is seen before the reach needs it. It MOVES THE HEAD in a session by itself, which is
-# new: off until a robot check. $ROPLAY_EYES_SWEEP: "" / "0" off, "1" the default yaws, or the yaws ("0.6,-0.6").
+# so the space beside the table is seen before the reach needs it. It MOVES THE HEAD in a session by itself: ON by
+# default since 12-10 (safety review D4), after the robot checks (12-10: the sweep beside a real look; the head's
+# command scaled to its measured peak, re-measured at 0.30 rad/s; head moves need the dead-man).
+# $ROPLAY_EYES_SWEEP: "0" / "off" off, "1" (default) the default yaws, or the yaws ("0.6,-0.6").
 SWEEP_YAWS = "0.6,-0.6"  # rad (eyes/sweep.SIDE_YAWS): the head camera's ~92 deg overlaps the look ahead by ~58 deg
 
 
 def sweep_yaws(value: Optional[str] = None) -> Optional[str]:
     """The side sweep's yaws from $ROPLAY_EYES_SWEEP (or `value`), or None (off). Each must be a number within
     +-1.2 rad (the eyes clamp into the head's safe range again; this catches a typo early)."""
-    v = (os.environ.get("ROPLAY_EYES_SWEEP", "") if value is None else value).strip()
+    v = (os.environ.get("ROPLAY_EYES_SWEEP", "1") if value is None else value).strip()
     if v in ("", "0", "off"):
         return None
     if v == "1":
