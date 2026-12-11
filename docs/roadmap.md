@@ -1,4 +1,4 @@
-# RoPlay roadmap (2026-12-01, status 2026-12-06)
+# RoPlay roadmap (2026-12-01, status 2026-12-11)
 
 This is the one list of what comes next. Each milestone ends with a test that proves it; nothing
 moves on until its test passes. `docs/plan.md` keeps the design, the research and the history.
@@ -55,7 +55,33 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
-## Plan 12-10: rules, then speed, then vision, then try (read this first)
+## Plan 12-11: checkpoints to demo 2 (user, 12-11; read this first)
+
+The demos become checkpoints, each a test on the robot. Demo 2 is now a 2-item menu (burger and drink) instead of
+the 3-station restaurant below.
+
+| # | Checkpoint | Test on the robot | Who |
+|---|---|---|---|
+| 1 | **Cleanup pick-and-place** (demo 1) | any items on a table into the bin by voice (done bar: 3 different items in a row, properly + fast) | demo-1 session |
+| 1.5 | **Social interaction: gestures, chat, sight** | see below; target: on the robot the morning of 12-12 | this session |
+| 2 | **Navigation** | "go to <place>" arrives there; "follow me" follows a person; own obstacle avoidance and path planning | after 1 and 1.5 |
+| 3 | **Close the box** | a learned RLDX 1.1 skill (teleop episodes, Pico) closes the burger box; the VLA's robustness is the reason to learn it | after 2 |
+| D2 | **Demo 2: two-item menu** | **burger**: pick a soft, rounded oval package, place it in the box (pick-and-place), close the box (checkpoint 3); **drink**: "which soda?", the chosen one among several (choice) | last |
+
+**Checkpoint 1.5 (social interaction).** A person walks up, says hi, and gets a reply and a wave; natural chat
+follows; the robot watches through its head camera and understands what is going on. One full end-to-end test of
+the action / gesture pipeline on the real robot:
+1. **Console:** Factory Library -> any gesture -> Play on robot, seen in real time (robot moved back, space cleared).
+2. **Session:** start a session from the console, talk; "wave", "dance", or plain chat; the robot picks gestures
+   as it sees fit (no lean toward gestures or speech), nods when its arms are busy.
+3. **Sight:** it answers about what it sees ("how many fingers am I holding up?") and reacts to a wave or a bow
+   from someone close (the glance, near gate R = 2.5 m, head-camera feed).
+4. **Safety as always:** user on the e-stop, the dead-man armed, every motion rehearsed in the twin at the
+   speed cap before it plays.
+
+Not in 1.5: glancing during actions, gaze (turning the head toward a person), pointing at a target.
+
+## Plan 12-10: rules, then speed, then vision, then try
 
 **Goal (user, 12-10):** "pick X" and the robot is moving within a couple of seconds, and it gets it.
 **Now (estimate per item):** hear + decide ~1-2 s, fresh look ~12-15 s (warm) / 22-26 s (one-shot), rehearsal
@@ -735,6 +761,9 @@ drops it in the bin, and says how it went, including "I missed it" (honest, neve
 ---
 
 ## Demo 2: mobile fast food (later)
+
+**Superseded 12-11 by the two-item menu (burger + drink), see "Plan 12-11: checkpoints to demo 2".** Kept below for
+its measurements (shelf heights, can spacing, burger box grip) and props notes.
 
 **Proposed actions (2026-12-02):** the shelf drink is confirmed as the first one (a 5-level wire shelf,
 levels ~150 / 115 / 79 / 44 / 8 cm; use the 2-3 the robot reaches well); props for the others aren't final. three main actions, each showing a different
