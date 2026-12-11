@@ -864,14 +864,17 @@ def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[Suppo
     return regions
 
 
-def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "model", calib=None) -> SceneView:
+def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "model", calib=None,
+                geometry_only: bool = False) -> SceneView:
     """The scene layer for one head look. robot_cut: "model" (3-D self-filter from the robot model,
     any end effector; joints without readings are swept), "render" (the twin's depth image at the
     joints: needs every joint read, the old way), or "none". The depth image is read as the profile
     says (head_depth `registered_to_color`: on the colour camera's grid, with its pose, intrinsics and
     lens). calib: a `selfcal.HeadCalib` (small camera pose corrections, or a forced reading for an
     A/B); None: the robot's own (ROPLAY_HEAD_CALIB, else configs/robots/<profile>_head_calib.json),
-    never for twin frames; none = the profile's chain as is. `view.reading` records which was used."""
+    never for twin frames; none = the profile's chain as is. `view.reading` records which was used.
+    geometry_only: a side look's (eyes/sweep.py: only its cloud, floor plane and camera are used -- obstacles and
+    seen space): no raised regions, work surface or voxel map (about a third of a scene; 12-11)."""
     t: Dict[str, float] = {}
     t0 = time.perf_counter()
     if (os.environ.get("ROPLAY_EYES_DEPTH") or "sensor").lower() != "sensor" and not _SAID.get("depth"):
@@ -933,6 +936,12 @@ def build_scene(frames: HeadFrames, profile: str = PROFILE, robot_cut: str = "mo
         if not s.near_edge_seen:
             square_up(s)
     t["surfaces"] = time.perf_counter() - t0
+
+    if geometry_only:
+        regions, work, choice, vm = [], None, {"skipped": "geometry only (a side look)"}, VoxelMap()
+        view = SceneView(frames, cloud, colors, pixels, mask, surfaces, regions, vm, T_c, t, reading, dcam, work, choice)
+        view.health = look_health(view, calib_valid=None if frames.twin else calib_validity(profile, src))
+        return view
 
     t0 = time.perf_counter()
     regions = find_regions(cloud, colors, surfaces, on_surface, T_c, cc, pixels, mask if robot_cut != "none" else None,

@@ -178,6 +178,30 @@ def test_seen_voxels_the_robot_reaches_into_are_the_robot():
     assert covers(after, (1.0, 0.0, 1.0))  # the wall stays
 
 
+def test_seen_boxes_robot_cut_by_tree_and_by_parts_is_the_same_cut():
+    """12-11: the robot cut finds the robot's points by a filled cell with ball queries on each look's kept tree
+    (and takes the looks' robots as a list, not stacked): the same boxes as the pass over every point."""
+    from scipy.spatial import cKDTree
+
+    from roplay.perception.eyes.obstacles import _seen_boxes
+
+    rng = np.random.default_rng(1)
+    for trial in range(6):
+        blobs = rng.uniform([0.4, -0.4, 0.8], [0.9, 0.4, 1.1], (6, 3))
+        Q = np.concatenate([b + rng.uniform(-0.06, 0.06, (800, 3)) for b in blobs])  # six dense things
+        robots = [np.concatenate([blobs[k % 6] + [0.07, 0, 0] + rng.uniform(-0.04, 0.04, (3000, 3)),  # by one of them
+                                  rng.uniform([0.0, -0.8, 0.5], [1.2, 0.8, 1.5], (20000, 3))])  # and all over
+                  for k in range(3)]
+        for res, plane in ((0.03, 0.78), (0.03 * 1.4 ** 3, None), (0.05, 0.9)):
+            stacked = _seen_boxes(Q, res, plane=plane, robot=np.concatenate(robots))
+            parts = _seen_boxes(Q, res, plane=plane, robot=robots)
+            treed = _seen_boxes(Q, res, plane=plane, robot=robots, trees=[cKDTree(r) for r in robots])
+            mixed = _seen_boxes(Q, res, plane=plane, robot=robots, trees=[None, cKDTree(robots[1])])
+            none = _seen_boxes(Q, res, plane=plane)
+            dump = lambda bs: [b.model_dump() for b in bs]  # noqa: E731
+            assert dump(stacked) == dump(parts) == dump(treed) == dump(mixed) and dump(none) != dump(stacked)
+
+
 # --- the fast scan is the old one-reading-at-a-time scan, to the last bit (rehearsal speed 12-05) ------
 def _old_bands(fp, pts_tcp, centre_off=0.0):
     from roplay.motion.fingers import DILATE, Z_STEP

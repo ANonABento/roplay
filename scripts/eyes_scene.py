@@ -515,7 +515,7 @@ def _look(ap, a, seg=None, warm_load_s=None) -> int:
     if asked["asked"]:
         print(f"VLM physics for {chosen}: {asked['why']} in {asked['secs']:.1f} s {asked.get('said', '')}")
     with st("side_looks"):
-        side = [build_scene(load_head_frames(p)) for p in a.side]
+        side = [build_scene(load_head_frames(p), geometry_only=True) for p in a.side]
     run = getattr(a, "sweep_run", None)
     if run is not None:
         built = {"s": 0.0}
@@ -525,7 +525,7 @@ def _look(ap, a, seg=None, warm_load_s=None) -> int:
             # cut) built now, while the head turns on to the next one -- off the look's critical path
             t = time.perf_counter()
             try:
-                v = build_scene(load_head_frames(p))
+                v = build_scene(load_head_frames(p), geometry_only=True)
                 from roplay.perception.eyes.obstacles import robot_tree
 
                 robot_tree(v.frames.joints)
