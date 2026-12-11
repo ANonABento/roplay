@@ -691,6 +691,16 @@ class ArmIK:
         tasks.append(_NullSpace(self.posture, self.hand, self.free))
         return tasks
 
+    def _integrate(self, v: np.ndarray, dt: float) -> None:
+        """mink's Configuration.integrate_inplace without its mj_makeConstraint (the equality rows only an
+        equality task reads; none here): the same positions and frames, a few us less per IK iteration."""
+        m, d = self.m, self.cfg.data
+        mujoco.mj_integratePos(m, d.qpos, v, dt)
+        mujoco.mj_kinematics(m, d)
+        mujoco.mj_comPos(m, d)
+        if m.ntendon > 0:
+            mujoco.mj_tendon(m, d)
+
     def _errors(self, pos, quat):
         p, qw = self.fk()
         return float(np.linalg.norm(p - pos)), (0.0 if quat is None else _quat_err(qw, quat))
@@ -790,7 +800,7 @@ class ArmIK:
                 big = np.abs(step).max()
                 if big > 0.2:  # keep each iteration small so the linearisation holds
                     step *= 0.2 / big
-                self.cfg.integrate_inplace(step / dt, dt)
+                self._integrate(step / dt, dt)
                 pe, re = self._errors(pos, quat)
                 if pe < POS_TOL * 0.3 and re < ROT_TOL * 0.3 and big < settle:
                     return
@@ -852,5 +862,5 @@ class ArmIK:
                 mink.solve_ik(self.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
         except mink.NoSolutionFound:  # no step keeps every limit: hold this tick (the caller sees the error)
             return self.arm_q()
-        self.cfg.integrate_inplace(v, dt)
+        self._integrate(v, dt)
         return self.arm_q()
