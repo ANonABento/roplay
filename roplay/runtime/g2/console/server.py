@@ -47,7 +47,7 @@ from roplay.models import default as _model, spec as _model_spec  # configs/mode
 from roplay.runtime.g2 import motion_gate
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console import setup_tools as st
-from roplay.runtime.g2.console import voicelog
+from roplay.runtime.g2.console import run_history, voicelog
 from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
@@ -1448,79 +1448,17 @@ class Console:
             return web.Response(status=404, text="console not built: cd console_app && npm install && npm run build")
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
-    RUN_DIRS = ("a1", "a4", "b2", "calib", "ping_pong")  # $ROPLAY_DATA/<dir>: every job's run logs (K9)
-    _RUN_NAME = r"^[\w.-]+\.jsonl?$"
-    # files a run writes beside its log (pick_place: the trajectory, what the rehearsal's gate checked
-    # against): served, listed as the run's `traj` / `gate`, not runs themselves
-    SIDECARS = ("traj", "gate")
-
-    @classmethod
-    def _sidecar(cls, f: str) -> bool:
-        return f.endswith(tuple(f".{k}.json" for k in cls.SIDECARS))
-
-    def runs_dir(self, kind: str = "a4") -> str:
-        return os.path.join(self.data, kind)  # a4: the table job (table_live.py, talk_table.py); a1: pick_place
-
-    def _run_files(self, kind: str):
-        """(name, path) of each run log in $ROPLAY_DATA/<kind>: top-level .json/.jsonl, and one folder
-        down (b2 / calib / ping_pong keep a folder per run) as "<folder>/<file>". Trajectories
-        (*.traj.json) and gate geometry (*.gate.json) aren't runs: they're served, and listed as their
-        run's `traj` / `gate`."""
-        import re
-
-        d, out = self.runs_dir(kind), []
-        try:
-            entries = os.listdir(d)
-        except (FileNotFoundError, NotADirectoryError):
-            return out
-        for n in entries:
-            p = os.path.join(d, n)
-            if os.path.isdir(p) and re.match(r"^[\w.-]+$", n) and not n.startswith("."):
-                try:
-                    out += [(f"{n}/{f}", os.path.join(p, f)) for f in os.listdir(p) if re.match(self._RUN_NAME, f)
-                            and not self._sidecar(f) and not f.startswith(".")]
-                except OSError:
-                    pass
-            elif re.match(self._RUN_NAME, n) and not self._sidecar(n) and not n.startswith("."):
-                out.append((n, p))
-        return out
-
     async def runs(self, request: web.Request) -> web.StreamResponse:
-        """Every job's runs, newest first (?dir=a1 for one folder): what the robot believed (scene),
-        heard, rehearsed and did. `name` is "<dir>/<file>" (/runs/<dir>/<file> serves it); a4 runs also
-        answer to their bare file name, as before. The files as written; the page reads and draws them."""
-        kinds = [request.query["dir"]] if request.query.get("dir") in self.RUN_DIRS else list(self.RUN_DIRS)
-        rows = []
-        for k in kinds:
-            for n, p in self._run_files(k):
-                try:
-                    st = os.stat(p)
-                except OSError:
-                    continue
-                row = {"name": f"{k}/{n}", "dir": k, "size": st.st_size, "mtime": st.st_mtime}
-                for sc in self.SIDECARS if p.endswith(".json") else ():
-                    if os.path.isfile(f"{p[:-5]}.{sc}.json"):
-                        row[sc] = f"{k}/{n[:-5]}.{sc}.json"
-                rows.append(row)
-        rows.sort(key=lambda r: r["mtime"], reverse=True)
-        return web.json_response(rows[:200], headers={"Cache-Control": "no-store"})
-
-    def _run_path(self, kind: str, name: str) -> Optional[str]:
-        import re
-
-        parts = name.split("/")
-        if kind not in self.RUN_DIRS or not 1 <= len(parts) <= 2 or not re.match(self._RUN_NAME, parts[-1]) \
-                or any(not re.match(r"^[\w.-]+$", x) or x.startswith(".") for x in parts):
-            return None
-        path = os.path.join(self.runs_dir(kind), *parts)
-        return path if os.path.isfile(path) else None
+        """The newest saved runs, optionally filtered by job directory."""
+        rows = await asyncio.to_thread(run_history.rows, self.data, request.query.get("dir"))
+        return web.json_response(rows, headers={"Cache-Control": "no-store"})
 
     async def run_file(self, request: web.Request) -> web.StreamResponse:
         """/runs/<dir>/<file>, /runs/<dir>/<folder>/<file> (any RUN_DIRS), or /runs/<file> (a4, old links)."""
         kind, name = request.match_info.get("dir"), request.match_info["name"]
         if kind is None:
             kind, name = (name.split("/", 1) if "/" in name else ("a4", name))
-        path = self._run_path(kind, name)
+        path = await asyncio.to_thread(run_history.file_path, self.data, kind, name)
         if path is None:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
@@ -1622,7 +1560,12 @@ class Console:
 
     async def looks(self, request: web.Request) -> web.StreamResponse:
         """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there, and the
-        look's per-stage times when it logged them (`times`)."""
+        look's per-stage times when it logged them (`times`). Read off the event loop (50 looks' files: tens of ms
+        on the Thor, every few seconds while the Eyes view is open -- beside the dead-man's heartbeats)."""
+        rows = await asyncio.get_running_loop().run_in_executor(None, self._looks_rows)
+        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+
+    def _looks_rows(self) -> List[Dict[str, Any]]:
         d, rows = self.looks_dir(), []
         try:
             names = sorted(os.listdir(d), reverse=True)
@@ -1638,17 +1581,25 @@ class Console:
                          "marked": os.path.isfile(os.path.join(p, "marked.png")), "times": self.look_times(p)})
             if len(rows) >= 50:
                 break
-        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+        return rows
 
     async def look(self, request: web.Request) -> web.StreamResponse:
         """One look: its scene (scene.yaml as JSON), what it was asked and chose, and the pick_place runs
         ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file and its
-        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them."""
+        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them. Read off the event
+        loop: a scene.yaml parse plus every a1 / a4 pick log (grows with each robot day)."""
+        stamp = request.match_info["stamp"]
+        out = await asyncio.get_running_loop().run_in_executor(None, self._look_detail, stamp)
+        if out is None:
+            raise web.HTTPNotFound()
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    def _look_detail(self, stamp: str) -> Optional[Dict[str, Any]]:
         import yaml
 
-        p = self._look_path(request.match_info["stamp"])
+        p = self._look_path(stamp)
         if p is None:
-            raise web.HTTPNotFound()
+            return None
         try:
             scene = yaml.safe_load(open(os.path.join(p, "scene.yaml")).read())
         except (OSError, yaml.YAMLError) as e:
@@ -1660,8 +1611,8 @@ class Console:
         runs = []
         want = os.path.realpath(os.path.join(p, "scene.yaml"))
         # pick_place's runs (a1) and a live session's real picks (a4/picks, table_live.pick_rehearsed: the same shape)
-        files = [("a1", n, rp) for n, rp in self._run_files("a1")]
-        files += [("a4", n, rp) for n, rp in self._run_files("a4") if n.startswith("picks/")]
+        files = [("a1", n, rp) for n, rp in run_history.files(self.data, "a1")]
+        files += [("a4", n, rp) for n, rp in run_history.files(self.data, "a4") if n.startswith("picks/")]
         for kind, n, rp in files:
             if not n.endswith(".json"):
                 continue
@@ -1684,10 +1635,8 @@ class Console:
                          "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None,
                          "timing": self.run_timing(log)})
         runs.sort(key=lambda r: r["mtime"], reverse=True)
-        return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
-                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs,
-                                  "times": self.look_times(p)},
-                                 headers={"Cache-Control": "no-store"})
+        return {"stamp": stamp, "scene": scene, **said, "marked": os.path.isfile(os.path.join(p, "marked.png")),
+                "runs": runs, "times": self.look_times(p)}
 
     # ---- LOOK NOW: a vision check on demand (no session needed; nothing moves) ----------------------------
     def look_in_flight(self, max_age_s: float = 300.0) -> Dict[str, Any]:
