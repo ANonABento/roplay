@@ -748,10 +748,12 @@ pass 1 / pass 2:
   then, so the misses came from that session. Otherwise it rose by at most +1 per run.
   `joint_cmd_latency_warn_count` climbed at its usual background rate.
 
-Decision (proposed): **Qwen4-35B-A3B is out.** It is about as fast as Gemma but weaker on the hard
+Decision 2026-12-10 (user: yes): **Qwen4-35B-A3B is out.** It is about as fast as Gemma but weaker on the hard
 set, rush and tools, and it makes more wrong actions. Gemma 26B-A4B stays the demo decider. The
 weights stay on the Thor (`/data/roplay/bakeoff_models/Qwen4-35B-A3B-Q4_K_M-*`, 34 GB, plus the MTP
 sidecar), and the separate llama.cpp build stays in `/data/roplay/llama.cpp-qwen4`.
+The Edge-LLM Gemma re-run on today's harness is skipped for now (user, 12-10): Gemma stays either
+way; run it before the next candidate is compared with round 7 numbers.
 
 
 ## Phases
