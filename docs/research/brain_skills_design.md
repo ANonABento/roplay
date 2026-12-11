@@ -384,13 +384,17 @@ arm back at its start pose).
 - **Pointing at a target** (a gesture given a 3-D target) is parked (`docs/roadmap.md`, Later).
 - **Second round: one rule for when to glance** -- something changed within R of the robot since the last glance, at
   most once per gap (2 s); no pose gate, no rule triggers, no whole-frame skip (section "One rule for when to glance").
+- **Who owns the head (answers open question 3):** idle, the glance owns it. During a task, the running task or
+  action owns it for as long as it uses the head; once the head is free, the glance takes over again, so the robot
+  stays aware while it works.
 
 ## Open questions
 
 1. Should `order` be allowed as a plan's first step when the read-back is off (it would make it 2 calls)?
 2. `planner_place` only works after `planner_pick` made the plan (`skill_factory_runner.md:810-811`). The offer
    treats actions one by one; pairing skills that depend on each other needs a manifest field or a rule.
-3. Who owns the head: the eyes or a gaze gesture? Needed before any gaze runs during an action.
+3. ~~Who owns the head~~: decided 12-10 (idle: the glance; during a task: the task while it uses the head, then the
+   glance).
 4. The thresholds are proposals: 95 % lower bound for ranking, 5 notes of 80 characters, the plan's `max_steps`
    and `max_bad_plans`, how many repeats make a factory candidate.
 
