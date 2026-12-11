@@ -198,6 +198,9 @@ class ReadBack:
         # may). Set by the live session (TableLive, with ready plans); None: always ask first
         self.while_moving = WHILE_MOVING
         self.start_while: Optional[Callable[[List[str]], Optional[str]]] = None
+        # () -> s the yes waits for the look of the ordered words (the session sizes it from its looks: 12-11 profiling
+        # #23); None: SEEN_WAIT_S
+        self.seen_wait: Optional[Callable[[], float]] = None
         self.confirmed: List[str] = []  # the last order the person said yes to (what's left of it)
         self.vouched: set = set()  # words the person named again after "I don't see": not asked about again
         self.log: List[Dict[str, Any]] = []  # every read-back, answer and verdict (the session record)
@@ -345,9 +348,15 @@ class ReadBack:
 
     def _unseen(self, p: Pending) -> List[Tuple[str, Optional[str]]]:
         if p.check is not None:
-            p.check.join(SEEN_WAIT_S)
+            wait = SEEN_WAIT_S
+            if self.seen_wait is not None:
+                try:
+                    wait = max(SEEN_WAIT_S, float(self.seen_wait()))
+                except Exception:  # noqa: BLE001 -- the old wait
+                    wait = SEEN_WAIT_S
+            p.check.join(wait)
             if p.check.is_alive():
-                self._event("seen check not back in time", wait_s=SEEN_WAIT_S)
+                self._event("seen check not back in time", wait_s=round(wait, 1))
                 return []
         out = []
         for w in p.items:

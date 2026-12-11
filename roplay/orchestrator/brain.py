@@ -165,9 +165,10 @@ class Brain:
         self.msgs: List[dict] = []
         self.turns: List[Turn] = []
 
-    def _state(self) -> str:
+    def _state(self, readback: bool = True) -> str:
+        """The state block. `readback` False: as it will be once a waiting read-back is answered yes (no wait line)."""
         rb = getattr(self.tb, "readback", None)
-        wait = rb.state_line(self.role.words.get("who", "customer")) if rb is not None else ""
+        wait = rb.state_line(self.role.words.get("who", "customer")) if rb is not None and readback else ""
         notes = getattr(self, "sight_notes", None)  # what the pose watcher saw (roplay.orchestrator.sight); none: as before
         seen = notes.line() if notes is not None else ""
         return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}" \
@@ -311,15 +312,29 @@ class Brain:
         nothing is said or done until then. False if the decider can't prefetch."""
         if not hasattr(self.decider, "prefetch") or not self.stream_speech:
             return False
-        user = {"role": "user", "content": f"{self._who()}: {text}\n{self._state()}"}
+        yes = self._plain_yes(text)
+        # (12-11 profiling #19) words that answer a waiting read-back with a plain yes: asked with the state as it
+        # will be after the yes (nothing waits), so `hear` can take the answer over instead of asking again
+        user = {"role": "user", "content": f"{self._who()}: {text}\n{self._state(readback=not yes)}"}
         msgs = self.msgs + [user]
         from roplay.voice.loop import stable_start
 
         start = stable_start(msgs, _Peek(getattr(self, "_start", 0)), self.history, 0)
         window = [{"role": "system", "content": self.system}] + msgs[start:]
-        self._prepared = (text, user)
+        self._prepared = (text, user, "after_yes") if yes else (text, user)
         self.decider.prefetch(window, self.tb.schemas(exclude=self._hidden(Turn(text))))
         return True
+
+    def _plain_yes(self, text: str) -> bool:
+        """Do these words answer the waiting read-back with a yes that confirms it as it stands (said, not expired,
+        not the "did you mean ...?" question, whose yes swaps a word)?"""
+        rb = getattr(self.tb, "readback", None)
+        p = getattr(rb, "pending", None)
+        if p is None or p.asked == "seen" or not p.said_out or rb.clock() - p.t > rb.expire_s:
+            return False
+        from roplay.orchestrator.readback import classify
+
+        return classify(text, list(p.items) + list(p.fix.values())) == "yes"
 
     def messages(self) -> List[dict]:
         """System prompt + recent messages. The window's start jumps (``stable_start``) instead of
@@ -363,9 +378,12 @@ class Brain:
                 self._harness_says(turn, v.say)
                 self.turns.append(turn)
                 return turn
-            if v.kind in ("yes", "fix") and getattr(self, "_prepared", None) is not None:
+            prep = getattr(self, "_prepared", None)
+            if v.kind in ("yes", "fix") and prep is not None and not (
+                    v.kind == "yes" and len(prep) > 2 and prep[2] == "after_yes" and prep[0] == text):
                 # the prefetched decision was asked with the read-back still waiting ("nothing moves before
-                # their yes"); the yes changed that: ask again with the state as it is now
+                # their yes"); the yes changed that: ask again with the state as it is now. (One asked as after a
+                # plain yes to these very words -- `prepare` -- is taken over.)
                 if hasattr(self.decider, "cancel"):
                     self.decider.cancel()
                 self._prepared = None

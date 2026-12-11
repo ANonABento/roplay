@@ -113,7 +113,11 @@ STALE_JOINTS = "StaleJoints"  # the joint readings froze mid-move (a MotionStopp
 FRESH_TOOLS = ("fetch", "pick")  # tools that reach into the table: on the real arm each needs a fresh look
 # a look started early for the item the person is naming (prelook) is used by the fetch's look step only if
 # it began at most this long before (module doc: the freshness rule)
-PRELOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_PRELOOK_MAX_AGE_S", "6"))
+# (12-11 profiling #18, user: fix): 6 s dropped it on most orders with the read-back on (said and answered first), and
+# a dropped one still running was waited out and then a second full look taken (8-24 s on the Thor). 30 s keeps it
+# well inside the profile's look-age limit (120 s), which freshlook still checks at the claim and before the arm moves
+PRELOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_PRELOOK_MAX_AGE_S", "30"))
+SEEN_WAIT_MIN_S = 3.0  # the read-back's yes waits at least this for its look of the ordered words (readback.SEEN_WAIT_S)
 STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move nothing themselves (fetch's steps do)
 CLEAR_WORD = "everything"  # the order word for "clear the table" (roplay.orchestrator.tools.CLEAR_WORDS)
 CLEAR_PHRASE = "the thing"  # ... the eyes' phrase for it: any thing the hand could hold (eyes.objects.find)
@@ -280,7 +284,9 @@ class TableLive:
         # the drop check: capture() -> drop_check.Frame (the head depth now) or None; set by open() / the harness
         self.capture: Optional[Callable[[], Any]] = None
         self.capture_async = False  # take the frame before the pick in the background (a capture with no renderer)
-        self._dc = None  # the DropCheck (built at the first check: it loads the robot-only model)
+        self._dc = None  # the DropCheck (built in the background when the drop check is wired: it loads the robot-only
+        # model, 0.5 s Mac / ~1.5-2 s Thor, which the first drop used to wait for: 12-11 profiling #22)
+        self._dc_thread: Optional[threading.Thread] = None
         self.frame_why: Optional[str] = None  # why the last frame couldn't be taken (said in an unchecked drop)
         self._before: Optional[Dict[str, Any]] = None  # {"frame", "moves", "thread"}: the frame before the pick
         self.drops: List[Dict[str, Any]] = []  # every drop check (for the log)
@@ -301,6 +307,7 @@ class TableLive:
         rb = getattr(tb, "readback", None)
         if rb is not None:  # the read-back checks the ordered words with the eyes, and offers the table's words
             rb.seen = self.readback_seen
+            rb.seen_wait = self.readback_wait_s
             rb.vocab = list(dict.fromkeys(list(rb.vocab) + list(getattr(tb, "menu", {}) or {})))
         if eyes is not None:
             self._use_eyes(eyes)
@@ -592,6 +599,13 @@ class TableLive:
         if rb is not None and (why := rb.block(name, self.brain.role.words.get("who", "person"))):
             # no yes to the read-back yet: no look, no motion
             r = Receipt(tool=name, args=dict(args or {}), status="refused", say=why)
+            self.brain.tb.log.append(r)
+            return r
+        if name in ("fetch", "pick") and not str((args or {}).get("item", "") or "").strip():
+            # (12-11 profiling #24) no item named: ask, never a full look for "the " (8-24 s on the Thor)
+            r = Receipt(tool=name, args=dict(args or {}), status="refused",
+                        say=f"Not started: no item was named. Ask the {self.brain.role.words.get('who', 'person')} "
+                            f"which one. Nothing moved.")
             self.brain.tb.log.append(r)
             return r
         if self.real and name in FRESH_TOOLS and (why := self._gate_ok()):
@@ -939,6 +953,62 @@ class TableLive:
 
         sk.pick, sk.discard, sk.place = pick_, discard_, place_
         sk._check_wrapped = True
+        self._prebuild_drop_check()
+
+    def _prebuild_drop_check(self) -> None:
+        """Build the DropCheck now, in the background (the first drop then doesn't wait for it). Best effort: the
+        check builds it itself if this didn't (_drop_checker)."""
+        if self._dc is not None or self._dc_thread is not None or self.capture is None:
+            return
+
+        def run():
+            try:
+                from roplay.perception.drop_check import DropCheck
+
+                dc = DropCheck(self.robot.profile)
+                if self._dc is None:
+                    self._dc = dc
+            except Exception:  # noqa: BLE001 -- built again at the first drop
+                log.debug("drop check not prebuilt", exc_info=True)
+
+        self._dc_thread = threading.Thread(target=run, daemon=True, name="dropcheck-build")
+        self._dc_thread.start()
+
+    def _drop_checker(self):
+        """The DropCheck: the one built in the background (waited for), else built here."""
+        th = self._dc_thread
+        if self._dc is None and th is not None:
+            th.join(60.0)
+        if self._dc is None:
+            from roplay.perception.drop_check import DropCheck
+
+            self._dc = DropCheck(self.robot.profile)
+        return self._dc
+
+    def _grab_after(self):
+        """The frame after the drop, bounded as the frame before the pick is (frame_wait_s; 12-11 profiling #20: up to
+        3 x 60 s on a frozen capture, serial before "it's in" and the next item). With `capture_async` (a capture
+        subprocess) it runs in a thread and past the wait the drop stays unchecked, said why; the twin's own camera
+        renders right here (a GL context must stay in its thread)."""
+        if not self.capture_async:
+            return self._grab()
+        b: Dict[str, Any] = {"frame": None, "done": threading.Event()}
+
+        def run():
+            try:
+                b["frame"] = self._grab()
+            finally:
+                b["done"].set()
+
+        threading.Thread(target=run, daemon=True, name="after-frame").start()
+        w = self.frame_wait_s()
+        if not b["done"].wait(w):
+            self.frame_why = f"the camera took over {w:.0f} s for the frame after the drop"
+            log.warning("[voice] check   no frame after the drop after %.0f s: the drop stays unchecked", w)
+            self.out.setdefault("slow_frames", []).append({"t": round(time.time() - self.t0, 1), "waited_s": round(w, 1),
+                                                           "after": True})
+            return None
+        return b["frame"]
 
     def _twin_truth(self, item: str) -> Optional[Dict[str, Any]]:
         """The arm in the twin, the drop check without frames (no rendering): where the simulator has `item` and
@@ -965,7 +1035,7 @@ class TableLive:
         if b is not None:
             self._wait_before(b)
         before = b["frame"] if b is not None else None
-        after = self._grab()
+        after = self._grab_after()
         word = self.labels.get(obj.object_id) or obj.label
         rec: Dict[str, Any] = {"t": round(time.time() - self.t0, 1), "item": obj.object_id, "word": word}
         if before is None or after is None:
@@ -976,8 +1046,7 @@ class TableLive:
                 rec["twin_truth"] = truth
         else:
             try:
-                if self._dc is None:
-                    self._dc = DropCheck(self.robot.profile)
+                self._drop_checker()
                 # under the hand: only what is new there since the frame before (the in-hand column below the
                 # ready pose can see the bin's corner or another item standing there, twin 12-06)
                 hand = (arm, [float(x) for x in ext]) if arm is not None and ext is not None else None
@@ -1278,7 +1347,11 @@ class TableLive:
         fw = getattr(self.eyes, "find_words", None)
         if fw is None:
             pre = self._pre
-            if pre is None or not pre["done"].wait(3.0) or pre["res"] is None:
+            # (12-11 profiling #23) the early look takes 8-24 s on the Thor: 3 s here meant "did you mean the cup?"
+            # never fired there. This runs in the read-back's check thread, so it waits for the look (the eyes' own
+            # bound); how long the yes waits for it is ReadBack.seen_wait (readback_wait_s)
+            cap = float(getattr(self.eyes, "timeout_s", 150.0)) + LOOK_GRACE_S
+            if pre is None or not pre["done"].wait(cap) or pre["res"] is None:
                 return {}
             w = next((x for x in words if self._same_item(pre["word"], x)), None)
             if w is None or pre["res"].kind == "error":
@@ -1306,6 +1379,19 @@ class TableLive:
         self.out.setdefault("readback_looks", []).append(
             {"t": round(time.time() - self.t0, 1), "words": ws, "seen": {w: [v.seen, v.suggest] for w, v in out.items()}})
         return out
+
+    def readback_wait_s(self) -> float:
+        """How long the read-back's yes waits for its look of the ordered words (ReadBack.seen_wait; 12-11 profiling
+        #23): while the early look the check reads is still running, until it should be back (2x this session's p95
+        look time, else the eyes' own bound) -- the fetch's look step would wait for that same look anyway, so motion
+        starts no later; else SEEN_WAIT_MIN_S (3 s, as before)."""
+        pre = self._pre
+        if pre is None or pre["done"].is_set() or getattr(self.eyes, "find_words", None) is not None:
+            return SEEN_WAIT_MIN_S
+        expect = self.look_expect_s()
+        cap = float(getattr(self.eyes, "timeout_s", 150.0)) + LOOK_GRACE_S
+        left = (expect if expect is not None else cap) - (time.time() - pre["t0"])
+        return float(min(cap, max(SEEN_WAIT_MIN_S, left)))
 
     def prelook(self, word: str) -> bool:
         """Start the look for `word` now, in the background, while the person's turn is still being
