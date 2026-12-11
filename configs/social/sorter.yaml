@@ -1,0 +1,84 @@
+# What a person says while the robot is moving, sorted before the brain (roplay.orchestrator.next.sorter).
+# Phrases are matched as whole words, lower case, punctuation dropped. Words, not regexes: a person adds one.
+# Read by the sorter only; nothing here moves anything by itself (the interrupt lane acts on the verdict).
+
+# Stop: halt now, whatever follows ("stop, not that one" still halts first; the brain gets all the words).
+# Looked for in the first `stop_window` words only: "don't stop" or "the bus stop" later in a sentence is not a stop.
+stop:
+  - stop
+  - halt
+  - freeze
+  - no no
+  - don't
+  - do not
+  - careful
+  - watch out
+  - put it down
+  - leave it
+  - never mind
+  - nevermind
+  - cancel
+stop_window: 3
+
+# Change of order: the person wants something else. A menu word (the item names the job knows) with one of these,
+# or any of these alone. Not a halt by itself: what happens to the current task is the persona's (interrupts.yaml).
+change:
+  - instead
+  - actually
+  - rather
+  - something else
+  - another
+  - not the
+  - not that
+  - the other
+  - change
+  - i want
+  - i'd like
+  - give me
+  - switch
+  - forget
+  - make it
+  - no the
+  - no i want
+  - swap
+
+# Hesitation: not a verdict yet, but the next words may be a stop or a change, so the arm should not speed up.
+hesitate:
+  - wait
+  - hold on
+  - hang on
+  - one sec
+  - one second
+  - excuse me
+  - um
+  - uh
+  - hey
+  - oh
+
+# Chat: a line with no stop or change cue. Sorted as chat once `chat_after_words` words came with no cue and the
+# line opens like small talk (a question, a greeting, thanks), or when the line is over with no cue.
+chat_openers:
+  - how
+  - what
+  - why
+  - where
+  - who
+  - when
+  - do you
+  - are you
+  - did you
+  - is it
+  - is that
+  - can you tell
+  - hi
+  - hello
+  - good morning
+  - good afternoon
+  - nice
+  - thanks
+  - thank you
+  - cool
+  - wow
+  - i like
+  - i love
+chat_after_words: 3

@@ -1,0 +1,244 @@
+{
+ "cap_rad_s": 1.0,
+ "plan_vel_rad_s": 0.93,
+ "assumed_acc_rad_s2": 25.0,
+ "played": {
+  "balls": 20,
+  "returned": 7,
+  "plans": 61,
+  "faults": [],
+  "min_table_clear_m": 0.1710202275462523,
+  "min_net_clear_m": 1.142364337116508,
+  "paddle_peak_in_play_ms": 1.6478139531778135,
+  "faults_after_stops": [],
+  "min_table_clear_m_all": 0.169366729836744,
+  "min_net_clear_m_all": 1.142364337116508
+ },
+ "stop_from_stroke_at_assumed_decel": {
+  "2.0": {
+   "stop_time_s_at_plan_speed": 0.465,
+   "blade_stop_dist_m_max": 0.308,
+   "blade_stop_dist_m_p90": 0.251,
+   "joint_travel_rad_max": 0.217,
+   "strokes_breaking_gate": 0,
+   "strokes_breaking_gate_plus_fast_margin": 2,
+   "worst_table_clear_m": 0.165,
+   "worst_net_clear_m": 1.031,
+   "strokes": 61
+  },
+  "5.0": {
+   "stop_time_s_at_plan_speed": 0.186,
+   "blade_stop_dist_m_max": 0.123,
+   "blade_stop_dist_m_p90": 0.099,
+   "joint_travel_rad_max": 0.087,
+   "strokes_breaking_gate": 0,
+   "strokes_breaking_gate_plus_fast_margin": 1,
+   "worst_table_clear_m": 0.167,
+   "worst_net_clear_m": 1.112,
+   "strokes": 61
+  },
+  "10.0": {
+   "stop_time_s_at_plan_speed": 0.093,
+   "blade_stop_dist_m_max": 0.062,
+   "blade_stop_dist_m_p90": 0.05,
+   "joint_travel_rad_max": 0.043,
+   "strokes_breaking_gate": 0,
+   "strokes_breaking_gate_plus_fast_margin": 0,
+   "worst_table_clear_m": 0.171,
+   "worst_net_clear_m": 1.14,
+   "strokes": 61
+  },
+  "25.0": {
+   "stop_time_s_at_plan_speed": 0.037,
+   "blade_stop_dist_m_max": 0.025,
+   "blade_stop_dist_m_p90": 0.02,
+   "joint_travel_rad_max": 0.017,
+   "strokes_breaking_gate": 0,
+   "strokes_breaking_gate_plus_fast_margin": 0,
+   "worst_table_clear_m": 0.171,
+   "worst_net_clear_m": 1.14,
+   "strokes": 61
+  }
+ },
+ "measured_stops": [
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.19,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.035,
+   "max_blade_dev_m": 0.035,
+   "notes": "stop (injected); stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.14,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.032,
+   "max_blade_dev_m": 0.032,
+   "notes": "stop (injected); stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.18,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.034,
+   "max_blade_dev_m": 0.034,
+   "notes": "stop (injected); stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.25,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.037,
+   "max_blade_dev_m": 0.037,
+   "notes": "stop (injected); stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.18,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.035,
+   "max_blade_dev_m": 0.035,
+   "notes": "stop (injected); stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.25,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.037,
+   "max_blade_dev_m": 0.037,
+   "notes": "stop (injected); stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.12,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.039,
+   "max_blade_dev_m": 0.039,
+   "notes": "stop (injected); stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "stop_word",
+   "outcome": "aborted",
+   "reason": "voice_stop_word",
+   "blade_speed_at_trigger_ms": 1.18,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.036,
+   "max_blade_dev_m": 0.036,
+   "notes": "stop (injected); stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.15,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.029,
+   "max_blade_dev_m": 0.029,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.19,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.034,
+   "max_blade_dev_m": 0.034,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.22,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.035,
+   "max_blade_dev_m": 0.035,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.14,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.032,
+   "max_blade_dev_m": 0.032,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 40 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.15,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.036,
+   "max_blade_dev_m": 0.036,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.12,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.032,
+   "max_blade_dev_m": 0.032,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.12,
+   "stop_s": 0.05,
+   "blade_travel_after_trigger_m": 0.03,
+   "max_blade_dev_m": 0.03,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 50 ms and holding"
+  },
+  {
+   "kind": "person",
+   "outcome": "aborted",
+   "reason": "person_in_reach",
+   "blade_speed_at_trigger_ms": 1.13,
+   "stop_s": 0.04,
+   "blade_travel_after_trigger_m": 0.029,
+   "max_blade_dev_m": 0.029,
+   "notes": "a person's hand is 0.88 m from the arm; stopped smoothly in 40 ms and holding"
+  }
+ ],
+ "reach": {
+  "max_corner_from_shoulder_m": 0.9370927234253872,
+  "person_reach_m": 1.1,
+  "margin_m": 0.163
+ },
+ "travel_in_latency": {
+  "0.1s": {
+   "blade_m_at_top_speed": 0.186,
+   "plus_stop_at_25_rad_s2_m": 0.211
+  },
+  "0.2s": {
+   "blade_m_at_top_speed": 0.372,
+   "plus_stop_at_25_rad_s2_m": 0.397
+  },
+  "0.5s": {
+   "blade_m_at_top_speed": 0.93,
+   "plus_stop_at_25_rad_s2_m": 0.955
+  }
+ }
+}

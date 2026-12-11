@@ -1,0 +1,309 @@
+# AgiBot G2 (crs arms) + OmniPicker 2-finger grippers -- our robot.
+# Every number comes from docs/g2_robot.md (measured 2026-11-23..26 or vendor GDK docs).
+# The safety checks, FakeRobot and the digital twin are all built from this file.
+embodiment_id: agibot_g2_omnipicker
+robot_model: agibot_g2
+urdf:
+  on_robot: ~/app/share/genie_robot_description/urdf/G2_t2v2_crs/G2_t2v2_crs_omnipicker.urdf
+  public_xacro: third_party/genie_sim_robot_model/robots/genie/g2/g2_crs_omnipicker.urdf.xacro
+  arm_dynamics: configs/robots/agibot_g2_omnipicker_arm_dynamics.yaml   # this unit's identified arm masses
+base_frame: base_link
+
+base:
+  type: mobile          # four steer+drive wheels (r 71 mm, centres 30 mm above base_link -> floor 41 mm
+  verified: false       # below it); GDK has move_chassis / navigation / SLAM (not driven by us yet)
+
+control:
+  joint_servo_rate_hz: 100
+  pose_stream_rate_hz: 50
+  watchdog_gap_s: 0.015       # motor layer force-stops the arms after a 15 ms command gap
+  # The NEAR cap (rad/s, any joint): a person is or may be within reach -- every run unless a person watch
+  # (roplay.robot.speed_cap) sees the area clear or the operator-only flag is on (roplay.robot.speed_policy).
+  # Every class below runs at most this at NEAR. The code's hard ceiling (2.0 rad/s,
+  # roplay.embodiment.profile.HARD_CEILING_RAD_S / g2common.Servo.HARD_CEILING) is never config.
+  max_joint_vel_rad_s: 0.3
+  limit_margin_rad: 0.035     # stay inside reported limits by this much
+  # The CLEAR cap (person watch positively clear; docs/research/two_cap_speed.md): unset = the fastest speed
+  # class below (transit). Ping pong's rig pins its governor's CLEAR to the NEAR cap (side-track rule).
+
+# Phase-based speed (roplay.robot.speed_policy, docs/research/dynamic_speed.md, 12-08): each planned segment
+# is timed with the class of what it is doing, like a person's reach (a fast transport phase, then a slow
+# homing-in one). At NEAR every class is also capped at control.max_joint_vel_rad_s and near_accel_rad_s2, and
+# every link point at speed_caps.near_link_speed_m_s (= today's behaviour). CLEAR, or the operator-only flag,
+# runs the class numbers. The 12-08 stop tests (data/robot/a1/stop_test_20261208_*.json) stopped within 160 ms
+# at every step to 2.0 rad/s, braking ~9-40 rad/s^2; with lookahead the arm stayed within 7 mrad of its plan at
+# 1.0 and 16 mrad at 1.5.
+speed_classes:
+  transit:  {vel_rad_s: 1.5, accel_rad_s2: 2.0}   # 12-08 user: human speed or faster; 1.5 passed the stop test with lookahead (16 mrad). Free space: reach toward the pre-grasp, carry, way home
+  approach: {vel_rad_s: 0.4, accel_rad_s2: 1.0}   # last ~10 cm into pre-grasp / grasp, lift-off, lower into the bin
+  contact:  {vel_rad_s: 0.2, accel_rad_s2: 1.0}   # fingers on the item: lift probe, put-back
+  near_accel_rad_s2: 0.5      # NEAR: no class accelerates faster (was motion_timing.yaml accel_rad_s2)
+  approach_dist_m: 0.10       # a transit move's last 10 cm of hand travel is approach
+  default: approach           # a stream nobody classed
+  lookahead_above_rad_s: 0.5  # RealG2: command lookahead on by default when the session cap is above this
+
+# Stop and separation numbers for the two caps. Twin assumptions until the robot-day ramp fills them.
+speed_caps:
+  # Two different quantities, kept apart (12-06):
+  # - what the governor COMMANDS: the envelope's slow-down (and speed-up) rate on a CLEAR -> NEAR switch. It
+  #   must stay within what the arm can follow: braking peaks 3.6-4.8, accel transients 3.5-5.6 rad/s^2 seen
+  #   (docs/research/arm_lag_fit.md); lowering it would slow the arm down later (faster for longer), so it
+  #   stays 5.0 until the robot-day ramp measures braking at speed
+  envelope_decel_rad_s2: 5.0
+  # - what the stop distance / separation ASSUMES (StopModel: the larger of the two): the arm runs on for
+  #   tracking_lag_s, then brakes at stop_brake_rad_s2 (lowest measured peak, 3.6-4.8), or decelerates evenly
+  #   at stop_even_decel_rad_s2 over the whole stop (measured 0.9-2.5 averaged over the stop; 1.0 taken).
+  #   From 0.35 rad/s data (12-02 stop test, 11-30 pauses: stops at <= 0.25 rad/s); robot day re-measures
+  stop_brake_rad_s2: 3.6
+  stop_even_decel_rad_s2: 1.0
+  # command -> motion at speed. ONE measured arm lag (audit 12-08 RT-29: it was 0.075 from the 12-02 stop test, worst
+  # 73 ms at 0.12 rad/s, while lookahead.lead_s carried the 12-08 fit 0.078): = lookahead.lead_s, the 12-08 shared fit
+  # (joints' median 77/80/77 ms, stop tests 75-81 ms). The larger value is the stricter one for the stop distance.
+  # tests/test_b4_runtime_audit.py pins tracking_lag_s == lookahead.lead_s == arm_lookahead.TAU_UNIFORM
+  tracking_lag_s: 0.078
+  lever_m_per_rad: 2.14       # worst arm link-point speed (m/s) per joint rad/s, all 7 joints at the cap (twin FK)
+  measured_stops: []          # ramp: [cap rad/s, worst stop distance m (hand/elbow), stop time s] per step
+  person_speed_m_s: 1.6       # ISO 13855 walking speed (not measured)
+  watch_latency_s: 0.10       # person appears -> the watch reports it; ramp: measure on the Thor
+  intrusion_m: 0.20           # C: a hand/arm reaching past the point the watch sees. ASSUMED until robot day
+  detect_unc_m: 0.10          # Z_d: head depth / LiDAR position error at 2-3 m. ASSUMED until robot day
+  robot_unc_m: 0.05           # Z_r: robot position uncertainty. ASSUMED until robot day
+  arm_reach_m: 1.10           # the arm (+ tool / paddle) reaches this far from its shoulder (= rally.person_reach_m). ASSUMED until robot day
+  clear_hold_s: 2.0           # near -> clear only after this long positively clear. ASSUMED until robot day
+  watch_stale_s: 0.2          # an older watch reading is no reading (-> near). ASSUMED until robot day
+  # ON (12-06; demo 1, and ping pong at NEAR): every link point (body origin, centre of mass and geom centre of
+  # everything the commanded joints move) stays under this speed at NEAR (ISO 10218 reduced speed). The motion
+  # timing (roplay.motion.timing, the Retimer) plans under it; SimRobot / RealG2 refuse a step above it.
+  # null = off (joint caps only). Twin what-ifs that raise the joint cap (--twin-cap, vel_override) turn it off
+  near_link_speed_m_s: 0.25
+  # The link-point limit under the operator-only session flag (ROPLAY_OPERATOR_ONLY=1: only the operator at the
+  # e-stop is near; roplay.robot.speed_policy). SET DELIBERATELY BY THE USER on 12-08 ("human speed or faster";
+  # human reach peaks ~1-1.5 m/s), after the 12-08 stop tests; confirmed again in the 12-08 audit review. Before
+  # 12-08 it was unset on purpose, and unset the flag refuses to start (that interlock is still in the code:
+  # deleting this line brings it back). With it set, ROPLAY_OPERATOR_ONLY=1 alone runs the class speeds (transit
+  # 1.5 rad/s) with link points under 1.0 m/s: the flag is the operator's explicit, loud, per-process choice.
+  operator_link_speed_m_s: 1.0  # 12-08 user: human speed or faster (human reach peaks ~1-1.5 m/s)
+
+# The head's vendor command (move_head_joint) takes its speed as about a mean, not a peak. Measured 12-10 on the
+# robot (0.3 rad yaw, positions every 10 ms): commanded 0.30 -> peak 0.75 rad/s, 0.15 -> 0.39. Head commands go out
+# at the cap / this ratio (runtime/g2/g2math.HEAD_PEAK_RATIO mirrors it for the Thor scripts; a test pins them).
+head_motion:
+  command_peak_ratio: 2.6   # real peak / commanded (2.5 at 0.30, 2.6 at 0.15: the larger)
+
+# Command lookahead's lead (RealG2, ROPLAY_LOOKAHEAD; roplay/runtime/g2/lead_adapt.py, docs/research/dynamic_speed.md).
+# Robot A/B 12-08 with 78 ms: arm vs plan 66 -> 7 mrad at 1.0 rad/s, 112 -> 16 at 1.5.
+lookahead:
+  lead_s: 0.078               # 12-08 shared fit (joints' median 77/80/77 ms; stop tests 75-81); = arm_lookahead.TAU_UNIFORM
+  lead_per_joint_s:           # 12-08 per-joint fits (arm_resp_20261208.npz); others start at lead_s
+    idx61_arm_r_joint1: 0.077
+    idx62_arm_r_joint2: 0.080
+    idx64_arm_r_joint4: 0.077
+  # the lead's shape over the stream's peak speed (rad/s, s): ~78 ms to ~1.2 rad/s, ~100 ms at 1.4-1.8
+  # (stop_test_20261208_085746 / _094420, docs/research/arm_lookahead.md)
+  lead_by_speed: [[0.0, 0.078], [1.2, 0.078], [1.4, 0.100], [2.0, 0.100]]
+  bounds_s: [0.030, 0.150]    # the code's arm_lookahead.TAU_MAX (0.15 s) caps it too
+  adapt: true                 # online estimate from clean streamed ticks; ROPLAY_LEAD_FREEZE=1 freezes it (A/B)
+  adapt_rate: 0.02            # EMA weight per clean sample (~50 samples = 0.5 s of motion per time constant)
+  adapt_min_speed_rad_s: 0.2  # slower than this a joint's lag is mostly noise: no sample
+
+safety_rules:
+  # Extra caps on top of joint limits.
+  max_position:               # joint -> upper cap (rad)
+    idx24_arm_l_joint4: -0.1  # elbow must not straighten
+    idx64_arm_r_joint4: -0.1
+  sum_abs_max:                # |a| + |b| <= value
+    - {joints: [idx26_arm_l_joint6, idx27_arm_l_joint7], max: 1.92}
+    - {joints: [idx66_arm_r_joint6, idx67_arm_r_joint7], max: 1.92}
+
+# Reported joint limits (rad). Margin is applied by the safety layer, not here.
+joints:
+  idx01_body_joint1: [-1.0822, 0.0]
+  idx02_body_joint2: [0.0, 2.653]
+  idx03_body_joint3: [-1.907, 1.039]
+  idx04_body_joint4: [-0.4364, 0.4364]
+  idx05_body_joint5: [-3.0456, 3.0456]
+  idx11_head_joint1: [-1.5708, 1.5708]
+  idx12_head_joint2: [-0.3491, 0.3491]
+  idx13_head_joint3: [-0.5236, 0.5236]
+  idx21_arm_l_joint1: [-3.0718, 3.0718]
+  idx22_arm_l_joint2: [-2.0595, 2.0595]
+  idx23_arm_l_joint3: [-3.0718, 3.0718]
+  idx24_arm_l_joint4: [-2.4959, 1.0123]
+  idx25_arm_l_joint5: [-3.0718, 3.0718]
+  idx26_arm_l_joint6: [-1.0123, 1.0123]
+  idx27_arm_l_joint7: [-1.5359, 1.5359]
+  idx61_arm_r_joint1: [-3.0718, 3.0718]
+  idx62_arm_r_joint2: [-2.0595, 2.0595]
+  idx63_arm_r_joint3: [-3.0718, 3.0718]
+  idx64_arm_r_joint4: [-2.4959, 1.0123]
+  idx65_arm_r_joint5: [-3.0718, 3.0718]
+  idx66_arm_r_joint6: [-1.0123, 1.0123]
+  idx67_arm_r_joint7: [-1.5359, 1.5359]
+
+groups:
+  body: [idx01_body_joint1, idx02_body_joint2, idx03_body_joint3, idx04_body_joint4, idx05_body_joint5]
+  head: [idx11_head_joint1, idx12_head_joint2, idx13_head_joint3]
+
+# Stance choice (roplay/motion/stance.py): cost per rad of torso motion. Bending forward (joints
+# 1-3) is the natural way to reach further; side roll (4) looks odd and gives the arm awkward,
+# laggy moves; waist turn (5) is fine in moderation. Guesses -- tune against the vendor's own
+# whole-body IK on the calibration visit (item 9e).
+torso_motion_cost:
+  idx01_body_joint1: 0.15
+  idx02_body_joint2: 0.15
+  idx03_body_joint3: 0.15
+  idx04_body_joint4: 0.8
+  idx05_body_joint5: 0.3
+
+arms:
+  left:
+    joints: [idx21_arm_l_joint1, idx22_arm_l_joint2, idx23_arm_l_joint3, idx24_arm_l_joint4,
+             idx25_arm_l_joint5, idx26_arm_l_joint6, idx27_arm_l_joint7]
+    flange_frame: arm_l_end_link
+    end_effector: left_tool
+    impedance_kp: [400, 400, 400, 500, 300, 200, 200]
+    impedance_kv: [30, 30, 30, 25, 25, 10, 10]
+  right:
+    joints: [idx61_arm_r_joint1, idx62_arm_r_joint2, idx63_arm_r_joint3, idx64_arm_r_joint4,
+             idx65_arm_r_joint5, idx66_arm_r_joint6, idx67_arm_r_joint7]
+    flange_frame: arm_r_end_link
+    end_effector: right_tool
+    impedance_kp: [400, 400, 400, 500, 300, 200, 200]
+    impedance_kv: [30, 30, 30, 25, 25, 10, 10]
+
+end_effectors:
+  left_tool:
+    type: parallel_gripper
+    model: omnipicker
+    joint: idx31_gripper_l_inner_joint1
+    # width_m = m_per_unit * (command - closed_command); OmniPicker: 0.0 closed .. -0.785 open
+    open_command: -0.785
+    closed_command: 0.0
+    m_per_unit: -0.150
+    max_width_m: 0.120
+    squeeze_effort: 22.0      # effort reading when commanded fully closed on nothing
+  right_tool:
+    type: parallel_gripper
+    model: omnipicker
+    joint: idx71_gripper_r_inner_joint1
+    open_command: -0.785
+    closed_command: 0.0
+    m_per_unit: -0.150
+    max_width_m: 0.120
+    squeeze_effort: 22.0
+
+# Camera and LiDAR mounts: the robot's factory calibration (GDK TF.get_tf_from_sensor, read
+# 2026-11-28; "XToY" = pose of X in Y). Head RGBD = the head color optical frame. Intrinsics and
+# lens distortion: GDK Camera.get_camera_intrinsic (the head depth reports none). The wrist cameras
+# have no depth stream on our robot (the GDK lists one; it never sends images).
+cameras:
+  head_color:
+    size: [640, 400]
+    rate_hz: 30
+    intrinsics: [305.50, 305.44, 319.60, 200.60]   # fx, fy, cx, cy
+    distortion: [-0.030756, 0.035715, -0.000206, -0.000122, -0.012266]   # k1 k2 p1 p2 k3 (GDK get_camera_intrinsic)
+    mount: {parent: head_link3, t: [0.099865, 0.028479, 0.108146], q: [0.583296, -0.603225, 0.392020, -0.377103]}
+  head_depth:
+    size: [640, 400]
+    rate_hz: 30
+    depth_scale_m: 0.001                            # Z16 in mm
+    intrinsics: [314.64, 314.64, 316.75, 203.0]      # the depth sensor's own (GDK); NOT how its image is read:
+    registered_to_color: true                       # the driver delivers depth aligned to head_color (depth edges
+    #   land on colour edges at the same pixel at every range, scripts/eyes_selfcal.py over 45 looks, 2026-12-03),
+    #   so the image is read with head_color's pose, intrinsics and lens (roplay.perception.camera.depth_reading;
+    #   the twin renders it that way too). Read as the raw sensor the points were ~3 cm off (arm misfit 12.6 mm
+    #   rms vs 6.8 registered).
+    mount: {parent: head_color, t: [-0.023833, -0.000297, 0.000163], q: [0.000296, -0.001083, 0.004648, 0.999989]}
+  left_wrist_color:
+    size: [1280, 1056]
+    rate_hz: 30
+    intrinsics: [485.42, 485.30, 646.05, 534.83]
+    distortion: [-0.047825, -0.010830, 0.000314, 0.000023, 0.002129]   # wide lens: corners pulled in ~18 %
+    mount: {parent: arm_l_end_link, t: [-0.001925, -0.096441, 0.065190], q: [-0.364939, -0.005358, -0.005985, 0.930997]}
+  right_wrist_color:
+    size: [1280, 1056]
+    rate_hz: 30
+    intrinsics: [484.82, 484.60, 638.89, 528.38]
+    distortion: [-0.048349, -0.010342, -0.000066, 0.000060, 0.002037]
+    mount: {parent: arm_r_end_link, t: [-0.002393, 0.095057, 0.066369], q: [0.002313, -0.365699, 0.930730, -0.001116]}
+
+# Two Livox Mid-360 on diagonal corners of the chassis, tilted ~9-10 deg. Checked 2026-11-28: GDK
+# Lidar() sweeps are 10 Hz, ~20k points (x, y, z, reflectivity, tag, timestamp) in the sensor frame,
+# vertical FOV -6..51 deg seen; mounts from the factory calibration put the floor flat (< 0.4 deg)
+# and within ~1 cm of where the wheels say it is. Range noise is still the datasheet guess.
+lidars:
+  lidar_front:
+    model: livox_mid360
+    verified: true
+    rate_hz: 10
+    points_per_scan: 20000          # 200k pts/s
+    h_fov_deg: [-180, 180]
+    v_fov_deg: [-7, 52]
+    range_m: [0.1, 40.0]
+    range_sigma_m: 0.02
+    mount: {parent: base_link, t: [0.167200, 0.209540, 0.328610], q: [-0.001402, 0.080784, 0.000114, 0.996731]}   # front-left
+  lidar_rear:
+    model: livox_mid360
+    verified: true
+    rate_hz: 10
+    points_per_scan: 20000
+    h_fov_deg: [-180, 180]
+    v_fov_deg: [-7, 52]
+    range_m: [0.1, 40.0]
+    range_sigma_m: 0.02
+    mount: {parent: base_link, t: [-0.245177, -0.205758, 0.333325], q: [-0.087022, 0.000926, 0.996198, 0.004039]}  # rear-right, facing back
+
+# Runtime self-checks on the real arm (audit 12-08, docs/research/magic_numbers_audit_1208.md S4/S7; read by
+# roplay/runtime/g2/profile_extra.py -- not part of the EmbodimentProfile model). Each value says where it came
+# from. Tightening is free; LOOSENING ANY OF THESE NEEDS THE USER.
+runtime_checks:
+  # S7 (RT-21): the joint-state topic is stale when the readings stay bit-identical for this many expected state
+  # periods while the command keeps moving (g2common.Servo._check_fresh -> gate STOP). The rate is what we expect
+  # from the HAL (the servo rate; 12-08 records show single repeated readings -- the HAL a tick late -- which
+  # g2math.joint_vel_fit drops; never 10 in a row while moving). 10 periods = 0.1 s.
+  joint_state_rate_hz: 100
+  joint_state_stale_periods: 10
+  # ... and only once the command has moved this far (worst joint) since the readings froze: far above the
+  # encoder resolution and the arm's ~30 ms dead time at the NEAR cap (3 mrad / tick). Code default, no robot fit
+  joint_state_stale_travel_rad: 0.01
+
+# S4 (RT-50): RealG2.check_scene before a look's scene becomes the mirror. A hard problem refuses the scene; a
+# warning is logged with it. Wide plausibility bounds (code-reviewed guesses, not fits); 12-08 real: near_x 0.554,
+# table 0.75 m.
+scene_checks:
+  table_height_m: [0.40, 1.20]   # floor -> table top a person works at (demo tables 0.70-0.80)
+  table_near_x_m: [0.10, 1.00]   # base_link -> the table's near edge (12-08 real 0.554; twin 0.42-0.52)
+  table_min_size_m: 0.20         # a "table" narrower than this (depth or length) is a patch, not the work surface
+  bin_min_opening_m: 0.05        # a bin whose rim is narrower than this can't take any demo item (can 66 mm): a placeholder
+  item_off_table_m: 0.03         # an item centre this far outside the table rectangle floats in the mirror
+  reach_margin_m: 0.10           # an item beyond the arm's chain length + this from both shoulders: the geometry is wrong
+  max_look_age_s: 120            # a look older than this (when the caller gives its time) is not adopted
+  table_jump_warn_m: 0.03        # table top moved this much since the last adopted look (base not driven): warn
+
+# The contact / blockage watch (roplay/runtime/g2/contact_watch.py). LOGGING ONLY: it never stops the arm (user,
+# 12-08: stays logging-only until a robot-day push test sets real thresholds = p99(free moves) x k). These are
+# TWIN NUMBERS, UNVALIDATED (docs/research/arm_loop_rt.md); $ROPLAY_CONTACT_* env values still override (logged).
+contact_watch:
+  provenance: "twin numbers, unvalidated (docs/research/arm_loop_rt.md, 12-0x); robot day: p99(free) x k"
+  track_rad: 0.03       # worst joint, measured vs the lag model (speed_caps.tracking_lag_s)
+  torque_nm: 8.0        # worst joint, measured effort vs the twin's inverse dynamics + friction
+  n_ticks: 3            # measured ticks in a row over a limit = "would have stopped"
+
+# Ping pong (roplay/rally, docs/research/ping_pong.md). Appended block: robot facts for the rally
+# only. The arm's speed comes from `control:` above -- this block never raises it. Rung 0 ("hold
+# the line"): the paddle is set before the hit and held; it never chases the ball.
+rally:
+  arm: right
+  paddle_out_m: 0.12                  # blade centre beyond the right tool tcp, along its approach axis
+  paddle_blade_box_m: [0.155, 0.155, 0.012]
+  paddle_handle_box_m: [0.030, 0.100, 0.024]
+  table_clearance_m: 0.12             # lowest paddle box corner above the table top, over the table
+  net_clearance_m: 0.15               # every paddle box corner this far on the robot's side of the net
+  person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder. ASSUMED until robot day
+  max_safe_ball_speed_ms: 6.5         # faster: the point is called off (the arm already holds still)
+  camera_rate_hz: 30                  # head stereo publishes 30 fps JPEG (docs/g2_robot.md)
+  pipeline_latency_s: 0.05            # decode + detect + EKF; unmeasured on the Thor
+  post_contact_hold_s: 0.30
+  serve_timeout_s: 10.0
+  drift_check_pos_m: 0.02             # v4: head depth at ~2 m can't see 5 mm; ArUco would
+  drift_check_angle_deg: 1.0

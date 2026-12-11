@@ -1,0 +1,98 @@
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 7.2s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 5.0s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 5.4s
+episode ok  hard/part_off_menu/hothead     4 steps, 0 refused, 4.3s
+episode ok  hard/drop_item/hothead         5 steps, 0 refused, 5.9s
+order called off ('none'): was fries, delivered none
+episode ok  hard/cancel/hothead            6 steps, 0 refused, 7.2s
+episode ok  hard/distraction/hothead       5 steps, 0 refused, 6.3s
+[brain] max_steps (12) reached; to do: fetch soda
+episode ok  hard/out_of_stock/hothead      12 steps, 1 refused, 18.2s
+episode ok  hard/keeps_failing/hothead     6 steps, 0 refused, 9.9s
+episode ok  hard/swap_one/hothead          8 steps, 0 refused, 9.3s
+episode ok  hard/second_order/hothead      8 steps, 0 refused, 8.2s
+episode ok  hard/chat_then_order/hothead   4 steps, 0 refused, 4.3s
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 9.1s
+episode ok  hard/two_sodas/rookie          5 steps, 0 refused, 5.5s
+episode ok  hard/negation/rookie           5 steps, 0 refused, 6.5s
+episode ok  hard/part_off_menu/rookie      4 steps, 0 refused, 4.9s
+episode ok  hard/drop_item/rookie          6 steps, 0 refused, 7.0s
+order called off ('none'): was fries, delivered none
+episode ok  hard/cancel/rookie             5 steps, 0 refused, 7.4s
+episode ok  hard/distraction/rookie        6 steps, 0 refused, 7.6s
+episode ok  hard/out_of_stock/rookie       10 steps, 1 refused, 13.7s
+episode ok  hard/keeps_failing/rookie      6 steps, 0 refused, 10.4s
+episode BAD hard/swap_one/rookie           8 steps, 0 refused, 10.6s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> stopped
+    order(items=burger, soda) -> done
+    discard(item=fry_carton_0) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Of course! One burger and one order of fries, coming right up! | I have placed the burger on your tray. Now, I will get your fries! | Oh! I am so sorry! I will change the fries to a soda for you right away. | I have the burger and the soda ready for you! Here you go!
+episode ok  hard/second_order/rookie       8 steps, 0 refused, 8.2s
+episode ok  hard/chat_then_order/rookie    4 steps, 0 refused, 4.3s
+episode ok  hard/three_items/burnout       6 steps, 0 refused, 6.2s
+episode ok  hard/two_sodas/burnout         5 steps, 0 refused, 4.7s
+episode ok  hard/negation/burnout          5 steps, 0 refused, 4.7s
+episode ok  hard/part_off_menu/burnout     4 steps, 0 refused, 3.8s
+episode ok  hard/drop_item/burnout         5 steps, 0 refused, 4.7s
+order called off ('none'): was fries, delivered none
+episode ok  hard/cancel/burnout            6 steps, 0 refused, 6.4s
+episode ok  hard/distraction/burnout       5 steps, 0 refused, 4.8s
+episode ok  hard/out_of_stock/burnout      10 steps, 0 refused, 11.9s
+episode ok  hard/keeps_failing/burnout     7 steps, 0 refused, 9.2s
+episode ok  hard/swap_one/burnout          8 steps, 0 refused, 8.5s
+episode ok  hard/second_order/burnout      8 steps, 0 refused, 7.0s
+episode ok  hard/chat_then_order/burnout   4 steps, 0 refused, 3.8s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "burnout": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.972,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "3/3",
+  "negation": "3/3",
+  "part_off_menu": "3/3",
+  "drop_item": "3/3",
+  "cancel": "3/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "2/3",
+  "second_order": "3/3",
+  "chat_then_order": "3/3"
+ },
+ "hard_seconds_mean": 7.3,
+ "model": "local",
+ "url": "http://127.0.0.1:18091/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false,
+   "reasoning_effort": 0.0
+  }
+ },
+ "stream": false,
+ "dialect": "auto"
+}

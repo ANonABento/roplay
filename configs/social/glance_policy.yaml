@@ -1,0 +1,17 @@
+# When a glance may use the shared GPU (roplay.social.glance.GlancePolicy). Conversation has priority: the glance
+# and the decider are the same model on the same Edge-LLM server on the Thor, one request at a time.
+
+period_s: 2.0             # G: one glance per this many seconds at most (measured: 1 and 2)
+skip_when:                # the conversation's own states (voice loop / brain): no glance starts in these
+  - listening             # the person is speaking (VAD on): the decider's request comes when they stop
+  - deciding              # a decider call is in flight
+  - speaking              # the robot is talking (TTS on the same GPU on the Thor)
+  - looking               # the eyes' own VLM call (set-of-marks) uses the same server
+quiet_after_s: 1.0        # and not within this long after the last of them ended (a follow-up line is likely)
+blind_when_arms_move: true  # the robot's own arm in front of the camera: nothing to read (the pose watcher's rule)
+max_in_flight: 1          # never two glances at once
+stale_after_s: 3.0        # an answer whose newest frame is older than this when it arrives is dropped, not acted on
+cooldown_s: 6.0           # after a glance's gesture or line, no other gesture / line from the glance for this long
+                          # (the body lane also plays the same gesture once within 5 s, from any source)
+on_conversation: finish   # a line heard while a glance runs: finish (the glance completes; the decider waits) or
+                          # cancel (the client drops the request; whether Edge-LLM frees the GPU at once is not known)

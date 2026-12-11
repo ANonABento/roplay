@@ -1,0 +1,546 @@
+{
+ "clip": "20261208_010015_df4f8805",
+ "fps": 10.0,
+ "frames": 154,
+ "size": [
+  768,
+  1032
+ ],
+ "depth_mode": "none (2-D image + table homography)",
+ "take": {
+  "name": "20261208_010015_df4f8805",
+  "success": true,
+  "steps": [
+   {
+    "action": "pick",
+    "item": "white can",
+    "target": "",
+    "hand": "left",
+    "start_s": 0.4,
+    "end_s": 3.2
+   },
+   {
+    "action": "pick",
+    "item": "white can",
+    "target": "",
+    "hand": "right",
+    "start_s": 0.8,
+    "end_s": 1.4
+   },
+   {
+    "action": "place",
+    "item": "white can",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 1.4,
+    "end_s": 2.8
+   },
+   {
+    "action": "place",
+    "item": "white can",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 3.2,
+    "end_s": 5.0
+   },
+   {
+    "action": "pick",
+    "item": "white can",
+    "target": "",
+    "hand": "right",
+    "start_s": 4.2,
+    "end_s": 4.6
+   },
+   {
+    "action": "place",
+    "item": "white can",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 4.6,
+    "end_s": 8.1
+   },
+   {
+    "action": "pick",
+    "item": "grey can",
+    "target": "",
+    "hand": "left",
+    "start_s": 5.0,
+    "end_s": 6.6
+   },
+   {
+    "action": "place",
+    "item": "grey can",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 6.6,
+    "end_s": 7.4
+   },
+   {
+    "action": "pick",
+    "item": "red can",
+    "target": "",
+    "hand": "left",
+    "start_s": 8.2,
+    "end_s": 9.4
+   },
+   {
+    "action": "place",
+    "item": "red can",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 9.4,
+    "end_s": 10.5
+   },
+   {
+    "action": "pick",
+    "item": "red can",
+    "target": "",
+    "hand": "left",
+    "start_s": 10.5,
+    "end_s": 11.6
+   },
+   {
+    "action": "place",
+    "item": "red can",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 11.6,
+    "end_s": 13.2
+   }
+  ]
+ },
+ "bimanual_overlap_s": 5.2,
+ "picks": [
+  {
+   "item": "white can",
+   "name": "can",
+   "names_votes": {
+    "can": 5.82
+   },
+   "spot": 3,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 0.8,
+   "t_grasp": 1.4,
+   "t_lift": 1.4,
+   "t_release": 2.8,
+   "reach_s": 0.6,
+   "reach_from": "rest",
+   "grasp_s": 0.0,
+   "transport_s": 1.4,
+   "approach": {
+    "heading_deg": -34.0,
+    "from": "from the right (moving left)",
+    "path_px": 162.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.49,
+     -0.81,
+     -0.31
+    ],
+    "roll_deg": 123.0,
+    "kind": "palm sideways (side wrap), turned outward"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.0,
+    "max_reach": 8.6
+   },
+   "head": {
+    "speed_reach": 0.12,
+    "speed_transport": 0.172,
+    "lean_at_grasp": 1.03,
+    "lean_at_release": 1.05
+   },
+   "audio_impact_near_release": [
+    3.0,
+    3.3
+   ],
+   "_i": {
+    "reach": 8,
+    "grasp": 14,
+    "lift": 14,
+    "release": 28
+   },
+   "order": 1
+  },
+  {
+   "item": "white can",
+   "name": "can",
+   "names_votes": {
+    "can": 6.74
+   },
+   "spot": 5,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 0.4,
+   "t_grasp": 2.2,
+   "t_lift": 3.2,
+   "t_release": 5.0,
+   "reach_s": 1.8,
+   "reach_from": "view",
+   "grasp_s": 1.0,
+   "transport_s": 1.8,
+   "approach": {
+    "heading_deg": -1.0,
+    "from": "from the near side (straight out)",
+    "path_px": 104.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.46,
+     -0.32,
+     0.83
+    ],
+    "roll_deg": 29.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.7,
+    "max_reach": 7.7
+   },
+   "head": {
+    "speed_reach": 0.134,
+    "speed_transport": 0.102,
+    "lean_at_grasp": 1.08,
+    "lean_at_release": 1.09
+   },
+   "audio_impact_near_release": [
+    4.75
+   ],
+   "_i": {
+    "reach": 4,
+    "grasp": 22,
+    "lift": 32,
+    "release": 50
+   },
+   "order": 2
+  },
+  {
+   "item": "white can",
+   "name": "can",
+   "names_votes": {
+    "can": 23.04
+   },
+   "spot": 2,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 4.2,
+   "t_grasp": 4.5,
+   "t_lift": 4.6,
+   "t_release": 8.1,
+   "reach_s": 0.3,
+   "reach_from": "rest",
+   "grasp_s": 0.1,
+   "transport_s": 3.5,
+   "approach": {
+    "heading_deg": -106.0,
+    "from": "from the right (moving left)",
+    "path_px": 61.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.48,
+     -0.07,
+     0.87
+    ],
+    "roll_deg": 29.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 5.1,
+    "max_reach": 8.6
+   },
+   "head": {
+    "speed_reach": 0.174,
+    "speed_transport": 0.112,
+    "lean_at_grasp": 1.06,
+    "lean_at_release": 1.12
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 42,
+    "grasp": 45,
+    "lift": 46,
+    "release": 81
+   },
+   "order": 3
+  },
+  {
+   "item": "grey can",
+   "name": "can",
+   "names_votes": {
+    "can": 24.41
+   },
+   "spot": 0,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 5.0,
+   "t_grasp": 5.2,
+   "t_lift": 6.6,
+   "t_release": 7.4,
+   "reach_s": 0.2,
+   "reach_from": "previous release",
+   "grasp_s": 1.4,
+   "transport_s": 0.8,
+   "approach": {
+    "heading_deg": -153.0,
+    "from": "from the far side (moving back toward the person)",
+    "path_px": 133.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.5,
+     -0.14,
+     0.85
+    ],
+    "roll_deg": 30.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 8.4,
+    "max_reach": 8.4
+   },
+   "head": {
+    "speed_reach": 0.034,
+    "speed_transport": 0.166,
+    "lean_at_grasp": 1.08,
+    "lean_at_release": 1.16
+   },
+   "audio_impact_near_release": [
+    7.7
+   ],
+   "_i": {
+    "reach": 50,
+    "grasp": 52,
+    "lift": 66,
+    "release": 74
+   },
+   "order": 4
+  },
+  {
+   "item": "red can",
+   "name": "can",
+   "names_votes": {
+    "can": 41.31
+   },
+   "spot": 4,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 8.2,
+   "t_grasp": 8.3,
+   "t_lift": 9.4,
+   "t_release": 10.5,
+   "reach_s": 0.1,
+   "reach_from": "rest",
+   "grasp_s": 1.1,
+   "transport_s": 1.1,
+   "approach": {
+    "heading_deg": -59.0,
+    "from": "from the right (moving left)",
+    "path_px": 451.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.01,
+     0.61,
+     0.79
+    ],
+    "roll_deg": 1.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 6.0,
+    "max_reach": 6.0
+   },
+   "head": {
+    "speed_reach": 0.123,
+    "speed_transport": 0.048,
+    "lean_at_grasp": 1.1,
+    "lean_at_release": 1.07
+   },
+   "audio_impact_near_release": [
+    10.3,
+    11.2
+   ],
+   "_i": {
+    "reach": 82,
+    "grasp": 83,
+    "lift": 94,
+    "release": 105
+   },
+   "order": 5
+  },
+  {
+   "item": "red can",
+   "name": "can",
+   "names_votes": {
+    "can": 51.88
+   },
+   "spot": 1,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 10.5,
+   "t_grasp": 11.0,
+   "t_lift": 11.6,
+   "t_release": 13.2,
+   "reach_s": 0.5,
+   "reach_from": "previous release",
+   "grasp_s": 0.6,
+   "transport_s": 1.6,
+   "approach": {
+    "heading_deg": -85.0,
+    "from": "from the right (moving left)",
+    "path_px": 254.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.71,
+     0.37,
+     0.6
+    ],
+    "roll_deg": 50.0,
+    "kind": "oblique, turned inward"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.8,
+    "max_reach": 10.1
+   },
+   "head": {
+    "speed_reach": 0.014,
+    "speed_transport": 0.069,
+    "lean_at_grasp": 1.05,
+    "lean_at_release": 1.04
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 105,
+    "grasp": 110,
+    "lift": 116,
+    "release": 132
+   },
+   "order": 6
+  }
+ ],
+ "spots": [
+  {
+   "id": 0,
+   "p": [
+    339.0,
+    646.0
+   ],
+   "size": 88.7,
+   "names": {
+    "can": 24.41
+   },
+   "seen": 26,
+   "state": "HHHHHHHHHHHHHHHHHHHHHHHHHHcccccccc.........................c.......c.........",
+   "rejected": ""
+  },
+  {
+   "id": 1,
+   "p": [
+    203.9,
+    540.1
+   ],
+   "size": 93.4,
+   "names": {
+    "can": 51.88
+   },
+   "seen": 54,
+   "state": "HHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHHccccc..................",
+   "rejected": ""
+  },
+  {
+   "id": 2,
+   "p": [
+    417.1,
+    767.8
+   ],
+   "size": 95.9,
+   "names": {
+    "can": 23.04
+   },
+   "seen": 24,
+   "state": "HHHHHHHHHHHHHHHHHHHHHHHH cc.......                                   ........",
+   "rejected": ""
+  },
+  {
+   "id": 3,
+   "p": [
+    441.2,
+    565.1
+   ],
+   "size": 91.8,
+   "names": {
+    "can": 5.82
+   },
+   "seen": 6,
+   "state": "HHHHHHcc.........................cc.............cc.cc.......ccccccc..........",
+   "rejected": ""
+  },
+  {
+   "id": 4,
+   "p": [
+    290.0,
+    487.1
+   ],
+   "size": 83.8,
+   "names": {
+    "can": 41.31
+   },
+   "seen": 43,
+   "state": "HHHHHHHHHHHHHHHHHHHHcHHHHHHHHHHHHHHHHHHHHHcHHccc..........c..................",
+   "rejected": ""
+  },
+  {
+   "id": 5,
+   "p": [
+    212.4,
+    672.6
+   ],
+   "size": 95.0,
+   "names": {
+    "can": 6.74
+   },
+   "seen": 7,
+   "state": "HHHcc.HHHHccccccc..c..........cc....     ..........   ..         ...cccc.....",
+   "rejected": ""
+  }
+ ],
+ "camera": {
+  "inlier_median": 0.97,
+  "bad_steps": 0,
+  "tub_drift_px": 71.5,
+  "head_speed_mean": 0.097,
+  "head_speed_p90": 0.195,
+  "lean_range": [
+   0.97,
+   1.17
+  ]
+ },
+ "audio_impacts": [
+  1.6,
+  2.35,
+  3.0,
+  3.3,
+  4.75,
+  6.25,
+  7.7,
+  10.3,
+  11.2,
+  12.85
+ ]
+}

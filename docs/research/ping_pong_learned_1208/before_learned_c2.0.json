@@ -1,0 +1,108 @@
+{
+ "args": {
+  "cap": 2.0,
+  "seed": 2,
+  "shots": "gentle",
+  "spread": 0.15,
+  "balls": 10,
+  "show": 2,
+  "before": "--stance --standoff 0.764 --prior --ready docs/research/ping_pong_natural_1207/ready_c2.0.json --lib-ready docs/research/ping_pong_natural_1207/lib_ready.json --chain",
+  "after": "--stance --standoff 0.764 --prior --ready docs/research/ping_pong_natural_1207/ready_c2.0.json --lib-ready docs/research/ping_pong_natural_1207/lib_ready.json --chain --residual out/strokes/ppo2_c2.0/policy_best.npz",
+  "before_label": "before: run 5 natural_chain (planner)",
+  "after_label": "learned: + PPO stroke residual",
+  "t0": -0.7,
+  "t1": 0.5,
+  "width": 480,
+  "height": 400,
+  "fps": 25,
+  "gif_width": 600,
+  "gif_fps": 8,
+  "out": "docs/research/ping_pong_learned_1208/before_learned_c2.0"
+ },
+ "shown": [
+  {
+   "robot": "before",
+   "k": 0,
+   "speed": 6.0,
+   "paddle_ms": 1.94,
+   "ready_U": 0.9061678366740505,
+   "contact_U": 1.147044008344057,
+   "trunk_turn": 0.037,
+   "backswing": 0.263,
+   "follow": 0.197,
+   "follow_rise": 0.171,
+   "blade_ldlj": -11.336,
+   "blade_peak_ms": 1.973,
+   "chain_order": 1.0,
+   "onset_t_shoulder": -0.393,
+   "onset_t_elbow": -0.393,
+   "onset_t_wrist": -0.173
+  },
+  {
+   "robot": "after",
+   "k": 0,
+   "speed": 5.5,
+   "paddle_ms": 1.81,
+   "ready_U": 0.9061678366740505,
+   "contact_U": 0.9661613113512072,
+   "trunk_turn": 0.031,
+   "backswing": 0.186,
+   "follow": 0.259,
+   "follow_rise": 0.205,
+   "blade_ldlj": -11.276,
+   "blade_peak_ms": 1.831,
+   "chain_order": 1.0,
+   "onset_t_shoulder": -0.113,
+   "onset_t_elbow": -0.093,
+   "onset_t_wrist": -0.073
+  },
+  {
+   "robot": "before",
+   "k": 1,
+   "speed": 6.09,
+   "paddle_ms": 1.71,
+   "ready_U": 0.9061678366740505,
+   "contact_U": 0.818289976068505,
+   "trunk_turn": 0.033,
+   "backswing": 0.183,
+   "follow": 0.158,
+   "follow_rise": 0.11,
+   "blade_ldlj": -12.275,
+   "blade_peak_ms": 1.722,
+   "chain_order": 1.0,
+   "onset_t_shoulder": -0.07,
+   "onset_t_elbow": -0.07,
+   "onset_t_wrist": -0.07
+  },
+  {
+   "robot": "after",
+   "k": 1,
+   "speed": 5.69,
+   "paddle_ms": 1.77,
+   "ready_U": 0.9061678366740505,
+   "contact_U": 0.8494375986978925,
+   "trunk_turn": 0.059,
+   "backswing": 0.212,
+   "follow": 0.188,
+   "follow_rise": 0.169,
+   "blade_ldlj": -12.47,
+   "blade_peak_ms": 1.872,
+   "chain_order": 1.0,
+   "onset_t_shoulder": -0.064,
+   "onset_t_elbow": -0.064,
+   "onset_t_wrist": -0.064
+  }
+ ],
+ "faults": {
+  "before": [],
+  "after": []
+ },
+ "robots": [
+  "before",
+  "after"
+ ],
+ "waist": {
+  "before": null,
+  "after": null
+ }
+}

@@ -1,0 +1,24 @@
+# Answer key for snap_1130 (tape measurements by the user, 2026-11-30). Test-only: robot code never reads this.
+table_top_above_floor_m: 0.76        # tape on carpet; depth said 0.775 (robot's floor = where its wheels sit)
+can:
+  kind: soda can (6.6 cm wide)
+  front_face_from_table_near_edge_m: 0.08   # depth said 0.080
+  lateral_from_robot_centre_m: -0.05        # right of centre line, rough; depth said -0.034
+  centre_from_chassis_front_floor_m: 0.40   # rough (under the table); depth said ~0.44-0.47
+depth_estimates:
+  can_width_m: 0.066
+  can_top_above_table_m: 0.125
+verdict: camera -> base_link holds to ~1 cm (forward, height, width); no correction needed
+gripper_right:   # ruler, 2026-11-30
+  flange_to_fingertips_closed_m: 0.158   # twin 0.158
+  flange_to_fingertips_open_m: 0.144     # "seems right"; twin 0.144 (fingers pull back ~14 mm)
+  fingertip_gap_open_m: 0.124            # "seems right"; twin 0.124
+depth_vs_distance:   # can front face from the table's near edge: tape vs depth (snap_1130, _d30, _d50)
+  - {tape_m: 0.08, depth_m: 0.080, base_dist_m: 0.82, width_seen_m: 0.066}
+  - {tape_m: 0.30, depth_m: 0.305, base_dist_m: 1.04, width_seen_m: 0.066}
+  - {tape_m: 0.50, depth_m: 0.505, base_dist_m: 1.24, width_seen_m: 0.071}
+  # tape "ish" (+-1 cm); depth within ~5 mm to 1.24 m; top edge reads 1-2 cm high past 1 m (edge noise)
+grip_can:   # 2026-11-30, empty soda can held by hand between the right fingers
+  full_close_0.0: crushed it, then it slipped out   # never close fully on an item
+  to_-0.40 (60 mm, ~6 mm squeeze): dented, holds    # effort reads ~22 whenever stalled, so it can't measure force
+  # -> A1: start ~2 mm inside the perceived width; if the fingers reach it without stalling, tighten in 2 mm steps

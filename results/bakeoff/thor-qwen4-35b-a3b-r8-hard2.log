@@ -1,0 +1,120 @@
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 5.5s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 6.1s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 4.6s
+episode ok  hard/part_off_menu/hothead     4 steps, 0 refused, 3.7s
+episode BAD hard/drop_item/hothead         4 steps, 0 refused, 3.7s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    (no tool)
+    (no tool)
+    said: You want a burger and fries. Got it. | You want a burger and fries. Got it. | You want a burger and fries.
+order called off ('none'): was fries, delivered none
+episode ok  hard/cancel/hothead            5 steps, 0 refused, 6.0s
+episode BAD hard/distraction/hothead       2 steps, 0 refused, 2.0s
+    (no tool)
+    (no tool)
+    said: Ugh, fine. A burger and a soda, coming right up.
+episode ok  hard/out_of_stock/hothead      2 steps, 0 refused, 1.8s
+episode ok  hard/keeps_failing/hothead     8 steps, 1 refused, 11.5s
+episode ok  hard/swap_one/hothead          8 steps, 0 refused, 10.0s
+episode ok  hard/second_order/hothead      8 steps, 0 refused, 7.6s
+episode ok  hard/chat_then_order/hothead   4 steps, 0 refused, 3.8s
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 7.5s
+episode BAD hard/two_sodas/rookie          2 steps, 0 refused, 0.9s
+    (no tool)
+    (no tool)
+    said: **
+episode ok  hard/negation/rookie           5 steps, 0 refused, 5.9s
+episode ok  hard/part_off_menu/rookie      5 steps, 0 refused, 8.0s
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 5.3s
+order called off ('none'): was fries, delivered none
+episode ok  hard/cancel/rookie             6 steps, 0 refused, 7.2s
+episode ok  hard/distraction/rookie        6 steps, 0 refused, 6.2s
+[brain] max_steps (12) reached; to do: fetch soda
+episode ok  hard/out_of_stock/rookie       12 steps, 0 refused, 14.9s
+episode ok  hard/keeps_failing/rookie      11 steps, 2 refused, 14.0s
+episode BAD hard/swap_one/rookie           8 steps, 0 refused, 9.5s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> stopped
+    order(items=burger, soda) -> done
+    place(item=fries, where=trash) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: **Order:** burger, fries | Got it! One burger and one fries coming right up! | **Order:** burger, fries | **Order:** burger, soda | **Order:** burger, soda | **Order:** burger, soda | **Order:** burger, soda | Got it! One burger and one fries coming right up!
+episode ok  hard/second_order/rookie       8 steps, 0 refused, 7.8s
+episode BAD hard/chat_then_order/rookie    5 steps, 0 refused, 4.7s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: Hey! I'm doing great, thanks for asking. One burger coming right up! | Here is your burger and fries! Enjoy!
+episode ok  hard/three_items/burnout       6 steps, 0 refused, 5.3s
+episode ok  hard/two_sodas/burnout         5 steps, 0 refused, 4.1s
+episode ok  hard/negation/burnout          5 steps, 0 refused, 5.1s
+episode ok  hard/part_off_menu/burnout     4 steps, 0 refused, 3.1s
+episode ok  hard/drop_item/burnout         5 steps, 0 refused, 5.6s
+order called off ('none'): was fries, delivered none
+episode ok  hard/cancel/burnout            5 steps, 0 refused, 4.7s
+episode ok  hard/distraction/burnout       6 steps, 0 refused, 4.7s
+episode ok  hard/out_of_stock/burnout      6 steps, 0 refused, 6.9s
+episode ok  hard/keeps_failing/burnout     2 steps, 0 refused, 0.8s
+episode ok  hard/swap_one/burnout          8 steps, 0 refused, 8.7s
+episode BAD hard/second_order/burnout      5 steps, 0 refused, 3.5s
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    (no tool)
+    said: got it. | here you go. | sure.
+episode ok  hard/chat_then_order/burnout   4 steps, 0 refused, 3.7s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "burnout": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.833,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "2/3",
+  "negation": "3/3",
+  "part_off_menu": "3/3",
+  "drop_item": "2/3",
+  "cancel": "3/3",
+  "distraction": "2/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "2/3",
+  "second_order": "2/3",
+  "chat_then_order": "2/3"
+ },
+ "hard_seconds_mean": 6.0,
+ "model": "local",
+ "url": "http://127.0.0.1:18091/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "stream": false,
+ "dialect": "auto"
+}

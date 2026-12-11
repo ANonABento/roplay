@@ -1,0 +1,56 @@
+[
+ {
+  "label": "A: pads on the thin edges",
+  "grip": "handle",
+  "mount": [
+   0.0,
+   0.0,
+   0.0
+  ],
+  "ready": "docs/research/ping_pong_run8_1208/ready/A_hold_c1.5.json",
+  "face_normal_tool": [
+   1.0,
+   0.0,
+   0.0
+  ],
+  "mass_kg": 0.1785,
+  "joint7": 1.2912435279080092,
+  "joint5": 0.3717342674042644
+ },
+ {
+  "label": "B: pads on the flat faces (bare)",
+  "grip": "in_hand",
+  "mount": [
+   0.0,
+   90.0,
+   0.0
+  ],
+  "ready": "docs/research/ping_pong_run8_1208/ready/B_c1.5.json",
+  "face_normal_tool": [
+   0.0,
+   1.0,
+   0.0
+  ],
+  "mass_kg": 0.1785,
+  "joint7": -0.9709600984714984,
+  "joint5": -1.7673033890886163
+ },
+ {
+  "label": "chosen: B + V-matched sleeve",
+  "grip": "sleeve",
+  "mount": [
+   0.0,
+   90.0,
+   0.0
+  ],
+  "ready": "docs/research/ping_pong_run8_1208/ready/Bsleeve_c1.5.json",
+  "face_normal_tool": [
+   0.0,
+   1.0,
+   0.0
+  ],
+  "mass_kg": 0.1951,
+  "joint7": -0.9709600984714984,
+  "joint5": -1.7673033890886163
+ }
+]

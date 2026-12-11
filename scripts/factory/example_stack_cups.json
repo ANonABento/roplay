@@ -1,0 +1,9 @@
+{
+ "task_id": "stack_cups",
+ "request": "stack these cups",
+ "items": ["paper cup"],
+ "success_check": "every cup in one stack, upright, none on the floor, the arm back home",
+ "route": "sim",
+ "route_reason": "rigid cups, pick and place only, nothing near a person",
+ "notes": "example spec for the stub pipeline (dry run)"
+}

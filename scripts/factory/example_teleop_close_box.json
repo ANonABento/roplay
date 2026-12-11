@@ -1,0 +1,38 @@
+{
+ "task_id": "close_box",
+ "request": "close the lid of the burger box",
+ "items": [
+  "burger box"
+ ],
+ "success_check": "the lid is shut and the box stands where it stood, nothing else moved",
+ "route": "human_data",
+ "route_reason": "an articulated item: the planner picks rigid items and puts them in the bin, it has no way to move a lid about its hinge; taught by teleoperation of the real robot",
+ "human_demos_wanted": 80,
+ "stage_options": {
+  "teacher": {
+   "fps": 30,
+   "image_size": "192x320",
+   "image_fit": "squash",
+   "min_layouts": 20
+  },
+  "student": {
+   "task": "close_box",
+   "name": "close_box",
+   "model_family": "RLDX-1.1",
+   "base_model": "~/roplay_agents/factory/rldx/base/RLDX-1.1-PT-IMG",
+   "train_script": "~/roplay_agents/factory/rldx/code/run_train_d.sh",
+   "remote_python": "~/Workspace/RLDX-1.1/.pixi/envs/default/bin/python",
+   "remote_data": "~/roplay_agents/factory/rldx/data/close_box",
+   "steps": 30000,
+   "batch": 8,
+   "holdout_frac": 0.1
+  },
+  "gate": {
+   "twin_required": false,
+   "seeds": "1000-1019",
+   "audit_episodes": 10,
+   "min_real_trials": 20
+  }
+ },
+ "notes": "Teleop route (roplay/factory/teleop). Put the recordings in the job's stages/04_teacher/demos/ (or set stage_options.teacher.demos) and run the job: it checks them, writes the RLDX-1.1 training job and stops with the command to run on the GPU machine. steps 30000 is what RLDX's own report used for its real-robot fine-tunes; batch 8 is the largest that fitted the 32 GB desktop card on 12-09. Operator's checklist: docs/teleop_collection_day.md."
+}

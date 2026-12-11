@@ -1,0 +1,11 @@
+20:35:18 thor-qwen3.8-27b-v4: start
+up on :18090: Qwen3.8-27B-UD-Q4_K_M.gguf (pid 2721519)
+thor-qwen3.8-27b-v4 {'call_ok': 0.922, 'episode_ok': 0.889, 'hard_episode_ok': 0.972, 'latency_median_s': 3.6, 'latency_p90_s': 7.39} hard2 0.972
+21:27:01 thor-inkling-2-mini-v4: start
+up on :18090: Inkling-2-Mini-UD-Q4_K_M.gguf (pid 2967809)
+thor-inkling-2-mini-v4 {'call_ok': 0.558, 'episode_ok': 0.222, 'hard_episode_ok': 0.167, 'latency_median_s': 11.05, 'latency_p90_s': 11.7} hard2 0.167
+22:21:43 thor-gemma-4-26b-a4b-it-v4: start
+up on :18090: gemma-4-26B-A4B-it-UD-Q4_K_M.gguf (pid 3230060)
+thor-gemma-4-26b-a4b-it-v4 {'call_ok': 0.977, 'episode_ok': 0.852, 'hard_episode_ok': 1.0, 'latency_median_s': 0.97, 'latency_p90_s': 1.77} hard2 1.0
+stopped
+ALL DONE

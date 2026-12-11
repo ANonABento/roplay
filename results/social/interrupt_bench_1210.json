@@ -1,0 +1,1648 @@
+[
+ {
+  "mode": "pause_rules",
+  "line": null,
+  "persona": "hothead",
+  "trigger": null,
+  "wall_s": 19.3,
+  "ramp_s": 0.6,
+  "end_s": 31.91,
+  "picks": 1,
+  "decider_calls": 3,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    31.91,
+    "Done,"
+   ],
+   [
+    31.91,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table"
+ },
+ {
+  "mode": "today",
+  "line": "chat",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 21.1,
+  "ramp_s": 0.6,
+  "end_s": 37.27,
+  "picks": 2,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.06,
+    "I've been indoors all day,"
+   ],
+   [
+    8.06,
+    "but it looks bright out there!"
+   ],
+   [
+    37.27,
+    "Done,"
+   ],
+   [
+    37.27,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "How was the weather today?",
+    "detail": "hold"
+   },
+   {
+    "t": 6.51,
+    "what": "halt",
+    "line": "How was the weather today?",
+    "detail": "voice (today's reflex)"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": null,
+  "halt_after_s": 0.25,
+  "rest_after_s": 0.272,
+  "hand_travel_mm": 0.5,
+  "stopped_until_next_motion_s": 1.53
+ },
+ {
+  "mode": "today",
+  "line": "chat_wait",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 22.1,
+  "ramp_s": 0.6,
+  "end_s": 37.57,
+  "picks": 2,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.36,
+    "About as heavy as a full can,"
+   ],
+   [
+    8.36,
+    "so not much."
+   ],
+   [
+    37.57,
+    "Done,"
+   ],
+   [
+    37.57,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, how heavy is that can?",
+    "detail": "hold"
+   },
+   {
+    "t": 6.51,
+    "what": "halt",
+    "line": "Wait, how heavy is that can?",
+    "detail": "voice (today's reflex)"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": null,
+  "halt_after_s": 0.25,
+  "rest_after_s": 0.272,
+  "hand_travel_mm": 0.5,
+  "stopped_until_next_motion_s": 1.83
+ },
+ {
+  "mode": "today",
+  "line": "stop",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 4.7,
+  "ramp_s": 0.6,
+  "end_s": 6.86,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    6.86,
+    "Okay,"
+   ],
+   [
+    6.86,
+    "I'll stop there."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Stop!",
+    "detail": "hold"
+   },
+   {
+    "t": 6.51,
+    "what": "halt",
+    "line": "Stop!",
+    "detail": "voice (today's reflex)"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": null,
+  "halt_after_s": 0.25,
+  "rest_after_s": 0.272,
+  "hand_travel_mm": 0.5,
+  "stopped_until_next_motion_s": null
+ },
+ {
+  "mode": "today",
+  "line": "change",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 26.9,
+  "ramp_s": 0.6,
+  "end_s": 38.63,
+  "picks": 2,
+  "decider_calls": 5,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.36,
+    "Okay,"
+   ],
+   [
+    8.36,
+    "changing that."
+   ],
+   [
+    38.63,
+    "Done,"
+   ],
+   [
+    38.63,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "hold"
+   },
+   {
+    "t": 6.51,
+    "what": "halt",
+    "line": "Wait, I want the sock instead.",
+    "detail": "voice (today's reflex)"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "bin",
+  "onset_s": 6.26,
+  "verdict_after_s": null,
+  "halt_after_s": 0.25,
+  "rest_after_s": 0.272,
+  "hand_travel_mm": 0.5,
+  "stopped_until_next_motion_s": 1.83
+ },
+ {
+  "mode": "pause_rules",
+  "line": "chat",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 19.4,
+  "ramp_s": 0.6,
+  "end_s": 33.29,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.52,
+    "I've been indoors all day, but it looks bright out there!"
+   ],
+   [
+    33.29,
+    "Done,"
+   ],
+   [
+    33.29,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "How was the weather today?",
+    "detail": "pause"
+   },
+   {
+    "t": 7.72,
+    "what": "verdict",
+    "line": "How was the weather today?",
+    "detail": "chat after 3 words (how)"
+   },
+   {
+    "t": 7.72,
+    "what": "resume",
+    "line": "How was the weather today?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 1.38,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.46,
+  "halt_after_s": null,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4
+ },
+ {
+  "mode": "pause_rules",
+  "line": "chat_wait",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 19.5,
+  "ramp_s": 0.6,
+  "end_s": 33.59,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.82,
+    "About as heavy as a full can, so not much."
+   ],
+   [
+    33.59,
+    "Done,"
+   ],
+   [
+    33.59,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, how heavy is that can?",
+    "detail": "pause"
+   },
+   {
+    "t": 8.02,
+    "what": "verdict",
+    "line": "Wait, how heavy is that can?",
+    "detail": "chat after 4 words (how)"
+   },
+   {
+    "t": 8.02,
+    "what": "resume",
+    "line": "Wait, how heavy is that can?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 1.68,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.76,
+  "halt_after_s": null,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4
+ },
+ {
+  "mode": "pause_rules",
+  "line": "stop",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 5.1,
+  "ramp_s": 0.6,
+  "end_s": 6.87,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    6.87,
+    "Okay,"
+   ],
+   [
+    6.87,
+    "I'll stop there."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Stop!",
+    "detail": "pause"
+   },
+   {
+    "t": 6.86,
+    "what": "verdict",
+    "line": "Stop!",
+    "detail": "stop after 1 words (stop) final"
+   },
+   {
+    "t": 6.86,
+    "what": "halt",
+    "line": "Stop!",
+    "detail": "stop"
+   }
+  ],
+  "warp_extra_s": 0.19,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 0.6,
+  "halt_after_s": 0.6,
+  "rest_after_s": 0.612,
+  "hand_travel_mm": 8.1,
+  "stopped_until_next_motion_s": null
+ },
+ {
+  "mode": "pause_rules",
+  "line": "change",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 23.9,
+  "ramp_s": 0.6,
+  "end_s": 39.31,
+  "picks": 2,
+  "decider_calls": 5,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.36,
+    "Okay,"
+   ],
+   [
+    8.36,
+    "changing that."
+   ],
+   [
+    39.31,
+    "Done,"
+   ],
+   [
+    39.31,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "pause"
+   },
+   {
+    "t": 7.72,
+    "what": "verdict",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change after 3 words (i want)"
+   },
+   {
+    "t": 7.72,
+    "what": "halt",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change"
+   }
+  ],
+  "warp_extra_s": 1.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "bin",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.46,
+  "halt_after_s": 1.46,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4,
+  "stopped_until_next_motion_s": 0.64
+ },
+ {
+  "mode": "moving_rules",
+  "line": "chat",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 20.4,
+  "ramp_s": 0.6,
+  "end_s": 31.91,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.52,
+    "I've been indoors all day, but it looks bright out there!"
+   ],
+   [
+    31.91,
+    "Done,"
+   ],
+   [
+    31.91,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "How was the weather today?",
+    "detail": "none"
+   },
+   {
+    "t": 7.72,
+    "what": "verdict",
+    "line": "How was the weather today?",
+    "detail": "chat after 3 words (how)"
+   },
+   {
+    "t": 7.72,
+    "what": "resume",
+    "line": "How was the weather today?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.46,
+  "halt_after_s": null,
+  "rest_after_s": 4.862,
+  "hand_travel_mm": 85.4
+ },
+ {
+  "mode": "moving_rules",
+  "line": "chat_wait",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 16.7,
+  "ramp_s": 0.6,
+  "end_s": 31.91,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.82,
+    "About as heavy as a full can, so not much."
+   ],
+   [
+    31.91,
+    "Done,"
+   ],
+   [
+    31.91,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, how heavy is that can?",
+    "detail": "none"
+   },
+   {
+    "t": 8.02,
+    "what": "verdict",
+    "line": "Wait, how heavy is that can?",
+    "detail": "chat after 4 words (how)"
+   },
+   {
+    "t": 8.02,
+    "what": "resume",
+    "line": "Wait, how heavy is that can?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.76,
+  "halt_after_s": null,
+  "rest_after_s": 4.862,
+  "hand_travel_mm": 85.4
+ },
+ {
+  "mode": "moving_rules",
+  "line": "stop",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 4.3,
+  "ramp_s": 0.6,
+  "end_s": 6.88,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    6.88,
+    "Okay,"
+   ],
+   [
+    6.88,
+    "I'll stop there."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Stop!",
+    "detail": "none"
+   },
+   {
+    "t": 6.86,
+    "what": "verdict",
+    "line": "Stop!",
+    "detail": "stop after 1 words (stop) final"
+   },
+   {
+    "t": 6.86,
+    "what": "halt",
+    "line": "Stop!",
+    "detail": "stop"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 0.6,
+  "halt_after_s": 0.6,
+  "rest_after_s": 0.622,
+  "hand_travel_mm": 15.0,
+  "stopped_until_next_motion_s": null
+ },
+ {
+  "mode": "moving_rules",
+  "line": "change",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 12.7,
+  "ramp_s": 0.6,
+  "end_s": 40.74,
+  "picks": 2,
+  "decider_calls": 5,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.36,
+    "Okay,"
+   ],
+   [
+    8.36,
+    "changing that."
+   ],
+   [
+    40.74,
+    "Done,"
+   ],
+   [
+    40.74,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "none"
+   },
+   {
+    "t": 7.72,
+    "what": "verdict",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change after 3 words (i want)"
+   },
+   {
+    "t": 7.72,
+    "what": "halt",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change"
+   }
+  ],
+  "warp_extra_s": 0.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "bin",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.46,
+  "halt_after_s": 1.46,
+  "rest_after_s": 1.492,
+  "hand_travel_mm": 63.2,
+  "stopped_until_next_motion_s": 0.61
+ },
+ {
+  "mode": "pause_decider",
+  "line": "chat",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 17.4,
+  "ramp_s": 0.6,
+  "end_s": 34.09,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.98,
+    "I've been indoors all day, but it looks bright out there!"
+   ],
+   [
+    34.09,
+    "Done,"
+   ],
+   [
+    34.09,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "How was the weather today?",
+    "detail": "pause"
+   },
+   {
+    "t": 8.52,
+    "what": "verdict",
+    "line": "How was the weather today?",
+    "detail": "chat after 5 words () final"
+   },
+   {
+    "t": 8.52,
+    "what": "resume",
+    "line": "How was the weather today?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 2.18,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 2.26,
+  "halt_after_s": null,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4
+ },
+ {
+  "mode": "pause_decider",
+  "line": "chat_wait",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 17.0,
+  "ramp_s": 0.6,
+  "end_s": 34.39,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    9.28,
+    "About as heavy as a full can, so not much."
+   ],
+   [
+    34.39,
+    "Done,"
+   ],
+   [
+    34.39,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, how heavy is that can?",
+    "detail": "pause"
+   },
+   {
+    "t": 8.82,
+    "what": "verdict",
+    "line": "Wait, how heavy is that can?",
+    "detail": "chat after 6 words () final"
+   },
+   {
+    "t": 8.82,
+    "what": "resume",
+    "line": "Wait, how heavy is that can?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 2.48,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 2.56,
+  "halt_after_s": null,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4
+ },
+ {
+  "mode": "pause_decider",
+  "line": "stop",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 4.2,
+  "ramp_s": 0.6,
+  "end_s": 7.32,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    7.32,
+    "Okay,"
+   ],
+   [
+    7.32,
+    "I'll stop there."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Stop!",
+    "detail": "pause"
+   },
+   {
+    "t": 7.32,
+    "what": "verdict",
+    "line": "Stop!",
+    "detail": "stop after 1 words (stop) final"
+   },
+   {
+    "t": 7.32,
+    "what": "halt",
+    "line": "Stop!",
+    "detail": "stop"
+   }
+  ],
+  "warp_extra_s": 0.6,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.06,
+  "halt_after_s": 1.06,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4,
+  "stopped_until_next_motion_s": null
+ },
+ {
+  "mode": "pause_decider",
+  "line": "change",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 20.1,
+  "ramp_s": 0.6,
+  "end_s": 43.1,
+  "picks": 2,
+  "decider_calls": 5,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.82,
+    "Okay,"
+   ],
+   [
+    8.82,
+    "changing that."
+   ],
+   [
+    43.1,
+    "Done,"
+   ],
+   [
+    43.1,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "pause"
+   },
+   {
+    "t": 8.82,
+    "what": "verdict",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change after 6 words (i want) final"
+   },
+   {
+    "t": 8.82,
+    "what": "halt",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change"
+   }
+  ],
+  "warp_extra_s": 2.1,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "bin",
+  "onset_s": 6.26,
+  "verdict_after_s": 2.56,
+  "halt_after_s": 2.56,
+  "rest_after_s": 0.792,
+  "hand_travel_mm": 10.4,
+  "stopped_until_next_motion_s": 12.06
+ },
+ {
+  "mode": "pause_rules",
+  "line": "chat",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 19.7,
+  "ramp_s": 0.2,
+  "end_s": 33.17,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.52,
+    "I've been indoors all day, but it looks bright out there!"
+   ],
+   [
+    33.17,
+    "Done,"
+   ],
+   [
+    33.17,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "How was the weather today?",
+    "detail": "pause"
+   },
+   {
+    "t": 7.72,
+    "what": "verdict",
+    "line": "How was the weather today?",
+    "detail": "chat after 3 words (how)"
+   },
+   {
+    "t": 7.72,
+    "what": "resume",
+    "line": "How was the weather today?",
+    "detail": "chat"
+   }
+  ],
+  "warp_extra_s": 1.26,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.46,
+  "halt_after_s": null,
+  "rest_after_s": 0.462,
+  "hand_travel_mm": 4.8
+ },
+ {
+  "mode": "pause_rules",
+  "line": "stop",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 4.6,
+  "ramp_s": 0.2,
+  "end_s": 6.86,
+  "picks": 1,
+  "decider_calls": 4,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    6.86,
+    "Okay,"
+   ],
+   [
+    6.86,
+    "I'll stop there."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Stop!",
+    "detail": "pause"
+   },
+   {
+    "t": 6.86,
+    "what": "verdict",
+    "line": "Stop!",
+    "detail": "stop after 1 words (stop) final"
+   },
+   {
+    "t": 6.86,
+    "what": "halt",
+    "line": "Stop!",
+    "detail": "stop"
+   }
+  ],
+  "warp_extra_s": 0.28,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "table",
+  "onset_s": 6.26,
+  "verdict_after_s": 0.6,
+  "halt_after_s": 0.6,
+  "rest_after_s": 0.462,
+  "hand_travel_mm": 4.8,
+  "stopped_until_next_motion_s": null
+ },
+ {
+  "mode": "pause_rules",
+  "line": "change",
+  "persona": "hothead",
+  "trigger": 6.252,
+  "wall_s": 27.0,
+  "ramp_s": 0.2,
+  "end_s": 38.68,
+  "picks": 2,
+  "decider_calls": 5,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    8.36,
+    "Okay,"
+   ],
+   [
+    8.36,
+    "changing that."
+   ],
+   [
+    38.68,
+    "Done,"
+   ],
+   [
+    38.68,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 6.51,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "pause"
+   },
+   {
+    "t": 7.72,
+    "what": "verdict",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change after 3 words (i want)"
+   },
+   {
+    "t": 7.72,
+    "what": "halt",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change"
+   }
+  ],
+  "warp_extra_s": 1.14,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "bin",
+  "onset_s": 6.26,
+  "verdict_after_s": 1.46,
+  "halt_after_s": 1.46,
+  "rest_after_s": 0.462,
+  "hand_travel_mm": 4.8,
+  "stopped_until_next_motion_s": 0.64
+ },
+ {
+  "mode": "pause_rules",
+  "line": "change",
+  "persona": "hothead",
+  "trigger": "pick:lift",
+  "wall_s": 45.6,
+  "ramp_s": 0.6,
+  "end_s": 59.11,
+  "picks": 2,
+  "decider_calls": 5,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done",
+   "order:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    33.29,
+    "Okay,"
+   ],
+   [
+    33.29,
+    "changing that."
+   ],
+   [
+    59.11,
+    "Done,"
+   ],
+   [
+    59.11,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 13.61,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "pause"
+   },
+   {
+    "t": 14.82,
+    "what": "verdict",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change after 3 words (i want)"
+   },
+   {
+    "t": 14.82,
+    "what": "continue",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change: finish_current_first, holding=True"
+   }
+  ],
+  "warp_extra_s": 1.38,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "bin",
+  "sock": "bin",
+  "onset_s": 13.36,
+  "verdict_after_s": 1.46,
+  "halt_after_s": null,
+  "rest_after_s": 0.272,
+  "hand_travel_mm": 0.1
+ },
+ {
+  "mode": "pause_rules",
+  "line": "change",
+  "persona": "rookie",
+  "trigger": "pick:lift",
+  "wall_s": 50.0,
+  "ramp_s": 0.6,
+  "end_s": 68.4,
+  "picks": 2,
+  "decider_calls": 6,
+  "receipts": [
+   "order:done",
+   "look:done",
+   "pick:stopped",
+   "fetch:stopped",
+   "order:done",
+   "place:done",
+   "look:done",
+   "pick:done",
+   "discard:done",
+   "fetch:done"
+  ],
+  "said": [
+   [
+    2.9,
+    "Sure."
+   ],
+   [
+    15.46,
+    "Okay,"
+   ],
+   [
+    15.46,
+    "changing that."
+   ],
+   [
+    15.46,
+    "I'll set that back down."
+   ],
+   [
+    68.4,
+    "Done,"
+   ],
+   [
+    68.4,
+    "it's in the bin."
+   ]
+  ],
+  "lane": [
+   {
+    "t": 2.9,
+    "what": "idle_line",
+    "line": "Put the can in the bin, please.",
+    "detail": ""
+   },
+   {
+    "t": 13.61,
+    "what": "voice",
+    "line": "Wait, I want the sock instead.",
+    "detail": "pause"
+   },
+   {
+    "t": 14.82,
+    "what": "verdict",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change after 3 words (i want)"
+   },
+   {
+    "t": 14.82,
+    "what": "halt",
+    "line": "Wait, I want the sock instead.",
+    "detail": "change"
+   }
+  ],
+  "warp_extra_s": 1.0,
+  "peak": {
+   "t": 6.502,
+   "rad_s": 0.292
+  },
+  "can": "table",
+  "sock": "bin",
+  "onset_s": 13.36,
+  "verdict_after_s": 1.46,
+  "halt_after_s": 1.46,
+  "rest_after_s": 0.272,
+  "hand_travel_mm": 0.1,
+  "stopped_until_next_motion_s": 0.64
+ }
+]

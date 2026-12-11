@@ -1,0 +1,47 @@
+{
+ "task_id": "planner_place",
+ "request": "put the item in the hand into the tub",
+ "items": [
+  "can",
+  "paper cup",
+  "cube",
+  "sock roll"
+ ],
+ "success_check": "the item ends in the bin, nothing else moved",
+ "route": "planner",
+ "route_reason": "rigid items into a container: the planner already does it, so the planner itself is the skill (nothing to train)",
+ "stage_options": {
+  "evidence": {
+   "specs": "docs/research/vid2sim_rayban_1208/specs",
+   "min_takes": 3,
+   "allow_unseen": [
+    "sock roll"
+   ]
+  },
+  "teacher": {
+   "episodes": 12,
+   "seed0": 0,
+   "items_per_seed": 1,
+   "depth": false,
+   "shadows": false
+  },
+  "student": {
+   "task": "place",
+   "torso": true,
+   "arms": null,
+   "waist": true
+  },
+  "gate": {
+   "tables": [
+    "demo",
+    "stationary"
+   ],
+   "seeds": {
+    "demo": "1000-1049",
+    "stationary": "1000-1079"
+   },
+   "workers": 3
+  }
+ },
+ "notes": "Same route as example_planner_pick.json; only the task differs. Place starts with the item in the hand, so the gate sets each case up with the pick task first and counts only the cases that were set up: more demo seeds, to have 20 of them."
+}

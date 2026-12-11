@@ -1,0 +1,80 @@
+cube_1205/right: PASS grip r:side25@f2^7~ pick tried 1 drop tried 1 tries ['r:side25@f2~', 'r:side25@f2^7~']
+     r:side0@f2^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^12~: gripper 24 mm too close to table_work (arm_r_link6)
+     r:side25@f2^12: gripper 36 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f2^7: gripper 41 mm too close to table_work (gripper_r_camera_link)
+     r:topa: gripper 5 mm too close to bin (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+cube_right_1641/right: FAIL grip r:side25@f1^7~ pick tried 1 drop tried 2 tries ['r:side25@f1^12~', 'r:side25@f1~', 'r:side25@f1^7~']
+items overlapping as seen: obj_14 / obj_15: 62 mm inside each other as seen: left (stacked?)
+     r:side0@f1: gripper 109 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1~: gripper 31 mm too close to table_work (arm_r_link6)
+     r:side0@f1^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^12~: gripper 20 mm too close to table_work (arm_r_link6)
+     r:side0@f1^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7~: gripper 25 mm too close to table_work (arm_r_link6)
+     r:side25@f1^7: gripper 40 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+cube_left_1446/left: PASS grip l:side50@f0^12~ pick tried 5 drop tried 1 tries ['l:side50@f0^12~']
+     l:side0@f1^7: gripper 28 mm too close to table_work (arm_l_link6)
+     l:side0@f1^7~: gripper 102 mm too close to table_work (gripper_l_camera_link)
+     l:side25@f1^7~: gripper 40 mm too close to table_work (gripper_l_camera_link)
+     l:side25@f1~: gripper 45 mm too close to table_work (gripper_l_camera_link)
+     l:side25@f0: the reach takes the arm_l_link5 -0 mm into space the eyes didn't see
+     l:side25@f0^7: the reach takes the arm_l_link5 -0 mm into space the eyes didn't see
+     l:side25@f0^12: waypoint 0: misses by 639.2 mm; rotated 8.0 deg off
+     l:side50@f0^12: the reach takes the arm_l_link5 -0 mm into space the eyes didn't see
+cube_1205_snap/right: PASS grip r:side25@f2^7~ pick tried 1 drop tried 1 tries ['r:side25@f2~', 'r:side25@f2^7~']
+     r:side0@f2^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^12~: gripper 24 mm too close to table_work (arm_r_link6)
+     r:side25@f2^12: gripper 36 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f2^7: gripper 41 mm too close to table_work (gripper_r_camera_link)
+     r:topa: gripper 5 mm too close to bin (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+cube_1205_snap_probe/right: PASS grip r:side25@f2^7~ pick tried 1 drop tried 1 tries ['r:side25@f2^7~']
+     r:side0@f2^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^12~: gripper 24 mm too close to table_work (arm_r_link6)
+     r:side25@f2^12: gripper 36 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f2^7: gripper 41 mm too close to table_work (gripper_r_camera_link)
+     r:topa: gripper 7 mm too close to bin (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+Traceback (most recent call last):
+  File "/home/rlwrld-us-05/roplay_agents/curobo/out/step4/tried.py", line 16, in <module>
+    out = rehearse_grips(meas, item, _joints(meas, jf), arms=[arm], prior=False, split="on")
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py", line 544, in rehearse_grips
+    out = rehearse(meas_or_scene, item, start_joints, avoid=avoid, stop_early=not last, **kw)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py", line 377, in rehearse
+    out = run_pick_place(r, sk, item, home, merge_lift=merge_lift)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py", line 28, in run_pick_place
+    res = _run_pick_place(robot, skills, item, home, out)
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/rehearse.py", line 45, in _run_pick_place
+    pick = skills.pick(obj)
+           ^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py", line 74, in run
+    return fn(self, *args, **kwargs)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/skills.py", line 522, in pick
+    out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
+          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py", line 864, in grab
+    last, done_moves = _approach(robot, ik, reach, wps, check.quat, tuple(item), sync, speed, stage, errs,
+                       ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/grab.py", line 603, in _approach
+    timing.stream(robot, ik.joints, A, sd_max=caps, marks=marks)
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/motion/timing.py", line 354, in stream
+    robot.servo(names, [float(v) for v in q])
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/robot.py", line 229, in servo
+    self._fail("servo: " + "; ".join(bad))
+  File "/home/rlwrld-us-05/roplay_agents/curobo/roplay/sim/robot.py", line 118, in _fail
+    raise SafetyViolation(msg)
+roplay.robot.safety.SafetyViolation: servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.922 > 1.92

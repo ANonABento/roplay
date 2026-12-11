@@ -1,0 +1,557 @@
+{
+ "meta": {
+  "mujoco": "4.1.0",
+  "mujoco_warp": "4.1.0",
+  "warp": "1.20.0",
+  "device": "cuda:0",
+  "gpu": "NVIDIA GeForce RTX 5090 Laptop GPU"
+ },
+ "rows": [
+  {
+   "name": "pingpong_soft",
+   "features": {
+    "nq": 7,
+    "nv": 6,
+    "nu": 0,
+    "nbody": 3,
+    "ngeom": 6,
+    "ngeom_colliding": 0,
+    "collide_types": {},
+    "mesh_vertices": [],
+    "nmesh": 0,
+    "npair": 5,
+    "pair_types": {
+     "box-sphere": 4,
+     "plane-sphere": 1
+    },
+    "nexclude": 0,
+    "condim_geoms": {},
+    "condim_pairs": {
+     "3": 5
+    },
+    "neq": 0,
+    "eq_types": {},
+    "ntendon": 0,
+    "nmocap": 1,
+    "nsensor": 0,
+    "timestep": 0.0005,
+    "integrator": "mjINT_IMPLICITFAST",
+    "cone": "mjCONE_ELLIPTIC",
+    "solver": "mjSOL_NEWTON",
+    "impratio": 1.0,
+    "noslip_iterations": 0,
+    "iterations": 100,
+    "jacobian": "mjJAC_AUTO",
+    "disableflags": [],
+    "enableflags": [],
+    "solref_direct_pairs": 5,
+    "solreffriction_pairs": 0,
+    "actuator_gain": [],
+    "actuator_bias": [],
+    "actuator_forcelimited": 0,
+    "jnt_actfrclimited": 0
+   },
+   "warp": {
+    "model": "pingpong_soft",
+    "put_model": "ok",
+    "put_model_s": 3.43,
+    "first_step_compile_s": 10.6,
+    "step": "ok",
+    "steps": 500,
+    "sim_s": 0.25,
+    "max_abs_qpos_err": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1e-06,
+     1e-06,
+     1e-06,
+     0.0
+    ],
+    "ncon_cpu": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ncon_warp": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_qpos_err": 4.5669186810037843e-07,
+    "nan": false
+   }
+  },
+  {
+   "name": "pingpong_published",
+   "features": {
+    "nq": 7,
+    "nv": 6,
+    "nu": 0,
+    "nbody": 3,
+    "ngeom": 6,
+    "ngeom_colliding": 0,
+    "collide_types": {},
+    "mesh_vertices": [],
+    "nmesh": 0,
+    "npair": 4,
+    "pair_types": {
+     "box-sphere": 3,
+     "plane-sphere": 1
+    },
+    "nexclude": 0,
+    "condim_geoms": {},
+    "condim_pairs": {
+     "3": 4
+    },
+    "neq": 0,
+    "eq_types": {},
+    "ntendon": 0,
+    "nmocap": 1,
+    "nsensor": 0,
+    "timestep": 0.0005,
+    "integrator": "mjINT_IMPLICITFAST",
+    "cone": "mjCONE_ELLIPTIC",
+    "solver": "mjSOL_NEWTON",
+    "impratio": 1.0,
+    "noslip_iterations": 0,
+    "iterations": 100,
+    "jacobian": "mjJAC_AUTO",
+    "disableflags": [],
+    "enableflags": [],
+    "solref_direct_pairs": 4,
+    "solreffriction_pairs": 1,
+    "actuator_gain": [],
+    "actuator_bias": [],
+    "actuator_forcelimited": 0,
+    "jnt_actfrclimited": 0
+   },
+   "warp": {
+    "model": "pingpong_published",
+    "put_model": "ok",
+    "put_model_s": 0.01,
+    "first_step_compile_s": 0.0,
+    "step": "ok",
+    "steps": 500,
+    "sim_s": 0.25,
+    "max_abs_qpos_err": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     1e-06,
+     1e-06,
+     1e-06,
+     0.0
+    ],
+    "ncon_cpu": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "ncon_warp": [
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0,
+     0
+    ],
+    "final_qpos_err": 4.4841936908124325e-07,
+    "nan": false
+   }
+  },
+  {
+   "name": "rally_robot_G2",
+   "features": {
+    "nq": 97,
+    "nv": 89,
+    "nu": 27,
+    "nbody": 72,
+    "ngeom": 152,
+    "ngeom_colliding": 101,
+    "collide_types": {
+     "plane": 1,
+     "cylinder": 12,
+     "box": 23,
+     "mesh": 27,
+     "sphere": 38
+    },
+    "mesh_vertices": [
+     16,
+     22,
+     27,
+     35,
+     48,
+     57,
+     62,
+     74,
+     79,
+     117,
+     137,
+     149,
+     2708
+    ],
+    "nmesh": 51,
+    "npair": 48,
+    "pair_types": {
+     "box-mesh": 32,
+     "cylinder-mesh": 16
+    },
+    "nexclude": 32,
+    "condim_geoms": {
+     "3": 85,
+     "4": 16
+    },
+    "condim_pairs": {
+     "4": 48
+    },
+    "neq": 14,
+    "eq_types": {
+     "joint": 14
+    },
+    "ntendon": 0,
+    "nmocap": 1,
+    "nsensor": 0,
+    "timestep": 0.002,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_ELLIPTIC",
+    "solver": "mjSOL_NEWTON",
+    "impratio": 10.0,
+    "noslip_iterations": 10,
+    "iterations": 100,
+    "jacobian": "mjJAC_AUTO",
+    "disableflags": [],
+    "enableflags": [],
+    "solref_direct_pairs": 0,
+    "solreffriction_pairs": 0,
+    "actuator_gain": [
+     "mjGAIN_FIXED"
+    ],
+    "actuator_bias": [
+     "mjBIAS_AFFINE"
+    ],
+    "actuator_forcelimited": 2,
+    "jnt_actfrclimited": 38
+   },
+   "warp": {
+    "model": "rally_robot_G2",
+    "put_model": "ok",
+    "put_model_s": 0.01,
+    "first_step_compile_s": 51.7,
+    "step": "ok",
+    "steps": 500,
+    "sim_s": 1.0,
+    "max_abs_qpos_err": [
+     3.2e-05,
+     3.1e-05,
+     3.1e-05,
+     3.4e-05,
+     2.2e-05,
+     4.8e-05,
+     4.8e-05,
+     3.5e-05,
+     3.2e-05,
+     2.3e-05
+    ],
+    "ncon_cpu": [
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32
+    ],
+    "ncon_warp": [
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32,
+     32
+    ],
+    "final_qpos_err": 2.3060608612153878e-05,
+    "nan": false
+   }
+  },
+  {
+   "name": "pick_side25_1643",
+   "features": {
+    "nq": 62,
+    "nv": 59,
+    "nu": 27,
+    "nbody": 94,
+    "ngeom": 170,
+    "ngeom_colliding": 119,
+    "collide_types": {
+     "plane": 1,
+     "cylinder": 9,
+     "box": 44,
+     "mesh": 27,
+     "sphere": 38
+    },
+    "mesh_vertices": [
+     16,
+     22,
+     27,
+     35,
+     48,
+     57,
+     62,
+     74,
+     79,
+     117,
+     137,
+     149,
+     2708
+    ],
+    "nmesh": 51,
+    "npair": 12,
+    "pair_types": {
+     "box-mesh": 8,
+     "cylinder-mesh": 4
+    },
+    "nexclude": 12,
+    "condim_geoms": {
+     "3": 112,
+     "4": 7
+    },
+    "condim_pairs": {
+     "4": 12
+    },
+    "neq": 14,
+    "eq_types": {
+     "joint": 14
+    },
+    "ntendon": 0,
+    "nmocap": 1,
+    "nsensor": 0,
+    "timestep": 0.002,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_ELLIPTIC",
+    "solver": "mjSOL_NEWTON",
+    "impratio": 10.0,
+    "noslip_iterations": 10,
+    "iterations": 100,
+    "jacobian": "mjJAC_AUTO",
+    "disableflags": [],
+    "enableflags": [],
+    "solref_direct_pairs": 0,
+    "solreffriction_pairs": 0,
+    "actuator_gain": [
+     "mjGAIN_FIXED"
+    ],
+    "actuator_bias": [
+     "mjBIAS_AFFINE"
+    ],
+    "actuator_forcelimited": 2,
+    "jnt_actfrclimited": 38
+   },
+   "warp": {
+    "model": "pick_side25_1643",
+    "put_model": "ok",
+    "put_model_s": 0.01,
+    "first_step_compile_s": 1.1,
+    "step": "ok",
+    "steps": 500,
+    "sim_s": 1.0,
+    "max_abs_qpos_err": [
+     9.9e-05,
+     0.000142,
+     0.000188,
+     0.000242,
+     0.000278,
+     0.00034,
+     0.000401,
+     0.000463,
+     0.000525,
+     0.000585
+    ],
+    "ncon_cpu": [
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12
+    ],
+    "ncon_warp": [
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12,
+     12
+    ],
+    "final_qpos_err": 0.0005853200245672374,
+    "nan": false
+   }
+  },
+  {
+   "name": "pick_live10",
+   "features": {
+    "nq": 48,
+    "nv": 47,
+    "nu": 27,
+    "nbody": 62,
+    "ngeom": 138,
+    "ngeom_colliding": 87,
+    "collide_types": {
+     "plane": 1,
+     "cylinder": 8,
+     "box": 13,
+     "mesh": 27,
+     "sphere": 38
+    },
+    "mesh_vertices": [
+     16,
+     22,
+     27,
+     35,
+     48,
+     57,
+     62,
+     74,
+     79,
+     117,
+     137,
+     149,
+     2708
+    ],
+    "nmesh": 51,
+    "npair": 4,
+    "pair_types": {
+     "box-mesh": 4
+    },
+    "nexclude": 4,
+    "condim_geoms": {
+     "3": 82,
+     "4": 5
+    },
+    "condim_pairs": {
+     "4": 4
+    },
+    "neq": 14,
+    "eq_types": {
+     "joint": 14
+    },
+    "ntendon": 0,
+    "nmocap": 1,
+    "nsensor": 0,
+    "timestep": 0.002,
+    "integrator": "mjINT_EULER",
+    "cone": "mjCONE_ELLIPTIC",
+    "solver": "mjSOL_NEWTON",
+    "impratio": 10.0,
+    "noslip_iterations": 10,
+    "iterations": 100,
+    "jacobian": "mjJAC_AUTO",
+    "disableflags": [],
+    "enableflags": [],
+    "solref_direct_pairs": 0,
+    "solreffriction_pairs": 0,
+    "actuator_gain": [
+     "mjGAIN_FIXED"
+    ],
+    "actuator_bias": [
+     "mjBIAS_AFFINE"
+    ],
+    "actuator_forcelimited": 2,
+    "jnt_actfrclimited": 38
+   },
+   "warp": {
+    "model": "pick_live10",
+    "put_model": "ok",
+    "put_model_s": 0.01,
+    "first_step_compile_s": 1.9,
+    "step": "ok",
+    "steps": 500,
+    "sim_s": 1.0,
+    "max_abs_qpos_err": [
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0,
+     0.0
+    ],
+    "ncon_cpu": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "ncon_warp": [
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4,
+     4
+    ],
+    "final_qpos_err": 5.654708168378875e-08,
+    "nan": false
+   }
+  }
+ ]
+}

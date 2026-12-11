@@ -1,0 +1,57 @@
+# The glance (roplay.social.glance): every few seconds, when someone is in view or something moved, a short strip of
+# head-camera frames goes to the vision model in its own small call with an open question: anything to react to?
+# No event list. The answer is one line: nothing, a registered gesture, a short line to say, or a note for the brain.
+# Frames never enter the brain's history; only the note / what was done reaches its state block.
+
+# --- what is sent -----------------------------------------------------------------------------------------------
+strip:
+  frames: 3               # K: frames per glance (oldest first); 1 = the newest frame only
+  span_s: 1.5             # the strip covers this much time back from the newest frame (K > 1)
+  long_side_px: 640       # each frame resized so its longer side is this (the head camera is 640 x 400)
+  jpeg_quality: 85
+
+# --- the question -------------------------------------------------------------------------------------------------
+# {gestures}: the registry's gestures as "- name: summary" lines; {k}, {span}: the strip. Kept short: the answer is
+# decoded at the decider's speed (~20 tokens/s on the Thor), so the format is one line, not JSON.
+system: |
+  You are the eyes of a friendly humanoid robot that stands at a counter and helps people.
+  You get {k_text}, from your own head camera. Decide whether anything in view calls for a reaction from you right now.
+  Most of the time nothing does. React only when a polite person in your place would respond now, for example to
+  something a person is doing toward you. Do not react to people just walking by or busy with their own things.
+  Gestures you can play:
+  {gestures}
+  Answer with exactly one line, nothing else, in one of these forms:
+  nothing
+  gesture: <one gesture name from the list>
+  say: <a short line, at most 12 words>
+  note: <at most 15 words for your own memory, when something is worth knowing but needs no reaction now>
+prompt: "What do you do?"
+k_text_one: "one photo"
+k_text_many: "{k} photos taken over the last {span:.1f} seconds, oldest first"
+max_tokens: 32            # the longest legal answer ("say: " + 12 words) fits; a ramble is cut
+
+# --- where the gestures come from (the registry the body lane plays) ----------------------------------------------
+gesture_registry: ~/roplay_data/gestures/registry_modular   # name + summary of every *.yaml (ROPLAY_GLANCE_GESTURES)
+
+# --- when to look: a cheap gate before any model call ---------------------------------------------------------------
+gate:
+  motion_px: 6.0          # mean absolute grey-level change (0-255) between the newest frame and the last glanced one
+  motion_side_px: 96      # frames are shrunk to this long side before the difference (noise, cost)
+  person_seen: true       # a person in view (the pose model's box, or the eyes' detection) is enough on its own
+  idle_every_s: 10.0      # with nobody and nothing moving, still glance this often (someone standing very still)
+
+# --- the models (Mac evaluation; on the Thor the glance goes to the decider's own Edge-LLM server) ------------------
+models:
+  gemma4-26b-a4b-mlx:     # the decider's model (Gemma 4 26B-A4B), MLX 4-bit QAT with its vision tower
+    kind: mlx
+    repo: lmstudio-community/gemma-4-26B-A4B-it-QAT-MLX-4bit
+    python: ~/.venvs/roplay-eyes/bin/python
+    thor_estimate: true   # the Thor timing estimate (data/social/thor_published.yaml) is for this model only
+  qwen3.5-4b-ollama:      # an alternative family, small, already on this Mac (ollama, vision-capable)
+    kind: ollama
+    model: qwen3.5:4b
+    url: http://127.0.0.1:11434
+  edge:                   # the Thor: the decider's Edge-LLM server (OpenAI-style), a separate request
+    kind: openai
+    url: http://127.0.0.1:18090/v1
+    model: local

@@ -1,0 +1,112 @@
+{
+ "idx01_body_joint1": {
+  "position": -0.6939206823938718,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx02_body_joint2": {
+  "position": 1.5665218665120393,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx03_body_joint3": {
+  "position": -0.8681916867580187,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx04_body_joint4": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx05_body_joint5": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx11_head_joint1": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx12_head_joint2": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx13_head_joint3": {
+  "position": 0.3458579668568986,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx21_arm_l_joint1": {
+  "position": 1.2925230339535347,
+  "effort": -19.518569999999997,
+  "effort_std": 0.017167996388629706
+ },
+ "idx22_arm_l_joint2": {
+  "position": -1.597457585003629,
+  "effort": -0.44628,
+  "effort_std": 0.02830232499283407
+ },
+ "idx23_arm_l_joint3": {
+  "position": -1.5671187972066942,
+  "effort": 0.24042000000000002,
+  "effort_std": 0.012811073335204974
+ },
+ "idx24_arm_l_joint4": {
+  "position": -1.567271080752567,
+  "effort": -12.380719999999998,
+  "effort_std": 0.013341724026526874
+ },
+ "idx25_arm_l_joint5": {
+  "position": -0.006119231523094385,
+  "effort": 0.04766399999999999,
+  "effort_std": 0.013743329436493909
+ },
+ "idx26_arm_l_joint6": {
+  "position": 0.00020991328659724468,
+  "effort": -1.1347999999999998,
+  "effort_std": 0.010745343177395492
+ },
+ "idx27_arm_l_joint7": {
+  "position": -0.015541761243271519,
+  "effort": -0.23742399999999997,
+  "effort_std": 0.012078982738624972
+ },
+ "idx61_arm_r_joint1": {
+  "position": -1.3847108491369884,
+  "effort": 17.13006,
+  "effort_std": 0.02106623839227105
+ },
+ "idx62_arm_r_joint2": {
+  "position": -1.547091382126661,
+  "effort": 0.21363,
+  "effort_std": 0.01722347525907591
+ },
+ "idx63_arm_r_joint3": {
+  "position": 1.565900418584846,
+  "effort": 0.35906,
+  "effort_std": 0.021129514902145766
+ },
+ "idx64_arm_r_joint4": {
+  "position": -1.5657688869228201,
+  "effort": -12.26504,
+  "effort_std": 0.01342677921170977
+ },
+ "idx65_arm_r_joint5": {
+  "position": 0.0007964548092951303,
+  "effort": 0.09121599999999999,
+  "effort_std": 0.012597894427244578
+ },
+ "idx66_arm_r_joint6": {
+  "position": 8.555777844432165e-05,
+  "effort": -1.111248,
+  "effort_std": 0.010806113825052912
+ },
+ "idx67_arm_r_joint7": {
+  "position": 0.04965568674473245,
+  "effort": 0.086256,
+  "effort_std": 0.0121407110170698
+ }
+}

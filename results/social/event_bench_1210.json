@@ -1,0 +1,2132 @@
+{
+ "rules_as_configured": {
+  "twin_truth": {
+   "bows_found": "8/8",
+   "waves_found": "11/16",
+   "false_triggers": 24,
+   "false_on": [
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v1",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v2",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "26_09_v2",
+     "bend, pick up",
+     "bowed",
+     4.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.7
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     12.6
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     12.5
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     7.4
+    ],
+    [
+     "141_20_v2",
+     "Waiting",
+     "waved",
+     1.5
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     11.6
+    ],
+    [
+     "77_01_v2",
+     "looking around",
+     "bowed",
+     6.1
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.7
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.7
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     13.2
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     9.1
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     15.6
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.6
+    ]
+   ],
+   "views_without_with_a_false_trigger": "20/76",
+   "false_per_min_without": 1.39,
+   "bow_latency_s": [
+    1.51,
+    1.51,
+    1.51,
+    1.51,
+    2.03,
+    2.03,
+    2.03,
+    2.03
+   ],
+   "wave_latency_s": [
+    0.0,
+    -0.7,
+    0.0,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.14
+   ]
+  },
+  "mediapipe:heavy": {
+   "bows_found": "8/8",
+   "waves_found": "12/16",
+   "false_triggers": 41,
+   "false_on": [
+    [
+     "141_27_v0",
+     "Mope",
+     "bowed",
+     2.8
+    ],
+    [
+     "141_27_v1",
+     "Mope",
+     "bowed",
+     2.8
+    ],
+    [
+     "141_27_v3",
+     "Mope",
+     "bowed",
+     4.6
+    ],
+    [
+     "26_09_v0",
+     "bend, pick up",
+     "bowed",
+     4.8
+    ],
+    [
+     "26_09_v1",
+     "bend, pick up",
+     "bowed",
+     4.9
+    ],
+    [
+     "26_09_v2",
+     "bend, pick up",
+     "bowed",
+     4.8
+    ],
+    [
+     "26_09_v3",
+     "bend, pick up",
+     "bowed",
+     5.3
+    ],
+    [
+     "26_10_v0",
+     "bend, lift",
+     "bowed",
+     5.1
+    ],
+    [
+     "26_10_v1",
+     "bend, lift",
+     "bowed",
+     4.3
+    ],
+    [
+     "26_10_v2",
+     "bend, lift",
+     "bowed",
+     5.3
+    ],
+    [
+     "26_10_v3",
+     "bend, lift",
+     "bowed",
+     4.6
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     14.4
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     4.3
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     9.9
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.5
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     16.9
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.2
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "15_06_v0",
+     "lean forward, reach for",
+     "bowed",
+     5.9
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     7.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "bowed",
+     18.5
+    ],
+    [
+     "141_20_v0",
+     "Waiting",
+     "bowed",
+     3.8
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     15.6
+    ],
+    [
+     "77_01_v1",
+     "looking around",
+     "bowed",
+     11.8
+    ],
+    [
+     "77_01_v2",
+     "looking around",
+     "bowed",
+     5.6
+    ],
+    [
+     "77_01_v2",
+     "looking around",
+     "bowed",
+     17.9
+    ],
+    [
+     "77_01_v3",
+     "looking around",
+     "bowed",
+     5.0
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "bowed",
+     9.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.4
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.6
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     12.8
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     8.0
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     19.7
+    ],
+    [
+     "13_14_v2",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.6
+    ],
+    [
+     "22_21_v3",
+     "conversation, points",
+     "bowed",
+     1.8
+    ]
+   ],
+   "views_without_with_a_false_trigger": "30/76",
+   "false_per_min_without": 2.37,
+   "bow_latency_s": [
+    1.61,
+    1.61,
+    1.41,
+    1.61,
+    2.03,
+    2.13,
+    2.13,
+    2.13
+   ],
+   "wave_latency_s": [
+    0.0,
+    -0.7,
+    0.0,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.14
+   ]
+  },
+  "mediapipe:full": {
+   "bows_found": "2/2",
+   "waves_found": "2/4",
+   "false_triggers": 12,
+   "false_on": [
+    [
+     "26_09_v0",
+     "bend, pick up",
+     "bowed",
+     4.6
+    ],
+    [
+     "26_10_v0",
+     "bend, lift",
+     "bowed",
+     4.9
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.5
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     14.5
+    ],
+    [
+     "143_11_v0",
+     "Walk And Pick up Box",
+     "waved",
+     4.2
+    ],
+    [
+     "15_06_v0",
+     "lean forward, reach for",
+     "bowed",
+     16.2
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "bowed",
+     17.7
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     7.6
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "bowed",
+     9.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.4
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     15.2
+    ]
+   ],
+   "views_without_with_a_false_trigger": "9/19",
+   "false_per_min_without": 2.77,
+   "bow_latency_s": [
+    1.51,
+    2.03
+   ],
+   "wave_latency_s": [
+    0.0,
+    0.54
+   ]
+  },
+  "mediapipe:lite": {
+   "bows_found": "2/2",
+   "waves_found": "3/4",
+   "false_triggers": 9,
+   "false_on": [
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.5
+    ],
+    [
+     "26_10_v0",
+     "bend, lift",
+     "bowed",
+     4.9
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     14.4
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     5.6
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     17.9
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "bowed",
+     9.3
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.1
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     15.3
+    ]
+   ],
+   "views_without_with_a_false_trigger": "6/19",
+   "false_per_min_without": 2.08,
+   "bow_latency_s": [
+    1.51,
+    2.03
+   ],
+   "wave_latency_s": [
+    0.0,
+    0.54,
+    0.54
+   ]
+  },
+  "rtmpose-s": {
+   "bows_found": "1/8",
+   "waves_found": "10/16",
+   "false_triggers": 31,
+   "false_on": [
+    [
+     "141_27_v0",
+     "Mope",
+     "bowed",
+     3.3
+    ],
+    [
+     "141_27_v1",
+     "Mope",
+     "bowed",
+     4.6
+    ],
+    [
+     "141_27_v3",
+     "Mope",
+     "bowed",
+     4.6
+    ],
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v1",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v2",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "26_10_v1",
+     "bend, lift",
+     "bowed",
+     5.2
+    ],
+    [
+     "26_10_v3",
+     "bend, lift",
+     "bowed",
+     5.1
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.7
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     4.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.6
+    ],
+    [
+     "15_06_v2",
+     "lean forward, reach for",
+     "bowed",
+     15.5
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     3.1
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     15.1
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     21.3
+    ],
+    [
+     "77_01_v2",
+     "looking around",
+     "bowed",
+     11.8
+    ],
+    [
+     "77_01_v3",
+     "looking around",
+     "bowed",
+     13.9
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.5
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.6
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     12.8
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     8.0
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     14.3
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v1",
+     "laugh",
+     "bowed",
+     8.6
+    ],
+    [
+     "13_14_v1",
+     "laugh",
+     "bowed",
+     19.9
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.6
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     15.7
+    ]
+   ],
+   "views_without_with_a_false_trigger": "22/76",
+   "false_per_min_without": 1.79,
+   "bow_latency_s": [
+    1.61
+   ],
+   "wave_latency_s": [
+    0.0,
+    -0.7,
+    0.0,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.04
+   ]
+  },
+  "rtmpose-m": {
+   "bows_found": "1/8",
+   "waves_found": "8/16",
+   "false_triggers": 36,
+   "false_on": [
+    [
+     "141_27_v3",
+     "Mope",
+     "bowed",
+     3.7
+    ],
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v1",
+     "Story",
+     "waved",
+     2.5
+    ],
+    [
+     "26_09_v1",
+     "bend, pick up",
+     "bowed",
+     4.9
+    ],
+    [
+     "26_10_v1",
+     "bend, lift",
+     "bowed",
+     5.3
+    ],
+    [
+     "26_10_v3",
+     "bend, lift",
+     "bowed",
+     5.4
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.5
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.6
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     4.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.7
+    ],
+    [
+     "15_06_v0",
+     "lean forward, reach for",
+     "bowed",
+     21.0
+    ],
+    [
+     "15_06_v1",
+     "lean forward, reach for",
+     "bowed",
+     21.0
+    ],
+    [
+     "15_06_v3",
+     "lean forward, reach for",
+     "bowed",
+     15.7
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.6
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     14.8
+    ],
+    [
+     "13_10_v2",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     3.1
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     10.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     17.2
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     23.7
+    ],
+    [
+     "141_20_v3",
+     "Waiting",
+     "bowed",
+     3.8
+    ],
+    [
+     "77_01_v1",
+     "looking around",
+     "bowed",
+     18.2
+    ],
+    [
+     "77_01_v3",
+     "looking around",
+     "bowed",
+     14.3
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     12.6
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.7
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     13.4
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     8.8
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     19.9
+    ],
+    [
+     "13_14_v1",
+     "laugh",
+     "bowed",
+     20.0
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     19.9
+    ]
+   ],
+   "views_without_with_a_false_trigger": "25/76",
+   "false_per_min_without": 2.08,
+   "bow_latency_s": [
+    1.71
+   ],
+   "wave_latency_s": [
+    0.7,
+    -0.7,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.04
+   ]
+  },
+  "rtmw-l": {
+   "bows_found": "2/2",
+   "waves_found": "3/4",
+   "false_triggers": 13,
+   "false_on": [
+    [
+     "141_27_v0",
+     "Mope",
+     "bowed",
+     2.8
+    ],
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "26_10_v0",
+     "bend, lift",
+     "bowed",
+     4.5
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.5
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     16.8
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "bowed",
+     4.1
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "bowed",
+     15.7
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     6.3
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     13.8
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     5.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.8
+    ]
+   ],
+   "views_without_with_a_false_trigger": "7/19",
+   "false_per_min_without": 3.0,
+   "bow_latency_s": [
+    0.41,
+    1.23
+   ],
+   "wave_latency_s": [
+    0.0,
+    0.54,
+    0.54
+   ]
+  }
+ },
+ "knee_rule_on": {
+  "twin_truth": {
+   "bows_found": "8/8",
+   "waves_found": "11/16",
+   "false_triggers": 21,
+   "false_on": [
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v1",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v2",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.7
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     12.6
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     12.5
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     7.4
+    ],
+    [
+     "141_20_v2",
+     "Waiting",
+     "waved",
+     1.5
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.7
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.7
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     13.2
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     9.1
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     15.6
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.6
+    ]
+   ],
+   "views_without_with_a_false_trigger": "17/76",
+   "false_per_min_without": 1.21,
+   "bow_latency_s": [
+    1.51,
+    1.51,
+    1.51,
+    1.51,
+    2.03,
+    2.03,
+    2.03,
+    2.03
+   ],
+   "wave_latency_s": [
+    0.0,
+    -0.7,
+    0.0,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.14
+   ]
+  },
+  "mediapipe:heavy": {
+   "bows_found": "5/8",
+   "waves_found": "12/16",
+   "false_triggers": 19,
+   "false_on": [
+    [
+     "141_27_v0",
+     "Mope",
+     "bowed",
+     2.8
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     16.9
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     9.9
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.5
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.2
+    ],
+    [
+     "2_06_v2",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     14.4
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     4.2
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     6.1
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     17.0
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     7.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "bowed",
+     9.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.4
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.6
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     12.8
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     8.0
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     19.7
+    ],
+    [
+     "13_14_v2",
+     "laugh",
+     "bowed",
+     8.7
+    ]
+   ],
+   "views_without_with_a_false_trigger": "12/76",
+   "false_per_min_without": 1.1,
+   "bow_latency_s": [
+    1.41,
+    2.03,
+    2.13,
+    2.13,
+    2.13
+   ],
+   "wave_latency_s": [
+    0.0,
+    -0.7,
+    0.0,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.14
+   ]
+  },
+  "mediapipe:full": {
+   "bows_found": "0/2",
+   "waves_found": "2/4",
+   "false_triggers": 9,
+   "false_on": [
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.5
+    ],
+    [
+     "143_11_v0",
+     "Walk And Pick up Box",
+     "waved",
+     4.2
+    ],
+    [
+     "15_06_v0",
+     "lean forward, reach for",
+     "bowed",
+     16.2
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "bowed",
+     17.7
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     12.0
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "bowed",
+     9.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.4
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     15.2
+    ]
+   ],
+   "views_without_with_a_false_trigger": "7/19",
+   "false_per_min_without": 2.08,
+   "bow_latency_s": [],
+   "wave_latency_s": [
+    0.0,
+    0.54
+   ]
+  },
+  "mediapipe:lite": {
+   "bows_found": "2/2",
+   "waves_found": "3/4",
+   "false_triggers": 7,
+   "false_on": [
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.5
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     5.6
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     17.9
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "bowed",
+     9.3
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.1
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     15.3
+    ]
+   ],
+   "views_without_with_a_false_trigger": "5/19",
+   "false_per_min_without": 1.62,
+   "bow_latency_s": [
+    1.51,
+    2.03
+   ],
+   "wave_latency_s": [
+    0.0,
+    0.54,
+    0.54
+   ]
+  },
+  "rtmpose-s": {
+   "bows_found": "0/8",
+   "waves_found": "10/16",
+   "false_triggers": 26,
+   "false_on": [
+    [
+     "141_27_v0",
+     "Mope",
+     "bowed",
+     3.3
+    ],
+    [
+     "141_27_v1",
+     "Mope",
+     "bowed",
+     4.6
+    ],
+    [
+     "141_27_v3",
+     "Mope",
+     "bowed",
+     4.6
+    ],
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v1",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v2",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.3
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.7
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     4.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.6
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     3.1
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     15.1
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     21.3
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.5
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.6
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     12.8
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     8.0
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     14.3
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v1",
+     "laugh",
+     "bowed",
+     8.6
+    ],
+    [
+     "13_14_v1",
+     "laugh",
+     "bowed",
+     19.9
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.6
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     15.7
+    ]
+   ],
+   "views_without_with_a_false_trigger": "17/76",
+   "false_per_min_without": 1.5,
+   "bow_latency_s": [],
+   "wave_latency_s": [
+    0.0,
+    -0.7,
+    0.0,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.04
+   ]
+  },
+  "rtmpose-m": {
+   "bows_found": "0/8",
+   "waves_found": "8/16",
+   "false_triggers": 33,
+   "false_on": [
+    [
+     "141_27_v3",
+     "Mope",
+     "bowed",
+     3.7
+    ],
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "138_11_v1",
+     "Story",
+     "waved",
+     2.5
+    ],
+    [
+     "26_09_v1",
+     "bend, pick up",
+     "bowed",
+     4.9
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.5
+    ],
+    [
+     "2_06_v1",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.6
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     4.5
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     11.6
+    ],
+    [
+     "2_06_v3",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.7
+    ],
+    [
+     "15_06_v0",
+     "lean forward, reach for",
+     "bowed",
+     21.0
+    ],
+    [
+     "15_06_v1",
+     "lean forward, reach for",
+     "bowed",
+     21.0
+    ],
+    [
+     "15_06_v3",
+     "lean forward, reach for",
+     "bowed",
+     15.7
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.6
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v1",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     14.8
+    ],
+    [
+     "13_10_v2",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     3.1
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     10.4
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     17.2
+    ],
+    [
+     "13_10_v3",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     23.7
+    ],
+    [
+     "77_01_v1",
+     "looking around",
+     "bowed",
+     18.2
+    ],
+    [
+     "77_01_v3",
+     "looking around",
+     "bowed",
+     14.3
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     12.6
+    ],
+    [
+     "80_14_v1",
+     "teaching",
+     "waved",
+     11.7
+    ],
+    [
+     "80_14_v2",
+     "teaching",
+     "waved",
+     13.4
+    ],
+    [
+     "80_14_v3",
+     "teaching",
+     "waved",
+     8.8
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v0",
+     "laugh",
+     "bowed",
+     19.9
+    ],
+    [
+     "13_14_v1",
+     "laugh",
+     "bowed",
+     20.0
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     8.7
+    ],
+    [
+     "13_14_v3",
+     "laugh",
+     "bowed",
+     19.9
+    ]
+   ],
+   "views_without_with_a_false_trigger": "22/76",
+   "false_per_min_without": 1.91,
+   "bow_latency_s": [],
+   "wave_latency_s": [
+    0.7,
+    -0.7,
+    -0.7,
+    0.54,
+    0.54,
+    0.54,
+    0.54,
+    2.04
+   ]
+  },
+  "rtmw-l": {
+   "bows_found": "2/2",
+   "waves_found": "3/4",
+   "false_triggers": 10,
+   "false_on": [
+    [
+     "141_27_v0",
+     "Mope",
+     "bowed",
+     2.8
+    ],
+    [
+     "138_11_v0",
+     "Story",
+     "waved",
+     2.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     3.4
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "waved",
+     12.5
+    ],
+    [
+     "2_06_v0",
+     "bend over, scoop up, rise, lift arm",
+     "bowed",
+     16.8
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "waved",
+     2.4
+    ],
+    [
+     "13_10_v0",
+     "jump up to grab, reach for, tiptoe",
+     "bowed",
+     4.1
+    ],
+    [
+     "77_01_v0",
+     "looking around",
+     "bowed",
+     13.8
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     5.4
+    ],
+    [
+     "80_14_v0",
+     "teaching",
+     "waved",
+     11.8
+    ]
+   ],
+   "views_without_with_a_false_trigger": "6/19",
+   "false_per_min_without": 2.31,
+   "bow_latency_s": [
+    0.41,
+    1.23
+   ],
+   "wave_latency_s": [
+    0.0,
+    0.54,
+    0.54
+   ]
+  }
+ },
+ "stats": {
+  "mediapipe:heavy": {
+   "source": "mediapipe:heavy",
+   "frames": 12200,
+   "model_ms_median": 33.18,
+   "model_ms_p90": 52.781000000000006,
+   "wall_ms_median": 33.64529088139534,
+   "wall_ms_p90": 53.57339195907116,
+   "worker_rss_mb_max": 253.984375,
+   "start_s": 0.874957624822855
+  },
+  "mediapipe:full": {
+   "source": "mediapipe:full",
+   "frames": 3050,
+   "model_ms_median": 33.9,
+   "model_ms_p90": 37.45,
+   "wall_ms_median": 34.72112491726875,
+   "wall_ms_p90": 38.23676612228155,
+   "worker_rss_mb_max": 189.203125,
+   "start_s": 0.5499459998682141
+  },
+  "mediapipe:lite": {
+   "source": "mediapipe:lite",
+   "frames": 3050,
+   "model_ms_median": 19.7,
+   "model_ms_p90": 20.15,
+   "wall_ms_median": 20.12864639982581,
+   "wall_ms_p90": 20.635787956416607,
+   "worker_rss_mb_max": 177.6875,
+   "start_s": 0.7670415416359901
+  },
+  "rtmpose-s": {
+   "source": "rtmpose-s",
+   "frames": 12200,
+   "model_ms_median": 38.935,
+   "model_ms_p90": 62.65,
+   "wall_ms_median": 39.49854150414467,
+   "wall_ms_p90": 63.32680843770504,
+   "worker_rss_mb_max": 175.1875,
+   "start_s": 0.26192174945026636
+  },
+  "rtmpose-m": {
+   "source": "rtmpose-m",
+   "frames": 12200,
+   "model_ms_median": 39.55,
+   "model_ms_p90": 86.68,
+   "wall_ms_median": 39.975875057280064,
+   "wall_ms_p90": 87.1212625876069,
+   "worker_rss_mb_max": 232.84375,
+   "start_s": 0.18179308343678713
+  },
+  "rtmw-l": {
+   "source": "rtmw-l",
+   "frames": 3050,
+   "model_ms_median": 162.65,
+   "model_ms_p90": 731.8689999999999,
+   "wall_ms_median": 163.19214599207044,
+   "wall_ms_p90": 732.591379340738,
+   "worker_rss_mb_max": 563.28125,
+   "start_s": 0.26577541697770357
+  }
+ }
+}

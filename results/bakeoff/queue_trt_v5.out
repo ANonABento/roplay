@@ -1,0 +1,10 @@
+00:59:21 thor-gemma-4-26b-a4b-nvfp4-spec-v5-trt13: start (first start builds the engines)
+up on :18090: Gemma-4-26B-A4B-NVFP4 + spec (pid 4008222)
+thor-gemma-4-26b-a4b-nvfp4-spec-v5-trt13 {'call_ok': 0.977, 'episode_ok': 0.889, 'hard_episode_ok': 0.972, 'latency_median_s': 0.46, 'latency_p90_s': 0.94} hard2 0.972
+stopped
+ALL DONE
+01:07:33 thor-qwen3.8-27b-nvfp4-spec-v5-trt16: start (first start builds the engines)
+up on :18090: Qwen3.8-27B-NVFP4 + spec (pid 4047286)
+thor-qwen3.8-27b-nvfp4-spec-v5-trt16 {'call_ok': 0.93, 'episode_ok': 0.889, 'hard_episode_ok': 0.972, 'latency_median_s': 1.02, 'latency_p90_s': 2.18} hard2 0.972
+stopped
+ALL DONE

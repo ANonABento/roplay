@@ -1,0 +1,8 @@
+{
+ "scene": "/data/roplay/eyes/20261204_100739/scene.yaml",
+ "chosen": null,
+ "secs": 40.8,
+ "segmenter": "TorchSam3",
+ "vlm": "http://127.0.0.1:18090/v1/chat/completions: images (saw the test image ('Red'))",
+ "t": "2026-12-04 10:08:20"
+}

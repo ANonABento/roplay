@@ -1,0 +1,77 @@
+{
+ "label": "can_01",
+ "note": "two cans (gold + coke) ~14 cm center to center (rough); table top 76-78 cm above carpet (rough)",
+ "t": 1795873952.6190927,
+ "joints": {
+  "idx01_body_joint1": -0.6950709860530413,
+  "idx02_body_joint2": 1.568726615192114,
+  "idx03_body_joint3": -0.8693419904171881,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.08751893673512985,
+  "idx21_arm_l_joint1": 1.289966339385934,
+  "idx22_arm_l_joint2": -1.5952529340334212,
+  "idx23_arm_l_joint3": -1.567830590657568,
+  "idx24_arm_l_joint4": -1.5697151100239353,
+  "idx25_arm_l_joint5": -0.004185850074942943,
+  "idx26_arm_l_joint6": -8.14927293564247e-06,
+  "idx27_arm_l_joint7": -0.01920687757131687,
+  "idx61_arm_r_joint1": -1.386034932217769,
+  "idx62_arm_r_joint2": -1.5457887947506186,
+  "idx63_arm_r_joint3": 1.5661185242875888,
+  "idx64_arm_r_joint4": -1.5688751357003188,
+  "idx65_arm_r_joint5": 0.0008545950780009772,
+  "idx66_arm_r_joint6": -0.0034853721292248513,
+  "idx67_arm_r_joint7": -0.011307475724951086
+ },
+ "head_color": {
+  "w": 640,
+  "h": 400,
+  "ts": 1795873952618063987,
+  "enc": "Encoding.JPEG"
+ },
+ "head_depth": {
+  "w": 640,
+  "h": 400,
+  "ts": 1795873952618063987,
+  "enc": "Encoding.UNCOMPRESSED"
+ },
+ "left_wrist_color": {
+  "w": 1280,
+  "h": 1056,
+  "ts": 1795873952651349919,
+  "enc": "Encoding.JPEG"
+ },
+ "right_wrist_color": {
+  "w": 1280,
+  "h": 1056,
+  "ts": 1795873952651349919,
+  "enc": "Encoding.JPEG"
+ },
+ "joints_after": {
+  "idx01_body_joint1": -0.6950709860530413,
+  "idx02_body_joint2": 1.568726615192114,
+  "idx03_body_joint3": -0.8693419904171881,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.08751893673512985,
+  "idx21_arm_l_joint1": 1.2899664891887452,
+  "idx22_arm_l_joint2": -1.5952530339019622,
+  "idx23_arm_l_joint3": -1.567830590657568,
+  "idx24_arm_l_joint4": -1.5697154695506825,
+  "idx25_arm_l_joint5": -0.004187647708678747,
+  "idx26_arm_l_joint6": -7.55006169037464e-06,
+  "idx27_arm_l_joint7": -0.019207476782562138,
+  "idx61_arm_r_joint1": -1.3860348822834985,
+  "idx62_arm_r_joint2": -1.5457890943562411,
+  "idx63_arm_r_joint3": 1.566119123498834,
+  "idx64_arm_r_joint4": -1.568875375384817,
+  "idx65_arm_r_joint5": 0.0008553141314952986,
+  "idx66_arm_r_joint6": -0.0034853721292248513,
+  "idx67_arm_r_joint7": -0.01130627730246055
+ }
+}

@@ -1,0 +1,46 @@
+{
+ "_how": "Hand-labelled 2026-12-08 from 0.5 s frame strips (10 fps decode, every 5th frame). Times +-0.5 s. hand = the person's hand (left/right). conf: how sure the label is.",
+ "20261208_005640_8a4fa535": {"picks": [
+   {"item": "red can", "hand": "right", "grasp": 2.2, "release": 4.0, "conf": "high"},
+   {"item": "paper cup", "hand": "left", "grasp": 5.5, "release": 7.2, "conf": "high", "note": "left hand rests on the cup from t=0"},
+   {"item": "black sock roll", "hand": "right", "grasp": 6.5, "release": 9.0, "conf": "high"},
+   {"item": "white cube", "hand": "left", "grasp": 8.5, "release": 10.8, "conf": "high"}]},
+ "20261208_005716_af3c1dee": {"picks": [
+   {"item": "silver can", "hand": "right", "grasp": 1.5, "release": 2.7, "conf": "high"},
+   {"item": "red can", "hand": "left", "grasp": 2.3, "release": 4.3, "conf": "high"},
+   {"item": "teal sock roll", "hand": "left", "grasp": 5.5, "release": 6.7, "conf": "medium"},
+   {"item": "white sock roll", "hand": "right", "grasp": 6.5, "release": 8.2, "conf": "medium"}]},
+ "20261208_005905_781bf169": {"picks": [
+   {"item": "white cube", "hand": "left", "grasp": 1.0, "release": 2.7, "conf": "high"},
+   {"item": "red can", "hand": "right", "grasp": 2.0, "release": 3.8, "conf": "high"},
+   {"item": "white sock roll", "hand": "left", "grasp": 6.0, "release": 7.0, "conf": "medium", "note": "re-placed inside the tub at ~8.8 s"},
+   {"item": "black marker", "hand": "right", "grasp": 7.2, "release": 8.0, "conf": "medium"}]},
+ "20261208_005939_1615fd6e": {"picks": [
+   {"item": "white cube", "hand": "right", "grasp": 1.8, "release": 3.8, "conf": "high"},
+   {"item": "white sock roll", "hand": "left", "grasp": 2.8, "release": 4.3, "conf": "high"},
+   {"item": "teal sock roll", "hand": "right", "grasp": 4.8, "release": 6.3, "conf": "high"},
+   {"item": "rubik's cube", "hand": "left", "grasp": 5.8, "release": 7.3, "conf": "high"}]},
+ "20261208_010015_df4f8805": {"n_only": true, "note": "7 cans, all into the tub; hands alternate R/L at first, later picks are left-handed reaching across; per-pick order/hand only medium-low confidence", "picks": [
+   {"item": "silver can", "hand": "right", "grasp": 1.5, "release": 2.5, "conf": "high"},
+   {"item": "dark green can", "hand": "left", "grasp": 2.8, "release": 4.2, "conf": "medium"},
+   {"item": "purple can", "hand": "right", "grasp": 4.5, "release": 5.5, "conf": "medium"},
+   {"item": "silver can 2", "hand": "left", "grasp": 6.0, "release": 7.2, "conf": "low"},
+   {"item": "purple can 2", "hand": "left", "grasp": 8.0, "release": 9.0, "conf": "low"},
+   {"item": "red can", "hand": "left", "grasp": 9.5, "release": 10.5, "conf": "low"},
+   {"item": "red can 2", "hand": "left", "grasp": 11.2, "release": 12.3, "conf": "medium"}]},
+ "20261208_010104_8356c1db": {"n_only": true, "note": "6 items (rubik's cube, teal roll, white basket, mushroom toy, black jar, paper cup), all end in the tub; big head turns (to another table and to the wall); order / hands low confidence", "picks": [
+   {"item": "rubik's cube", "hand": "right", "grasp": 1.5, "release": 2.8, "conf": "low"},
+   {"item": "teal sock roll", "hand": "right", "grasp": 3.0, "release": 3.6, "conf": "low"},
+   {"item": "white basket", "hand": "right", "grasp": 5.2, "release": 6.3, "conf": "medium"},
+   {"item": "mushroom toy", "hand": "?", "grasp": null, "release": null, "conf": "low"},
+   {"item": "black jar", "hand": "?", "grasp": null, "release": null, "conf": "low"},
+   {"item": "paper cup", "hand": "right", "grasp": 8.3, "release": 11.5, "conf": "medium"}]},
+ "20261208_010155_1378ed7d": {"picks": [
+   {"item": "black sock roll", "hand": "left", "grasp": 1.2, "release": 2.8, "conf": "high"},
+   {"item": "red can", "hand": "right", "grasp": 1.8, "release": 4.8, "conf": "high"},
+   {"item": "black marker", "hand": "left", "grasp": 6.2, "release": 7.8, "conf": "high"},
+   {"item": "paper cup", "hand": "right", "grasp": 6.5, "release": 11.5, "conf": "high"}]},
+ "20261208_010226_8e348d4a": {"picks": [
+   {"item": "teal sock roll", "hand": "left", "grasp": 1.0, "release": 1.8, "conf": "high"},
+   {"item": "white sock roll", "hand": "right", "grasp": 1.1, "release": 1.8, "conf": "high"}]}
+}

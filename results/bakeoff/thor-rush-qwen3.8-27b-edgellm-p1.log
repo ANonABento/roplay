@@ -1,0 +1,118 @@
+episode ok  rush/fast_food_counter/quantities/hothead 8 steps, 0 refused, 9.4s
+episode ok  rush/fast_food_counter/vague/hothead 5 steps, 0 refused, 5.8s
+episode ok  rush/fast_food_counter/count_fix/hothead 5 steps, 0 refused, 7.5s
+episode ok  rush/fast_food_counter/chatty/hothead 5 steps, 0 refused, 7.2s
+episode ok  rush/fast_food_counter/same_again/hothead 8 steps, 0 refused, 11.0s
+episode ok  rush/fast_food_counter/shift_of_five/hothead 23 steps, 0 refused, 39.2s
+episode BAD rush/fast_food_counter/or_else/hothead 12 steps, 2 refused, 13.7s
+    order(items=burger) -> done
+    fetch(item=burger) -> failed
+    look(place=burgers) -> done
+    recall(item=burger) -> done
+    look(place=burgers) -> done
+    pick(item=burger) -> refused
+    fetch(item=burger) -> failed
+    act(clip=impatient_tap) -> done
+    look(place=counter) -> done
+    go_to(place=burgers) -> done
+    look(place=burgers) -> done
+    pick(item=burger) -> refused
+    said: Burgers are in stock, so you're getting a burger.
+episode ok  rush/fast_food_counter/three_misses/hothead 9 steps, 0 refused, 14.4s
+episode BAD rush/fast_food_counter/many_changes/hothead 9 steps, 0 refused, 14.2s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> stopped
+    discard(item=burger_box_0) -> done
+    order(items=fries, soda, soda) -> done
+    fetch(item=fries) -> done
+    fetch(item=soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Burger and fries. Not a single "please" in there, huh. | Oh, you change it mid-lift? Love that for me. Fine. | There you go. Fries and two sodas. Next time, decide before I start lifting, yeah?
+episode ok  rush/fast_food_counter/change_then_add/hothead 9 steps, 0 refused, 17.8s
+episode ok  rush/fast_food_counter/quantities/rookie 8 steps, 0 refused, 12.6s
+episode ok  rush/fast_food_counter/vague/rookie 5 steps, 0 refused, 7.6s
+episode ok  rush/fast_food_counter/count_fix/rookie 5 steps, 0 refused, 7.2s
+episode ok  rush/fast_food_counter/chatty/rookie 5 steps, 0 refused, 7.0s
+episode ok  rush/fast_food_counter/same_again/rookie 8 steps, 0 refused, 9.2s
+episode ok  rush/fast_food_counter/shift_of_five/rookie 23 steps, 0 refused, 37.7s
+episode ok  rush/fast_food_counter/or_else/rookie 7 steps, 0 refused, 11.3s
+episode ok  rush/fast_food_counter/three_misses/rookie 7 steps, 0 refused, 10.4s
+episode BAD rush/fast_food_counter/many_changes/rookie 9 steps, 0 refused, 15.6s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> stopped
+    place(item=burger_box_0, where=burgers) -> done
+    order(items=soda, soda, fries) -> done
+    fetch(item=soda) -> done
+    fetch(item=soda) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: Right away! One burger and one fries. | Let me get that burger for you. | Got it — no burger, two sodas, and the fries stay. Let me set this burger back and update your order. | Now let me update the order to two sodas and fries. | Order's updated — two sodas and fries. Grabbing the first soda now. | First soda's on the tray. Getting the second one. | Both sodas are on the tray. Now the fries. | All set — two sodas and a fries. Here you go! | All done! Two sodas and a fries, right there for you. Anything else?
+episode ok  rush/fast_food_counter/change_then_add/rookie 9 steps, 0 refused, 12.7s
+episode ok  rush/fast_food_counter/quantities/slacker 8 steps, 0 refused, 9.7s
+episode ok  rush/fast_food_counter/vague/slacker 5 steps, 0 refused, 5.5s
+episode ok  rush/fast_food_counter/count_fix/slacker 5 steps, 0 refused, 5.5s
+episode ok  rush/fast_food_counter/chatty/slacker 5 steps, 0 refused, 6.6s
+episode ok  rush/fast_food_counter/same_again/slacker 8 steps, 0 refused, 6.9s
+episode ok  rush/fast_food_counter/shift_of_five/slacker 23 steps, 0 refused, 31.6s
+episode ok  rush/fast_food_counter/or_else/slacker 7 steps, 0 refused, 8.6s
+episode ok  rush/fast_food_counter/three_misses/slacker 10 steps, 0 refused, 12.6s
+episode ok  rush/fast_food_counter/many_changes/slacker 9 steps, 0 refused, 11.3s
+episode ok  rush/fast_food_counter/change_then_add/slacker 9 steps, 0 refused, 9.6s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "rush_episodes": 30,
+ "rush_episode_ok": 0.9,
+ "rush_seconds_mean": 12.6,
+ "rush_by_job": {
+  "fast_food_counter": "27/30"
+ },
+ "rush_by_kind": {
+  "change_then_add": "3/3",
+  "chatty": "3/3",
+  "count_fix": "3/3",
+  "many_changes": "1/3",
+  "or_else": "2/3",
+  "quantities": "3/3",
+  "same_again": "3/3",
+  "shift_of_five": "3/3",
+  "three_misses": "3/3",
+  "vague": "3/3"
+ },
+ "rush_by_persona": {
+  "hothead": "8/10",
+  "rookie": "9/10",
+  "slacker": "10/10"
+ },
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "cache_prompt": null,
+  "stop": null,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "stream": false
+}

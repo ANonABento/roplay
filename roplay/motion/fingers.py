@@ -1,0 +1,531 @@
+"""The parallel gripper's fingers as geometry, and how an item fits between them.
+
+The OmniPicker's fingers are not parallel plates: the linkage turns them as they open, so open wide
+they form a V (twin, 95 mm reading: tip gap 103 mm, 20 mm in from the tips ~87 mm, 30 mm in ~80 mm).
+An opening chosen as "item + a little" therefore lands the finger's root on the item's top edge
+(real pick 2026-12-04 12:59: hand 8 mm high, fingers settled 92.7 mm on a 75 mm cube). So the
+opening and how deep the item goes between the fingers are chosen together, from the finger faces
+measured on the robot model's own collision meshes:
+
+- `FingerProfile`: for every opening (width reading) and every depth along the approach (TCP z),
+  how far each finger's face is from the TCP's centre plane, and where the fingertip is. Only the
+  distal `pad_len_m` of each finger (the pads) may touch an item open (the ghost check); the rest of
+  the finger keeps the touch gap like any other gripper part.
+- `fit_grip`: the smallest opening whose faces clear the item by the side margin at every depth the
+  item reaches into the hand, the item backed out of the hand (grasp point moved back along the
+  approach) as little as needed so that, closing, the fingers don't meet it first on the edge of its
+  end nearest the palm (a box's top edge from above) -- there only the pads may touch it; a smooth
+  face further in (a can's side) may meet any part of the finger: open wide, the V's tips are steep
+  (20-27 deg at 95 mm) and a round item pinched by the pads alone squirts out (twin soda cup
+  2026-12-03) -- and the reading the fingers should stall at (the gate after closing compares with
+  it: a stall much wider = an edge).
+
+Everything is in the TCP frame: x across the finger, y = finger opening axis, z = approach (+ toward
+the fingertips). Numbers the model can't give (pad length, the real reading's offset, where the
+closing centre really is) are in configs/robots/<profile>_gripper_calib.json.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import math
+from dataclasses import dataclass
+from functools import lru_cache
+from typing import Dict, List, Optional, Sequence, Tuple
+
+import mujoco
+import numpy as np
+
+from roplay.embodiment.profile import ROBOT_CONFIG_DIR, EmbodimentProfile
+
+log = logging.getLogger(__name__)
+
+Z_LO, Z_HI, Z_STEP = -0.080, 0.030, 0.001  # m: the TCP-z band the profile covers (palm side .. beyond the tips)
+R_STEP = 0.0025  # m between tabulated openings (linear in between)
+BACK_STEP = 0.002  # m: the grasp point is backed out of the hand in these steps
+BACK_MAX = 0.040  # m: at most this far (further and the pads hardly hold anything)
+WIDE_TOL = 0.005  # m: the fingers must meet the item where it's within this of its widest
+EDGE_ZONE = 0.004  # m: a first touch this close to the item's end nearest the palm is on that end's edge
+FACES_MEMO = 256  # stacked face tables FingerProfile.faces_at keeps
+DILATE = 1  # profile bands (1 mm each) an item sample also counts for, either side
+
+
+# What each calibration entry means when the file doesn't give it (or gives null / []): the value the code then
+# uses, and that value's provenance. Every such use is explicit (calib_value / calib_status), never a silent 0.
+CALIB_DEFAULTS: Dict[str, Tuple[object, str]] = {
+    "pad_len_m": (0.015, "default (no calib file): the OmniPicker reviewer estimate 2026-12-03"),
+    "pad_tol_m": (0.0015, "default (no calib file)"),
+    "pad_min_engage_m": (0.008, "default (no calib file)"),
+    "side_min_m": (0.005, "default (no calib file)"),
+    "sigma_k": (2.0, "default (no calib file)"),
+    "stall_sigma_m": (0.002, "default (no calib file)"),
+    "reading_offset_real_m": (0.0, "unmeasured"),
+    "reading_offset_real_sd_m": (0.0, "unmeasured"),
+    "centre_offset_m": ([], "unmeasured"),
+    "free_air_settle_err_m": (None, "unmeasured"),
+    "tracking_floor_m": (0.0, "unmeasured"),
+    "sag_residual_k": (None, "unmeasured"),
+}
+_UNSET_IS_NONE = ("reading_offset_real_m", "free_air_settle_err_m", "sag_residual_k")
+
+
+@lru_cache(maxsize=4)
+def calibration(profile_id: str = "agibot_g2_omnipicker") -> Dict:
+    """The gripper calibration file for this profile (CALIB_DEFAULTS where there is none: logged loudly once -- a
+    new gripper must not silently run on the OmniPicker's numbers). Unset robot-day entries stay None / [] here;
+    `calib_value` reads them with their documented default and provenance."""
+    out = {k: (None if k in _UNSET_IS_NONE else v) for k, (v, _) in CALIB_DEFAULTS.items()}
+    out["provenance"] = {}
+    p = ROBOT_CONFIG_DIR / f"{profile_id}_gripper_calib.json"
+    if p.exists():
+        out.update({k: v for k, v in json.loads(p.read_text()).items() if not k.startswith("_")})
+    else:
+        log.warning("gripper calibration %s missing: the finger fit, stall and pre-close gates run on the "
+                    "OmniPicker defaults (fingers.CALIB_DEFAULTS)", p)
+        out["provenance"] = {k: why for k, (_, why) in CALIB_DEFAULTS.items()}
+    return out
+
+
+def calib_value(profile: EmbodimentProfile, key: str) -> Tuple[object, str]:
+    """(value, provenance) of one calibration entry: the file's, else the documented default (CALIB_DEFAULTS) with
+    its provenance ('unmeasured' for the robot-day entries) -- explicit, so a log line can say which it was."""
+    cal = calibration(_calib_id(profile))
+    v = cal.get(key)
+    prov = (cal.get("provenance") or {}).get(key)
+    if v is None or (isinstance(v, list) and not v):
+        dv, dprov = CALIB_DEFAULTS.get(key, (None, "unmeasured"))
+        return dv, prov or dprov
+    return v, prov or "file (no provenance given)"
+
+
+def calib_status(profile: EmbodimentProfile) -> List[Dict]:
+    """Self-check S6 (gripper half): every calibration entry with its value and provenance, and whether it rests on
+    a measurement, a fit or a design choice ('ok') or is still an estimate / unmeasured / a code default ('warn'). The
+    real-run preflight (roplay.motion.preflight) prints the warn rows loudly."""
+    rows = []
+    for k in CALIB_DEFAULTS:
+        v, prov = calib_value(profile, k)
+        p = str(prov).lower()
+        weak = any(w in p for w in ("unmeasured", "estimate", "default", "no provenance"))  # (design values: policy, ok)
+        rows.append({"key": k, "value": v, "provenance": prov, "state": "warn" if weak else "ok"})
+    return rows
+
+
+def _calib_id(profile: EmbodimentProfile) -> str:
+    return profile.embodiment_id  # configs/robots/<embodiment_id>_gripper_calib.json
+
+
+def centre_offset(profile: EmbodimentProfile, reading: float) -> float:
+    """Calibration hook: how far (m, along TCP +y) the closing centre between the pads sits off where
+    the model puts it, at this width reading. Unmeasured (calib centre_offset_m empty, 12-08): 0 by
+    CALIB_DEFAULTS, provenance 'unmeasured' (calib_status lists it)."""
+    tab, _ = calib_value(profile, "centre_offset_m")
+    if not tab:
+        return 0.0
+    tab = sorted((float(a), float(b)) for a, b in tab)
+    xs, ys = [a for a, _ in tab], [b for _, b in tab]
+    return float(np.interp(reading, xs, ys))
+
+
+def reading_offset(profile: EmbodimentProfile, real: bool) -> float:
+    """Calibration hook: what the backend's width reading adds to the twin's at the same finger pose. 0 in the
+    twin (by definition). The real robot: calib reading_offset_real_m (fitted +4.7 mm on the 12-05 real grips,
+    applied 12-08); unset = 0 with provenance 'unmeasured' (calib_value)."""
+    if not real:
+        return 0.0
+    v, _ = calib_value(profile, "reading_offset_real_m")
+    return float(v)
+
+
+def _section(V: np.ndarray, z: np.ndarray, sign: float) -> np.ndarray:
+    """For a convex hull with vertices V (TCP frame): at each height z, the smallest sign*y over its
+    cross-section (inf where the hull doesn't reach that height). Every point of the section lies on
+    a segment between two vertices, and its extreme is on a hull edge: the min over all vertex pairs
+    is exact."""
+    i, j = np.triu_indices(len(V), 1)
+    za, zb = V[i, 2], V[j, 2]
+    ya, yb = sign * V[i, 1], sign * V[j, 1]
+    lo, hi = np.minimum(za, zb), np.maximum(za, zb)
+    out = np.full(len(z), np.inf)
+    for k, zk in enumerate(z):
+        m = (lo <= zk) & (hi >= zk)
+        if not m.any():
+            continue
+        dz = zb[m] - za[m]
+        t = np.where(np.abs(dz) > 1e-12, (zk - za[m]) / np.where(np.abs(dz) > 1e-12, dz, 1.0), 0.0)
+        y = ya[m] + t * (yb[m] - ya[m])
+        # a flat (constant-z) edge in the slice: both its ends count
+        y = np.minimum(y, np.where(np.abs(dz) <= 1e-12, np.minimum(ya[m], yb[m]), np.inf))
+        out[k] = float(y.min())
+    return out
+
+
+def pad_bodies(model: mujoco.MjModel, arm: str) -> list:
+    """The finger bodies: those carrying the gripper's fingertip sites."""
+    s = "r" if arm.startswith("r") else "l"
+    return sorted({int(model.site_bodyid[i]) for i in range(model.nsite) if model.site(i).name.startswith(f"gripper_{s}_tip")})
+
+
+def finger_vertices(model: mujoco.MjModel, data: mujoco.MjData, body: int, site: int) -> np.ndarray:
+    """A finger body's collision geometry as points in the TCP frame (mesh vertices; primitives by
+    their box corners)."""
+    p, R = data.site_xpos[site], data.site_xmat[site].reshape(3, 3)
+    pts = []
+    for g in range(model.ngeom):
+        if int(model.geom_bodyid[g]) != body or not (model.geom_contype[g] or model.geom_conaffinity[g]):
+            continue
+        Rg = data.geom_xmat[g].reshape(3, 3)
+        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+            k = model.geom_dataid[g]
+            v = model.mesh_vert[model.mesh_vertadr[k]:model.mesh_vertadr[k] + model.mesh_vertnum[k]]
+        else:
+            h = model.geom_rbound[g] if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE else None
+            sz = np.full(3, h) if h is not None else np.array(model.geom_size[g][:3], float)
+            if model.geom_type[g] in (mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_CAPSULE):
+                sz = np.array([sz[0], sz[0], sz[1] + (sz[0] if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE else 0)])
+            v = np.array([[sx, sy, sz_] for sx in (-sz[0], sz[0]) for sy in (-sz[1], sz[1]) for sz_ in (-sz[2], sz[2])])
+        pts.append((data.geom_xpos[g] + v @ Rg.T - p) @ R)
+    return np.vstack(pts) if pts else np.zeros((0, 3))
+
+
+class FingerProfile:
+    """Finger faces vs opening and depth for one arm's parallel gripper (see the module doc).
+
+    pos[i, k] / neg[i, k]: at opening readings[i] and TCP depth z[k], the distance from the TCP's
+    y = 0 plane to the +y / -y finger's face (inf where that finger has nothing at that depth).
+    tip[i]: the fingertips' TCP z (the furthest finger point along the approach)."""
+
+    def __init__(self, model: mujoco.MjModel, profile: EmbodimentProfile, arm: str):
+        from roplay.motion.stance import set_gripper
+
+        self.profile, self.arm = profile, arm
+        ee = profile.arms[arm].end_effector
+        self.spec = profile.end_effectors[ee]
+        cal = calibration(_calib_id(profile))
+        self.pad_len = float(cal["pad_len_m"])
+        self.pad_tol = float(cal["pad_tol_m"])
+        self.pad_min_engage = float(cal["pad_min_engage_m"])
+        self.z = np.arange(Z_LO, Z_HI + 1e-9, Z_STEP)
+        self.readings = np.arange(0.0, self.spec.max_width_m + 1e-9, R_STEP)
+        if self.readings[-1] < self.spec.max_width_m - 1e-6:
+            self.readings = np.append(self.readings, self.spec.max_width_m)
+        d = mujoco.MjData(model)
+        site = model.site(f"{ee}_tcp").id
+        bodies = pad_bodies(model, arm)
+        if len(bodies) != 2:  # (MOT-53: a renamed fingertip site left no faces and every fit failed "not between the fingers")
+            raise ValueError(f"{arm}: expected the 2 finger bodies carrying gripper_{{r|l}}_tip* sites, found {len(bodies)}")
+        self.pos = np.full((len(self.readings), len(self.z)), np.inf)
+        self.neg = np.full_like(self.pos, np.inf)
+        self.tip = np.zeros(len(self.readings))
+        xs = []
+        for i, r in enumerate(self.readings):
+            set_gripper(model, d.qpos, profile, ee, float(r))
+            mujoco.mj_kinematics(model, d)
+            tips = []
+            for b in bodies:
+                V = finger_vertices(model, d, b, site)
+                if not len(V):
+                    continue
+                sign = 1.0 if float(V[:, 1].mean()) > 0 else -1.0
+                face = _section(V, self.z, sign)
+                if sign > 0:
+                    self.pos[i] = np.minimum(self.pos[i], face)
+                else:
+                    self.neg[i] = np.minimum(self.neg[i], face)
+                tips.append(float(V[:, 2].max()))
+                xs.append(float(np.abs(V[:, 0]).max()))
+            self.tip[i] = min(tips) if tips else 0.0
+        self.x_half = max(xs) if xs else 0.01
+        zr = [float(np.min(self.tip)), float(np.max(self.tip))]
+        if zr[1] > Z_HI or zr[0] < Z_LO:  # (MOT-52: a longer finger than the band covers would be cut silently)
+            log.warning("finger tips at TCP z %.3f..%.3f m: outside the profiled band %.3f..%.3f m", zr[0], zr[1], Z_LO, Z_HI)
+
+    # --- lookups -----------------------------------------------------------------------
+    def _row(self, arr: np.ndarray, r: float) -> np.ndarray:
+        r = float(np.clip(r, self.readings[0], self.readings[-1]))
+        i = min(len(self.readings) - 2, int(np.searchsorted(self.readings, r, side="right")) - 1)
+        f = (r - self.readings[i]) / (self.readings[i + 1] - self.readings[i])
+        a, b = arr[i], arr[i + 1]
+        with np.errstate(invalid="ignore"):
+            out = a + f * (b - a)
+        return np.where(np.isinf(a) | np.isinf(b), np.inf, out)
+
+    def faces(self, r: float) -> Tuple[np.ndarray, np.ndarray]:
+        """(+y face, -y face) distance at every self.z, opening reading r."""
+        return self._row(self.pos, r), self._row(self.neg, r)
+
+    def faces_at(self, rs) -> Tuple[np.ndarray, np.ndarray]:
+        """faces() at each reading in `rs`, stacked (len(rs) x len(z)); the very same numbers, memoized
+        per list of readings (the fit scans the same few lists -- the openings up to a width, the closing
+        steps from an opening -- thousands of times). Read-only."""
+        memo = self.__dict__.setdefault("_faces_memo", {})
+        key = np.asarray(rs, float).tobytes()
+        got = memo.get(key)
+        if got is None:
+            rows = [self.faces(float(r)) for r in rs]
+            got = (np.array([p for p, _ in rows]).reshape(len(rows), len(self.z)),
+                   np.array([n for _, n in rows]).reshape(len(rows), len(self.z)))
+            got[0].flags.writeable = got[1].flags.writeable = False
+            if len(memo) >= FACES_MEMO:  # (a few dozen in a rehearsal; bounded all the same: ~0.4 MB each)
+                memo.clear()
+            memo[key] = got
+        return got
+
+    def tip_z(self, r: float) -> float:
+        return float(np.interp(r, self.readings, self.tip))
+
+    def centre_y(self, r: float) -> float:
+        """Where (TCP y) the pads' closing centre is at reading r: midway between the two pad faces,
+        averaged over the pad length (the twin's linkage puts it a few mm off the TCP)."""
+        p, n = self.faces(r)
+        tip = self.tip_z(r)
+        pad = (self.z >= tip - self.pad_len) & (self.z <= tip) & np.isfinite(p) & np.isfinite(n)
+        if not pad.any():
+            return 0.0
+        return float(np.mean((p[pad] - n[pad]) / 2.0))
+
+    def gap(self, r: float, depth_from_tip: float) -> float:
+        """Distance between the faces `depth_from_tip` m in from the fingertips (diagnostics)."""
+        p, n = self.faces(r)
+        k = int(np.argmin(np.abs(self.z - (self.tip_z(r) - depth_from_tip))))
+        return float(p[k] + n[k])
+
+
+_PROFILES: Dict[Tuple[str, str], FingerProfile] = {}
+
+
+def finger_profile(model: mujoco.MjModel, profile: EmbodimentProfile, arm: str) -> FingerProfile:
+    """Cached per robot and arm (the gripper's geometry doesn't change with the scene)."""
+    key = (profile.embodiment_id, arm)
+    if key not in _PROFILES:
+        _PROFILES[key] = FingerProfile(model, profile, arm)
+    return _PROFILES[key]
+
+
+# --- the item ---------------------------------------------------------------------------------
+def item_points(center, extents: Sequence[float], yaw: Optional[float], step: float = 0.002,
+                roundness: Optional[Sequence[float]] = None) -> np.ndarray:
+    """Surface points of an upright item (frame of `center`): a box (yaw given) or, yaw None, an
+    upright cylinder of diameter extents[0]; with `roundness` (e1, e2) an upright superquadric of that
+    full size, turned by yaw (sim/superquadric.py: the eyes' shape between the two and a blob).
+    extents: full x / y / z."""
+    c = np.asarray(center, float)
+    ex = np.asarray(extents, float)
+    if roundness is not None:
+        from roplay.sim.superquadric import surface_grid
+
+        pts = surface_grid(ex / 2, float(roundness[0]), float(roundness[1]), step)
+        cy, sy = math.cos(yaw or 0.0), math.sin(yaw or 0.0)
+        return pts @ np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]]).T + c
+    hz = ex[2] / 2
+    nz = max(2, int(math.ceil(ex[2] / step)) + 1)
+    zs = np.linspace(-hz, hz, nz)
+    if yaw is None:
+        rad = float(max(ex[0], ex[1])) / 2
+        na = max(24, int(math.ceil(2 * math.pi * rad / step)))
+        a = np.linspace(0, 2 * math.pi, na, endpoint=False)
+        ring = np.stack([rad * np.cos(a), rad * np.sin(a)], axis=1)
+        side = np.array([[x, y, z] for z in zs for x, y in ring])
+        rr = np.linspace(0, rad, max(2, int(math.ceil(rad / step)) + 1))
+        disk = np.array([[r_ * math.cos(t), r_ * math.sin(t)] for r_ in rr for t in a])
+        caps = np.vstack([np.c_[disk, np.full(len(disk), z)] for z in (-hz, hz)])
+        pts = np.vstack([side, caps])
+    else:
+        hx, hy = ex[0] / 2, ex[1] / 2
+        gx = np.linspace(-hx, hx, max(2, int(math.ceil(ex[0] / step)) + 1))
+        gy = np.linspace(-hy, hy, max(2, int(math.ceil(ex[1] / step)) + 1))
+        faces = [np.array([[x, y, z] for x in gx for y in gy]) for z in (-hz, hz)]
+        faces += [np.array([[x, y, z] for x in gx for z in zs]) for y in (-hy, hy)]
+        faces += [np.array([[x, y, z] for y in gy for z in zs]) for x in (-hx, hx)]
+        pts = np.vstack(faces)
+        cy, sy = math.cos(yaw), math.sin(yaw)
+        pts = pts @ np.array([[cy, -sy, 0.0], [sy, cy, 0.0], [0.0, 0.0, 1.0]]).T
+    return pts + c
+
+
+@dataclass
+class Fit:
+    open_m: float  # width reading to open to for the approach (the plan verifies the gripper this wide)
+    back_m: float  # the grasp point moved this far back along the approach (the item less deep in the hand)
+    stall_m: float  # reading the fingers should stall at with the pads on the item
+    contact_z: float  # TCP z where they first touch it
+    engage_m: float  # how much of the pads' length overlaps the item at contact
+    side_m: float  # the side clearance asked for (each finger, every depth)
+    slack_m: float  # the smallest side clearance it got (>= side_m)
+
+
+def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0):
+    """Per profile z: the item's furthest point toward +y and toward -y within the finger's x span
+    (-inf where the item isn't at that depth). back: the points moved this far along +z first (as
+    `pts_tcp + [0, 0, back]`, the same numbers)."""
+    P = pts_tcp[np.abs(pts_tcp[:, 0]) <= fp.x_half + 0.002]
+    P = P + np.array([0.0, 0.0, back])
+    k = np.round((P[:, 2] - fp.z[0]) / Z_STEP).astype(int)
+    ok = (k >= 0) & (k < len(fp.z))
+    ip = np.full(len(fp.z), -np.inf)
+    ineg = np.full(len(fp.z), -np.inf)
+    np.maximum.at(ip, k[ok], P[ok, 1] - centre_off)
+    np.maximum.at(ineg, k[ok], -(P[ok, 1] - centre_off))
+    # the item beyond the profile's far end (a tall item from above): as at its last band
+    beyond = P[:, 2] > fp.z[-1]
+    if beyond.any():
+        ip[-1] = max(ip[-1], float((P[beyond, 1] - centre_off).max()))
+        ineg[-1] = max(ineg[-1], float((-(P[beyond, 1] - centre_off)).max()))
+    # the surface is sampled every ~2 mm: a band between two samples takes the wider neighbour
+    # (a hair conservative on a slope, never a gap in the item)
+    pad_ = DILATE
+    ip = np.max(np.stack([np.roll(np.pad(ip, pad_, constant_values=-np.inf), s)[pad_:-pad_]
+                          for s in range(-pad_, pad_ + 1)]), axis=0)
+    ineg = np.max(np.stack([np.roll(np.pad(ineg, pad_, constant_values=-np.inf), s)[pad_:-pad_]
+                            for s in range(-pad_, pad_ + 1)]), axis=0)
+    return ip, ineg
+
+
+def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, max_open: float):
+    """(Fit fields or None, why) for the item bands as they are (no backing out).
+
+    The openings are scanned all at once (fp.faces_at) -- element for element the same arithmetic as
+    one reading at a time, so the same answer to the last bit (tests/test_fingers.py checks it
+    against the one-at-a-time scan)."""
+    present = np.isfinite(ip) & np.isfinite(ineg)
+    if not present.any():
+        return None, "the item isn't between the fingers"
+    opening = None
+    best_slack = -np.inf
+    rs = fp.readings[: int(np.searchsorted(fp.readings > max_open + 1e-9, True))]  # up to the first over max_open
+    if len(rs):
+        P, N = fp.faces_at(rs)
+        # only where the finger is (inf = nothing there) and the item is
+        sp = np.where(present & np.isfinite(P), P - ip, np.inf)
+        sn = np.where(present & np.isfinite(N), N - ineg, np.inf)
+        slack = np.minimum(sp.min(axis=1), sn.min(axis=1))
+        hit = np.flatnonzero(slack >= side)
+        if len(hit):
+            opening = float(rs[hit[0]])
+        else:
+            best_slack = max(best_slack, float(slack.max()))
+    if opening is None:
+        return None, f"no opening up to {max_open * 1e3:.0f} mm clears it by {side * 1e3:.0f} mm a side (best {best_slack * 1e3:.1f} mm)"
+    # open, the pads must already straddle the item (not hover past it and count on the tips curling
+    # in as they close: that sweep is never checked)
+    tip0 = fp.tip_z(opening)
+    straddle = float((present & (fp.z >= tip0 - fp.pad_len) & (fp.z <= tip0 + Z_STEP)).sum() * Z_STEP)
+    if straddle < fp.pad_min_engage - 1e-9:
+        return None, f"open {opening * 1e3:.0f} mm, only {straddle * 1e3:.0f} mm of pad beside it"
+    # closing from there: the first reading where the faces meet the item (centred between them)
+    rc = np.arange(opening, -1e-9, -0.0005)
+    P, N = fp.faces_at(rc)
+    both = present & np.isfinite(P) & np.isfinite(N)
+    S = np.where(both, (P + N) - (ip + ineg), np.inf)
+    any_both = both.any(axis=1)
+    smin = S.min(axis=1)
+    met = np.flatnonzero(any_both & (smin <= 0.0))
+    if not len(met):
+        return None, "the fingers would close without touching it"
+    j = int(met[0])
+    earlier = np.flatnonzero(any_both[:j])
+    prev = None if not len(earlier) else float(smin[earlier[-1]])
+    r, s = rc[j], S[j]
+    # interpolate the reading between the last step and this one
+    r_c = float(r) if prev is None else float(r + 0.0005 * (-s.min()) / max(1e-9, prev - s.min()))
+    k = int(np.argmin(s))
+    tip = fp.tip_z(r_c)
+    pad = (fp.z >= tip - fp.pad_len) & (fp.z <= tip + Z_STEP)
+    pad_s = float(np.where(pad, s, np.inf).min())
+    engage = float((pad & present).sum() * Z_STEP)
+    on_pad = pad_s <= float(s.min()) + fp.pad_tol
+    # the item's end nearest the palm: a first touch there is on its edge (a box's top edge
+    # from above, its near edges from the side) -- a smooth face further along (a can's
+    # side, deep in the hand) is a fine place for any part of the finger
+    z_near = float(fp.z[np.argmax(present)])
+    edge = float(fp.z[k]) <= z_near + EDGE_ZONE
+    # and across (near) its widest: closing on a narrower chord of a round item (its near
+    # half) pushes it out of the hand (a cup pinched off-centre tipped over, twin 2026-12-03)
+    w = np.where(present, ip + ineg, -np.inf)
+    narrow = float(w[k]) < float(w.max()) - WIDE_TOL
+    return dict(open_m=opening, stall_m=r_c, contact_z=float(fp.z[k]), engage_m=engage,
+                slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
+
+
+def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Optional[float] = None,
+             back_max: float = BACK_MAX, centre_off: float = 0.0,
+             bands: Optional[Dict] = None) -> Tuple[Optional[Fit], str]:
+    """The smallest opening + least backing-out for an item (surface points in the TCP frame at the
+    planned grasp) such that every finger face clears it by `side` at every depth it reaches into
+    the hand, and the pads (not the finger roots) meet it first when closing, with at least
+    pad_min_engage of pad on it. (None, why) if no depth up to back_max works.
+    bands: a dict to keep the item's bands in between calls on the same `pts_tcp` and `centre_off`
+    (only `side` / `max_open` differ: the fit for each side clearance tried reuses them)."""
+    if max_open is None:  # the widest the gripper can really be commanded to (shared.spec_max_opening: 0.1178 m on the G2)
+        from roplay.motion.shared import spec_max_opening
+
+        max_open = spec_max_opening(fp.spec)
+    why = ""
+    bands = {} if bands is None else bands
+    for back in np.arange(0.0, back_max + 1e-9, BACK_STEP):
+        # TCP moved back along the approach: the item is less deep
+        b = bands.get(float(back))
+        if b is None:
+            b = bands[float(back)] = _item_bands(fp, pts_tcp, centre_off, back)
+        ip, ineg = b
+        f, w = _fit_at(fp, ip, ineg, side, max_open)
+        if f is None:
+            why = w
+            continue
+        if f["narrow"]:
+            why = "the fingers would close on a narrower part of it than its widest (it squeezes out)"
+            continue
+        if not f["on_pad"] and f["edge"]:
+            why = (f"closing, the finger roots meet it {-(f['contact_z'] - fp.tip_z(f['stall_m'])) * 1e3:.0f} mm "
+                   f"in from the tips before the pads do")
+            continue
+        if f["engage_m"] < fp.pad_min_engage - 1e-9:
+            why = f"only {f['engage_m'] * 1e3:.0f} mm of pad on it"
+            break  # backing out further only leaves less
+        p, n = fp.faces(f["open_m"])
+        present = np.isfinite(ip) & np.isfinite(ineg)
+        slack = float(min(np.where(present & np.isfinite(p), p - ip, np.inf).min(),
+                          np.where(present & np.isfinite(n), n - ineg, np.inf).min()))
+        return Fit(open_m=f["open_m"], back_m=float(back), stall_m=f["stall_m"], contact_z=f["contact_z"],
+                   engage_m=f["engage_m"], side_m=side, slack_m=slack), ""
+    return None, why
+
+
+def side_clearance(profile: EmbodimentProfile, sigma_xy: Optional[float]) -> float:
+    """Side clearance each open finger keeps from the item: k sigma of the item's position when
+    perception gives one, never less than side_min_m."""
+    cal = calibration(_calib_id(profile))
+    s = float(cal["side_min_m"])
+    if sigma_xy:
+        s = max(s, float(cal["sigma_k"]) * float(sigma_xy))
+    return s
+
+
+def width_spread(pose_std: Optional[float]) -> Optional[float]:
+    """The item's WIDTH spread (1 sigma, m) implied by the eyes' position spread. The eyes' pose_std is a floor
+    (head calibration / registration: it moves both faces together, so it leaves the width alone) plus terms for
+    the fit itself (fit residual, occlusion, a mirrored hidden half, a points blob), which blur the faces and so
+    the width. Width spread = pose_std - that floor, the floor read from the eyes' own formula
+    (roplay.perception.eyes.physics.pose_std of a clean box), not copied. None: the eyes gave no spread."""
+    if not pose_std:
+        return None
+    try:
+        from roplay.perception.eyes.physics import pose_std as eyes_pose_std
+
+        floor = float(eyes_pose_std("box")[0])
+    except Exception:  # (the eyes not importable: all of it counts, the safe side for this gate)
+        floor = 0.0
+    return max(0.0, float(pose_std) - floor)
+
+
+def stall_sigma(profile: EmbodimentProfile, width_std: Optional[float] = None, real: bool = False) -> float:
+    """1 sigma of the stall reading vs the model's prediction: the larger of the item's width spread (perception,
+    `width_spread`) and the calibration's model error; on the real robot the applied reading offset's own spread
+    (reading_offset_real_sd_m) adds in quadrature."""
+    cal = calibration(_calib_id(profile))
+    s = max(float(cal["stall_sigma_m"]), float(width_std or 0.0))
+    if real:
+        sd, _ = calib_value(profile, "reading_offset_real_sd_m")
+        s = math.hypot(s, float(sd or 0.0))
+    return s
