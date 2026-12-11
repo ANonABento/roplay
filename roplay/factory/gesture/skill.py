@@ -56,6 +56,7 @@ from __future__ import annotations
 
 import datetime as _dt
 import json
+import math
 from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 
 import numpy as np
@@ -83,6 +84,7 @@ START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no step of 
 SAME_POSE_RAD = 1e-6  # rad: two poses this close are the same (no way between them); any more is moved under the caps
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
+TIMEOUT_DECIMALS = 10  # commands.timeout_s to 0.1 s, rounded up
 PARAMS_ARG = "params"  # the optional argument: a JSON object {name: value} of the gesture's declared parameters
 CLOCK_UNIT_S = 1e-3  # the tape's clock (the person's time per knot), to a millisecond: a step between two knots may jump
 # over the cycles left out (seconds of the person's clip), and an int16 of this unit holds up to 32 s
@@ -132,6 +134,9 @@ class GestureParams(BaseModel):
     # the moment of the person's clip each knot shows (timing.encode of seconds, CLOCK_UNIT_S). Empty: knot k shows
     # k / tape_hz / time_scale
     clock: Dict[str, Any] = Field(default_factory=dict)
+    # where a tape that is not a person's motion came from (a joint trajectory's file, robot type, dt, sha256,
+    # licence: roplay.factory.gesture.vendor.VendorTrajectory.provenance). Empty: a person's (`source`)
+    origin: Dict[str, Any] = Field(default_factory=dict)
 
 
 def motion_record(Q: np.ndarray, fps: float, phases, holds: Sequence[int],
@@ -595,10 +600,12 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
                      speed: Optional[Dict[str, Any]] = None, max_joint_vel_rad_s: Optional[float] = None,
                      core: Optional[Sequence[int]] = None, declared: Optional[Dict[str, Dict[str, Any]]] = None,
                      values: Optional[Dict[str, float]] = None, motion: Optional[Dict[str, Any]] = None,
-                     version: str = "0", commit: Optional[str] = None, span: str = SPAN_MAIN) -> SkillManifest:
+                     version: str = "0", commit: Optional[str] = None, span: str = SPAN_MAIN,
+                     origin: Optional[Dict[str, Any]] = None, note: Optional[str] = None) -> SkillManifest:
     """The manifest of a gesture tape: a scripted skill, rehearse mode, on the twin's profile, with nothing
     measured yet (the register stage adds the gate's rates). It may command the tape's joints and nothing else.
-    span: the part of the tape it plays (module doc; SPAN_MAIN unless the job declares otherwise)."""
+    span: the part of the tape it plays (module doc; SPAN_MAIN unless the job declares otherwise). origin: where a
+    tape that is not a person's motion came from; note: the provenance note (default: a person's motion retargeted)."""
     from roplay.embodiment.profile import load_profile
 
     # (a gesture that can be mirrored may command its columns' mirror joints too: the registry's guard refuses any
@@ -622,19 +629,21 @@ def gesture_manifest(name: str, tape: Tape, *, summary: str, parts: Sequence[str
         min_scale=min_scale, source=source, licence=licence, lost=dict(lost or {}), measures=dict(measures or {}),
         speed=dict(speed or {}), core=[int(k) for k in (core or [])], span=span, params=dict(declared or {}),
         values={k: float(v) for k, v in (values or {}).items()}, motion=dict(motion or {}),
-        clock={} if tape.clock is None else encode(np.asarray(tape.clock)[:, None], CLOCK_UNIT_S))
+        clock={} if tape.clock is None else encode(np.asarray(tape.clock)[:, None], CLOCK_UNIT_S), origin=dict(origin or {}))
     return parse_manifest({
         "name": name, "version": version, "summary": summary, "kind": "scripted", "entry": ENTRY, "args": [],
         "needs": {"hand": "empty", "scene": True},
         "safety": {"mode": "rehearse", "guards": list(GUARDS)},
         # (max_joint_vel_rad_s: the class's cap, for a tape timed over NEAR: the registry refuses the skill on a
         # robot whose own cap is lower, before anything loads)
-        "commands": {"joints": commanded, "end_effectors": [], "timeout_s": round(timeout, 1),
+        # (rounded up to TIMEOUT_DECIMALS: never under what run() asks of the tape -- rounded to the nearest, a tape
+        # without parameters could be refused by its own timeout by a few hundredths of a second)
+        "commands": {"joints": commanded, "end_effectors": [], "timeout_s": math.ceil(timeout * TIMEOUT_DECIMALS) / TIMEOUT_DECIMALS,
                      **({"max_joint_vel_rad_s": float(max_joint_vel_rad_s)} if max_joint_vel_rad_s else {})},
         "params": params.model_dump(),
         "verified_embodiments": {P.embodiment_id: {"note": "twin only; not gated yet"}},
         "provenance": {"job": job, "made": _dt.date.today().isoformat(), "teacher": source or None, "commit": commit,
                        "dataset": licence or None,
-                       "note": "gesture skill: nothing was trained; a person's motion retargeted to the robot's joints "
-                               "(roplay.factory.gesture) and played as a tape"}},
+                       "note": note or ("gesture skill: nothing was trained; a person's motion retargeted to the robot's "
+                                        "joints (roplay.factory.gesture) and played as a tape")}},
         f"gesture_manifest({name})")
