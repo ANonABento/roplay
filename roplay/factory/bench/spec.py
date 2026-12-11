@@ -1,7 +1,8 @@
 """What one bench run is, its key, and the parameters a skill declares.
 
 **A run** (`RunSpec`): a skill of the catalog, a scene and how the robot starts in it (a gesture world and a start
-pose; a table kind, a seed and the item), the speed class and time scale (gestures), the skill's own parameters,
+pose; a table kind, a seed and the item), the speed (gestures: a class, or one joint speed in rad/s) and time scale,
+the skill's own parameters,
 and the boxes the person added. Its `key` is a hash of all of that and of the manifest file's bytes: "a passing
 rehearsal of exactly this run" is a stored result under the same key.
 
@@ -23,6 +24,8 @@ import math
 from typing import Any, Dict, List, Mapping, Optional, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from roplay.embodiment.profile import HARD_CEILING_RAD_S
 
 OBSTACLE_PREFIX = "bench_"  # the twin body name of a box the bench added (the page draws those itself)
 MAX_OBSTACLES = 8
@@ -67,6 +70,9 @@ class RunSpec(_Strict):
     seed: int = Field(default=0, ge=0, le=1_000_000)  # the table's seed
     item: Optional[str] = Field(default=None, max_length=60)  # an action's item (None: the table's first task item)
     speed_class: str = Field(default="near", max_length=20)
+    # one joint speed (rad/s) instead of the class (the console's speed slider): the tape re-timed under
+    # roplay.factory.gesture.speeds.caps_at; at most the code's hard ceiling. None: the class
+    speed_rad_s: Optional[float] = Field(default=None, gt=0.0, le=HARD_CEILING_RAD_S)
     time_scale: Optional[float] = Field(default=None, ge=MIN_TIME_SCALE, le=MAX_TIME_SCALE)  # None: the class's fastest
     params: Dict[str, float] = Field(default_factory=dict)
     obstacles: List[Obstacle] = Field(default_factory=list, max_length=MAX_OBSTACLES)

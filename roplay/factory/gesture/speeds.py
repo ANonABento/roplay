@@ -11,6 +11,10 @@ own data. TWIN ONLY above "near": nothing here changes the profile file or any c
                (third_party/genie_sim_robot_model, G2 crs arm and body xacro), per joint. The URDF rates no
                acceleration and no link speed, so neither is limited: what the tape reaches is reported
 
+    a speed  one joint speed in rad/s (the console's speed slider, up to the code's hard ceiling): `caps_at`. The
+               acceleration and link-point limits follow it by one rule from the profile's own numbers
+               (`rule_points`: linear between the NEAR point and the transit point, held flat beyond them)
+
 `caps(profile, name, joints)` gives the roplay.factory.gesture.timing.Caps; `twin_profile(profile, caps)` an
 in-memory copy of the profile whose enforced caps are that class's, for a twin that replays such a tape (as
 roplay.rally.twin does for its what-ifs: `control.twin_vel_override` marks it, the profile loader and RealG2 refuse
@@ -29,6 +33,7 @@ import numpy as np
 from roplay.factory.gesture.timing import Caps, caps_of
 
 NEAR, VENDOR = "near", "vendor"
+SPEED_KEY = "speed_rad_s"  # in a tape's `speed`: it was timed at this one joint speed (`caps_at`), not a class
 # the share of a twin joint's force-limited top speed a tape may ask (`track_limits`): the rest of the force is left to
 # accelerate and to hold against the arms' reaction (stated, as the planners keep 0.95 of a cap; lower because at the
 # ceiling the joint has no force left at all)
@@ -92,6 +97,61 @@ def caps(profile, name: str, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any
     raise ValueError(f"unknown speed class {name!r} (classes: {', '.join(names(profile))})")
 
 
+# --- one joint speed (rad/s) instead of a class: the console's speed slider ------------------------------------------
+def rule_points(profile) -> List[Dict[str, Any]]:
+    """The points the speed rule runs through, all the profile's own numbers, slowest first: at the NEAR cap (the
+    speed measured safe on the robot) the NEAR acceleration and link-point limit; at the transit class's speed (the
+    profile's free-space class) its acceleration and the operator-only link-point limit. A point whose link limit
+    the profile leaves unset has `link` None."""
+    from roplay.robot.speed_policy import near_cap
+
+    sc, classes = profile.speed_caps, profile.speed_classes
+    pts = [{"v": float(near_cap(profile)), "from": NEAR, "link": sc.near_link_speed_m_s,
+            "acc": float(classes.near_accel_rad_s2) if classes is not None else None}]
+    if classes is not None and float(classes.transit.vel_rad_s) > pts[0]["v"]:
+        pts.append({"v": float(classes.transit.vel_rad_s), "from": "transit", "acc": float(classes.transit.accel_rad_s2),
+                    "link": sc.operator_link_speed_m_s})
+    return pts
+
+
+def _interp(v: float, xs: Sequence[float], ys: Sequence[Optional[float]]) -> Optional[float]:
+    """Piecewise linear through (xs, ys), held flat past either end; None where a point it needs is None."""
+    if any(y is None for y in ys):
+        k = next((i for i, y in enumerate(ys) if y is None))
+        if v >= xs[k] - 1e-12 or k == 0:
+            return None
+        xs, ys = xs[:k], ys[:k]
+    return float(np.interp(v, xs, ys))
+
+
+def limits_at(profile, v: float) -> Dict[str, Optional[float]]:
+    """{acc rad/s^2, link m/s} at joint speed `v` by the rule: linear between `rule_points`, held at the end points
+    beyond them (below the NEAR cap the NEAR numbers; above transit the transit ones: nothing measured says more)."""
+    pts = rule_points(profile)
+    xs = [p["v"] for p in pts]
+    return {"acc": _interp(v, xs, [p["acc"] for p in pts]), "link": _interp(v, xs, [p["link"] for p in pts])}
+
+
+def caps_at(profile, v: float, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any]]:
+    """(the caps of a tape timed at joint speed `v` rad/s, where each number comes from): the planners' share of v per
+    joint, the rule's acceleration (`limits_at`), the planners' share of the rule's link-point limit; refused above
+    v. Never above the code's hard ceiling. At the NEAR cap these are the NEAR caps."""
+    from roplay.embodiment.profile import HARD_CEILING_RAD_S
+    from roplay.motion.ik import _vel_margin
+    from roplay.robot.speed_cap import LINK_SHARE
+
+    v = float(v)
+    if not 0.0 < v <= HARD_CEILING_RAD_S + 1e-9:
+        raise ValueError(f"a joint speed of {v:g} rad/s is outside (0, {HARD_CEILING_RAD_S:g}] (the hard ceiling)")
+    lim = limits_at(profile, v)
+    dt = 1.0 / float(profile.control.joint_servo_rate_hz)
+    link = None if not lim["link"] else LINK_SHARE * float(lim["link"])
+    return (Caps(v * _vel_margin(), lim["acc"], link, v, dt),
+            {"speed_rad_s": v, "joint_speed": f"{v:g} rad/s x the planners' share",
+             "acc": "the rule: linear between the profile's near and transit points",
+             "link": "the rule: linear between the near and operator-only link limits, x the planners' share"})
+
+
 def track_limits(model, joints: Sequence[str], share: float = TRACK_SHARE) -> Dict[str, float]:
     """{joint: rad/s} the twin's joint can follow at most, for the joints whose model sets such a ceiling: a joint
     with a passive damper d (N m s/rad) and an actuator force limit F (N m) reaches at most F / d (the damper takes
@@ -134,12 +194,15 @@ def twin_profile(profile, c: Caps, name: str):
     the twin that replays a tape timed under it (module doc). `near`: the profile itself."""
     if name == NEAR:
         return profile
+    from roplay.robot.speed_cap import LINK_SHARE
+
     top = float(c.cap)
     # (always marked, also under the hard ceiling: RealG2 and the profile loader refuse a marked profile, so this
     # copy can only ever drive a twin)
     control = {"max_joint_vel_rad_s": top, "max_joint_vel_clear_rad_s": top, "twin_vel_override": top}
+    # the link limit the caps were planned under a share of (a class: the operator-only limit; a speed: the rule's)
     speed_caps = profile.speed_caps.model_copy(update={"near_link_speed_m_s": None if not c.link else float(
-        profile.speed_caps.operator_link_speed_m_s)})
+        c.link) / LINK_SHARE})
     update: Dict[str, Any] = {"control": profile.control.model_copy(update=control), "speed_caps": speed_caps}
     if profile.speed_classes is not None and c.acc:
         update["speed_classes"] = profile.speed_classes.model_copy(update={"near_accel_rad_s2": float(c.acc)})

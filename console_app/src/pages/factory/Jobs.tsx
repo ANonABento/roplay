@@ -1,12 +1,14 @@
 /* Factory: every skill-factory job (Track E), and for the job picked every stage -- its state, the reason in plain
    words, whether it is a stub, its timings, and what it made (pictures, previews, tables), found from the stage's
-   folder by the server's read model. Read-only: nothing here starts, changes or deletes a job. */
+   folder by the server's read model. Beside the jobs, the work in progress that is not a skill yet (drafts from
+   video, skill packages, the video verbs: Cards.tsx). Read-only: nothing here starts, changes or deletes a job. */
 import { useEffect, useState } from 'react'
+import { CardsPage, type Pick } from './Cards'
 import { useJson } from '../../lib/http'
 import { bytes, clock, duration, words } from '../../lib/format'
 import { BlockList } from './Blocks'
 import { FactoryBar } from './Bar'
-import { JOBS_POLL_MS, ROUTES, RUNNING_POLL_MS, refUrl, type JobDetail, type JobList, type JobSummary, type Links, type StageRow } from './api'
+import { JOBS_POLL_MS, ROUTES, RUNNING_POLL_MS, refUrl, type JobDetail, type JobList, type JobSummary, type Links, type StageRow, type Wip } from './api'
 import { firstStage, timeShares, tone } from './format'
 
 const StatePill = ({ state, running }: { state: string; running?: boolean }) =>
@@ -116,20 +118,36 @@ function NoJobs({ list }: { list: JobList }) {
   </div>
 }
 
+type JobsView = 'jobs' | 'wip'
+
+/** The work in progress: drafts, packages and video verbs as cards (GET /factory/wip). */
+function WipView({ again }: { again: number }) {
+  const { data, err, reload } = useJson<Wip>(ROUTES.wip)
+  const [picked, setPicked] = useState<Pick | null>(null)
+  useEffect(() => { if (again) reload() }, [again, reload])
+  return <CardsPage colls={data?.collections || null} err={err} query="" picked={picked} pick={setPicked} />
+}
+
 export function Jobs({ tabs }: { tabs: React.ReactNode }) {
   const { data, err, loading, reload } = useJson<JobList>(ROUTES.jobs, JOBS_POLL_MS)
   const [picked, setPicked] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
+  const [view, setView] = useState<JobsView>('jobs')
   const jobs = data?.jobs || [], id = picked && jobs.some(j => j.job_id === picked) ? picked : jobs[0]?.job_id ?? null
+  const tab = (v: JobsView, title: string, hint: string, n?: number) => <button role="tab" aria-selected={view === v} className={'pst' + (view === v ? ' sel' : '')}
+    title={hint} onClick={() => setView(v)}><span className="pn">{title}</span>{n != null && <span className="pt">{n}</span>}</button>
   return <div className="v3main bz">
     <FactoryBar tabs={tabs} loading={loading} reload={() => { reload(); setAgain(n => n + 1) }}>
-      {data && <span className="bz-count"><b>{jobs.length}</b> {jobs.length === 1 ? 'job' : 'jobs'}</span>}
-      {data && jobs.length > 0 && <span className="hint mono bz-root" title="The factory's data root (ROPLAY_FACTORY_ROOT, else ROPLAY_DATA/factory)">{data.root}</span>}
+      <div className="bz-sections" role="tablist" aria-label="Factory pages">
+        {tab('jobs', 'Jobs', 'The factory\'s jobs, stage by stage', data ? jobs.length : undefined)}
+        {tab('wip', 'Work in progress', 'Not skills yet: drafts from video, skill packages, the video verbs')}
+      </div>
+      {view === 'jobs' && data && jobs.length > 0 && <span className="hint mono bz-root" title="The factory's data root (ROPLAY_FACTORY_ROOT, else ROPLAY_DATA/factory)">{data.root}</span>}
       {err && <span className="bz-reason bad">{err}</span>}
     </FactoryBar>
-    <div className="bz-body">
+    {view === 'wip' ? <WipView again={again} /> : <div className="bz-body">
       {jobs.length > 0 && <aside className="bz-side">{jobs.map(j => <JobCard key={j.job_id} job={j} on={j.job_id === id} pick={() => setPicked(j.job_id)} />)}</aside>}
       {id ? <JobView key={id} id={id} again={again} /> : data ? <NoJobs list={data} /> : <div className="bz-main"><div className="wmsg">{err ? '' : 'Loading…'}</div></div>}
-    </div>
+    </div>}
   </div>
 }

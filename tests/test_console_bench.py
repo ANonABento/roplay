@@ -68,11 +68,52 @@ def test_bench_routes_run_one_twin_run_at_a_time(app, registry):
     run(go())
 
 
-def _passed_run(bench, tmp_path, cls="near", verdict="pass", real_ok=True):
+def test_the_page_cache_a_replaced_run_and_the_saved_tape(app, registry):
+    """A finished run of the same settings comes back from memory; a run still going is ended when the page's
+    settings move on (replace); a gesture's saved tape is served without a twin."""
+    from aiohttp.test_utils import TestClient, TestServer
+
+    a, _ = app
+    robot = B.robot_cap()
+    spec = {"skill": "test/bench_nod", "scene": "open", "speed_rad_s": robot}
+
+    async def go():
+        async with TestClient(TestServer(a)) as cl:
+            sk = await (await cl.get("/bench/skills")).json()
+            assert sk["speed"]["robot"] == robot and any(e["name"] == "bench_nod" and e["twin"] == "tape" for e in sk["entries"])
+            tape = await (await cl.get("/bench/tape/test/bench_nod")).json()
+            assert tape["frames"]["q"] and tape["saved_speed_rad_s"] == robot
+            assert (await cl.get("/bench/tape/repo/planner_pick")).status == 404
+            first = await (await cl.post("/bench/runs", json={"spec": {**spec, "speed_rad_s": robot / 2}})).json()
+            second = await cl.post("/bench/runs", json={"spec": spec, "replace": True})  # the settings moved on
+            assert second.status == 200
+            sid = (await second.json())["id"]
+            old = await (await cl.get(f"/bench/runs/{first['id']}")).json()
+            assert old["state"] == "error" and "replaced" in old["error"]
+            v, _ = await _wait(cl, sid)
+            assert v["state"] == "done" and v["result"]["verdict"] == "pass" and v["result"]["timing"]["robot_caps"]
+            again = await (await cl.post("/bench/runs", json={"spec": spec})).json()
+            assert again == {"id": sid, "cached": True}
+            checks = {c["name"]: c for c in (await (await cl.get(f"/bench/play/{sid}")).json())["checks"]}
+            assert checks["rehearsed"]["ok"] and checks["robot caps"]["ok"]
+    run(go())
+
+
+def test_robot_caps_need_a_speed_at_most_the_measured_cap(console, tmp_path):
+    c, ws, gate, cmd = console
+    b = B.of(c)
+    over = _passed_run(b, tmp_path, speed=B.robot_cap() * 2)
+    under = _passed_run(b, tmp_path, speed=B.robot_cap())
+    by = lambda r: {x["name"]: x for x in b.checks(r, r.spec)}  # noqa: E731
+    assert not by(over)["robot caps"]["ok"] and "rad/s" in by(over)["robot caps"]["why"]
+    assert by(under)["robot caps"]["ok"]
+
+
+def _passed_run(bench, tmp_path, cls="near", verdict="pass", real_ok=True, speed=None):
     """A finished rehearsal, as a bench run leaves it, of a manifest file on disk."""
     f = tmp_path / "skill.yaml"
     f.write_text("name: s\n")
-    r = B.Run("run", B.normal_spec({"skill": "test/s", "scene": "table", "speed_class": cls}))
+    r = B.Run("run", B.normal_spec({"skill": "test/s", "scene": "table", "speed_class": cls, "speed_rad_s": speed}))
     r.state, r.ended, r.key, r.file, r.digest = "done", time.time(), "k1", str(f), B.file_digest(str(f))
     r.result = {"verdict": verdict, "ran": verdict == "pass", "real_ok": real_ok, "name": "s",
                 "timing": {"class": cls, "robot_caps": cls == "near", "over": []}, "times": {"played_s": 1.0}}

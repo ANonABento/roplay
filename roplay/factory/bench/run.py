@@ -1,7 +1,7 @@
 """One bench run in a fresh twin, its frames recorded: what the page replays and what the skill and the gate say.
 
     python -m roplay.factory.bench.run < request.json   # {"mode": "run" | "scene", "spec": RunSpec}
-                                                        # {"mode": "skills"} | {"mode": "skill", "id": ..}
+                                                        # {"mode": "skills"} | {"mode": "skill" | "tape", "id": ..}
 
 Writes JSON lines on stdout, in this order (a catalog request: only the result):
 
@@ -57,6 +57,8 @@ ROBOT_BODIES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")  #
 MESH_AS_BOX = "box"
 GEOM_TYPES = {2: "sphere", 3: "capsule", 5: "cylinder", 6: "box", 7: MESH_AS_BOX}  # mujoco.mjtGeom
 PASS, FAIL, REFUSED = "pass", "fail", "refused"
+TIMEOUT_DECIMALS = 10  # the re-timed manifest's timeout_s, to 0.1 s
+SPEED_TWIN = "speed"  # the twin profile's name for caps at one joint speed (speeds.twin_profile: any name but near)
 
 
 class BenchError(ValueError):
@@ -192,22 +194,35 @@ def scene_line(r, movable_bodies, start: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # --- gestures ---------------------------------------------------------------------------------------------------
-def retimed(manifest, klass: str, time_scale: Optional[float]):
-    """(the manifest with its tape played at `time_scale` under speed class `klass`, the timing it reaches: per limit
-    the planned cap, what the tape reaches, the ratio; which binds; the twin profile that enforces the class).
-    time_scale None: as fast as the class allows."""
+def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Optional[float] = None):
+    """(the manifest with its tape played at `time_scale` under speed class `klass`, or at the one joint speed
+    `speed_rad_s` (speeds.caps_at), the timing it reaches: per limit the planned cap, what the tape reaches, the
+    ratio; which binds; the twin profile that enforces those caps). time_scale None: as fast as the caps allow. The
+    twin's own per-joint ceilings the tape was timed under (its `track_limit_rad_s`) stay in force."""
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import speeds
     from roplay.factory.gesture.skill import MAX_TIMEOUT_S, TIMEOUT_FACTOR, TIMEOUT_LEAD_S
     from roplay.factory.planner.skill import PROFILE
+    from roplay.robot.speed_policy import near_cap
 
     P = load_profile(PROFILE)
     p = dict(manifest.params)
     joints = list(p["joints"])
-    if klass not in speeds.names(P):
+    track = dict((p.get("speed") or {}).get("track_limit_rad_s") or {})
+    if speed_rad_s is not None:
+        try:
+            caps, where = speeds.caps_at(P, speed_rad_s, joints)
+        except ValueError as e:
+            raise BenchError(str(e)) from None
+        robot = float(speed_rad_s) <= float(near_cap(P)) + 1e-9
+    elif klass not in speeds.names(P):
         raise BenchError(f"unknown speed class {klass!r} (classes: {', '.join(speeds.names(P))})")
-    caps, where = speeds.caps(P, klass, joints)
-    cls = next(c for c in catalog.class_caps(P, joints) if c["name"] == klass)
+    else:
+        caps, where = speeds.caps(P, klass, joints)
+        robot = klass == speeds.NEAR
+    caps = speeds.with_track_limits(caps, joints, track)
+    vel = np.broadcast_to(np.asarray(caps.vel, float), (len(joints),))
+    cls = {"vel": [float(v) for v in vel], "acc": caps.acc, "link": caps.link}
     peaks = catalog.tape_peaks(p, caps.dt)
     f_min, _ = catalog.min_factor(peaks, cls)
     s0 = float(p["time_scale"])
@@ -229,18 +244,24 @@ def retimed(manifest, klass: str, time_scale: Optional[float]):
     binds = max(ratios, key=ratios.get) if ratios else "none"
     top = float(max(peaks["vel"]) / f)
     speed = {"class": klass, "joint_speed_rad_s": round(top, 4), "joint_acc_rad_s2": round(peaks["acc"] / f ** 2, 3)}
+    if speed_rad_s is not None:
+        speed[speeds.SPEED_KEY] = float(speed_rad_s)
+    if track:
+        speed["track_limit_rad_s"] = track
     if peaks["link"] is not None:
         speed["link_speed_m_s"] = round(peaks["link"] / f, 4)
     params = {**p, "tape_hz": float(p["tape_hz"]) / f, "duration_s": round(duration, 3), "time_scale": round(s, 4),
               "binding": binds, "speed": speed}
     commands = manifest.commands.model_copy(update={
-        "timeout_s": round(timeout, 1), "max_joint_vel_rad_s": None if klass == speeds.NEAR else float(caps.cap)})
+        "timeout_s": math.ceil(timeout * TIMEOUT_DECIMALS) / TIMEOUT_DECIMALS,  # (rounded up: never under the tape)
+        "max_joint_vel_rad_s": None if robot else float(caps.cap)})
     m2 = manifest.model_copy(update={"params": params, "commands": commands})
-    timing = {"class": klass, "where": where, "time_scale": round(s, 4), "tape_time_scale": s0, "factor": round(f, 4),
+    timing = {"class": None if speed_rad_s is not None else klass, "speed_rad_s": speed_rad_s, "where": where,
+              "time_scale": round(s, 4), "tape_time_scale": s0, "factor": round(f, 4),
               "fastest_time_scale": round(s0 * f_min, 4), "duration_s": round(duration, 2), "limits": reach,
               "binds": binds, "over": [k for k, v in ratios.items() if v > 1.0 + 1e-9],
-              "refused_above_rad_s": float(caps.cap), "robot_caps": klass == speeds.NEAR}
-    return m2, timing, speeds.twin_profile(P, caps, klass)
+              "refused_above_rad_s": float(caps.cap), "robot_caps": robot}
+    return m2, timing, (P if robot else speeds.twin_profile(P, caps, klass if speed_rad_s is None else SPEED_TWIN))
 
 
 def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool,
@@ -266,7 +287,7 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
         joints = W.start_joints(start, P)
     else:
         raise BenchError(f"no start pose {start!r} (starts: {', '.join(W.STARTS)}, {AT_LOOK})")
-    m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale)
+    m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale, spec.speed_rad_s)
     meas = with_obstacles(seen if seen is not None else W.table_meas(spec.scene, spec.seed), spec)
     r = W.twin(meas, joints, profile)
     bodies, movable = scene_bodies(r)
@@ -471,15 +492,22 @@ def run(spec: RunSpec, emit: Emit, scene_only: bool = False, data: Optional[str]
             "real_ok": row["real_ok"]}
 
 
-MODES = ("skills", "skill", "scene", "run")  # the request's "mode" (module doc)
+MODES = ("skills", "skill", "tape", "scene", "run")  # the request's "mode" (module doc)
 
 
 def answer(req: Mapping[str, Any], emit: Emit) -> Dict[str, Any]:
-    """One request: the catalog (skills: every skill, the scenes and starts; skill: one skill's detail), a scene
+    """One request: the catalog (skills: every registry row, the one list of skills (entries.py), the scenes and
+    starts, the speed slider's scale; skill: one skill's detail; tape: a gesture's stored tape as frames), a scene
     without a run, or a run."""
     mode = req.get("mode")
     if mode == "skills":
-        return {"skills": catalog.skills(), "scenes": catalog.scenes(req.get("data"))}
+        from roplay.factory.bench.entries import entries
+
+        rows = catalog.skills()
+        return {"skills": rows, "entries": entries(rows), "scenes": catalog.scenes(req.get("data")),
+                "speed": catalog.speed_scale()}
+    if mode == "tape":
+        return {"tape": catalog.tape(str(req.get("id") or ""))}
     if mode == "skill":
         return {"skill": catalog.skill_detail(str(req.get("id") or ""))}
     if mode not in MODES:

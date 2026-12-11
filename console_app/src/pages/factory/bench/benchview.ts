@@ -1,7 +1,7 @@
-/* The bench in the console's one 3-D view (lib/robot3d.ts robotView, the renderer Operate's world and Setup use):
-   while the bench is open the view is solo (only the robot and the bench's layer are drawn; the live joints are left
-   alone) and the robot is posed from the twin run's frames. The layer holds the run's scene as the twin had it (its
-   bodies and geoms, the items moving), and the person's boxes, which can be dragged on the floor plane.
+/* The skill viewer in the console's one 3-D view (lib/robot3d.ts robotView, the renderer Operate's world and Setup use):
+   while the viewer is open the view is solo (only the robot and the viewer's layer are drawn; the live joints are left
+   alone) and the robot is posed from a twin run's frames or a saved tape's. The layer holds the run's scene as the twin
+   had it (its bodies and geoms, the items moving), and the person's boxes: picked and dragged on the floor plane.
    Frames are the twin's floor frame; the robot is drawn in base_link, so the layer sits at minus the twin's base. */
 import * as THREE from 'three'
 import { robotView } from '../../../lib/robot3d'
@@ -11,6 +11,7 @@ import { frameAt, lerpRow } from './logic'
 export const LAYER = 'bench'
 const HOT = 0xdc2626            // a body or box the outcome names (the pair a clearance / refusal is about)
 const BOX = 0xf59e0b            // the person's boxes
+const PICKED = 0x38bdf8         // the box picked in the list or the view (its fields are shown)
 const STATIC_OPACITY = 0.55     // the scene's fixed bodies (table, bin, the eyes' boxes): see-through, the arm behind shows
 const BOX_OPACITY = 0.35
 const PICK_TOLERANCE_PX = 4
@@ -42,6 +43,8 @@ export class BenchView {
   private drag: { name: string; plane: THREE.Plane; off: THREE.Vector3 } | null = null
   /** Called while a box is dragged (done: the button came up), with its new centre (floor frame, m). */
   onDrag: ((name: string, x: number, y: number, done: boolean) => void) | null = null
+  /** Called when a box is pressed in the view (it becomes the picked one). */
+  onPick: ((name: string) => void) | null = null
 
   constructor() { this.group.add(this.sceneG, this.boxG) }
 
@@ -85,13 +88,13 @@ export class BenchView {
     return o
   }
 
-  /** The person's boxes (`hot`: named by the outcome). */
-  setBoxes(obs: Obstacle[], hot: string[] = []) {
+  /** The person's boxes (`hot`: named by the outcome; `picked`: the one whose fields are shown). */
+  setBoxes(obs: Obstacle[], hot: string[] = [], picked: string | null = null) {
     this.boxG.clear(); this.boxes = {}
     for (const o of obs) {
       const h = hot.includes(o.name), geo = new THREE.BoxGeometry(o.size[0], o.size[1], o.size[2])
       const m = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color: h ? HOT : BOX, transparent: true, opacity: h ? 0.55 : BOX_OPACITY, depthWrite: false }))
-      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: h ? HOT : BOX })))
+      m.add(new THREE.LineSegments(new THREE.EdgesGeometry(geo), new THREE.LineBasicMaterial({ color: o.name === picked ? PICKED : h ? HOT : BOX })))
       m.position.set(o.x, o.y, o.z); m.name = o.name; m.renderOrder = 2
       this.boxG.add(m); this.boxes[o.name] = m
     }
@@ -99,7 +102,7 @@ export class BenchView {
   }
 
   /** The robot at frame time t of a run (between two frames: in between), the items where the twin had them. */
-  poseAt(f: Frames, t: number) {
+  poseAt(f: Pick<Frames, 'time' | 'q' | 'b'>, t: number) {
     if (!f.time.length) return
     const [k, u] = frameAt(f, t), k1 = Math.min(k + 1, f.time.length - 1)
     this.poseRow(u > 0 ? lerpRow(f.q[k], f.q[k1], u) : f.q[k], f.b[k] || null)
@@ -145,6 +148,7 @@ export class BenchView {
     const plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -world.z), at = new THREE.Vector3()
     rc.ray.intersectPlane(plane, at)
     this.drag = { name: m.name, plane, off: world.sub(at) }
+    this.onPick?.(m.name)
     robotView.controls.enabled = false
     e.stopPropagation(); e.preventDefault()
   }
@@ -167,12 +171,16 @@ export const bench3 = new BenchView()
 // for checks from a script: where the person's boxes are (read-only)
 ;(window as unknown as { __bench: unknown }).__bench = { boxOnPage: (n: string) => bench3.boxOnPage(n), boxAt: (n: string) => bench3.boxAt(n) }
 
-/** Playback of a run's frames on the view: play / pause, a rate, scrub; tells the page the time a few times a second. */
+/** Playback of a run's frames on the view: play / pause, a rate, scrub; tells the page the time a few times a second.
+ *  `live`: more frames are coming (a twin run still running): playing on to the end waits for them instead of
+ *  stopping. */
 export class Player {
-  frames: Frames | null = null
+  frames: Pick<Frames, 'time' | 'q' | 'b'> | null = null
   t = 0
   rate = 1
   playing = false
+  live = false
+  private waiting = false
   private raf = 0
   private last = 0
   private told = 0
@@ -180,19 +188,22 @@ export class Player {
   static readonly TELL_MS = 100
 
   get end() { const f = this.frames; return f && f.time.length ? f.time[f.time.length - 1] : 0 }
-  load(f: Frames | null) { this.frames = f; this.seek(Math.min(this.t, this.end)) }
+  load(f: Pick<Frames, 'time' | 'q' | 'b'> | null, live = false) {
+    this.frames = f; this.live = live
+    if (this.waiting && f && this.end > this.t) { this.waiting = false; this.play(false) } else this.seek(Math.min(this.t, this.end))
+  }
   seek(t: number) { this.t = Math.max(0, Math.min(t, this.end)); if (this.frames) bench3.poseAt(this.frames, this.t); this.tell(true) }
-  play() {
-    if (!this.frames?.time.length) return
-    if (this.t >= this.end) this.t = 0
+  play(fromStartAtEnd = true) {
+    if (!this.frames?.time.length) { this.waiting = this.live; return }  // (a run with no frames yet: play when they come)
+    if (fromStartAtEnd && this.t >= this.end && !this.live) this.t = 0
     this.playing = true; this.last = performance.now(); cancelAnimationFrame(this.raf); this.raf = requestAnimationFrame(this.tick); this.tell(true)
   }
-  pause() { this.playing = false; cancelAnimationFrame(this.raf); this.tell(true) }
-  stop() { this.pause(); this.frames = null; this.t = 0 }
+  pause() { this.playing = false; this.waiting = false; cancelAnimationFrame(this.raf); this.tell(true) }
+  stop() { this.pause(); this.frames = null; this.t = 0; this.live = false }
   private tick = (now: number) => {
     if (!this.playing || !this.frames) return
     this.t += (now - this.last) / 1000 * this.rate; this.last = now
-    if (this.t >= this.end) { this.t = this.end; this.playing = false }
+    if (this.t >= this.end) { this.t = this.end; this.playing = false; this.waiting = this.live }
     bench3.poseAt(this.frames, this.t)
     this.tell(!this.playing)
     if (this.playing) this.raf = requestAnimationFrame(this.tick)

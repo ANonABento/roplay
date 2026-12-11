@@ -215,7 +215,8 @@ class GestureSkill:
         mo = p.motion
         Q, fps = decode(mo["track"]), float(mo["fps"])
         klass = str(p.speed.get("class", speeds.NEAR))
-        caps, _ = speeds.caps(profile, klass, self.names)
+        at = p.speed.get(speeds.SPEED_KEY)  # a tape re-timed at one joint speed (the console's bench)
+        caps, _ = speeds.caps_at(profile, float(at), self.names) if at else speeds.caps(profile, klass, self.names)
         caps = speeds.with_track_limits(caps, self.names, dict(p.speed.get("track_limit_rad_s") or {}))
         ls, qpos = LinkSpeed(twin.m), np.array(twin.d.qpos)
         link = lambda rows: ls.path_steps(self.names, rows, qpos)  # noqa: E731

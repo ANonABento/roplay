@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { refUrl, type Card, type Library, type Plan } from './api'
+import { refUrl, type Card, type Collection, type Plan } from './api'
 import { bytes, clock, duration, words } from '../../lib/format'
-import { cardLine, collectionScale, corners, findCard, firstStage, matches, phaseKeys, planBounds, sideView, timeShares, tone, unionBounds } from './format'
+import { cardLine, collectionScale, corners, findIn, firstStage, matches, phaseKeys, planBounds, sideView, timeShares, tone, unionBounds } from './format'
 import { RENDERERS } from './Blocks'
 
 const card = (id: string, over: Partial<Card> = {}): Card => ({ id, title: id, subtitle: '', tags: [], shape: null, mem: null, blocks: [], refs: [], ...over })
@@ -73,17 +73,17 @@ describe('drawings', () => {
   })
 })
 
-describe('the library', () => {
-  const lib: Library = { sections: [
-    { id: 'items', title: 'Items', collections: [{ id: 'categories', title: 'Object categories', source: 's', note: 'n', error: null, cards: [card('can', { subtitle: 'soda can, tin', tags: ['rigid'] })] }] },
-    { id: 'actions', title: 'Actions', collections: [{ id: 'actions', title: 'Action library', source: 's', note: 'n', error: null, cards: [card('pick')] }] }] }
+describe('cards', () => {
+  const colls: Collection[] = [
+    { id: 'skill_drafts', title: 'Skill drafts', source: 's', note: 'n', error: null, cards: [card('can', { subtitle: 'soda can, tin', tags: ['rigid'] })] },
+    { id: 'video_verbs', title: 'Video verbs', source: 's', note: 'n', error: null, cards: [card('pick')] }]
   it('filters cards by every word typed, anywhere on the card', () => {
-    const c = lib.sections[0].collections[0].cards[0]
+    const c = colls[0].cards[0]
     expect(matches(c, '')).toBe(true); expect(matches(c, 'SODA rigid')).toBe(true); expect(matches(c, 'soda mug')).toBe(false)
   })
-  it('follows a card reference to its section, and says when there is no such card', () => {
-    expect(findCard(lib, 'actions', 'pick')?.section).toBe('actions')
-    expect(findCard(lib, 'actions', 'fly')).toBeNull(); expect(findCard(lib, 'nowhere', 'pick')).toBeNull()
+  it('follows a card reference to its collection, and says when there is no such card', () => {
+    expect(findIn(colls, 'video_verbs', 'pick')?.collection.title).toBe('Video verbs')
+    expect(findIn(colls, 'video_verbs', 'fly')).toBeNull(); expect(findIn(colls, 'nowhere', 'pick')).toBeNull()
   })
 })
 

@@ -1,13 +1,17 @@
-"""The console's browse routes: the skill factory's jobs and the library (items, skills, actions). GET only.
+"""The console's browse routes: the skill factory's jobs and work in progress, and the library. GET only.
 
     /factory/jobs                               every job under the factory root, newest first
     /factory/job/{job}                          one job: spec, state, per stage its result, files and blocks
     /factory/job/{job}/file/{path}              a file of the job (an image, a video, the JSON itself)
     /factory/job/{job}/preview/{stage}/{name}   a block built on request (cached in <job>/preview/)
-    /library                                    items, skills and actions as cards
+    /factory/wip                                the factory's work in progress: drafts, skill packages, video verbs
+    /library/objects                            every object once (roplay/library/objects.py)
+    /library/mesh/{item}/{path}                 a mesh item's part (configs/items/<item>/parts/*.obj): the 3-D view
+    /library/safety                             the guards and the speed limits (roplay/library/safety.py)
 
-Nothing here starts, changes or deletes a job, and nothing reaches the robot: the handlers only call the two
-read models (roplay/factory/view.py, roplay/library/view.py), off the event loop (the safety socket's
+(The library's skills: /bench/skills, roplay/runtime/g2/console/bench.py.) Nothing here starts, changes or deletes a
+job, and nothing reaches the robot: the handlers only call read models (roplay/factory/view.py,
+roplay/library/{view,objects,safety}.py), off the event loop (the safety socket's
 heartbeats are read on it: a slow file read must not hold them up). Installed beside the console's own routes;
 the page is the console's Factory tab (console_app/src/pages/factory).
 
@@ -76,16 +80,37 @@ class Browse:
         m = request.match_info
         return self._json(await self._read(view.preview, m["job"], m["stage"], m["name"]))
 
-    async def library_h(self, request: web.Request) -> web.StreamResponse:
+    async def wip_h(self, request: web.Request) -> web.StreamResponse:
         from roplay.library import view
 
-        return self._json(await self._read(view.library, getattr(self.c, "data", None)))
+        return self._json(await self._read(view.wip, getattr(self.c, "data", None)))
+
+    async def safety_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import safety
+
+        return self._json(await self._read(safety.safety))
+
+    async def objects_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import objects
+
+        return self._json(await self._read(objects.objects, getattr(self.c, "data", None)))
+
+    async def mesh_h(self, request: web.Request) -> web.StreamResponse:
+        from roplay.library import objects
+
+        try:
+            p = await self._read(objects.mesh_file, request.match_info["item"], request.match_info["path"])
+        except objects.ObjectNotFound as e:
+            raise web.HTTPNotFound(text=str(e)) from None
+        return web.FileResponse(p, headers={**NO_STORE, "Content-Type": "text/plain"})
 
     def install(self, app: web.Application) -> None:
-        for path, h in ((f"{FACTORY}/jobs", self.jobs_h), (f"{FACTORY}/job/{{job}}", self.job_h),
+        for path, h in ((f"{FACTORY}/jobs", self.jobs_h), (f"{FACTORY}/wip", self.wip_h),
+                        (f"{FACTORY}/job/{{job}}", self.job_h),
                         (f"{FACTORY}/job/{{job}}/file/{{path:.+}}", self.file_h),
                         (f"{FACTORY}/job/{{job}}/preview/{{stage}}/{{name}}", self.preview_h),
-                        (LIBRARY, self.library_h)):
+                        (f"{LIBRARY}/safety", self.safety_h), (f"{LIBRARY}/objects", self.objects_h),
+                        (f"{LIBRARY}/mesh/{{item}}/{{path:.+}}", self.mesh_h)):
             app.router.add_get(path, h)
 
 

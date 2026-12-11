@@ -2537,3 +2537,134 @@ clear of the table. Renders: `renders_modular/bow.png|mp4`, `renders_modular_tra
     python scripts/factory/gesture_hand_frames.py wave --root $G/jobs_modular     # the hand frame numbers and picture
     python scripts/factory/gesture_pose_compare.py $G/clips/commons_hand_wave.webm $G/pose_eval/mediapipe_hand_wave.npz
     pytest -q tests/test_factory_gesture.py                                       # 18 quick + 3 slow (about 1 min)
+
+## Library v2: one skill list, the skill viewer, objects, safety (2026-12-10, branch console-library-v2)
+
+The Factory tab's Library was a set of card sections plus a Bench tab; it was confusing. It is now three pages in one
+frame (list left, 3-D view middle, details right): **Skills**, **Objects**, **Safety**. Twin only: nothing in this
+work ran on the robot or the Thor; the robot profile and every real cap are unchanged.
+
+### 1. Skills and the skill viewer (the bench is now how every skill is shown)
+
+- **One list** (`roplay/factory/bench/entries.py`, served in `GET /bench/skills` as `entries`): every registry
+  manifest, every action-library entry and every decider tool, one entry per skill name. A gesture registered in
+  several registries is one entry; its versions are listed newest first (newest `provenance.made`, then the newest
+  file) and the newest is shown; the others are picked under About. Chips: Planned / Learned (actions), Gestures,
+  Other (the brain's own tools: say, order, recall, fetch, act). A `brain` badge when the decider's tool list
+  (`roplay/orchestrator/tools.py` TOOLS, read only) has it. Drafts, skill packages and video verbs left the Library:
+  the factory's Jobs page has them under **Work in progress** (`GET /factory/wip`).
+- **No rehearse button to watch.** Picking a gesture plays its **saved tape** at once when the settings are the
+  saved ones (empty space, the speed it was saved at, its default parameters, no box): `GET /bench/tape/{id}`
+  (`catalog.tape`: the tape's knots on the servo's spline at 20 Hz, the other joints at its neutral pose; no twin).
+  Any other setting starts a **twin run by itself** 0.6 s after the last change (`SETTLE_MS`); the server answers a
+  finished run of the same spec on the same manifest bytes from memory (`cached`, 12 kept) and a new spec replaces
+  a run still going (`replace`: the old process is killed first; still one at a time). The latest twin run is the
+  rehearsal Play on robot asks for; with the saved tape shown, "run it in the twin" makes one.
+- **One space switch**: Empty | Around the robot (the newest eyes look in the console's data folder). For an action
+  the first is the demo table (an action needs a table and an item). Test scenes, "Both", start poses, seeds and
+  the item picker are gone from the page (the API still takes them).
+- **Obstacles** are added, picked and dragged in the 3-D view; a compact list over the view, only the picked box
+  shows its x / y / z / size.
+- **Speed: one slider in rad/s**, from the profile's slowest class (0.2) to the code's hard ceiling (2.0), a mark at
+  the profile's NEAR cap (0.3, "safe on the robot today"), above it "twin only until measured on the robot". The
+  acceleration and the link-point ("hand") limit follow by one rule from the profile's own numbers
+  (`speeds.rule_points` / `limits_at` / `caps_at`): linear between the NEAR point (0.3 rad/s, 0.5 rad/s^2,
+  0.25 m/s) and the transit point (1.5 rad/s, 2.0 rad/s^2, 1.0 m/s), held flat beyond (nothing measured says more):
+  at 2.0 rad/s a tape bound by acceleration plays no faster than at 1.5. At the NEAR cap the rule gives exactly the
+  NEAR caps a gesture is timed under (tested). The page shows one line, "limited by: acceleration / joint speed /
+  hand speed" and the length. `RunSpec.speed_rad_s` carries it (the class stays in the API); the tape is re-timed as
+  before and, when the parameters are not the defaults, the gesture skill composes and times it under `caps_at`
+  (`params.speed.speed_rad_s`). Above the NEAR cap the twin runs a marked in-memory profile copy
+  (`speeds.twin_profile`, its link limit now the caps' own); at or below it, the profile itself. The twin's own
+  per-joint ceilings the tape was timed under (`track_limit_rad_s`: head, torso) now stay in force on the bench.
+- **Outcome as one line** ("fine", "plays at 79 % size", "refused: box_1 at the right arm"); the numbers folded.
+- **Play on robot**: the same checks and path; "robot caps" now also accepts a speed at most the NEAR cap read
+  from the profile (`bench.robot_cap`). Pressed only on this fake console with a stub player.
+- **No twin path, said plainly**: hand-written actions (go_to, look, pick, place, discard, hand_over, home) and the
+  brain's own tools show "no twin run for this skill yet"; a hand-written action links its planned version when one
+  is registered (pick -> planner_pick, discard -> planner_place). The learned pick_rldx: not run here.
+- Fixed on the way: the re-timed manifest's `timeout_s` was rounded to 0.1 s and could land a hair under the tape's
+  own length, so a gesture at a new speed was refused "takes 53 s, more than the skill may run (95.7 s)"; it is
+  rounded up now.
+
+### 2. Objects
+
+- **One list** (`roplay/library/objects.py`, `GET /library/objects`) merging the object categories, the standard
+  forms, the mesh items, the twin's item kinds and the item memory, by what the files say themselves: a category
+  names its mesh (`geometry.mesh`) and its twin kinds (a kind named like the category); a standard form joins the
+  category of the same key; the rest are entries of their own. Each entry says which files it came from. Chips: Mesh
+  (configs/items has its shape, or the twin builds it from a description: the clamshells), Stand-in (a box,
+  cylinder or sphere of its size), Remembered (item memory). An entry with no size known has neither shape chip.
+- **3-D view at real size**: the console's one renderer, the robot hidden, the item on a 1 cm grid (10 cm above
+  30 cm): its convex parts (`GET /library/mesh/{item}/{path}`, only `configs/items/<item>/parts/*.obj|stl`, Mac-local
+  files), else its stand-in shape, else a dashed box ("no size known"). The articulated clamshell is drawn closed.
+- **Details**: size, mass, friction, the material (a property now: the remembered material word looked up in
+  materials.yaml; the Materials list is gone), the pick's grasp rules for its category (grip notes), the rest
+  folded under More, the source files. The old Items card section left the Library.
+
+### 3. Safety
+
+- `roplay/library/safety.py`, `GET /library/safety`: the guards as the guard file has them (what each checks, its
+  code, its modes) and every speed limit read where it lives: the code's hard ceiling (2.0 rad/s), the cap measured
+  safe today (profile NEAR, 0.3 rad/s), its acceleration (0.5 rad/s^2) and hand speed (0.25 m/s), the clear cap and
+  the three speed classes, the operator-only hand speed, the stop model; the stop tests the profile records
+  (`speed_caps.measured_stops`: none today, said so). Each says when it holds ("always", "every run today", "only
+  when nobody is within reach") and which skills (gestures / planned / learned; the classes: planned actions); a
+  guard lists the skills whose safety names it. The middle shows the speed rule the Skills slider follows, one chart
+  per quantity on the same joint-speed axis, the measured cap and the transit point marked.
+- The Library's old card sections are gone (`GET /library` answers 404); its pages are Skills, Objects, Safety.
+
+### How to run it (this Mac, a fake console; the user's own stays on 8811)
+
+```
+S=<scratch>; W=$S/library_v2; mkdir -p $W/data $W/gate          # eyes looks copied into $W/data/eyes (the detected space)
+ROPLAY_SKILL_CMD=$W/stub_player.sh ROPLAY_BENCH_REGISTRIES=fixture=$S/fixture_reg \
+ROPLAY_GATE_DIR=$W/gate ROPLAY_ARM_STATUS=$W/arm.json \
+  .venv/bin/python -m roplay.runtime.g2.console.server --port 8812 --fake-feed --log $W/live.log --data $W/data
+open http://127.0.0.1:8812/#skills          # also #objects, #safety; Factory -> Jobs -> Work in progress
+(cd console_app && npm run build)           # the bundle into roplay/runtime/g2/console/static (next-*)
+.venv/bin/python scripts/console_bench_shots.py --port 8812 --out <dir> [--action] [--press-stub]
+.venv/bin/python scripts/console_browse_shots.py --port 8812 --out <dir>
+```
+Tests: `tests/test_factory_bench.py` (speed rule, the one list, the saved tape, a run at one joint speed),
+`tests/test_console_bench.py` (cache, replace, tape route, robot caps by speed), `tests/test_library_objects.py`,
+`tests/test_library_safety.py`, `tests/test_library_view.py`, `tests/test_console_browse.py`; vitest
+`bench/bench.test.ts`, `objects/objects.test.ts`, `safety/safety.test.ts`.
+
+### Not verified (Library v2)
+
+- Nothing on the robot or the Thor. Play on robot was pressed once, on the fake console on port 8812 with a stub
+  player (`ROPLAY_SKILL_CMD` printing a RESULT line) and a scratch gate dir, on a fixture marked real_ok.
+- The speed rule between and beyond the profile's points is stated, not measured: linear from NEAR to transit,
+  flat past transit (so above 1.5 rad/s an acceleration-bound gesture plays no faster). Above 0.3 rad/s everything
+  is twin only.
+- The saved tape is the stored knots on the servo's spline, not a twin run: it has no way in or out, no clearance
+  and no guard numbers (the page says so and offers a twin run). The rest of the body is at the tape's neutral pose.
+- The cache is the console's memory (12 runs): a restart forgets it; one changed setting re-runs the twin.
+- Hand-written actions (go_to, look, pick, place, discard, hand_over, home) and the brain's own tools have no twin
+  path on the bench; the page says so. No new twin path was written (the action code is in the off-limits
+  roplay/sim/skills.py and RehearsedSkills).
+- Objects: the merge is by what the files name (a category's mesh and twin kinds, a standard form of the same key);
+  a remembered item stays its own entry (its words are listed as "named like" a category, not merged). Its size
+  comes only from what the memory measured. The articulated clamshells are drawn closed. Item memory on this fake
+  console is a scratch file of two picks written for the screenshots.
+- "brain" means the decider's tool list today (`tools.py` TOOLS); registry skills reach the decider only where a
+  ToolBox loads the registry (not the live path).
+
+### Measured (this Mac, 12-10, fake console on 8812, one twin run at a time)
+
+| what | result |
+|---|---|
+| wave (newest: registry_modular_transit), picked | saved tape at once, no twin run (16 s tape) |
+| wave at 0.3 rad/s, empty | twin run by itself: fine; limited by hand speed, about 53 s |
+| wave at 0.3, around the robot (look 12-08 10:16, 57 obstacles) | fine |
+| wave + a box dragged, then put at the right arm | refused: box_1 at the right arm (0.6 s wall) |
+| wave at 2.0 rad/s (twin only) | fine; acceleration binds, about 16 s (no faster than 1.5: the rule is flat past transit) |
+| wave, amplitude 0.8 at 2.0 rad/s (composed under the rule) | fine |
+| fixture_nod_realok, "run it in the twin", Play on robot | 8 of 8 checks; pressed once against the stub player |
+| planner_pick, demo table (seed 0), picked | twin run by itself: fine, 147.6 s wall, 19.4 s of twin |
+| a run whose frames are still coming | plays as they come (checked: 0.3 s into a nod while "running in the twin") |
+
+Screenshots (not in the repo): `/private/tmp/claude-501/s/651001242179/scratchpad/library_v2/` `before/` (the
+old Library), `skills_final/` (the Skills page, every step above), `browse3/` (Jobs, Work in progress, Objects,
+Safety).

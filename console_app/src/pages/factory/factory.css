@@ -160,48 +160,97 @@
 .bz-refs button.ghost{font-family:var(--mono)}
 .bz-tags span{font:500 10.5px var(--mono);padding:1px 7px;border-radius:99px;background:var(--b3);color:var(--t1)}
 
-/* library: the bench (bench/Bench.tsx): the skills by group | the view and its transport | the control panel */
-.bz-bench{--bz-bench-panel:400px;--bz-bench-key:96px;--bz-bench-num:74px}
-.bz-bench-list{gap:4px}
-.bz-bench-group{display:flex;flex-direction:column;gap:4px;margin-top:6px}
-.bz-bench-group h3{font:600 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t2)}
-.bz-bench-skill:disabled{opacity:.6;cursor:default}
+/* library: Skills (bench/Skills.tsx): the one list | the 3-D view, its obstacles and transport | the panel */
+.bz-bench{--bz-bench-panel:380px;--bz-bench-key:88px;--bz-bench-num:64px;--bz-bench-overlay:220px}
+.bz-bench-list{gap:4px}.bz-bench-list .bz-search{flex:none}
+.bz-chips{display:flex;flex-wrap:wrap;gap:4px}
+.bz-chip{height:22px;padding:0 8px;border:1px solid var(--l1);border-radius:99px;background:none;color:var(--t1);font:500 11px Inter,sans-serif;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+.bz-chip small{font:500 10px var(--mono);color:var(--t2)}
+.bz-chip:hover{border-color:var(--t2);color:var(--t0)}.bz-chip.on{background:var(--t0);border-color:var(--t0);color:var(--b0)}.bz-chip.on small{color:var(--b3)}
+.bz-bench-skill .bz-job-req{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:11.5px}
 .bz-bench-facts{display:flex;flex-wrap:wrap;gap:3px 5px}
 .bz-bench-facts span{font:500 10.5px var(--mono);padding:0 6px;border-radius:99px;background:var(--b3);color:var(--t1)}
 .bz-bench-facts span.quiet{color:var(--t2);background:none;border:1px dashed var(--l1)}
+.bz-bench-facts span.bad{color:#fca5a5;background:none;border:1px solid var(--bad)}
+.bz-bench-facts .bz-k-gesture{color:#c4b5fd}.bz-bench-facts .bz-k-planned{color:#93c5fd}.bz-bench-facts .bz-k-learned{color:#86efac}
+.bz-link{background:none;border:none;padding:0;color:var(--run);font:inherit;cursor:pointer;text-decoration:none}
+.bz-link:hover{text-decoration:underline}
 .bz-bench-mid{flex:1;min-width:0;display:flex;flex-direction:column}
-.bz-bench-head{display:flex;align-items:baseline;gap:12px;padding:8px var(--bz-pad);border-bottom:1px solid var(--l1);min-height:38px}
-.bz-bench-head .hint{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .bz-bench-view{position:relative;flex:1;min-height:0;background:var(--b0);overflow:hidden}
-.bz-bench-ab{position:absolute;top:8px;left:8px;display:flex;align-items:center;gap:6px;z-index:2}
+.bz-bench-state{position:absolute;top:8px;right:8px;z-index:2;font:600 10.5px var(--mono);letter-spacing:.04em;padding:2px 8px;border-radius:99px;
+  border:1px solid var(--tone,var(--l1));color:var(--tone,var(--t1));background:rgba(13,15,19,.8);pointer-events:none}
+.bz-bench-state:empty{display:none}
+.bz-bench-state.run{animation:bz-pulse 1.4s ease-in-out infinite}
+@keyframes bz-pulse{50%{opacity:.45}}
+/* the person's boxes, over the view: add, pick one, only the picked one's fields */
+.bz-bench-obs{position:absolute;top:8px;left:8px;z-index:2;width:var(--bz-bench-overlay);display:flex;flex-direction:column;gap:4px;
+  padding:6px;border:1px solid var(--l1);border-radius:var(--bz-radius);background:rgba(13,15,19,.82)}
+.bz-bench-ob{display:flex;justify-content:space-between;align-items:center;font:500 11.5px var(--mono);padding:1px 4px;border-radius:3px}
+.bz-bench-ob.on{background:var(--b3)}.bz-bench-ob.on .bz-link:first-child{color:#7dd3fc}
+.bz-bench-fields{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px}
+.bz-bench-fields label{display:flex;flex-direction:column;gap:1px;font:500 10px var(--mono);color:var(--t2)}
+.bz-bench-fields .hint{grid-column:1/-1;font-size:10.5px}
+.bz-bench-fields .bz-bench-num{width:100%}
 .bz-bench-transport{display:flex;align-items:center;gap:8px;padding:6px var(--bz-pad);border-top:1px solid var(--l1);background:var(--b1)}
 .bz-bench-scrub{position:relative;flex:1;min-width:120px;display:flex;align-items:center}
 .bz-bench-scrub input{width:100%}
 .bz-bench-marks{position:absolute;inset:0;pointer-events:none}
 .bz-bench-marks i{position:absolute;top:2px;bottom:2px;width:2px;background:var(--warn);opacity:.8}
 .bz-bench-time{min-width:110px;text-align:right;color:var(--t0)}
-.bz-bench-panel{width:var(--bz-bench-panel);gap:8px}
-.bz-bench-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.bz-bench-go,.bz-bench-play{height:28px;padding:0 14px;border-radius:var(--r);font:600 12px Inter,sans-serif;cursor:pointer}
-.bz-bench-go{background:var(--run);border:1px solid var(--run);color:#fff}
-.bz-bench-play{background:none;border:1px solid var(--bad);color:#fca5a5}
-.bz-bench-play:not(:disabled):hover{background:var(--bad);color:#fff}
-.bz-bench-go:disabled,.bz-bench-play:disabled{opacity:.4;cursor:default}
+/* Objects (objects/Objects.tsx): the same frame */
+.bz-bench-facts .bz-k-mesh{color:#93c5fd}.bz-bench-facts .bz-k-remembered{color:#86efac}
+.bz-obj-notes{margin:0;padding-left:16px;display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--t0);line-height:1.4}
+.bz-obj-err{position:absolute;left:8px;bottom:8px;z-index:2}
+/* Safety (safety/Safety.tsx): limits and guards | what one applies to and the speed rule | where it comes from */
+.bz-safety-h{font:600 10.5px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--t2);margin-top:6px}
+.bz-safety-row .bz-job-top b{font-size:12px}
+.bz-safety-mid{overflow-y:auto;padding:var(--bz-pad) calc(var(--bz-pad) + 4px);gap:18px}
+.bz-safety-mid section{display:flex;flex-direction:column;gap:6px}
+.bz-applies{display:flex;flex-direction:column;gap:8px}
+.bz-applies small{font:600 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}
+.bz-rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(320px,1fr));gap:var(--bz-gap)}
+.bz-rule{margin:0;border:1px solid var(--l1);border-radius:var(--bz-radius);background:var(--b1);padding:8px 10px}
+.bz-rule figcaption{display:flex;gap:6px;align-items:baseline;font-size:12px;color:var(--t0)}
+.bz-rule-read{margin-left:auto;font-size:11px;color:var(--t1)}
+.bz-rule svg{width:100%;height:auto;display:block;touch-action:none}
+.bz-rule-grid{stroke:var(--b3);stroke-width:1}
+.bz-rule-tick{fill:var(--t2);font:9.5px var(--mono)}
+.bz-rule-line{fill:none;stroke:var(--t0);stroke-width:2;stroke-linejoin:round}
+.bz-rule-cap line{stroke:var(--ok);stroke-width:1.5}.bz-rule-cap text{fill:var(--ok);font:9.5px var(--mono)}
+.bz-rule-pt line,.bz-rule-ceil line{stroke:var(--t2);stroke-width:1;stroke-dasharray:3 3}
+.bz-rule-pt text,.bz-rule-ceil text{fill:var(--t2);font:9.5px var(--mono)}
+.bz-rule-mark{stroke:var(--run);stroke-width:2}
+.bz-rule-hover line{stroke:var(--t1);stroke-width:1}.bz-rule-hover circle{fill:var(--t0);stroke:var(--b1);stroke-width:2}
+/* the panel: it scrolls, nothing in it is wider than it */
+.bz-bench-panel{width:var(--bz-bench-panel);gap:8px;overflow-x:hidden}
+.bz-bench-panel>*{min-width:0;max-width:100%}
+.bz-bench-title small{font:600 10.5px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:var(--t2)}
 .bz-bench-box{border-left:3px solid var(--tone,var(--l1))}
-.bz-bench-row{display:grid;grid-template-columns:var(--bz-bench-key) 1fr;gap:8px;align-items:center;font-size:12px;min-height:22px}
+.bz-bench-line{font-size:14px;font-weight:600;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.bz-bench-line.ok{color:#86efac}
+.bz-bench-why{color:var(--t1)}
+.bz-bench-row{display:grid;grid-template-columns:var(--bz-bench-key) minmax(0,1fr);gap:8px;align-items:center;font-size:12px;min-height:22px}
 .bz-bench-k{color:var(--t2)}
 .bz-bench-v{display:flex;flex-wrap:wrap;align-items:center;gap:4px 6px;color:var(--t0);overflow-wrap:anywhere;min-width:0}
-.bz-bench-v input[type=range]{flex:1;min-width:90px}
+.bz-bench-v input[type=range]{flex:1;min-width:80px}
+.bz-bench-v select{max-width:100%}
+.bz-bench-pv{min-width:4ch;text-align:right;color:var(--t0);white-space:nowrap}
+.bz-bench-unit{flex-basis:100%}
 .bz-bench select,.bz-bench input[type=number],.bz-bench .bz-bench-num{height:24px;background:var(--b1);border:1px solid var(--l1);border-radius:var(--r);color:var(--t0);font:12px var(--mono);padding:0 5px}
 .bz-bench .bz-bench-num{width:var(--bz-bench-num)}
-.bz-bench-rows{display:flex;flex-direction:column;gap:2px}
-.bz-bench-verdict{display:flex;gap:8px;align-items:flex-start}
-.bz-bench-limits td:first-child b{color:var(--tone,var(--t0));font-weight:600}
-.bz-bench-binds{--tone:var(--warn)}.bz-bench-binds td{color:#fcd34d}
-.bz-bench-over{--tone:var(--bad)}.bz-bench-over td{color:#fca5a5}
+.bz-bench-rows{display:flex;flex-direction:column;gap:2px;padding-top:4px}
+/* speed: one slider, the robot's measured cap marked, the saved speed marked */
+.bz-bench-speed{position:relative;display:flex;align-items:center;height:22px}
+.bz-bench-speed input{width:100%;position:relative;z-index:1}
+.bz-bench-cap,.bz-bench-saved{position:absolute;top:1px;bottom:1px;width:2px;margin-left:-1px;pointer-events:none}
+.bz-bench-cap{background:var(--ok)}
+.bz-bench-saved{background:var(--t1);opacity:.6}
+.bz-bench-scale{display:flex;justify-content:space-between;font-size:10.5px}
 .bz-bench-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-.bz-bench-obs td{padding:2px 4px}.bz-bench-obs td .bz-bench-num{width:46px;margin-right:2px;padding:0 3px}
-.bz-bench-checks{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.bz-bench-play{height:28px;padding:0 14px;border-radius:var(--r);font:600 12px Inter,sans-serif;cursor:pointer;background:none;border:1px solid var(--bad);color:#fca5a5}
+.bz-bench-play:not(:disabled):hover{background:var(--bad);color:#fff}
+.bz-bench-play:disabled{opacity:.4;cursor:default}
+.bz-bench-checks{list-style:none;margin:0;padding:4px 0 0;display:flex;flex-direction:column;gap:2px;font-size:12px}
+.bz-files .bz-bench-checks li{display:block}
 .bz-bench-checks li.ok b{color:var(--ok)}.bz-bench-checks li.bad b{color:var(--bad)}
 @media (max-width:1280px){.bz{--bz-side:240px;--bz-detail:340px;--bz-words-min:200px}.bz-root{display:none}.bz-ep{grid-template-columns:180px 1fr}.bz-seg-time{display:none}
   .bz-bench{--bz-bench-panel:340px}}
