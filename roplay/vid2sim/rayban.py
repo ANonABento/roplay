@@ -40,6 +40,7 @@ from __future__ import annotations
 import json
 import math
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Dict, List, Optional, Sequence, Tuple
 
@@ -326,23 +327,45 @@ def colour_word(img: np.ndarray, mask: np.ndarray) -> str:
 
 # --- the clip -----------------------------------------------------------------------------------
 
+@dataclass(frozen=True)
+class _ClipInputs:
+    frames_dir: Path
+    audio_path: Path
+    fps: float
+    frame_count: int
+    height: int
+    width: int
+    hand_frames: List[List[Dict]]
+    detections: List[Dict]
+
+
+def _load_clip_inputs(out: Path, stem: str) -> _ClipInputs:
+    import cv2
+
+    frames_dir = out / "frames" / stem
+    meta = json.loads((frames_dir / "meta.json").read_text())
+    first_frame = cv2.imread(str(frames_dir / "0001.jpg"))
+    height, width = first_frame.shape[:2]
+    hand_frames = json.loads((out / "hands" / f"{stem}.json").read_text())["frames"]
+    objects = json.loads((out / "objects" / f"{stem}.json").read_text())
+    return _ClipInputs(frames_dir=frames_dir, audio_path=out / "audio" / f"{stem}.wav",
+                       fps=meta["fps"], frame_count=meta["n"], height=height, width=width,
+                       hand_frames=hand_frames, detections=load_dets(objects))
+
+
 def run_clip(out: Path, stem: str, gone_n: int = 3, touch_px: float = 1.0) -> Dict:
     import cv2
 
-    fd = out / "frames" / stem
-    meta = json.loads((fd / "meta.json").read_text())
-    fps, n = meta["fps"], meta["n"]
-    im0 = cv2.imread(str(fd / "0001.jpg"))
-    Hh, Ww = im0.shape[:2]
-    hj = json.loads((out / "hands" / f"{stem}.json").read_text())["frames"]
-    obj = json.loads((out / "objects" / f"{stem}.json").read_text())
-    dets = load_dets(obj)
+    clip = _load_clip_inputs(out, stem)
+    fd, fps, n = clip.frames_dir, clip.fps, clip.frame_count
+    Hh, Ww = clip.height, clip.width
+    hj, dets = clip.hand_frames, clip.detections
     hands = hand_tracks(hj, Ww)
     cam = camera_motion(fd, n, hj)
     head = head_motion(cam, (Ww, Hh), fps)
     G = cam["G"]
     Ginv = np.array([np.linalg.inv(g) for g in G])
-    hits = impacts(out / "audio" / f"{stem}.wav")
+    hits = impacts(clip.audio_path)
 
     def hand_cover(i, uv, grow=20):
         return any(h is not None and _in_hull(h["uv"], uv, grow) for h in (hands["left"][i], hands["right"][i]))
