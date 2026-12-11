@@ -1,0 +1,35 @@
+{
+ "about": "Dance gestures (2026-12-11): new library entries through the existing gesture-from-video route (MediaPipe on this Mac). gangnam (the arms only: the default) and gangnam_full (waist, head and arms) = the Gangnam Style horse-riding arms (wrists crossed in front) then the overhead lasso, one 8 s figure of a single dancer facing the camera, from the CC BY 4.0 stimulus video of Lee et al. 2015 (PLOS ONE), mirrored on Wikimedia Commons. super_shy (NewJeans): no freely licensed clip was found (Commons, Pexels, Pixabay, archive.org with a CC licence); the user films one. Paths are this Mac's; the clip is not in the repo.",
+ "gestures": [
+  {
+   "task_id": "gangnam",
+   "request": "Dance the Gangnam Style horse-riding move with the arms: wrists crossed in front, then the lasso over the head.",
+   "source": {
+    "kind": "video",
+    "path": "~/roplay_data/gestures/clips/commons_gangnam_plos_s3.ogv",
+    "label": "Wikimedia Commons, File:Dance-and-Music-in-Gangnam-Style-How-Dance-Observation-Affects-Meter-Perception-pone.0134725.s003.ogv (S3 File of Lee K, Barrett K, Kim Y, Lim Y, Lee K (2015) PLOS ONE 10(8): e0134725), clip 16.0-24.0 s",
+    "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0), authors Lee K, Barrett K, Kim Y, Lim Y, Lee K; https://commons.wikimedia.org/wiki/File:Dance-and-Music-in-Gangnam-Style-How-Dance-Observation-Affects-Meter-Perception-pone.0134725.s003.ogv; time range used 16.0-24.0 s"
+   },
+   "start_s": 16.0,
+   "end_s": 24.0,
+   "parts": [
+    "l_arm",
+    "r_arm"
+   ],
+   "notes": "16.0-20.0 s the horse ride (wrists crossed at the chest, bouncing on the beat), 20.0-23.6 s the lasso (right hand circling above the head, left forearm across the chest), then back to the ride. The legs' bounce and the steps are the person's; the robot has a fixed base. The default version: the arms only (no waist, no head), for a robot whose gesture player streams no torso and moves the head only in one-shot moves (12-12)."
+  },
+  {
+   "task_id": "gangnam_full",
+   "request": "Dance the Gangnam Style horse-riding move with the whole upper body (waist, head, both arms): wrists crossed in front, then the lasso over the head.",
+   "source": {
+    "kind": "video",
+    "path": "~/roplay_data/gestures/clips/commons_gangnam_plos_s3.ogv",
+    "label": "Wikimedia Commons, File:Dance-and-Music-in-Gangnam-Style-How-Dance-Observation-Affects-Meter-Perception-pone.0134725.s003.ogv (S3 File of Lee K, Barrett K, Kim Y, Lim Y, Lee K (2015) PLOS ONE 10(8): e0134725), clip 16.0-24.0 s",
+    "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0), authors Lee K, Barrett K, Kim Y, Lim Y, Lee K; https://commons.wikimedia.org/wiki/File:Dance-and-Music-in-Gangnam-Style-How-Dance-Observation-Affects-Meter-Perception-pone.0134725.s003.ogv; time range used 16.0-24.0 s"
+   },
+   "start_s": 16.0,
+   "end_s": 24.0,
+   "notes": "16.0-20.0 s the horse ride (wrists crossed at the chest, bouncing on the beat), 20.0-23.6 s the lasso (right hand circling above the head, left forearm across the chest), then back to the ride. The legs' bounce and the steps are the person's; the robot has a fixed base. The full version: every part the clip moves (waist, head, both arms)."
+  }
+ ]
+}
