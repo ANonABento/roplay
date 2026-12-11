@@ -42,7 +42,12 @@ export interface State {
   lastDrive: { at: number; what: string; why: string } | null
   replay: string | null  // always null since the replay server was removed (link.ts still fills it from the hello)
   arm: ArmLive | null | undefined  // the real arm's live status (arm.ts; undefined: not heard yet, null: no arm process)
+  // the skill bench's robot play (console/bench.py): where the play is (plan tick, state), its result, the last clearance
+  skillProgress: SkillProgress | null
+  skillPlay: Record<string, any> | null
+  skillClear: Record<string, any> | null
 }
+export interface SkillProgress { gesture: string; k: number; n: number; t_plan: number; duration_s: number; state: string; at: number }
 
 /** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
 export const prefs = {
@@ -61,6 +66,7 @@ export const useStore = create<State>(() => ({
   holding: { A: false, B: false, C: false },
   pfields: { groups: [], fields: [] }, ttsSize: null,
   llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
+  skillProgress: null, skillPlay: null, skillClear: null,
 }))
 export const get = useStore.getState
 export const set = useStore.setState

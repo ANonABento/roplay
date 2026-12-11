@@ -121,7 +121,8 @@ export class RobotView {
       const gm = this.ghostMat
       this.model = m
       this.live = build(m, geoms, mat); this.base.add(this.live.root)
-      this.ghost = build(m, geoms, l => /^(arm_|gripper_)/.test(l.name) ? gm : null); this.base.add(this.ghost.root); this.ghost.root.visible = this.ghostOn
+      // (the head too: a gesture's plan moves it; posed where the live one is, it sits inside it)
+      this.ghost = build(m, geoms, l => /^(arm_|gripper_|head_)/.test(l.name) ? gm : null); this.base.add(this.ghost.root); this.ghost.root.visible = this.ghostOn
       this.target = null; this.cur = null; this.onQ()
       this.dirty = true
     } catch (e) { this.failed = String(e) }
@@ -309,12 +310,17 @@ export class RobotView {
 
   /* ---- solo: a page that poses the robot itself (the Library's skill bench replays twin runs) ---------- */
   private soloKeys: Set<string> | null = null
+  private soloLiveOn = false
+  get soloLive() { return this.soloLiveOn }
   /** Draw only the robot and these layers, and leave the feed's joints alone (the page poses the robot with
    *  setStill); null: back to normal (the live joints, every layer as its owner set it). Other pages' layers are
-   *  not touched: they are only left out of the picture while solo. */
-  solo(keys: string[] | null) {
+   *  not touched: they are only left out of the picture while solo. `live`: solo, but the robot follows the live
+   *  joint feed (the skill bench while a gesture plays on the robot: the real arm, the plan as the ghost). */
+  solo(keys: string[] | null, live = false) {
     this.soloKeys = keys ? new Set(keys) : null
-    if (!keys) { this.target = null; this.cur = null; this.onQ() }
+    const was = this.soloLiveOn
+    this.soloLiveOn = !!keys && live
+    if (!keys || (this.soloLiveOn && !was)) { this.target = null; this.cur = null; this.onQ() }
     this.dirty = true
   }
   get soloOn() { return this.soloKeys !== null }
@@ -329,7 +335,7 @@ export class RobotView {
   }
 
   private onQ() {
-    if (this.soloKeys) return
+    if (this.soloKeys && !this.soloLiveOn) return
     if (!feed.names || !feed.q || !this.live) return
     this.lastQ = feed.qAt
     const names = feed.names, q = feed.q

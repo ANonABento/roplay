@@ -4,6 +4,7 @@ nothing reaches a robot; the stub stands where the robot's skill player would.""
 
 import asyncio
 import json
+import os
 import time
 
 import pytest
@@ -74,13 +75,17 @@ def test_the_page_cache_a_replaced_run_and_the_saved_tape(app, registry):
     from aiohttp.test_utils import TestClient, TestServer
 
     a, _ = app
+    c = a["console"]
     robot = B.robot_cap()
     spec = {"skill": "test/bench_nod", "scene": "open", "speed_rad_s": robot}
 
     async def go():
         async with TestClient(TestServer(a)) as cl:
             sk = await (await cl.get("/bench/skills")).json()
-            assert sk["speed"]["robot"] == robot and any(e["name"] == "bench_nod" and e["twin"] == "tape" for e in sk["entries"])
+            # the slider's robot mark: the speed the robot runs at in the console's speed setting (near or operator)
+            use = B.speed_now(B.of(c).mode())
+            assert sk["speed"]["robot"] == use["cap_rad_s"] and sk["speed"]["mode"] == use["mode"]
+            assert sk["speed"]["near"] == robot and any(e["name"] == "bench_nod" and e["twin"] == "tape" for e in sk["entries"])
             tape = await (await cl.get("/bench/tape/test/bench_nod")).json()
             assert tape["frames"]["q"] and tape["saved_speed_rad_s"] == robot
             assert (await cl.get("/bench/tape/repo/planner_pick")).status == 404
@@ -99,24 +104,38 @@ def test_the_page_cache_a_replaced_run_and_the_saved_tape(app, registry):
     run(go())
 
 
-def test_robot_caps_need_a_speed_at_most_the_measured_cap(console, tmp_path):
+def test_robot_caps_need_a_speed_at_most_the_speed_in_use(console, tmp_path):
+    """The speed the robot runs at in the console's setting (12-10 D1: operator by default; near the other choice):
+    a rehearsal at or under it passes, faster is refused; every number from the profile."""
     c, ws, gate, cmd = console
     b = B.of(c)
+    near, op = B.speed_now("near"), B.speed_now("operator")
     over = _passed_run(b, tmp_path, speed=B.robot_cap() * 2)
     under = _passed_run(b, tmp_path, speed=B.robot_cap())
+    transit = _passed_run(b, tmp_path, cls="transit")
+    too_fast = _passed_run(b, tmp_path, speed=op["cap_rad_s"] + 0.1)
     by = lambda r: {x["name"]: x for x in b.checks(r, r.spec)}  # noqa: E731
+    c.settings["speed"] = "near"
     assert not by(over)["robot caps"]["ok"] and "rad/s" in by(over)["robot caps"]["why"]
-    assert by(under)["robot caps"]["ok"]
+    assert not by(transit)["robot caps"]["ok"] and by(under)["robot caps"]["ok"]
+    c.settings["speed"] = "operator"
+    assert op["cap_rad_s"] > near["cap_rad_s"] and op["link_m_s"] > near["link_m_s"]
+    assert by(over)["robot caps"]["ok"] and by(transit)["robot caps"]["ok"] and by(under)["robot caps"]["ok"]
+    assert not by(too_fast)["robot caps"]["ok"]
 
 
-def _passed_run(bench, tmp_path, cls="near", verdict="pass", real_ok=True, speed=None):
-    """A finished rehearsal, as a bench run leaves it, of a manifest file on disk."""
+def _passed_run(bench, tmp_path, cls="near", verdict="pass", real_ok=True, speed=None, start="robot"):
+    """A finished rehearsal, as a bench run leaves it, of a manifest file on disk, from the robot's own joints."""
     f = tmp_path / "skill.yaml"
-    f.write_text("name: s\n")
-    r = B.Run("run", B.normal_spec({"skill": "test/s", "scene": "table", "speed_class": cls, "speed_rad_s": speed}))
+    if not f.exists():
+        f.write_text("name: s\n")
+    joints = {"idx11_head_joint1": 0.0} if start == "robot" else None
+    r = B.Run("run", B.normal_spec({"skill": "test/s", "scene": "table", "speed_class": cls, "speed_rad_s": speed,
+                                    "start": start, "joints": joints}))
     r.state, r.ended, r.key, r.file, r.digest = "done", time.time(), "k1", str(f), B.file_digest(str(f))
-    r.result = {"verdict": verdict, "ran": verdict == "pass", "real_ok": real_ok, "name": "s",
+    r.result = {"verdict": verdict, "ran": verdict == "pass", "real_ok": real_ok, "name": "s", "kind": "gesture",
                 "timing": {"class": cls, "robot_caps": cls == "near", "over": []}, "times": {"played_s": 1.0}}
+    r.plan = {"names": ["idx11_head_joint1"], "dt": 0.01, "q": [[0.0], [0.001]], "stages": [], "start": joints or {}}
     bench.runs[r.id] = r
     return r
 
@@ -127,6 +146,7 @@ def test_play_on_robot_needs_every_check_and_runs_like_drive(console, tmp_path):
     args = tmp_path / "args"
     b.skill_cmd = f"echo \"$@\" > {args}; echo RESULT '{{\"ok\": true, \"why\": \"played\"}}'; echo"
     good = _passed_run(b, tmp_path)
+    c.settings["speed"] = "near"  # (the operator speed has its own test)
     c.boot_gate()
     gate.heartbeat()
 
@@ -136,8 +156,10 @@ def test_play_on_robot_needs_every_check_and_runs_like_drive(console, tmp_path):
 
     play(good, {**good.spec, "scene": "tight"})  # not the run that was rehearsed
     assert refused(ws, "skill_play") and not args.exists()
+    no_plan = _passed_run(b, tmp_path)
+    no_plan.plan = None
     for bad in (_passed_run(b, tmp_path, cls="transit"), _passed_run(b, tmp_path, verdict="refused"),
-                _passed_run(b, tmp_path, real_ok=False)):
+                _passed_run(b, tmp_path, real_ok=False), _passed_run(b, tmp_path, start="reference"), no_plan):
         play(bad)
         assert refused(ws, "skill_play") and not args.exists(), bad.result
     b.skill_cmd = ""
@@ -153,12 +175,13 @@ def test_play_on_robot_needs_every_check_and_runs_like_drive(console, tmp_path):
     play(good)
     assert refused(ws, "skill_play") and not args.exists()  # no dead-man
     gate.heartbeat()
-    play(good, {"skill": "test/s", "speed_class": "near", "scene": "table"})  # the page's own spelling of the same run
+    play(good, {"skill": "test/s", "speed_class": "near", "scene": "table", "start": "robot",  # the page's own spelling
+                "joints": {"idx11_head_joint1": 0.0}})
     assert not refused(ws, "skill_play") and args.read_text().split()[1:] == ["s", str(tmp_path / "bench" / "k1.json")]
     assert gate.state()[0] == "start"  # closed again after the move
-    assert any(m.get("t") == "skill_play" and m["ok"] for m in ws.sent)
+    assert any(m.get("t") == "skill_play" and m["ok"] and m["speed_mode"] == "near" for m in ws.sent)
     rec = json.loads((tmp_path / "bench" / "k1.json").read_text())
-    assert rec["spec"] == good.spec and rec["key"] == "k1"
+    assert rec["spec"] == good.spec and rec["key"] == "k1" and rec["plan"]["q"] == good.plan["q"]
     # a player that fails in a way we do not understand leaves the gate STOPPED
     b.skill_cmd = "echo boom; exit 3; echo"
     gate.heartbeat()
@@ -185,3 +208,81 @@ def test_robot_cap_reads_the_profile_once_until_it_changes(monkeypatch):
     assert B.robot_cap() == a and len(n) == 1
     B._CAP["key"] = ("changed",)  # the file changed (another mtime / size): read again
     assert B.robot_cap() == a and len(n) == 2
+
+
+def test_play_at_the_operator_speed_says_so_and_runs_the_player_at_it_and_forwards_its_progress(console, tmp_path):
+    c, ws, gate, cmd = console
+    b = B.of(c)
+    c.settings["speed"] = "operator"
+    good = _passed_run(b, tmp_path, cls="transit")
+    out = tmp_path / "env"
+    prog = os.path.join(gate.DIR, "roplay_gesture_play.json")
+    b.skill_cmd = (f"echo $ROPLAY_OPERATOR_ONLY > {out}; echo '{{\"k\": 5, \"n\": 10, \"t_plan\": 0.05, \"state\": \"moving\"}}' "
+                   f"> {prog}; sleep 0.4; echo RESULT '{{\"ok\": true, \"why\": \"played\"}}'; echo")
+    c.boot_gate()
+    gate.heartbeat()
+    assert all(x["ok"] for x in b.checks(good, good.spec) if x["name"] not in ("cleared",))
+    ws.sent.clear()
+    cmd({"cmd": "skill_play", "run": good.id, "spec": good.spec})
+    assert not refused(ws, "skill_play") and out.read_text().strip() == "1"  # the player's RealG2: the class speeds
+    lines = [m.get("line", {}).get("msg", "") for m in ws.sent]
+    assert any("FAST SPEED (operator only)" in x for x in lines) and any("at operator speed" in x for x in lines)
+    assert any(m.get("t") == "skill_progress" and m["k"] == 5 for m in ws.sent)  # the page's ghost follows the plan
+    c.settings["speed"] = "near"
+    b.skill_cmd = f"echo $ROPLAY_OPERATOR_ONLY > {out}; echo RESULT '{{\"ok\": true}}'; echo"
+    near = _passed_run(b, tmp_path)
+    gate.heartbeat()
+    ws.sent.clear()
+    cmd({"cmd": "skill_play", "run": near.id, "spec": near.spec})
+    assert out.read_text().strip() == "0", [m.get("line", {}).get("msg") for m in ws.sent]
+
+
+def test_clearing_a_gesture_after_its_twin_run_is_explicit_and_logged(console, tmp_path):
+    """skill_clear: who, when, at what speed, in the manifest's note and the ledger; the run's rehearsal stands (only
+    real_ok changed); Play's 'cleared' check passes; taking it back works the same way."""
+    import yaml
+
+    from roplay.factory.planner.skill import PROFILE
+
+    pytest.importorskip("mujoco")
+    from test_factory_bench import _nod_manifest
+
+    from roplay.factory.planner.stages import write_manifest
+
+    c, ws, gate, cmd = console
+    b = B.of(c)
+    c.settings["speed"] = "near"
+    f = tmp_path / "skill.yaml"
+    write_manifest(f, _nod_manifest("s_nod"))
+    r = _passed_run(b, tmp_path, real_ok=False)
+    by = lambda: {x["name"]: x for x in b.checks(r, r.spec)}  # noqa: E731
+    assert not by()["cleared"]["ok"]
+    ws.sent.clear()
+    cmd({"cmd": "skill_clear", "run": r.id, "spec": r.spec, "who": ""})
+    assert refused(ws, "skill_clear")  # a name, or nothing
+    fail = _passed_run(b, tmp_path, verdict="refused")
+    ws.sent.clear()
+    cmd({"cmd": "skill_clear", "run": fail.id, "spec": fail.spec, "who": "Kevin"})
+    assert refused(ws, "skill_clear")  # only a run that passed
+    ws.sent.clear()
+    cmd({"cmd": "skill_clear", "run": r.id, "spec": r.spec, "who": "Kevin"})
+    assert not refused(ws, "skill_clear")
+    ver = yaml.safe_load(f.read_text())["verified_embodiments"][PROFILE]
+    assert ver["real_ok"] is True and "cleared by Kevin" in ver["note"] and f"{B.robot_cap():g} rad/s" in ver["note"]
+    led = [json.loads(x) for x in (tmp_path / "bench" / B.CLEARANCES).read_text().splitlines()]
+    assert led[-1]["who"] == "Kevin" and led[-1]["ok"] and led[-1]["speed_rad_s"] == B.robot_cap()
+    assert led[-1]["speed_mode"] == "near" and led[-1]["digest_before"] != led[-1]["digest_after"]
+    assert r.digest == B.file_digest(str(f))  # the rehearsal still stands
+    checks = by()
+    assert checks["cleared"]["ok"] and checks["rehearsed"]["ok"], checks
+    assert any(m.get("t") == "skill_clear" and m["who"] == "Kevin" for m in ws.sent)
+    # cleared at NEAR: a faster rehearsal of it is not cleared
+    c.settings["speed"] = "operator"
+    fast = _passed_run(b, tmp_path, speed=B.robot_cap() * 2)
+    fast.digest = B.file_digest(str(f))
+    assert not {x["name"]: x for x in b.checks(fast, fast.spec)}["cleared"]["ok"]
+    # taken back
+    ws.sent.clear()
+    cmd({"cmd": "skill_clear", "run": r.id, "spec": r.spec, "who": "Kevin", "ok": False})
+    assert yaml.safe_load(f.read_text())["verified_embodiments"][PROFILE]["real_ok"] is False
+    assert not by()["cleared"]["ok"]

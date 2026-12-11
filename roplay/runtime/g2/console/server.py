@@ -1899,7 +1899,8 @@ class Console:
                 # look_now: a whole eyes look (8-40 s); awaited here it held this page's heartbeats -- and its STOP --
                 # unread until the look ended (12-11 profiling pass)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "look_now") \
+                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "skill_clear",
+                                    "look_now") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
@@ -1998,6 +1999,10 @@ class Console:
             from roplay.runtime.g2.console import bench
 
             return await bench.of(self).play(ws, m)
+        if cmd == "skill_clear":  # the bench's clearance: a person clears a gesture for the robot (console/bench.py)
+            from roplay.runtime.g2.console import bench
+
+            return await bench.of(self).clear_cmd(ws, m)
         if cmd not in ("stop", "start", "pause", "resume", "reset", "end", "golive", "go"):
             return
         s = motion_gate.state()
