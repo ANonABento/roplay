@@ -186,6 +186,8 @@ def test_the_vlm_fallback_sees_what_is_out_of_reach():
 
         class V:
             def ask(self, image, prompt, max_tokens=300):
+                if "The person said" not in prompt:  # vlm.seen_names: what each is, asked without the phrase
+                    return '{"seen": {}}'
                 return json.dumps({"ids": left.pop(0), "why": "test"})
         return V()
 
