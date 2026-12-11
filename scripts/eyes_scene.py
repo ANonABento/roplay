@@ -124,7 +124,7 @@ REQUEST_FLAGS = ("--aim", "--frames", "--sweep")
 # and a reach to the table's side swings the forearm through space beside the table outside the view ahead (12-10:
 # a can 35 cm right refused "into space the eyes didn't see"; with the side views added it reached cleanly).
 SIDE_LABEL = "side"
-SWEEP_WAIT_S = float(os.environ.get("ROPLAY_EYES_SWEEP_WAIT_S", "30"))  # s the look waits for the sweep at most
+SWEEP_WAIT_S = float(os.environ.get("ROPLAY_EYES_SWEEP_WAIT_S", "45"))  # s the look waits for the sweep at most
 
 
 def sweep_local(out: Path, turns: str):

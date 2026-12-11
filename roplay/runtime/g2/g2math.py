@@ -25,6 +25,16 @@ LIMIT_MARGIN = 0.035  # rad; the controller's reactive "limit zone" raises error
 # roplay.embodiment.profile.HARD_CEILING_RAD_S, the one speed nothing can raise (code, never config)
 NEAR_VEL = 0.3
 HARD_CEILING = 2.0
+# The head's vendor command (move_head_joint) takes its speed as about a mean, not a peak: measured 12-10 (a 0.3 rad
+# yaw, positions every 10 ms in a parallel thread) commanded 0.30 -> peak 0.75 rad/s, 0.15 -> 0.39. Head commands go
+# out at peak / HEAD_PEAK_RATIO so the real peak stays at the cap (= the profile's head_motion.command_peak_ratio;
+# tests/test_embodiment.py checks they agree). Safety review 12-10, D3.
+HEAD_PEAK_RATIO = 2.6
+
+
+def head_command_vel(peak: float) -> float:
+    """The speed to send move_head_joint for a real peak of `peak` rad/s."""
+    return float(peak) / HEAD_PEAK_RATIO
 # Extra caps: the elbow must not straighten; wrist diamond.
 ELBOW_J4_MAX = -0.1
 WRIST_DIAMOND = 1.92  # |j6| + |j7| per arm

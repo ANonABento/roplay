@@ -84,6 +84,12 @@ speed_caps:
   # 1.5 rad/s) with link points under 1.0 m/s: the flag is the operator's explicit, loud, per-process choice.
   operator_link_speed_m_s: 1.0  # 12-08 user: human speed or faster (human reach peaks ~1-1.5 m/s)
 
+# The head's vendor command (move_head_joint) takes its speed as about a mean, not a peak. Measured 12-10 on the
+# robot (0.3 rad yaw, positions every 10 ms): commanded 0.30 -> peak 0.75 rad/s, 0.15 -> 0.39. Head commands go out
+# at the cap / this ratio (runtime/g2/g2math.HEAD_PEAK_RATIO mirrors it for the Thor scripts; a test pins them).
+head_motion:
+  command_peak_ratio: 2.6   # real peak / commanded (2.5 at 0.30, 2.6 at 0.15: the larger)
+
 # Command lookahead's lead (RealG2, ROPLAY_LOOKAHEAD; roplay/runtime/g2/lead_adapt.py, docs/research/dynamic_speed.md).
 # Robot A/B 12-08 with 78 ms: arm vs plan 66 -> 7 mrad at 1.0 rad/s, 112 -> 16 at 1.5.
 lookahead:

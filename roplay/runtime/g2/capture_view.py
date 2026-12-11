@@ -40,8 +40,8 @@ import cv2
 import numpy as np
 from g2common import HEAD, gdk, health, positions, safe_limits
 
-HEAD_VEL = 0.3  # rad/s (character.py's nod)
-HEAD_VEL_MAX = 0.3  # the robot-wide 0.3 rad/s rule applies to the head too
+HEAD_VEL = 0.3  # rad/s: the head's real PEAK (sent as g2math.head_command_vel: the vendor's speed is about a mean)
+HEAD_VEL_MAX = 0.3  # the robot-wide 0.3 rad/s rule applies to the head too (its peak, measured 12-10)
 HEAD_SETTLE_S = 0.5  # s still after the move before the shot (no motion blur, depth settled)
 HEAD_TOL = 0.01  # rad: the head is there
 
@@ -109,13 +109,18 @@ def done(code: int = 0) -> None:
 
 
 def _head_to(robot, q, vel):
-    """The vendor's head move (character.py's nod), checked by the motion gate first, then waited out."""
+    """The vendor's head move (character.py's nod), checked by the motion gate and the dead-man first (a one-shot
+    command: once sent it runs to the end), then waited out. `vel`: the real peak (rad/s); the vendor is sent
+    g2math.head_command_vel(vel) (12-10: its speed is about a mean, the peak ~2.5x it)."""
     import motion_gate
+    from g2math import HEAD_PEAK_RATIO, head_command_vel
 
     motion_gate.check()
+    motion_gate.require_deadman()
     q0 = positions(robot, HEAD)
-    robot.move_head_joint(list(q), [vel] * 3)
-    t_end = time.time() + 2.0 + 1.5 * max(abs(a - b) for a, b in zip(q, q0)) / vel
+    robot.move_head_joint(list(q), [head_command_vel(vel)] * 3)
+    # (the call blocks until the move ends; this waits out a controller that doesn't: the mean is ~half the peak)
+    t_end = time.time() + 2.0 + 1.5 * HEAD_PEAK_RATIO * max(abs(a - b) for a, b in zip(q, q0)) / vel
     while time.time() < t_end:
         if max(abs(a - b) for a, b in zip(positions(robot, HEAD), q)) < HEAD_TOL:
             break

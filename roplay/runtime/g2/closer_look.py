@@ -51,7 +51,9 @@ AIM_REAL = os.environ.get("ROPLAY_CLOSER_AIM", "0") == "1"  # the real head may 
 # has both spreads).
 FRAMES = 9
 HEAD = ("idx11_head_joint1", "idx13_head_joint3")  # (turn: + left, pitch: + down): the joints the aim moves
-HEAD_VEL_RAD_S = 0.3  # the robot-wide 0.3 rad/s rule, which applies to the head too (capture_view.HEAD_VEL_MAX)
+# the head's MEAN speed over a move, for the time budget: its peak is held at the 0.3 rad/s rule (capture_view sends
+# g2math.head_command_vel), and the vendor's profile averages ~half the peak (measured 12-10: mean/peak 0.47-0.54)
+HEAD_VEL_RAD_S = 0.14
 HEAD_SETTLE_S = 0.5  # capture_view.HEAD_SETTLE_S: still after a move before the shot
 TOL_RES_M = 1e-4  # the tolerance is found to the eyes' own resolution (pose_std is rounded to 0.1 mm)
 CLOSER_LINE = "Taking a closer look."

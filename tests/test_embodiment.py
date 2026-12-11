@@ -16,6 +16,12 @@ def test_profile_matches_robot_scripts():
     for arm in P.arms.values():
         assert P.safety_rules.max_position[arm.joints[3]] == g2math.ELBOW_J4_MAX
     assert all(r.max == g2math.WRIST_DIAMOND for r in P.safety_rules.sum_abs_max)
+    # the head's measured command -> peak ratio (12-10): the Thor scripts send the cap / it
+    from roplay.runtime.g2.profile_extra import section
+
+    head, src = section(P, "head_motion")
+    assert src == "profile" and head["command_peak_ratio"] == g2math.HEAD_PEAK_RATIO
+    assert abs(g2math.head_command_vel(0.3) * g2math.HEAD_PEAK_RATIO - 0.3) < 1e-12
 
 
 @pytest.mark.parametrize("width_mm, angle", [(120, -0.8), (90, -0.6), (60, -0.4), (30, -0.2), (0, 0.0)])

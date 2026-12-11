@@ -20,6 +20,7 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
     "scene_checks": {"table_height_m": (0.40, 1.20), "table_near_x_m": (0.10, 1.00), "table_min_size_m": 0.20,
                      "bin_min_opening_m": 0.05, "item_off_table_m": 0.03, "reach_margin_m": 0.10,
                      "max_look_age_s": 120.0, "table_jump_warn_m": 0.03},
+    "head_motion": {"command_peak_ratio": 2.6},
     "contact_watch": {"track_rad": 0.03, "torque_nm": 8.0, "n_ticks": 3,
                       "provenance": "code default (twin numbers, unvalidated)"},
 }

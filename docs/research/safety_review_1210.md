@@ -64,6 +64,9 @@ command that STOP can't halt, and it needs no dead-man (F1-F3).
 - Head moves need the dead-man like the arms.
 - Re-measure on the robot.
 **Decide:** yes / no, and whether the head's cap should be 0.3 or follow the arms' classes (D1).
+**Done 12-10 (user: go):** head commands go out at the cap / 2.6 (profile `head_motion.command_peak_ratio`,
+mirrored in `g2math.HEAD_PEAK_RATIO`, a test pins them) and need the dead-man (`capture_view._head_to`, the nod).
+Time budgets use the head's real mean (~0.14 rad/s). To do: re-measure on the robot (the same 0.3 rad turn).
 
 ### D4. Side sweep on by default (after D3)
 **Now:** off until a robot check (E11). Checked 12-10: it works and reaches what the forward look couldn't.
