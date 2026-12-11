@@ -122,6 +122,13 @@ safety_rules:
   sum_abs_max:                # |a| + |b| <= value
     - {joints: [idx26_arm_l_joint6, idx27_arm_l_joint7], max: 1.92}
     - {joints: [idx66_arm_r_joint6, idx67_arm_r_joint7], max: 1.92}
+  # The vendor's head command (move_head_joint) refuses a target past 0.9 x the reported limit: robot 12-12, a nod's
+  # idx13_head_joint3 target 0.4827 refused "out of bounds [-0.4712, 0.4712]" (0.9 x 0.5236; the vendor's
+  # mc_impl_config.json lists 0.5236). Measured on joint 3; joints 1 and 2 go through the same command and check.
+  command_share:
+    idx11_head_joint1: 0.9
+    idx12_head_joint2: 0.9
+    idx13_head_joint3: 0.9
 
 # Reported joint limits (rad). Margin is applied by the safety layer, not here.
 joints:

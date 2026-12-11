@@ -251,6 +251,55 @@ def test_an_arm_and_head_gesture_streams_the_arm_and_moves_the_head_beside_it(ri
     assert robot.tube is None  # the tube around the plan was taken away after
 
 
+def test_the_head_send_and_the_arm_ticks_never_reach_the_vendor_at_once(rig):
+    """The GDK is not safe from two threads (gesture_player GDK_LOCK_NOTE, robot 12-12 "response uuid mismatch" then
+    SIGSEGV): a head move sent while an arm tick is in the vendor would overlap; with the lock none does."""
+    import threading
+
+    arm, _, gate, robot = rig
+    inside, overlaps = threading.Lock(), []
+    servo, head = arm.joint_servo_control, arm.move_head_joint
+
+    def guarded(fn, hold_s):
+        def call(*a):
+            if not inside.acquire(blocking=False):
+                overlaps.append(fn.__name__)
+                return fn(*a)
+            try:
+                t_end = time.monotonic() + hold_s  # a vendor call that takes a while (a real wait: the rig's sleeps
+                while time.monotonic() < t_end:    # are simulated) widens any window two threads could share
+                    pass
+                return fn(*a)
+            finally:
+                inside.release()
+        return call
+
+    arm.joint_servo_control = guarded(servo, 0.002)
+    arm.move_head_joint = guarded(head, 0.003)
+    names = HEAD + R_ARM
+    rows = np.hstack([_swing(robot, HEAD, 0.06, 400, col=0), _swing(robot, R_ARM, 0.05, 400)])
+    rec = GP.play(robot, _plan(robot, names, rows), _cfg())
+    assert rec["ok"], rec["why"]
+    assert len(arm.head_moves) > 1 and overlaps == []
+    assert rec["head"]["send_ms"]["n"] == len(arm.head_moves) and rec["head"]["send_ms"]["max"] >= 3.0
+
+
+def test_the_head_keeps_inside_the_vendors_command_range():
+    """The vendor refuses a head target past 0.9 x its reported limit (robot 12-12: 0.4827 refused, bound 0.4712);
+    safe_range keeps inside that as well as inside the margin, and the other joints keep their margin alone."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.robot.safety import position_violations
+
+    P = load_profile("agibot_g2_omnipicker")
+    lo, hi = P.joints["idx13_head_joint3"]
+    share = P.safety_rules.command_share["idx13_head_joint3"]
+    assert P.safe_range("idx13_head_joint3") == pytest.approx((lo * share, hi * share))
+    assert position_violations(P, {"idx13_head_joint3": 0.4827})  # the nod's refused target is outside now
+    a_lo, a_hi = P.joints["idx21_arm_l_joint1"]
+    m = P.control.limit_margin_rad
+    assert P.safe_range("idx21_arm_l_joint1") == pytest.approx((a_lo + m, a_hi - m))
+
+
 # --- a twin rehearsal, then the robot ---------------------------------------------------------------------------------
 def _manifest(robot, name, names, amp_col, amp, real_ok):
     """A hand-made gesture over `names`, starting from the robot's own pose (no way in), timed under the NEAR caps."""

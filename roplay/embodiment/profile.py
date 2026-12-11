@@ -164,6 +164,9 @@ class SumAbsRule(BaseModel):
 class SafetyRules(BaseModel):
     max_position: Dict[str, float] = Field(default_factory=dict)
     sum_abs_max: List[SumAbsRule] = Field(default_factory=list)
+    # joint -> the share of its reported limits the vendor's own command check accepts (it refuses a target past
+    # share x limit, the limits scaled about zero); safe_range keeps inside it as well as inside the margin.
+    command_share: Dict[str, float] = Field(default_factory=dict)
 
 
 class ArmSpec(BaseModel):
@@ -261,6 +264,11 @@ class EmbodimentProfile(BaseModel):
         for j in self.safety_rules.max_position:
             if j not in known:
                 raise ValueError(f"safety rule on unknown joint {j}")
+        for j, share in self.safety_rules.command_share.items():
+            if j not in known:
+                raise ValueError(f"command_share on unknown joint {j}")
+            if not 0.0 < share <= 1.0:
+                raise ValueError(f"command_share of {j} must be in (0, 1], got {share}")
         for rule in self.safety_rules.sum_abs_max:
             if any(j not in known for j in rule.joints):
                 raise ValueError(f"sum_abs rule on unknown joints {rule.joints}")
@@ -276,10 +284,13 @@ class EmbodimentProfile(BaseModel):
         return self
 
     def safe_range(self, joint: str) -> Tuple[float, float]:
-        """Reported limits shrunk by the margin, then capped by per-joint rules."""
-        lo, hi = self.joints[joint]
+        """Reported limits shrunk by the margin and kept inside the vendor's command check, then capped by per-joint
+        rules."""
+        lo0, hi0 = self.joints[joint]
         m = self.control.limit_margin_rad
-        lo, hi = lo + m, hi - m
+        lo, hi = lo0 + m, hi0 - m
+        if (share := self.safety_rules.command_share.get(joint)) is not None:
+            lo, hi = max(lo, lo0 * share), min(hi, hi0 * share)
         if joint in self.safety_rules.max_position:
             hi = min(hi, self.safety_rules.max_position[joint])
         return lo, hi

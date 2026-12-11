@@ -327,12 +327,20 @@ def head_moves(plan: Plan, cols: Sequence[int], cap: float, ratio: float, cfg: D
     return out
 
 
+# GDK_LOCK_NOTE: the vendor's GDK is not safe for calls from two threads at once. Robot 12-12: the wave's head thread
+# sent its first move_head_joint (which fetches the vendor's config) 4 ms before the arm stream's first
+# joint_servo_control; the config reply came back "response uuid mismatch", the head move failed, and the next try
+# crashed the player (SIGSEGV) at the same point. The nod (head alone, one thread) fetched it fine. So the head's
+# vendor call and each arm tick share one lock: a head send holds the arm stream for its duration (recorded).
 class VendorHead:
     """The vendor's head move on a RealG2's GDK handle (capture_view.py _head_to): checked by the gate and the dead-man
     before it is sent (it runs to its end once sent), then waited out until the head is within head_at_tol_rad."""
 
-    def __init__(self, robot, names: Sequence[str], ratio: float, cfg: Dict[str, Any], gate):
+    def __init__(self, robot, names: Sequence[str], ratio: float, cfg: Dict[str, Any], gate,
+                 gdk_lock: Optional[threading.Lock] = None):
         self.r, self.names, self.ratio, self.cfg, self.gate = robot, list(names), float(ratio), cfg, gate
+        self.gdk_lock = gdk_lock or threading.Lock()  # shared with the arm stream (GDK_LOCK_NOTE)
+        self.send_s: List[float] = []  # each move_head_joint call's time (it holds the arm stream meanwhile)
 
     def read(self) -> List[float]:
         return [float(x) for x in self.r.joint_positions(self.names)]
@@ -344,7 +352,10 @@ class VendorHead:
             time.sleep(0.02)
         if why := self.gate.deadman():
             raise self.gate.MotionStopped(why)
-        self.r.robot.move_head_joint([float(x) for x in target], [float(peak) / self.ratio] * len(self.names))
+        with self.gdk_lock:
+            t0 = time.monotonic()
+            self.r.robot.move_head_joint([float(x) for x in target], [float(peak) / self.ratio] * len(self.names))
+            self.send_s.append(time.monotonic() - t0)
         t_end = time.monotonic() + float(self.cfg["head_move_lead_s"]) + est_s
         tol = float(self.cfg["head_at_tol_rad"])
         while True:
@@ -494,6 +505,9 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
 
     def done(ok: bool, why: str, fatal: bool = False, kind: str = "") -> Dict[str, Any]:
         rec.update(ok=ok, why=why, fatal=fatal, ended=time.time())
+        if sends := getattr(head, "send_s", None):  # how long each head send held the arm stream (GDK_LOCK_NOTE)
+            rec.setdefault("head", {})["send_ms"] = {"n": len(sends), "max": round(1e3 * max(sends), 2),
+                                                     "mean": round(1e3 * sum(sends) / len(sends), 2)}
         if not ok:
             rec["abort"] = {"kind": kind or "refused", "why": why, "at_tick": prog.k if prog else None}
         return rec
@@ -523,7 +537,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
     moves = head_moves(plan, head_cols, float(use["cap_rad_s"]), ratio, cfg) if head_cols else []
     rec["head"] = {"moves": len(moves), "command_peak_ratio": ratio,
                    "peaks_rad_s": sorted({round(m.peak, 3) for m in moves})[-3:]}
-    head = head or (VendorHead(robot, [plan.names[k] for k in head_cols], ratio, cfg, gate) if moves else None)
+    gdk_lock = getattr(head, "gdk_lock", None) or threading.Lock()
+    head = head or (VendorHead(robot, [plan.names[k] for k in head_cols], ratio, cfg, gate, gdk_lock) if moves else None)
     prog = Progress(plan, float(cfg["progress_every_s"]), on_progress)
     recorder = Recorder(robot, plan, float(cfg["record_hz"]))
     stop = threading.Event()
@@ -572,13 +587,15 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 for k, row in enumerate(rows):
                     if head_err:
                         raise head_err[0]
-                    robot.servo(names, row.tolist())
+                    with gdk_lock:  # GDK_LOCK_NOTE
+                        robot.servo(names, row.tolist())
                     rec["moved"] = True
                     prog.k = k
                     prog.state = "moving"
                     recorder.sample(k)
                     prog.tell()
-                robot.end_servo()
+                with gdk_lock:
+                    robot.end_servo()
                 if th is not None:  # the head's last moves (it may trail the arm: its vendor moves are slower)
                     th.join(timeout=head_bound + float(cfg["head_move_lead_s"]))
                     if th.is_alive():
@@ -637,7 +654,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         if moves:
             gate.head_still()
         try:
-            robot.end_servo()
+            with gdk_lock:
+                robot.end_servo()
         except Exception:  # noqa: BLE001
             pass
     out["tracking"] = recorder.summary(parts)
