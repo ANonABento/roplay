@@ -214,6 +214,14 @@ def test_twin_eyes_kept_frame_names_as_a_look_does(tmp_path):
     assert abs(look_time(kept.scene) - eyes.kept["t0"]) < 1e-3  # its capture time is the frame's
 
 
+def test_an_aged_ready_look_keeps_its_plans_for_the_new_look_to_confirm():
+    sess = SimpleNamespace(_moves=3, real=False, look_secs=[])
+    pl = rp.ReadyPlanner(sess, relook_s=10.0)
+    lk = {"moves": 3, "t": time.time() - 60, "paused": False, "scene": None}
+    assert pl.stale(lk) and pl._only_old(lk)  # too old to keep using: look again, but confirm its plans
+    assert not pl._only_old(dict(lk, moves=4)) and not pl._only_old(dict(lk, paused=True))
+
+
 def test_d8_read_back_while_moving_is_off_by_default_and_needs_clear_words():
     from roplay.orchestrator import readback as R
 

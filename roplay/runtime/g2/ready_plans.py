@@ -699,8 +699,8 @@ class ReadyPlanner:
         """One piece of background work (a look, or one rehearsal). False: nothing to do."""
         why = self.stale(self.look)
         if why:
-            if self.look is not None:
-                self._drop_look(why)
+            if self.look is not None and not self._only_old(self.look):
+                self._drop_look(why)  # (only aged: its plans stay, for the new look to confirm or drop)
             return self._take_look()
         job = self._next_job()
         if job is None:
@@ -712,6 +712,17 @@ class ReadyPlanner:
             return False
         self.state = f"rehearsing {job[0]} ({job[1]!r}{', ending at a ready pose' if job[2] else ''})"
         self._plan(*job)
+        return True
+
+    def _only_old(self, lk: Dict[str, Any]) -> bool:
+        """The ready look is stale only by its age (nothing moved, no PAUSE, after the last motion): its plans may still
+        be confirmed on a new look."""
+        if lk["moves"] != self.t._moves or lk.get("paused"):
+            return False
+        if self.t.real and lk.get("scene"):
+            from roplay.runtime.g2.freshlook import check_look
+
+            return bool(check_look(lk["scene"], max_age_s=float("inf"))["ok"])
         return True
 
     def _drop_look(self, why: str) -> None:
