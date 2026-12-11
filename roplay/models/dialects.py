@@ -31,7 +31,7 @@ from __future__ import annotations
 import json
 import re
 from dataclasses import dataclass, field
-from typing import Dict, Iterable, Tuple
+from typing import Dict, Iterable, Optional, Tuple
 
 _TOOL_TAG = re.compile(r"<tool_call>\s*(\{.*?\})\s*</tool_call>", re.S)
 _THINK = re.compile(r"<think>.*?</think>", re.S)
@@ -206,3 +206,22 @@ def dialect(name=None) -> Dialect:
         return DIALECTS[name or "auto"]
     except KeyError:
         raise KeyError(f"unknown brain dialect {name!r}; have {sorted(DIALECTS)}") from None
+
+
+# A call to an offered tool written in backticks after the line, on the same line: "Hi! `act(clip='wave')`" (Gemma 4,
+# the side talk's own request, twin 2026-12-10: the call was spoken and never played). Not part of `parse_message`,
+# whose replies are held byte for byte to the old parser on the stored corpus; a caller that sees it opts in.
+_INLINE_CALLS = ((re.compile(r"`([a-z_]+)\(([^()`\n]*)\)`"), _TEXT_ARG),
+                 (re.compile(r"`([a-z_]+)\s*\{([^{}`\n]*)\}`"), _BRACE_ARG))
+
+
+def inline_call(text: str, tool_names: Iterable[str]) -> Tuple[str, Optional[str], Dict[str, str]]:
+    """(the text without the call, the tool, its args) for the first backticked call to one of `tool_names` in `text`;
+    (text, None, {}) when there is none. Prose with brackets is never a call (backticks and an offered tool only)."""
+    names = set(tool_names)
+    for pat, arg in _INLINE_CALLS:
+        for m in pat.finditer(text or ""):
+            if m.group(1) in names:
+                args = {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in arg.findall(m.group(2))}
+                return (text[:m.start()] + text[m.end():]).strip(), m.group(1), args
+    return text, None, {}

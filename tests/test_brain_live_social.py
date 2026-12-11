@@ -197,3 +197,26 @@ def test_watcher_cooldown_blocks_a_second_wave():
     up = (320 - 55.0, 140.0)
     seq = [(k * 0.1, _person()) for k in range(15)] + [(1.5 + k * 0.1, _person(wrist=up)) for k in range(30)]
     assert [e.kind for e in _feed(Watcher(), seq)] == [WAVED]
+
+
+def test_side_talk_plays_a_gesture_written_inline_and_reads_the_activity_in_words():
+    from roplay.orchestrator.decider import Decision
+    from roplay.orchestrator.next.interrupts import SideTalk, doing_words
+    from roplay.orchestrator.reflex import Line
+
+    class Dec:
+        def decide(self, msgs, tools):
+            self.system = msgs[0]["content"]
+            return Decision("Hi! `act(clip='wave')`")
+
+    said, dec = [], Dec()
+    st = SideTalk(dec, "Persona.", said.append)
+    st.answer(Line("Hi there!", 1.0), 2.0, "pick:reach:can_0")
+    st.tick(10.0)
+    assert said == ["Hi!"] and st.done[0].gesture == "wave"
+    assert "You are busy: pick the can (step: reach)." in dec.system
+    assert doing_words("discard:carry:sock_roll_0") == "discard the sock roll (step: carry)"
+    assert doing_words("") == "a task" and doing_words("go_to:table") == "go to table"
+    st2 = SideTalk(type("D", (), {"decide": lambda self, m, t: Decision("Use `print(x)` here.")})(), "P.", said.append)
+    st2.answer(Line("Hm?", 1.0), 2.0, "")
+    assert st2.queue[0].said == "Use `print(x)` here." and st2.queue[0].gesture == ""
