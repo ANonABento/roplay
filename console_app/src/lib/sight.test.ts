@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { didText, frameUrl, gateText, gestureOf, sightMarker, skipText, startedBy, timeText } from './sight'
+import { didText, frameUrl, gateText, gestureOf, headSkip, sightMarker, skipText, startedBy, timeText } from './sight'
 
 describe('sight', () => {
   it('marks only a glance that acted', () => {
@@ -15,6 +15,12 @@ describe('sight', () => {
     expect(skipText({ sight: 'skip', why: 'nothing changed nearby', n: 3 })).toBe('skipped: nothing changed nearby ×3')
     expect(skipText({ sight: 'skip', why: 'busy: speaking', n: 1 })).toBe('skipped: busy: speaking')
     expect(skipText({ sight: 'skip', why: 'cooldown' })).toBe('skipped: cooldown')
+    // the head not the glance's (roplay.social.head_owner)
+    const held = { sight: 'skip', why: "head in use: the eyes' look", holder: "the eyes' look", held_s: 4, n: 12 }
+    expect(skipText(held)).toBe("skipped: head in use: the eyes' look, 4.0 s ×12")
+    expect(skipText({ sight: 'skip', why: 'head moving', speed: 0.3 })).toBe('skipped: head moving')
+    expect(headSkip(held) && headSkip({ sight: 'skip', why: 'head settling' })).toBe(true)
+    expect(headSkip({ sight: 'skip', why: 'busy: speaking' }) || headSkip({ sight: 'glance', why: 'near change' })).toBe(false)
     expect(startedBy('near change')).toBe('near change')
     expect(startedBy('trigger: hand_up')).toBe('hand up')  // a pose-era line still reads
     expect(gateText({ sight: 'glance', near: 0.234, change: 0.0081 })).toBe('near 23.4% · changed 0.8%')

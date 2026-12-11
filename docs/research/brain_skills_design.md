@@ -1473,7 +1473,7 @@ after it answered "nothing"); the wave in words as then.
    camera's auto-exposure: count "nothing changed nearby" vs glances over 10-20 minutes with people walking past.
 4. **The own-body mask** on real frames (the self filter's pad is the eyes' 3 cm; 6 cm on the wrist camera modules).
 5. A head-camera frame stream for the lane on the real robot (W5) does not exist yet: with `ROPLAY_SIGHT=1` on the
-   real arm the lane still stays off and says so.
+   real arm the lane still stays off and says so. (Built in the third round, below: the head feed and head ownership.)
 
 ### Not verified
 
@@ -1490,3 +1490,107 @@ pose gate), console `src/lib/sight.test.ts` (the new skip reasons, `gateText`).
     python -m roplay.social.near_bench depth | noise | fill | score --out results/social/glance_near_1210.json
     python -m roplay.social.near_twin --out results/social/glance_near_twin_1210.json --frames ~/roplay_data/social/near_twin_1210
     python -m roplay.social.greeting --sense glance --bow after_reply --walker 3.5 --out ~/roplay_data/social/greeting_glance_near_1210
+
+## The glance on the real head: a frame feed and who owns the head (2026-12-10, third round)
+
+Branch `glance-head-feed` (off `g2-runtime` 4b696b3). It follows the user's head-ownership decision (above): idle,
+the glance owns the head; during a task, the task or action that uses the head holds it, and the glance takes over
+again once the head is free. This closes W5 (a head-camera frame stream for the lane on the real robot) in code.
+Nothing ran on the robot or the Thor. No frame left this Mac, and the tests use synthetic frames only.
+
+### The frame feed (`roplay/runtime/g2/head_feed.py`)
+
+- **One camera owner.** The voice process already holds the GDK (`table_live._real_robot`: one `gdk()` for the
+  process's life). `RealG2.head_camera()` (new, +9 lines) opens that process's one GDK `Camera`, for head colour and
+  depth only, as `console/feed.py` opens its camera groups. It is never closed, because `close_camera` could stop the
+  camera for every process. The in-hand check (`sees_in_hand`) used to open its own `g.Camera()` lazily. It now uses
+  the same object. The eyes' looks and the drop check keep their own one-shot `capture_view.py` child process, which
+  is not a stream: a process per frame at 10 Hz is not an option. W5's "the eyes' capture hands frames over" therefore
+  became "the voice process's camera, shared".
+- **A read** happens at the lane's rate (`near.rate_hz`, 10 Hz), and only while the lane looks. It reads the newest
+  colour frame (`get_latest_image`, no wait, as `feed.py` polls), then the depth frame nearest the colour frame's
+  stamp (`get_nearest_image`, `cam_snap.py`'s pairing; the depth is registered to colour by the driver). The
+  joints come from the same GDK Robot handle right after. Frames are decoded as `capture_view.py` decodes them (raw
+  RGB or JPEG; Z16 or PNG) and copied, because the GDK may reuse its buffer. A pair whose depth is more than one frame
+  period from its colour frame is dropped. Frames are stamped on the lane's clock at the read; the camera's stamps
+  are kept only for the age statistic, because they come from another clock.
+- **Measured on the robot, logged.** Every 60 s the feed writes a plain-text line, `[voice] sight   feed: <frames/s>
+  ... decode p50/p90 ... age p50/p90 (wall - camera stamp)`. These are the robot-day numbers for the camera rate and
+  the latency. Numbers: `configs/social/head.yaml` `feed`.
+- **No reads during a pick.** While the arms move (`blind_when_arms_move`) or the head is not the glance's, the lane
+  reads no frame. On the Thor, no JPEG is decoded in the voice process while a servo segment streams.
+
+### Who owns the head (`roplay/social/head_owner.py`)
+
+```
+ HeadOwner     the one register of holders: Hold(who, since). Claimed explicitly (`with owner.holding("..."):`) or
+               polled from sources: another process's head move (motion_gate.head_busy(): an eyes look's sweep / aim
+               and its way back; the holder is the text before ", back in", so its `since` stays put), and the eyes'
+               look in this process (TableLive._eyes_lock). The glance is never a holder.
+ HeadArbiter   per lane tick, in this order:
+                 held                              -> "head in use: <who>"  (the log line carries holder + held_s)
+                 head/torso joint speed > 0.065 rad/s -> "head moving"
+                 turned > 6.5 mrad since the view's reference pose (a slow drift) -> "head moved"
+                 still for less than 0.5 s          -> "head settling"
+                 else free
+ SightLane     not free -> drop every frame kept, rebase the near gate (its next view is the reference), log the skip,
+               and keep the conversation's quiet gap running. Free -> as before.
+```
+
+- **Thresholds and their sources** (`configs/social/head.yaml`). Half a pixel of the near gate's grid: f_grid =
+  305.44 x 160 / 640 = 76.4 px/rad. A drift of 0.5 / 76.4 = 6.5 mrad shifts the gate's view by half a grid pixel,
+  and 0.065 rad/s does the same between two frames the lane looks at (0.1 s). Settle: 0.5 s, `capture_view.py`
+  `HEAD_SETTLE_S` (the eyes' "still after the move before the shot", robot 12-11). The joints checked are the profile
+  groups `head` and `body`: a torso lean or turn moves the camera too, and a joint's angle stands in for the camera's
+  turn.
+- **A head move never reads as a change.** The near gate used to rebase after the robot's own motion, but the
+  strip's older frames (taken during the motion) were still compared with the new reference. The robot glanced at
+  its own move as soon as it stopped. This held for the arms as well: `tests/test_head_owner.py` reproduces both with
+  the frame drop switched off. The lane now drops its frames whenever the robot itself moves (head not free, or arms
+  moving with `blind_when_arms_move`). The twin paths get the fix too.
+- **Where a task claims the head.** In a live session, `table.head_owner` is set by `sight_live.attach`:
+  `with table.head_owner.holding("closer look"): ...`. In the twin, `head_arbiter(robot, clock)` gives the lane's
+  `.owner`. No task in `tools.py`, `sim/skills.py` or `rehearsed.py` claims it yet (those files were not touched). Head
+  use today is the eyes' (its lock, the motion gate's record); a pick's arms are the policy's "own arms moving".
+
+### Switches
+
+`ROPLAY_SIGHT=1` now starts the lane on the real arm as well, on the head feed. It stays OFF by default on the voice
+path (`sight_live.attach`) until robot day. The twin builders add the head arbiter with the twin's joints (no other
+holders there). Console Sight view: head skips are amber, "skipped: head in use: the eyes' look, 4.0 s ×12"
+(`headSkip`, `skipText`).
+
+### Follow-up, not built: gaze
+
+The glance turning the head toward a person, to keep them in view or to look at whoever spoke, is not built. That
+would make the glance a holder of the head (a head move, the gate rebased after it), with the same arbitration
+against tasks.
+
+### Must be checked on robot day
+
+1. **The camera rate on the Thor:** the feed line's frames/s at `near.rate_hz` 10 (the camera's 30 Hz), how often
+   "same" (no new frame) or "no depth" occurs, and the decode time (JPEG at 640 x 400) on the Thor's 3 cores. Also
+   check that the voice process's servo gaps (`[servo]` p99) do not change with sight on and idle.
+2. **The head-still threshold:** the head's joint readings at rest (encoder noise against 0.065 rad/s and 6.5 mrad),
+   how long the head really rings after an eyes sweep (against the 0.5 s settle), and the torso joints at rest.
+3. **Latency:** the feed's age (wall minus the camera stamp, if the clocks agree) and the time from a person's move to
+   the glance's start.
+4. That `g.Camera([kHeadColor, kHeadDepth])` in the voice process coexists with `capture_view.py`'s and the
+   console feed's cameras (`feed.py` drops its own, never closes it), and that a GDK camera read from the sight thread
+   is safe next to the servo thread's joint reads.
+
+### Not verified
+
+- Nothing ran on the robot or the Thor. The GDK calls (`get_latest_image`, `get_nearest_image`, `Camera([...])`) are
+  the ones `feed.py`, `cam_snap.py` and `capture_view.py` already use on the robot. The feed itself was exercised on a
+  fake camera only (raw RGB and JPEG colour, Z16 depth, a skewed pair, no frame yet).
+- The in-hand check (`ROPLAY_IN_HAND=1`, off by default) now opens a camera for head colour and depth instead of all
+  cameras. It reads head depth only, but this is not run on the robot.
+
+Tests: `tests/test_head_owner.py` (12: the owner and its sources, the derived thresholds, the arbiter; a task
+holding the head means no glance and "head in use: ..." with holder and held_s, with glances resuming after the
+release, the settle and a fresh strip; a head turn means no false change, against a control that glances without
+the arbiter; frames from an arm move are dropped; the feed on a fake camera; the real-arm attach on the shared
+camera, no frame read while held); console `src/lib/sight.test.ts` (head skips).
+
+    pytest -q tests/test_head_owner.py tests/test_sight.py tests/test_near_gate.py

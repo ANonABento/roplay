@@ -474,10 +474,10 @@ class RealG2:
             from roplay.perception.in_hand import InHand
 
             g = self.g2.g
-            if getattr(self, "_cam", None) is None:
-                self._cam, self._in_hand = g.Camera(), InHand(self.profile)
+            if getattr(self, "_in_hand", None) is None:
+                self._in_hand = InHand(self.profile)
             self.wait(0.3)  # a frame from after the arm stopped
-            img = self._cam.get_latest_image(g.CameraType.kHeadDepth, 2000)
+            img = self.head_camera().get_latest_image(g.CameraType.kHeadDepth, 2000)
             depth = np.frombuffer(bytes(img.data), np.uint16)
             if depth.size == img.height * img.width:
                 depth = depth.reshape(img.height, img.width)
@@ -500,6 +500,15 @@ class RealG2:
             return None
         self._record("in_hand_check", **res)
         return bool(res["held"])
+
+    def head_camera(self):
+        """This process's one GDK Camera for the head colour + depth (opened on first use, as console/feed.py opens
+        its groups; never closed: close_camera could stop it for every process). Shared by the in-hand check and the
+        sight lane's frames (roplay.runtime.g2.head_feed): never a second Camera in this process."""
+        if getattr(self, "_cam", None) is None:
+            g = self.g2.g
+            self._cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
+        return self._cam
 
     def believe_item_at(self, item: str, bottom_world, yaw: Optional[float] = None) -> None:
         """Mirror only: the item now stands with its bottom centre at this point (where it was let go,

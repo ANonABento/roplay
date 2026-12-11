@@ -1,0 +1,43 @@
+# Who owns the head, and when the glance may take a head-camera frame (roplay.social.head_owner); the real robot's
+# head-camera frames for the sight lane (roplay.runtime.g2.head_feed).
+#
+# User decision 2026-12-10 (docs/research/brain_skills_design.md, "Decided (user, 2026-12-10)"): idle, the glance owns
+# the head; during a task, the running task or action owns it for as long as it uses it; once the head is free, the
+# glance takes over again. The lane takes a frame only when nobody holds the head AND the head is still. A frame taken
+# while the head was held or moving never reaches the near gate: the lane drops the frames it kept and the gate takes
+# the first still view after as its new reference (a head turn changes the whole view; it is not the person's change).
+
+joints: [head, body]          # profile groups whose joints carry the head camera (configs/robots/*.yaml `groups`): the
+                              # head's three and the torso's five (a lean or a waist turn moves the camera as well)
+camera: head_color            # whose intrinsics the still thresholds are derived from (the near gate's colour camera)
+
+still:                        # the head counts as still when BOTH hold (and has been for settle_s)
+  max_shift_grid_px: 0.5      # the most a head move may shift the view, in pixels of the near gate's grid (glance_policy
+                              # near.grid_px over the camera's width): under half a grid pixel the gate's own grey / depth
+                              # thresholds see no edge move. The two limits below are derived from it when null:
+  max_speed_rad_s: null       # null: max_shift_grid_px / (f_grid / near.rate_hz), f_grid = min(fx, fy) x grid_px / width
+                              # = 0.5 / (305.44 x 160 / 640 x 0.1 s) = 0.065 rad/s at 10 Hz (configs/robots/
+                              # agibot_g2_omnipicker.yaml head_color intrinsics): the view moves under half a grid pixel
+                              # between two frames the lane looks at. A joint angle stands in for the camera's turn (exact
+                              # for the head's yaw and pitch; a torso joint also shifts the camera, read as its angle)
+  max_drift_rad: null         # null: max_shift_grid_px / f_grid = 0.0065 rad: the most the head may have turned since the
+                              # gate's reference view, however slowly (a slow move the speed test cannot see)
+  settle_s: 0.5               # still this long after a move before a frame counts: capture_view.py HEAD_SETTLE_S (the
+                              # eyes' "still after the move before the shot: no motion blur, depth settled", robot 12-11)
+  busy_who_cut: ", back in"   # motion_gate.head_busy() says "<who> pid <n>, back in ~2 s": the holder is the part before
+                              # this (the countdown changes every read; the holder does not)
+
+# --- the real robot's head frames (roplay.runtime.g2.head_feed.HeadFeed) ------------------------------------------
+# One GDK Camera in the voice process (RealG2.head_camera(): the one the in-hand check uses), never a second one; the
+# colour frame and the depth frame nearest its stamp (cam_snap.py's pairing), the joints read right after on the same
+# GDK Robot handle. Read only while the lane looks (the head free and still, the arms still): nothing is decoded while
+# a pick streams.
+feed:
+  color_wait_ms: 0            # get_latest_image's wait: 0 = the newest frame now or none (console/feed.py polls the same
+                              # way; the lane asks at near.rate_hz, the camera delivers 30 Hz)
+  depth_wait_frames: 1.0      # get_nearest_image may wait this many depth frame periods (profile head_depth rate_hz)
+                              # for the depth frame of the colour frame's moment
+  pair_skew_frames: 1.0       # the depth frame must be within this many frame periods of the colour one, else the pair is
+                              # dropped (a colour + depth pair from different moments would show a change that is not there)
+  stats_every_s: 60.0         # a "[voice] sight   feed: ..." line this often (frames read, decode time, frame age):
+                              # the robot-day numbers for the camera rate and latency

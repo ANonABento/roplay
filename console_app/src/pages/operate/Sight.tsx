@@ -1,10 +1,11 @@
 /* Sight (debug): every glance the robot took, from the voice log's sight lines. A glance is a brain turn triggered by
    sight: the frame strip it was shown (served from this console's own data folder), what it answered, how long it
    took, what the near gate saw (the share of the view within R, the share that changed); and every glance skipped,
-   with the reason ("nothing changed nearby", "busy: ...", "cooldown"). */
+   with the reason ("nothing changed nearby", "busy: ...", "cooldown"; the head not the glance's, marked: "head in use:
+   <who>, <s>", "head moving", "head settling"). */
 import { useLayoutEffect, useRef, useState } from 'react'
 import { model } from '../../lib/conv'
-import { didText, frameUrl, gateText, skipText, startedBy, timeText, type SightRec } from '../../lib/sight'
+import { didText, frameUrl, gateText, headSkip, skipText, startedBy, timeText, type SightRec } from '../../lib/sight'
 
 function Frames({ r }: { r: SightRec }) {
   const fs = r.frames || []
@@ -15,7 +16,7 @@ function Frames({ r }: { r: SightRec }) {
 
 function Row({ r }: { r: SightRec }) {
   const gate = gateText(r)
-  if (r.sight === 'skip') return <div className="sg-row skip">
+  if (r.sight === 'skip') return <div className={'sg-row skip' + (headSkip(r) ? ' head' : '')}>
     <span className="t">{r.ts}</span><span className="what">{skipText(r)}</span>
     <span className="sg-g">{gate}</span></div>
   if (r.sight === 'note') return <div className="sg-row note"><span className="t">{r.ts}</span><span className="what">note: {r.note}</span></div>
