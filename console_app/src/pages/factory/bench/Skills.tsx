@@ -4,20 +4,24 @@
    the last change (the space, the speed, a parameter, a box) and kept by its settings, so going back is instant. The
    latest twin run is the rehearsal Play on robot asks for. A skill the bench cannot run says so. */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { feed } from '../../../lib/feed'
 import { useJson } from '../../../lib/http'
 import { send } from '../../../lib/link'
 import { useStore } from '../../../lib/store'
 import { robotView } from '../../../lib/robot3d'
-import { Seg } from '../../../ui/util'
+import { Seg, useWant } from '../../../ui/util'
 import { BENCH, PLAY_POLL_MS, RUN_POLL_MS, postJson, type Catalog, type Entry, type Frames, type PlayState, type RunView, type SceneMsg, type SkillDetail, type Tape } from './api'
 import { bench3, Player } from './benchview'
-import { CHIPS, boxNames, chipCount, chipOf, defaults, filterEntries, fmt, freeName, isSavedTape, pairNames, rateText, specKey, specOf, type Chip, type Settings } from './logic'
+import { CHIPS, boxNames, chipCount, chipOf, defaults, filterEntries, fmt, freeName, isSavedTape, liveJoints, pairNames, rateText, specKey, specOf, type Chip, type Settings } from './logic'
 import { AboutBox, Obstacles, OutcomeBox, ParamsBox, PlayBox, SpaceBox, SpeedBox, toneOf, type Shown } from './Panels'
 
 const RATES = [1, 2, 5, 10, 20]   // playback rates: 1 is real time (judge a motion there), faster to skim a slow one
 const SETTLE_MS = 600             // a twin run starts this long after the last change of a setting
 const TAPE_BASE = [0, 0, 0, 1, 0, 0, 0]  // a saved tape has no twin: no scene bodies to place (x y z qw qx qy qz)
 const KIND_WORDS: Record<string, string> = { gesture: 'gesture', planned: 'planned action', learned: 'learned action', other: 'brain tool' }
+const JOINTS_HZ = 2, LIVE_HZ = 30  // the joint feed: enough to take the robot's pose as a start; the robot playing, live
+const PLAYING = ['starting', 'moving', 'paused']  // a robot play's progress states while it runs (gesture_player.Progress)
+const PROGRESS_STALE_S = 3  // a progress line older than this is not a play running (the player went away)
 
 interface Slot { view: RunView; frames: Frames }
 /** What the view plays: a saved tape or a twin run (live: its frames are still coming), of one skill. */
@@ -78,6 +82,11 @@ export function Skills({ initial }: { initial?: string | null }) {
   const host = useRef<HTMLDivElement>(null)
   const player = useMemo(() => new Player(), [])
   const model = useStore(x => x.model), lost = useStore(x => x.lost)
+  // a gesture playing on the robot: the view shows the real arm (the live joint feed) and the twin's plan as a ghost
+  const prog = useStore(x => x.skillProgress), homing = useStore(x => x.session.homing)
+  const playingNow = !!(prog && PLAYING.includes(prog.state) && Date.now() / 1000 - prog.at < PROGRESS_STALE_S) || /^playing /.test(homing || '')
+  useWant(() => ({ hz: playingNow ? LIVE_HZ : JOINTS_HZ }), [playingNow])
+  const live = liveJoints(feed.names, feed.q)
 
   // the view: the console's one renderer, solo while the viewer is open
   useEffect(() => {
@@ -98,6 +107,14 @@ export function Skills({ initial }: { initial?: string | null }) {
   const tapeNow = !!skill && !!s && entry?.twin === 'tape' && isSavedTape(skill, s) && !twinFor.has(key)
   const tape = useJson<Tape>(tapeNow && skillId ? BENCH.tape(skillId) : null)
   const slot = runs[key] || null
+
+  // live while the robot plays: the ghost at the plan's time (this settings' run: the one played from this page)
+  useEffect(() => {
+    if (!playingNow) { if (robotView.soloLive) { bench3.live(false); player.seek(player.t) } return }
+    player.pause()
+    const f = slot?.frames
+    bench3.live(true, f && prog && prog.gesture === entry?.name ? bench3.jointsAt(f, prog.t_plan) : null)
+  }, [playingNow, prog?.t_plan, slot?.frames])  // eslint-disable-line react-hooks/exhaustive-deps
 
   // a twin run of these settings, a moment after the last change (one at a time: it replaces one still running)
   useEffect(() => {
@@ -179,6 +196,7 @@ export function Skills({ initial }: { initial?: string | null }) {
       <div className="bz-bench-view" ref={host} onDoubleClick={() => bench3.home()}>
         {!robotView.model && <div className="wmsg">{model ? 'Loading the robot model…' : 'Waiting for the console…'}</div>}
         {s && skill && <Obstacles s={s} set={set} picked={box} pick={pickBox} fresh={stem => freeName(s.obstacles, stem)} />}
+        {playingNow && <div className="bz-bench-live">LIVE · the robot (ghost: the twin's plan)</div>}
         <div className={'bz-bench-state ' + tone}>{shown.kind === 'running' ? 'running in the twin…' : shown.kind === 'tape' ? 'saved tape'
           : shown.kind === 'run' ? 'twin run' : shown.kind === 'none' && entry && !entry.twin ? 'no twin run for this skill yet' : ''}</div>
       </div>
@@ -200,10 +218,13 @@ export function Skills({ initial }: { initial?: string | null }) {
         {entry.summary && <p className="bz-reason">{entry.summary}</p>}
         <OutcomeBox shown={shown} onTwin={tapeNow ? () => setTwinFor(x => new Set(x).add(key)) : undefined} />
         {skill && s && cat.data && <>
-          <SpaceBox kind={skill.kind === 'gesture' ? 'gesture' : 'action'} scenes={cat.data.scenes} s={s} set={set} />
+          <SpaceBox kind={skill.kind === 'gesture' ? 'gesture' : 'action'} scenes={cat.data.scenes} s={s} set={set} live={live} />
           <SpeedBox skill={skill} scale={cat.data.speed} s={s} set={set} />
           <ParamsBox skill={skill} s={s} set={set} />
-          <PlayBox play={play.data} why={playWhy} lost={lost} onPlay={() => done && spec && send({ cmd: 'skill_play', run: done.view.id, spec })} />
+          <PlayBox play={play.data} why={playWhy} lost={lost} onPlay={() => done && spec && send({ cmd: 'skill_play', run: done.view.id, spec })}
+            live={playingNow ? `Playing on the robot${prog ? `: ${prog.state}, ${fmt(prog.t_plan, 1)} of ${fmt(prog.duration_s, 1)} s planned` : ''}. The view is the real robot; the ghost is the twin's plan. PAUSE / STOP as always.` : null}
+            onClear={skill.kind === 'gesture' ? (who, ok) => done && spec && send({ cmd: 'skill_clear', run: done.view.id, spec, who, ok }) : undefined}
+            canClear={playWhy} />
         </>}
         <AboutBox entry={entry} version={skillId} pickVersion={setVersion} open={id => setEntryId(entries.find(e => e.id === id || e.name === id)?.id || entryId)} />
       </>}

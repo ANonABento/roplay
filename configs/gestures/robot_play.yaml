@@ -1,0 +1,58 @@
+# Playing a rehearsed gesture on the real robot (roplay/runtime/g2/gesture_player.py, roplay/runtime/g2/real_gestures.py).
+# Every number here with where it comes from. The SPEED is not here: a play runs at the speed the robot or the session
+# runs at (roplay.robot.speed_policy: NEAR, or the operator-only class speeds), read from the profile, never a constant.
+
+# --- before anything moves ------------------------------------------------------------------------------------------
+# The robot's joints (every arm, torso and head joint) must be within this of the rehearsal's start, worst joint, or
+# the play is refused ("rehearse again from where it is"). = roplay.runtime.g2.pick_place.START_TOL and
+# roplay.runtime.g2.rehearsed.START_TOL (A1 / A4: "the live joints still at the rehearsal's start").
+start_tol_rad: 0.01
+# A rehearsal older than this is not played (= roplay.runtime.g2.console.bench.REHEARSAL_MAX_AGE_S, the bench's own
+# "rehearse again" age).
+rehearsal_max_age_s: 900.0
+# The tube around the rehearsed path RealG2 enforces on every arm tick while the gesture streams (rad, worst joint):
+# null = RealG2's own (real_g2.TUBE_RAD: $ROPLAY_TUBE_RAD or TUBE_RAD_MAX, tighten-only).
+tube_rad: null
+
+# --- the torso ------------------------------------------------------------------------------------------------------
+# A gesture that moves the torso (bow) streams the waist joints. RealG2 streams them only with torso=True, which is not
+# cleared on the robot yet (docs/research/demo1_reach_anywhere.md: "the lean never ran on the robot"; runbook step 6).
+# false: such a gesture is refused before anything moves, and says why.
+torso: false
+
+# --- the head -------------------------------------------------------------------------------------------------------
+# The head has no servo stream on the G2 (RealG2 streams arms and torso only); it moves by the vendor's one-shot
+# move_head_joint, the way the eyes' sweep and the closer look move it (capture_view.py _head_to). The rehearsed head
+# track is sent as waypoints: its turning points, plus as few more as keep the straight lines between them within
+# `head_path_tol_rad` of the rehearsed track (worst joint). = start_tol_rad (the same "is it the same pose" bar).
+head_path_tol_rad: 0.01
+# A vendor head move runs to its end once sent (motion_gate.check: the gate can only refuse to send it). A long one is
+# cut into pieces of at most this long, so a PAUSE / STOP / lost dead-man is acted on within it. Stated: a nod's
+# single swing at the NEAR peak takes ~1-1.5 s (12-10 head measurement, docs/roadmap.md "The head is faster than
+# commanded"), so a swing is not cut, a slow turn is.
+head_move_max_s: 1.5
+# The head counts as at a waypoint within this (rad, worst head joint) = capture_view.HEAD_TOL.
+head_at_tol_rad: 0.01
+# How long a head move may take at most, past its nominal time (peak speed and distance): the vendor's own speed
+# profile is about a mean (peak ~2.6x), so a move takes up to ~command_peak_ratio x the peak-time; this margin on top
+# covers the controller's start. = capture_view._head_to's 2.0 s lead.
+head_move_lead_s: 2.0
+# A gesture that moves the head AND an arm (the wave): the head's waypoints are sent from a second thread, timed on the
+# arm stream's own clock (a PAUSE holds both). The vendor call releases the GIL (12-10: a parallel thread read the
+# joints every 10 ms while move_head_joint blocked), so the arm's 100 Hz stream goes on. "refuse": such a gesture is
+# refused instead (if the robot shows command gaps over 15 ms while the head moves).
+head_with_arms: thread
+
+# --- the record -----------------------------------------------------------------------------------------------------
+# Commanded vs measured joints, sampled this often (= roplay.factory.bench.run.FPS: what the console's view replays).
+record_hz: 20.0
+# Where the records go: $ROPLAY_DATA/<record_dir>/<time>_<gesture>.json
+record_dir: gesture_play
+# The play's progress for the console (plan time, state), written this often to a small file on the gate's tmpfs
+# (= arm_status.PERIOD_S: the console's live status rate).
+progress_every_s: 0.25
+
+# --- a talk session's act(clip) on the robot (roplay/runtime/g2/real_gestures.py) ------------------------------------
+# Rehearsals kept per session, by (gesture, parameters, start joints within start_tol_rad, scene, speed, manifest):
+# a gesture asked again from the same pose is not rehearsed again.
+session_cache: 8

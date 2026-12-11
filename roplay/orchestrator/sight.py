@@ -24,7 +24,9 @@ configs/social/archive/glance_policy_pose_1210.yaml); who arrived or left is the
 
 Gestures: `GestureActs` wraps a twin session's skills so `act(clip)` plays a registered gesture through the body lane
 (roplay.orchestrator.next.body_lane: from the current pose, ways in and out, shrink-to-fit); any other clip goes to the
-skills' own `act` as before. The real robot has no gesture player yet: `act` stays as it is there.
+skills' own `act` as before. On the real robot `attach_twin` adds nothing: a session there attaches the robot's
+gesture player itself (roplay.runtime.g2.real_gestures.attach_real_gestures: cleared gestures only, rehearsed in the
+twin from where the robot is, played through the guarded path).
 """
 
 from __future__ import annotations

@@ -95,31 +95,22 @@ class SightLive:
 
 
 def attach(table, arm: str, frames: Optional[Callable[[], Optional[Tuple[float, np.ndarray]]]] = None,
-           depth: Optional[Callable[[], Any]] = None) -> Optional[SightLive]:
-    """Sight turns for a live table session, if $ROPLAY_SIGHT=1 (default off here). `frames` / `depth`: the head
-    camera's colour and depth frames (default: the twin's own camera on the twin arm; the head feed on the real
-    arm)."""
+           depth: Optional[Callable[[], Any]] = None, default: bool = False,
+           arms_moving: Optional[Callable[[], bool]] = None) -> Optional[SightLive]:
+    """Sight turns for a live session, if $ROPLAY_SIGHT=1 (`default`: off here; the social session passes True:
+    roplay.social.session_live). `frames` / `depth`: the head camera's colour and depth frames (default: the twin's
+    own camera on the twin arm; the head feed on the real arm). `arms_moving`: also blind while this says the robot
+    moves (a gesture player's), besides the table skills' own activity."""
     from roplay.orchestrator.sight import (SightLane, head_arbiter, load_sight_config, own_body_mask, switch,
-                                           twin_arms_moving, twin_depth, twin_frames)
+                                           twin_arms_moving)
 
     cfg = load_sight_config()
-    if not switch("sight", False, cfg):
+    if not switch("sight", default, cfg):
         return None
     if frames is None and arm == "real":
         frames, depth = real_frames(table.robot)
     if frames is None and arm == "twin":
-        twin, twin_d = twin_frames(table.robot), twin_depth(table.robot)
-        stamp = {"t": 0.0}
-
-        def frames():  # the twin's frame, stamped on the lane's (wall) clock: the live twin's clock stands between moves
-            f = twin()
-            stamp["t"] = time.monotonic()
-            return (stamp["t"], f[1]) if f is not None else None
-
-        def depth():  # read right after frames() (SightLane._frame): the same instant, the same stamp
-            d = twin_d()
-            d.t = stamp["t"]
-            return d
+        frames, depth = twin_live_frames(table.robot)
     if frames is None:
         log.warning("[voice] sight   on ($ROPLAY_SIGHT=1) but there is no head-camera frame stream on the %s arm: "
                     "sight turns stay off", arm)
@@ -136,14 +127,37 @@ def attach(table, arm: str, frames: Optional[Callable[[], Optional[Tuple[float, 
     clock = time.monotonic  # the live thread's clock (SightLive)
     head = head_arbiter(table.robot, clock, head_sources(table))
     table.head_owner = head.owner  # where a task or action claims the head (module doc)
-    lane = SightLane(brain, frames, depth, states, twin_arms_moving(table.skills), cfg=cfg, own=own_body_mask(),
-                     head=head)
+    skills_moving = twin_arms_moving(table.skills)
+
+    def moving() -> bool:
+        return skills_moving() or (arms_moving is not None and bool(arms_moving()))
+    lane = SightLane(brain, frames, depth, states, moving, cfg=cfg, own=own_body_mask(), head=head)
     live = SightLive(lane, lane.rate, clock)
     live.start()
     log.info("[voice] sight   on (%s arm): a sight turn when something changes within %.1f m, at most every %.0f s "
              "(configs/social/glance_policy.yaml); only while nobody else uses the head and it is still "
              "(configs/social/head.yaml)", arm, lane.near_cfg.radius_m, lane.policy.gap_s)
     return live
+
+
+def twin_live_frames(robot) -> Tuple[Callable, Callable]:
+    """The twin arm's head colour + depth in a live session, stamped on the lane's (wall) clock: the live twin's own
+    clock stands still between moves."""
+    from roplay.orchestrator.sight import twin_depth, twin_frames
+
+    twin, twin_d = twin_frames(robot), twin_depth(robot)
+    stamp = {"t": 0.0}
+
+    def frames():
+        f = twin()
+        stamp["t"] = time.monotonic()
+        return (stamp["t"], f[1]) if f is not None else None
+
+    def depth():  # read right after frames() (SightLane._frame): the same instant, the same stamp
+        d = twin_d()
+        d.t = stamp["t"]
+        return d
+    return frames, depth
 
 
 def head_sources(table) -> List[Callable[[], Optional[str]]]:

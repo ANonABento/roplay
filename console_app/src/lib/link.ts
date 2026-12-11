@@ -40,6 +40,9 @@ worker.onmessage = e => {
     case 'llm_test': set({ llmTest: m }); break
     case 'drive': set({ lastDrive: m }); break
     case 'said': set({ saidN: get().saidN + 1 }); break
+    case 'skill_progress': set({ skillProgress: m }); break
+    case 'skill_play': set({ skillPlay: m }); break
+    case 'skill_clear': set({ skillClear: m }); break
   }
   tickLost()
 }

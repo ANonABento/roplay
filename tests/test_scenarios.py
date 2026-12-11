@@ -12,9 +12,9 @@ from roplay.scenario import ScenarioProfile, load_all, load_scenario, persona_of
 FIXTURE = Path(__file__).parent / "fixtures" / "table_live_rookie_brain.json"
 
 
-def test_the_four_scenarios_load_and_resolve():
+def test_the_scenarios_load_and_resolve():
     sc = load_all()
-    assert set(sc) == {"default", "fast_food", "cleanup", "ping_pong"}
+    assert set(sc) == {"default", "fast_food", "cleanup", "ping_pong", "social"}
     assert sc["default"].options.brain == "llm" and not sc["default"].job.menu
     assert set(sc["fast_food"].job.menu) == {"burger", "fries", "soda"} and sc["fast_food"].venue == "demo_booth_shelf"
     assert sc["cleanup"].job.deliver == "bin" and sc["cleanup"].options.arm == "twin"
@@ -73,7 +73,7 @@ def test_bad_references_are_refused(bad, why):
 
 
 @pytest.mark.parametrize("persona", ["default", "rookie", "hothead", "burnout"])
-@pytest.mark.parametrize("sid", ["default", "fast_food", "cleanup", "ping_pong"])
+@pytest.mark.parametrize("sid", ["default", "fast_food", "cleanup", "ping_pong", "social"])
 def test_any_persona_with_any_scenario(sid, persona):
     from roplay.orchestrator.brain import system_prompt
 

@@ -823,3 +823,60 @@ the receipt: `link_check_ms_mean` / `link_check_ms_max`, budget ~1 ms). A receip
 The joint cap stays 0.3. The stop test is a Servo-only tool: it does not take the link rule (its swing
 is one or a few joints at small amplitude; at the ramp's caps the link speed is what is being measured).
 - 12-09 08:05 deploy 51b9866 (overnight: B5 voice, B2 twin coverage, grasp search + closer look + grip-open fix, far items a warning, vid2sim, ping pong run 8, proposer pilot): push + pull ~/roplay_git; twin mj4.0.1 (stamp 44326d6bf961137b) + reach maps 78731785794d + carry 43b53f94e664 rsynced, meshdir sed; Thor twin check PASS; console restarted from ~/roplay_git.
+
+## N. Checkpoint 1.5: a gesture on the robot from the console (12-12; user at the e-stop)
+What runs: Library -> Skills -> a gesture -> Play on robot (`console/bench.py` -> `roplay/runtime/g2/gesture_play.sh`
+-> `gesture_player.py`): exactly the twin rehearsal's commanded ticks, from where the robot is. Arms through RealG2's
+guarded servo (gate, dead-man, tube around the plan, speed + link rules); the head as the vendor's one-shot head moves
+(gate checked before each, pieces of at most 1.5 s, real peak <= the rehearsed peak). The robot speed is the console's
+Setup speed (near / operator), never a constant. Numbers: `configs/gestures/robot_play.yaml`. A talk session's
+`act(clip)` uses the same player (`roplay/runtime/g2/real_gestures.py`, attached by the session builder).
+
+**Deploy (Mac + Thor, nothing moves; ~15 min)**
+1. *Mac*: `robot-gesture-play` merged into `g2-runtime` (user's call), then the usual recipe (step 0.3-0.4):
+   `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime`;
+   `$TH 'git -C ~/roplay_git pull --ff-only && git -C ~/roplay_git log --oneline -1'`. (If the console still runs from
+   `~/roplay_src`, the plain-copy recipe: rollback copy, `git archive HEAD roplay configs scripts | $TH tar -x -C ~/roplay_src`.)
+2. *Mac -> Thor*: the gestures (gitignored data) and, if the twin check asks, the twin:
+   `rsync -a -e "ssh -i ~/.ssh/id_ed25519_personal" ~/roplay_data/gestures/registry_modular/ agi@10.42.1.101:roplay_data/gestures/registry_modular/`;
+   `$TH 'cd ~/roplay_git && /data/roplay/venv/bin/python -c "import mujoco; print(mujoco.__version__)"'` and
+   `data/twin/g2/mj<that version>/` present on the Thor (step 0.5; the bench's twin runs use the console's venv).
+3. *Mac*: the console with the player:
+   `ROPLAY_SKILL_CMD='bash ~/roplay_git/roplay/runtime/g2/gesture_play.sh' scripts/console.sh`
+   (scripts/console.sh forwards it). Library -> Skills: the PLAY ON ROBOT box no longer says "no robot skill player".
+4. *Thor, nothing moves*: one twin run from the page (nod, Start: **Where the robot is**): it passes in ~10-20 s
+   (6 s on the Mac). That proves the venv, the twin model and the registry on the Thor.
+
+**First plays (in this order; robot moved back, the space around it cleared, user at the e-stop)**
+1. *Setup -> speed = **near*** (0.3 rad/s joints, 0.25 m/s arm points). RESET, START: gate at START.
+2. **Nod (head only)**: Library -> Skills -> nod -> Space: Empty -> Start: Where the robot is -> speed 0.30 -> the twin
+   run plays in the view; watch it whole. Type your name, **Clear for the robot** (logged: who, when, 0.3 rad/s, in the
+   manifest's note and `$ROPLAY_DATA/bench/clearances.jsonl`). Every check green -> tick "the space is clear and I am
+   at the stop" -> **Play on robot**.
+   - *Watch*: the view says LIVE: the robot from the live joints, the twin's plan as a light-blue ghost. The head
+     moves in a few vendor moves (slower than the twin: sent at peak / 2.6 so the real peak stays at the rehearsed
+     one). The note "SKILL nod: played ..." and, under Play, "Last: ... tracking head N mrad off its path" (<= ~10
+     expected). The gate goes back to START.
+   - *If refused before moving*: the panel / note says which check ("the robot is not where the rehearsal started:
+     <joint> is N mrad off": press **take again**, let the twin run again, play).
+3. **Wave at 0.3, the right arm in clear space** (~1 m free to the robot's right and front, nothing over the hand):
+   wave -> Start: Where the robot is -> speed 0.30 -> watch the twin run (the way in, the wave, the way back) ->
+   Clear -> Play. *Watch*: the arm follows the ghost (it trails ~78 ms), the head turns beside it (its moves from a
+   second thread); console.log's `[servo] move ... over 15 ms` line for the stream: **0 over 15 ms** expected. Last:
+   tracking arm max ~10-30 mrad (the lag), worst joint named. Gaps over 15 ms while the head moved: set
+   `head_with_arms: refuse` in `configs/gestures/robot_play.yaml` (the wave is then refused; nod / shake_head still play).
+4. Only after 2-3 passed: *Setup -> speed = operator* (the loud FAST SPEED note comes on every play). A clearance
+   given at 0.3 does not cover faster runs: rehearse the nod at the speed you want (slider; at most 1.5), watch, clear
+   again, play; then the wave the same way.
+5. Bow / thinking / look_around move the torso or need more space: the torso is refused on the robot
+   (`torso: false`, not cleared) and says so; leave them for later.
+
+**Abort**: PAUSE holds the arm on its path (a head move already sent finishes its piece, <= 1.5 s, then waits);
+RESUME carries on. STOP ends the play (gate STOPPED: RESET to bring the arms home). Closing the page or losing the
+link latches STOP within 0.5 s (dead-man). The physical e-stop is the real one. A refusal mid-play (safety check,
+head not where it was sent) leaves the gate STOPPED: a person looks before RESET.
+
+**Records**: `$ROPLAY_DATA/gesture_play/<time>_<gesture>.json` (speed in use and rehearsed, the start check, commanded
+vs measured joints at 20 Hz, tracking, why it stopped, RealG2's receipt); the rehearsal handed to the player:
+`$ROPLAY_DATA/bench/<key>.json`; clearances: `$ROPLAY_DATA/bench/clearances.jsonl`. Copy them to the Mac at the end of
+the day with the rest.
