@@ -188,3 +188,25 @@ def test_tool_brain_results_drive_the_face():
     f = hot.body.face
     assert face.sent == [f["error"], f["interrupted"], f["escalated"], f["handover"]]
     assert receipt_face(face, load_persona("default"), w) is None  # no face map: nothing
+
+
+def test_mateo_loads_and_is_listed_everywhere():
+    """The code-switching persona (12-12): valid, in the console's roster and the voice table, and every
+    fixed line is one the TTS gets as written (speakable() drops *stars* and ¡ ¿: "*sighs*" is read out)."""
+    import os
+
+    from roplay.persona import load_persona, persona_ids
+    from roplay.runtime.g2.console import setup_tools as st
+    from roplay.voice.loop import speakable
+    from roplay.voice.voices import load_voices
+
+    p = load_persona("mateo")
+    assert "mateo" in persona_ids() and p.display_name == "Mateo" and not p.hidden
+    root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    card = next(x for x in st.roster(root, None) if x["id"] == "mateo")
+    assert card["voice"]["key"] == "design" and "Mexican" in card["voice"]["text"]
+    v = load_voices(None)["mateo"]
+    assert v.qwen3["quant"] == "Q8_0" and v.kokoro["voice"] and v.qwen3["fillers"] == p.voice.fillers
+    said = [x for xs in p.character.lines.values() for x in xs if "{" not in x] + p.voice.fillers
+    assert all(speakable(x) == x for x in said), [x for x in said if speakable(x) != x]
+    assert any(c in " ".join(said) for c in "ÁáÉéÍíÓóÚú")  # Spanish kept with its accents
