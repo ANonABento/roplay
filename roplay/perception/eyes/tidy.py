@@ -49,6 +49,7 @@ from scipy.spatial import cKDTree
 FRAGMENT_NEAR = 0.02  # m: a point this close to another object's point touches it
 FRAGMENT_SHARE = 0.6  # this share of a smaller object's points touching a bigger one: a piece of it
 FRAGMENT_RATIO = 2.0  # the parent has at least this many times the points
+FLAT_IN_SHARE = 0.8  # a footprint-only thing with this share of its mask inside a bigger object's: on that object
 OUTLINE_PX = 3  # px: a piece's mask pixel this close to the parent's mask is on its outline
 PIECE_PTS = 150  # fewer points than this, lying low: a speck (scene ROBOT_PART_PTS)
 SPECK_PTS = 60  # fewer points than this, any height: a speck too (a 4 cm plug by the wall read 30-45; the
@@ -268,6 +269,28 @@ def _piece_share(view, o, par, trees: Dict) -> float:
         return 0.0  # a thing of its own
     t = _touch_3d(view, o, par, trees)
     return t if t >= FRAGMENT_SHARE else max(t, _on_outline(o, par))
+
+
+def piece_of(ov, o):
+    """The object `o` is a piece of (rule 1, as merge_fragments decides it), or None. For a thing found after the
+    tidy (find's promote / carve / footprint: 12-11, "the cube" -> five 2 cm "items" carved out of the cube, one per
+    sticker). A thing placed from its footprint alone (no depth points): a piece of the object whose mask holds
+    FLAT_IN_SHARE of its mask and is FRAGMENT_RATIO x bigger (it is seen on that object, not on the table)."""
+    from roplay.perception.eyes.objects import _contains
+
+    if o.idx is None or not len(o.idx) or o.flat:
+        n = int(o.mask.sum()) if o.mask is not None else 0
+        hosts = [p for p in ov.objects if p is not o and p.label != "bin" and p.mask is not None and n
+                 and p.mask.sum() >= FRAGMENT_RATIO * n and _contains(p.mask, o.mask) >= FLAT_IN_SHARE]
+        return max(hosts, key=lambda p: _contains(p.mask, o.mask)) if hosts else None
+    best, share, trees = None, 0.0, {}
+    for par in ov.objects:
+        if par is o or par.label == "bin" or par.idx is None or par.flat or len(par.idx) < FRAGMENT_RATIO * len(o.idx):
+            continue
+        sh = _piece_share(ov.scene, o, par, trees)
+        if sh > share:
+            best, share = par, sh
+    return best if share >= FRAGMENT_SHARE else None
 
 
 def merge_fragments(ov) -> List[Tuple[str, str]]:
