@@ -878,6 +878,8 @@ comes from the robot's own logged grasps (A3 grip statistics).
   Reuse the ping-pong track's pose reader (`roplay/rally/pose2d.py`, `human.py`) where it fits. Needs first: gestures
   at a usable speed, rules against false triggers (facing the robot, standing still, a cooldown), and a decision on
   who has the head camera while the robot looks at items.
+- **Dance while singing** (idea 12-11, later): the robot dances to a song and sings its lyrics along with it (the
+  voice and the gesture player in step with the music).
 - **Aimed gestures: a gesture given a target** (idea 12-10, parked): point, look at, wave at, or nod toward a 3-D
   point or direction that the brain passes in, e.g. `point(target=bin)` with the position from the eyes. The arm is
   solved live so the gripper's long axis (`configs/gestures/hand_frames.yaml`) lies along the line to the target.
