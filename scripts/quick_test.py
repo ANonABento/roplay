@@ -8,8 +8,9 @@
 Related tests (pragmatic, no coverage run): a changed test file itself; tests importing a changed
 module or a module that imports it (two hops up the import graph, lazy imports inside functions
 included); tests named after it (test_<stem>.py); tests mentioning a changed non-Python file
-(live.sh, a yaml) or script by name. A change to shared plumbing that reaches more than half the
-tests runs the smoke set only (say --all for everything).
+(live.sh, a yaml) or script by name. In quick mode, a change to shared plumbing that reaches more
+than half the test files runs the smoke set only. Use --all to keep the related fast tests, or
+--pre-deploy to keep all related tests, including slow ones.
 
 Tiers (tests/conftest.py): `slow` = over SLOW_S in tests/durations.json (the last full timed run,
 scripts/test_durations.py) or marked by hand; `smoke` = tests/smoke.txt, one end-to-end real-path
@@ -143,21 +144,22 @@ def main(argv=None) -> int:
     files = a.files or changed_files()
     rel = related(files)
     n_tests = len(list(TESTS.glob("test_*.py")))
-    wide = len(rel) > TOO_WIDE * n_tests and not a.all
+    smoke_only = len(rel) > TOO_WIDE * n_tests and not (a.all or a.pre_deploy)
     sm = [] if a.no_smoke else smoke()
     print(f"changed: {len(files)} file(s){': ' + ' '.join(files[:8]) if files else ''}{' ...' if len(files) > 8 else ''}")
-    if wide:
-        print(f"related: {len(rel)} of {n_tests} test files (shared plumbing): the smoke set only (--all for them all)")
+    if smoke_only:
+        print(f"related: {len(rel)} of {n_tests} test files (shared plumbing): the smoke set only "
+              "(--all for related fast tests, --pre-deploy for all related tests)")
     else:
         for t, w in rel.items():
             print(f"  {t:42s} {', '.join(w)[:90]}")
-    targets = ([] if wide else list(rel)) + sm
+    targets = ([] if smoke_only else list(rel)) + sm
     if not targets:
         print("nothing to run")
         return 0
-    mark = [] if a.pre_deploy and not wide else ["-m", "not slow"]  # quick: the smoke set minus its slow ones
+    mark = [] if a.pre_deploy else ["-m", "not slow"]  # quick: the smoke set minus its slow ones
     cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", *mark, *extra, *targets]
-    print(("pre-deploy" if a.pre_deploy else "quick") + f": {len(rel) if not wide else 0} related file(s)"
+    print(("pre-deploy" if a.pre_deploy else "quick") + f": {len(rel) if not smoke_only else 0} related file(s)"
           f"{'' if a.pre_deploy else ' minus slow'} + {len(sm)} smoke test(s)")
     if a.list:
         print(" ".join(cmd))

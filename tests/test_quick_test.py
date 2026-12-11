@@ -4,6 +4,8 @@ import importlib.util
 import json
 from pathlib import Path
 
+import pytest
+
 ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("quick_test", ROOT / "scripts" / "quick_test.py")
 qt = importlib.util.module_from_spec(spec)
@@ -32,3 +34,27 @@ def test_smoke_set_and_durations_are_well_formed():
     assert d["n"] > 100 and all(k.startswith("tests/") for k in d["tests"])
     big = [k for k in smoke if d["tests"].get(k, 0) > 30]
     assert not big, f"smoke tests must be quick: {big}"
+
+
+@pytest.mark.parametrize("flags, include_related, include_slow", [
+    ([], False, False),
+    (["--all"], True, False),
+    (["--pre-deploy"], True, True),
+])
+def test_wide_changes_keep_all_related_tests_in_predeploy(
+    tmp_path, monkeypatch, capsys, flags, include_related, include_slow
+):
+    related = "tests/test_related.py"
+    smoke = "tests/test_smoke.py"
+    (tmp_path / "test_related.py").touch()
+    monkeypatch.setattr(qt, "TESTS", tmp_path)
+    monkeypatch.setattr(qt, "related", lambda files: {related: ["imports shared"]})
+    monkeypatch.setattr(qt, "smoke", lambda: [smoke])
+
+    assert qt.main([*flags, "--list", "roplay/shared.py"]) == 0
+
+    printed_command = capsys.readouterr().out.splitlines()[-1]
+    pytest_args = printed_command.split(" -m pytest ", 1)[1].split()
+    assert smoke in pytest_args
+    assert (related in pytest_args) == include_related
+    assert ("-m" not in pytest_args) == include_slow
