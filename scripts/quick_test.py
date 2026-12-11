@@ -2,6 +2,7 @@
 
     scripts/quick_test.sh                       # files changed vs HEAD (else vs the upstream / origin/main)
     scripts/quick_test.sh roplay/voice/loop.py  # these files
+    scripts/quick_test.sh --base origin/g2-runtime --pre-deploy  # committed changes on this PR branch
     scripts/quick_test.sh --pre-deploy          # quick + every slow test related to the change
     scripts/quick_test.sh --list                # which tests, without running them
 
@@ -47,6 +48,21 @@ def changed_files() -> List[str]:
         if base:
             files = set(git("diff", "--name-only", base, "HEAD"))
     return sorted(f for f in files if (REPO / f).exists())
+
+
+def committed_files(base_ref: str) -> List[str]:
+    """Select files in the committed branch diff, using the PR's merge base."""
+    commit = git("rev-parse", "--verify", "--end-of-options", f"{base_ref}^{{commit}}")
+    if not commit:
+        raise ValueError(f"base ref {base_ref!r} is not a commit")
+    base = git("merge-base", "HEAD", commit[0])
+    if not base:
+        raise ValueError(f"base ref {base_ref!r} has no common ancestor with HEAD")
+    diff = subprocess.run(
+        ["git", "diff", "--name-only", "--diff-filter=ACMRT", "-z", base[0], "HEAD", "--"],
+        cwd=REPO, capture_output=True, check=True,
+    )
+    return sorted(os.fsdecode(path) for path in diff.stdout.split(b"\0") if path)
 
 
 def module_of(path: Path) -> str:
@@ -140,8 +156,19 @@ def main(argv=None) -> int:
     ap.add_argument("--all", action="store_true", help="a wide change runs its related tests anyway")
     ap.add_argument("--list", action="store_true", help="print the plan, run nothing")
     ap.add_argument("--no-smoke", action="store_true")
+    ap.add_argument("--base", metavar="REF", help="select committed changes since the merge base with REF")
     a, extra = ap.parse_known_args(argv)
-    files = a.files or changed_files()
+    if a.base is None:
+        files = a.files or changed_files()
+    else:
+        if a.files:
+            ap.error("--base cannot be combined with explicit changed files")
+        try:
+            files = committed_files(a.base)
+        except ValueError as e:
+            ap.error(str(e))
+        except subprocess.CalledProcessError:
+            ap.error(f"could not read the committed diff against {a.base!r}")
     rel = related(files)
     n_tests = len(list(TESTS.glob("test_*.py")))
     smoke_only = len(rel) > TOO_WIDE * n_tests and not (a.all or a.pre_deploy)
