@@ -939,8 +939,18 @@ TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 FIT_CHUNKS = 3  # fit_fingers' misses split this many ways (the parent + workers, rehearse_par)
 FIT_PAR_MIN = 24  # fewer misses than this: all here (a fork costs ~10 ms)
-FLOOR_MARGIN = 0.001  # m: the finger fit backs a grip out so the gripper clears what the item stands on by the ghost's
-#                       gap + this (numerics: the ghost check compares its own MuJoCo distances with the gap)
+FLOOR_MARGIN = 0.001  # m: the finger fit backs a grip out so the gripper clears what the item stands on by the planner's
+#                       gap (floor_gap) + this (numerics: the checks compare their own MuJoCo distances with their gaps)
+
+
+def floor_gap() -> float:
+    """The gap (m) every planner check keeps between the gripper and what the item stands on: the stricter of the ghost
+    check's (clearance.GAP: the rehearsal gate's 20 mm) and the arm IK's (ik.COLLISION_GAP: 23 mm, the gate's + the
+    planners' slack; the stage-1 exact check and verify_in_scene hold it at the grasp). Read at call time: a session
+    that widens a gap widens this one with it."""
+    from roplay.motion import clearance, ik
+
+    return max(float(clearance.GAP), float(ik.COLLISION_GAP))
 # (FIT_BACK_PREFER / PART_PINCH / SHAPE_GRIP_DEEPER / SHALLOW_TILTS: with the interim grasp heuristics above)
 
 
@@ -1297,11 +1307,11 @@ class GrabPlanner:
 
     def _floor_back(self, o: GripOption, Rb, off: float, floor: Optional[float], width: float) -> float:
         """How far (m) the grasp must back out along the approach so the open gripper's lowest point (the ghost
-        gripper at `width`, turned by Rb) keeps the ghost check's gap (clearance.GAP: the rehearsal gate's) from
+        gripper at `width`, turned by Rb) keeps the planner's gap (floor_gap: the ghost's and the arm IK's) from
         `floor`, the item's lowest point (what it stands on: the table, a shelf, a bin's floor). 0 when it already
         does; inf for an approach that backing out doesn't raise (level). The finger fit starts there: deeper, the
-        ghost check refuses the grip anyway (12-11 mat: every top grip on a 36-47 mm ball / sock was fitted with the
-        fingertips 6 mm over the table, 14 mm inside the gap, and refused; backed out 16-18 mm they fit and pass).
+        ghost check and the arm IK refuse the grip anyway (12-11 mat: every top grip on a 36-47 mm ball / sock was
+        fitted with the fingertips 6 mm over the table and refused; backed out ~20 mm they fit and pass).
         No floor (the plan may come close to something besides the item, `near`): 0, as before."""
         if floor is None:
             return 0.0
@@ -1309,7 +1319,7 @@ class GrabPlanner:
 
         g = np.asarray(o.waypoints[1].pos, float) - off * Rb[:, 1]
         low = clearance.ghost_lowest(self.ghost(o.arm, float(width), pads_only=True), Rb)
-        need = floor + clearance.GAP + FLOOR_MARGIN - (float(g[2]) + low)
+        need = floor + floor_gap() + FLOOR_MARGIN - (float(g[2]) + low)
         if need <= 0.0:
             return 0.0
         rise = -float(Rb[2, 2])  # m the grasp rises per m backed out
@@ -1332,9 +1342,7 @@ class GrabPlanner:
             # ghost opened at 73 mm onto the 82 mm box and refused every one)
             return ("pinch",)
         if not math.isfinite(back_min):
-            from roplay.motion import clearance
-
-            return ("fail", f"{o.name}: level, the gripper can't keep {clearance.GAP * 1e3:.0f} mm from what it "
+            return ("fail", f"{o.name}: level, the gripper can't keep {floor_gap() * 1e3:.0f} mm from what it "
                             f"stands on at this height")
         bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
         f, w = fit_grip(fp, P, side, bands=bands, back_min=back_min)
@@ -1354,9 +1362,7 @@ class GrabPlanner:
             if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands, back_min=back_min)[0] is not None:
                 w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
             if back_min > 0.0:
-                from roplay.motion import clearance
-
-                w += f" (backed out {back_min * 1e3:.0f} mm to keep {clearance.GAP * 1e3:.0f} mm from what it stands on)"
+                w += f" (backed out {back_min * 1e3:.0f} mm to keep {floor_gap() * 1e3:.0f} mm from what it stands on)"
             return ("fail", f"{o.name}: {w}")
         a = Rb[:, 2]
         return ("fit", tuple((np.array(np.asarray(wp.pos, float) - f.back_m * a, float),

@@ -51,7 +51,7 @@ def test_a_short_items_top_grips_keep_the_table_gap():
     the fit held it as deep as the fingers allow, fingertips 6 mm over the table, and the ghost refused every one."""
     from roplay.motion import clearance
     from roplay.motion.clearance import Clearance, ghost_lowest
-    from roplay.motion.stance import clear_options, pick_options
+    from roplay.motion.stance import clear_options, floor_gap, pick_options
 
     r, sk = _scene(_ball())
     obj = next(o for o in sk.perceive("table") if o.object_id == "ball_0")
@@ -72,7 +72,7 @@ def test_a_short_items_top_grips_keep_the_table_gap():
         Rb = o.rotation()
         ghost = gp.ghost("right", round(o.open_m, 4))
         low = float(o.waypoints[1].pos[2]) + ghost_lowest(ghost, Rb)
-        assert low >= bottom + clearance.GAP, (o.name, low - bottom)
+        assert low >= bottom + floor_gap() >= bottom + clearance.GAP, (o.name, low - bottom)
         cl = Clearance(gp.m, d, ghost, np.array(obj.pose[:3]))
         keep, notes = clear_options([o], cl, r.base_pose(), base_z, ("ball_0",))
         assert keep == [0], notes
