@@ -60,7 +60,9 @@ def test_the_thor_mirrors_agree_with_the_profile():
     assert g2math.NEAR_VEL == P.control.max_joint_vel_rad_s
     assert g2math.HARD_CEILING == HARD_CEILING_RAD_S == 2.0
     src = (ROOT / "roplay/runtime/g2/g2common.py").read_text()
-    assert "MAX_VEL = NEAR_VEL" in src and "RAMP_MAX_VEL = HARD_CEILING" in src
+    # (12-12: the stop test's ramp goes up to the vendor's fastest rated arm joint, the evidence for a higher ceiling;
+    # tests/test_vendor_envelope.py pins g2math.RAMP_CEILING to the profile)
+    assert "MAX_VEL = NEAR_VEL" in src and "RAMP_MAX_VEL = RAMP_CEILING" in src
 
 
 def test_profile_values_and_validation(tmp_path):

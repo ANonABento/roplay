@@ -18,9 +18,15 @@
     python scripts/factory/gesture.py --speed transit table
     python scripts/factory/gesture.py --speed transit stop wave      # a reflex hold at the tape's fastest moment
 
-    # what skills play (the bench's plan: way in, gesture, way out), side by side, at a joint speed, with the person:
+    # what skills play (the bench's plan: way in, gesture, way out), side by side, at a joint speed or a speed class,
+    # with the person:
     python scripts/factory/gesture.py --renders ~/roplay_data/gestures/renders_modular_core render-plan \
-        gestures_modular/wave gestures_modular_core/wave [--at 1.5] [--person] [--source] [--tag _vs]
+        gestures_modular/wave gestures_modular_core/wave [--at 1.5 | --class envelope] [--person] [--source] [--tag _vs]
+
+    # the robot maker's own gestures (configs/gestures/vendor_gestures.yaml, local copy of the Thor's files) as library
+    # entries, timed under the operator mode's vendor envelope (class envelope), gated in the twin like ours:
+    python scripts/factory/gesture.py vendor-import [waveOneHand bow_v1 ...] [--force]
+        # jobs ~/roplay_data/gestures/jobs_vendor_agibot, manifests ~/roplay_data/gestures/registry_vendor (real_ok false)
 
 With --speed X (not near) the defaults become jobs_X, registry_X and renders_X.
 Jobs live under --root (default ~/roplay_data/gestures/jobs); skills are registered into --registry (default
@@ -59,6 +65,18 @@ def spec_of(e: dict, registry: str, speed: str = "near") -> dict:
         opts["student"] = student
     return {"task_id": e["task_id"], "request": e["request"], "items": [], "success_check": CHECK, "route": "gesture",
             "route_reason": ROUTE_REASON, "stage_options": opts, "notes": e.get("notes", "")}
+
+
+VENDOR_ROOT, VENDOR_REGISTRY = DATA / "jobs_vendor_agibot", DATA / "registry_vendor"
+
+
+def vendor_entry(file_name: str) -> dict:
+    """A set entry for one of the robot maker's gesture files (roplay.factory.gesture.vendor): a joint-trajectory
+    source, its library name, what the decider reads."""
+    from roplay.factory.gesture.vendor import SOURCE_KIND, skill_name
+
+    return {"task_id": skill_name(file_name), "request": f"AgiBot's own '{file_name}' gesture, as the robot's maker made it.",
+            "source": {"kind": SOURCE_KIND, "path": file_name}}
 
 
 def make_job(e: dict, root: Path, registry: str, fresh: bool = False, speed: str = "near"):
@@ -344,9 +362,10 @@ def _draw_person(J: dict, k: int, title: str):
     return im
 
 
-def render_plan(ids, out: Path, speed=None, start="reference", person=False, source=False, tag="") -> Path:
+def render_plan(ids, out: Path, speed=None, start="reference", person=False, source=False, tag="",
+                speed_class: str = "near") -> Path:
     """One video of what each skill (bench catalog ids, side by side, time-aligned from their start) plays from the
-    start pose `start` in the empty space at joint speed `speed` (None: the class it was saved under): the exact plan
+    start pose `start` in the empty space at joint speed `speed` (None: speed class `speed_class`): the exact plan
     the bench's twin run commands (roplay.factory.bench.run: way in, gesture, way out), each frame labelled with its
     step. person: a panel of the person at the moment of their clip the first skill shows (its tape's clock); source:
     a panel of the person's clip in real time, looping (how fast the person did it). Writes <out>/<name><tag>.mp4."""
@@ -369,7 +388,8 @@ def render_plan(ids, out: Path, speed=None, start="reference", person=False, sou
     runs = []
     for sid in ids:
         got = {}
-        res = R.run(RunSpec(skill=sid, scene=W.GENERATION_WORLDS[0], start=start, speed_rad_s=speed),
+        res = R.run(RunSpec(skill=sid, scene=W.GENERATION_WORLDS[0], start=start, speed_rad_s=speed,
+                            speed_class=speed_class),
                     lambda m: got.update(plan=m) if m["t"] == "plan" else None)
         if got.get("plan") is None:
             raise SystemExit(f"{sid}: no plan ({res['verdict']}: {res['say']})")
@@ -416,9 +436,10 @@ def render_plan(ids, out: Path, speed=None, start="reference", person=False, sou
         im = Image.fromarray(ren.render().copy())
         stage = next((s for kk, s in reversed(x["stages"]) if kk <= k), x["stages"][0][1]) if k < len(x["plan"]["q"]) else "done"
         sp = x["res"]["timing"].get("speed_rad_s")
+        cls = x["res"]["timing"].get("class")
         d = ImageDraw.Draw(im)
         for xy, s in (((6, 6), x["id"]),
-                      ((6, 20), f"{'saved speed' if sp is None else f'{sp:g} rad/s'} · {STAGE_WORDS.get(stage, stage)}"),
+                      ((6, 20), f"{cls if sp is None else f'{sp:g} rad/s'} · {STAGE_WORDS.get(stage, stage)}"),
                       ((6, SHEET_H - 18), f"{min(k, len(x['plan']['q'])) * dt:5.1f} / {len(x['plan']['q']) * dt:.1f} s")):
             d.rectangle(d.textbbox(xy, s), fill=PANEL_BG)  # (readable over the twin's light floor)
             d.text(xy, s, fill=TEXT)
@@ -501,11 +522,15 @@ def main(argv=None) -> int:
     stp.add_argument("job", nargs="+")
     rp = sub.add_parser("render-plan", help="video of what skills play (the bench's plan), side by side")
     rp.add_argument("skill", nargs="+", help="bench catalog ids, e.g. gestures_modular/wave gestures_modular_core/wave")
-    rp.add_argument("--at", type=float, default=None, help="joint speed rad/s (default: the speed each was saved at)")
+    rp.add_argument("--at", type=float, default=None, help="joint speed rad/s (default: --class)")
+    rp.add_argument("--class", dest="klass", default="near", help="speed class when no --at (e.g. envelope: operator)")
     rp.add_argument("--start", default="reference", help="the start pose (roplay.factory.gesture.worlds.STARTS)")
     rp.add_argument("--person", action="store_true", help="a panel of the person at the moment the first one shows")
     rp.add_argument("--source", action="store_true", help="a panel of the person's clip in real time")
     rp.add_argument("--tag", default="", help="added to the file name")
+    vi = sub.add_parser("vendor-import", help="the robot maker's own gestures as library entries (class envelope)")
+    vi.add_argument("names", nargs="*", help="vendor file names (default: the config's import list)")
+    vi.add_argument("--force", action="store_true")
     a = ap.parse_args(argv)
     tag = "" if a.speed == "near" else f"_{a.speed}"
     a.root = a.root or str(DATA / f"jobs{tag}")
@@ -556,7 +581,22 @@ def main(argv=None) -> int:
             print(json.dumps(stop_test(open_job(ref, root)), indent=1))
         return 0
     if a.cmd == "render-plan":
-        print(render_plan(a.skill, renders, a.at, a.start, a.person, a.source, a.tag))
+        print(render_plan(a.skill, renders, a.at, a.start, a.person, a.source, a.tag, a.klass))
+        return 0
+    if a.cmd == "vendor-import":
+        from roplay.factory.gesture.speeds import ENVELOPE
+        from roplay.factory.gesture.vendor import load_config
+
+        vroot = Path(a.root).expanduser() if a.root != str(DATA / f"jobs{tag}") else VENDOR_ROOT
+        vreg = a.registry if a.registry != str(DATA / f"registry{tag}") else str(VENDOR_REGISTRY)
+        rows = []
+        for name in a.names or load_config()["import"]:
+            job = make_job(vendor_entry(name), vroot, vreg, speed=ENVELOPE)
+            st = Runner(job).run(force=a.force)
+            print(f"== {job.id}: {st['state']}" + (f" at {st['stopped_at']}: {st['reason'][:300]}" if st["stopped_at"] else ""), flush=True)
+            rows.append(row_of(job))
+        print_table(rows)
+        (vroot / "table.json").write_text(json.dumps(rows, indent=1, default=str))
         return 0
     rows = [row_of(open_job(p)) for p in list_jobs(root)]
     print(json.dumps(rows, indent=1, default=str)) if a.json else print_table(rows)

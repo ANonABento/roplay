@@ -11,7 +11,12 @@
 
     stage_options:
       evidence:  source {kind: asf_amc | video | track, ...}, start_s / end_s (cut the clip; default: the part
-                 where the upper body moves), rest_s (when the person stands at rest; default: found)
+                 where the upper body moves), rest_s (when the person stands at rest; default: found);
+                 or {kind: vendor_joints, path: <file or name>}: a joint trajectory already in the robot's joints
+                 (the robot maker's own gestures, roplay.factory.gesture.vendor): its columns mapped to our joints and
+                 checked against our ranges, nothing retargeted (the teacher passes it on as it is), played at its
+                 own recorded timing (no parameters to adapt; the student re-times it down only where the speed
+                 class's caps are lower, and the manifest's time_scale says by how much)
       sim_build: worlds (default: every scene of roplay.factory.gesture.worlds), seed
       teacher:   parts (move only these of torso, head, l_arm, r_arm; default: those that move), hold_s
       student:   speed (the speed class the tape is timed under, roplay.factory.gesture.speeds: near (default),
@@ -36,8 +41,12 @@ from roplay.factory.stage import Stage, StageResult
 
 ROUTE = frozenset({"gesture"})
 TRACK, EVIDENCE, WORLDS_FILE = "track.npz", "evidence.json", "worlds.json"
+JOINT_TRACK = "joints.npz"  # a joint-trajectory source's evidence: the moving joints' rows, names, rate
+REF_ROWS = 5  # a joint trajectory's own reference and clearance walk: every this-many rows (20 Hz at 100 Hz: TAPE_HZ)
 RETARGET, REFERENCE, RETARGET_REPORT = "retarget.npz", "reference.npz", "retarget.json"
 MANIFEST, TAPE_REPORT = "manifest.yaml", "tape.json"
+AS_RECORDED_NOTE = ("gesture skill: nothing was trained or retargeted; a joint trajectory already in the robot's joints "
+                    "(its origin in params.origin), played as a tape at its own timing, slower only where the caps need it")
 # s on the source's clock, at least: the hold at either end in which the robot goes between its neutral pose and the
 # person's first / last pose (made longer when that move would be the fastest thing in the track: retarget_held)
 HOLD_S = 0.5
@@ -53,10 +62,14 @@ class PoseEvidence(Stage):
     version = "1"
 
     def extra_inputs(self, job) -> Dict[str, Any]:
+        from roplay.factory.gesture import vendor
         from roplay.factory.gesture.track import source
 
+        spec = job.options(self.name).get("source") or {}
         try:
-            return {"source": source(job.options(self.name).get("source") or {}).describe()}
+            if spec.get("kind") == vendor.SOURCE_KIND:
+                return {"source": vendor.describe(spec)}
+            return {"source": source(spec).describe()}
         except Exception as e:  # noqa: BLE001 -- run() reports it
             return {"source_error": f"{type(e).__name__}: {e}"}
 
@@ -64,7 +77,11 @@ class PoseEvidence(Stage):
         from roplay.factory.gesture.body import MIN_FRAMES, active_span, arms_seen, body_motion, smooth
         from roplay.factory.gesture.track import HEAD_POINTS, KNUCKLES, SIDES, save_track, source
 
+        from roplay.factory.gesture import vendor
+
         o = job.options(self.name)
+        if (o.get("source") or {}).get("kind") == vendor.SOURCE_KIND:
+            return self.joint_source(job, o["source"])
         if not o.get("source"):
             return StageResult(verdict="fail", reason=(
                 "no pose source: set stage_options.evidence.source, e.g. {\"kind\": \"video\", \"path\": \"clip.mp4\"} "
@@ -108,6 +125,44 @@ class PoseEvidence(Stage):
                    f"{', '.join(mo.uses)}; licence: {raw.licence}"[:600],
             outputs={"track": TRACK, "evidence": EVIDENCE, "moves": mo.uses, "ranges": mo.ranges, "source": raw.source,
                      "licence": raw.licence, "duration_s": round(tr.duration_s, 2), "lost": mo.lost})
+
+    def joint_source(self, job, spec) -> StageResult:
+        """A joint trajectory already in the robot's joints (module doc): read onto our joint names, the joints that
+        move kept, every row checked against what the guard accepts."""
+        from roplay.embodiment.profile import load_profile
+        from roplay.factory.gesture import vendor
+        from roplay.factory.planner.skill import PROFILE
+
+        P = load_profile(PROFILE)
+        cfg = vendor.load_config()
+        if not spec.get("path"):
+            return StageResult(verdict="fail", reason=f"a {vendor.SOURCE_KIND} source names its file (path)")
+        try:
+            traj = vendor.read(vendor.resolve(str(spec["path"]), cfg), P, cfg)
+        except (OSError, ValueError, UnicodeDecodeError) as e:
+            return StageResult(verdict="fail", reason=f"the joint trajectory could not be read: {e}"[:400])
+        moving = traj.moving(float(cfg["moving_rad"]))
+        if not moving:
+            return StageResult(verdict="fail", reason=f"{traj.name}: no joint moves more than {cfg['moving_rad']} rad")
+        if bad := vendor.range_problems(traj, P, moving):
+            return StageResult(verdict="fail", reason=(f"{traj.name} leaves what the guard accepts: " + "; ".join(bad))[:600])
+        cols = [traj.names.index(j) for j in moving]
+        parts = vendor.gesture_parts(moving, P)
+        d = job.stage_dir(self.name)
+        np.savez_compressed(d / JOINT_TRACK, Q=traj.Q[:, cols], names=np.array(moving), fps=np.array(traj.fps))
+        prov = traj.provenance(cfg)
+        label = f"{traj.name} ({prov['thor']}, {traj.robot_type}, dt {traj.dt:g} s)"
+        lost = {"dropped_blocks": list(traj.dropped)} if traj.dropped else {}
+        ev = {"source": label, "licence": cfg["licence"], "provenance": prov, "frames": len(traj.Q), "fps": traj.fps,
+              "moves": parts, "joints": moving, "held": [j for j in traj.names if j not in moving],
+              "robot_cannot_keep": lost}
+        (d / EVIDENCE).write_text(json.dumps(ev, indent=1, default=str))
+        return StageResult(
+            verdict="pass", files=[JOINT_TRACK, EVIDENCE],
+            reason=(f"{label}: {traj.duration_s:.1f} s, {len(moving)} joints move ({', '.join(parts)}), inside the guard's "
+                    f"ranges; licence: {cfg['licence']}")[:600],
+            outputs={"joint_track": JOINT_TRACK, "evidence": EVIDENCE, "moves": parts, "source": label,
+                     "licence": cfg["licence"], "duration_s": round(traj.duration_s, 2), "lost": lost, "provenance": prov})
 
 
 class GestureWorlds(Stage):
@@ -164,6 +219,8 @@ class RetargetTeacher(Stage):
         o = job.options(self.name)
         ev = job.result("evidence").outputs
         sb = job.result("sim_build").outputs
+        if ev.get("joint_track"):
+            return self.as_recorded(job, ev, sb)
         tr = load_track(job.stage_dir("evidence", create=False) / ev["track"])
         rest_s = ev["lost"].get("rest_s")
         rest = None if rest_s is None else int(round(float(rest_s) * tr.fps))
@@ -213,6 +270,46 @@ class RetargetTeacher(Stage):
                      "phases": phases.to_json(), "hold_s": round(hold_s, 3), "clear_at_full_size": bool(rep["ok"]),
                      "joints": res.names, "amplitude": amp, "range_fit": res.report["range_fit"], "trained": False})
 
+    def as_recorded(self, job, ev, sb) -> StageResult:
+        """A joint-trajectory source (module doc): nothing retargeted. Its rows are the tape's key frames as they are
+        (one stroke, its own timing), and the reference the gate measures fidelity against is the trajectory itself on
+        the robot's body (roplay.factory.gesture.timing.robot_series, from its first row)."""
+        from roplay.embodiment.profile import load_profile
+        from roplay.factory.gesture.phases import Phases
+        from roplay.factory.gesture.retarget import RobotBody, clearance_walk
+        from roplay.factory.gesture.timing import robot_series
+        from roplay.factory.planner.skill import PROFILE
+
+        with np.load(job.stage_dir("evidence", create=False) / ev["joint_track"], allow_pickle=False) as z:
+            Q, names, fps = z["Q"], [str(x) for x in z["names"]], float(z["fps"])
+        parts = list(ev["moves"])
+        twin = W.build(W.RETARGET_WORLD, W.REFERENCE, int(sb.get("seed", 0)))
+        rest = {j: float(q) for j, q in zip(names, Q[0])}
+        body = RobotBody(load_profile(PROFILE), twin.m, np.array(twin.d.qpos))
+        series = robot_series(body, names, Q, rest, parts)
+        n = len(Q)
+        ref: Dict[str, Any] = {"env": np.ones(n), "fps": np.array(fps), "rest": np.array(0)}
+        for p in parts:
+            ref[p] = series[p]
+            if p.endswith("_arm"):
+                ref[f"{p}_w"] = np.ones(n)
+        rep = clearance_walk(twin, names, Q[::REF_ROWS], start=rest)
+        phases = Phases(n, fps, None, 0.0, why="a joint trajectory played as recorded: one stroke at its own timing")
+        d = job.stage_dir(self.name)
+        np.savez_compressed(d / RETARGET, Q=Q, names=np.array(names), fps=np.array(fps), env=np.ones(n))
+        np.savez_compressed(d / REFERENCE, **ref)
+        report = {"as_recorded": True, "joints": names, "parts": parts, "phases": phases.to_json(),
+                  "clearance": {k: rep[k] for k in ("ok", "n_violations") if k in rep}}
+        (d / RETARGET_REPORT).write_text(json.dumps(report, indent=1, default=str))
+        tight = "" if rep["ok"] else f"; NOT clear of the robot itself as recorded: {rep['violations'][0]['pair']}"
+        return StageResult(
+            verdict="pass", files=[RETARGET, REFERENCE, RETARGET_REPORT],
+            reason=(f"as recorded: {len(names)} joints ({', '.join(parts)}), {(n - 1) / fps:.1f} s; nothing retargeted"
+                    + tight)[:600],
+            outputs={"retarget": RETARGET, "reference": REFERENCE, "report": RETARGET_REPORT, "parts": parts,
+                     "phases": phases.to_json(), "hold_s": 0.0, "clear_at_full_size": bool(rep["ok"]), "joints": names,
+                     "amplitude": {}, "range_fit": {}, "trained": False, "adapt": False})
+
 
 class GestureSkillStage(Stage):
     """Student slot: no training. The retargeted key frames become a tape under the robot's caps and a manifest."""
@@ -248,7 +345,9 @@ class GestureSkillStage(Stage):
         with np.load(job.stage_dir("teacher", create=False) / te["reference"], allow_pickle=False) as z:
             ref = {k: z[k] for k in z.files}
         P = load_profile(PROFILE)
-        neutral = W.neutral_pose()
+        # the tape's reference pose: its own first row (a retargeted track starts at the retarget's neutral pose; a
+        # joint trajectory where it was recorded), the joints it does not move at the retarget's
+        neutral = {**W.neutral_pose(), **{j: float(q) for j, q in zip(names, Q[0])}}
         twin = W.build(W.RETARGET_WORLD, W.REFERENCE)
         qpos = np.array(twin.d.qpos)
         ls = LinkSpeed(twin.m)
@@ -268,7 +367,11 @@ class GestureSkillStage(Stage):
         holds = M.hold_frames(env)
         # round 2's rule for comparison: the whole track at one time scale
         uniform = build_tape(names, Q, fps, caps, link_steps)
-        decl, how = M.adapt(names, Q, fps, phases, holds, caps, link_steps)
+        if te.get("adapt", True):
+            decl, how = M.adapt(names, Q, fps, phases, holds, caps, link_steps)
+        else:  # (a trajectory as recorded: no person's size or pace to adapt, played at its own timing)
+            decl, how = {}, {"rule": "as recorded: no parameters; each moment at its own timing, slower only where the "
+                                     "caps need it", "phases": phases.to_json()}
         body = RobotBody(P, twin.m, qpos)
         mirror = None
         arms = [x for x in te["parts"] if x.endswith("_arm")]
@@ -287,7 +390,8 @@ class GestureSkillStage(Stage):
         chk = check_caps(S, tape.knots[0], caps, link_steps)
         # the gesture itself on the tape: between the two holds (on the person's clock: the knots that show it)
         core = M.core_knots(tape, holds[0] / fps, holds[1] / fps)
-        reached = {"class": klass, "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
+        reached = {"class": klass, "slower_than_source": round(tape.time_scale, 3),
+                   "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
                    "joint_acc_rad_s2": round(chk["top_acc_rad_s2"], 3), "link_speed_m_s": round(chk["top_link_m_s"], 4),
                    "track_limit_rad_s": {j: round(v, 4) for j, v in limits.items()}}
         t = np.arange(1, len(S) + 1) * caps.dt
@@ -300,7 +404,8 @@ class GestureSkillStage(Stage):
                                  commit=code_commit(), speed=reached, core=core,
                                  max_joint_vel_rad_s=None if klass == speeds.NEAR else caps.cap,
                                  declared=decl, values=values, motion=motion_record(Q, fps, phases, holds, mirror),
-                                 span=span)
+                                 span=span, origin=ev.get("provenance"),
+                                 note=None if te.get("adapt", True) else AS_RECORDED_NOTE)
             SkillRegistry().register(m)
         except (ValueError, ManifestError) as e:
             return StageResult(verdict="fail", reason=f"no gesture skill written: {e}"[:500])
@@ -325,7 +430,7 @@ class GestureSkillStage(Stage):
         return StageResult(
             verdict="pass", files=[MANIFEST, TAPE_REPORT],
             reason=(f"no training: {name} is a tape of {len(names)} joints ({', '.join(te['parts'])}), {tape.duration_s:.1f} s "
-                    f"on the robot ({shape}, amplitude {values['amplitude']:g}, the {', '.join(f'{k} {v:.1f} s' for k, v in phase_s.items())}); "
+                    f"on the robot ({shape}, amplitude {values.get('amplitude', 1.0):g}, the {', '.join(f'{k} {v:.1f} s' for k, v in phase_s.items())}); "
                     f"one time scale for all of it would take {uniform.duration_s:.1f} s; speed class {klass}; "
                     f"plays its {'main phase' if span == SPAN_MAIN else 'whole clip'}: {played['s']:.1f} s of the tape"),
             outputs={"manifest": MANIFEST, "skill": name, "entry": ENTRY, "kind": m.kind, "trained": False,

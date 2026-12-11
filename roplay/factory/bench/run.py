@@ -207,6 +207,7 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import speeds
     from roplay.factory.gesture.skill import MAX_TIMEOUT_S, TIMEOUT_FACTOR, TIMEOUT_LEAD_S
+    from roplay.factory.gesture.timing import acc_of
     from roplay.factory.planner.skill import PROFILE
     from roplay.robot.speed_policy import near_cap
 
@@ -227,10 +228,14 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
         robot = klass == speeds.NEAR
     caps = speeds.with_track_limits(caps, joints, track)
     vel = np.broadcast_to(np.asarray(caps.vel, float), (len(joints),))
-    cls = {"vel": [float(v) for v in vel], "acc": caps.acc, "link": caps.link}
+    acc = acc_of(caps)  # (one for every joint, or one per joint: the envelope class)
+    cls = {"vel": [float(v) for v in vel], "acc": None if acc is None else float(acc) if acc.ndim == 0 else
+           [float(a) for a in acc], "link": caps.link}
     peaks = catalog.tape_peaks(p, caps.dt)
-    f_min, _ = catalog.min_factor(peaks, cls)
+    # (as fast as the caps allow, but no moment faster than the person did it -- a tape's own floor, its tempo 1 --
+    # and the whole tape not shorter than the person's clip: a manifest's time_scale is at least 1)
     s0 = float(p["time_scale"])
+    f_min = max(catalog.min_factor(peaks, cls)[0], catalog.person_floor(p), 1.0 / s0)
     s = float(time_scale) if time_scale is not None else s0 * f_min
     f = s / s0
     duration = float(p["duration_s"]) * f
@@ -244,7 +249,8 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
     reach = {"speed": {"cap": round(float(vel.min()), 4), "reached": round(max(peaks["vel"]) / f, 4),
                        "ratio": round(max(v / c for v, c in zip(peaks["vel"], vel)) / f, 4)},
              "acc": {"cap": cls["acc"], "reached": round(peaks["acc"] / f ** 2, 4),
-                     "ratio": round(peaks["acc"] / f ** 2 / cls["acc"], 4) if cls["acc"] else None},
+                     "ratio": round(catalog.acc_ratio(peaks, cls["acc"]) / f ** 2, 4)
+                     if cls["acc"] else None},
              "link": {"cap": cls["link"], "reached": None if peaks["link"] is None else round(peaks["link"] / f, 4),
                       "ratio": round(peaks["link"] / f / cls["link"], 4) if cls["link"] and peaks["link"] is not None else None}}
     ratios = {k: v["ratio"] for k, v in reach.items() if v["ratio"] is not None}

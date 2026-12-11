@@ -14,22 +14,47 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 ROBOT_CONFIG_DIR = REPO_ROOT / "configs" / "robots"
-# The one joint speed no profile, env or flag can raise (rad/s, any joint): code, never config. The 12-08 stop
-# tests ran up to it (stops <= 160 ms at every step). g2common.Servo.HARD_CEILING is the same number on the Thor
+# The one joint speed no profile, env or flag can raise (rad/s, any joint): code, never config. It is the code's copy
+# of the recorded evidence, `evidence_ceiling` of the robot's profile (the fastest passing stop test there: the 12-08
+# stop tests to 2.0, stops <= 168 ms), and tests pin the two equal (tests/test_vendor_envelope.py): recording a faster
+# passing stop test fails them until this line and g2math.HARD_CEILING (the Thor's Servo) are raised to it in the same
+# change, and nothing raises it without one. g2common.Servo.HARD_CEILING is the same number on the Thor
 # (tests/test_dynamic_speed.py checks they agree)
 HARD_CEILING_RAD_S = 2.0
 SPEED_CLASSES = ("transit", "approach", "contact")
 TWIN_MARKER = "control.twin_vel_override"  # see ControlSpec.twin_vel_override; refused in any profile on disk
+# The vendor gesture envelope's parts (`gesture_envelope`): the arms' joints, and these profile groups
+ENVELOPE_ARM = "arm"
+ENVELOPE_GROUPS = {"torso": "body", "head": "head"}
+ENVELOPE_PARTS = (ENVELOPE_ARM, *ENVELOPE_GROUPS)
+
+
+def evidence_ceiling(profile) -> float:
+    """The joint speed (rad/s) the profile's recorded evidence allows: the fastest cap among its measured stop tests
+    that passed (speed_caps.measured_stops whose stop took at most speed_caps.stop_pass_s), never above the vendor
+    gesture envelope's fastest part (`gesture_envelope`: the speeds the maker's own motions reach) nor the arm
+    firmware's limit (speed_caps.arm_firmware_vel_limit_rad_s). No passing stop test recorded: the NEAR cap (nothing
+    faster is shown to stop)."""
+    sc = profile.speed_caps
+    passed = [float(cap) for cap, _m, s in sc.measured_stops if float(s) <= float(sc.stop_pass_s)]
+    out = max(passed, default=float(profile.control.max_joint_vel_rad_s))
+    env = getattr(profile, "gesture_envelope", None)
+    if env is not None:
+        out = min(out, env.top_vel())
+    if sc.arm_firmware_vel_limit_rad_s:
+        out = min(out, float(sc.arm_firmware_vel_limit_rad_s))
+    return out
 
 
 def speed_ceiling(profile) -> float:
     """The joint speed ceiling (rad/s) the shared checks (roplay.robot.safety / speed_cap / speed_policy) apply to
-    `profile`: HARD_CEILING_RAD_S, or -- only on a twin's in-memory copy carrying control.twin_vel_override (never a
-    profile file: load_profile refuses it) -- that simulated arm's speed, if higher. The real robot never asks this:
-    RealG2 refuses a marked profile and clips at the bare HARD_CEILING_RAD_S, and the Thor Servo
-    (roplay/runtime/g2/g2common.py) keeps its own code constant."""
+    `profile`: HARD_CEILING_RAD_S, lower when the profile's own evidence is (`evidence_ceiling`), or -- only on a
+    twin's in-memory copy carrying control.twin_vel_override (never a profile file: load_profile refuses it) -- that
+    simulated arm's speed, if higher. The real robot never asks this: RealG2 refuses a marked profile and clips at the
+    bare HARD_CEILING_RAD_S, and the Thor Servo (roplay/runtime/g2/g2common.py) keeps its own code constant."""
+    base = min(HARD_CEILING_RAD_S, evidence_ceiling(profile))
     tv = getattr(getattr(profile, "control", None), "twin_vel_override", None)
-    return max(HARD_CEILING_RAD_S, float(tv)) if tv else HARD_CEILING_RAD_S
+    return max(base, float(tv)) if tv else base
 
 
 class UrdfSource(BaseModel):
@@ -91,6 +116,11 @@ class SpeedCapSpec(BaseModel):
     tracking_lag_s: float = Field(default=0.075, ge=0)  # command -> motion at speed
     lever_m_per_rad: float = Field(default=2.14, gt=0)  # worst link-point m/s per joint rad/s (all at the cap)
     measured_stops: List[Tuple[float, float, float]] = Field(default_factory=list)  # (cap, stop m, stop s)
+    # a measured stop passed when the arm halted within this (s): the stop test's own bar (stop_test.py LIMIT_MS;
+    # tests/test_vendor_envelope.py pins them equal). evidence_ceiling counts only passing stops
+    stop_pass_s: float = Field(default=0.4, gt=0)
+    # the arm joints' firmware speed limit (rad/s; None: not known): evidence_ceiling never goes above it
+    arm_firmware_vel_limit_rad_s: Optional[float] = Field(default=None, gt=0)
     person_speed_m_s: float = Field(default=1.6, gt=0)
     watch_latency_s: float = Field(default=0.10, ge=0)
     intrusion_m: float = Field(default=0.20, ge=0)  # C. ASSUMED until robot day
@@ -156,6 +186,36 @@ class SpeedClassSpec(BaseModel):
         return getattr(self, name)
 
 
+class EnvelopePart(BaseModel):
+    """A speed and an acceleration (rad/s, rad/s^2): one joint's limits, or what a part's motions reach."""
+
+    vel_rad_s: float = Field(gt=0)
+    accel_rad_s2: float = Field(gt=0)
+
+
+class GestureEnvelopeSpec(BaseModel):
+    """The robot maker's own motion limits: what operator-mode gestures are timed and checked under
+    (roplay.factory.gesture.speeds, class `envelope`). Kept apart from the planners' speed classes (transit /
+    approach / contact) and from NEAR, which it never changes.
+
+    `joints`: each joint's planning speed and acceleration from the maker's motion-control model files (the limits its
+    own planner and servo work to; `source` names the file per part). `used`: what the maker's own motions actually
+    reach, per part (ENVELOPE_PARTS) and per set of files (its factory gestures, its dances), by `method`: evidence
+    beside the limits, not limits themselves."""
+
+    source: Dict[str, str]  # part -> the vendor file its joints' limits were read from
+    method: str  # how `used` was measured (roplay.factory.gesture.vendor.envelope; configs/gestures/vendor_gestures.yaml)
+    joints: Dict[str, EnvelopePart]
+    used: Dict[str, Dict[str, EnvelopePart]] = Field(default_factory=dict)  # {set of files: {part: reached}}
+    used_source: Dict[str, str] = Field(default_factory=dict)  # {set of files: where they are}
+
+    def limit(self, joint: str) -> Optional[EnvelopePart]:
+        return self.joints.get(joint)
+
+    def top_vel(self) -> float:
+        return max(j.vel_rad_s for j in self.joints.values())
+
+
 class SumAbsRule(BaseModel):
     joints: List[str]
     max: float = Field(gt=0)
@@ -164,9 +224,9 @@ class SumAbsRule(BaseModel):
 class SafetyRules(BaseModel):
     max_position: Dict[str, float] = Field(default_factory=dict)
     sum_abs_max: List[SumAbsRule] = Field(default_factory=list)
-    # joint -> the share of its reported limits the vendor's own command check accepts (it refuses a target past
-    # share x limit, the limits scaled about zero); safe_range keeps inside it as well as inside the margin.
-    command_share: Dict[str, float] = Field(default_factory=dict)
+    # joint -> [lo, hi] rad the vendor's own command check accepts (its motion-control model file: a target past it
+    # is refused); safe_range keeps inside it as well as inside the margin. Any joint may have one
+    command_limits: Dict[str, Tuple[float, float]] = Field(default_factory=dict)
 
 
 class ArmSpec(BaseModel):
@@ -241,6 +301,8 @@ class EmbodimentProfile(BaseModel):
     lookahead: LookaheadSpec = Field(default_factory=LookaheadSpec)
     # phase-based speed; None (a profile without it): every class at the NEAR cap (one speed, as before)
     speed_classes: Optional[SpeedClassSpec] = None
+    # the vendor gesture envelope (operator-mode gestures); None: a profile without one (no `envelope` class)
+    gesture_envelope: Optional[GestureEnvelopeSpec] = None
     safety_rules: SafetyRules = Field(default_factory=SafetyRules)
     joints: Dict[str, Tuple[float, float]]
     groups: Dict[str, List[str]] = Field(default_factory=dict)
@@ -264,11 +326,13 @@ class EmbodimentProfile(BaseModel):
         for j in self.safety_rules.max_position:
             if j not in known:
                 raise ValueError(f"safety rule on unknown joint {j}")
-        for j, share in self.safety_rules.command_share.items():
+        for j, (lo, hi) in self.safety_rules.command_limits.items():
             if j not in known:
-                raise ValueError(f"command_share on unknown joint {j}")
-            if not 0.0 < share <= 1.0:
-                raise ValueError(f"command_share of {j} must be in (0, 1], got {share}")
+                raise ValueError(f"command_limits on unknown joint {j}")
+            if not lo < hi:
+                raise ValueError(f"command_limits of {j}: need lo < hi, got [{lo}, {hi}]")
+        if self.gesture_envelope is not None and (bad := [j for j in self.gesture_envelope.joints if j not in known]):
+            raise ValueError(f"gesture_envelope on unknown joints {bad}")
         for rule in self.safety_rules.sum_abs_max:
             if any(j not in known for j in rule.joints):
                 raise ValueError(f"sum_abs rule on unknown joints {rule.joints}")
@@ -283,14 +347,20 @@ class EmbodimentProfile(BaseModel):
             object.__setattr__(self.control, "max_joint_vel_clear_rad_s", top)
         return self
 
+    def envelope_part(self, joint: str) -> Optional[str]:
+        """The vendor gesture envelope's part a joint belongs to (ENVELOPE_PARTS; None: none)."""
+        if any(joint in a.joints for a in self.arms.values()):
+            return ENVELOPE_ARM
+        return next((p for p, g in ENVELOPE_GROUPS.items() if joint in self.groups.get(g, [])), None)
+
     def safe_range(self, joint: str) -> Tuple[float, float]:
         """Reported limits shrunk by the margin and kept inside the vendor's command check, then capped by per-joint
         rules."""
         lo0, hi0 = self.joints[joint]
         m = self.control.limit_margin_rad
         lo, hi = lo0 + m, hi0 - m
-        if (share := self.safety_rules.command_share.get(joint)) is not None:
-            lo, hi = max(lo, lo0 * share), min(hi, hi0 * share)
+        if (cmd := self.safety_rules.command_limits.get(joint)) is not None:
+            lo, hi = max(lo, float(cmd[0])), min(hi, float(cmd[1]))
         if joint in self.safety_rules.max_position:
             hi = min(hi, self.safety_rules.max_position[joint])
         return lo, hi

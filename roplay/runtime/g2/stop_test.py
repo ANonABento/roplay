@@ -40,8 +40,13 @@ the hold and the HAL's own joint velocity is used ("hal"). `arm_speed_hal` (the 
 tick's slack) is saved either way. scripts/speed_ramp_check.py uses `arm_speed` for its speed rules when present.
 
 This script is the only one that may: `g2common.Servo.allow_ramp` refuses any other program, any cap above
-Servo.RAMP_MAX_VEL (2.0 rad/s, a code constant) and any confirmation but the one typed here (stdin must be
-a terminal). A ramp run needs the console's dead-man (no ROPLAY_NO_DEADMAN opt-out), checked on every tick;
+Servo.RAMP_MAX_VEL (g2math.RAMP_CEILING: the vendor's fastest rated arm joint, 4.7 rad/s, a code constant) and any
+confirmation but the one typed here (stdin must be a terminal). The ramp may go above HARD_CEILING (2.0) on purpose:
+its passing stops, recorded in the profile (speed_caps.measured_stops), are the evidence that lifts it
+(docs/research/vendor_envelope_1212.md, robot-day steps). Each swung joint runs at most its own rated speed
+(g2math.ramp_joint_cap), and the swing's acceleration stays inside the joint's rated one (g2math.VENDOR_ARM_ACC):
+without --amp the swing is the smallest that does (at least AMP_DEFAULT); a given --amp may be larger than AMP_SMALL
+only as far as that acceleration needs. The whole swing must sit inside the joints' safe range. A ramp run needs the console's dead-man (no ROPLAY_NO_DEADMAN opt-out), checked on every tick;
 the motion gate is checked on every tick as always. The workspace must be empty (nobody near the arm,
 nothing it can reach): the operator confirms it by typing the phrase. Without --ramp the cap stays <= 0.3.
 """
@@ -58,41 +63,61 @@ import time
 import arm_lookahead
 import motion_gate
 from g2common import ARM_L, ARM_R, Servo, gdk, health, joints, positions, ramp_phrase
-from g2math import arm_speed_fit
+from g2math import VENDOR_ARM_ACC, arm_speed_fit, ramp_joint_cap, swing_amp_for
 from motion_gate import MotionStopped
 
-LIMIT_MS = 400.0
+LIMIT_MS = 400.0  # = the profile's speed_caps.stop_pass_s (a test pins them)
 REASON = "stop test"
+AMP_DEFAULT = 0.10  # rad: the swing's default size (each side of where the joint is)
+AMP_SMALL = 0.15  # rad: "keep it small" -- a larger swing only where the rated acceleration needs it (module doc)
+PEAK_SHARE = 5 / 6  # the default swing peaks at this share of the cap (2.5 s period at 0.3 and AMP_DEFAULT)
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--side", choices=["left", "right"], default="right")
 ap.add_argument("--joints", default="4,7", help="arm joint numbers (1-7) to swing")
-ap.add_argument("--amp", type=float, default=0.10, help="rad, each side of where the joint is")
+ap.add_argument("--amp", type=float, default=None,
+                help=f"rad, each side of where the joint is (default: {AMP_DEFAULT}, or the smallest swing whose "
+                     f"acceleration stays inside the joints' rated one)")
 ap.add_argument("--period", type=float, default=None,
                 help="s per swing (peak speed = 2 pi amp / period); default: a peak of 5/6 of the cap (2.5 s at 0.3)")
 ap.add_argument("--pauses", type=int, default=5)
 ap.add_argument("--cap", type=float, default=0.3, help="rad/s, the step cap this test runs at (above 0.3: --ramp)")
 ap.add_argument("--ramp", action="store_true",
-                help="the robot-day speed ramp: allow --cap above 0.3 (up to 2.0), after a typed confirmation")
+                help="the robot-day speed ramp: allow --cap above 0.3 (up to each swung joint's rated speed, "
+                     "Servo.RAMP_MAX_VEL at most), after a typed confirmation")
 ap.add_argument("--lookahead", nargs="?", const="1", default=None,
                 help="send the swing ahead of its plan by the arm's fitted lag (1 = shared 78 ms, joint = per joint, "
                      "or seconds); default off")
 ap.add_argument("--track", action="store_true", help="read the joints every 2nd tick: tracking error vs plan / command")
 args = ap.parse_args()
-if args.period is None:
-    args.period = 2 * math.pi * args.amp / (args.cap * 5 / 6)
-assert args.amp <= 0.15, "keep it small"
+KS = [int(k) for k in args.joints.split(",")]
 assert 0 < args.cap, "a cap is a speed"
-assert 2 * math.pi * args.amp / args.period <= args.cap + 1e-9, f"faster than the {args.cap} rad/s cap"
 RAMP = args.cap > Servo.MAX_VEL
 if RAMP and not args.ramp:
     raise SystemExit(f"--cap {args.cap} is above the {Servo.MAX_VEL} rad/s rule: only the speed ramp runs there (--ramp)")
 if RAMP and args.cap > Servo.RAMP_MAX_VEL:
     raise SystemExit(f"--cap {args.cap}: the ramp's ceiling is {Servo.RAMP_MAX_VEL} rad/s")
+if RAMP and args.cap > min(ramp_joint_cap(k) for k in KS):
+    raise SystemExit(f"--cap {args.cap}: joint(s) {args.joints} are rated to "
+                     f"{min(ramp_joint_cap(k) for k in KS)} rad/s (g2math.VENDOR_ARM_VEL)")
+ACC = min(VENDOR_ARM_ACC[k - 1] for k in KS)  # rad/s^2: the swung joints' rated acceleration (the smallest)
+# the swing the rated acceleration needs at the default peak (a sine of amplitude A peaking at v accelerates v^2 / A)
+NEED = swing_amp_for(args.cap * PEAK_SHARE, ACC)
+if args.amp is None:
+    args.amp = max(AMP_DEFAULT, NEED)
+if args.period is None:
+    args.period = 2 * math.pi * args.amp / (args.cap * PEAK_SHARE)
+assert args.amp <= max(AMP_SMALL, NEED) + 1e-9, (
+    f"keep it small: {args.amp} rad is more than {AMP_SMALL} and more than the {NEED:.3f} rad the joints' rated "
+    f"acceleration needs at this cap")
+_acc = args.amp * (2 * math.pi / args.period) ** 2
+assert _acc <= ACC + 1e-9, (f"the swing accelerates at {_acc:.1f} rad/s^2, over the joints' rated {ACC} "
+                            f"(g2math.VENDOR_ARM_ACC): a larger --amp or a longer --period")
+assert 2 * math.pi * args.amp / args.period <= args.cap + 1e-9, f"faster than the {args.cap} rad/s cap"
 assert 2 * math.pi * args.amp / args.period <= 0.3 or RAMP, "faster than the 0.3 rad/s cap"
 
 ARM = ARM_R if args.side == "right" else ARM_L
-names = [ARM[int(k) - 1] for k in args.joints.split(",")]
+names = [ARM[k - 1] for k in KS]
 done = threading.Event()
 EASE_S, LEAD_RAMP_S = 1.0, 2.0  # the swing grows in over 1 s; the lookahead's lead fades in over the next 2 s
 TAUS = arm_lookahead.taus(names, args.lookahead) if args.lookahead is not None else None
@@ -151,6 +176,9 @@ with gdk() as g:
     q0 = positions(robot, names)
     typed = confirm_ramp() if RAMP else None
     servo = Servo(robot, names, max_vel=min(args.cap, Servo.MAX_VEL))
+    if out := [n for n, q, (lo, hi) in zip(names, q0, servo.lim) if not (lo <= q - args.amp and q + args.amp <= hi)]:
+        raise SystemExit(f"the +-{args.amp:.3f} rad swing leaves the safe range of {', '.join(out)}: move the arm "
+                         f"first or swing less; nothing moved")
     if RAMP:
         servo.allow_ramp(args.cap, typed)  # refuses anything but this script, a cap <= 2.0, the phrase, a dead-man
     print(f"[stop test] swinging {', '.join(names)} +-{args.amp} rad at up to "

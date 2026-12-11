@@ -20,7 +20,7 @@ from motion_gate import MotionStopped  # noqa: F401  (re-exported for the tools)
 
 from g2math import (  # noqa: F401  (re-exported for the tools)
     ARM_L, ARM_R, BODY, ELBOW_J4_MAX, GRIPPER, GRIPPER_CLOSED, GRIPPER_M_PER_RAD, GRIPPER_OPEN, HARD_CEILING,
-    HEAD, LIMIT_MARGIN, NEAR_VEL, WRIST_DIAMOND, check_wrist_diamond, gripper_angle_for_width,
+    HEAD, LIMIT_MARGIN, NEAR_VEL, RAMP_CEILING, WRIST_DIAMOND, check_wrist_diamond, gripper_angle_for_width,
     gripper_width_for_angle, pct, quat_to_mat,
 )
 
@@ -119,14 +119,15 @@ class Servo:
     Every hold prints how late it was seen and how far the arm went after (stops[] keeps them).
 
     The step cap is never above MAX_VEL (g2math.NEAR_VEL: the profile's NEAR cap; today 0.3 rad/s), whatever
-    max_vel asks or `max_step` is set to: send() clamps every tick's step to the ceiling. Two exceptions, both
-    under HARD_CEILING (2.0 rad/s, code, never config):
+    max_vel asks or `max_step` is set to: send() clamps every tick's step to the ceiling. Two exceptions:
     - the operator-only session (`allow_session_cap`, RealG2 under ROPLAY_OPERATOR_ONLY=1 with the profile's
-      class speeds; roplay.robot.speed_policy): this Servo's ceiling becomes the session's top class speed;
+      class speeds; roplay.robot.speed_policy): this Servo's ceiling becomes the session's top class speed, under
+      HARD_CEILING (2.0 rad/s, code, never config: the fastest passing stop test recorded);
     - the robot-day speed ramp's stop
     test (`allow_ramp`): only `stop_test.py` (the script next to this file, run as the main program), with
     its --ramp flag and the confirmation typed at the console, may raise one Servo's ceiling, up to
-    RAMP_MAX_VEL (2.0 rad/s, a constant here, never config); that Servo then also needs a fresh dead-man
+    RAMP_MAX_VEL (g2math.RAMP_CEILING, the vendor's fastest rated arm joint, a constant here, never config; above
+    HARD_CEILING on purpose: it measures the stops that would lift it); that Servo then also needs a fresh dead-man
     (console heartbeat, no opt-out) on every tick (HB_TIMEOUT_S of grace after a RESUME, which forgets
     the heartbeat). Every other process stays at MAX_VEL. A target further
     than one capped step scales the whole step vector (every joint by the same factor), so the command
@@ -161,7 +162,10 @@ class Servo:
     SESSION_ENV = "ROPLAY_OPERATOR_ONLY"  # the one session flag allow_session_cap needs
     vel_ff = os.environ.get("ROPLAY_VEL_FF", "0") not in ("", "0", "off")  # see send(); default off
     SETTLE_BAND = 0.001  # rad: a hold has settled once within this of its furthest point (the rest is creep)
-    RAMP_MAX_VEL = HARD_CEILING  # rad/s: the hard ceiling of the stop test's ramp override (code, never config)
+    # rad/s: the ceiling of the stop test's ramp override (code, never config): the vendor's fastest rated arm joint,
+    # under the firmware's limit (g2math.RAMP_CEILING). Above HARD_CEILING on purpose: the ramp measures the stops that
+    # are the evidence for raising HARD_CEILING (roplay.embodiment.profile.evidence_ceiling); no other process gets it
+    RAMP_MAX_VEL = RAMP_CEILING
     RAMP_SCRIPT = "stop_test.py"  # the one program that may ask for it (allow_ramp)
 
     def __init__(self, robot, names, max_vel=NEAR_VEL, rate=100.0):
@@ -205,10 +209,11 @@ class Servo:
 
     def ceiling(self) -> float:
         """The step cap's ceiling (rad/s, any joint) this tick: MAX_VEL, the operator-only session's
-        (allow_session_cap, while its flag is still set), or the ramp's in the stop test. Never above HARD_CEILING."""
+        (allow_session_cap, while its flag is still set), or the ramp's in the stop test (never above RAMP_MAX_VEL).
+        Every other ceiling never above HARD_CEILING."""
         r = self.__ramp
         if r is not None and self._ramp_process() and r <= self.RAMP_MAX_VEL:
-            return min(r, self.HARD_CEILING)
+            return min(r, self.RAMP_MAX_VEL)
         v = self.__session
         if v is not None and self._session_flag():
             return min(v, self.HARD_CEILING)

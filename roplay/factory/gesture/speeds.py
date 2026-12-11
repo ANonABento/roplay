@@ -7,6 +7,11 @@ own data. TWIN ONLY above "near": nothing here changes the profile file or any c
                one of the profile's speed classes (`speed_classes`: joint speed and acceleration), with the
                link-point limit the profile sets for a session that runs the class speeds with a person near
                (`speed_caps.operator_link_speed_m_s`). transit is the profile's free-space class: "standard speed"
+    envelope   operator-mode gestures: the vendor gesture envelope (the profile's `gesture_envelope`: per part, the
+               speed and acceleration the robot maker's motions allow), each joint at its part's numbers, never
+               above the evidence ceiling (roplay.embodiment.profile.speed_ceiling) nor the operator mode's joint cap
+               (speed_policy.session_top); link points under the operator mode's limit (operator_link_speed_m_s).
+               Kept apart from the planners' classes and from NEAR
     vendor     the vendor's rated joint speeds: the `velocity` of each joint's <limit> in the robot's URDF
                (third_party/genie_sim_robot_model, G2 crs arm and body xacro), per joint. The URDF rates no
                acceleration and no link speed, so neither is limited: what the tape reaches is reported
@@ -30,9 +35,9 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.factory.gesture.timing import Caps, caps_of
+from roplay.factory.gesture.timing import Caps, acc_of, caps_of
 
-NEAR, VENDOR = "near", "vendor"
+NEAR, VENDOR, ENVELOPE = "near", "vendor", "envelope"
 SPEED_KEY = "speed_rad_s"  # in a tape's `speed`: it was timed at this one joint speed (`caps_at`), not a class
 # the share of a twin joint's force-limited top speed a tape may ask (`track_limits`): the rest of the force is left to
 # accelerate and to hold against the arms' reaction (stated, as the planners keep 0.95 of a cap; lower because at the
@@ -46,7 +51,8 @@ _VEL = re.compile(r'velocity="([0-9.eE+-]+)"')
 def names(profile) -> List[str]:
     from roplay.embodiment.profile import SPEED_CLASSES
 
-    return [NEAR, *(SPEED_CLASSES if profile.speed_classes is not None else ()), VENDOR]
+    return [NEAR, *(SPEED_CLASSES if profile.speed_classes is not None else ()),
+            *((ENVELOPE,) if profile.gesture_envelope is not None else ()), VENDOR]
 
 
 def vendor_joint_speeds(files: Optional[Sequence[Path]] = None) -> Dict[str, float]:
@@ -85,6 +91,8 @@ def caps(profile, name: str, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any
                      float(k.vel_rad_s), dt),
                 {"class": name, "joint_speed": f"speed_classes.{name}.vel_rad_s x the planners' share",
                  "acc": f"speed_classes.{name}.accel_rad_s2", "link": "speed_caps.operator_link_speed_m_s x the planners' share"})
+    if name == ENVELOPE:
+        return envelope_caps(profile, joints)
     if name == VENDOR:
         rated = vendor_joint_speeds()
         if miss := [j for j in joints if j not in rated]:
@@ -95,6 +103,41 @@ def caps(profile, name: str, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any
                  "acc": "none rated in the URDF: not limited", "link": "none rated: not limited",
                  "rated_rad_s": {j: rated[j] for j in joints}})
     raise ValueError(f"unknown speed class {name!r} (classes: {', '.join(names(profile))})")
+
+
+def envelope_top(profile) -> float:
+    """The fastest any joint of the `envelope` class may go (rad/s): the evidence ceiling, under the operator mode's
+    joint cap."""
+    from roplay.embodiment.profile import speed_ceiling
+    from roplay.robot.speed_policy import session_top
+
+    return min(float(speed_ceiling(profile)), float(session_top(profile)))
+
+
+def envelope_caps(profile, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any]]:
+    """(the `envelope` class's caps for a tape of `joints`, where each number comes from) (module doc): per joint its
+    envelope speed (under `envelope_top`) x the planners' share and its envelope acceleration; the operator mode's
+    link-point limit x the planners' share."""
+    from roplay.motion.ik import _vel_margin
+    from roplay.robot.speed_cap import LINK_SHARE
+
+    env = profile.gesture_envelope
+    if env is None:
+        raise ValueError("the profile has no gesture_envelope: no envelope class")
+    if miss := [j for j in joints if env.limit(j) is None]:
+        raise ValueError(f"the gesture envelope has no limits for {', '.join(miss)}")
+    top = envelope_top(profile)
+    vel = np.array([min(env.limit(j).vel_rad_s, top) for j in joints], float)
+    acc = np.array([env.limit(j).accel_rad_s2 for j in joints], float)
+    link = profile.speed_caps.operator_link_speed_m_s
+    dt = 1.0 / float(profile.control.joint_servo_rate_hz)
+    return (Caps(vel * _vel_margin(), acc, None if not link else LINK_SHARE * float(link), top, dt),
+            {"class": ENVELOPE, "joint_speed": "gesture_envelope.joints.<joint>.vel_rad_s, at most the evidence ceiling "
+                                               "and the operator mode's joint cap, x the planners' share",
+             "acc": "gesture_envelope.joints.<joint>.accel_rad_s2",
+             "link": "speed_caps.operator_link_speed_m_s x the planners' share",
+             "top_rad_s": top, "envelope_source": {profile.envelope_part(j): env.source.get(profile.envelope_part(j) or "")
+                                                   for j in joints}})
 
 
 # --- one joint speed (rad/s) instead of a class: the console's speed slider ------------------------------------------
@@ -155,15 +198,22 @@ def caps_at(profile, v: float, joints: Sequence[str]) -> Tuple[Caps, Dict[str, A
 def track_limits(model, joints: Sequence[str], share: float = TRACK_SHARE) -> Dict[str, float]:
     """{joint: rad/s} the twin's joint can follow at most, for the joints whose model sets such a ceiling: a joint
     with a passive damper d (N m s/rad) and an actuator force limit F (N m) reaches at most F / d (the damper takes
-    all the force at that speed; gravity is compensated in the twin), times `share` to leave force to accelerate.
-    Joints whose damping is the actuator's own (the arms: the force limit caps the sum) have no such ceiling.
+    all the force at that speed; gravity is compensated in the twin), times `share` to leave force to accelerate --
+    unless the twin feeds the damper the joint's commanded velocity (roplay.sim.g2_model.DamperFeedforward, the
+    servo's velocity feedforward: a passively damped joint with a position servo of its own name), which then no
+    longer brakes it. Joints whose damping is the actuator's own (the arms: the force limit caps the sum) have none.
 
-    The G2 twin (12-10): the torso joints F 50 (the vendor URDF's effort) / d 600 (roplay.sim.g2_model.TORSO_KV, "vendor
-    gains not measured") = 0.083 rad/s, measured on a ramp (idx03_body_joint3: follows 0.08 rad/s within 2 mrad, at
-    0.15 / 0.3 / 0.6 rad/s it moves 0.083 rad/s and trails); the head F 50 / d 80 = 0.63 rad/s. The vendor rates the
-    torso 1.21 rad/s, the head 2.5: the ceiling is the twin's, a model guess, not a measured property of the robot."""
+    The G2 twin until 12-12 fed nothing: the torso F 50 (the vendor URDF's effort) / d 600 (roplay.sim.g2_model.TORSO_KV)
+    = 0.083 rad/s, the head 50 / 80 = 0.63, under the vendor's ratings (1.21, 2.5) and its own motions. Since 12-12 the
+    torso and head dampers are fed forward: no G2 joint has such a ceiling, and manifests made before keep the ones
+    they were timed under."""
+    from roplay.sim.g2_model import DamperFeedforward
+
+    fed = {model.actuator(i).name for i, _, _ in DamperFeedforward.select(model, joints)}
     out: Dict[str, float] = {}
     for j in joints:
+        if j in fed:
+            continue
         jid = model.joint(j).id
         d = float(model.dof_damping[model.jnt_dofadr[jid]])
         f = None
@@ -204,6 +254,8 @@ def twin_profile(profile, c: Caps, name: str):
     speed_caps = profile.speed_caps.model_copy(update={"near_link_speed_m_s": None if not c.link else float(
         c.link) / LINK_SHARE})
     update: Dict[str, Any] = {"control": profile.control.model_copy(update=control), "speed_caps": speed_caps}
-    if profile.speed_classes is not None and c.acc:
-        update["speed_classes"] = profile.speed_classes.model_copy(update={"near_accel_rad_s2": float(c.acc)})
+    acc = acc_of(c)
+    if profile.speed_classes is not None and acc is not None:
+        # (the twin's own planner -- the skill's ways in and out -- has one acceleration: the smallest of the tape's)
+        update["speed_classes"] = profile.speed_classes.model_copy(update={"near_accel_rad_s2": float(np.min(acc))})
     return profile.model_copy(update=update)

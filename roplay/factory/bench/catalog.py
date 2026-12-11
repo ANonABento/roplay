@@ -219,6 +219,7 @@ def class_caps(profile, joints: List[str]) -> List[Dict[str, Any]]:
     import numpy as np
 
     from roplay.factory.gesture import speeds
+    from roplay.factory.gesture.timing import acc_of
 
     out = []
     for name in speeds.names(profile):
@@ -228,7 +229,9 @@ def class_caps(profile, joints: List[str]) -> List[Dict[str, Any]]:
             out.append({"name": name, "error": str(e)})
             continue
         vel = np.broadcast_to(np.asarray(c.vel, float), (len(joints),))
-        out.append({"name": name, "vel": [round(float(v), 4) for v in vel], "acc": c.acc, "link": c.link,
+        a = acc_of(c)
+        acc = None if a is None else float(a) if a.ndim == 0 else [round(float(x), 4) for x in a]
+        out.append({"name": name, "vel": [round(float(v), 4) for v in vel], "acc": acc, "link": c.link,
                     "refused_above": round(float(c.cap), 4), "where": where, "robot": name == speeds.NEAR})
     return out
 
@@ -250,8 +253,9 @@ def played_knots(params: Mapping[str, Any]):
 
 def tape_peaks(params: Mapping[str, Any], dt: float) -> Dict[str, Any]:
     """The peaks of what a gesture's skill plays of its tape (`played_knots`) at the tape's own timing: per joint
-    speed (rad/s), the top acceleration (rad/s^2), the top link-point speed (m/s, from the manifest's `speed`:
-    measured on the twin over the whole tape when it was made, an upper bound of the span's; None if not)."""
+    speed (rad/s), the top acceleration (rad/s^2) and per joint (`acc_joint`), the top link-point speed (m/s, from the
+    manifest's `speed`: measured on the twin over the whole tape when it was made, an upper bound of the span's; None
+    if not)."""
     import numpy as np
 
     from roplay.factory.gesture.timing import servo_samples
@@ -263,13 +267,42 @@ def tape_peaks(params: Mapping[str, Any], dt: float) -> Dict[str, Any]:
     A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / dt
     link = (params.get("speed") or {}).get("link_speed_m_s")
     return {"vel": [round(float(v), 5) for v in np.abs(V).max(axis=0)], "acc": round(float(np.abs(A).max()), 4),
-            "link": None if link is None else float(link)}
+            "acc_joint": [round(float(a), 4) for a in np.abs(A).max(axis=0)], "link": None if link is None else float(link)}
+
+
+def person_floor(params: Mapping[str, Any]) -> float:
+    """The smallest factor a gesture's stored tape may be played faster by (f < 1 is faster) and still show no moment
+    of the person's clip faster than the person did it: the fastest pace, relative to the person, of the part the
+    skill plays (`played_span`), from the tape's clock (the person's time per knot; without one, its time scale).
+    (A clip span that leaves cycles out has a jump of the clock inside it: its floor comes out high, so such an old
+    tape is played slower than it might be, never faster than the person.)"""
+    import numpy as np
+
+    from roplay.factory.gesture.skill import GestureParams, clock_of, played_span
+
+    p = GestureParams.model_validate(params)
+    clock = clock_of(p)
+    if clock is None or len(clock) < 2:
+        return 1.0 / float(p.time_scale)
+    a, b = played_span(p, len(clock))
+    rate = np.diff(clock[a:b + 1]) * float(p.tape_hz)  # the person's seconds per robot second, per knot step
+    fastest = float(rate.max()) if len(rate) else 0.0
+    return fastest if fastest > 0 else 1.0 / float(p.time_scale)
+
+
+def acc_ratio(peaks: Mapping[str, Any], acc) -> float:
+    """The tape's acceleration over a class's limit (its peaks at the tape's own timing, `tape_peaks`): the limit is
+    one number for every joint, or one per joint (against the tape's `acc_joint`); 0 for no limit."""
+    if isinstance(acc, (list, tuple)):
+        return max((a / c for a, c in zip(peaks["acc_joint"], acc)), default=0.0)
+    return peaks["acc"] / acc if acc else 0.0
 
 
 def min_factor(peaks: Mapping[str, Any], cls: Mapping[str, Any]) -> Tuple[float, Dict[str, float]]:
-    """(the smallest slow-down factor f of the tape that holds class `cls`'s caps, the factor each limit asks for)."""
+    """(the smallest slow-down factor f of the tape that holds class `cls`'s caps, the factor each limit asks for).
+    The class's acceleration is one number for every joint, or one per joint (against the tape's `acc_joint`)."""
     asks = {"speed": max(v / c for v, c in zip(peaks["vel"], cls["vel"])) if peaks["vel"] else 0.0,
-            "acc": (peaks["acc"] / cls["acc"]) ** 0.5 if cls.get("acc") else 0.0,
+            "acc": acc_ratio(peaks, cls.get("acc")) ** 0.5,
             "link": peaks["link"] / cls["link"] if cls.get("link") and peaks.get("link") is not None else 0.0}
     return max(asks.values()), asks
 
@@ -297,6 +330,8 @@ def saved_speed(speed: Mapping[str, Any], profile=None) -> Optional[float]:
         return float(near_cap(P))
     if klass in SPEED_CLASSES and P.speed_classes is not None:
         return float(P.speed_classes.get(klass).vel_rad_s)
+    if klass == speeds.ENVELOPE and P.gesture_envelope is not None:
+        return float(speeds.envelope_top(P))
     return None
 
 

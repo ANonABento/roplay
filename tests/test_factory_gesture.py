@@ -416,11 +416,17 @@ def test_hand_frames_and_twin_ceilings_are_data():
     assert hand_frame(SimpleNamespace(embodiment_id="no_such_robot")) is None
     mujoco = pytest.importorskip("mujoco")
     m = mujoco.MjModel.from_xml_string(
-        "<mujoco><worldbody><body><joint name='a' damping='100'/><geom size='0.1'/><body><joint name='b'/>"
-        "<geom size='0.1'/></body></body></worldbody><actuator><position name='a' joint='a' kp='100' forcelimited='true' "
-        "forcerange='-10 10'/><position name='b' joint='b' kp='100'/></actuator></mujoco>")
+        "<mujoco><worldbody><body><joint name='a' damping='100' actuatorfrcrange='-10 10'/><geom size='0.1'/><body>"
+        "<joint name='b'/><geom size='0.1'/></body></body></worldbody><actuator><position name='drive_a' joint='a' "
+        "kp='100'/><position name='b' joint='b' kp='100'/></actuator></mujoco>")
     lim = speeds.track_limits(m, ["a", "b"])
     assert lim == {"a": pytest.approx(speeds.TRACK_SHARE * 10 / 100)}  # a damper eats the force; b has no ceiling
+    # (12-12: a damper the twin feeds the commanded velocity -- a position servo of the joint's own name, as the G2
+    # twin's torso and head have, roplay.sim.g2_model.DamperFeedforward -- no longer brakes its joint: no ceiling)
+    fed = mujoco.MjModel.from_xml_string(
+        "<mujoco><worldbody><body><joint name='a' damping='100'/><geom size='0.1'/></body></worldbody><actuator>"
+        "<position name='a' joint='a' kp='100' forcelimited='true' forcerange='-10 10'/></actuator></mujoco>")
+    assert speeds.track_limits(fed, ["a"]) == {}
     caps = speeds.with_track_limits(T.Caps(vel=1.0, acc=2.0, link=None, cap=1.5, dt=0.01), ["a", "b"], lim)
     assert np.allclose(caps.vel, [lim["a"], 1.0])
 

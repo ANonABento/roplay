@@ -100,6 +100,72 @@ ARM_RESPONSE_MEASURED = {
     "idx27_arm_l_joint7": (0.055, 3.0),
 }
 TCP_BACK_FROM_TIP = 0.015  # grasp point: 1.5 cm behind the closed fingertips
+# The real torso's and head's command -> joint response, per joint: (command dead time s, None: the D term as built), as
+# ARM_RESPONSE_MEASURED; opt-in for hardware twins (SimRobot.use_measured_body_response), never the rehearsal twin's
+# default. Torso: the vendor's own waist model gives control_delay 0.15 s
+# (~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/waist.yaml), and the 12-12 waist probes on our robot
+# (/data/roplay/waist_servo_probe/20261212_0159*.json: joints 3, 4, 5, 0.05 rad out and back at 0.047 rad/s) are a
+# pure dead time of 0.13 / 0.12 / 0.155 s (RMS 0.27-0.64 mrad left; scripts/analysis/body_probe_fit.py): the 0.15 s
+# delay. Head: the 12-12 head probe (/data/roplay/head_servo_probe/20261212_013648.json, joint 1) is a dead time of
+# 0.105 s (RMS 0.25 mrad); joints 2 and 3 take joint 1's (the same drive and command)
+BODY_DELAY_VENDOR_S = 0.15
+HEAD_DELAY_PROBE_S = 0.105
+BODY_RESPONSE_MEASURED = {
+    **{f"idx0{i}_body_joint{i}": (BODY_DELAY_VENDOR_S, None) for i in range(1, 6)},
+    **{f"idx1{i}_head_joint{i}": (HEAD_DELAY_PROBE_S, None) for i in range(1, 4)},
+}
+
+
+class DamperFeedforward:
+    """The servo's velocity feedforward for every commanded joint whose damping is a passive joint damper (the torso's
+    TORSO_KV, the head's 80; `joints`: the robot's, the profile's): each physics step it applies the damper's force at the joint's COMMANDED velocity,
+    d x qdot_cmd (qfrc_applied), so the damper acts on the error's velocity, d (qdot_cmd - qdot), as a servo's D term
+    does. Holding still (no new command) it is the passive damper, exactly. Moving, it no longer brakes the joint:
+    alone, a damper d against a motor limited to F capped the joint at F / d (the torso 50 / 600 = 0.083 rad/s, the
+    head 50 / 80 = 0.63, 12-12), far under what the vendor's own motions run (torso 0.53 in its gestures and 1.1 in its
+    dances, head 0.85 / 1.27; its model files rate them 1.21 and 2.5). The damper stays a joint damper -- integrated
+    implicitly, with no force limit -- because the torso holds the whole upper body through a base move with it (59
+    kg m^2 at idx01, far more than its 50 N*m motor carries). The commanded velocity is the position command's own rate
+    of change (one servo period after a hold), 0 once no new command has come for STALE_PERIODS servo periods. Call
+    `update(t)` before every physics step of a model built here (SimRobot does)."""
+
+    STALE_PERIODS = 1.5  # a command older than this many servo periods: the joint is held
+
+    def __init__(self, m: mujoco.MjModel, d: mujoco.MjData, period_s: float, joints):
+        self.d, self.period = d, float(period_s)
+        self.stale = self.STALE_PERIODS * self.period
+        self.rows = self.select(m, joints)
+        self.last = {i: (float(d.ctrl[i]), None) for i, _, _ in self.rows}  # actuator -> (command, time it changed)
+
+    @staticmethod
+    def select(m: mujoco.MjModel, joints) -> list:
+        """[(position actuator, dof, damping)] of the `joints` fed forward: each with a passive damper and a position
+        servo of its own name on it (the robot's own joints only: not the base's, nor the fingers' linkage)."""
+        rows = []
+        for i in range(m.nu):
+            name = m.actuator(i).name
+            if name not in joints:
+                continue
+            try:
+                jid = m.joint(name).id
+            except KeyError:
+                continue
+            dof = int(m.jnt_dofadr[jid])
+            if m.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT and int(m.actuator_trnid[i, 0]) == jid \
+                    and float(m.dof_damping[dof]) > 0.0 and m.actuator_biasprm[i, 1] != 0.0:  # (a position servo)
+                rows.append((i, dof, float(m.dof_damping[dof])))
+        return rows
+
+    def update(self, t: float) -> None:
+        for i, dof, damp in self.rows:
+            q, t0 = self.last[i]
+            now = float(self.d.ctrl[i])
+            fresh = t0 is not None and 0.0 < t - t0 <= self.stale
+            if now != q:
+                self.d.qfrc_applied[dof] = damp * (now - q) / ((t - t0) if fresh else self.period)
+                self.last[i] = (now, t)
+            elif not fresh:
+                self.d.qfrc_applied[dof] = 0.0
 
 LINKAGE_JOINT = re.compile(r"gripper_[lr]_(inner|outer)_joint\d+$")
 
