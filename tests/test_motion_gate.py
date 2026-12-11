@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -245,6 +246,49 @@ def test_one_mover_at_a_time(gate, tmp_path):
     assert out.startswith("refused") and "me pid" in out
     gate.release_motion()
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.startswith("took")
+
+
+@pytest.mark.parametrize("first, second", [
+    ("motion_gate", "roplay.runtime.g2.motion_gate"),
+    ("roplay.runtime.g2.motion_gate", "motion_gate"),
+])
+def test_flat_and_package_imports_share_gate_records(tmp_path, first, second):
+    """The onboard tools and package callers agree when they load in either order."""
+    import subprocess
+
+    code = """
+import importlib
+import os
+import sys
+
+first, second = (importlib.import_module(name) for name in sys.argv[1:])
+assert first.DIR == second.DIR == os.environ['ROPLAY_GATE_DIR']
+assert first.state() is None and second.state() is None
+
+first.active('test motion', force=True)
+assert second.activity() == 'test motion'
+motion_at = first.last_motion_time()
+assert motion_at is not None and second.last_motion_time() == motion_at
+
+second.stop('test stop')
+assert first.state() == ('stop', 'test stop')
+try:
+    first.check()
+except first.MotionStopped as exc:
+    assert str(exc) == 'stop: test stop'
+else:
+    raise AssertionError('gate check let a latched stop through')
+
+first.rearm()
+assert second.state() is None
+"""
+    pythonpath = os.pathsep.join((os.path.abspath(G2), str(Path(__file__).resolve().parents[1])))
+    result = subprocess.run(
+        [sys.executable, "-c", code, first, second],
+        env={**os.environ, "PYTHONPATH": pythonpath, "ROPLAY_GATE_DIR": str(tmp_path)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
 
 
 def test_gate_writes_from_many_threads(gate):
