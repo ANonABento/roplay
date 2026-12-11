@@ -18,6 +18,10 @@
     python scripts/factory/gesture.py --speed transit table
     python scripts/factory/gesture.py --speed transit stop wave      # a reflex hold at the tape's fastest moment
 
+    # what skills play (the bench's plan: way in, gesture, way out), side by side, at a joint speed, with the person:
+    python scripts/factory/gesture.py --renders ~/roplay_data/gestures/renders_modular_core render-plan \
+        gestures_modular/wave gestures_modular_core/wave [--at 1.5] [--person] [--source] [--tag _vs]
+
 With --speed X (not near) the defaults become jobs_X, registry_X and renders_X.
 Jobs live under --root (default ~/roplay_data/gestures/jobs); skills are registered into --registry (default
 ~/roplay_data/gestures/registry; pass configs/skill_manifests to put one in the repo's registry). Renders go to
@@ -293,6 +297,176 @@ def render(job, out_dir: Path, video: bool = True) -> list:
     return made
 
 
+# --- what a skill plays, rendered: the bench's plan (the ticks a robot player streams) ------------------------------
+PANEL_BG = (24, 26, 31)  # the person's panel (the twin's own background is the renderer's)
+TEXT = (235, 235, 235)
+STAGE_WORDS = {"lead_in": "way in", "play": "gesture", "lead_out": "way out"}  # the skill's steps (skill.tape_events)
+BONES = [("l_sho", "r_sho"), ("l_hip", "r_hip"), ("l_sho", "l_elb"), ("l_elb", "l_wri"), ("r_sho", "r_elb"),
+         ("r_elb", "r_wri"), ("l_sho", "l_hip"), ("r_sho", "r_hip"), ("l_ear", "nose"), ("r_ear", "nose"),
+         ("l_wri", "l_index"), ("r_wri", "r_index"), ("l_hip", "l_knee"), ("r_hip", "r_knee")]  # (as _stick)
+PERSON_VIEW_M = (-0.9, 0.9, -0.6, 1.0)  # the person's panel: y left..right, z low..high, m from the hips (as the sheet)
+
+
+def _job_of(manifest_job: str):
+    """The factory job a manifest was made by, among the gesture data's job folders (None: not found)."""
+    from roplay.factory import open_job
+
+    for root in sorted(DATA.glob("jobs*")):
+        if (root / manifest_job / "spec.json").is_file():
+            return open_job(root / manifest_job)
+    return None
+
+
+def _person(job):
+    """(the person's keypoints from the hips, the clip's fps, its length s, the hold s the tape's clock adds before it)."""
+    from roplay.factory.gesture.body import body_motion
+    from roplay.factory.gesture.track import load_track
+
+    tr = load_track(job.stage_dir("evidence", create=False) / "track.npz")
+    rest_s = job.result("evidence").outputs["lost"].get("rest_s")
+    body_motion(tr, None if rest_s is None else int(round(rest_s * tr.fps)))
+    hold = json.loads((job.stage_dir("teacher", create=False) / "retarget.json").read_text()).get("hold_s", 0.5)
+    hip = 0.5 * (tr.joints["l_hip"] + tr.joints["r_hip"])
+    return {k: v - hip for k, v in tr.joints.items()}, tr.fps, tr.duration_s, hold
+
+
+def _draw_person(J: dict, k: int, title: str):
+    from PIL import Image, ImageDraw
+
+    im = Image.new("RGB", (SHEET_W, SHEET_H), PANEL_BG)
+    d = ImageDraw.Draw(im)
+    y0, y1, z0, z1 = PERSON_VIEW_M
+    px = lambda p: ((p[1] - y0) / (y1 - y0) * SHEET_W, (z1 - p[2]) / (z1 - z0) * SHEET_H)  # noqa: E731 (front view)
+    for a, b in BONES:
+        if a in J and b in J:
+            d.line([px(J[a][k]), px(J[b][k])], fill=TEXT, width=3)
+    d.text((6, 6), title, fill=TEXT)
+    return im
+
+
+def render_plan(ids, out: Path, speed=None, start="reference", person=False, source=False, tag="") -> Path:
+    """One video of what each skill (bench catalog ids, side by side, time-aligned from their start) plays from the
+    start pose `start` in the empty space at joint speed `speed` (None: the class it was saved under): the exact plan
+    the bench's twin run commands (roplay.factory.bench.run: way in, gesture, way out), each frame labelled with its
+    step. person: a panel of the person at the moment of their clip the first skill shows (its tape's clock); source:
+    a panel of the person's clip in real time, looping (how fast the person did it). Writes <out>/<name><tag>.mp4."""
+    import mujoco
+    import numpy as np
+    from PIL import Image, ImageDraw
+
+    from roplay.factory.bench import catalog
+    from roplay.factory.bench import run as R
+    from roplay.factory.bench.spec import RunSpec
+    from roplay.factory.gesture import worlds as W
+    from roplay.factory.gesture.skill import GestureParams, clock_of
+    from roplay.sim import gl
+
+    r = W.build("open")
+    cam = mujoco.MjvCamera()
+    cam.azimuth, cam.elevation, cam.distance = CAMERA["azimuth"], CAMERA["elevation"], CAMERA["distance"]
+    cam.lookat[:] = CAMERA["lookat"]
+    ren = gl.renderer(r.m, SHEET_H, SHEET_W)
+    runs = []
+    for sid in ids:
+        got = {}
+        res = R.run(RunSpec(skill=sid, scene=W.GENERATION_WORLDS[0], start=start, speed_rad_s=speed),
+                    lambda m: got.update(plan=m) if m["t"] == "plan" else None)
+        if got.get("plan") is None:
+            raise SystemExit(f"{sid}: no plan ({res['verdict']}: {res['say']})")
+        plan = got["plan"]
+        stages = [(k, s.split(":")[1]) for k, s in plan["stages"]]
+        start_adr = {}
+        for j, v in plan["start"].items():
+            try:
+                start_adr[int(r.m.jnt_qposadr[r.m.joint(j).id])] = float(v)
+            except KeyError:  # (a profile joint the twin's model does not name)
+                pass
+        runs.append({"id": sid, "plan": plan, "res": res, "stages": stages, "start": start_adr,
+                     "adr": [int(r.m.jnt_qposadr[r.m.joint(j).id]) for j in plan["names"]]})
+    dt = runs[0]["plan"]["dt"]
+    n = max(len(x["plan"]["q"]) for x in runs)
+    step = max(1, int(round(1.0 / VIDEO_FPS / dt)))
+    pr = None
+    if person or source:
+        _, m0, _ = catalog.find(ids[0])
+        job = _job_of(str(m0.provenance.job))
+        if job is None:
+            print(f"   (no job of {ids[0]} found under {DATA}: no person panel)")
+        else:
+            p0 = GestureParams.model_validate(m0.params)
+            J, fps, dur, hold = _person(job)
+            res0 = runs[0]["res"]
+            f = float(res0["timing"].get("factor") or 1.0)
+            # (the tape's clock of the re-timed tape the run played: knots at tape_hz / its factor; the clip's first
+            # tick shows tape time clip_t0_s; before it the way in, after it the way out)
+            out_at = [k for k, s in runs[0]["stages"] if s == "lead_out"]
+            pr = {"J": J, "fps": fps, "dur": dur, "hold": hold, "clock": clock_of(p0), "hz": p0.tape_hz / f,
+                  "t0": float(res0["times"].get("clip_t0_s") or 0.0),
+                  "lead_ticks": next((k for k, s in runs[0]["stages"] if s == "play"), 0),
+                  "out_tick": out_at[0] if out_at else len(runs[0]["plan"]["q"])}
+
+    def shot(x, k):
+        q = x["plan"]["q"][min(k, len(x["plan"]["q"]) - 1)]
+        for a, v in x["start"].items():
+            r.d.qpos[a] = v
+        r.d.qpos[x["adr"]] = q
+        mujoco.mj_kinematics(r.m, r.d)
+        mujoco.mj_camlight(r.m, r.d)
+        ren.update_scene(r.d, cam)
+        im = Image.fromarray(ren.render().copy())
+        stage = next((s for kk, s in reversed(x["stages"]) if kk <= k), x["stages"][0][1]) if k < len(x["plan"]["q"]) else "done"
+        sp = x["res"]["timing"].get("speed_rad_s")
+        d = ImageDraw.Draw(im)
+        for xy, s in (((6, 6), x["id"]),
+                      ((6, 20), f"{'saved speed' if sp is None else f'{sp:g} rad/s'} · {STAGE_WORDS.get(stage, stage)}"),
+                      ((6, SHEET_H - 18), f"{min(k, len(x['plan']['q'])) * dt:5.1f} / {len(x['plan']['q']) * dt:.1f} s")):
+            d.rectangle(d.textbbox(xy, s), fill=PANEL_BG)  # (readable over the twin's light floor)
+            d.text(xy, s, fill=TEXT)
+        return np.asarray(im)
+
+    def person_at(k):
+        if k < pr["lead_ticks"]:
+            t_tape = pr["t0"]
+        elif k >= pr["out_tick"]:
+            t_tape = pr["t0"] + (pr["out_tick"] - pr["lead_ticks"]) * dt
+        else:
+            t_tape = pr["t0"] + (k - pr["lead_ticks"]) * dt
+        c = pr["clock"]
+        src = float(np.interp(t_tape, np.arange(len(c)) / pr["hz"], c)) if c is not None else t_tape
+        tau = float(np.clip(src - pr["hold"], 0.0, pr["dur"]))
+        return np.asarray(_draw_person(pr["J"], min(int(round(tau * pr["fps"])), len(pr["J"]["l_hip"]) - 1),
+                                       f"person at {tau:.2f} s (what the robot shows)"))
+
+    def source_at(k):
+        tau = (k * dt) % pr["dur"]
+        return np.asarray(_draw_person(pr["J"], min(int(round(tau * pr["fps"])), len(pr["J"]["l_hip"]) - 1),
+                                       f"person, real time ({pr['dur']:.1f} s clip, looping)"))
+
+    out.mkdir(parents=True, exist_ok=True)
+    name = ids[0].split("/")[-1]
+    mp4 = out / f"{name}{tag}.mp4"
+    width = SHEET_W * (len(runs) + (pr is not None and person) + (pr is not None and source))
+    ff = subprocess.Popen([str(FFMPEG), "-y", "-loglevel", "error", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s",
+                           f"{width}x{SHEET_H}", "-r", str(VIDEO_FPS), "-i", "-", "-pix_fmt", "yuv420p", str(mp4)],
+                          stdin=subprocess.PIPE)
+    for k in range(0, n + int(VIDEO_FPS * step), step):  # (a second of the end pose after the last one ends)
+        tiles = [shot(x, k) for x in runs]
+        if pr is not None and person:
+            tiles.append(person_at(k))
+        if pr is not None and source:
+            tiles.append(source_at(k))
+        ff.stdin.write(np.concatenate(tiles, axis=1).astype(np.uint8).tobytes())
+    ff.stdin.close()
+    if ff.wait() != 0:
+        raise SystemExit(f"ffmpeg failed writing {mp4}")
+    for x in runs:
+        t = x["res"]["times"]
+        print(f"   {x['id']}: {x['res']['verdict']} {x['res'].get('form')} scale {x['res'].get('scale')}: in {t.get('lead_in_s')} s, "
+              f"gesture {t.get('clip_s')} s, out {t.get('lead_out_s')} s, all {t.get('played_s')} s; ends "
+              f"{x['res']['end_off_start_mrad']} mrad from its start")
+    return mp4
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--speed", default="near", help="speed class of the tapes (roplay/factory/gesture/speeds.py)")
@@ -325,6 +499,13 @@ def main(argv=None) -> int:
     tb.add_argument("--json", action="store_true")
     stp = sub.add_parser("stop", help="a reflex hold at the tape's fastest moment, in the twin")
     stp.add_argument("job", nargs="+")
+    rp = sub.add_parser("render-plan", help="video of what skills play (the bench's plan), side by side")
+    rp.add_argument("skill", nargs="+", help="bench catalog ids, e.g. gestures_modular/wave gestures_modular_core/wave")
+    rp.add_argument("--at", type=float, default=None, help="joint speed rad/s (default: the speed each was saved at)")
+    rp.add_argument("--start", default="reference", help="the start pose (roplay.factory.gesture.worlds.STARTS)")
+    rp.add_argument("--person", action="store_true", help="a panel of the person at the moment the first one shows")
+    rp.add_argument("--source", action="store_true", help="a panel of the person's clip in real time")
+    rp.add_argument("--tag", default="", help="added to the file name")
     a = ap.parse_args(argv)
     tag = "" if a.speed == "near" else f"_{a.speed}"
     a.root = a.root or str(DATA / f"jobs{tag}")
@@ -373,6 +554,9 @@ def main(argv=None) -> int:
     if a.cmd == "stop":
         for ref in a.job:
             print(json.dumps(stop_test(open_job(ref, root)), indent=1))
+        return 0
+    if a.cmd == "render-plan":
+        print(render_plan(a.skill, renders, a.at, a.start, a.person, a.source, a.tag))
         return 0
     rows = [row_of(open_job(p)) for p in list_jobs(root)]
     print(json.dumps(rows, indent=1, default=str)) if a.json else print_table(rows)

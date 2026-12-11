@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry, Frames, Result, RunSpec, Scenes, SkillDetail, SpeedInfo, SpeedScale } from './api'
 import { boxNames, chipOf, defaults, filterEntries, frameAt, freeName, isSavedTape, lerpRow, limitedBy, limitsAt, liveJoints, normSpec, onRobot,
-  outcomeLine, pairWords, rateText, sameSpec, specKey, specOf } from './logic'
+  outcomeLine, pairWords, rateText, retimeFrames, sameButSpeed, sameSpec, specKey, specOf } from './logic'
 
 // the G2 profile's numbers (catalog.speed_scale): near 0.3 rad/s, 0.5 rad/s², 0.25 m/s; transit 1.5, 2.0, 1.0
 const scale: SpeedScale = { min: 0.2, max: 2.0, robot: 0.3, margin: 0.95, link_share: 0.98, measured_stops: [],
@@ -31,6 +31,26 @@ describe('speed at one joint speed', () => {
     const ceiling = limitedBy({ ...info, track_limit_rad_s: { a: 0.05 } }, scale, 1.5)  // a twin joint that cannot follow
     expect(ceiling.binds).toBe('speed'); expect(ceiling.duration_s).toBeCloseTo(50 * 0.2 / 0.05)
     expect(onRobot(scale, 0.3)).toBe(true); expect(onRobot(scale, 0.35)).toBe(false)
+    expect(slow.factor).toBeCloseTo(Math.sqrt(0.8)); expect(fast.duration_s).toBeCloseTo(50 * fast.factor)
+  })
+})
+
+describe('the preview at a speed not rehearsed yet', () => {
+  const f = { time: [0, 1, 2], q: [[0], [1], [2]], b: [[], [], []] }
+  it('stretches the clock evenly and keeps the path', () => {
+    const at = (v: number) => limitedBy(info, scale, v).factor
+    const p = retimeFrames(f, at(0.3), at(1.5))  // the saved tape's frames (timed at 0.3) previewed at 1.5 rad/s
+    expect(p.q).toBe(f.q); expect(p.time[2]).toBeCloseTo(2 * at(1.5) / at(0.3)); expect(p.time[2]).toBeLessThan(2)
+    expect(retimeFrames(f, 1, 1)).toBe(f)  // the same clock: the frames themselves
+    expect(retimeFrames(f, 0, 2)).toBe(f)  // no clock to stretch from: as they are
+    expect(retimeFrames(f, 2, 1).time).toEqual([0, 0.5, 1])
+  })
+  it('takes a rehearsal of the same settings at another speed as its base', () => {
+    const s = defaults(skill(), scale)
+    const a = specOf(skill(), scenes, s), b = specOf(skill(), scenes, { ...s, speed: 1.2 })
+    expect(sameButSpeed(a, b)).toBe(true); expect(sameSpec(a, b)).toBe(false)
+    expect(sameButSpeed(a, specOf(skill(), scenes, { ...s, speed: 1.2, params: { amplitude: 0.7 } }))).toBe(false)
+    expect(sameButSpeed(a, null)).toBe(false)
   })
 })
 

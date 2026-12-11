@@ -25,8 +25,10 @@ export interface SkillRow {
 }
 export interface ClassCaps { name: string; vel: number[]; acc: number | null; link: number | null; refused_above: number; robot: boolean
   where: Record<string, string>; fastest_time_scale: number; binds: string; asks: Record<string, number>; error?: string }
+/** `duration_s`: what the skill plays of its tape (its `span`: the main phase, or the whole clip) at the saved timing;
+ *  the ways in and out come on top (planned per run). */
 export interface SpeedInfo { joints: string[]; peaks: { vel: number[]; acc: number; link: number | null }; time_scale: number; duration_s: number
-  tape_class: string; classes: ClassCaps[]; robot_class: string | null
+  tape_duration_s?: number; span?: 'main' | 'clip'; tape_class: string; classes: ClassCaps[]; robot_class: string | null
   saved_speed_rad_s: number | null; track_limit_rad_s: Record<string, number> }
 /** The speed slider's scale (catalog.speed_scale): every number from the profile and the code. */
 export interface SpeedPoint { v: number; from: string; acc: number | null; link: number | null }
@@ -43,9 +45,11 @@ export interface Entry { id: string; name: string; kind: 'gesture' | 'action' | 
   brain: boolean; tool: string | null; handwritten: boolean; skill: string | null; versions: Version[]; twin: 'tape' | 'run' | null
   why_no_twin: string | null; guards: string[]; safety_mode: string | null; implements: string | null; implemented_by: string[]
   real_ok: boolean; error: string | null; args?: string[] }
-/** A gesture's saved tape as frames (catalog.tape): no twin, the empty space. */
+/** A gesture's saved tape as frames (catalog.tape): what its skill commands from its reference pose in the empty space
+ *  at the saved speed (the way in, the part it plays, the way back; `times` like a run's), no physics. */
 export interface Tape { skill: string; file: string; digest: string; names: string[]; q0: number[]; duration_s: number
-  rates: Rate[]; saved_speed_rad_s: number | null; frames: Omit<Frames, 'from' | 'n'> }
+  rates: Rate[]; saved_speed_rad_s: number | null; frames: Omit<Frames, 'from' | 'n'>; planned?: boolean
+  times?: Record<string, number | null> }
 export interface SkillDetail extends SkillRow { speed_info?: SpeedInfo }
 export interface Look { stamp: string; items?: string[]; obstacles?: number; table?: boolean; joints?: boolean; said?: string; error?: string }
 export interface Scenes {
@@ -71,6 +75,7 @@ export interface SceneMsg { bodies: Body[]; names: string[]; q0: number[]; base:
 export interface Frames { from: number; n: number; time: number[]; q: number[][]; base: number[][]; b: number[][][] }
 export interface Limit { cap: number | null; reached: number | null; ratio: number | null }
 export interface Timing { class: string | null; speed_rad_s?: number | null; robot_caps: boolean; time_scale?: number; tape_time_scale?: number; fastest_time_scale?: number
+  factor?: number  // how many times slower than the saved tape it was played (run.py retimed)
   duration_s?: number; limits?: Record<'speed' | 'acc' | 'link', Limit>; binds?: string; over?: string[]; refused_above_rad_s?: number; note?: string }
 export interface Result {
   mode: 'run' | 'scene'; kind: 'gesture' | 'action'; verdict: 'pass' | 'fail' | 'refused'; ran: boolean; status: string; stage: string | null; say: string

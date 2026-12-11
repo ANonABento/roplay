@@ -118,7 +118,8 @@ export function SpeedBox({ skill, scale, s, set }: { skill: SkillDetail; scale: 
     </div>
     <div className="bz-bench-scale hint"><span>{fmt(scale.min, 1)}</span><span>{fmt(scale.max, 1)} rad/s (the code's ceiling)</span></div>
     <p className={'bz-reason ' + (safe ? '' : 'warn')}>{safe ? `Safe on the robot today (at most ${fmt(scale.robot, 2)} rad/s).` : 'Twin only until measured on the robot.'}</p>
-    <p className="hint">Limited by: {LIMIT_WORDS[lim.binds]} · about {fmt(lim.duration_s, 0)} s
+    <p className="hint" title="The view previews this speed at once; a twin run at it says what the robot may play">
+      Limited by: {LIMIT_WORDS[lim.binds]} · the gesture about {fmt(lim.duration_s, 0)} s, plus its ways in and out
       {saved != null && Math.abs(saved - v) > 1e-6 && <> · <button className="bz-link" onClick={() => set({ speed: saved })}>back to the saved {fmt(saved, 2)}</button></>}</p>
   </Box>
 }

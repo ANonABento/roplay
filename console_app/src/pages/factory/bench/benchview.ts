@@ -190,13 +190,12 @@ export const bench3 = new BenchView()
 // for checks from a script: where the person's boxes are (read-only)
 ;(window as unknown as { __bench: unknown }).__bench = { boxOnPage: (n: string) => bench3.boxOnPage(n), boxAt: (n: string) => bench3.boxAt(n) }
 
-/** Playback of a run's frames on the view: play / pause, a rate, scrub; tells the page the time a few times a second.
- *  `live`: more frames are coming (a twin run still running): playing on to the end waits for them instead of
- *  stopping. */
+/** Playback of a run's frames on the view, in real time (judge a motion there): play / pause, scrub; tells the page the
+ *  time a few times a second. `live`: more frames are coming (a twin run still running): playing on to the end waits
+ *  for them instead of stopping. */
 export class Player {
   frames: Pick<Frames, 'time' | 'q' | 'b'> | null = null
   t = 0
-  rate = 1
   playing = false
   live = false
   private waiting = false
@@ -207,8 +206,12 @@ export class Player {
   static readonly TELL_MS = 100
 
   get end() { const f = this.frames; return f && f.time.length ? f.time[f.time.length - 1] : 0 }
-  load(f: Pick<Frames, 'time' | 'q' | 'b'> | null, live = false) {
+  /** New frames. `retimed`: the same motion on another clock (the preview at another speed): it carries on from the
+   *  same moment of the motion (the same share of it), not the same second. */
+  load(f: Pick<Frames, 'time' | 'q' | 'b'> | null, live = false, retimed = false) {
+    const share = retimed && this.end > 0 ? this.t / this.end : null
     this.frames = f; this.live = live
+    if (share != null) { this.seek(share * this.end); return }
     if (this.waiting && f && this.end > this.t) { this.waiting = false; this.play(false) } else this.seek(Math.min(this.t, this.end))
   }
   seek(t: number) { this.t = Math.max(0, Math.min(t, this.end)); if (this.frames) bench3.poseAt(this.frames, this.t); this.tell(true) }
@@ -221,7 +224,7 @@ export class Player {
   stop() { this.pause(); this.frames = null; this.t = 0; this.live = false }
   private tick = (now: number) => {
     if (!this.playing || !this.frames) return
-    this.t += (now - this.last) / 1000 * this.rate; this.last = now
+    this.t += (now - this.last) / 1000; this.last = now
     if (this.t >= this.end) { this.t = this.end; this.playing = false; this.waiting = this.live }
     bench3.poseAt(this.frames, this.t)
     this.tell(!this.playing)

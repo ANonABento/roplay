@@ -136,6 +136,37 @@ def hold_frames(env: np.ndarray) -> Tuple[int, int]:
     return (int(on[0]), int(on[-1])) if len(on) else (0, len(env) - 1)
 
 
+def at_amplitude(X: np.ndarray, phases: Phases, amp: float) -> np.ndarray:
+    """A series of frames of the person's clip (joints, or anything that moves with them: the gate's reference of the
+    person) at amplitude `amp`, by the rule `compose` plays it: a repeated motion's departures from its running centre
+    (`scale_rhythm`), one stroke's from its first frame, times amp."""
+    X = np.asarray(X, float)
+    if phases.periodic:
+        return scale_rhythm(X, max(1, int(round(float(phases.period_s) * phases.fps))), amp)
+    return X[:1] + amp * (X - X[:1])
+
+
+def cycles_played(phases: Phases, values: Mapping[str, float]) -> int:
+    """How many of the person's cycles a repeated gesture plays at these values (CYCLES_DEFAULT when none is asked;
+    1 .. what the person did)."""
+    return max(1, min(int(round(values.get("cycles", min(CYCLES_DEFAULT, phases.cycles)))), phases.cycles))
+
+
+def main_times(phases: Phases, holds: Tuple[int, int], values: Mapping[str, float], fps: float) -> Tuple[float, float]:
+    """(first, last) moment of the person's clip, s, of the gesture's main phase at these values: the cycles played
+    (a repeated gesture: from the first turning point to the last one played, `compose`), the stroke (one stroke:
+    between the two holds). Always inside the two holds: what lies outside them is the robot going between its
+    reference pose and the person's. The person's own lead-in and lead-out (raising the arm before the cycles,
+    holding it up and lowering it after) are outside it: a robot that plays only this phase takes its own way to
+    the phase's first pose and back (roplay.factory.gesture.skill, `span` main)."""
+    h0, h1 = int(holds[0]), int(holds[1])
+    if not phases.periodic:
+        return h0 / fps, h1 / fps
+    b = list(phases.bounds)
+    a, z = max(h0, b[0]), min(h1, b[cycles_played(phases, values)])
+    return (a / fps, z / fps) if z > a else (h0 / fps, h1 / fps)
+
+
 def compose(Q: np.ndarray, fps: float, phases: Phases, holds: Tuple[int, int], values: Mapping[str, float]) -> Composed:
     """The track the robot plays for these parameter values (module doc), on the person's clock (frames at fps),
     with its segments: lead_in / cycles / lead_out for a repeated gesture, lead_in / gesture / lead_out (the two
@@ -146,14 +177,14 @@ def compose(Q: np.ndarray, fps: float, phases: Phases, holds: Tuple[int, int], v
     floor = 1.0 / max(float(values.get("tempo", 1.0)), TEMPO_STEP)
     if not phases.periodic:
         h0, h1 = int(holds[0]), int(holds[1])
-        out = Q[:1] + amp * (Q - Q[:1])
+        out = at_amplitude(Q, phases, amp)
         segs = [g for g in (Segment(0, h0, "lead_in"), Segment(h0, h1, "gesture", floor), Segment(h1, n - 1, "lead_out"))
                 if g.b > g.a]
         if not any(g.kind == "gesture" for g in segs):
             segs = [Segment(0, n - 1, "gesture", floor)]
         return Composed(out, fps, np.arange(n) / fps, segs, {**dict(values), "amplitude": amp})
     b = list(phases.bounds)
-    N = max(1, min(int(round(values.get("cycles", min(CYCLES_DEFAULT, phases.cycles)))), phases.cycles))
+    N = cycles_played(phases, values)
     period = max(1, int(round(float(phases.period_s) * fps)))
     c0, cN, cL = b[0], b[N], b[-1]
     cyc = Q[c0:cN + 1].copy()
@@ -189,7 +220,13 @@ def reached_tempo(tape: Tape) -> Optional[float]:
 def core_knots(tape: Tape, a_s: float, b_s: float) -> List[int]:
     """[first, last] knot of the tape that shows the person's clip between a_s and b_s (the gesture without the two
     holds that tie it to the reference pose); [] when there is no such stretch."""
-    src = tape.source_time(np.arange(len(tape.knots)) / tape.tape_hz)
+    return knots_between(tape.source_time(np.arange(len(tape.knots)) / tape.tape_hz), a_s, b_s)
+
+
+def knots_between(clock: np.ndarray, a_s: float, b_s: float) -> List[int]:
+    """[first, last] knot whose moment of the person's clip (`clock`, s per knot) is between a_s and b_s; [] when
+    fewer than two are."""
+    src = np.asarray(clock, float)
     inside = np.flatnonzero((src >= a_s - 1e-9) & (src <= b_s + 1e-9))
     return [int(inside[0]), int(inside[-1])] if len(inside) >= 2 and inside[-1] > inside[0] else []
 
