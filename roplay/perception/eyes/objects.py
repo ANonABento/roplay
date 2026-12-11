@@ -79,7 +79,11 @@ SQUARE_TOP = -0.02  # (hull / min rectangle) - (hull / circle) of the top face a
 #                     Real looks: cans -0.07..-0.18, the 7.5 cm cube +0.02..+0.14 (12-04, both segmenters)
 DIAGONAL = 1.15  # a cylinder this much wider than the box's longer side (both as the points give them: the cylinder's
 #                  edge give-back taken off) can't be: its disc doesn't fit in the footprint the points cover. The
-#                  silhouette was a box's diagonal (a square turned 45 deg shows sqrt 2 = 1.41 x its side)
+#                  silhouette was a box's diagonal (a square turned 45 deg shows sqrt 2 = 1.41 x its side). 12-11 mat:
+#                  the cube 1.20-1.26 corner-on (L03, L09b); cans 0.9-1.14, but 1.17-1.23 at some 11-30 looks (their
+#                  top's far edge short), where the cylinder fits 2x better than the box: hence DIAGONAL_FIT
+DIAGONAL_FIT = 0.8  # ... and only when the cylinder doesn't fit clearly better (its rms >= this x the box's): cans
+#                     0.33-0.67 (12-11 mat and 11-30), the corner-on cube 0.92-1.5
 HOLLOW_DROP = 0.02  # m under the top: a point this low ...
 HOLLOW_IN = 0.75  # ... inside the top band's outline shrunk to this (about its middle) is seen through the top
 HOLLOW_SHARE = 0.2  # share of the low points seen through the top, with a top that is no face (_top_outline None: a
@@ -585,7 +589,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     # A cylinder wider than the footprint the points cover is a box seen corner-on: the silhouette across the line of
     # sight is its diagonal (12-11 mat: the cube turned 45 deg at 0.94 m was a 7.9-8.3 cm "cylinder", its top too
     # sparse for the outline to see corners and its two faces a V that arcs enough)
-    if "cylinder" in out and "box" in out and not open_top \
+    if "cylinder" in out and "box" in out and not open_top and out["cylinder"]["rms"] >= DIAGONAL_FIT * out["box"]["rms"] \
             and out["cylinder"]["extents"][0] - 2 * edge_px * px_m > DIAGONAL * max(out["box"]["extents"][:2]):
         del out["cylinder"], surf_rms["cylinder"]
     fits = {k: round(float(v["rms"]), 5) for k, v in out.items()}
