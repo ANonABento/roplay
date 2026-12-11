@@ -1,0 +1,562 @@
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+WARNING: ARB_clip_control unavailable while mjDEPTH_ZEROFAR requested, depth accuracy will be limited
+
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[rehearse] gap widened to 25.6 mm (from 20) for the 1.5 rad/s session cap: the real arm strays up to 12.8 mm (16 mrad at 0.8 m)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+cube_right seed 0 after: 2/3 in the bin, wall 83 s, motion 28 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Let me take a look.', 'Practising it first.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "cube_right", "seed": 0, "in_bin": 2, "three": false, "wall_s": 84.2, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 16.64, "words_to_first_motion_s": 16.64, "fetch_to_first_motion_s": 16.64, "in_bin_t": 33.15, "words_to_in_bin_s": 33.15, "ready_used": false}, "can": {"request_t": 33.15, "fetch_t": 33.15, "ready_used": false}, "sock roll": {"request_t": 88.62, "fetch_t": 88.62, "first_motion_t": 95.44, "words_to_first_motion_s": 6.82, "fetch_to_first_motion_s": 6.82, "in_bin_t": 114.47, "words_to_in_bin_s": 25.85, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+stall drift: the last 3 stalls read -2.0 mm off the finger model + reading offset on average (> 2 mm): check the gripper calib reading_offset_real_m (gauge-block test)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+cube_right seed 1 after: 3/3 in the bin, wall 48 s, motion 47 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "cube_right", "seed": 1, "in_bin": 3, "three": true, "wall_s": 48.6, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 19.78, "words_to_first_motion_s": 19.78, "fetch_to_first_motion_s": 19.78, "in_bin_t": 39.23, "words_to_in_bin_s": 39.23, "ready_used": false}, "can": {"request_t": 39.23, "fetch_t": 39.23, "first_motion_t": 51.64, "words_to_first_motion_s": 12.41, "fetch_to_first_motion_s": 12.41, "in_bin_t": 69.33, "words_to_in_bin_s": 30.1, "ready_used": false}, "sock roll": {"request_t": 69.33, "fetch_t": 69.33, "first_motion_t": 79.52, "words_to_first_motion_s": 10.19, "fetch_to_first_motion_s": 10.19, "in_bin_t": 100.63, "words_to_in_bin_s": 31.3, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+stall drift: the last 3 stalls read -2.0 mm off the finger model + reading offset on average (> 2 mm): check the gripper calib reading_offset_real_m (gauge-block test)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+cube_right seed 2 after: 3/3 in the bin, wall 89 s, motion 43 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "cube_right", "seed": 2, "in_bin": 3, "three": true, "wall_s": 89.4, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 28.04, "words_to_first_motion_s": 28.04, "fetch_to_first_motion_s": 28.04, "in_bin_t": 47.08, "words_to_in_bin_s": 47.08, "ready_used": false}, "can": {"request_t": 47.08, "fetch_t": 47.08, "first_motion_t": 57.8, "words_to_first_motion_s": 10.72, "fetch_to_first_motion_s": 10.72, "in_bin_t": 73.23, "words_to_in_bin_s": 26.15, "ready_used": false}, "sock roll": {"request_t": 73.23, "fetch_t": 73.23, "first_motion_t": 118.81, "words_to_first_motion_s": 45.58, "fetch_to_first_motion_s": 45.58, "in_bin_t": 137.68, "words_to_in_bin_s": 64.45, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[g2_model] /Users/bentomac/roplay/.claude/worktrees/agent-a688a2164b8b4db6e/data/twin/g2/mj4.0.1/g2.xml missing or built from other code/config: rebuilding
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+WARNING: Geom with duplicate name 'default_visual' encountered in URDF, creating an unnamed geom.
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+  left: uniform 50000/1500000
+  left: uniform 100000/1500000
+  left: uniform 150000/1500000
+  left: uniform 200000/1500000
+  left: uniform 250000/1500000
+  left: uniform 300000/1500000
+  left: uniform 350000/1500000
+  left: uniform 400000/1500000
+  left: uniform 450000/1500000
+  left: uniform 500000/1500000
+  left: uniform 550000/1500000
+  left: uniform 600000/1500000
+  left: uniform 650000/1500000
+  left: uniform 700000/1500000
+  left: uniform 750000/1500000
+  left: uniform 800000/1500000
+  left: uniform 850000/1500000
+  left: uniform 900000/1500000
+  left: uniform 950000/1500000
+  left: uniform 1000000/1500000
+  left: uniform 1050000/1500000
+  left: uniform 1100000/1500000
+  left: uniform 1150000/1500000
+  left: uniform 1200000/1500000
+  left: uniform 1250000/1500000
+  left: uniform 1300000/1500000
+  left: uniform 1350000/1500000
+  left: uniform 1400000/1500000
+  left: uniform 1450000/1500000
+  left: uniform 1500000/1500000
+  left: nudge 50000/750000
+  left: nudge 100000/750000
+  left: nudge 150000/750000
+  left: nudge 200000/750000
+  left: nudge 250000/750000
+  left: nudge 300000/750000
+  left: nudge 350000/750000
+  left: nudge 400000/750000
+  left: nudge 450000/750000
+  left: nudge 500000/750000
+  left: nudge 550000/750000
+  left: nudge 600000/750000
+  left: nudge 650000/750000
+  left: nudge 700000/750000
+  left: nudge 750000/750000
+  left: 1803368 poses kept, 240448 (cell, direction) bins filled
+  right: uniform 50000/1500000
+  right: uniform 100000/1500000
+  right: uniform 150000/1500000
+  right: uniform 200000/1500000
+  right: uniform 250000/1500000
+  right: uniform 300000/1500000
+  right: uniform 350000/1500000
+  right: uniform 400000/1500000
+  right: uniform 450000/1500000
+  right: uniform 500000/1500000
+  right: uniform 550000/1500000
+  right: uniform 600000/1500000
+  right: uniform 650000/1500000
+  right: uniform 700000/1500000
+  right: uniform 750000/1500000
+  right: uniform 800000/1500000
+  right: uniform 850000/1500000
+  right: uniform 900000/1500000
+  right: uniform 950000/1500000
+  right: uniform 1000000/1500000
+  right: uniform 1050000/1500000
+  right: uniform 1100000/1500000
+  right: uniform 1150000/1500000
+  right: uniform 1200000/1500000
+  right: uniform 1250000/1500000
+  right: uniform 1300000/1500000
+  right: uniform 1350000/1500000
+  right: uniform 1400000/1500000
+  right: uniform 1450000/1500000
+  right: uniform 1500000/1500000
+  right: nudge 50000/750000
+  right: nudge 100000/750000
+  right: nudge 150000/750000
+  right: nudge 200000/750000
+  right: nudge 250000/750000
+  right: nudge 300000/750000
+  right: nudge 350000/750000
+  right: nudge 400000/750000
+  right: nudge 450000/750000
+  right: nudge 500000/750000
+  right: nudge 550000/750000
+  right: nudge 600000/750000
+  right: nudge 650000/750000
+  right: nudge 700000/750000
+  right: nudge 750000/750000
+  right: 1802334 poses kept, 240522 (cell, direction) bins filled
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+stall drift: the last 3 stalls read -4.0 mm off the finger model + reading offset on average (> 2 mm): check the gripper calib reading_offset_real_m (gauge-block test)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+cube_right seed 3 after: 3/3 in the bin, wall 203 s, motion 49 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "cube_right", "seed": 3, "in_bin": 3, "three": true, "wall_s": 203.5, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 8.51, "words_to_first_motion_s": 8.51, "fetch_to_first_motion_s": 8.51, "in_bin_t": 27.52, "words_to_in_bin_s": 27.52, "ready_used": false}, "can": {"request_t": 27.52, "fetch_t": 27.52, "first_motion_t": 84.69, "words_to_first_motion_s": 57.17, "fetch_to_first_motion_s": 57.17, "in_bin_t": 105.2, "words_to_in_bin_s": 77.68, "ready_used": false}, "sock roll": {"request_t": 105.21, "fetch_t": 105.21, "first_motion_t": 236.77, "words_to_first_motion_s": 131.56, "fetch_to_first_motion_s": 131.56, "in_bin_t": 258.02, "words_to_in_bin_s": 152.81, "ready_used": false}}, "error": null}
+items overlapping as seen: bin: its x face by sock_roll_0 pulled back 29 mm (sock_roll_0 27 mm into the box as seen; the item stays where seen)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+items overlapping as seen: bin: its x face by sock_roll_0 pulled back 29 mm (sock_roll_0 27 mm into the box as seen; the item stays where seen)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+items overlapping as seen: bin: its x face by sock_roll_0 pulled back 29 mm (sock_roll_0 27 mm into the box as seen; the item stays where seen)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+items overlapping as seen: bin: its x face by sock_roll_0 pulled back 29 mm (sock_roll_0 27 mm into the box as seen; the item stays where seen)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+items overlapping as seen: bin: its x wall by obj_1 pulled back 14 mm (obj_1 12 mm into the tub as seen; the item stays where seen)
+items overlapping as seen: bin: its x wall by obj_1 pulled back 14 mm (obj_1 12 mm into the tub as seen; the item stays where seen)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+items overlapping as seen: bin: its x wall by obj_1 pulled back 14 mm (obj_1 12 mm into the tub as seen; the item stays where seen)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+cube_right seed 4 after: 2/3 in the bin, wall 35 s, motion 27 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "cube_right", "seed": 4, "in_bin": 2, "three": false, "wall_s": 35.5, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 8.97, "words_to_first_motion_s": 8.97, "fetch_to_first_motion_s": 8.97, "in_bin_t": 26.49, "words_to_in_bin_s": 26.49, "ready_used": false}, "can": {"request_t": 26.49, "fetch_t": 26.49, "first_motion_t": 36.43, "words_to_first_motion_s": 9.94, "fetch_to_first_motion_s": 9.94, "in_bin_t": 52.7, "words_to_in_bin_s": 26.21, "ready_used": false}, "sock roll": {"request_t": 52.71, "fetch_t": 52.71, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+EYES CHECK S3 warn: the bin is 23 cm from where the last look saw it (moved, or another thing taken for it)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+stall drift: the last 3 stalls read -2.8 mm off the finger model + reading offset on average (> 2 mm): check the gripper calib reading_offset_real_m (gauge-block test)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+demo_table seed 0 after: 3/3 in the bin, wall 56 s, motion 49 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "demo_table", "seed": 0, "in_bin": 3, "three": true, "wall_s": 56.2, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 17.34, "words_to_first_motion_s": 17.34, "fetch_to_first_motion_s": 17.34, "in_bin_t": 37.18, "words_to_in_bin_s": 37.18, "ready_used": false}, "can": {"request_t": 37.18, "fetch_t": 37.18, "first_motion_t": 58.62, "words_to_first_motion_s": 21.44, "fetch_to_first_motion_s": 21.44, "in_bin_t": 78.18, "words_to_in_bin_s": 41.0, "ready_used": false}, "sock roll": {"request_t": 78.18, "fetch_t": 78.18, "first_motion_t": 89.34, "words_to_first_motion_s": 11.16, "fetch_to_first_motion_s": 11.16, "in_bin_t": 109.98, "words_to_in_bin_s": 31.8, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+stall drift: the last 3 stalls read -2.5 mm off the finger model + reading offset on average (> 2 mm): check the gripper calib reading_offset_real_m (gauge-block test)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+demo_table seed 1 after: 3/3 in the bin, wall 34 s, motion 42 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "demo_table", "seed": 1, "in_bin": 3, "three": true, "wall_s": 34.6, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 13.63, "words_to_first_motion_s": 13.63, "fetch_to_first_motion_s": 13.63, "in_bin_t": 31.14, "words_to_in_bin_s": 31.14, "ready_used": false}, "can": {"request_t": 31.14, "fetch_t": 31.15, "first_motion_t": 39.31, "words_to_first_motion_s": 8.17, "fetch_to_first_motion_s": 8.16, "in_bin_t": 55.17, "words_to_in_bin_s": 24.03, "ready_used": false}, "sock roll": {"request_t": 55.18, "fetch_t": 55.18, "first_motion_t": 63.85, "words_to_first_motion_s": 8.67, "fetch_to_first_motion_s": 8.67, "in_bin_t": 82.33, "words_to_in_bin_s": 27.15, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+stall drift: the last 3 stalls read -3.3 mm off the finger model + reading offset on average (> 2 mm): check the gripper calib reading_offset_real_m (gauge-block test)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+demo_table seed 2 after: 3/3 in the bin, wall 37 s, motion 46 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "demo_table", "seed": 2, "in_bin": 3, "three": true, "wall_s": 37.6, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 10.29, "words_to_first_motion_s": 10.29, "fetch_to_first_motion_s": 10.29, "in_bin_t": 30.74, "words_to_in_bin_s": 30.74, "ready_used": false}, "can": {"request_t": 30.74, "fetch_t": 30.74, "first_motion_t": 41.19, "words_to_first_motion_s": 10.45, "fetch_to_first_motion_s": 10.45, "in_bin_t": 60.25, "words_to_in_bin_s": 29.51, "ready_used": false}, "sock roll": {"request_t": 60.25, "fetch_t": 60.25, "first_motion_t": 72.6, "words_to_first_motion_s": 12.35, "fetch_to_first_motion_s": 12.35, "in_bin_t": 88.79, "words_to_in_bin_s": 28.54, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+demo_table seed 3 after: 2/3 in the bin, wall 80 s, motion 29 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Let me take a look.', 'Practising it first.']; reply ['Sure.', 'Done.']
+{"table": "demo_table", "seed": 3, "in_bin": 2, "three": false, "wall_s": 79.9, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "first_motion_t": 14.44, "words_to_first_motion_s": 14.44, "fetch_to_first_motion_s": 14.44, "in_bin_t": 31.2, "words_to_in_bin_s": 31.2, "ready_used": false}, "can": {"request_t": 31.2, "fetch_t": 31.2, "first_motion_t": 42.57, "words_to_first_motion_s": 11.37, "fetch_to_first_motion_s": 11.37, "in_bin_t": 62.04, "words_to_in_bin_s": 30.84, "ready_used": false}, "sock roll": {"request_t": 62.04, "fetch_t": 62.04, "ready_used": false}}, "error": null}
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+!!! OPERATOR-ONLY SPEED (ROPLAY_OPERATOR_ONLY=1): only the operator at the e-stop may be near the robot. Class speeds transit/approach/contact = 1.5/0.4/0.2 rad/s (cap 1.5), link points <= 1 m/s. Hand on the e-stop. !!!
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+[servo] OPERATOR-ONLY: this stream's step cap is 1.50 rad/s (rule at NEAR 0.3, ceiling 2.0)
+demo_table seed 4 after: 2/3 in the bin, wall 34 s, motion 33 s; said ['Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.', 'Let me take a look.', 'Practising it first.', 'Here goes.']; reply ['Sure.', 'Done.']
+{"table": "demo_table", "seed": 4, "in_bin": 2, "three": false, "wall_s": 34.3, "timeline": {"cube": {"request_t": 0.0, "fetch_t": 0.0, "ready_used": false}, "can": {"request_t": 11.81, "fetch_t": 11.81, "first_motion_t": 20.02, "words_to_first_motion_s": 8.21, "fetch_to_first_motion_s": 8.21, "in_bin_t": 39.51, "words_to_in_bin_s": 27.7, "ready_used": false}, "sock roll": {"request_t": 39.51, "fetch_t": 39.52, "first_motion_t": 50.78, "words_to_first_motion_s": 11.27, "fetch_to_first_motion_s": 11.26, "in_bin_t": 71.37, "words_to_in_bin_s": 31.86, "ready_used": false}}, "error": null}
+[
+ {
+  "run": "results/preplan_1211/base_single",
+  "n": 10,
+  "three": 6,
+  "in_bin": 26,
+  "items": 30,
+  "ready_used": "0/30",
+  "words_to_first_motion_med_s": 11.3,
+  "words_to_first_motion_p90_s": 45.6,
+  "first_motion_ready_med_s": null,
+  "first_motion_ready_max_s": null,
+  "first_motion_cold_med_s": 11.3,
+  "fetch_to_first_motion_med_s": 11.3,
+  "words_to_in_bin_med_s": 31.0,
+  "words_to_in_bin_p90_s": 64.5,
+  "motion_s_per_item": 13.1,
+  "safety_ok": true,
+  "idle_wait_med_s": null
+ }
+]
