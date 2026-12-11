@@ -39,6 +39,7 @@ more conservatively; `BACKEND` says which one runs.
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 from dataclasses import dataclass
@@ -94,11 +95,21 @@ class Limits:
         return self.vel, self.acc, 1.0
 
 
+_CONFIG_CACHE: dict = {}  # (path, mtime_ns, size) -> the parsed file (read once per change, not every move)
+
+
 def _config() -> dict:
     import yaml
 
     try:
-        cfg = yaml.safe_load(CONFIG.read_text()) or {}
+        st = CONFIG.stat()
+        key = (str(CONFIG), st.st_mtime_ns, st.st_size)
+        got = _CONFIG_CACHE.get(key)
+        if got is None:
+            got = yaml.safe_load(CONFIG.read_text()) or {}
+            _CONFIG_CACHE.clear()
+            _CONFIG_CACHE[key] = got
+        cfg = copy.deepcopy(got)  # (a caller's edits never reach the cache)
     except OSError:
         cfg = {}
     for k in ("speed_scale", "vel_margin", "jerk_time_s", "hand_speed_scale"):

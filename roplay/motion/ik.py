@@ -201,6 +201,20 @@ class _SafetyLimit(mink.Limit):
             parts.append(self.gain * (mx - 1e-3 - acc))
         return mink.Constraint(G=self._G, h=np.concatenate(parts))
 
+    def rows_free(self, configuration, fi: np.ndarray):
+        """(G, h) with only the columns `fi` (_solve_reduced): the same rows, G's columns cut once."""
+        con = self.compute_qp_inequalities(configuration, None)
+        Gf = self.__dict__.get("_Gf")
+        if Gf is None or Gf[0] is not fi:
+            Gf = self._Gf = (fi, np.ascontiguousarray(self._G[:, fi]))
+        return Gf[1], con.h
+
+
+_NEAR_ON = True
+NEAR_REACH = 0.08  # m: the reduced QP's pair distances are measured this far past the detection distance ...
+NEAR_SLACK = 1e-4  # m: ... and a pair whose bound keeps it this much past it isn't measured again (the narrowphase's
+#                    own round-off is far below this)
+
 
 class _CollisionLimit(mink.CollisionAvoidanceLimit):
     """mink's collision avoidance limit, handing the QP only the rows of pairs within the detection
@@ -231,6 +245,216 @@ class _CollisionLimit(mink.CollisionAvoidanceLimit):
         if not rows:
             return mink.Constraint(G=np.zeros((0, model.nv)), h=np.zeros(0))
         return mink.Constraint(G=np.array(rows), h=np.array(h))
+
+    def _near_setup(self) -> None:
+        """The pairs as a table: this limit's first geoms (A) x second geoms (B) -> pair index (-1: no pair); and
+        whether any B geom can move with the solver's free joints (`free_jnt`, set by ArmIK; unknown: yes)."""
+        pairs = np.array(self.geom_id_pairs, dtype=int).reshape(-1, 2)
+        A, ia = np.unique(pairs[:, 0], return_inverse=True)
+        B, ib = np.unique(pairs[:, 1], return_inverse=True)
+        table = np.full((len(A), len(B)), -1, int)
+        table[ia, ib] = np.arange(len(pairs))
+        m = self.model
+        rb = m.geom_rbound
+        free_jnt = getattr(self, "free_jnt", None)
+        b_moves = free_jnt is None
+        if not b_moves:  # a B geom moves with a free joint when its body or an ancestor carries one
+            for g in B.tolist():
+                b = int(m.geom_bodyid[g])
+                while b > 0 and not b_moves:
+                    j0, nj = int(m.body_jntadr[b]), int(m.body_jntnum[b])
+                    b_moves = any(j in free_jnt for j in range(j0, j0 + nj))
+                    b = int(m.body_parentid[b])
+                if b_moves:
+                    break
+        frozen_q = None
+        if not b_moves:  # (the free joints are hinges / slides: one qpos each)
+            free_q = {int(m.jnt_qposadr[j]) for j in free_jnt}
+            frozen_q = np.array([i for i in range(m.nq) if i not in free_q], int)
+        self._near = {"A": A, "B": B, "table": table, "rbA": rb[A], "rbB": rb[B],
+                      "unbounded": (rb[A][:, None] <= 0) | (rb[B][None, :] <= 0), "has": table >= 0,
+                      "epoch": None, "frozen_q": frozen_q}
+
+    def _epoch(self, data, far: float) -> None:
+        """Every pair's distance now, as a lower bound to carry forward: measured (capped at `far`) for the pairs
+        whose bounding spheres come within `far`, the spheres' gap for the rest; and the geoms' poses now."""
+        nr = self._near
+        A, B, table = nr["A"], nr["B"], nr["table"]
+        xpos, xmat = data.geom_xpos, data.geom_xmat
+        pa, pb = xpos[A], xpos[B]
+        sphere = np.linalg.norm(pa[:, None, :] - pb[None, :, :], axis=2) - nr["rbA"][:, None] - nr["rbB"][None, :]
+        L = sphere.copy()
+        ii, jj = np.nonzero(nr["has"] & (sphere < far))
+        model, ft, dist_, pairs = self.model, self._fromto, mujoco.mj_geomDistance, self.geom_id_pairs
+        for i, j in zip(ii.tolist(), jj.tolist()):
+            g1, g2 = pairs[table[i, j]]
+            L[i, j] = dist_(model, data, g1, g2, far, ft)
+        L[nr["unbounded"]] = -np.inf  # (no bounding sphere: measured every time)
+        L[~nr["has"]] = np.inf  # (no such pair)
+        fq = nr["frozen_q"]
+        nr["epoch"] = (L, pa.copy(), xmat[A].copy(), pb.copy(), xmat[B].copy(),
+                       None if fq is None else data.qpos[fq].copy())
+
+    def _near_pairs(self, data, distmax: float) -> np.ndarray:
+        """The pair indices (mink's row order) that may be closer than distmax now -- all the others can only
+        measure distmax, which mink skips. A pair at least L apart at the last epoch is still at least L - (how far
+        any point of either geom has moved since) apart: a point of a geom moves at most |its origin's move| +
+        rbound x |its rotation's change| (the Frobenius norm >= the spectral one). The pairs that bound keeps
+        NEAR_SLACK or more past distmax are left out. Exact: the same pairs give rows, with the same distances (a
+        new epoch when the geoms have moved more than NEAR_REACH / 2 since the last, keeping the bound tight).
+        The B geoms (the world; the body and the other arm) haven't moved when no joint but the solver's own
+        has: their part of the bound is 0 then."""
+        if getattr(self, "_near", None) is None:
+            self._near_setup()
+        nr = self._near
+        far = distmax + NEAR_REACH
+        if nr["epoch"] is None:
+            self._epoch(data, far)
+        L, PA, RA, PB, RB, Q0 = nr["epoch"]
+        xpos, xmat = data.geom_xpos, data.geom_xmat
+        A, B = nr["A"], nr["B"]
+        da, ra = xpos[A] - PA, xmat[A] - RA
+        dA = np.sqrt(np.einsum("ij,ij->i", da, da)) + nr["rbA"] * np.sqrt(np.einsum("ij,ij->i", ra, ra))
+        dB = None
+        if Q0 is None or not np.array_equal(data.qpos[nr["frozen_q"]], Q0):
+            db, rm = xpos[B] - PB, xmat[B] - RB
+            dB = np.sqrt(np.einsum("ij,ij->i", db, db)) + nr["rbB"] * np.sqrt(np.einsum("ij,ij->i", rm, rm))
+        if float(dA.max(initial=0.0)) + (0.0 if dB is None else float(dB.max(initial=0.0))) > NEAR_REACH / 2:
+            self._epoch(data, far)
+            cand = nr["epoch"][0] < distmax + NEAR_SLACK
+        elif dB is None:
+            cand = L < (distmax + NEAR_SLACK) + dA[:, None]
+        else:
+            cand = L - dA[:, None] - dB[None, :] < distmax + NEAR_SLACK
+        return np.sort(nr["table"][cand])
+
+    def rows_free(self, configuration, fi: np.ndarray):
+        """(G, h) of compute_qp_inequalities with only the columns `fi` (the solver's free dofs): the same pairs,
+        distances and rows (each row's other columns multiply a frozen dof's zero step)."""
+        model, data = self.model, configuration.data
+        fromto, normal, jac1, jac2 = self._fromto, self._normal, self._jac1, self._jac2
+        distmax = self.collision_detection_distance
+        min_dist, gain, relaxation = self.minimum_distance_from_collisions, self.gain, self.bound_relaxation
+        if _NEAR_ON:
+            indices = self._near_pairs(data, distmax).tolist()
+        elif self.broadphase and self.max_num_contacts >= self.broadphase_min_pairs:
+            indices = np.sort(self._broadphase_survivors(data))
+        else:
+            indices = range(self.max_num_contacts)
+        pairs, dist_ = self.geom_id_pairs, mujoco.mj_geomDistance
+        # measured out to a little past distmax: a pair closer than distmax gets the very same distance (the
+        # narrowphase's answer doesn't depend on the cap), one past it is skipped as mink skips it
+        far = distmax + NEAR_REACH
+        rows, h = [], []
+        for idx in indices:
+            geom1_id, geom2_id = pairs[idx]
+            dist = dist_(model, data, geom1_id, geom2_id, far, fromto)
+            if dist > distmax - 1e-12:  # (= mink's skip: the distance capped at distmax, or within 1e-12 of it)
+                continue
+            row = compute_contact_normal_jacobian(model, data, geom1_id, geom2_id, fromto, normal, jac1, jac2)[fi]
+            h.append(gain * (dist - min_dist) + relaxation if dist > min_dist else relaxation)
+            rows.append(-row if dist >= 0 else row)
+        if not rows:
+            return None, None
+        return np.array(rows), np.array(h)
+
+
+def reduced_qp() -> bool:
+    """ArmIK's QP over its free dofs only ($ROPLAY_IK_REDUCED, default on; 0: mink.solve_ik over the whole model)."""
+    import os
+
+    return os.environ.get("ROPLAY_IK_REDUCED", "1") != "0"
+
+
+def _solve_reduced(ik: "ArmIK", tasks, dt: float, damping: float, limits) -> np.ndarray:
+    """mink.solve_ik's step (the same tasks, limits and LM damping) as a QP over the solver's free dofs alone
+    (this arm's joints, plus the torso in a whole-body solve). mink.solve_ik solves over every dof of the model
+    (59 with three items on the table) with the other 52 held at 0 by equality rows (the DofFreezingTask); holding a
+    dof's step at 0 and leaving it out are the same problem -- a strictly convex QP, so the same unique answer up
+    to round-off (~1e-15 rad, tests/test_rehearsal_speed.py) -- at 7 variables instead of 59 + 52 equality rows.
+    Every task's rows on the frozen dofs are zero there (the posture's identity, the null-space projector's frozen
+    block), so they are left out too. Returns the velocity over every dof (0 on the frozen ones), as mink.solve_ik
+    does; raises mink.NoSolutionFound as it does."""
+    import daqp
+
+    cfg = ik.cfg
+    fi = ik._fi
+    k = len(fi)
+    Ws, es = [], []
+    mu = 0.0
+    hand_J = None  # (the hand's jacobian this step: the null-space wrappers' primary)
+    proj = None  # (primary, cost, damping) -> its projector, shared by the wrappers of one primary
+    for t in tasks:
+        if type(t) is _NullSpace:
+            prim = t.primary
+            pc = np.asarray(prim.cost)
+            if proj is None or proj[0] is not prim or proj[1] is not pc or proj[2] != t.damping:
+                J1 = hand_J if (prim is ik.hand and hand_J is not None) else prim.compute_jacobian(cfg)[:, fi]
+                proj = (prim, pc, t.damping, _projector_free(J1, pc, t.damping, k))
+            N = proj[3]
+            inner = t.task
+            if type(inner) is mink.PostureTask and ik._posture_plain:
+                err, J, cost = inner.compute_error(cfg)[fi], N, inner.cost[fi]  # (its jacobian: the identity)
+            else:
+                err, J, cost = inner.compute_error(cfg), inner.compute_jacobian(cfg)[:, fi] @ N, np.asarray(inner.cost)
+            gain, lm = t.gain, t.lm_damping
+        elif type(t) is mink.FrameTask:
+            err, J = t._error_and_jacobian(cfg)
+            J = J[:, fi]
+            if t is ik.hand:
+                hand_J = J
+            cost, gain, lm = t.cost, t.gain, t.lm_damping
+        elif isinstance(t, mink.PostureTask) and ik._posture_plain:  # (the torso's damping: identity rows too)
+            err, J, cost, gain, lm = t.compute_error(cfg)[fi], np.eye(k), t.cost[fi], t.gain, t.lm_damping
+        else:
+            err, J = t.compute_error(cfg), t.compute_jacobian(cfg)[:, fi]
+            cost, gain, lm = np.asarray(t.cost), t.gain, t.lm_damping
+        we = cost * (-gain * err)
+        Ws.append(cost[:, None] * J)
+        es.append(we)
+        if lm:
+            mu += lm * float(we @ we)
+    W = np.vstack(Ws) if len(Ws) > 1 else Ws[0]
+    H = W.T @ W
+    c = -(np.concatenate(es) @ W) if len(es) > 1 else -(es[0] @ W)
+    H.flat[:: k + 1] += damping + mu
+    Gs, hs = [], []
+    for lim in limits:
+        if isinstance(lim, (_CollisionLimit, _SafetyLimit)):
+            G, h = lim.rows_free(cfg, fi)
+        else:
+            con = lim.compute_qp_inequalities(cfg, dt)
+            G, h = (None, None) if con.inactive else (con.G[:, fi], con.h)
+        if G is not None and len(G):
+            Gs.append(G)
+            hs.append(h)
+    if Gs:
+        G, h = (np.vstack(Gs), np.concatenate(hs)) if len(Gs) > 1 else (Gs[0], hs[0])
+        used = np.abs(G).sum(axis=1) > 0  # a row on frozen dofs only: 0 <= h (infeasible when h < 0, as in the full QP)
+        if not used.all():
+            if np.any(h[~used] < 0.0):
+                raise mink.NoSolutionFound("daqp")
+            G, h = G[used], h[used]
+        G = np.ascontiguousarray(G)
+        h = np.ascontiguousarray(h, float)
+    else:
+        G, h = np.zeros((0, k)), np.zeros(0)
+    x, _obj, exitflag, _info = daqp.solve(H, c, G, h, np.full(len(h), -1e30), np.zeros(len(h), dtype=np.intc))
+    if exitflag <= 0:
+        raise mink.NoSolutionFound("daqp")
+    v = np.zeros(cfg.model.nv)
+    v[fi] = x / dt
+    return v
+
+
+def _projector_free(J1: np.ndarray, cost: np.ndarray, damping: float, k: int) -> np.ndarray:
+    """_NullSpace._projector over the free dofs (J1: the primary's jacobian, free columns)."""
+    J1 = J1 * cost[:, None]
+    J1 = J1[np.abs(J1).sum(axis=1) > 0]
+    if len(J1):
+        pinv = J1.T @ np.linalg.inv(J1 @ J1.T + damping * np.eye(len(J1)))
+        return np.eye(k) - pinv @ J1
+    return np.eye(k)
 
 
 # public names: the same two limits for other solvers on this robot model (roplay.factory.gesture.retarget)
@@ -275,6 +499,11 @@ class ArmIK:
         arm_dofs = np.array([m.jnt_dofadr[m.joint(j).id] for j in self.joints + self.torso])
         self.free = np.zeros(m.nv)
         self.free[arm_dofs] = 1.0
+        self._fi = np.nonzero(self.free)[0]  # (the reduced QP's variables, _solve_reduced)
+        self._free_jnt = {int(m.joint(j).id) for j in self.joints + self.torso}
+        # every free dof a hinge / slide (no ball joint, no free joint): the posture task's rows there are the identity
+        self._posture_plain = all(int(m.jnt_type[m.dof_jntid[i]]) in (mujoco.mjtJoint.mjJNT_HINGE, mujoco.mjtJoint.mjJNT_SLIDE)
+                                  for i in self._fi)
         frozen = [i for i in range(m.nv) if not self.free[i]]
         self.freeze = mink.DofFreezingTask(m, dof_indices=frozen) if frozen else None
 
@@ -358,6 +587,8 @@ class ArmIK:
                 self._coll.append(_CollisionLimit(
                     self.m, touch, minimum_distance_from_collisions=TOUCH_GAP,
                     collision_detection_distance=COLLISION_LOOK / 2))
+            for lim in self._coll:  # (the joints only this solver moves: _CollisionLimit._near_pairs)
+                lim.free_jnt = self._free_jnt
         return list(self._coll)
 
     # --- state -----------------------------------------------------------------
@@ -542,6 +773,7 @@ class ArmIK:
         tasks = tasks + extra
         limits = self.limits + self._collision_limit(ignore)
         constraints = [self.freeze] if self.freeze else []
+        reduced = reduced_qp()
         it = 0
 
         def run(task_list, n, settle):
@@ -550,8 +782,8 @@ class ArmIK:
             for k in range(n):
                 it += 1
                 try:
-                    v = mink.solve_ik(self.cfg, task_list, dt, "daqp", damping=1e-3, limits=limits,
-                                      constraints=constraints)
+                    v = _solve_reduced(self, task_list, dt, 1e-3, limits) if reduced else \
+                        mink.solve_ik(self.cfg, task_list, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
                 except mink.NoSolutionFound:  # the constraints can't all hold from here: stop, report the miss
                     return
                 step = v * dt
@@ -616,7 +848,8 @@ class ArmIK:
             mink.VelocityLimit(self.m, {j: vmax for j in self.joints})]
         constraints = [self.freeze] if self.freeze else []
         try:
-            v = mink.solve_ik(self.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
+            v = _solve_reduced(self, tasks, dt, 1e-3, limits) if reduced_qp() else \
+                mink.solve_ik(self.cfg, tasks, dt, "daqp", damping=1e-3, limits=limits, constraints=constraints)
         except mink.NoSolutionFound:  # no step keeps every limit: hold this tick (the caller sees the error)
             return self.arm_q()
         self.cfg.integrate_inplace(v, dt)
