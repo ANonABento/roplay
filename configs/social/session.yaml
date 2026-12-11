@@ -45,7 +45,7 @@ speech_sight:
 # player: no gestures offered (honest).
 gestures:
   real_player: roplay.runtime.g2.real_gestures:attach_real_gestures
-  registry: ~/roplay_data/gestures/registry_modular_core_envelope   # sight.yaml gesture_registry ($ROPLAY_GESTURE_REGISTRY)
+  registry: ~/roplay_data/gestures/registry_modular_core_envelope   # the robot's (operator-mode timing; $ROPLAY_GESTURE_REGISTRY). The twin lanes (sight.yaml, glance.yaml) keep the NEAR-timed registry_modular_core
 
 # --- a gesture goes with the words (roplay.social.session_live.DeferredActs) -----------------------------------------
 # After one turn with a line + a gesture, Gemma 4 answered the next line with the gesture call alone (no words) 3 of 3
