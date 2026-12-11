@@ -536,3 +536,10 @@ def main(argv) -> int:
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv))
+
+if __name__ in ("motion_gate", "roplay.runtime.g2.motion_gate"):
+    # The Thor tools can import this file without the roplay package on their path.
+    # Share the first fully initialized module for this file without replacing an
+    # import that might still be in progress under the other name.
+    _module_key = f"_roplay_motion_gate:{os.path.realpath(__file__)}"
+    sys.modules[__name__] = sys.modules.setdefault(_module_key, sys.modules[__name__])
