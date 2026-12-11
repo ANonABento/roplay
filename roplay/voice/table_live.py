@@ -113,7 +113,11 @@ STALE_JOINTS = "StaleJoints"  # the joint readings froze mid-move (a MotionStopp
 FRESH_TOOLS = ("fetch", "pick")  # tools that reach into the table: on the real arm each needs a fresh look
 # a look started early for the item the person is naming (prelook) is used by the fetch's look step only if
 # it began at most this long before (module doc: the freshness rule)
-PRELOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_PRELOOK_MAX_AGE_S", "6"))
+# (12-11 profiling #18, user: fix): 6 s dropped it on most orders with the read-back on (said and answered first), and
+# a dropped one still running was waited out and then a second full look taken (8-24 s on the Thor). 30 s keeps it
+# well inside the profile's look-age limit (120 s), which freshlook still checks at the claim and before the arm moves
+PRELOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_PRELOOK_MAX_AGE_S", "30"))
+SEEN_WAIT_MIN_S = 3.0  # the read-back's yes waits at least this for its look of the ordered words (readback.SEEN_WAIT_S)
 STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move nothing themselves (fetch's steps do)
 CLEAR_WORD = "everything"  # the order word for "clear the table" (roplay.orchestrator.tools.CLEAR_WORDS)
 CLEAR_PHRASE = "the thing"  # ... the eyes' phrase for it: any thing the hand could hold (eyes.objects.find)
@@ -280,7 +284,9 @@ class TableLive:
         # the drop check: capture() -> drop_check.Frame (the head depth now) or None; set by open() / the harness
         self.capture: Optional[Callable[[], Any]] = None
         self.capture_async = False  # take the frame before the pick in the background (a capture with no renderer)
-        self._dc = None  # the DropCheck (built at the first check: it loads the robot-only model)
+        self._dc = None  # the DropCheck (built in the background when the drop check is wired: it loads the robot-only
+        # model, 0.5 s Mac / ~1.5-2 s Thor, which the first drop used to wait for: 12-11 profiling #22)
+        self._dc_thread: Optional[threading.Thread] = None
         self.frame_why: Optional[str] = None  # why the last frame couldn't be taken (said in an unchecked drop)
         self._before: Optional[Dict[str, Any]] = None  # {"frame", "moves", "thread"}: the frame before the pick
         self.drops: List[Dict[str, Any]] = []  # every drop check (for the log)
@@ -294,9 +300,14 @@ class TableLive:
         # the STT's boost list, the recheck's prompt and the barge-in's item words)
         self.on_words: Optional[Callable[[List[str]], None]] = None
         self.seen_words: List[str] = []
+        # ready plans (roplay.runtime.g2.ready_plans): the background loop that keeps a look fresh and a pick rehearsed
+        # for every item while the session is idle; None: off (start_ready turns it on)
+        self.ready = None
+        self.heard_words: List[str] = []  # the words the person named items by this session (newest first)
         rb = getattr(tb, "readback", None)
         if rb is not None:  # the read-back checks the ordered words with the eyes, and offers the table's words
             rb.seen = self.readback_seen
+            rb.seen_wait = self.readback_wait_s
             rb.vocab = list(dict.fromkeys(list(rb.vocab) + list(getattr(tb, "menu", {}) or {})))
         if eyes is not None:
             self._use_eyes(eyes)
@@ -309,6 +320,8 @@ class TableLive:
         if what == "pause":
             self.reflex.paused_at = self.reflex.clock()
             self._paused_since_look = True  # the table may be touched while paused: the look is suspect
+            if self.ready is not None:
+                self.ready.paused()  # ... and so is the ready look, and every plan on it
             pre = self._pre
             if pre is not None:
                 pre["paused"] = True  # and so is a look started early
@@ -405,7 +418,86 @@ class TableLive:
             from roplay.runtime.g2.eyes_look import make_eyes
 
             t._use_eyes(make_eyes(eyes, world=t.twin_table) if isinstance(eyes, str) else eyes)
+            from roplay.runtime.g2 import ready_plans
+
+            if ready_plans.enabled():  # $ROPLAY_READY_PLANS (console Setup `ready_plans`, run.py --ready-plans)
+                t.start_ready()
+        from roplay.voice.sight_live import attach as attach_sight
+
+        t.sight = attach_sight(t, arm)  # sight turns: OFF here unless $ROPLAY_SIGHT=1 (configs/social/sight.yaml)
         return t
+
+    # -- ready plans: a rehearsed pick waiting for every item while idle (roplay.runtime.g2.ready_plans) -------------------
+    def start_ready(self, relook_s: Optional[float] = None) -> Optional[str]:
+        """Start the background loop (once). Returns why it can't run, or None. Needs skills that rehearse (the real
+        arm's RehearsedSkills) and eyes that can name a phrase on a frame they already took (TwinEyes today)."""
+        if self.ready is not None:
+            return None
+        why = None
+        if not hasattr(self.skills, "plan_ahead"):
+            why = "this arm rehearses nothing (the twin arm moves without rehearsals)"
+        elif self.eyes is None or not all(hasattr(self.eyes, a) for a in ("capture", "find_kept", "look_kept")):
+            why = ("the eyes can't name a phrase on a frame they already took (eyes_scene.py: one phrase per look; "
+                   "the warm worker would need to answer a phrase on its last frame)")
+        if why:
+            log.warning("[voice] ready   ready plans off: %s", why)
+            self.out["ready_plans"] = {"on": False, "why": why}
+            return why
+        from roplay.runtime.g2.ready_plans import ReadyPlanner
+
+        self.ready = ReadyPlanner(self, relook_s=relook_s)
+        hear0 = self.brain.hear
+
+        def hear(text, *a, **kw):  # a turn: the person spoke and the brain decides (no new background work meanwhile)
+            r = self.ready
+            if r is not None:
+                r.enter("a turn")
+            try:
+                return hear0(text, *a, **kw)
+            finally:
+                if r is not None:
+                    r.exit()
+
+        self.brain.hear = hear
+        rb = getattr(self.brain.tb, "readback", None)
+        if rb is not None:  # D8 (ROPLAY_READBACK_WHILE_MOVING, off by default): words clear + a ready pick -> say it
+            rb.start_while = self.ready.words_clear  # back as the arm starts
+        self.ready.start()
+        self.out["ready_plans"] = {"on": True}
+        log.info("[voice] ready   ready plans on: a look kept fresh and every item rehearsed while idle")
+        return None
+
+    def ready_hold(self, why: str = "the person is speaking") -> None:
+        """A sign of the person (speech): no new background work for a moment (ready_plans.QUIET_S)."""
+        if self.ready is not None:
+            self.ready.hold(why)
+
+    def ready_idle(self) -> Optional[str]:
+        """Why the background loop must not work now (None: it may): the session ending, the arm out of service,
+        something in the hand, the arm moving, a system PAUSE, no eyes."""
+        if self._closed:
+            return "the session is ending"
+        if self.down:
+            return "the arm is out of service"
+        if self.brain.tb.world.holding is not None or getattr(self.skills, "held", None) is not None:
+            return "holding something"
+        if getattr(self.skills, "activity", ""):
+            return "the arm is moving"
+        if self.reflex.paused_at is not None:
+            return "the system is paused"
+        if self.eyes is None:
+            return "no eyes"
+        busy = getattr(getattr(self.robot, "gate", None), "head_busy", None)
+        if busy is not None and (why := busy()) is not None:  # (12-11) a look's head still turning back: the
+            return f"the head is turning back ({why})"  # plans' start joints (the head's too) wait for it
+        return None
+
+    def ready_words(self) -> List[str]:
+        """The words items are most likely asked for by, first first: what the order still wants, what the person
+        named this session, what the eyes and the object library call things."""
+        tb = self.brain.tb
+        order = [w for w in (tb._missing() if tb.world.order.items else []) if w != CLEAR_WORD]
+        return list(dict.fromkeys([str(w) for w in order + self.heard_words + self.seen_words if w]))
 
     def preflight(self) -> Dict[str, Any]:
         """The motion preflight (roplay.motion.preflight.report, B3/S6: gripper calibration nulls / estimates, the
@@ -462,9 +554,16 @@ class TableLive:
         stuck session still leaves it)."""
         if name not in STILL_TOOLS:
             self._moves += 1  # it may move the robot or the table: a look started before it is stale
+        r = self.ready
+        if r is not None:
+            r.enter(f"tool {name}")
+            if name not in STILL_TOOLS:  # the arm may move: no background rehearsal beside it
+                r.cancel(f"{name} may move the arm")
         try:
             return self._on_motion(self._call_guarded, name, args)
         finally:
+            if r is not None:
+                r.exit()
             if not self._closed:
                 self._save(quiet=True)
             pub = getattr(self.robot, "publish_status", None)  # (RealG2: the console's live status, non-blocking)
@@ -503,6 +602,13 @@ class TableLive:
         if rb is not None and (why := rb.block(name, self.brain.role.words.get("who", "person"))):
             # no yes to the read-back yet: no look, no motion
             r = Receipt(tool=name, args=dict(args or {}), status="refused", say=why)
+            self.brain.tb.log.append(r)
+            return r
+        if name in ("fetch", "pick") and not str((args or {}).get("item", "") or "").strip():
+            # (12-11 profiling #24) no item named: ask, never a full look for "the " (8-24 s on the Thor)
+            r = Receipt(tool=name, args=dict(args or {}), status="refused",
+                        say=f"Not started: no item was named. Ask the {self.brain.role.words.get('who', 'person')} "
+                            f"which one. Nothing moved.")
             self.brain.tb.log.append(r)
             return r
         if self.real and name in FRESH_TOOLS and (why := self._gate_ok()):
@@ -687,7 +793,9 @@ class TableLive:
                 log.debug("progress line not said", exc_info=True)
 
     def _stage(self, what: str) -> None:
-        """RehearsedSkills' stages, said short."""
+        """RehearsedSkills' stages, said short ("ready": a ready plan is used, nothing to practise)."""
+        if self.ready is not None and what in ("rehearsing", "moving"):  # the session's own work needs the CPU
+            self.ready.cancel(f"the session is {what}")
         self._say({"rehearsing": "Practising it first.", "moving": "Here goes."}.get(what, ""))
 
     def twin_table(self):
@@ -848,6 +956,62 @@ class TableLive:
 
         sk.pick, sk.discard, sk.place = pick_, discard_, place_
         sk._check_wrapped = True
+        self._prebuild_drop_check()
+
+    def _prebuild_drop_check(self) -> None:
+        """Build the DropCheck now, in the background (the first drop then doesn't wait for it). Best effort: the
+        check builds it itself if this didn't (_drop_checker)."""
+        if self._dc is not None or self._dc_thread is not None or self.capture is None:
+            return
+
+        def run():
+            try:
+                from roplay.perception.drop_check import DropCheck
+
+                dc = DropCheck(self.robot.profile)
+                if self._dc is None:
+                    self._dc = dc
+            except Exception:  # noqa: BLE001 -- built again at the first drop
+                log.debug("drop check not prebuilt", exc_info=True)
+
+        self._dc_thread = threading.Thread(target=run, daemon=True, name="dropcheck-build")
+        self._dc_thread.start()
+
+    def _drop_checker(self):
+        """The DropCheck: the one built in the background (waited for), else built here."""
+        th = self._dc_thread
+        if self._dc is None and th is not None:
+            th.join(60.0)
+        if self._dc is None:
+            from roplay.perception.drop_check import DropCheck
+
+            self._dc = DropCheck(self.robot.profile)
+        return self._dc
+
+    def _grab_after(self):
+        """The frame after the drop, bounded as the frame before the pick is (frame_wait_s; 12-11 profiling #20: up to
+        3 x 60 s on a frozen capture, serial before "it's in" and the next item). With `capture_async` (a capture
+        subprocess) it runs in a thread and past the wait the drop stays unchecked, said why; the twin's own camera
+        renders right here (a GL context must stay in its thread)."""
+        if not self.capture_async:
+            return self._grab()
+        b: Dict[str, Any] = {"frame": None, "done": threading.Event()}
+
+        def run():
+            try:
+                b["frame"] = self._grab()
+            finally:
+                b["done"].set()
+
+        threading.Thread(target=run, daemon=True, name="after-frame").start()
+        w = self.frame_wait_s()
+        if not b["done"].wait(w):
+            self.frame_why = f"the camera took over {w:.0f} s for the frame after the drop"
+            log.warning("[voice] check   no frame after the drop after %.0f s: the drop stays unchecked", w)
+            self.out.setdefault("slow_frames", []).append({"t": round(time.time() - self.t0, 1), "waited_s": round(w, 1),
+                                                           "after": True})
+            return None
+        return b["frame"]
 
     def _twin_truth(self, item: str) -> Optional[Dict[str, Any]]:
         """The arm in the twin, the drop check without frames (no rendering): where the simulator has `item` and
@@ -874,7 +1038,7 @@ class TableLive:
         if b is not None:
             self._wait_before(b)
         before = b["frame"] if b is not None else None
-        after = self._grab()
+        after = self._grab_after()
         word = self.labels.get(obj.object_id) or obj.label
         rec: Dict[str, Any] = {"t": round(time.time() - self.t0, 1), "item": obj.object_id, "word": word}
         if before is None or after is None:
@@ -885,8 +1049,7 @@ class TableLive:
                 rec["twin_truth"] = truth
         else:
             try:
-                if self._dc is None:
-                    self._dc = DropCheck(self.robot.profile)
+                self._drop_checker()
                 # under the hand: only what is new there since the frame before (the in-hand column below the
                 # ready pose can see the bin's corner or another item standing there, twin 12-06)
                 hand = (arm, [float(x) for x in ext]) if arm is not None and ext is not None else None
@@ -989,10 +1152,25 @@ class TableLive:
         who = self.brain.role.words.get("who", "person")
         clear = word == CLEAR_WORD
         phrase = self._phrase(word)
-        self._say("Let me take a look.")
         self._paused_since_look = False  # a pause from here on makes this look suspect
         self._look_valid = False
-        res, early = self._claim_prelook(word)
+        if word not in (CLEAR_WORD,):
+            self.heard_words = [word] + [w for w in self.heard_words if w != word][:20]
+        if hasattr(self.skills, "ready_plan"):
+            self.skills.ready_plan = None  # (only a plan claimed by this look step may serve the pick after it)
+        plan, early = None, {}
+        if self.ready is not None and not clear:  # a ready look and a pick rehearsed on it, if still valid
+            res, plan, early_r = self.ready.claim(word)
+            early["ready"] = early_r
+            if res is not None:
+                with self._pre_lock:
+                    self._pre = None  # (an early look for it is not needed)
+        else:
+            res = None
+        if res is None:
+            self._say("Let me take a look.")
+            res, early_p = self._claim_prelook(word)
+            early.update(early_p)
         if res is None:
             res = self._eyes_look_now(phrase)
         rec = {"t": round(time.time() - self.t0, 1), "word": word, **res.to_dict(), **early}
@@ -1007,7 +1185,10 @@ class TableLive:
             why = self._adopt(res, word)
             if why is None:
                 rec["adopted"] = True
-                log.info("[voice] eyes    %r is %s (%s): the session's table now", word, res.chosen, res.scene)
+                if plan is not None:  # the pick checks every input against the plan before it uses it
+                    self.skills.ready_plan = plan
+                log.info("[voice] eyes    %r is %s (%s): the session's table now%s", word, res.chosen, res.scene,
+                         " (a ready look: its pick was rehearsed ahead)" if plan is not None else "")
                 return None
             if self.scene_refused:  # the arm's check refused the look (S4): said as it is, the arm stays in service
                 rec.update(kind="refused", why=why)
@@ -1125,6 +1306,8 @@ class TableLive:
     def _eyes_look_now(self, phrase: str, speak: bool = True):
         """One look by the eyes now (after the robot's last motion record, real), one at a time. A look past
         twice this session's usual says so once ("Still looking."; `speak` False: logged only -- the prelook)."""
+        if self.ready is not None:
+            self.ready.cancel("a look for the person")
         with self._eyes_lock:
             if self.real:
                 self._settle()
@@ -1167,7 +1350,11 @@ class TableLive:
         fw = getattr(self.eyes, "find_words", None)
         if fw is None:
             pre = self._pre
-            if pre is None or not pre["done"].wait(3.0) or pre["res"] is None:
+            # (12-11 profiling #23) the early look takes 8-24 s on the Thor: 3 s here meant "did you mean the cup?"
+            # never fired there. This runs in the read-back's check thread, so it waits for the look (the eyes' own
+            # bound); how long the yes waits for it is ReadBack.seen_wait (readback_wait_s)
+            cap = float(getattr(self.eyes, "timeout_s", 150.0)) + LOOK_GRACE_S
+            if pre is None or not pre["done"].wait(cap) or pre["res"] is None:
                 return {}
             w = next((x for x in words if self._same_item(pre["word"], x)), None)
             if w is None or pre["res"].kind == "error":
@@ -1196,6 +1383,19 @@ class TableLive:
             {"t": round(time.time() - self.t0, 1), "words": ws, "seen": {w: [v.seen, v.suggest] for w, v in out.items()}})
         return out
 
+    def readback_wait_s(self) -> float:
+        """How long the read-back's yes waits for its look of the ordered words (ReadBack.seen_wait; 12-11 profiling
+        #23): while the early look the check reads is still running, until it should be back (2x this session's p95
+        look time, else the eyes' own bound) -- the fetch's look step would wait for that same look anyway, so motion
+        starts no later; else SEEN_WAIT_MIN_S (3 s, as before)."""
+        pre = self._pre
+        if pre is None or pre["done"].is_set() or getattr(self.eyes, "find_words", None) is not None:
+            return SEEN_WAIT_MIN_S
+        expect = self.look_expect_s()
+        cap = float(getattr(self.eyes, "timeout_s", 150.0)) + LOOK_GRACE_S
+        left = (expect if expect is not None else cap) - (time.time() - pre["t0"])
+        return float(min(cap, max(SEEN_WAIT_MIN_S, left)))
+
     def prelook(self, word: str) -> bool:
         """Start the look for `word` now, in the background, while the person's turn is still being
         confirmed (BrainVoice: the brain's prefetched decision goes for this item). The fetch's look step
@@ -1203,6 +1403,7 @@ class TableLive:
         is said or moved. False: not started (no eyes, the arm busy or out of service, a pause, holding
         something, a look already running or fresh for it)."""
         word = (word or "").strip()
+        self.ready_hold("the person is naming an item")
         if not word or self.eyes is None or self._closed or self.down:
             return False
         why = ("holding something" if self.brain.tb.world.holding is not None else
@@ -1644,6 +1845,11 @@ class TableLive:
         if self._closed:
             return self.out
         self._closed = True
+        if self.ready is not None:  # the background loop first: nothing of it may run beside the way home
+            self.ready.stop()
+            self.out["ready_plans"] = dict(self.out.get("ready_plans") or {}, **self.ready.summary())
+        if getattr(self, "sight", None) is not None:
+            self.sight.stop()  # no sight turn after the session (roplay.voice.sight_live)
         eyes = getattr(self, "eyes", None)
         if eyes is not None and hasattr(eyes, "cancel"):
             eyes.cancel()  # a look in flight ends now: nothing may start after the session
@@ -1730,6 +1936,11 @@ class TableLive:
                "rehearsals": getattr(self.skills, "rehearsals", None), "receipts": self._receipts(),
                "closed": self._closed, "models": getattr(self, "models", None),
                "readback": list(getattr(getattr(getattr(self.brain, "tb", None), "readback", None), "log", None) or [])}
+        if getattr(self, "ready", None) is not None:
+            try:
+                rec["ready_plans"] = self.ready.summary()
+            except Exception as e:  # noqa: BLE001 -- a record, never a reason to fail
+                rec["ready_plans"] = {"error": f"{type(e).__name__}: {e}"}
         if self.real and hasattr(self.robot, "receipt_now"):
             try:
                 rec["safety_now"] = self.robot.receipt_now()

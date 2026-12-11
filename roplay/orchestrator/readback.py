@@ -46,6 +46,13 @@ log = logging.getLogger("roplay.voice")
 # a yes this long after the read-back is no yes to it: read it back again (the table, or their mind, may have changed)
 EXPIRE_S = float(os.environ.get("ROPLAY_READBACK_EXPIRE_S", "30"))
 MAX_ROUNDS = 3  # read-backs of one order corrected each time, then: dropped, "say it again, slowly" (a new order)
+# Safety review 12-10 D8 (not decided: "moved to step 2, pre-planning"): read back WHILE starting -- the robot says the
+# order as the arm begins, and a "no" or a correction holds the arm through the barge-in hook (A16), instead of waiting
+# for a yes. Only when the session says the words are clear (`start_while`: every ordered word names exactly one
+# thing on the table, the first one's pick rehearsed and ready); else the read-back asks first, as today.
+# $ROPLAY_READBACK_WHILE_MOVING=1 turns it on; OFF by default until the user decides D8.
+WHILE_MOVING = os.environ.get("ROPLAY_READBACK_WHILE_MOVING", "0").strip().lower() in ("1", "on", "true", "yes")
+WHILE_LINE = "Okay: {items}."  # said as the arm starts (no question: a no or a correction stops it)
 SEEN_WAIT_S = 3.0  # at the yes, wait at most this long for the background look of the ordered words
 UNCLEAR_MAX = 1  # nothing usable heard: ask again this many times, then wait quietly
 # tools that act on an order: refused while a read-back waits for its yes. Not `place`: setting the item in the
@@ -187,6 +194,13 @@ class ReadBack:
         # alarms -- the eyes missing a real item -- docs/research/order_readback.md)
         self.ask_unseen = ask_unseen
         self.pending: Optional[Pending] = None
+        # D8 (WHILE_MOVING): start_while(items) -> why the arm may NOT start while the order is said back (None: it
+        # may). Set by the live session (TableLive, with ready plans); None: always ask first
+        self.while_moving = WHILE_MOVING
+        self.start_while: Optional[Callable[[List[str]], Optional[str]]] = None
+        # () -> s the yes waits for the look of the ordered words (the session sizes it from its looks: 12-11 profiling
+        # #23); None: SEEN_WAIT_S
+        self.seen_wait: Optional[Callable[[], float]] = None
         self.confirmed: List[str] = []  # the last order the person said yes to (what's left of it)
         self.vouched: set = set()  # words the person named again after "I don't see": not asked about again
         self.log: List[Dict[str, Any]] = []  # every read-back, answer and verdict (the session record)
@@ -203,6 +217,27 @@ class ReadBack:
         if self.pending is None and self.confirmed and not (Counter(items) - Counter(self.confirmed)):
             return False  # nothing in it the person hasn't said yes to (the same order again, or less of it)
         return self.single or len(items) > 1
+
+    def may_start(self, items: Sequence[str]) -> Optional[str]:
+        """D8: why this order must be read back and answered before the arm starts (None: say it while starting).
+        Off ($ROPLAY_READBACK_WHILE_MOVING unset), no session check, or the check says the words aren't clear: ask."""
+        if not self.while_moving:
+            return "read-back while moving is off (D8 undecided)"
+        if self.start_while is None:
+            return "no check of the words against the table"
+        try:
+            return self.start_while(list(items))
+        except Exception as e:  # noqa: BLE001 -- a check that fails: ask first, as today
+            return f"the check failed ({type(e).__name__})"
+
+    def announce(self, items: Sequence[str]) -> str:
+        """D8: the order is said back as the arm starts (no question; nothing waits): confirmed now. The line."""
+        items = list(items)
+        self.pending = None
+        said = WHILE_LINE.format(items=spoken_list(items))
+        self._event("read back while starting", said=said, items=items)
+        self._confirm(items)
+        return said
 
     def ask(self, items: Sequence[str], again: bool = False) -> str:
         """The order was written down: say it back (returns the line), wait for the answer. The look of the
@@ -313,9 +348,15 @@ class ReadBack:
 
     def _unseen(self, p: Pending) -> List[Tuple[str, Optional[str]]]:
         if p.check is not None:
-            p.check.join(SEEN_WAIT_S)
+            wait = SEEN_WAIT_S
+            if self.seen_wait is not None:
+                try:
+                    wait = max(SEEN_WAIT_S, float(self.seen_wait()))
+                except Exception:  # noqa: BLE001 -- the old wait
+                    wait = SEEN_WAIT_S
+            p.check.join(wait)
             if p.check.is_alive():
-                self._event("seen check not back in time", wait_s=SEEN_WAIT_S)
+                self._event("seen check not back in time", wait_s=round(wait, 1))
                 return []
         out = []
         for w in p.items:

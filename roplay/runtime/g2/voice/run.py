@@ -28,6 +28,11 @@ from roplay.voice import load_voices, make_stt, make_tts
 from roplay.voice.audio import read_wav, write_wav
 from roplay.voice.loop import MOOD_STYLE, Interrupt, compose_system, echo, recited, run, run_streaming, speak, stage
 
+# The decider's HTTP timeout (s): urllib's, per blocking socket step (connect, each read) -- a stream that keeps sending
+# never hits it; an LLM that goes quiet does. Was 60 s of silence on a stuck Edge-LLM; now the turn fails after this
+# and the robot says brain_link.TIMEOUT_LINE (12-11 profiling pass).
+DECIDER_TIMEOUT_S = float(os.environ.get("ROPLAY_DECIDER_TIMEOUT_S", "15"))
+
 LINES = [  # bench: short, medium, long
     "Hi! What can I get you?",
     "One cheeseburger with no pickles, and a large Coke. Anything else?",
@@ -111,6 +116,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",
                     help="--brain tools, cleanup / ping_pong (demo 1): the table job on a simulated robot, or the "
                          "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
+    ap.add_argument("--ready-plans", choices=["on", "off"], default=None,
+                    help="cleanup: keep a look fresh and every item's pick rehearsed in the background while idle "
+                         "(roplay.runtime.g2.ready_plans; $ROPLAY_READY_PLANS; default off)")
     ap.add_argument("--speed", choices=["near", "operator"], default="near",
                     help="--arm real: near = the NEAR caps (0.3 rad/s, link points 0.25 m/s); operator = the class "
                          "speeds with only the operator at the e-stop near the robot (ROPLAY_OPERATOR_ONLY=1, loud; "
@@ -414,9 +422,16 @@ def main(argv=None):
 
         # a real word over the robot holds the arm too (while it moves): with the words that held it (S8)
         interrupt.on("hold", lambda: live_table() is not None and live_table().reflex.trip(interrupt.hold_why))
+        # speech (a possible barge-in or a real word): the ready-plan loop starts no new background work for a moment
+        for ev in ("pause", "hold"):
+            interrupt.on(ev, lambda: live_table() is not None and hasattr(live_table(), "ready_hold")
+                         and live_table().ready_hold("the person is speaking"))
         # the job in progress (a tool that may move the arm): while it runs, only a stop word, a correction or
         # words naming an item / the bin stop it; other speech is answered after it (12-08 decision, VO-01/02)
         interrupt.job = lambda: getattr(live_respond(), "tool_running", lambda: None)()
+        from roplay.voice.sight_live import set_voice
+
+        set_voice(interrupt, live_respond)  # sight turns' gate ($ROPLAY_SIGHT=1 only): listening / deciding / speaking
         if face is not None:
             from roplay.voice.persona_live import wire_face
 
@@ -581,9 +596,11 @@ def _build_brain(args, prof, face, ending=None):
             from roplay.orchestrator.decider import PrefetchDecider
             from roplay.voice.table_live import TableLive
 
-            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))  # Gemma on Edge-LLM (models.yaml)
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=DECIDER_TIMEOUT_S))  # Gemma on Edge-LLM (models.yaml)
             try:
                 eyes = args.eyes if args.eyes != "auto" else ("local" if args.arm == "real" else "off")
+                if getattr(args, "ready_plans", None) is not None:  # (TableLive.open reads it)
+                    os.environ["ROPLAY_READY_PLANS"] = "1" if args.ready_plans == "on" else "0"
                 if args.speed == "operator":  # read once when the arm is made (speed_policy.operator_only: loud)
                     os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
@@ -612,7 +629,7 @@ def _build_brain(args, prof, face, ending=None):
             from roplay.orchestrator.decider import PrefetchDecider
             from roplay.rally.live import RallyLive
 
-            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=60))
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=DECIDER_TIMEOUT_S))
             try:
                 table = RallyLive.open(prof or args.persona, dec, arm=args.arm)  # `table`: run.py's live-arm hooks
             except Exception as e:  # noqa: BLE001 -- the real arm isn't cleared yet, no twin: don't start talking

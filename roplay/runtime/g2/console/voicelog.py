@@ -8,6 +8,7 @@ nothing and works on a loop that is already running.
 from __future__ import annotations
 
 import ast
+import json
 import re
 import time
 from typing import Any, Dict, Optional
@@ -99,6 +100,14 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
             return out
     if stage == "lag":
         return {"k": "lag", "msg": rest.strip()}
+    if stage == "sight" and rest.lstrip().startswith("{"):  # a glance / a skipped one / a note (roplay.orchestrator.sight)
+        try:
+            d = json.loads(rest)
+        except ValueError:
+            return None
+        if isinstance(d, dict):
+            d["sight"] = d.pop("kind", "")
+            return {"k": "sight", **d}
     if stage == "brain":
         h = re.match(r"heard " + _STR + r" -> calls (\[.*?\])(?: \(prefetch hit, started (\d+) ms early\))?\s*$", rest)
         if h:  # the tool brain's turn: what it did (roplay.voice.brain_link)
@@ -165,7 +174,7 @@ def parse(line: str) -> Optional[Dict[str, Any]]:
         src = "other"
     stage = re.match(r"\[voice\] (\w+)", msg)
     if stage and stage.group(1) in ("stt", "tts", "tts1st", "llm1st", "respond", "partial", "skip", "recheck",
-                                                "tool"):
+                                                "tool", "sight"):
         lvl = "info"  # these carry the customer's words, which may say anything ("error", "failed")
         if stage.group(1) == "tool" and (re.search(r" (failed|refused|error|stopped) in [\d.]+ s(?:: |$)", msg)
                                          or re.match(r"\[voice\] tool\s+\S+.*? refused: ", msg)):

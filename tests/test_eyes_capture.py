@@ -194,6 +194,12 @@ def test_robot_points_and_tree_once_per_joints(monkeypatch):
     assert t.n == 50
     b = ob.robot_points({"j": 0.2})
     assert b is not a and ob.robot_tree({"j": 0.2}) is not t and len(calls) == 2
+    # a look with side views: the look ahead's joints and each side look's, in turn -- the look ahead's kept
+    ob.robot_tree({"j": 0.25})
+    assert ob.robot_tree({"j": 0.1}) is t and ob.robot_points({"j": 0.2}) is b and len(calls) == 3
+    for k in range(ob.RP_KEEP + 1):  # but only the last RP_KEEP
+        ob.robot_points({"j": 1.0 + k})
+    assert len(ob._LAST_RP) == ob.RP_KEEP and ob.robot_points({"j": 0.1}) is not a
     monkeypatch.setattr(ob, "_robot_points", lambda joints, step=0.02: np.zeros((0, 3)))
     assert ob.robot_tree({"j": 0.3}) is None
 
@@ -297,6 +303,89 @@ def test_a_slow_sweep_is_not_killed_and_the_look_uses_what_it_has(tmp_path, fake
     assert p.returncode == 0 and len(es.sweep_shots(tmp_path / "raw", since)) == 2
 
 
+def test_the_look_takes_each_side_shot_as_it_lands_and_does_not_wait_for_the_head_back(tmp_path, monkeypatch):
+    """12-11: the look waited for the sweep process to exit (the head back: ~0.6 rad at the 0.3 rad/s peak, ~4-5 s)
+    before building the side scenes. Now each shot is handed on as it lands, and the wait ends with the last one."""
+    es = _eyes_scene()
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    # the stand-in sweep: shots after 0.1 s each, then a slow 'head back' (sleeps 3 s before exiting)
+    slow = tmp_path / "slow_back.py"
+    slow.write_text(FAKE_SWEEP + "\ntime.sleep(3.0)\n")
+    py = tmp_path / "slowback.sh"
+    py.write_text(f'#!/bin/bash\nexec {sys.executable} {slow} 0.1 "$@"\n')
+    py.chmod(py.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("ROPLAY_CAPTURE_PY", str(py))
+    p, since = es.sweep_local(raw, "0.6,-0.6")
+    try:
+        got = []
+        t0 = time.time()
+        shots, note = es.sweep_finish(p, raw, since, wait_s=10, n=2, on_shot=lambda s: got.append((s.name, time.time())))
+        took = time.time() - t0
+        assert [s.name for s in shots] == ["side_yaw+0.60", "side_yaw-0.60"] and [g[0] for g in got] == [s.name for s in shots]
+        assert took < 2.5 and p.poll() is None and "on its way back" in note  # the head still turning: not waited for
+        assert got[0][1] < got[1][1] - 0.05  # the first shot handed on before the second landed
+    finally:
+        p.communicate(timeout=10)
+
+
+FAKE_GRAB_SWEEP = r'''
+import json, os, sys, time
+delay, back, plan = float(sys.argv[1]), float(sys.argv[2]), sys.argv[3]
+args = sys.argv[5:]
+out, label = args[0], args[1]
+os.makedirs(out, exist_ok=True)
+json.dump(args, open(os.path.join(out, "argv.json"), "w"))
+runs = os.path.join(out, "runs.txt")
+n = int(open(runs).read()) if os.path.exists(runs) else 0
+open(runs, "w").write(str(n + 1))
+if n < int(plan):  # dies before the shot ahead
+    sys.exit(139)
+side = args[args.index("--side-label") + 1] if "--side-label" in args else label
+def shot(lb, y):
+    open(os.path.join(out, lb + "_head_color.jpg"), "wb").write(b"jpg")
+    open(os.path.join(out, lb + "_head_depth.npy"), "wb").write(b"npy")
+    json.dump({"label": lb, "t": time.time(), "joints": {"idx11_head_joint1": y},
+               "head_color": {"w": 640, "h": 400}, "head_depth": {"w": 640, "h": 400}},
+              open(os.path.join(out, lb + ".json"), "w"))
+    print("saved", lb, flush=True)
+shot(label, 0.0)
+for y in [float(v) for v in next(a for a in args if a.startswith("--sweep=")).split("=", 1)[1].split(",")]:
+    time.sleep(delay)
+    shot(f"{side}_yaw{y:+.2f}", y)
+time.sleep(back)
+print("head back", flush=True)
+'''
+
+
+def _fake_grab_sweep(tmp_path, monkeypatch, delay, back, die_first=0):
+    script = tmp_path / "fake_grab_sweep.py"
+    script.write_text(FAKE_GRAB_SWEEP)
+    py = tmp_path / "fakegs.sh"
+    py.write_text(f'#!/bin/bash\nexec {sys.executable} {script} {delay} {back} {die_first} "$@"\n')
+    py.chmod(py.stat().st_mode | stat.S_IEXEC)
+    monkeypatch.setenv("ROPLAY_CAPTURE_PY", str(py))
+
+
+def test_the_shot_ahead_and_the_sweep_are_one_capture_process_and_the_look_goes_on_at_the_shot(tmp_path, monkeypatch):
+    """12-11: one GDK start for the shot ahead and the sweep (the sweep's own process started ~2.5 s later); the look
+    has its frame as soon as the shot ahead is whole, the side shots land while it works, and it doesn't wait for
+    the head to come back (the head-moving record does: motion_gate.wait_head)."""
+    es = _eyes_scene()
+    _fake_grab_sweep(tmp_path, monkeypatch, delay=0.3, back=3.0, die_first=1)
+    raw = tmp_path / "raw"
+    t0 = time.time()
+    look, p, since = es.grab_sweep_local(raw, "0.6,-0.6")
+    assert look == raw / "look" and time.time() - t0 < 2.0 and p.poll() is None  # one retry, then the shot
+    argv = json.loads((raw / "argv.json").read_text())
+    assert "--sweep=0.6,-0.6" in argv and "--sweep-only" not in argv and argv[argv.index("--side-label") + 1] == "side"
+    shots, note = es.sweep_finish(p, raw, since, wait_s=10, n=2)
+    assert [s.name for s in shots] == ["side_yaw+0.60", "side_yaw-0.60"] and "on its way back" in note
+    assert p.poll() is None and time.time() - t0 < 3.0  # the head still coming back: not waited for
+    p.wait(10)
+    assert "head back" in (raw / es.SWEEP_LOG).read_text()  # its output in a file: it outlives the look
+
+
 def test_capture_view_can_sweep_without_a_second_shot_ahead():
     src = (ROOT / "roplay" / "runtime" / "g2" / "capture_view.py").read_text()
     main = src[src.index("def main"):src.index("def done")]
@@ -319,3 +408,31 @@ def test_the_session_sweeps_unless_switched_off_and_never_on_an_aimed_look(monke
     assert el.capture_flags((0.3, 0.5), None, "0.6,-0.6") == ["--aim=0.3000,0.5000"]  # a closer look keeps the views
     monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
     assert el.capture_flags(None, None, el.sweep_yaws()) == [f"--sweep={el.SWEEP_YAWS}"]
+
+
+def test_a_looker_with_its_own_env_takes_the_sweep_from_it(monkeypatch):
+    """12-11: the console's LOOK NOW gives EyesProcess env ROPLAY_EYES_SWEEP=0 (the head stays: nothing moves, the
+    gate isn't asked), but look() read the console's own os.environ (default on) and passed --sweep anyway."""
+    from roplay.runtime.g2 import eyes_look as el
+
+    cmds = []
+
+    class P:
+        returncode = 2
+
+        def __init__(self, cmd, **kw):
+            cmds.append(cmd)
+
+        def communicate(self, timeout=None):
+            return "NOT CHOSEN (nothing matches): ask the person.\n", None
+
+        def poll(self):
+            return 2
+
+    monkeypatch.setattr(el.subprocess, "Popen", P)
+    monkeypatch.setattr(el, "data_dir", lambda: Path(__import__("tempfile").mkdtemp()))
+    monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    el.EyesProcess(python="py", script="s.py", env={"ROPLAY_EYES_SWEEP": "0"}).look("the cube")
+    el.EyesProcess(python="py", script="s.py").look("the cube")  # no env of its own: the process's (on)
+    assert not any(c.startswith("--sweep") for c in cmds[0])
+    assert f"--sweep={el.SWEEP_YAWS}" in cmds[1]

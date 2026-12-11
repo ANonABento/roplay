@@ -153,13 +153,13 @@ class _FakeEyes:
         self.root, self.first, self.item, self.spread, self.delay = root, first, item, spread, delay
         self.asked = []
 
-    def look(self, phrase, aim=None, frames=None, timeout_s=None):
+    def look(self, phrase, aim=None, frames=None, timeout_s=None, sweep=None):
         import yaml
 
         from roplay.runtime.g2.eyes_look import LookResult
         from roplay.sim.tabletop import load
 
-        self.asked.append(dict(phrase=phrase, aim=aim, frames=frames, timeout_s=timeout_s))
+        self.asked.append(dict(phrase=phrase, aim=aim, frames=frames, timeout_s=timeout_s, sweep=sweep))
         time.sleep(self.delay)
         m = load(self.first)
         m.item(self.item).pose_std = [self.spread, 0.0]
@@ -195,6 +195,7 @@ def test_take_merges_beside_the_first_look_bounded_and_timed(tmp_path, model_pro
     assert load(rep["scene"]).item("obj_8").pose_std == [0.009, 0.0]
     a = eyes.asked[0]
     assert a["frames"] == cl.FRAMES and a["aim"] == (rep["aim"]["yaw"], rep["aim"]["pitch"])
+    assert a["sweep"] is False  # no second side sweep (12-11): the merge keeps the first look's views
     # bounded: SLOW_LOOK_X x a look's time + the head there and back at its speed cap (+ settling)
     from roplay.voice.table_live import SLOW_LOOK_X
 
@@ -294,9 +295,12 @@ def test_capture_flags_reach_the_capture():
     assert a.aim == "-0.3312,0.4886" and a.frames == 9 and a.args == ["the red can"]
     assert es.capture_args(a.aim, a.frames) == " --aim=-0.3312,0.4886 --frames 9"
     assert es.capture_args() == ""
-    assert set(es.REQUEST_FLAGS) == {"--aim", "--frames", "--sweep"}  # + the side sweep (12-10)
+    # + the side sweep (12-10); + the first look's side shots and where it is written (12-11)
+    assert set(es.REQUEST_FLAGS) == {"--aim", "--frames", "--sweep", "--side", "--out"}
     a = es.parser().parse_args(["--local"] + capture_flags(None, None, "0.6,-0.6") + ["the red can"])
     assert a.sweep == "0.6,-0.6" and a.args == ["the red can"]
+    a = es.parser().parse_args(["--local", "--side=/l/side_yaw+0.60", "--side=/l/side_yaw-0.60", "--out=/o", "the can"])
+    assert a.side == ["/l/side_yaw+0.60", "/l/side_yaw-0.60"] and a.out == "/o" and a.args == ["the can"]
 
 
 def test_twin_look_takes_several_depth_frames():

@@ -130,13 +130,27 @@ def normal_spec(spec: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
+_CAP: Dict[str, Any] = {}  # the profile file's (path, mtime, size) -> its NEAR cap
+
+
 def robot_cap() -> float:
-    """The joint speed the robot runs at most today (rad/s): the profile's NEAR cap, the one measured safe."""
-    from roplay.embodiment.profile import load_profile
+    """The joint speed the robot runs at most today (rad/s): the profile's NEAR cap, the one measured safe. Read
+    again only when the profile file changes (12-11: a pydantic load of the whole profile per bench check / play,
+    8 ms warm, 94 ms cold on the Mac, on the console's event loop)."""
+    from roplay.embodiment.profile import ROBOT_CONFIG_DIR, load_profile
     from roplay.factory.planner.skill import PROFILE
     from roplay.robot.speed_policy import near_cap
 
-    return float(near_cap(load_profile(PROFILE)))
+    f = ROBOT_CONFIG_DIR / f"{PROFILE}.yaml"
+    try:
+        st = f.stat()
+        key = (str(f), st.st_mtime_ns, st.st_size)
+    except OSError:
+        key = None
+    if key is None or _CAP.get("key") != key:
+        _CAP.clear()
+        _CAP.update(key=key, cap=float(near_cap(load_profile(PROFILE))))
+    return _CAP["cap"]
 
 
 def file_digest(path: Optional[str]) -> Optional[str]:

@@ -603,6 +603,8 @@ def check_look(frames, calib: Optional[HeadCalib] = None, dofs: Sequence[str] = 
     for s in "lr":
         if (L.side == s).sum() > 200:
             f = fit_look(L, "3", side=s)
+            if f.n == 0:  # the arm's model is in view but no depth point lands on it: no fit (not a zero shift)
+                continue
             out[f"arm_{s}_3"] = dict(t_mm=_r(f.t_mm, 1), n=f.n, rms_before_mm=round(f.rms_before_mm, 2),
                                     rms_after_mm=round(f.rms_after_mm, 2))
     if colour:

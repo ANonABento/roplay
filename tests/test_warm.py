@@ -380,7 +380,10 @@ FAKE = textwrap.dedent('''
         k = sys.argv.index("--serve")
         flags = sys.argv[1:k] + sys.argv[k + 2:]
         open(os.path.join(OUT, f"loaded_{os.getpid()}"), "w").write("SAM 3")
-        serve(sys.argv[k + 1], lambda req: look(req["phrase"]), flags=flags, idle_s=float(os.environ.get("IDLE", "30")))
+        def handle(req):
+            json.dump(req.get("more") or [], open(os.path.join(OUT, "more_last.json"), "w"))
+            return look(req["phrase"])
+        serve(sys.argv[k + 1], handle, flags=flags, idle_s=float(os.environ.get("IDLE", "30")))
     else:
         phrase = sys.argv[-1].replace("crash", "fine")  # the one-shot fallback works
         rc, out = look(phrase)
@@ -414,6 +417,41 @@ def eyes(tmp_path, monkeypatch):
     shutil.rmtree(d, ignore_errors=True)
 
 
+def test_the_consoles_look_now_shares_the_sessions_worker(eyes):
+    """12-11: LOOK NOW's --out (the console's looks folder) was one of the worker's flags, so the session's worker
+    answered rc 99 and every press reloaded SAM 3. --out (and a closer look's --side) are per-request now."""
+    mk, sock, tmp = eyes
+    session = mk(timeout_s=20)
+    assert session.look("the cube").kind == "chosen" and session.served == 1
+    now = mk(timeout_s=20, out=str(tmp / "console_looks"))
+    assert now.look("the items", sweep=False).kind == "chosen" and now.served == 1  # served, not one-shot
+    assert len(list(tmp.glob("loaded_*"))) == 1  # one SAM 3 load for both
+    assert json.loads((tmp / "more_last.json").read_text()) == [f"--out={tmp / 'console_looks'}"]
+    assert session.look("the cube", side=["/l/side_yaw+0.60", "/l/side_yaw-0.60"]).kind == "chosen"
+    assert json.loads((tmp / "more_last.json").read_text()) == ["--side=/l/side_yaw+0.60", "--side=/l/side_yaw-0.60"]
+
+
+def test_a_look_run_by_hand_is_answered_by_the_warm_worker(eyes, monkeypatch, capsys):
+    """12-11: `eyes_scene.py --local "<phrase>"` by hand loaded SAM 3 every time (every look in out/eyes_newtable:
+    warm false). It asks the shared worker now; --one-shot, other engines or a saved look still run in-process."""
+    import importlib.util
+
+    mk, sock, tmp = eyes
+    assert mk(timeout_s=20).look("the cube").kind == "chosen"  # the worker runs (the session started it)
+    spec = importlib.util.spec_from_file_location("eyes_scene_hand", Path(__file__).resolve().parents[1] / "scripts" / "eyes_scene.py")
+    es = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(es)
+    monkeypatch.setenv("ROPLAY_EYES_SERVER", sock)
+    capsys.readouterr()
+    assert es.main(["--local", "--out", str(tmp / "hand"), "the red can"]) == 0
+    out = capsys.readouterr().out
+    assert "scene: " in out and "answered by the warm eyes worker" in out
+    assert json.loads((tmp / "more_last.json").read_text()) == [f"--out={tmp / 'hand'}"]
+    assert len(list(tmp.glob("loaded_*"))) == 1
+    a = es.parser().parse_args(["--local", "--vlm", "none", "the can"])
+    assert es.via_worker(a) is None  # other engines than the worker's: here
+
+
 def test_eyes_worker_loads_once_and_answers_like_a_one_shot(eyes):
     mk, sock, tmp = eyes
     e = mk(timeout_s=20)
@@ -431,8 +469,11 @@ def test_eyes_worker_crash_falls_back_to_a_one_shot_look(eyes):
     mk, sock, tmp = eyes
     e = mk(timeout_s=20)
     r = e.look("crash it")  # the worker dies mid-look: this look runs one-shot instead
+    assert r.kind == "chosen" and "one-shot" in r.tail and e.server == sock
+    assert e.look("again").kind == "chosen" and e.served == 1  # once: the next look starts a new worker (12-11)
+    r = e.look("crash it")  # it dies again: one-shot for the rest of this session
     assert r.kind == "chosen" and "one-shot" in r.tail and e.server is None
-    assert e.look("again").kind == "chosen" and e.served == 0  # one-shot for the rest of this session
+    assert e.look("again").kind == "chosen" and e.served == 1
     e2 = mk(timeout_s=20)  # the next session tries a worker again
     assert e2.look("cube").kind == "chosen" and e2.served == 1
 

@@ -123,4 +123,7 @@ def table_session(meas, persona: str, script: Sequence[Tuple[Trigger, str]], dec
 
     reflex = Reflex(customer, activity=lambda: sk.activity, on_hold=on_hold)
     robot.reflex = reflex
-    return Session(brain, customer, reflex, sk, robot)
+    s = Session(brain, customer, reflex, sk, robot)
+    from roplay.orchestrator.sight import attach_twin
+    attach_twin(s, robot, meas, persona=p.persona_id)  # twin only (configs/social/sight.yaml switches)
+    return s

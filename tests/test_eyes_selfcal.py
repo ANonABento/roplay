@@ -72,3 +72,28 @@ def test_fit_recovers_a_known_camera_error():
     assert np.allclose(f.t_mm, [4.0, -3.0, 5.0], atol=1.0)
     assert np.allclose(f.r_deg, [0.3, -0.2, 0.1], atol=0.1)
     assert f.rms_after_mm < 1.5
+
+
+def test_verdict_with_one_arm_out_of_view():
+    """12-11 reach check: only the left arm was in the head view -> shift_right is None; the verdict
+    printed it with ['mean'] and crashed (TypeError). It now shows '-' for the missing arm."""
+    import importlib.util
+
+    p = Path(__file__).resolve().parents[1] / "scripts" / "eyes_selfcal.py"
+    spec = importlib.util.spec_from_file_location("eyes_selfcal_script", p)
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    one = dict(misfit_mm=13.0, shift_left=dict(mean=[1.0, 2.0, 3.0]), shift_right=None, raw_px=None)
+    lines = m.verdict(dict(sensor=one, reg=dict(one, shift_left=None)))
+    assert any("right arm   -  " in ln for ln in lines) and any("left arm   -  " in ln for ln in lines)
+
+
+def test_arm_with_no_depth_points_gets_no_fit():
+    """The ICP stops before any step when < 50 points land on the model; that's 'no fit', not a zero
+    shift (12-11: the right arm's model was in view, no depth on it -> 'shift needed R (+0,+0,+0)')."""
+    R = _Robot.get()
+    j = load_head_frames(LOOK).joints
+    dcam, _ = S.head_cameras(R, j, None)
+    q, nq, bq = S.arm_model(R.m).surface(j)
+    f = S.fit_depth(np.zeros((10, 3)) + [0, 0, 5.0], dcam.T, (q, nq, bq), dof="3")
+    assert f.n == 0  # check_look keys its per-arm skip on this

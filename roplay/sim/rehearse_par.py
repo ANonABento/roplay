@@ -135,9 +135,18 @@ def _background(pid: int, on: bool) -> None:
         pass
 
 
+_THREAD = __import__("threading").local()  # .no_fork: this thread forks no workers (a background ready plan)
+
+
+def no_fork_in_this_thread(on: bool = True) -> None:
+    """The calling thread's rehearsals fork no workers (roplay.runtime.g2.ready_plans: the background planner runs one
+    rehearsal at a time on one core, beside the live session; its workers would compete with the person's own)."""
+    _THREAD.no_fork = bool(on)
+
+
 def free() -> int:
     """Workers this process may fork now."""
-    if _IS_WORKER:
+    if _IS_WORKER or getattr(_THREAD, "no_fork", False):
         return 0
     return max(0, workers() - len(_LIVE))
 

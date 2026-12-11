@@ -46,6 +46,7 @@ from aiohttp import WSMsgType, web
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import motion_gate
 from roplay.runtime.g2.console import ramp as rampmod
+from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import voicelog
 from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
@@ -70,6 +71,19 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 
 
 START_TIMEOUT_S = 300.0  # Starting: the voice process's "ready" must come within this of its start
+HOME_CHECK_TIMEOUT_S = 30.0  # home.py check (reads the joints): as RESET's way-home check
+HOME_GO_TIMEOUT_S = 300.0  # home.py go (moves the arms; a PAUSE mid-way counts against it)
+
+
+def file_tail(path: str, n: int, block: int = 4096) -> str:
+    """The last `n` characters of a text file, reading only its last `block` bytes (at least n); "" if unreadable."""
+    try:
+        with open(path, "rb") as f:
+            f.seek(0, os.SEEK_END)
+            f.seek(max(0, f.tell() - max(block, 4 * n)))
+            return f.read().decode("utf-8", errors="replace")[-n:]
+    except OSError:
+        return ""
 
 
 def hold_path() -> str:
@@ -108,7 +122,8 @@ LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~
 # 1.5 rad/s, arm points under 1.0 m/s) with only the operator, at the console with the e-stop, near the robot -- the
 # supervised default until a live obstacle watch sets the speed from separation; "near" = the old NEAR caps
 SPEEDS = ("operator", "near")
-SETTINGS = {"speed": "operator", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+READY_PLANS = ("off", "on")  # ready plans (roplay.runtime.g2.ready_plans): off until the robot's eyes can name a kept frame
+SETTINGS = {"speed": "operator", "ready_plans": "off", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
@@ -223,18 +238,54 @@ class Health:
 
     def procs(self) -> Dict[str, bool]:
         """Which services run. The pids found last time are checked each second (one stat each);
-        the full /proc scan runs only every 10 s or when a known service went away."""
+        the full /proc scan runs only every 10 s or when a known service went away. A service not running is looked
+        for among the processes started since the last check only (12-11: any service off -- edge or llm, the usual
+        case -- made every call a full scan, ~500 cmdlines a second on the Thor's 3 cores)."""
         alive = {k: bool(p) and self._alive(p) for k, p in self.pids.items()}
-        if len(alive) < len(self.SERVICES) or not all(alive.values()) or time.time() - self.scan_t > 10:
+        died = any(p and not alive.get(k) for k, p in self.pids.items())
+        full = len(alive) < len(self.SERVICES) or died or time.time() - self.scan_t > 10
+        now_pids = None if full or all(alive.values()) else self._pids()
+        if full or (now_pids is None and not all(alive.values())):  # the full scan (or no /proc: a Mac, trying the page)
             self.scan_t, self.pids = time.time(), {k: None for k in self.SERVICES}
+            seen = set()
             for pid, cmd in self._cmdlines():
-                for k, match in self.SERVICES.items():
-                    if self.pids[k] is None and match(cmd):
-                        self.pids[k] = pid
-                        if k in ("llm", "edge"):
-                            self.running[k] = st.model_of(cmd, "local" if k == "llm" else "edge")
-            alive = {k: p is not None for k, p in self.pids.items()}
+                seen.add(pid)
+                self._match(pid, cmd)
+            self._seen = seen
+            return {k: p is not None for k, p in self.pids.items()}
+        if now_pids is not None:  # a service off: only what started since the last check
+            new, self._seen = now_pids - getattr(self, "_seen", set()), now_pids
+            for pid in sorted(new, key=int):
+                cmd = self._cmdline(pid)
+                if cmd is not None:
+                    self._match(pid, cmd)
+            alive = {k: bool(p) and (alive.get(k) or p in new) for k, p in self.pids.items()}
         return alive
+
+    def _match(self, pid: str, cmd: bytes) -> None:
+        for k, match in self.SERVICES.items():
+            if self.pids.get(k) is None and match(cmd):
+                self.pids[k] = pid
+                if k in ("llm", "edge"):
+                    self.running[k] = st.model_of(cmd, "local" if k == "llm" else "edge")
+
+    @staticmethod
+    def _cmdline(pid: str) -> Optional[bytes]:
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as f:
+                return f.read().replace(b"\0", b" ")
+        except OSError:
+            return None
+
+    @staticmethod
+    def _pids():
+        """The pids in /proc now (a set of str), or None: no /proc."""
+        if not os.path.isdir("/proc/self"):
+            return None
+        try:
+            return {p for p in os.listdir("/proc") if p.isdigit()}
+        except OSError:
+            return None
 
     @staticmethod
     def _cmdlines():
@@ -379,6 +430,7 @@ class Console:
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
+        self.outboxes: Dict[Any, Outbox] = {}  # page -> its sends (outbox.py)
         self.hb_stats = motion_gate.HeartbeatStats()  # the page's heartbeat gaps (S7: warn near the dead-man)
         self.lines: collections.deque = collections.deque(maxlen=history)
         self.last_health: Dict[str, Any] = {}
@@ -398,14 +450,40 @@ class Console:
         self.ramp = rampmod.Ramp(data)  # the Ramp screen: the robot-day checklist from the logs
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
+        """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
+        page catches up on its own (12-11: one frozen page held every broadcast -- and the driving page's own
+        handlers, so its heartbeats went unread -- for minutes; outbox.py)."""
         if not self.clients:
             return
         s = json.dumps(msg)
-        for ws in list(self.clients):
+        await asyncio.gather(*(self.post(ws, s) for ws in list(self.clients)))
+
+    def outbox(self, ws) -> Outbox:
+        box = self.outboxes.get(ws)
+        if box is None:
+            box = self.outboxes[ws] = Outbox(ws, drop=lambda why, ws=ws: self.drop_client(ws, why))
+        return box
+
+    async def post(self, ws, s: str) -> None:
+        """One message to one page (in order with everything else it is sent), never held up by its link."""
+        await self.outbox(ws).send(s)
+
+    def drop_client(self, ws, why: str) -> None:
+        """A page whose link is gone or far behind: forgotten and closed (its own handler then ends)."""
+        self.clients.discard(ws)
+        box = self.outboxes.pop(ws, None)
+        if box is not None:
+            box.close()
+        log.warning("console page dropped: %s", why)
+        close = getattr(ws, "close", None)
+        if close is not None:
             try:
-                await ws.send_str(s)
-            except Exception:  # noqa: BLE001 -- a client that went away
-                self.clients.discard(ws)
+                t = asyncio.ensure_future(asyncio.wait_for(close(), 2.0))
+                self.tasks.add(t)
+                t.add_done_callback(self.tasks.discard)
+                t.add_done_callback(lambda f: f.cancelled() or f.exception())  # (a close that fails: nothing to do)
+            except Exception:  # noqa: BLE001
+                pass
 
     def note(self, text: str, lvl: str = "info") -> Dict[str, Any]:
         """A console-side line for the log table (commands, link events)."""
@@ -517,11 +595,7 @@ class Console:
         if not j or j["proc"].poll() is None:
             return
         self.llm_job = None
-        try:
-            with open(os.path.join(self.data, "llm_job.log"), errors="replace") as f:
-                tail = f.read()[-300:].strip()
-        except OSError:
-            tail = ""
+        tail = file_tail(os.path.join(self.data, "llm_job.log"), 300).strip()  # (an Edge-LLM build log: MBs)
         ok = j["proc"].returncode == 0
         self.health.scan_t = 0.0
         await self.send_all(self.note(f"LLM {j['brain']} {j['action']}{' ' + j['model'] if j.get('model') else ''}: "
@@ -564,6 +638,8 @@ class Console:
                 out["endpoint"] = d["endpoint"]
             if d.get("speed") in SPEEDS:
                 out["speed"] = d["speed"]
+            if d.get("ready_plans") in READY_PLANS:
+                out["ready_plans"] = d["ready_plans"]
             for k in ("local_model", "edge_model"):
                 if isinstance(d.get(k), str) and len(d[k]) < 200:
                     out[k] = d[k]
@@ -652,7 +728,7 @@ class Console:
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role", "--eyes", "--speed") \
+                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -674,7 +750,8 @@ class Console:
                 if sc["id"] == "cleanup":
                     out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
                     if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
-                        out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator")]
+                        out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator"),
+                                "--ready-plans", self.settings.get("ready_plans", "off")]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or _model("turn")]
 
@@ -722,6 +799,9 @@ class Console:
             elif k == "speed":
                 if v not in SPEEDS:
                     return await self.refuse(ws, cmd, f"speed is one of {', '.join(SPEEDS)}")
+            elif k == "ready_plans":
+                if v not in READY_PLANS:
+                    return await self.refuse(ws, cmd, f"ready_plans is one of {', '.join(READY_PLANS)}")
             elif k in ("local_model", "edge_model"):
                 if v not in {m["id"] for m in self.models().get(k[:-6], [])}:
                     return await self.refuse(ws, cmd, f"no model {v!r} on the robot")
@@ -824,7 +904,7 @@ class Console:
             sid = self.scenario_id(str(m.get("scenario") or ""), str(m.get("role") or "")) or "fast_food"
             system = await loop.run_in_executor(None, self.system_prompt, str(m.get("persona", "")), sid)
             res = await loop.run_in_executor(None, st.llm_test, self.brains[b], system, text)
-            await ws.send_str(json.dumps({"t": "llm_test", "brain": b, "text": text, **res}))
+            await self.post(ws, json.dumps({"t": "llm_test", "brain": b, "text": text, **res}))
             return
         elif cmd == "say":
             text, persona = str(m.get("text", "")).strip()[:300], str(m.get("persona", "default"))
@@ -1177,8 +1257,12 @@ class Console:
             return 1, f"live.sh {' '.join(args[:1])} failed: {e!r}"[-400:]
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
 
-    def home(self, what: str, timeout: float = 300.0):  # a PAUSE mid-way counts against it
-        """home.py check|go <start pose> -> (ok, why)."""
+    def home(self, what: str, timeout: Optional[float] = None):
+        """home.py check|go <start pose> -> (ok, why). Timeout: HOME_CHECK_TIMEOUT_S for a check (it reads the joints:
+        a hung one held `homing` -- START, GO, RESET, LOOK NOW refused -- for 5 min), HOME_GO_TIMEOUT_S for a move (a
+        PAUSE mid-way counts against it)."""
+        if timeout is None:
+            timeout = HOME_CHECK_TIMEOUT_S if what == "check" else HOME_GO_TIMEOUT_S
         return self.run_home(what, self.start_pose, timeout)
 
     def run_drive(self, args: List[str], timeout: float = 120.0) -> Dict[str, Any]:
@@ -1304,7 +1388,7 @@ class Console:
         """RESET's straight way home, checked in the twin first (home_line.py): the arms' joints now (home.py
         check), the start pose, the newest look's table and items. (ok, why). A check that can't run says so and
         lets RESET go on as before (a recovery move must stay possible): logged loudly."""
-        r = self.run_home_result("check", self.start_pose, 30.0)
+        r = self.run_home_result("check", self.start_pose, HOME_CHECK_TIMEOUT_S)
         if r.get("ok"):
             return True, "already at the start pose"
         now, pose = r.get("now"), r.get("pose")
@@ -1622,7 +1706,12 @@ class Console:
 
     async def looks(self, request: web.Request) -> web.StreamResponse:
         """The eyes' looks, newest first: stamp, phrase, chosen item, whether marked.png is there, and the
-        look's per-stage times when it logged them (`times`)."""
+        look's per-stage times when it logged them (`times`). Read off the event loop (50 looks' files: tens of ms
+        on the Thor, every few seconds while the Eyes view is open -- beside the dead-man's heartbeats)."""
+        rows = await asyncio.get_running_loop().run_in_executor(None, self._looks_rows)
+        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+
+    def _looks_rows(self) -> List[Dict[str, Any]]:
         d, rows = self.looks_dir(), []
         try:
             names = sorted(os.listdir(d), reverse=True)
@@ -1638,17 +1727,25 @@ class Console:
                          "marked": os.path.isfile(os.path.join(p, "marked.png")), "times": self.look_times(p)})
             if len(rows) >= 50:
                 break
-        return web.json_response(rows, headers={"Cache-Control": "no-store"})
+        return rows
 
     async def look(self, request: web.Request) -> web.StreamResponse:
         """One look: its scene (scene.yaml as JSON), what it was asked and chose, and the pick_place runs
         ($ROPLAY_DATA/a1) made from its scene.yaml, newest first, each with its trajectory file and its
-        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them."""
+        gate geometry (the eyes' obstacles, the unseen space kept out of) when it wrote them. Read off the event
+        loop: a scene.yaml parse plus every a1 / a4 pick log (grows with each robot day)."""
+        stamp = request.match_info["stamp"]
+        out = await asyncio.get_running_loop().run_in_executor(None, self._look_detail, stamp)
+        if out is None:
+            raise web.HTTPNotFound()
+        return web.json_response(out, headers={"Cache-Control": "no-store"})
+
+    def _look_detail(self, stamp: str) -> Optional[Dict[str, Any]]:
         import yaml
 
-        p = self._look_path(request.match_info["stamp"])
+        p = self._look_path(stamp)
         if p is None:
-            raise web.HTTPNotFound()
+            return None
         try:
             scene = yaml.safe_load(open(os.path.join(p, "scene.yaml")).read())
         except (OSError, yaml.YAMLError) as e:
@@ -1684,10 +1781,8 @@ class Console:
                          "real_safety_ok": (real.get("safety") or {}).get("ok") if real else None,
                          "timing": self.run_timing(log)})
         runs.sort(key=lambda r: r["mtime"], reverse=True)
-        return web.json_response({"stamp": request.match_info["stamp"], "scene": scene, **said,
-                                  "marked": os.path.isfile(os.path.join(p, "marked.png")), "runs": runs,
-                                  "times": self.look_times(p)},
-                                 headers={"Cache-Control": "no-store"})
+        return {"stamp": stamp, "scene": scene, **said, "marked": os.path.isfile(os.path.join(p, "marked.png")),
+                "runs": runs, "times": self.look_times(p)}
 
     # ---- LOOK NOW: a vision check on demand (no session needed; nothing moves) ----------------------------
     def look_in_flight(self, max_age_s: float = 300.0) -> Dict[str, Any]:
@@ -1727,11 +1822,14 @@ class Console:
         in the eyes venv, its looking.json, the same result), written where the Eyes view reads looks. No side sweep
         (the head stays: $ROPLAY_EYES_SWEEP is not passed on). The look's stages, picture and checks then show in the
         pipeline strip like any look's."""
-        from roplay.runtime.g2.eyes_look import EyesProcess
+        from roplay.runtime.g2.eyes_look import EyesProcess, worker_sock
 
         env = {k: v for k, v in os.environ.items() if k != "ROPLAY_EYES_SWEEP"}
         env["ROPLAY_EYES_SWEEP"] = "0"
-        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env).look(phrase).to_dict()
+        # the warm worker the sessions use (started here if none runs; it idles out after 600 s): SAM 3 isn't
+        # reloaded on every press (12-11: 7.5-10 s of seg_load + 1.6-2.5 s of robot model a LOOK NOW)
+        return EyesProcess(timeout_s=LOOK_NOW_TIMEOUT_S, out=self.looks_dir(), env=env,
+                           server=worker_sock()).look(phrase, sweep=False).to_dict()
 
     async def look_now(self, ws, m: Dict[str, Any]) -> None:
         """LOOK NOW (the pipeline strip's button): a fresh look for `phrase` (default: everything on the table), to
@@ -1773,16 +1871,16 @@ class Console:
             return web.Response(status=403, text="console: other origins may not connect")
         ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 16)
         await ws.prepare(request)
-        await ws.send_str(json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
+        await self.post(ws, json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
                                       "model": model_name()}))
-        await ws.send_str(json.dumps(self.setup_msg()))
+        await self.post(ws, json.dumps(self.setup_msg()))
         if self.last_health:
-            await ws.send_str(json.dumps({"t": "health", **self.last_health}))
-        await ws.send_str(json.dumps(self.session_msg()))
+            await self.post(ws, json.dumps({"t": "health", **self.last_health}))
+        await self.post(ws, json.dumps(self.session_msg()))
         try:
-            await ws.send_str(json.dumps({"t": "arm", "arm": self.arm.read()}))
+            await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
         self.clients.add(ws)
@@ -1798,8 +1896,10 @@ class Console:
                     continue
                 if not isinstance(m, dict) or not isinstance(m.get("cmd"), str):
                     continue  # (a list, a number, {"cmd": [...]}: not a command -- and no reason to drop the heartbeat)
+                # look_now: a whole eyes look (8-40 s); awaited here it held this page's heartbeats -- and its STOP --
+                # unread until the look ended (12-11 profiling pass)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove", "skill_play") \
+                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "look_now") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
@@ -1808,6 +1908,9 @@ class Console:
                     await self.command(ws, m)
         finally:
             self.clients.discard(ws)
+            box = self.outboxes.pop(ws, None)
+            if box is not None:
+                box.close()
             self.feed.pages = len(self.clients)
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
         return ws
@@ -1822,7 +1925,7 @@ class Console:
         c = Client(ws)
         self.feed.clients.add(c)
         if self.feed.names:
-            await ws.send_str(self.feed.names)
+            await self.feed._send(c, self.feed.names)
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -1835,6 +1938,7 @@ class Console:
                     await self.feed.set_want(c, m["want"])
         finally:
             self.feed.clients.discard(c)
+            c.out.close()
             await self.feed.push_want()
         return ws
 
@@ -1854,10 +1958,20 @@ class Console:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
+    async def sight_jpg(self, request: web.Request) -> web.StreamResponse:
+        """A glance's frame, as the sight lane kept it ($ROPLAY_DATA/sight/<session>/<n>_<i>.jpg,
+        roplay.orchestrator.sight): served from this console's own data folder for the Sight view."""
+        d, name = request.match_info["dir"], request.match_info["name"]
+        path = os.path.join(self.data, "sight", d, name)
+        if not (__import__("re").match(r"^\d{8}_\d{6}$", d) and __import__("re").match(r"^\d{5}_\d\.jpg$", name)) \
+                or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+
     async def refuse(self, ws, cmd: str, why: str) -> None:
-        await ws.send_str(json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
-        await ws.send_str(json.dumps(gate_msg()))
-        await ws.send_str(json.dumps(self.session_msg()))
+        await self.post(ws, json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
+        await self.post(ws, json.dumps(gate_msg()))
+        await self.post(ws, json.dumps(self.session_msg()))
 
     async def command(self, ws, m: Dict[str, Any]) -> None:
         """golive {persona, scenario, arm, tts} = Start session (Off / Ended / Error -> Starting -> Ready) /
@@ -1871,7 +1985,7 @@ class Console:
             motion_gate.heartbeat()
             if (warn := self.hb_stats.beat()):  # (several pages: their beats interleave, the gaps only shrink)
                 await self.send_all(self.note(warn, "warn"))
-            await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts")}))
+            await self.post(ws, json.dumps({"t": "pong", "ts": m.get("ts")}))
             return
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
@@ -2021,6 +2135,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
     app.router.add_get("/replies/{name}", c.reply_wav)
+    app.router.add_get("/sight/{dir}/{name}", c.sight_jpg)
     app.router.add_get("/ramp", c.ramp_h)
     app.router.add_post("/ramp/note", c.ramp_note)
     from roplay.runtime.g2.console import v3  # the world's data routes (/v3/*) and /next

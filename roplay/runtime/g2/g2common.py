@@ -166,6 +166,7 @@ class Servo:
 
     def __init__(self, robot, names, max_vel=NEAR_VEL, rate=100.0):
         motion_gate.require_deadman()
+        motion_gate.wait_head()  # (12-11) an eyes look's head still turning back: the arms wait for it
         self.who = os.path.basename(sys.argv[0] or "motion") or "motion"  # shown as MOVING in the console
         motion_gate.own_motion(self.who)
         self.robot, self.names, self.rate = robot, list(names), rate

@@ -222,6 +222,81 @@ def test_a_message_that_is_no_command_does_not_end_the_pages_connection(console)
     assert asyncio.run(go()) == {"t": "pong", "ts": 5}
 
 
+def test_the_page_keeps_its_heartbeat_while_a_look_now_runs(console, monkeypatch):
+    """LOOK NOW runs a whole eyes look (8-40 s). It was awaited in the page's read loop: that page's heartbeats
+    (and STOP) sat unread until it ended. Now it runs beside the loop, as the other slow commands do."""
+    import threading
+
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+
+    c, ws, gate, run = console
+    done = threading.Event()
+
+    def look(phrase):
+        done.wait(5)
+        return {"kind": "none", "phrase": phrase, "secs": 1.0}
+
+    monkeypatch.setattr(c, "run_look", look)
+    monkeypatch.setattr(c.health, "procs", lambda: {"voice": False})
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/ws", c.ws)
+        async with TestClient(TestServer(app)) as client:
+            sock = await client.ws_connect("/ws")
+            await sock.send_str(json.dumps({"cmd": "look_now"}))
+            await sock.send_str(json.dumps({"cmd": "hb", "ts": 7}))
+            try:
+                for _ in range(50):
+                    m = json.loads((await asyncio.wait_for(sock.receive(), 2)).data)
+                    if m.get("t") == "pong":
+                        return m, c.looking_now
+                return None, None
+            finally:
+                done.set()
+
+    pong, looking = asyncio.run(go())
+    assert pong == {"t": "pong", "ts": 7} and looking == "the items"  # answered while the look still ran
+
+
+def test_file_tail_reads_only_the_end(tmp_path):
+    """llm_job_tick kept 300 chars of llm_job.log by reading all of it (an Edge-LLM build log: MBs) on the loop."""
+    from roplay.runtime.g2.console.server import file_tail
+
+    p = tmp_path / "llm_job.log"
+    p.write_text("x" * 5_000_000 + "\nbuilt engine é ok\n")
+    assert file_tail(str(p), 300).endswith("built engine é ok\n") and len(file_tail(str(p), 300)) == 300
+    assert file_tail(str(tmp_path / "none.log"), 300) == ""
+    (tmp_path / "short.log").write_text("done")
+    assert file_tail(str(tmp_path / "short.log"), 300) == "done"
+
+
+def test_health_procs_scans_proc_fully_only_every_10_s_or_when_a_service_dies(monkeypatch):
+    """12-11: with any service off (edge / llm: the usual case) every 1 s health poll re-read every process's
+    cmdline. Now an absent service is looked for among new processes only; a full scan every 10 s or on a death."""
+    from roplay.runtime.g2.console.server import Health
+
+    h = Health("http://127.0.0.1:1")
+    procs = {"10": b"python -m roplay.runtime.g2.voice.run loop", "11": b"python tts_sidecar.py", "12": b"bash"}
+    full, read = [], []
+    monkeypatch.setattr(Health, "_cmdlines", staticmethod(lambda: full.append(1) or iter(list(procs.items()))))
+    monkeypatch.setattr(Health, "_pids", staticmethod(lambda: set(procs)))
+    monkeypatch.setattr(Health, "_cmdline", staticmethod(lambda pid: read.append(pid) or procs.get(pid)))
+    monkeypatch.setattr(Health, "_alive", staticmethod(lambda pid: pid in procs))
+    assert h.procs() == {"voice": True, "tts": True, "llm": False, "edge": False} and len(full) == 1
+    for _ in range(5):
+        assert h.procs()["llm"] is False
+    assert len(full) == 1 and read == []  # nothing new: no cmdline read
+    procs["20"] = b"llama-server --port 18080 -m /m/qwen.gguf"
+    assert h.procs()["llm"] is True and read == ["20"] and len(full) == 1  # a new process: its cmdline alone
+    del procs["10"]  # the voice loop ended: a full scan
+    assert h.procs()["voice"] is False and len(full) == 2
+    h.scan_t -= 11
+    h.procs()
+    assert len(full) == 3
+
+
 def test_boot_keeps_a_stop(console):
     c, ws, gate, run = console
     gate.stop("heartbeat lost")
@@ -239,6 +314,13 @@ def test_home_runs_the_command(console, tmp_path):
     c.home_cmd = "echo boom >&2; exit 3; echo"
     ok, why = home("go")
     assert not ok and "rc 3" in why and "boom" in why
+    # a check reads the joints: 30 s, not the move's 300 (a hung check held `homing` for 5 min)
+    import roplay.runtime.g2.console.server as srv
+
+    seen = []
+    c.run_home = lambda what, pose, timeout: seen.append((what, timeout)) or (True, "")
+    type(c).home(c, "check"), type(c).home(c, "go")
+    assert seen == [("check", srv.HOME_CHECK_TIMEOUT_S), ("go", srv.HOME_GO_TIMEOUT_S)] and srv.HOME_CHECK_TIMEOUT_S == 30.0
 
 
 def test_session_go_live_and_end(console, monkeypatch):
@@ -905,14 +987,19 @@ def test_look_now_runs_the_sessions_look_with_the_sweep_off(console, monkeypatch
         def __init__(self, **kw):
             got.update(kw)
 
-        def look(self, phrase):
-            got["phrase"] = phrase
+        def look(self, phrase, **kw):
+            got["phrase"], got["look"] = phrase, kw
             return eyes_look.LookResult("none", phrase, why="nothing matches")
 
     monkeypatch.setattr(eyes_look, "EyesProcess", Eyes)
     monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    monkeypatch.delenv("ROPLAY_EYES_SERVER", raising=False)
+    monkeypatch.setattr(eyes_look, "EYES_SERVER", "")
+    monkeypatch.setattr(eyes_look, "data_dir", lambda: tmp_path)
     r = c.run_look("the cube")
     assert r["kind"] == "none" and got["out"] == c.looks_dir() and got["env"]["ROPLAY_EYES_SWEEP"] == "0"
+    # the sessions' warm worker (12-11: one-shot every press, SAM 3 reloaded), and never a sweep
+    assert got["server"] == str(tmp_path / "eyes" / "worker.sock") and got["look"] == {"sweep": False}
 
 
 def test_a_killed_looks_marker_is_not_a_look_in_flight(console):

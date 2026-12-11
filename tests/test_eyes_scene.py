@@ -228,3 +228,14 @@ def test_twin_random_table_items_are_regions_and_nothing_else(seed):
         near_item = any(np.hypot(c[0] - it.x, c[1] - it.y) < 0.08 for it in meas.items)
         in_bin = abs(c[0] - b.x) < b.size[0] / 2 + 0.05 and abs(c[1] - b.y) < b.size[1] / 2 + 0.05
         assert near_item or in_bin, (r.rid, c, r.size, r.height)
+
+
+def test_a_side_looks_geometry_only_scene_keeps_what_the_obstacles_use():
+    """12-11: a side look's scene (eyes/sweep.py) skips regions, the work surface and the voxel map (about a third
+    of it) -- the cloud, its pixels, the surfaces (the floor plane: _above_floor) and the camera stay the same."""
+    fr = load_head_frames(DATA / "snap_1130")
+    full, geo = build_scene(fr), build_scene(fr, geometry_only=True)
+    assert np.array_equal(full.cloud, geo.cloud) and np.array_equal(full.pixels, geo.pixels)
+    assert [(s.label, round(s.height, 6)) for s in full.surfaces] == [(s.label, round(s.height, 6)) for s in geo.surfaces]
+    assert np.allclose(np.asarray(full.depth_cam.T), np.asarray(geo.depth_cam.T))
+    assert full.regions and geo.regions == [] and "regions" not in geo.timings and geo.work is None

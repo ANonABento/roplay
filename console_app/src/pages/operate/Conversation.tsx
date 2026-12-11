@@ -8,6 +8,7 @@ import { Pane, Seg, useTick } from '../../ui/util'
 import { accent, usePicks } from '../../lib/picks'
 import { sessionLlm } from '../../lib/status'
 import { StageBar } from '../../ui/StageBar'
+import { SightList } from './Sight'
 
 
 function Text({ text }: { text: string }) {
@@ -21,6 +22,8 @@ function Bubble({ it }: { it: Item }) {
     : <span key={i} className={c.cls}>{c.t}</span>)}</div> : null
   if (it.kind === 'cust' || it.kind === 'bot') return <div className={'b ' + it.kind}><Text text={it.text} />{chips}</div>
   if (it.kind === 'partial') return <div className="b partial">{it.text}</div>
+  if (it.kind === 'sight') return <div className="sys sight" title="A glance (a brain turn triggered by sight) led to this; every glance is in the Sight view">
+    <b>{it.label}</b><span className="tx">{it.text}</span>{it.chips.map((c, i) => <span key={i} className="c">{c.t}</span>)}<span className="t">{it.ts}</span></div>
   if (it.kind === 'timing') return <div className="sys timing"><div className="hd"><b>{it.label}</b><span>{it.text}</span><span className="t">{it.ts}</span></div><StageBar look={it.times} reh={it.reh} compact /></div>
   if (it.kind === 'arm') return <div className={'sys tools arm ' + (it.status || '')} title={it.say || undefined}>
     <b>{it.label}</b><span className="tx"><span>{it.text}</span>{it.say && <em>{it.say}</em>}</span>
@@ -43,16 +46,19 @@ export function Conversation() {
   useStore(s => s.convVersion)
   usePicks(p => p.accentN)  // a new accent colour re-draws
   const session = useStore(s => s.session), personas = useStore(s => s.personas), H = useStore(s => s.health), llmUrl = useStore(s => s.llmUrl)
-  const [trace, setTrace] = useState<boolean>(() => !!prefs.get('convmode', 0))
+  // the view: chat (speech, the arm, what sight led to), full trace (+ tool calls, system lines, errors), sight (every glance)
+  const [mode, setMode] = useState<'chat' | 'trace' | 'sight'>(() => (['chat', 'trace', 'sight'] as const)[prefs.get('convmode', 0)] || 'chat')
+  const trace = mode === 'trace'
+  const setTrace = (f: (t: boolean) => boolean) => setMode(m => { const v = f(m === 'trace') ? 'trace' : 'chat'; prefs.set('convmode', v === 'trace' ? 1 : 0); return v })
   const [show, setShow] = useState({ tools: true, system: true, err: true })
-  useEffect(() => onKey(k => { if (k === 't') { setTrace(t => { prefs.set('convmode', t ? 0 : 1); return !t }); return true } return false }), [])
+  useEffect(() => onKey(k => { if (k === 't') { setTrace(t => !t); return true } return false }), [])
 
   const log = useRef<HTMLDivElement>(null), stick = useRef(true)
   useLayoutEffect(() => { const el = log.current; if (el && stick.current) el.scrollTop = el.scrollHeight })
 
   const p = personas.find(x => x.id === model.live.persona)
   const words = wordsFor(p, model.live.scenario)
-  const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm' || it.kind === 'timing'
+  const items = model.items.filter(it => it.kind === 'cust' || it.kind === 'bot' || it.kind === 'partial' || it.kind === 'arm' || it.kind === 'timing' || it.kind === 'sight'
     || (trace && (it.kind === 'tools' ? show.tools : it.kind === 'err' ? show.err : show.system)))
 
   // at most one notice, the most important first: crashed > no session > busy > paused/ending > warming > LLM down > nothing said yet
@@ -73,20 +79,22 @@ export function Conversation() {
   // the arm at work (a tool: the twin's or the real arm) counts as busy, not idle
   const robot = model.arm ? `${model.phase === 'speaking' ? 'speaking · ' : ''}arm: ${model.arm.what} ${Math.max(0, now() - model.arm.at) | 0}s` : model.phase === 'speaking' ? 'speaking' : 'idle'
   return (
-    <Pane id="p-conv" title="Conversation" notice={notice} className={llmDown && !noSess ? 'amberline' : ''}
-      tools={<Seg value={trace ? 'trace' : 'chat'} title="Chat / Full trace (T)" onChange={v => { setTrace(v === 'trace'); prefs.set('convmode', v === 'trace' ? 1 : 0) }} options={[['chat', 'Chat'], ['trace', 'Full trace']]} />}>
+    <Pane id="p-conv" title="Conversation" notice={mode === 'sight' && model.sight.length ? null : notice} className={llmDown && !noSess ? 'amberline' : ''}
+      tools={<Seg value={mode} title="Chat / Full trace (T) / Sight" onChange={v => { setMode(v); prefs.set('convmode', v === 'trace' ? 1 : v === 'sight' ? 2 : 0) }}
+        options={[['chat', 'Chat'], ['trace', 'Full trace'], ['sight', 'Sight', 'Every glance: the frames it saw, its answer, its time, and the skipped ones with why']]} />}>
       <div className="who" style={{ ['--persona' as any]: accent(model.live.persona, personas) }}>
         <div className="av">{p ? p.name.replace(/^The /, '')[0] : '?'}</div>
         <div className="nm"><b>{p ? p.name : '—'}</b> <span style={{ color: 'var(--mute)' }}>{model.live.scenario ? model.live.scenario.replace(/_/g, ' ') : ''}</span>
           <div className="sub">{p ? `${words.length} boost words${model.live.vocabN != null ? ` · ${model.live.vocabN} in the recogniser` : ''}` : 'waiting for the voice loop'}</div></div>
         <span className={'speak ' + (held ? 'idle' : model.phase)}>{held === 'paused' ? 'paused' : held === 'ending' ? 'ending' : PHASE[model.phase]}</span>
       </div>
+      {mode === 'sight' ? <SightList /> : <>
       {trace && <div className="filters">show <button className="on" disabled>speech</button>
         {(['tools', 'system', 'err'] as const).map(f => <button key={f} className={show[f] ? 'on' : ''} onClick={() => setShow({ ...show, [f]: !show[f] })}>
           {f === 'err' ? 'errors' : f}{f === 'err' && model.errN > 0 && <i className="n">{model.errN}</i>}</button>)}</div>}
       <div className="log" ref={log} onScroll={e => { const el = e.currentTarget; stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40 }}>
         {items.map(it => <Bubble key={it.id} it={it} />)}
-      </div>
+      </div></>}
       {words.length > 0 && <div className="heard" title="The persona's boost words; the ones heard so far are marked">
         {words.slice(0, 40).map(w => <span key={w} className={'word' + (model.heard.has(w.toLowerCase()) ? ' hit' : '')}>{w}</span>)}</div>}
       <div className="voice">

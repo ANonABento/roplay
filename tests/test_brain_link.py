@@ -55,6 +55,31 @@ def test_speech_from_every_step_reaches_the_voice_with_spaces_kept():
     assert bv.last_turn.calls[:2] == ["order(items=burger)", "fetch(item=burger)"]
 
 
+def test_an_llm_that_goes_quiet_past_its_timeout_gets_a_spoken_retry_line():
+    """12-11: a decider timeout (60 s then; 15 s now: run.DECIDER_TIMEOUT_S) failed the turn in silence."""
+    import socket
+    import urllib.error
+
+    from roplay.voice import brain_link as bl
+
+    class Quiet(Scripted):
+        def stream(self, messages, tools, max_sentences=3, soft_chars=160):
+            raise urllib.error.URLError(socket.timeout("timed out"))
+
+    bv = BrainVoice(stub_brain("fast_food_counter", "hothead", decider=Quiet([])))
+    assert "".join(bv.stream("A burger please")).strip() == bl.TIMEOUT_LINE
+
+    class Broken(Scripted):
+        def stream(self, messages, tools, max_sentences=3, soft_chars=160):
+            raise ValueError("bad reply")
+
+    bv = BrainVoice(stub_brain("fast_food_counter", "hothead", decider=Broken([])))
+    assert "".join(bv.stream("A burger please")).strip() == ""  # any other failure: as before
+    from roplay.runtime.g2.voice import run
+
+    assert run.DECIDER_TIMEOUT_S <= 20
+
+
 def test_first_words_go_out_before_any_punctuation():
     gate = threading.Event()
     dec = Scripted([("Alright one large soda coming right up.", None)], gate=gate, hold=3)

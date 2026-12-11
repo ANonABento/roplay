@@ -565,6 +565,12 @@ class RealG2:
             self._refuse("this RealG2 is read-only (motion=False): nothing is sent")
         if not self.gate.owns_motion():  # given up after a stop: take it again, or refuse
             self.gate.own_motion(self.who)
+        if self.gate.head_busy() is not None:  # (12-11) an eyes look's head still turning back: wait for it
+            try:
+                waited = self.gate.wait_head()
+            except self.gate.MotionStopped as e:
+                self._refuse(str(e))
+            self.say_log(f"[real] waited {waited:.1f} s for the head to come back before moving")
 
     def servo(self, names: Sequence[str], positions: Sequence[float],
               plan: Optional[Sequence[float]] = None) -> None:
