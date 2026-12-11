@@ -508,8 +508,11 @@ def _look(ap, a, seg=None, warm_load_s=None) -> int:
     with st("write_look"):
         saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
     with st("write_scene"):
+        from roplay.perception.eyes.record import _jsonable  # numpy scalars in the free-form notes (fit,
+        # obstacle_note) broke safe_dump (12-11, a look with no bin seen: np.float64 -> RepresenterError)
+
         (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres.\n"
-                                      + yaml.safe_dump(meas.model_dump(), sort_keys=False))
+                                      + yaml.safe_dump(_jsonable(meas.model_dump()), sort_keys=False))
     with st("write_marked"):
         mark_png(ov, chosen, d / "marked.png")
     with st("write_result"):
