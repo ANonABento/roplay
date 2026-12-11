@@ -63,20 +63,51 @@ REACH = ((0.58, 0.80), (-0.26, 0.16))  # x, y (m, robot frame): where the right 
 GAP = 0.10  # m between the items' sides (room for the fingers and the arm: the demo's items stand apart)
 
 
+STREAM_GAP_S = 0.05  # s (wall): GDK motion calls closer than this are one stream (the robot's time, not this Mac's)
+
+
 class SimGDK:
-    """The vendor GDK's calls answered by a SimRobot (tests/test_a1._SimGDK, kept here for the bench)."""
+    """The vendor GDK's calls answered by a SimRobot (tests/test_a1._SimGDK, kept here for the bench).
+
+    The robot's clock (`robot_t`): this bench's wall time, except while the arm streams -- there the twin's time.
+    Consecutive motion calls (servo ticks, gripper commands, waits) less than STREAM_GAP_S of wall apart count their
+    simulated time instead of the wall time between them (the hardware twin runs faster or slower than the robot would);
+    a longer gap is work before the motion (planning, a look, a rehearsal) and counts as the wall time it took. `armed`:
+    a label whose first motion (servo tick or gripper command) is stamped in `first` as (wall, robot_t)."""
 
     def __init__(self, sim, record: bool = False):
         self.sim = sim
         self.ticks: Optional[List] = [] if record else None  # (t, names, commanded, measured) per servo tick
         self.slept = 0.0  # s of sleeps (waits with no servo stream: gripper close, settling)
+        self.t0 = time.time()
+        self.r_off = 0.0
+        self._last_w: Optional[float] = None
+        self.armed: Optional[str] = None
+        self.first: Dict[str, tuple] = {}
+
+    def robot_t(self, w: Optional[float] = None) -> float:
+        """The robot's time (s since t0) at wall time `w` (now): wall, with the arm's streams at the twin's time."""
+        return (time.time() if w is None else w) - self.t0 + self.r_off
+
+    def _motion(self, sim_dt: float, moving: bool) -> None:
+        w = time.time()
+        if self._last_w is not None and w - self._last_w < STREAM_GAP_S:
+            self.r_off += sim_dt - (w - self._last_w)
+        else:
+            self.r_off += sim_dt
+        self._last_w = w
+        if moving and self.armed is not None:
+            self.first[self.armed] = (w, self.robot_t(w))
+            self.armed = None
 
     def sleep(self, dt):
         if dt > 0:
             self.slept += dt
+            s0 = self.sim.now()
             if self.sim._last_servo_t is not None:
                 self.sim.end_servo()
             self.sim.advance(dt)
+            self._motion(self.sim.now() - s0, False)
 
     def get_joint_states(self):
         names = list(self.sim.profile.joints)
@@ -91,9 +122,19 @@ class SimGDK:
 
     def joint_servo_control(self, req):
         gap = self.sim.profile.control.watchdog_gap_s
+        s0 = self.sim.now()
         if self.sim._last_servo_t is not None and self.sim.now() - self.sim._last_servo_t > gap:
             self.sim.end_servo()
         self.sim.servo(list(req.joint_names), list(req.joint_positions))
+        last = self.__dict__.setdefault("_last_cmd", {})
+        cmd = dict(zip(req.joint_names, (float(v) for v in req.joint_positions)))
+        if last:  # a tick that commands a new position (not a hold where the arm stands)
+            moving = any(abs(v - last.get(n, v)) > 1e-6 for n, v in cmd.items())
+        else:
+            names = list(cmd)
+            moving = any(abs(v - m) > 1e-3 for v, m in zip(cmd.values(), self.sim.joint_positions(names)))
+        last.update(cmd)
+        self._motion(self.sim.now() - s0, moving)
         if self.ticks is not None:
             names = tuple(req.joint_names)
             self.ticks.append((self.sim.now(), names, list(req.joint_positions), self.sim.joint_positions(names)))
@@ -107,6 +148,7 @@ class SimGDK:
 
     def move_end_effector_joint(self, pos, vel, group):
         self.sim.command_end_effector(group, list(pos))
+        self._motion(0.0, True)
 
     def get_end_state(self):
         return {f"{n.split('_')[0]}_end_state": {"end_states": [
@@ -322,7 +364,8 @@ def sim_clocks(hw, gdk):
 
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
         cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None,
-        torso: bool = False, readback: bool = False) -> Dict:
+        torso: bool = False, readback: bool = False, ready: bool = False, requests: str = "order",
+        ready_wait_s: float = 300.0) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
     clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
@@ -332,7 +375,13 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     may lean / turn the torso and RealG2 streams it (RealG2(torso=True)); off = the robot's setting today.
     `readback`: the order is read back and the person answers before anything moves (the live session's
     default; roplay.orchestrator.readback): the realistic bench's simulated person (`realism.answer`), else a
-    person who always says "Yes." (this bench's ideal)."""
+    person who always says "Yes." (this bench's ideal).
+    `ready`: ready plans on (roplay.runtime.g2.ready_plans: a look kept fresh and every item rehearsed in the background
+    while the session is idle); the person speaks once the loop says every item has a plan (at most `ready_wait_s`:
+    an idle robot). `requests`: "order" (one request for all three, as always) or "single" (one request per item, in
+    turn, each after the session went idle again -- the background re-plans what is left after each pick).
+    Per item (`timeline`): the robot's time (SimGDK.robot_t: this Mac's wall time, the arm's streams at the twin's
+    time) from the words of its request to its first motion and to the moment it is in the bin."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
     os.environ["ROPLAY_DATA"] = tmp
     from roplay.voice import table_live
@@ -405,12 +454,16 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
     def rehearse_pick(item, avoid=()):
         t0 = time.time()
+        got = None
         try:
-            return reh0(item, avoid)
+            got = reh0(item, avoid)
+            return got
         finally:
             rr = item_rec()
             rr["rehearse_s"] += time.time() - t0
             rr["rehearsals"] += 1
+            if got is not None and isinstance(got[2], dict) and got[2].get("ready_plan"):
+                rr["ready_used"] = rr.get("ready_used", 0) + 1
 
     sk.rehearse_pick = rehearse_pick
 
@@ -439,9 +492,12 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         try:
             return look0(phrase, **kw)
         finally:
-            rr = item_rec()
-            rr["look_s"] += time.time() - t0
-            rr["looks"] += 1
+            import threading as _th
+
+            if _th.current_thread().name != "ready-plans":  # (the background's own: in the ready summary)
+                rr = item_rec()
+                rr["look_s"] += time.time() - t0
+                rr["looks"] += 1
 
     eyes.look = look
     said: List[str] = []
@@ -477,7 +533,23 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                     return Decision("", "fetch", {"item": word})
         return Decision("Done.")
 
-    brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(decide if realism is None else realism.decider(decide, words)), Ears(),
+    single = {"word": None, "ordered": False, "fetched": 0}  # requests="single": the request being served
+
+    def decide_single(msgs):
+        # one request per item: write that item down, then fetch it (`fetches` tries at most), then "Done."
+        tb = tbref["tb"]
+        w = single["word"]
+        if w is not None and not single["ordered"]:
+            single["ordered"] = True
+            return Decision("Sure.", "order", {"items": w})
+        if w is not None and w in tb._missing() and single["fetched"] < max(1, fetches):
+            single["fetched"] += 1
+            tries.append(w)
+            return Decision("", "fetch", {"item": w})
+        return Decision("Done.")
+
+    dec = decide_single if requests == "single" else decide
+    brain = table_brain(meas.model_copy(update={"items": []}), "rookie", sk, ScriptedDecider(dec if realism is None else realism.decider(dec, words)), Ears(),
                         readback=readback)
     tbref["tb"] = brain.tb
     reflex = LiveReflex()
@@ -514,23 +586,45 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                 rr = item_rec()
                 rr["motion_s"] += (len(robot.late) - n0) / hw.profile.control.joint_servo_rate_hz
                 rr["picks" if _name == "pick" else "drops"] += 1
+                if _name == "discard":  # what is in the bin now, by the hardware twin's truth: when each went in
+                    for it in meas.items:
+                        if it.name not in in_bin_at and it.name not in in_bin0 and _in_bin(hw, meas, it):
+                            in_bin_at[it.name] = round(gdk.robot_t(), 2)
 
         setattr(sk, name, timed)
     one = "_fetch_one" if hasattr(t, "_fetch_one") else "_eyes_fetch"  # (the 12-06 code: one fetch per brain call)
     want0 = getattr(t, one)
+    timeline: Dict[str, Dict] = {}  # per item word: the robot's times (SimGDK.robot_t) of its request, fetch, motion
 
     def fetch_one(args):
         cur["word"] = str(args.get("item", ""))
+        tl = timeline.setdefault(cur["word"], {"request_t": req_at.get("t")})
+        if "fetch_t" not in tl:  # (its first fetch: a retry's motion isn't its first)
+            tl["fetch_t"] = round(gdk.robot_t(), 2)
+            gdk.armed = cur["word"]
         return want0(args)
 
     setattr(t, one, fetch_one)
     in_bin0 = {it.name for it in meas.items if _in_bin(hw, meas, it)}
-    t0, s0 = time.time(), len(robot.late)
-    err = None
-    dialogue: List[Dict] = []
-    request = "Put the cube, the can and the sock roll in the bin, please." if realism is None else realism.request(words)
-    try:
-        turn = brain.hear(request)
+    in_bin_at: Dict[str, float] = {}
+    req_at: Dict[str, float] = {}
+    idle_waits: List[Dict] = []
+    if ready:
+        why_not = t.start_ready()
+        if why_not:
+            raise RuntimeError(f"ready plans can't run here: {why_not}")
+
+    def idle_until_ready(label: str) -> None:
+        """An idle robot until the background loop has a plan for every item (or ready_wait_s)."""
+        if t.ready is None:
+            return
+        w0 = time.time()
+        time.sleep(0.5)  # (the loop notices what the last request changed)
+        got = t.ready.wait_ready(ready_wait_s)
+        idle_waits.append({"before": label, "waited_s": round(time.time() - w0, 1), "ready": bool(got),
+                           "plans": {k: v.get("ok") for k, v in t.ready.summary()["plans"].items()}})
+
+    def answer_readback(turn, request):
         rb = brain.tb.readback
         for _ in range(8):  # the person answers the read-back (8 answers at most), then the confirmed order runs
             if rb is None:
@@ -549,10 +643,43 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                 turn = brain.hear(request)
             else:
                 break
+        return turn
+
+    err = None
+    dialogue: List[Dict] = []
+    request = "Put the cube, the can and the sock roll in the bin, please." if realism is None else realism.request(words)
+    idle_until_ready("the request" if requests != "single" else f"the {words[0]}")
+    t0, s0 = time.time(), len(robot.late)
+    gdk.t0, gdk.r_off, gdk._last_w = t0, 0.0, None  # the robot's clock starts at the (first) words
+    try:
+        if requests == "single":
+            turn = None
+            for k, w in enumerate(words):
+                if k:
+                    idle_until_ready(f"the {w}")
+                single.update(word=w, ordered=False, fetched=0)
+                req_at["t"] = round(gdk.robot_t(), 2)
+                r = f"Put the {w} in the bin, please."
+                turn = answer_readback(brain.hear(r), r)
+        else:
+            req_at["t"] = 0.0
+            turn = answer_readback(brain.hear(request), request)
     except Exception as e:  # noqa: BLE001
         err = f"{type(e).__name__}: {e}"
         turn = None
     wall, sim = time.time() - t0, (len(robot.late) - s0) / hw.profile.control.joint_servo_rate_hz
+    names_of = {it.name: it.kind for it in meas.items}
+    for word, tl in timeline.items():  # words -> first motion, -> in the bin (the robot's time)
+        fm = gdk.first.get(word)
+        if fm is not None:
+            tl["first_motion_t"] = round(fm[1], 2)
+            tl["words_to_first_motion_s"] = round(fm[1] - (tl.get("request_t") or 0.0), 2)
+            tl["fetch_to_first_motion_s"] = round(fm[1] - tl["fetch_t"], 2)
+        ib = next((v for n, v in in_bin_at.items() if names_of.get(n) == word), None)
+        if ib is not None:
+            tl["in_bin_t"] = ib
+            tl["words_to_in_bin_s"] = round(ib - (tl.get("request_t") or 0.0), 2)
+        tl["ready_used"] = bool((stats.get(word) or {}).get("ready_used"))
     from roplay.motion.timing import limits
 
     lim = limits(robot.profile)
@@ -581,9 +708,11 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "drops": getattr(t, "drops", []), "said": said, "reply": turn.said if turn else None, "error": err,
            "receipts": receipts, "home_ok": closing.get("home_ok"), "closer_looks": t.out.get("closer_looks", []),
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans", "swing") if k in r} for r in sk.rehearsals],
-           "safety": {k: v for k, v in robot.receipt().items() if k != "entries"}}
+           "safety": {k: v for k, v in robot.receipt().items() if k != "entries"},
+           "ready_plans": ready, "requests": requests, "timeline": timeline, "idle_waits": idle_waits,
+           "ready_summary": (closing.get("ready_plans") or {})}
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
+    tag = f"{'_ready' if ready else ''}{'_single' if requests == 'single' else ''}{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
@@ -632,6 +761,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                          "retry); 0: the old decider (stops at the first failure)")
     ap.add_argument("--torso", action="store_true", help="the rehearsals may lean / turn the torso (RealG2 torso on)")
     ap.add_argument("--readback", action="store_true", help="read the order back first (the person says yes)")
+    ap.add_argument("--ready", action="store_true",
+                    help="ready plans: a look kept fresh and every item rehearsed in the background while idle")
+    ap.add_argument("--requests", choices=("order", "single"), default="order",
+                    help="one request for the three items (order) or one request per item in turn (single)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
     ap.add_argument("--scenes", default=str(KEPT_SCENES),
@@ -646,7 +779,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
     res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock,
-               fetches=a.fetches, torso=a.torso, readback=a.readback) for s in a.seeds for m in modes]
+               fetches=a.fetches, torso=a.torso, readback=a.readback, ready=a.ready, requests=a.requests)
+           for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
 

@@ -553,9 +553,106 @@ class TwinEyes:
         self.world, self.out, self.delay_s, self.start, self.seed = world, out, delay_s, start, seed
         self.names: Dict[str, str] = {}
         self._cancelled = threading.Event()
+        self.kept: Optional[Dict[str, Any]] = None  # the last capture (`capture`): a phrase can be named on it again
+        self._n_kept = 0
 
     def cancel(self) -> None:
         self._cancelled.set()
+
+    # -- one frame, named for several phrases (ready plans: roplay.runtime.g2.ready_plans) -----------------------------
+    def capture(self, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None) -> Dict[str, Any]:
+        """One frame of the twin table now, processed as far as the eyes go without a phrase (the scene, the objects),
+        kept as `self.kept` and returned: {t0 (the capture time), meas (the table rendered), ov, seg, joints}. A
+        phrase is then named on it (`look_kept`) exactly as `look` names it on its own frame -- `look` is capture +
+        look_kept -- so a look named later on a kept frame is the look that frame would have given."""
+        from roplay.perception.eyes.objects import look_objects
+        from roplay.perception.eyes.scene import build_scene
+        from roplay.perception.eyes.twin import TwinSegmenter, look_pose, twin_look
+
+        t0 = time.time()
+        meas = self.world()
+        start = dict(self.start) if self.start else look_pose()
+        if aim is not None:
+            start.update({"idx11_head_joint1": float(aim[0]), "idx13_head_joint3": float(aim[1])})
+        r, fr = twin_look(meas, start, seed=self.seed, frames=frames or 1)
+        view = build_scene(fr)
+        seg = TwinSegmenter(r, meas)
+        ov = look_objects(view, seg)
+        self._n_kept += 1
+        kept = {"t0": t0, "meas": meas, "ov": ov, "seg": seg, "frames": fr, "id": f"{os.getpid()}-{self._n_kept}"}
+        self.kept = kept
+        return kept
+
+    def find_kept(self, phrases: Sequence[str], kept: Optional[Dict[str, Any]] = None) -> Dict[str, List[str]]:
+        """phrase -> the object ids the kept frame's look finds for it ([]: nothing). Writes nothing."""
+        from roplay.perception.eyes.objects import find
+
+        k = kept or self.kept
+        if k is None:
+            return {}
+        return {ph: [h.oid for h in find(k["ov"], k["seg"], ph) if h.oid] for ph in phrases}
+
+    def look_kept(self, phrase: str, kept: Optional[Dict[str, Any]] = None, folder: str = "ready") -> LookResult:
+        """`phrase` named on the kept frame (`capture`): the look folder written as `look` writes it -- its capture
+        time (raw/look.json "t", what freshlook judges) is the frame's, not now -- under <out>/<folder>/ (not among
+        the console's looks: one frame, several namings)."""
+        k = kept or self.kept
+        if k is None:
+            return LookResult("error", phrase, why="no kept frame to name it on")
+        root = (Path(self.out) if self.out else data_dir() / "eyes") / folder
+        return self._write(phrase, k, root, time.time())
+
+    def _write(self, phrase: str, k: Dict[str, Any], root: Path, t_start: float) -> LookResult:
+        """The look of `phrase` on the frame `k` (capture), written as eyes_scene.py writes one; `names` set."""
+        import yaml
+
+        from roplay.perception.eyes.objects import RELATIONS, find, to_tabletop
+        from roplay.perception.eyes.record import add_result, save_look
+
+        ov, seg, meas, fr, t0 = k["ov"], k["seg"], k["meas"], k["frames"], k["t0"]
+        try:
+            hits = find(ov, seg, phrase)
+        except Exception as e:  # noqa: BLE001 -- the eyes failing is a result, not a crash
+            log.exception("[voice] eyes    twin look failed")
+            return LookResult("error", phrase, why=f"{type(e).__name__}: {e}", secs=time.time() - t_start)
+        chosen = hits[0].oid if len(hits) == 1 and hits[0].oid else None
+        named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
+        tm = to_tabletop(ov, named=named)
+        stamp = time.strftime("%Y%m%d_%H%M%S", time.localtime(t0))
+        if root.name != "ready":
+            stamp = time.strftime("%Y%m%d_%H%M%S")
+            while (root / stamp).exists():  # one look per second (the console's <stamp> is to the second)
+                time.sleep(0.2)
+                stamp = time.strftime("%Y%m%d_%H%M%S")
+        else:  # (named again on a kept frame: the frame's stamp and a count, never a wait)
+            n = 1
+            while (root / f"{stamp}_{n}").exists():
+                n += 1
+            stamp = f"{stamp}_{n}"
+        d = root / stamp
+        (d / "raw").mkdir(parents=True)
+        (d / "raw" / "look.json").write_text(json.dumps({"label": "look", "note": "twin eyes", "t": t0,
+                                                         "joints": fr.joints}, default=float))
+        saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
+        (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres. (twin)\n"
+                                      + yaml.safe_dump(tm.model_dump(), sort_keys=False))
+        from roplay.perception.eyes.checks import say as check_say
+
+        checks = list(getattr(ov, "checks", None) or [])  # the self-checks, as eyes_scene.py writes them
+        add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t_start, 1),
+                   segmenter="TwinSegmenter", vlm="none (twin)", checks=checks, say=check_say(checks),
+                   bin_absent=getattr(ov, "bin", None) is None)
+        _mark(ov, chosen, d / "marked.png")
+        self.names = {}
+        for o in ov.objects:
+            if o.label == "bin":
+                continue
+            dd = sorted((math.hypot(o.pose[0] - t.x, o.pose[1] - t.y), t.name) for t in meas.items)
+            if dd and dd[0][0] < 0.05:
+                self.names[o.oid] = dd[0][1]
+        r = finish(phrase, str(d / "scene.yaml"), 0 if chosen else 2, t_start)
+        log_stages(r)
+        return r
 
     def find_words(self, phrases: Sequence[str]) -> Dict[str, List[str]]:
         """One look, several phrases (the order read-back's check): phrase -> the look's object ids it finds
@@ -575,63 +672,16 @@ class TwinEyes:
              timeout_s: Optional[float] = None) -> LookResult:
         """aim: (head turn, head pitch) rad for this look (closer_look.head_aim); frames: depth frames (median).
         timeout_s: not enforced here (the twin renders in-process, a few seconds)."""
-        import yaml
-
-        from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
-        from roplay.perception.eyes.record import add_result, save_look
-        from roplay.perception.eyes.scene import build_scene
-        from roplay.perception.eyes.twin import TwinSegmenter, look_pose, twin_look
-
         t0 = time.time()
         with _Looking(phrase):
             if self._cancelled.wait(self.delay_s):
                 return LookResult("error", phrase, why="cancelled (the session is ending)")
-            meas = self.world()
-            start = dict(self.start) if self.start else look_pose()
-            if aim is not None:
-                start.update({"idx11_head_joint1": float(aim[0]), "idx13_head_joint3": float(aim[1])})
-            n_frames = frames
             try:
-                r, frames = twin_look(meas, start, seed=self.seed, frames=n_frames or 1)
-                view = build_scene(frames)
-                seg = TwinSegmenter(r, meas)
-                ov = look_objects(view, seg)
-                hits = find(ov, seg, phrase)
+                k = self.capture(aim, frames)
             except Exception as e:  # noqa: BLE001 -- the eyes failing is a result, not a crash
                 log.exception("[voice] eyes    twin look failed")
                 return LookResult("error", phrase, why=f"{type(e).__name__}: {e}", secs=time.time() - t0)
-            chosen = hits[0].oid if len(hits) == 1 and hits[0].oid else None
-            named = {chosen: phrase} if chosen and not RELATIONS.search(phrase.lower()) else {}
-            tm = to_tabletop(ov, named=named)
-            root = Path(self.out) if self.out else data_dir() / "eyes"
-            stamp = time.strftime("%Y%m%d_%H%M%S")
-            while (root / stamp).exists():  # one look per second (the console's <stamp> is to the second)
-                time.sleep(0.2)
-                stamp = time.strftime("%Y%m%d_%H%M%S")
-            d = root / stamp
-            (d / "raw").mkdir(parents=True)
-            (d / "raw" / "look.json").write_text(json.dumps({"label": "look", "note": "twin eyes", "t": t0,
-                                                             "joints": frames.joints}, default=float))
-            saved = save_look(ov, d, tag="look", phrase=phrase, hits=hits, chosen=chosen)
-            (d / "scene.yaml").write_text(f"# eyes_scene.py {stamp}: {phrase!r} -> {chosen}. Robot frame, metres. (twin)\n"
-                                          + yaml.safe_dump(tm.model_dump(), sort_keys=False))
-            from roplay.perception.eyes.checks import say as check_say
-
-            checks = list(getattr(ov, "checks", None) or [])  # the self-checks, as eyes_scene.py writes them
-            add_result(saved, scene=str(d / "scene.yaml"), chosen=chosen, secs=round(time.time() - t0, 1),
-                       segmenter="TwinSegmenter", vlm="none (twin)", checks=checks, say=check_say(checks),
-                       bin_absent=getattr(ov, "bin", None) is None)
-            _mark(ov, chosen, d / "marked.png")
-            self.names = {}
-            for o in ov.objects:
-                if o.label == "bin":
-                    continue
-                dd = sorted((math.hypot(o.pose[0] - t.x, o.pose[1] - t.y), t.name) for t in meas.items)
-                if dd and dd[0][0] < 0.05:
-                    self.names[o.oid] = dd[0][1]
-        r = finish(phrase, str(d / "scene.yaml"), 0 if chosen else 2, t0)
-        log_stages(r)
-        return r
+            return self._write(phrase, k, Path(self.out) if self.out else data_dir() / "eyes", t0)
 
 
 def _mark(ov, chosen, path: Path) -> None:

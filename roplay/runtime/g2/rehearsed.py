@@ -130,6 +130,9 @@ class RehearsedSkills(SimSkills):
         # the arms a widened retry may use besides `arms` (default: every arm of the robot; the real arm runs only
         # what its rehearsal passed with, gated and tubed as ever)
         self.retry_arms: List[str] = list(self.P.arms)
+        # the plan rehearsed ahead that the session's look step claimed for the next pick (roplay.runtime.g2.
+        # ready_plans): rehearse_pick uses it instead of rehearsing only when every input matches; taken once
+        self.ready_plan = None
         self.binned: List[Dict] = []  # what this session let go of over the bin, where (the rehearsals' bin contents)
         from roplay.motion.grip_log import GripLog, robot_log_path
 
@@ -174,37 +177,52 @@ class RehearsedSkills(SimSkills):
             items.append(it.model_copy(update={"pos": (float(p[0]), float(p[1]), float(p[2]))}))
         return sc.model_copy(update={"items": items})
 
-    def rehearse_pick(self, item: str, avoid=()) -> Tuple[bool, str, Dict]:
-        from roplay.sim.rehearse import rehearse_grips, session_cap_rad_s, summary
+    def rehearsal_inputs(self, item: str, avoid=(), look="session", joints: Optional[Dict[str, float]] = None,
+                         ready: Optional[bool] = None) -> Dict:
+        """Everything a rehearsal of picking `item` runs from (`run_rehearsal`): the scene (the look, with what this
+        session dropped in the bin), the robot's joints (now, unless given), the position spreads, the arms / grip
+        families / torso runs, the session cap, where the hand ends. `look`: "session" (the look the next pick
+        rehearses on, else the mirror) or a TabletopMeas. A ready plan is used only when the inputs it was rehearsed
+        from match these (roplay.runtime.g2.ready_plans.mismatch)."""
+        from roplay.sim.rehearse import session_cap_rad_s
 
         names = list(self.P.joints)
-        joints = dict(zip(names, self.r.joint_positions(names), strict=True))
-        look = self.look_meas
+        if joints is None:
+            joints = dict(zip(names, self.r.joint_positions(names), strict=True))
+        if isinstance(look, str):
+            look = self.look_meas
         scene = self._with_binned(look if look is not None else self._scene_now())
         if look is not None:  # the look's position spreads: the rehearsal and the real pick fit the fingers alike
             from roplay.sim.tabletop import pose_stds
 
-            self.pose_std = pose_stds(look)
-        if not any(i.name == item for i in scene.items):
-            return False, f"{item} isn't standing on the table as far as I know", {}
-        if self.on_stage is not None:
-            self.on_stage("rehearsing")
-        import time
-
-        t_wall = time.perf_counter()
+            pose_std = pose_stds(look)
+        else:
+            pose_std = dict(self.pose_std or {})
         xy = self._xy_of(item, scene)
+        runs = [(list(arms), list(avoid_k), torso) for torso in ((False, True) if self.torso_on else (False,))
+                for arms, avoid_k in self._rehearsal_plans(xy, avoid)]
+        return {"item": item, "scene": scene, "look": look, "joints": dict(joints), "pose_std": pose_std, "xy": xy,
+                "runs": runs, "avoid": sorted(avoid), "cap_rad_s": session_cap_rad_s(self.P, robot=self.r),
+                "rest": dict(self.home_pose) if self.home_pose else None,
+                "ready": bool(self.then_ready and self.use_ready) if ready is None else bool(ready)}
+
+    def run_rehearsal(self, inp: Dict, memo=None) -> Tuple[Dict, List[Dict], List[Tuple]]:
+        """The rehearsal runs of `inp` (rehearsal_inputs), one after another until one passes: (the last run's
+        rehearse_grips result, each run's summary, the refusals to note). No bookkeeping here (rehearse_pick does it):
+        the background planner calls this too."""
+        from roplay.sim.rehearse import rehearse_grips
+
+        item = inp["item"]
         out: Dict = {}
         plans: List[Dict] = []  # each rehearsal run for this pick (more than one: a widened retry)
-        runs = [(arms, avoid_k, torso) for torso in ((False, True) if self.torso_on else (False,))
-                for arms, avoid_k in self._rehearsal_plans(xy, avoid)]
-        for arms, avoid_k, torso in runs:
+        notes: List[Tuple] = []
+        for arms, avoid_k, torso in inp["runs"]:
             try:
-                out = rehearse_grips(scene, item, joints, torso=torso, arms=arms, avoid=avoid_k,
-                                     cap_rad_s=session_cap_rad_s(self.P, robot=self.r),  # S9: the gap this session needs
-                                     record=True, pose_std=self.pose_std, merge_lift=False,  # (pick and drop are
+                out = rehearse_grips(inp["scene"], item, inp["joints"], torso=torso, arms=arms, avoid=avoid_k,
+                                     cap_rad_s=inp["cap_rad_s"],  # S9: the gap this session needs
+                                     record=True, pose_std=inp["pose_std"], merge_lift=False,  # (pick and drop are
                                      # separate tools here: the real pick lifts on its own, so the rehearsal's does too)
-                                     rest=self.home_pose, ready=self.then_ready and self.use_ready,
-                                     memo=self._look_memo(look))
+                                     rest=inp["rest"], ready=inp["ready"], memo=memo)
             except Exception as e:  # noqa: BLE001 -- a rehearsal that crashes is a failed one: nothing moves
                 import logging
 
@@ -214,9 +232,59 @@ class RehearsedSkills(SimSkills):
             out["torso_free"] = torso
             plans.append({"arms": list(arms), "torso": torso, "avoided": list(avoid_k), "ok": bool(out.get("ok")),
                           "why": str(out.get("why"))[:200], "tries": out.get("tries", [])})
-            self._note_refusal(xy, arms, out)
+            notes.append((inp["xy"], list(arms), out))
             if out.get("ok"):
                 break
+        return out, plans, notes
+
+    def plan_ahead(self, look, item: str, joints: Dict[str, float], memo=None) -> Tuple[Dict, Tuple]:
+        """A rehearsal of picking `item` on the look `look` (TabletopMeas) from `joints`, worked out ahead
+        (roplay.runtime.g2.ready_plans): the very rehearsal rehearse_pick would run on that look from those joints,
+        ending at the start pose (nothing is ordered yet), with the grip families this item / kind must avoid now.
+        Nothing noted, logged or recorded (that happens when a pick uses it). Returns (inputs, run_rehearsal's)."""
+        it = next((i for i in look.items if i.name == item), None)
+        kind = it.kind.replace("_", " ") if it is not None else item
+        avoid = set(self.missed.get(item, ())) | set(self.grip_log.bad(kind))
+        inp = self.rehearsal_inputs(item, avoid, look=look, joints=joints, ready=False)
+        return inp, self.run_rehearsal(inp, memo)
+
+    def rehearse_pick(self, item: str, avoid=()) -> Tuple[bool, str, Dict]:
+        from roplay.sim.rehearse import summary
+
+        look = self.look_meas
+        inp = self.rehearsal_inputs(item, avoid)
+        if look is not None:
+            self.pose_std = inp["pose_std"]
+        scene = inp["scene"]
+        if not any(i.name == item for i in scene.items):
+            self.ready_plan = None
+            return False, f"{item} isn't standing on the table as far as I know", {}
+        import time
+
+        t_wall = time.perf_counter()
+        xy = inp["xy"]
+        plan, self.ready_plan = getattr(self, "ready_plan", None), None
+        used: Optional[Dict] = None
+        if plan is not None:  # rehearsed ahead on this table, if nothing it was rehearsed from has changed since
+            from roplay.runtime.g2 import ready_plans
+
+            why = ready_plans.mismatch(plan, inp, self)
+            if why is None:
+                out, plans, notes = plan.result
+                used = plan.receipt()
+                if self.on_stage is not None:
+                    self.on_stage("ready")
+            else:
+                import logging
+
+                logging.getLogger("roplay.voice").info("[voice] arm     ready plan for %s not used (%s): rehearsing",
+                                                       item, why)
+        if used is None:
+            if self.on_stage is not None:
+                self.on_stage("rehearsing")
+            out, plans, notes = self.run_rehearsal(inp, self._look_memo(look))
+        for n_xy, n_arms, n_out in notes:
+            self._note_refusal(n_xy, n_arms, n_out)
         self._widen = False
         grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
         geom = ((out.get("pick") or {}).get("data") or {}).get("grip_geom")
@@ -232,14 +300,21 @@ class RehearsedSkills(SimSkills):
                **({"plans": plans} if len(plans) > 1 else {}),
                "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
                    abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
-        rec["timing"] = _timing_line(item, rec["ok"], out.get("timing"), time.perf_counter() - t_wall)
+        if used is not None:  # rehearsed ahead: what this pick waited for is the check, not the rehearsal
+            rec["ready_plan"] = used
+            rec["timing"] = _timing_line(item, rec["ok"], {"plan_s": 0.0, "tries": 0}, time.perf_counter() - t_wall)
+            rec["timing"]["ahead_s"] = used.get("rehearse_s")
+        else:
+            rec["timing"] = _timing_line(item, rec["ok"], out.get("timing"), time.perf_counter() - t_wall)
         if rec["ok"]:
             rec["swing"] = joint_swing(out.get("traj"), self.P)
         self.rehearsals.append(rec)
         self.r._record("rehearsal", **rec)
         self._log_hook(self.on_rehearsed, item, out, rec, look if look is not None else scene)
-        # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop)
-        rec = dict(rec, start=joints, traj=out.get("traj"), rest=out.get("rest"))
+        # (not in the log: the start pose, the path for the tube and where the empty hand ends after the drop). A
+        # ready plan's start is the pose it was rehearsed from: pick's START_TOL check holds the live joints to it
+        start = dict(plan.inputs["joints"]) if used is not None else inp["joints"]
+        rec = dict(rec, start=start, traj=out.get("traj"), rest=out.get("rest"))
         return rec["ok"], str(out.get("why")), rec
 
     @staticmethod
