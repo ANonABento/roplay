@@ -39,6 +39,39 @@ B=/data/roplay/brain-venv/bin/python                   # MuJoCo + mink + GDK: pi
 
 ---
 
+## Morning 12-12: first demo-1 tries (prepared 12-11 night; read this first)
+
+Since the last robot session: P1 (the eyes' position spread measured on the mat: a can 7 mm, was 14-18), the
+rehearsal-speed work (~15 s warm on the Thor), the reach check (`--stop-at pregrasp`). Overnight agents (branches
+reviewed with the user before anything is deployed): the readiness sweep on the 12-11 capture
+(`docs/research/demo1_readiness_1211.md`: which 3 items, where), vision P3 (corner-on boxes) + P5 (hollow / clear
+items), P6 (the VLM says "none"). The usual rules above hold: the user's "go" before anything moves, a fresh look
+before every real attempt, the console page open the whole time.
+
+0. **Deploy** (Mac): push g2-runtime (`GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal -o BatchMode=yes" git push -q
+   agi@10.42.1.101:/data/roplay/roplay.git g2-runtime`), then on the Thor `git -C ~/roplay_git pull -q --ff-only`.
+   Check the reach-map prebuild of 12-11 (`tail /tmp/reach_build.log`; lost -> `$B -m roplay.motion.reach`, ~4 min:
+   run it now, not inside the first rehearsal). The twin model rebuilds itself if its stamp is stale.
+1. **Checks before touching** (read-only): console log tail, the gate files (`/dev/shm/roplay_motion_*`), our
+   processes, `who`, other sessions. Preflight (section B).
+2. **One look, no motion** (~1 min): LOOK NOW with the 3 items on the table. Check in the scene: each item's shape
+   and `pose_std` (cylinder 0.007, box 0.005; more means occluded / flat / an unvalidated head pose), the names.
+3. **Reach check on the first item** (`pick_place <scene> <item> --real --stop-at pregrasp`, ~1 min, arm only):
+   the hand stops at the pre-grasp, shots from every camera, home. Look at the wrist shot: the fingers either side
+   of the item, centred.
+4. **One real pick per item, by command, not voice** (`pick_place <fresh scene> <item> --real`): the first at
+   `ROPLAY_SPEED_SCALE=0.5`, then 1.0 if clean. Fresh look before each. Note per pick: rehearsal seconds, time from
+   the command to the first motion, the grip, held / slipped, in the bin. A can that slips: stop the cans for the day
+   and run the can depth test (`can_slip_1211.md` section 6, ~20 min, gripper only) before the hold-line decision.
+5. **A pick straight after a side-sweep look** (`--sweep 0.6,-0.6` on the look): confirm no start-pose mismatch
+   (the head must be back before the start joints are read; 12-11 fix, not yet seen on the robot).
+6. **Demo 1 by voice**: console Start, "pick up the <item 1>", then 2, then 3, each into the bin. The bar: three
+   different items in a row, each in the bin, without a hand on the keyboard. Time each from the words to the item
+   in the bin.
+7. **Logs to the Mac** at the end (`/data/roplay/{eyes,reach_check,a4,calib}` and the console log).
+
+Abort as in the rules above; any refused / STOP / unexpected contact ends that step, note why, move on.
+
 ## A. Final review (15 min, before anything else)
 
 | min | topic | what to look at |
