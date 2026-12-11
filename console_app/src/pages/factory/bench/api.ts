@@ -23,11 +23,11 @@ export interface SkillRow {
   parts?: string[]; duration_s?: number; time_scale?: number; binding?: string; min_scale?: number; task?: string
   speed?: { class?: string; joint_speed_rad_s?: number; joint_acc_rad_s2?: number; link_speed_m_s?: number }
 }
-export interface ClassCaps { name: string; vel: number[]; acc: number | null; link: number | null; refused_above: number; robot: boolean
+export interface ClassCaps { name: string; vel: number[]; acc: number | number[] | null; link: number | null; refused_above: number; robot: boolean
   where: Record<string, string>; fastest_time_scale: number; binds: string; asks: Record<string, number>; error?: string }
 /** `duration_s`: what the skill plays of its tape (its `span`: the main phase, or the whole clip) at the saved timing;
  *  the ways in and out come on top (planned per run). */
-export interface SpeedInfo { joints: string[]; peaks: { vel: number[]; acc: number; link: number | null }; time_scale: number; duration_s: number
+export interface SpeedInfo { joints: string[]; peaks: { vel: number[]; acc: number; acc_joint?: number[]; link: number | null }; time_scale: number; duration_s: number
   tape_duration_s?: number; span?: 'main' | 'clip'; tape_class: string; classes: ClassCaps[]; robot_class: string | null
   saved_speed_rad_s: number | null; track_limit_rad_s: Record<string, number> }
 /** The speed slider's scale (catalog.speed_scale): every number from the profile and the code. */

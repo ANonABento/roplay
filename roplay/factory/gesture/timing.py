@@ -58,10 +58,26 @@ STILL_DEG = _still_deg()
 @dataclass
 class Caps:
     vel: Any  # rad/s: one number for every joint, or one per column of the tape (the plan's share of the cap)
-    acc: Optional[float]  # rad/s^2 (None: no limit)
+    acc: Any  # rad/s^2: one number for every joint, or one per column of the tape (None: no limit)
     link: Optional[float]  # m/s per link point (None: no limit)
     cap: float  # rad/s: what the robot refuses above
     dt: float  # s, servo period
+
+
+def acc_of(caps: Caps) -> Optional[np.ndarray]:
+    """The caps' acceleration limit as an array (a number, or one per column; broadcast against the joints), None
+    for no limit (None, or a number not above zero)."""
+    if caps.acc is None:
+        return None
+    a = np.asarray(caps.acc, float)
+    return None if a.ndim == 0 and not float(a) > 0 else a
+
+
+def acc_ratio(A: np.ndarray, caps: Caps) -> np.ndarray:
+    """Per row of accelerations A (rows, joints): the largest |a| / its joint's limit (zeros: no limit)."""
+    a = acc_of(caps)
+    A = np.atleast_2d(np.abs(np.asarray(A, float)))
+    return np.zeros(len(A)) if a is None else (A / a).max(axis=1)
 
 
 def caps_of(profile) -> Caps:
@@ -73,6 +89,14 @@ def caps_of(profile) -> Caps:
     lim = mt.limits(profile)
     link = profile.speed_caps.near_link_speed_m_s
     return Caps(min(lim.vel, lim.cap), lim.acc, None if not link else LINK_SHARE * float(link), lim.cap, lim.dt)
+
+
+def caps_json(caps: Caps) -> Dict[str, Any]:
+    """The caps as a report writes them (per-joint values as lists)."""
+    a = acc_of(caps)
+    return {"joint_speed_rad_s": np.round(caps.vel, 4).tolist(),
+            "joint_acc_rad_s2": None if a is None else np.round(a, 4).tolist(), "link_speed_m_s": caps.link,
+            "refused_above_rad_s": caps.cap}
 
 
 def _spline(Q: np.ndarray, t: np.ndarray):
@@ -191,7 +215,7 @@ def check_caps(Q: np.ndarray, start: np.ndarray, caps: Caps, link_steps=None) ->
     full = np.vstack([np.asarray(start, float)[None], Q])
     V = np.diff(full, axis=0) / caps.dt
     A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / caps.dt
-    out = {"speed": float((np.abs(V) / caps.vel).max()), "acc": float(np.abs(A).max() / caps.acc) if caps.acc else 0.0,
+    out = {"speed": float((np.abs(V) / caps.vel).max()), "acc": float(acc_ratio(A, caps).max()),
            "top_speed_rad_s": float(np.abs(V).max()), "top_acc_rad_s2": float(np.abs(A).max())}
     top_link = float(np.max(link_steps(full)) / caps.dt) if link_steps is not None else None
     out["link"] = top_link / caps.link if top_link is not None and caps.link else 0.0
@@ -237,7 +261,7 @@ def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, 
     a_src = float(np.abs(sp(tau, 2)).max())
     l_src = float(np.max(link_steps(sp(tau))) / (tau[1] - tau[0])) if link_steps is not None else 0.0
     ratios = {"speed": float((np.abs(sp(tau, 1)) / caps.vel).max()),
-              "acc": float(np.sqrt(a_src / caps.acc)) if caps.acc else 0.0,
+              "acc": float(np.sqrt(acc_ratio(sp(tau, 2), caps).max())),
               "link": l_src / caps.link if caps.link else 0.0}
     binding = max(ratios, key=ratios.get)
     s = max(1.0, ratios[binding])
@@ -259,8 +283,7 @@ def build_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps: Caps, 
     info = {"source_peak": {"joint_speed_rad_s": round(v_src, 3), "joint_acc_rad_s2": round(a_src, 2),
                             "link_speed_m_s": round(l_src, 3)},
             "ratios": {k: round(v, 3) for k, v in ratios.items()},
-            "caps": {"joint_speed_rad_s": np.round(caps.vel, 4).tolist(), "joint_acc_rad_s2": caps.acc, "link_speed_m_s": caps.link,
-                     "refused_above_rad_s": caps.cap},
+            "caps": caps_json(caps),
             "tape_check": {k: round(v, 4) for k, v in chk.items()},
             "what_if": {k: round(max(1.0, v_src / v), 2) for k, v in (what_if or {}).items()}}
     return Tape(list(names), knots, TAPE_HZ, float(s), binding, T, info)
@@ -288,8 +311,7 @@ LOCAL_WINDOW_S = 0.2
 def _ratios(sp, u: np.ndarray, caps: Caps, link_steps) -> Dict[str, np.ndarray]:
     """Per time in u (frame times of the spline sp): the slowness each cap alone asks for there."""
     v, a = np.abs(sp(u, 1)), np.abs(sp(u, 2))
-    out = {"speed": (v / caps.vel).max(axis=1),
-           "acc": np.sqrt(a.max(axis=1) / caps.acc) if caps.acc else np.zeros(len(u)), "link": np.zeros(len(u))}
+    out = {"speed": (v / caps.vel).max(axis=1), "acc": np.sqrt(acc_ratio(a, caps)), "link": np.zeros(len(u))}
     if link_steps is not None and caps.link and len(u) > 1:
         st = np.asarray(link_steps(sp(u)), float) / (u[1] - u[0]) / caps.link
         out["link"] = np.maximum(np.append(st, st[-1]), np.insert(st, 0, st[0]))
@@ -362,7 +384,7 @@ def build_warped_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps:
         V = np.diff(full, axis=0) / caps.dt
         A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / caps.dt
         r_v = (np.abs(V) / caps.vel).max(axis=1)
-        r_a = np.sqrt(np.abs(A).max(axis=1)[1:] / caps.acc) if caps.acc else np.zeros(len(V))
+        r_a = np.sqrt(acc_ratio(A, caps)[1:])
         r_l = (np.asarray(link_steps(full)) / caps.dt / caps.link) if link_steps is not None and caps.link else np.zeros(len(V))
         worst = np.maximum(np.maximum(r_v, r_a ** 2), r_l)  # (acceleration as its own ratio: <= 1 is held)
         if float(worst.max()) <= 1.0:
@@ -392,8 +414,7 @@ def build_warped_tape(names: Sequence[str], Q_key: np.ndarray, fps: float, caps:
                      "binding": "tempo" if g.floor > nd else b})
     longest = int(np.argmax([x["robot_s"] for x in rows]))
     info = {"segments": rows,
-            "caps": {"joint_speed_rad_s": np.round(caps.vel, 4).tolist(), "joint_acc_rad_s2": caps.acc,
-                     "link_speed_m_s": caps.link, "refused_above_rad_s": caps.cap},
+            "caps": caps_json(caps),
             "tape_check": {k: round(v, 4) for k, v in chk.items()}}
     seg_bind = rows[longest]["binding"]
     return Tape(list(names), knots, TAPE_HZ, float(t[-1] / dur_src) if dur_src > 0 else 1.0, seg_bind, dur_src, info, clock)

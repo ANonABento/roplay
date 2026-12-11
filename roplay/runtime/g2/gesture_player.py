@@ -85,9 +85,11 @@ class HeadNotThere(RuntimeError):
 def rehearsed_speed(profile, speed_class: Optional[str], speed_rad_s: Optional[float]) -> Tuple[Optional[float], Optional[float]]:
     """(the joint speed, the link-point limit) a bench rehearsal was made under (roplay.factory.bench.run.retimed):
     one joint speed -> it and the speed rule's link limit there (speeds.limits_at); the class near -> the NEAR cap and
-    link; a profile speed class -> its speed and the operator-only link limit; anything else (vendor) -> (None, None):
-    unlimited, never played."""
+    link; a profile speed class -> its speed and the operator-only link limit; the vendor envelope class (operator-
+    mode gestures) -> its top joint speed (speeds.envelope_top) and the operator-only link limit; anything else
+    (vendor) -> (None, None): unlimited, never played."""
     from roplay.embodiment.profile import SPEED_CLASSES
+    from roplay.factory.gesture.speeds import ENVELOPE, envelope_top
     from roplay.robot.speed_policy import near_cap
 
     if speed_rad_s is not None:
@@ -98,6 +100,8 @@ def rehearsed_speed(profile, speed_class: Optional[str], speed_rad_s: Optional[f
         return float(near_cap(profile)), profile.speed_caps.near_link_speed_m_s
     if speed_class in SPEED_CLASSES and profile.speed_classes is not None:
         return float(profile.speed_classes.get(speed_class).vel_rad_s), profile.speed_caps.operator_link_speed_m_s
+    if speed_class == ENVELOPE and profile.gesture_envelope is not None:
+        return float(envelope_top(profile)), profile.speed_caps.operator_link_speed_m_s
     return None, None
 
 
@@ -121,9 +125,12 @@ def speed_in_use(robot) -> Dict[str, Any]:
 
 
 def class_for_mode(mode: str) -> str:
-    """The speed class a gesture is rehearsed at for a robot in `mode`: operator -> transit (the profile's free-space
-    class, under the operator-only link limit), else near."""
-    return "transit" if mode == "operator" else "near"
+    """The speed class a gesture is rehearsed at for a robot in `mode`: operator -> the vendor envelope (the profile's
+    gesture_envelope per joint, under the operator mode's joint cap and link limit: roplay.factory.gesture.speeds),
+    else near (unchanged)."""
+    from roplay.factory.gesture.speeds import ENVELOPE, NEAR
+
+    return ENVELOPE if mode == "operator" else NEAR
 
 
 def speed_fits(rehearsed: Tuple[Optional[float], Optional[float]], use: Dict[str, Any]) -> Optional[str]:
