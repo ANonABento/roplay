@@ -228,3 +228,41 @@ def test_a_vendor_file_becomes_a_gated_library_entry_at_its_own_timing(tmp_path)
     assert sp["slower_than_source"] > 1.5 and sp["joint_speed_rad_s"] <= speeds.envelope_top(P)
     rep = json.loads((j2.stage_dir("student") / "tape.json").read_text())
     assert rep["speed_class"]["class"] == speeds.ENVELOPE and rep["binding"] in ("speed", "acc", "link")
+
+
+@pytest.mark.slow
+def test_the_twins_torso_follows_the_vendors_speeds_and_holds_as_before():
+    """The torso's passive damper with the servo's velocity feedforward (roplay.sim.g2_model.DamperFeedforward): a
+    0.5 rad/s ramp of idx02 (the vendor's gestures reach 0.53) is followed within a few mrad, where the damper alone
+    braked it to 50 / 600 = 0.083 rad/s; holding still, no force is fed (the old damper exactly)."""
+    mujoco = pytest.importorskip("mujoco")
+    from roplay.factory.gesture import worlds as W
+    from roplay.sim.g2_model import G2_SRC, DamperFeedforward
+
+    if not G2_SRC.exists():
+        pytest.skip("third_party/genie_sim_robot_model not cloned")
+    tw = W.build(W.RETARGET_WORLD, W.REFERENCE)
+    m, j = tw.m, "idx02_body_joint2"
+    a, adr, dof = m.actuator(j).id, m.jnt_qposadr[m.joint(j).id], m.jnt_dofadr[m.joint(j).id]
+    dt, v, secs = 0.01, 0.5, 0.6
+    err = {}
+    for fed in (True, False):
+        d = mujoco.MjData(m)
+        d.qpos[:] = tw.d.qpos
+        d.ctrl[:] = tw.d.ctrl
+        mujoco.mj_forward(m, d)
+        ff = DamperFeedforward(m, d, dt, P.joints) if fed else None
+        q0 = float(d.qpos[adr])
+        for k in range(int(secs / dt)):
+            d.ctrl[a] = q0 + v * (k + 1) * dt
+            for _ in range(int(round(dt / m.opt.timestep))):
+                if ff is not None:
+                    ff.update(d.time)
+                mujoco.mj_step(m, d)
+        err[fed] = abs(float(d.ctrl[a] - d.qpos[adr]))
+        if fed:
+            for _ in range(int(round(1.0 / m.opt.timestep))):  # then held: the feedforward goes to zero
+                ff.update(d.time)
+                mujoco.mj_step(m, d)
+            assert float(d.qfrc_applied[dof]) == 0.0
+    assert err[True] < 0.02 < 0.1 < err[False], err

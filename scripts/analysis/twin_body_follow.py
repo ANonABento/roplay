@@ -5,20 +5,24 @@
 Plays each vendor gesture file (roplay.factory.gesture.vendor: AgiBot's G2 factory gestures, local copy) on the twin's
 MuJoCo model at the file's own timing: every row is the position command of its joints for one servo period, physics
 in between (no speed caps: this asks what the MODEL can follow, not what the robot is allowed). Per part it reports the
-worst tracking error (command - joint, rad) and the joint's top speed over a servo period, twice: with the twin as built (every joint's
-damping is its controller's D term, in the actuator: roplay.sim.g2_model.build_spec) and with the old passive dampers
-(torso 600, head 80 N*m*s/rad on the joint, the build before 12-12) restored in memory, to show what the change did.
+worst tracking error (command - joint, rad) and the joint's top speed over a servo period, twice: with the twin as
+built and fed as SimRobot feeds it (the servo's velocity feedforward on the torso's and head's passive dampers:
+roplay.sim.g2_model.DamperFeedforward) and without the feedforward (the twin before 12-12: the damper brakes the joint
+at its own speed), to show what the change did.
 """
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
-OLD_DAMPING = {"torso": 600.0, "head": 80.0}  # roplay.sim.g2_model before 12-12 (TORSO_KV, the head's default)
+DAMPED = ("torso", "head")  # the parts whose joints carry a passive damper in the twin
 
 
-def replay(m, d0, traj, parts):
+
+def replay(m, d0, traj, parts, feed=True):
     import mujoco
+
+    from roplay.sim.g2_model import DamperFeedforward
 
     m2 = m
     d = mujoco.MjData(m2)
@@ -29,6 +33,7 @@ def replay(m, d0, traj, parts):
         d.qpos[m2.jnt_qposadr[m2.joint(traj.names[k]).id]] = traj.Q[0, k]
         d.ctrl[acts[traj.names[k]]] = traj.Q[0, k]
     mujoco.mj_forward(m2, d)
+    ff = DamperFeedforward(m2, d, traj.dt, traj.names) if feed else None  # (the servo's velocity feedforward, as SimRobot)
     sub = int(round(traj.dt / m2.opt.timestep))
     err = {p: 0.0 for p in set(parts.values())}
     top = {p: 0.0 for p in set(parts.values())}
@@ -37,6 +42,8 @@ def replay(m, d0, traj, parts):
         for k in cols:
             d.ctrl[acts[traj.names[k]]] = row[k]
         for _ in range(sub):
+            if ff is not None:
+                ff.update(d.time)
             mujoco.mj_step(m2, d)
         for k in cols:
             n = traj.names[k]
@@ -52,8 +59,6 @@ def replay(m, d0, traj, parts):
 
 
 def main(argv) -> int:
-    import copy
-
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import vendor
     from roplay.factory.gesture import worlds as W
@@ -65,20 +70,12 @@ def main(argv) -> int:
     trajs, _ = vendor.read_all(P, cfg)
     if argv:
         trajs = [t for t in trajs if t.name in argv]
-    old = copy.deepcopy(twin.m)
-    for i in range(old.nu):  # the pre-12-12 build: torso / head damping on the joint, not in the actuator
-        n = old.actuator(i).name
-        part = P.envelope_part(n) if n in P.joints else None
-        if part in OLD_DAMPING:
-            j = old.joint(n).id
-            old.dof_damping[old.jnt_dofadr[j]] = OLD_DAMPING[part]
-            old.actuator_biasprm[i, 2] = 0.0
     for t in trajs:
-        parts = {n: P.envelope_part(n) for n in t.moving(float(cfg["moving_rad"])) if P.envelope_part(n) in OLD_DAMPING}
+        parts = {n: P.envelope_part(n) for n in t.moving(float(cfg["moving_rad"])) if P.envelope_part(n) in DAMPED}
         if not parts:
             continue
         new_e, new_v = replay(twin.m, twin.d, t, parts)
-        old_e, old_v = replay(old, twin.d, t, parts)
+        old_e, old_v = replay(twin.m, twin.d, t, parts, feed=False)
         peaks = vendor.robust_peaks(t, cfg)
         ask = {p: max(peaks[n]["vel_max"] for n in parts if parts[n] == p) for p in set(parts.values())}
         print(f"{t.name:32s} " + "; ".join(

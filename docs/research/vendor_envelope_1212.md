@@ -112,10 +112,24 @@ Before: `TORSO_KV` 600 as a passive joint damper against the URDF effort 50 N*m 
 holds waist gains (the `juxie_waist_config*.yaml` files carry CAN ids, offsets, reductions only); the maker's model
 file gives kp/kd 15000 / 300 and control_delay 0.15 s, in its own units.
 
-Fix (`roplay/sim/g2_model.py build_spec`): every joint's damping is its controller's D term in the actuator, as the
-arm's has been since the ping-pong fix, so the force limit caps the sum and there is no passive ceiling. A D term in
-the actuator integrates explicitly, so each joint's armature is at least kv x timestep (`EXPLICIT_DAMPING_MAX` 1): at
-the old 0.05 the head (link inertia ~0.015) chattered 12 mrad standing still.
+Fix (`roplay/sim/g2_model.py DamperFeedforward`, fed by `SimRobot` every physics step): the servo's velocity
+feedforward. For every commanded robot joint whose damping is a passive joint damper (the torso's 600, the head's 80)
+the twin applies the damper's force at the joint's COMMANDED velocity (`qfrc_applied`), so the damper acts on the
+error's velocity, d (qdot_cmd - qdot), as a servo's D term does. Holding still it is exactly the old passive damper;
+moving, it no longer brakes the joint. The compiled model is unchanged (`build_spec` untouched).
+
+Two first tries are worth recording, because they failed the demo-1 twin tests: moving the torso's and head's D term
+into the position actuator (as the arm's since the ping-pong fix) put it under the torso's 50 N*m motor limit, and
+the torso then sagged 25 mrad through a base move (idx01 carries ~59 kg m^2; the passive damper had no limit); with
+MuJoCo's implicit integrator for it, the torso still drifted past the stance tests' hold tolerance. 15-19 demo-1 twin
+tests failed with these (soda cup creep, a station bump, the S9 gap, the burger demo, the 12-05 rehearsal goldens).
+The feedforward keeps the damper where it was.
+
+Demo-1 twin tests run with the final twin (test_a1, sim_robot, sim_skills, stance, reach, home_line, home, payload,
+lift_probe, grab_gates, twin, twin_cap, realistic_twin, sim_calib, rehearsal_gate, rehearsal_speed, twin_vs_robot,
+motion_timing): 183 passed, 5 failed, and those 5 fail the same on g2-runtime without this branch (stance: far item
+lean, two looks of the left cube, real grip outcomes; payload can_live16 0.35 kg, 46.6 g off for a 40 g bar;
+sim_skills burger-then-soda burnout).
 
 Evidence:
 - The 12-12 probes (`scripts/analysis/body_probe_fit.py`, records copied from `/data/roplay/{waist,head}_servo_probe/`)
@@ -123,15 +137,17 @@ Evidence:
   no delay); head joint 1: 0.105 s. The waist's matches the maker's `control_delay` 0.15 s. Kept as
   `BODY_RESPONSE_MEASURED` (opt-in hardware twins: `SimRobot.use_measured_body_response`), not in the rehearsal twin
   (its arms have no dead time either).
-- `scripts/analysis/twin_body_follow.py` plays all 57 vendor files on the model (position commands per servo period,
-  no caps). Torso: now within 2-13 mrad at up to 0.53 rad/s (lag = kv/kp x v = 30 ms x v); before 2-556 mrad, top
-  0.10-0.15 rad/s. Head: within 2-30 mrad at up to 0.89 rad/s (40 ms lag); before up to 97 mrad, stuck at 0.63.
-  Output: `~/roplay_data/gestures/vendor_envelope/twin_body_follow_1212.txt`.
-- Not modelled yet: the URDF's torso effort (50 N*m) with idx01's inertia (~33 kg m^2 in the demo stance) allows about
-  1.5 rad/s^2 there, under the envelope's 2.0; the maker's gestures ask 0.6 on that joint.
+- `scripts/analysis/twin_body_follow.py` plays all 57 vendor files on the twin (position commands per servo period,
+  no caps), fed and not fed. Torso: within 1-5 mrad at up to 0.53 rad/s (before: 2-556 mrad, stuck at 0.10-0.15
+  rad/s). Head: within 0-5 mrad at up to 0.91 rad/s (before: up to 96 mrad, stuck at 0.63). Output:
+  `~/roplay_data/gestures/vendor_envelope/twin_body_follow_1212.txt`.
+- Holding through a base move (the `demo_booth` counter -> drinks drive): torso 0.0 mrad off its command, as before.
+- Not modelled yet: the URDF's torso effort (50 N*m, also the maker's model file's `torque`) with idx01's inertia
+  allows about 1.5 rad/s^2 there in the demo stance, under the envelope's 2.0; the maker's gestures ask 0.6 there.
 
-The model's source hash changes, so the model, both reach maps and the carry pose are rebuilt (deploy steps in the
-report). The head's command limits also change the reach maps' fingerprint (the safe ranges of the head joints).
+`speeds.track_limits` now finds no ceiling for a fed damper; the twin's source hash changes (code), so the model is
+rebuilt (the same XML) and copied with its stamp. The head's command limits change the reach maps' fingerprint (the
+head joints' safe ranges), so both maps and the carry pose are rebuilt and copied too.
 
 ## 4. The evidence-gated ceiling and the robot-day stop tests
 

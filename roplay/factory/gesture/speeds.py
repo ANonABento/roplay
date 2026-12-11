@@ -198,15 +198,22 @@ def caps_at(profile, v: float, joints: Sequence[str]) -> Tuple[Caps, Dict[str, A
 def track_limits(model, joints: Sequence[str], share: float = TRACK_SHARE) -> Dict[str, float]:
     """{joint: rad/s} the twin's joint can follow at most, for the joints whose model sets such a ceiling: a joint
     with a passive damper d (N m s/rad) and an actuator force limit F (N m) reaches at most F / d (the damper takes
-    all the force at that speed; gravity is compensated in the twin), times `share` to leave force to accelerate.
-    Joints whose damping is the actuator's own (the arms: the force limit caps the sum) have no such ceiling.
+    all the force at that speed; gravity is compensated in the twin), times `share` to leave force to accelerate --
+    unless the twin feeds the damper the joint's commanded velocity (roplay.sim.g2_model.DamperFeedforward, the
+    servo's velocity feedforward: a passively damped joint with a position servo of its own name), which then no
+    longer brakes it. Joints whose damping is the actuator's own (the arms: the force limit caps the sum) have none.
 
-    The G2 twin until 12-12: the torso joints F 50 (the vendor URDF's effort) / d 600 (roplay.sim.g2_model.TORSO_KV) =
-    0.083 rad/s and the head F 50 / d 80 = 0.63 rad/s, a model artefact (the vendor rates them 1.21 and 2.5). Since
-    12-12 every G2 joint's damping is its controller's D term in the actuator (g2_model.build_spec): no G2 joint has
-    such a ceiling, and this finds none; manifests made before keep the ceilings they were timed under."""
+    The G2 twin until 12-12 fed nothing: the torso F 50 (the vendor URDF's effort) / d 600 (roplay.sim.g2_model.TORSO_KV)
+    = 0.083 rad/s, the head 50 / 80 = 0.63, under the vendor's ratings (1.21, 2.5) and its own motions. Since 12-12 the
+    torso and head dampers are fed forward: no G2 joint has such a ceiling, and manifests made before keep the ones
+    they were timed under."""
+    from roplay.sim.g2_model import DamperFeedforward
+
+    fed = {model.actuator(i).name for i, _, _ in DamperFeedforward.select(model, joints)}
     out: Dict[str, float] = {}
     for j in joints:
+        if j in fed:
+            continue
         jid = model.joint(j).id
         d = float(model.dof_damping[model.jnt_dofadr[jid]])
         f = None

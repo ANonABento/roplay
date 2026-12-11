@@ -28,7 +28,7 @@ from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, L
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, link_move_ticks, link_violation
-from roplay.sim.g2_model import GRIP_TORQUE_NM
+from roplay.sim.g2_model import GRIP_TORQUE_NM, DamperFeedforward
 from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
 from roplay.sim.view import TRAVEL
@@ -78,6 +78,9 @@ class SimRobot:
         self._substeps = max(1, round(1.0 / self.profile.control.joint_servo_rate_hz / self.m.opt.timestep))
 
         self._act = {self.m.actuator(i).name: i for i in range(self.m.nu)}
+        # the servo's velocity feedforward for the passively damped joints (torso, head; roplay.sim.g2_model): each step
+        self._damper_ff = DamperFeedforward(self.m, self.d, 1.0 / self.profile.control.joint_servo_rate_hz,
+                                            self.profile.joints)
         self._target: Dict[str, float] = {n: float(self.d.ctrl[self._act[n]]) for n in self.profile.joints}
         bad = position_violations(self.profile, self._target)
         if bad:
@@ -115,30 +118,32 @@ class SimRobot:
         # hardware twins only): the real arm's command dead time per joint, as {actuator id: [dead_s, [(t, q)]]}
         self._delay: Optional[Dict[int, list]] = None
 
-    def use_measured_body_response(self) -> Dict[str, Tuple[float, float]]:
+    def use_measured_body_response(self) -> Dict[str, Tuple[float, Optional[float]]]:
         """Opt-in, as use_measured_arm_response, for the torso and the head (g2_model.BODY_RESPONSE_MEASURED: the
         vendor's waist command delay and the 12-12 probes): each such joint's command reaches its actuator after its
-        dead time, with its D term. For a hardware twin, never the rehearsal twin. Returns {joint: (dead s, kv)}."""
+        dead time (its D term as built). For a hardware twin, never the rehearsal twin. Returns {joint: (dead s, None)}."""
         from roplay.sim.g2_model import BODY_RESPONSE_MEASURED
 
         return self._use_response(BODY_RESPONSE_MEASURED)
 
-    def _use_response(self, table: Dict[str, Tuple[float, float]]) -> Dict[str, Tuple[float, float]]:
-        """Apply {joint: (dead s, kv)} to this twin's actuators (the joints it has), keeping any applied before."""
-        applied: Dict[str, Tuple[float, float]] = {}
+    def _use_response(self, table: Dict[str, Tuple[float, Optional[float]]]) -> Dict[str, Tuple[float, Optional[float]]]:
+        """Apply {joint: (dead s, kv of its position actuator, or None: as built)} to this twin's actuators (the joints
+        it has), keeping any applied before."""
+        applied: Dict[str, Tuple[float, Optional[float]]] = {}
         if self._delay is None:
             self._delay = {}
         for n, (dead, kv) in table.items():
             if n not in self._act:
                 continue
             a = self._act[n]
-            self.m.actuator_biasprm[a, 2] = -kv
+            if kv is not None:
+                self.m.actuator_biasprm[a, 2] = -kv
             if dead > 0:
                 self._delay[a] = [dead, [(self.now(), self._target[n])], n]
             applied[n] = (dead, kv)
         return applied
 
-    def use_measured_arm_response(self) -> Dict[str, Tuple[float, float]]:
+    def use_measured_arm_response(self) -> Dict[str, Tuple[float, Optional[float]]]:
         """Opt-in: make this twin's arm joints answer like the real arm measured (g2_model.ARM_RESPONSE_MEASURED,
         docs/research/arm_lag_fit.md): each arm joint's command reaches its actuator after the measured dead
         time, and its controller D term drops to the value that, with that delay, replays the real arm's
@@ -194,6 +199,7 @@ class SimRobot:
                 self.place_visitor(None)
             if self._delay is not None:
                 self._apply_delay()
+            self._damper_ff.update(self.now())
             mujoco.mj_step(self.m, self.d)
             if self.step_watch is not None:
                 self.step_watch()

@@ -73,25 +73,6 @@ PAD_MU, PAD_TORSION, PAD_ROLL = 0.425, 0.003, 0.002
 # tipped it ~0.012 rad (hands 1.2 cm lower) and it took ~3 s to come back.
 TORSO_KP = 20000.0
 TORSO_KV = 600.0
-ARMATURE = 0.05  # kg m^2 every joint's reflected rotor inertia at least (a guess; the head's and torso's: build_spec)
-EXPLICIT_DAMPING_MAX = 1.0  # kv x timestep / armature at most: half the explicit integrator's stability bound (2)  # the torso controller's D term (in its actuator, as the arm's: build_spec)
-# The head's gains (and any joint that is neither an arm's nor the torso's): guesses, not measured
-HEAD_KP = 2000.0
-HEAD_KV = 80.0
-# The real torso's and head's command -> joint response, per joint: (command dead time s, controller D term kv), as
-# ARM_RESPONSE_MEASURED; opt-in for hardware twins (SimRobot.use_measured_body_response), never the rehearsal twin's
-# default. Torso: the vendor's own waist model gives control_delay 0.15 s
-# (~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/waist.yaml), and the 12-12 waist probes on our robot
-# (/data/roplay/waist_servo_probe/20261212_0159*.json: joints 3, 4, 5, 0.05 rad out and back at 0.047 rad/s) are a
-# pure dead time of 0.13 / 0.12 / 0.155 s (RMS 0.27-0.64 mrad left; scripts/analysis/body_probe_fit.py): the 0.15 s
-# delay, the D term unchanged. Head: the 12-12 head probe (/data/roplay/head_servo_probe/20261212_013648.json, joint
-# 1) is a dead time of 0.105 s (RMS 0.25 mrad); joints 2 and 3 take joint 1's (the same drive and command)
-BODY_DELAY_VENDOR_S = 0.15
-HEAD_DELAY_PROBE_S = 0.105
-BODY_RESPONSE_MEASURED = {
-    **{f"idx0{i}_body_joint{i}": (BODY_DELAY_VENDOR_S, TORSO_KV) for i in range(1, 6)},
-    **{f"idx1{i}_head_joint{i}": (HEAD_DELAY_PROBE_S, HEAD_KV) for i in range(1, 4)},
-}
 GRIP_KP = 100.0  # a 10 mm squeeze (~0.065 rad) saturates the torque
 # Arm joints 1..7 (both arms): the twin's damping (N*m*s/rad) and Coulomb friction (N*m), fitted to
 # the real arm's response on 2026-11-28 (scripts/analysis/arm_resp_1128.py: sine lag at 0.25 / 0.5 Hz,
@@ -119,6 +100,72 @@ ARM_RESPONSE_MEASURED = {
     "idx27_arm_l_joint7": (0.055, 3.0),
 }
 TCP_BACK_FROM_TIP = 0.015  # grasp point: 1.5 cm behind the closed fingertips
+# The real torso's and head's command -> joint response, per joint: (command dead time s, None: the D term as built), as
+# ARM_RESPONSE_MEASURED; opt-in for hardware twins (SimRobot.use_measured_body_response), never the rehearsal twin's
+# default. Torso: the vendor's own waist model gives control_delay 0.15 s
+# (~/app/bin/motion-control/configuration/robot/G2_t2v2_crs/model/waist.yaml), and the 12-12 waist probes on our robot
+# (/data/roplay/waist_servo_probe/20261212_0159*.json: joints 3, 4, 5, 0.05 rad out and back at 0.047 rad/s) are a
+# pure dead time of 0.13 / 0.12 / 0.155 s (RMS 0.27-0.64 mrad left; scripts/analysis/body_probe_fit.py): the 0.15 s
+# delay. Head: the 12-12 head probe (/data/roplay/head_servo_probe/20261212_013648.json, joint 1) is a dead time of
+# 0.105 s (RMS 0.25 mrad); joints 2 and 3 take joint 1's (the same drive and command)
+BODY_DELAY_VENDOR_S = 0.15
+HEAD_DELAY_PROBE_S = 0.105
+BODY_RESPONSE_MEASURED = {
+    **{f"idx0{i}_body_joint{i}": (BODY_DELAY_VENDOR_S, None) for i in range(1, 6)},
+    **{f"idx1{i}_head_joint{i}": (HEAD_DELAY_PROBE_S, None) for i in range(1, 4)},
+}
+
+
+class DamperFeedforward:
+    """The servo's velocity feedforward for every commanded joint whose damping is a passive joint damper (the torso's
+    TORSO_KV, the head's 80; `joints`: the robot's, the profile's): each physics step it applies the damper's force at the joint's COMMANDED velocity,
+    d x qdot_cmd (qfrc_applied), so the damper acts on the error's velocity, d (qdot_cmd - qdot), as a servo's D term
+    does. Holding still (no new command) it is the passive damper, exactly. Moving, it no longer brakes the joint:
+    alone, a damper d against a motor limited to F capped the joint at F / d (the torso 50 / 600 = 0.083 rad/s, the
+    head 50 / 80 = 0.63, 12-12), far under what the vendor's own motions run (torso 0.53 in its gestures and 1.1 in its
+    dances, head 0.85 / 1.27; its model files rate them 1.21 and 2.5). The damper stays a joint damper -- integrated
+    implicitly, with no force limit -- because the torso holds the whole upper body through a base move with it (59
+    kg m^2 at idx01, far more than its 50 N*m motor carries). The commanded velocity is the position command's own rate
+    of change (one servo period after a hold), 0 once no new command has come for STALE_PERIODS servo periods. Call
+    `update(t)` before every physics step of a model built here (SimRobot does)."""
+
+    STALE_PERIODS = 1.5  # a command older than this many servo periods: the joint is held
+
+    def __init__(self, m: mujoco.MjModel, d: mujoco.MjData, period_s: float, joints):
+        self.d, self.period = d, float(period_s)
+        self.stale = self.STALE_PERIODS * self.period
+        self.rows = self.select(m, joints)
+        self.last = {i: (float(d.ctrl[i]), None) for i, _, _ in self.rows}  # actuator -> (command, time it changed)
+
+    @staticmethod
+    def select(m: mujoco.MjModel, joints) -> list:
+        """[(position actuator, dof, damping)] of the `joints` fed forward: each with a passive damper and a position
+        servo of its own name on it (the robot's own joints only: not the base's, nor the fingers' linkage)."""
+        rows = []
+        for i in range(m.nu):
+            name = m.actuator(i).name
+            if name not in joints:
+                continue
+            try:
+                jid = m.joint(name).id
+            except KeyError:
+                continue
+            dof = int(m.jnt_dofadr[jid])
+            if m.actuator_trntype[i] == mujoco.mjtTrn.mjTRN_JOINT and int(m.actuator_trnid[i, 0]) == jid \
+                    and float(m.dof_damping[dof]) > 0.0 and m.actuator_biasprm[i, 1] != 0.0:  # (a position servo)
+                rows.append((i, dof, float(m.dof_damping[dof])))
+        return rows
+
+    def update(self, t: float) -> None:
+        for i, dof, damp in self.rows:
+            q, t0 = self.last[i]
+            now = float(self.d.ctrl[i])
+            fresh = t0 is not None and 0.0 < t - t0 <= self.stale
+            if now != q:
+                self.d.qfrc_applied[dof] = damp * (now - q) / ((t - t0) if fresh else self.period)
+                self.last[i] = (now, t)
+            elif not fresh:
+                self.d.qfrc_applied[dof] = 0.0
 
 LINKAGE_JOINT = re.compile(r"gripper_[lr]_(inner|outer)_joint\d+$")
 
@@ -323,30 +370,23 @@ def build_spec(profile: EmbodimentProfile, urdf: Path) -> mujoco.MjSpec:
     arm_idx = {j: i for arm in profile.arms.values() for i, j in enumerate(arm.joints)}
     for name in profile.joints:
         j = spec.joint(name)
-        # Every joint's damping is its controller's D term, in its actuator: tau = kp (q_cmd - q) - kv qdot, and the
-        # motor's torque limit caps that sum. As a passive joint damper the limit capped only kp (q_cmd - q) and
-        # kv qdot came on top, so a joint topped out at F / kv: the arm's joints 3-7 at 1-1.5 rad/s (wrist: 18 N*m /
-        # kv 18 = 1 rad/s; found by the ping pong session), the torso at 50 / 600 = 0.083 rad/s and the head at
-        # 50 / 80 = 0.63 rad/s (12-12), under what the vendor's own motions run (torso 1.1, head 1.3 rad/s in its
-        # dances; its model files rate them 1.21 and 2.5). Below the limit the two are the same motion, so the arm's
-        # 11-28 fit holds (arm_resp_1128 replay unchanged); the torso's and head's measured lag is a command dead time
-        # (BODY_RESPONSE_MEASURED), not this damper.
-        j.damping = [0.0, 0, 0]
+        j.damping = [kv_of.get(name, TORSO_KV if name in torso else 80.0), 0, 0]
+        kv = 0.0
         if name in arm_idx:
+            # The arm's damping is the joint controller's D term, tau = kp (q_cmd - q) - kv qdot,
+            # and the motor's torque limit caps that sum. As a passive joint damper the limit capped
+            # only kp (q_cmd - q) and kv qdot came on top, so joints 3-7 topped out at 1-1.5 rad/s
+            # (wrist: 18 N*m / kv 18 = 1 rad/s; found by the ping pong session). Below the limit the
+            # two are the same motion, so the 11-28 fit holds (arm_resp_1128 replay unchanged).
             kv = ARM_DAMPING_FIT[arm_idx[name]]
+            j.damping = [0.0, 0, 0]
             j.frictionloss = ARM_FRICTION_FIT[arm_idx[name]]
-        else:
-            kv = TORSO_KV if name in torso else HEAD_KV
-        # (a D term in the actuator is integrated explicitly: it is stable only while kv x timestep / the joint's
-        # inertia stays under 2; the head's own link is ~0.015 kg m^2, and at ARMATURE alone its kv 80 gave 2.5 and
-        # chattered 12 mrad on a still head. So a joint's armature -- its reflected rotor inertia, a guess for every
-        # joint -- is at least what keeps that ratio at EXPLICIT_DAMPING_MAX on the armature alone)
-        j.armature = max(ARMATURE, kv * spec.option.timestep / EXPLICIT_DAMPING_MAX)
+        j.armature = 0.05
         act = spec.add_actuator()
         act.name = name
         act.target = name
         act.trntype = mujoco.mjtTrn.mjTRN_JOINT
-        kp = kp_of.get(name, TORSO_KP if name in torso else HEAD_KP)  # (torso / head: vendor gains not measured)
+        kp = kp_of.get(name, TORSO_KP if name in torso else 2000.0)  # vendor gains not measured
         act.set_to_position(kp=kp, kv=kv)
         act.ctrlrange = list(profile.safe_range(name))
         act.ctrllimited = mujoco.mjtLimited.mjLIMITED_TRUE
