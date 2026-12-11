@@ -782,6 +782,46 @@ def test_runs_listed_and_served(console, tmp_path):
         get("secret.json", "..")
 
 
+@pytest.mark.parametrize("page", ["runs", "looks", "look"])
+def test_a_slow_history_read_does_not_block_heartbeats(console, monkeypatch, page):
+    from threading import Event
+
+    from aiohttp.test_utils import make_mocked_request
+
+    from roplay.runtime.g2.console import run_history
+
+    c, ws, gate, _ = console
+    release = Event()
+
+    async def check():
+        loop = asyncio.get_running_loop()
+        started = asyncio.Event()
+        stamp = "20261204_101500"
+        result = {"stamp": stamp, "runs": []} if page == "look" else []
+
+        def slow_read(*_):
+            loop.call_soon_threadsafe(started.set)
+            assert release.wait(3), "history read blocked the event loop"
+            return result
+
+        owner, name = {"runs": (run_history, "rows"), "looks": (c, "_looks_rows"),
+                       "look": (c, "_look_detail")}[page]
+        monkeypatch.setattr(owner, name, slow_read)
+        request = make_mocked_request("GET", f"/{page}", match_info={"stamp": stamp})
+        response = asyncio.create_task(getattr(c, page)(request))
+        try:
+            await asyncio.wait_for(started.wait(), 3)
+            await c.command(ws, {"cmd": "hb", "ts": 123})
+            assert ws.sent[-1] == {"t": "pong", "ts": 123}
+            assert gate.deadman(strict=True) is None
+            assert not response.done()
+        finally:
+            release.set()
+        assert json.loads((await response).body) == result
+
+    asyncio.run(check())
+
+
 def test_runs_from_every_job_and_the_eyes_looks(console, tmp_path):
     """K9: a1 (pick_place), b2, calib, ping_pong runs are listed too, a1 with its trajectory file; the
     eyes' looks are listed and served with their scene, marked.png and the a1 runs made from them."""
