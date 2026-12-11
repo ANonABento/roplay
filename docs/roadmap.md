@@ -91,9 +91,11 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    baseline). Only an order's first item gains (later items need a look after the arm moved): pipelining is next.
    Also folded in: the 12-11 profiling waits (#18-#24) and the head-return wait before a rehearsal reads its joints.
    **Robot 12-11 (stage checks, user at the console):** look timing on the Thor: warm look ~8 s, ~24 s with the side
-   sweep (the head wait ~10-11 s; profiling pass cut ~4-5 s). **Rehearsals were ~12x slow on the Thor** (OpenBLAS: 14
-   threads on 3 pinned busy cores): 274 s -> 22 s with one thread, now the default (`roplay/__init__.py`); likely
-   behind the 79 s / 213 s rehearsals of 12-08. **Reach check** (`pick_place --real --stop-at pregrasp`: the rehearsed
+   sweep (the head wait ~10-11 s; profiling pass cut ~4-5 s). **A 274 s Thor rehearsal was a reach-map rebuild**, not the solver
+   (first blamed on OpenBLAS threads; with warm caches 14 vs 1 thread is 15.6 vs 14.8 s): the maps' key hashed the
+   whole profile, so any settings edit rebuilt both (~4 min on the Thor, 30 stale versions); now keyed on what they're
+   built from (`roplay/motion/reach.py`). Likely behind the 79 s / 213 s rehearsals of 12-08 too. Warm rehearsal on
+   the Thor after the 12-11 speed work: ~15 s. **Reach check** (`pick_place --real --stop-at pregrasp`: the rehearsed
    reach cut at the pre-grasp, shots from every camera, home the rehearsed way): 3 real runs (left x2, right x1),
    all clean (0 refused, 0 stops). Camera-to-hand from the arm's own fit at the pre-grasp (eyes_selfcal, profile
    reading): ~7 mm, mostly the camera's down axis, in the two good views ((+4,+8,+4), (+2,+5,-4) mm; a third view with
