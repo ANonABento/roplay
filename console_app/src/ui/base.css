@@ -138,6 +138,23 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .sys.arm.bad{border-color:var(--redLine);background:var(--redBg)}.sys.arm.bad b,.sys.arm.bad .tx>span{color:var(--redInk);font-weight:600}
 .sys.arm.stop{border-color:var(--amberLine);background:var(--amberBg)}.sys.arm.stop b,.sys.arm.stop .tx>span{color:var(--amberInk);font-weight:600}
 .sys.err{border-color:var(--redLine);background:var(--redBg)}.sys.err b{color:var(--redInk)}
+/* sight: a glance (a brain turn triggered by sight) that led to something, inline; and the Sight view's rows */
+.sys.sight{align-self:flex-end;max-width:90%;background:var(--sub);border-style:dashed;border-color:var(--personaLine)}
+.sys.sight b{color:var(--personaInk)}.sys.sight .tx{color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:12px}
+.sys.sight .c{font-size:11px;color:var(--mute)}
+.slog{gap:6px}
+.srow{font:12px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;display:flex;gap:8px;align-items:baseline;background:var(--card)}
+.srow .t{color:var(--faint);white-space:nowrap}.srow .g{margin-left:auto;white-space:nowrap;color:var(--faint)}
+.srow.skip{background:none;border-style:dashed}.srow.note{background:none;border-color:transparent}
+.srow.glance{flex-direction:column;align-items:stretch;gap:6px;padding:6px 8px}
+.srow.glance .hd{display:flex;gap:8px;align-items:baseline}.srow.glance .hd b{font-weight:600;color:var(--ink)}
+.srow.glance.acted{border-color:var(--personaLine);background:var(--personaBg)}.srow.glance.acted .hd b{color:var(--personaInk)}
+.srow .chip{font-size:11px;border:1px solid var(--line);background:var(--card);padding:0 4px;border-radius:3px}
+.sframes{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.sframes img{width:100%;aspect-ratio:8/5;object-fit:cover;border-radius:3px;border:1px solid var(--line);background:var(--bg);display:block}
+.sframes.none{display:block;color:var(--faint);font-size:11px}
+.srow .ans{display:flex;flex-direction:column;gap:2px}.srow .ans .seen{color:var(--mute)}
+.srow .ans .did{color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:13px}.srow .ans.warn{color:var(--amberInk)}
 .heard{display:flex;align-items:center;gap:4px;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap;max-height:69px;overflow:hidden;flex:none}
 .word{font-size:12px;padding:0 8px;height:24px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:3px;color:var(--mute)}
 .word.hit{color:var(--personaInk);border-color:var(--personaLine);background:var(--personaBg)}

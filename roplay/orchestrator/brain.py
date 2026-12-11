@@ -168,8 +168,10 @@ class Brain:
     def _state(self) -> str:
         rb = getattr(self.tb, "readback", None)
         wait = rb.state_line(self.role.words.get("who", "customer")) if rb is not None else ""
+        notes = getattr(self, "sight_notes", None)  # what the pose watcher saw (roplay.orchestrator.sight); none: as before
+        seen = notes.line() if notes is not None else ""
         return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}" \
-            + (f"\n{wait}" if wait else "")
+            + (f"\n{wait}" if wait else "") + (f"\n{seen}" if seen else "")
 
     def _who(self) -> str:
         return self.role.words.get("who", "customer").capitalize()
@@ -247,6 +249,13 @@ class Brain:
         turn.steps.append(Step(Decision(line)))
         if hasattr(self, "_said_turn"):
             self._said_turn.append(line)
+
+    def see(self, strip):
+        """A turn triggered by sight instead of speech (roplay.orchestrator.sight.see): the frames go with this one
+        request; a line and/or one `act`, or nothing (the history untouched). Returns a SightResult."""
+        from roplay.orchestrator.sight import see
+
+        return see(self, strip)
 
     def interrupted(self, heard: str) -> None:
         """The customer talked over the reply: the history keeps only the words they heard, ending in

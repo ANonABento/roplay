@@ -405,6 +405,9 @@ class TableLive:
             from roplay.runtime.g2.eyes_look import make_eyes
 
             t._use_eyes(make_eyes(eyes, world=t.twin_table) if isinstance(eyes, str) else eyes)
+        from roplay.voice.sight_live import attach as attach_sight
+
+        t.sight = attach_sight(t, arm)  # sight turns: OFF here unless $ROPLAY_SIGHT=1 (configs/social/sight.yaml)
         return t
 
     def preflight(self) -> Dict[str, Any]:
@@ -1644,6 +1647,8 @@ class TableLive:
         if self._closed:
             return self.out
         self._closed = True
+        if getattr(self, "sight", None) is not None:
+            self.sight.stop()  # no sight turn after the session (roplay.voice.sight_live)
         eyes = getattr(self, "eyes", None)
         if eyes is not None and hasattr(eyes, "cancel"):
             eyes.cancel()  # a look in flight ends now: nothing may start after the session

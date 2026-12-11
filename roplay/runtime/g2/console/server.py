@@ -1845,6 +1845,16 @@ class Console:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "no-store"})
 
+    async def sight_jpg(self, request: web.Request) -> web.StreamResponse:
+        """A glance's frame, as the sight lane kept it ($ROPLAY_DATA/sight/<session>/<n>_<i>.jpg,
+        roplay.orchestrator.sight): served from this console's own data folder for the Sight view."""
+        d, name = request.match_info["dir"], request.match_info["name"]
+        path = os.path.join(self.data, "sight", d, name)
+        if not (__import__("re").match(r"^\d{8}_\d{6}$", d) and __import__("re").match(r"^\d{5}_\d\.jpg$", name)) \
+                or not os.path.isfile(path):
+            raise web.HTTPNotFound()
+        return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
+
     async def refuse(self, ws, cmd: str, why: str) -> None:
         await ws.send_str(json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
         await ws.send_str(json.dumps(gate_msg()))
@@ -2008,6 +2018,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
     app.router.add_get("/replies/{name}", c.reply_wav)
+    app.router.add_get("/sight/{dir}/{name}", c.sight_jpg)
     app.router.add_get("/ramp", c.ramp_h)
     app.router.add_post("/ramp/note", c.ramp_note)
     from roplay.runtime.g2.console import v3  # the world's data routes (/v3/*) and /next

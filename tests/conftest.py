@@ -27,6 +27,10 @@ os.environ.setdefault("ROPLAY_ARM_STATUS", "0")
 # no test writes the brain's failure log (roplay.orchestrator.next.failure_log) into the real data folder; a test
 # of the log attaches its own writer on a tmp_path
 os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
+# sight turns and gestures through act (roplay.orchestrator.sight; on by default in twin sessions) are off in tests
+# unless a test turns them on itself: every other test sees the session builders exactly as before
+os.environ.setdefault("ROPLAY_SIGHT", "0")
+os.environ.setdefault("ROPLAY_GESTURES", "0")
 
 
 def _durations():

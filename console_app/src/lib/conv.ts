@@ -6,18 +6,19 @@ import { scenarioOf } from './picks'
 import { remainder, sod } from './split'
 import type { Rehearse, Times } from './timing'
 import { toolEndView, toolName } from './tools'
+import { sightMarker, type SightRec } from './sight'
 
 export interface LogLine { ts: string; lvl: 'info' | 'warn' | 'error' | string; src: string; msg: string; at?: number; ev?: any }
 export interface Chip { t: string; cls?: 'warn' | 'play'; src?: string }
 export interface Item {
-  id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing'; text: string; label?: string; ts?: string; chips: Chip[]
+  id: number; kind: 'cust' | 'bot' | 'partial' | 'sys' | 'err' | 'tools' | 'arm' | 'timing' | 'sight'; text: string; label?: string; ts?: string; chips: Chip[]
   times?: Times | null; reh?: Rehearse | null; at?: number
   status?: 'ok' | 'stop' | 'bad'; say?: string  // an arm item's end: how it went and the tool's own words
 }
 export interface Seg { k: 'c' | 'p' | 'x'; a: number; b?: number | null }
 export type Phase = 'idle' | 'customer' | 'thinking' | 'speaking'
 
-const MAX_ITEMS = 400, MAX_LOG = 3000
+const MAX_ITEMS = 400, MAX_LOG = 3000, MAX_SIGHT = 300
 let nextId = 1
 
 export const model = {
@@ -27,6 +28,7 @@ export const model = {
   mic: null as null | { db: number; p: number }, micAt: 0, front: null as any, frontAt: 0,
   arm: null as null | { what: string; at: number },  // a tool running (the twin's or the real arm)
   timings: [] as Item[],  // the looks' stage times (look_times + the rehearsal after it), newest last
+  sight: [] as SightRec[],  // every glance, skipped glance and note (the Sight panel), newest last
 }
 let partial: Item | null = null, lastBot: Item | null = null, lastCust: Item | null = null
 let pendingFirst: number | null = null, pendingCut: Chip[] | null = null, awaitingReply = false, gaps: number[] = []
@@ -84,7 +86,7 @@ export function splitWords(text: string): { t: string; hit: boolean }[] {
 function noteHeard(text: string) { if (wordRe) for (const m of text.matchAll(wordRe)) model.heard.add(m[0].toLowerCase()) }
 
 function reset() {
-  model.items = []; model.segs = []; model.timings = []; model.heard = new Set(); partial = lastBot = lastCust = null
+  model.items = []; model.segs = []; model.timings = []; model.sight = []; model.heard = new Set(); partial = lastBot = lastCust = null
   shown = ''; curFirst = prevFirst = armItem = null; toolMs = 0; pendingWav = []; model.arm = null
 }
 
@@ -199,6 +201,14 @@ function line(L: LogLine, liveLine: boolean) {
       const last = model.timings[model.timings.length - 1]
       if (last && !last.reh && at - (last.at || 0) < 600) { last.reh = reh; last.text += ` → ${e.item} ${e.ok ? 'PASS' : 'FAIL'}` }
       else { const it = add('timing', `rehearsal ${e.item} ${e.ok ? 'PASS' : 'FAIL'}`, { label: 'timing', ts, times: null, reh, at }); model.timings.push(it) }
+      break
+    }
+    case 'sight': {  // a glance (a brain turn by sight), a skipped one, or the pose watcher's note (roplay.orchestrator.sight)
+      const r: SightRec = { ...e, ts }
+      delete (r as any).k
+      model.sight.push(r); if (model.sight.length > MAX_SIGHT) model.sight.shift()
+      const m = sightMarker(r)
+      if (m) { const it = add('sight', m, { label: 'saw', ts }); if (r.latency_ms != null) chip(it, `glance ${r.latency_ms} ms`); if (r.why && r.why !== 'period') chip(it, r.why) }
       break
     }
     case 'mic': if (now() - model.micAt > 3) model.mic = { db: e.rms > 0 ? 20 * Math.log10(e.rms) : -99, p: e.p ?? 0 }; break  // (a 10 s peak: only when no live level)

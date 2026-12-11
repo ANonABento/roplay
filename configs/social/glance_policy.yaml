@@ -15,3 +15,31 @@ cooldown_s: 6.0           # after a glance's gesture or line, no other gesture /
                           # (the body lane also plays the same gesture once within 5 s, from any source)
 on_conversation: finish   # a line heard while a glance runs: finish (the glance completes; the decider waits) or
                           # cancel (the client drops the request; whether Edge-LLM frees the GPU at once is not known)
+
+# --- skip a glance when nothing changed (user decision 2026-12-10) ---------------------------------------------------
+# The strip's frames against the last glance's newest frame, as 96-px grey thumbnails: the share of pixels that
+# changed by more than pixel_delta grey levels. Under min_share: "skipped: no change" (no model call). After the
+# robot's own arms moved the reference is reset to the first still view (their new place is not the person's change).
+skip_no_change: true
+change:
+  thumb_px: 96            # thumbnails' long side (the motion gate's own size, glance.yaml gate.motion_side_px)
+  pixel_delta: 20         # grey levels; the clips' still scenes change by 1.5 on average (results/social/
+                          # glance_trigger_1210.json change_noise): a changed pixel is well above that
+  min_share: 0.0045       # a hand and forearm (0.25 x 0.10 m) moving at 2 m (the watcher's "near") in the head camera
+                          # (fx 305 px, 640 x 400: configs/robots/agibot_g2_omnipicker.yaml): 582 px at its old place
+                          # and 582 at its new one = 1,164 / 256,000 px. Stated from geometry, not fitted on the clips
+refresh_s: null           # with someone in view and nothing changed, still glance this often (null: never)
+
+# --- glance at once on a pose-gate event (instead of waiting for the period) -----------------------------------------
+# The pose watcher (roplay.social.pose_gate) is the gate: no person in view, no glance. Its early signals start a
+# glance at once, still under the conversation rules above (not while busy, one in flight).
+triggers:
+  appeared: true          # a person comes into view (a new track)
+  approached: true        # the watcher's approached (grew in view, then still and facing)
+  hand_up: true           # a hand goes up at the shoulder or above, out to the side (the waved rule's start)
+  head_down: true         # the head starts to drop while standing still and facing (the bowed rule's start)
+  moved: true             # any big motion: nose or a wrist moves this far against the shoulders within motion_window_s
+  motion_torso: 0.3       # torso lengths: the bowed rule's own drop (configs/social/watcher.yaml bowed.drop)
+  motion_window_s: 0.5
+trigger_gap_s: 2.0        # at most one triggered glance per this long (= the period: triggers can at most double the rate)
+trigger_hold_s: 1.0       # a trigger blocked by the conversation waits this long, then lapses (the period takes over)

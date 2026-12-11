@@ -1,0 +1,45 @@
+# The sight turn (roplay.orchestrator.sight): the glance is the brain (user decision 2026-12-10). A glance is a brain
+# turn triggered by sight instead of speech: the same decider, the same system prompt and history, the same answer (a
+# spoken line and/or one tool call, or nothing). The frames go with that one request only; afterwards the history
+# keeps one short text line of what was seen and what the robot did, never the images. "nothing" leaves the history
+# as it was. When to look: configs/social/glance_policy.yaml (the Scheduler); the strip (K frames over span_s, JPEG
+# size) and the prompt variant: configs/social/glance.yaml.
+
+# --- switches (each overridden by its environment variable: 1 on, 0 off) -------------------------------------------
+# On by default in twin sessions (roplay.orchestrator.session / table_job builders); OFF on the real robot's voice
+# path (roplay.voice.table_live) until the Thor checks in docs/research/brain_skills_design.md have passed.
+env_sight: ROPLAY_SIGHT        # sight turns
+env_gestures: ROPLAY_GESTURES  # act(clip) plays a registered gesture (twin only: no gesture player on the robot yet)
+gesture_registry: ~/roplay_data/gestures/registry_modular   # the gestures act may play ($ROPLAY_GESTURE_REGISTRY)
+twin_pose_source: mediapipe:heavy   # the gate's pose model on a twin's rendered frames (roplay.social.event_bench)
+
+# --- the request (a user message: the frames, then this text, then the state block) --------------------------------
+# {k_text}: glance.yaml k_text_one / k_text_many; {extra}: the prompt variant's words (glance.yaml variants).
+request: |-
+  [sight] Nobody spoke. You get {k_text}, from your own head camera. Decide whether anything in view calls for a
+  reaction from you right now. Most of the time nothing does. React only when a polite person in your place would
+  respond now, for example to something a person is doing toward you. Do not react to people just walking by or busy
+  with their own things.{extra}
+  If nothing does, reply with exactly: nothing
+  If something does: start with what you saw in square brackets, a few words, then your short line and/or one
+  gesture with act. Example: [two people waving at me] Hello there! (and act wave)
+min_strip_s: 0.75             # no glance before the frames kept span this much (half the strip's span_s: a strip
+                               # of 3 frames 0.05 s apart shows no motion)
+tools: [act]                   # the tools a sight turn may call (at most max_calls); any other call is dropped
+max_calls: 1
+nothing_words: [nothing, none, no reaction, nothing to react to, no]   # a reply that is only one of these = nothing
+seen_pattern: '^\s*\[(?:saw:?\s*|seen:?\s*)?([^\]]{1,120})\]\s*'       # the bracketed "what I saw", cut before speech
+seen_fallback: "someone in view"
+
+# --- what stays in the history (text only) ---------------------------------------------------------------------------
+history: "[sight] You looked ({k} frames, the last {span:.1f} s) and saw: {seen}."
+
+# --- the pose watcher's notes for the brain (approached / left), in the state block --------------------------------
+notes_kept: 3                  # the last few
+notes_max_age_s: 60.0          # older ones are dropped
+notes_line: "Seen without you: {notes}."
+
+# --- the console (Sight panel): small copies of each strip under $ROPLAY_DATA/sight/<session>/ ------------------------
+console_thumb_px: 192          # long side of the saved copies (what the panel shows); the model gets glance.yaml's
+max_saved: 3000                # files per session folder, then no more copies (the log lines go on)
+skip_log_every_s: 30.0         # a run of skips with the same reason is logged once, then at most this often
