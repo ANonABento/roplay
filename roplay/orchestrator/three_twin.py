@@ -217,7 +217,15 @@ def _modules(tmp: str):
     import motion_gate
     import real_g2
 
-    motion_gate.DIR = tmp
+    # one private gate folder for this run, in BOTH copies of the module: the Thor-style `motion_gate` (RealG2 writes
+    # its motion records through it) and `roplay.runtime.g2.motion_gate` (the session's settle wait and freshlook read
+    # through it). 12-10: only the first was pointed here, so the settle wait read the Mac's shared /tmp -- another
+    # process's twin motion, or nothing -- and a look could be taken before this arm's own last motion record:
+    # "the look is older than the arm's last motion", 0/10 three-in-a-row when the Mac was busy.
+    from roplay.runtime.g2 import motion_gate as pkg_gate
+
+    motion_gate.DIR = pkg_gate.DIR = tmp
+    os.environ["ROPLAY_GATE_DIR"] = tmp
     return g2common, motion_gate, real_g2
 
 
