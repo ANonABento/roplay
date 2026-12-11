@@ -350,7 +350,7 @@ class SightLane:
         return pick_strip([(t, f) for t, f, _ in self.buf], now, self.k, self.span)
 
     def _view(self, t: float):
-        from roplay.social.near_gate import make_view
+        from roplay.social.near_gate import distance_m, make_view
 
         v = self._views.get(t)
         if v is None:
@@ -358,7 +358,7 @@ class SightLane:
             own = None
             if d is not None and self.own is not None and d.raw is not None and d.joints is not None:
                 own = self.own(d.raw, d.joints)
-            v = make_view(t, rgb, d.z if d is not None else None, self.near_cfg.grid_px, own)
+            v = make_view(t, rgb, distance_m(d.z, self.near_cfg) if d is not None else None, self.near_cfg.grid_px, own)
             self._views[t] = v
         return v
 

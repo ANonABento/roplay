@@ -39,6 +39,19 @@ def test_min_share_from_geometry():
     assert _cfg(min_share=0.01).min_share == 0.01
 
 
+def test_distance_is_the_range_along_the_ray():
+    from roplay.social.near_gate import distance_m, ray_lengths
+
+    rays = ray_lengths(400, 640)
+    intr, _ = camera_spec("head_color")
+    assert rays[200, 320] == pytest.approx(1.0, abs=1e-3)  # on the axis: z is the distance
+    corner = np.sqrt(1 + ((0 - intr[2]) / intr[0]) ** 2 + ((0 - intr[3]) / intr[1]) ** 2)
+    assert rays[0, 0] == pytest.approx(corner, rel=0.01) and corner > 1.4
+    assert ray_lengths(100, 160)[0, 0] == pytest.approx(rays[0, 0], rel=0.02)  # the grid's own size
+    z = np.full((100, 160), 2.0, np.float32)
+    assert distance_m(z, _cfg())[0, 0] > 2.8 and np.all(distance_m(z, _cfg(distance="z")) == 2.0)
+
+
 def test_depth_noise_grows_with_distance():
     c = _cfg()
     th = depth_threshold(np.array([0.5, 1.0, 2.5, 5.0]), c)

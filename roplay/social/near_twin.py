@@ -26,26 +26,29 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 
 from roplay.social.glance import load_config, load_policy, pick_strip
-from roplay.social.near_gate import NearConfig, NearScheduler, NearView, OwnBodyMask, make_view
+from roplay.social.near_gate import NearConfig, NearScheduler, NearView, OwnBodyMask, distance_m, make_view
 
 GLANCE_S = 0.8  # a "nothing" sight turn of 3 frames, Thor ESTIMATE (greeting_glance.thor_sight_s; the 12-10 demo: 0.8 s)
 WALKER_XS = (3.0, 3.5, 4.0)  # m from base_link: the walker's line behind the counter
 BOTH_WALKER_X = 3.5
-WALK_HALF_Y = 1.8  # m: the walk runs between -1.8 and +1.8 across the view (the clip travels 3.6 m)
+WALK_HALF_Y = 1.7  # m: the walk runs between -1.7 and +1.7 across the view (the clip travels 3.4 m)
 WALK_PAUSE_S = 1.0  # standing at each end before walking back
 SCENE_S = 30.0  # twin seconds per scene (the near person's walk, wave and bow fit: ~24 s)
 BOW_AFTER_WAVE_S = 6.0  # the near person bows this long after the wave ends
 ARM = "right"
 ARM_SWING_RAD = 0.5  # the arm test swings the shoulder joints this far either side of the start pose ...
 ARM_PERIOD_S = 4.0  # ... with this period
+# CMU 2_01 "walk" (subject 2): a plain walk, 3.4 m in 2.9 s, the body within 0.3 m of its line (twin_person's
+# "walk", CMU 138_11, is a "Story": its arms reach 0.7 m toward the robot). CMU: free for all uses
+WALKER_CLIP = ("2", "2_01", 120.0)
 WALKER_PREFIX = "person_walker_"  # starts with sight.PERSON_PREFIX: counts as a person in the scene
 
 
 def walker_choreography(x: float, duration_s: float):
     """Back and forth along y at x (facing along the walk), pausing at each end, until duration_s."""
-    from roplay.social.twin_person import CLIPS, Choreography, load_clip, place
+    from roplay.social.twin_person import Choreography, ClipRef, load_clip, place
 
-    frames, fps = load_clip(CLIPS["walk"])
+    frames, fps = load_clip(ClipRef(*WALKER_CLIP))
     ch = Choreography(absent_before=False)
     t, k = 0.0, 0
     while t < duration_s:
@@ -94,6 +97,7 @@ class Scene:
     name: str
     views: List[NearView]  # with the own-body mask
     plain: List[NearView]  # without it
+    zviews: List[NearView]  # with it, R compared with the depth image's z (near.distance: z), not the range
     doing: List[Dict[str, str]]  # per frame: what each person is doing
     geometry: Dict = field(default_factory=dict)
     mask_ms: List[float] = field(default_factory=list)
@@ -106,7 +110,7 @@ def _cam_pos(r, name: str = "head_color") -> np.ndarray:
     return r.d.cam_xpos[mujoco.mj_name2id(r.m, mujoco.mjtObj.mjOBJ_CAMERA, name)].copy()
 
 
-def render(name: str, noise: bool, grid_px: int, own: OwnBodyMask, walker_x: Optional[float] = None,
+def render(name: str, noise: bool, cfg: NearConfig, own: OwnBodyMask, walker_x: Optional[float] = None,
            near: bool = False, arm: bool = False, duration_s: float = SCENE_S, frames_dir: Optional[Path] = None,
            rate_hz: float = 10.0) -> Scene:
     import mujoco
@@ -126,8 +130,9 @@ def render(name: str, noise: bool, grid_px: int, own: OwnBodyMask, walker_x: Opt
     if arm:
         arm_q = {n: r._q(n) for n in r.profile.joints if f"_arm_{ARM[0]}_" in n and n.endswith(("joint1", "joint2"))}
     cam = _cam_pos(r)
+    cam_R = r.d.cam_xmat[mujoco.mj_name2id(r.m, mujoco.mjtObj.mjOBJ_CAMERA, "head_color")].reshape(3, 3).copy()
     geo = {"head_camera_world_m": [round(float(x), 3) for x in cam], "noise": noise}
-    sc = Scene(name, [], [], [], geo)
+    sc = Scene(name, [], [], [], [], geo)
     if frames_dir is not None:
         frames_dir.mkdir(parents=True, exist_ok=True)
     for k in range(int(duration_s * rate_hz)):
@@ -145,12 +150,14 @@ def render(name: str, noise: bool, grid_px: int, own: OwnBodyMask, walker_x: Opt
         r._frames.clear()
         c, d = r.camera_frame("head_color"), r.camera_frame("head_depth")
         raw = np.asarray(d.image)
-        z = raw.astype(np.float32) * float(d.depth_scale_m)
+        z_img = raw.astype(np.float32) * float(d.depth_scale_m)
+        z = distance_m(z_img, cfg)
         t0 = time.perf_counter()
         mask = own(raw, d.joints)
         sc.mask_ms.append((time.perf_counter() - t0) * 1000.0)
-        sc.views.append(make_view(t, c.image, z, grid_px, mask))
-        sc.plain.append(make_view(t, c.image, z, grid_px))
+        sc.views.append(make_view(t, c.image, z, cfg.grid_px, mask))
+        sc.plain.append(make_view(t, c.image, z, cfg.grid_px))
+        sc.zviews.append(make_view(t, c.image, z_img, cfg.grid_px, mask))
         sc.arms_moving.append(moving)
         sc.doing.append({w: (p.choreo.doing(t) or "standing") for w, p in zip(who, people)})
         for w, jn in zip(who, joints_seen):  # the person's distances from the head camera (the R evidence)
@@ -162,6 +169,8 @@ def render(name: str, noise: bool, grid_px: int, own: OwnBodyMask, walker_x: Opt
             dh = float(np.linalg.norm(hip - cam))
             g["hip_min"], g["hip_max"] = round(min(g["hip_min"], dh), 3), round(max(g["hip_max"], dh), 3)
             g["nearest_point_min"] = round(min(g["nearest_point_min"], float(near_pt)), 3)
+            zc = -(jn[np.all(np.isfinite(jn), axis=1)] - cam) @ cam_R[:, 2]  # along the optical axis (MuJoCo: -z)
+            g["z_min"] = round(min(g.get("z_min", 9e9), float(zc.min())), 3)  # what the depth image reads
             if w == "near" and sc.doing[-1]["near"] in ("wave", "bow", "standing") and t > 8.0:
                 g["standing_hip_m"] = round(dh, 3)
         if frames_dir is not None and k % int(rate_hz) == 0:
@@ -171,7 +180,7 @@ def render(name: str, noise: bool, grid_px: int, own: OwnBodyMask, walker_x: Opt
     return sc
 
 
-def replay(sc: Scene, cfg: NearConfig, mask: bool = True, blind: Optional[bool] = None) -> List[Dict]:
+def replay(sc: Scene, cfg: NearConfig, mask: bool = True, blind: Optional[bool] = None, z: bool = False) -> List[Dict]:
     """The gate on a rendered scene: the go slots (time, what the people were doing, the near-change share)."""
     pol = load_policy()
     if blind is not None:
@@ -179,7 +188,7 @@ def replay(sc: Scene, cfg: NearConfig, mask: bool = True, blind: Optional[bool] 
     sched = NearScheduler(pol, cfg)
     span = float(load_config()["strip"]["span_s"])
     k = int(load_config()["strip"]["frames"])
-    views = sc.views if mask else sc.plain
+    views = sc.zviews if z else (sc.views if mask else sc.plain)
     tv = [(v.t, v) for v in views]
     out, busy_until, ref = [], -1.0, None
     for i, (t, v) in enumerate(tv):
@@ -210,10 +219,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     base = NearConfig.from_policy(load_policy().near)
     own = OwnBodyMask(base.radius_m + 1.0)  # the sweep goes to 3 m: mask out to the farthest R swept + a margin
     noise = not a.no_noise
-    scenes = [render(f"walker@{x:g}", noise, base.grid_px, own, walker_x=x, frames_dir=a.frames) for x in WALKER_XS]
-    scenes.append(render("near", noise, base.grid_px, own, near=True, frames_dir=a.frames))
-    scenes.append(render("both", noise, base.grid_px, own, walker_x=BOTH_WALKER_X, near=True, frames_dir=a.frames))
-    scenes.append(render("arm", noise, base.grid_px, own, arm=True, duration_s=2 * ARM_PERIOD_S * 2, frames_dir=a.frames))
+    scenes = [render(f"walker@{x:g}", noise, base, own, walker_x=x, frames_dir=a.frames) for x in WALKER_XS]
+    scenes.append(render("near", noise, base, own, near=True, frames_dir=a.frames))
+    scenes.append(render("both", noise, base, own, walker_x=BOTH_WALKER_X, near=True, frames_dir=a.frames))
+    scenes.append(render("arm", noise, base, own, arm=True, duration_s=2 * ARM_PERIOD_S * 2, frames_dir=a.frames))
     out = {"noise": noise, "glance_s": GLANCE_S, "policy": load_policy().near, "scenes": {}}
     for sc in scenes:
         res: Dict = {"geometry": sc.geometry, "frames": len(sc.views),
@@ -228,8 +237,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             g = replay(sc, base, mask=False, blind=True)
             res["configs"]["default, mask off, blind on (the policy)"] = {"glances": len(g), "at": g}
         else:
-            for name, cfg in configs(base).items():
-                g = replay(sc, cfg)
+            for name, cfg in [*configs(base).items(), (f"R={base.radius_m:g} distance=z", base)]:
+                g = replay(sc, cfg, z=name.endswith("distance=z"))
                 res["configs"][name] = {"glances": len(g), "at": g,
                                         "by_near_person": sum(1 for x in g if x["doing"].get("near")),
                                         "while": sorted({x["doing"].get("near", "") for x in g} - {""})}

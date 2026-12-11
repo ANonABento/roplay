@@ -50,6 +50,7 @@ DEPTH_LICENCE = ("Depth Anything V2 (Yang et al. 2024, arXiv:2406.09414): the up
 DEPTH_PYTHON = Path(os.environ.get("ROPLAY_DEPTH_PYTHON", Path.home() / ".venvs" / "roplay-sam3" / "bin" / "python"))
 WORKER = REPO / "scripts" / "social" / "clip_depth_worker.py"
 WORKER_TIMEOUT_S = 1800.0
+CLIP_DISTANCE = "z"  # the clips' lenses are not known: R is compared with the estimate's z (<= the distance)
 OLD = "G2+rule-trigger+skip"  # the pose-gated default the near gate replaces (trigger_bench.CONFIGS)
 BACKGROUND = ("walk_past",)  # categories with only people passing by, further away
 NOISE_PCT = 99.0  # the estimate's noise threshold: this percentile of still pixels' relative depth change ...
@@ -239,7 +240,7 @@ def run_near(labels: Sequence[Dict], configs: Dict[str, Dict], noise_rel: Dict[s
         over = dict(conf)
         which = over.pop("depth", PRIMARY_DEPTH)
         scale = over.pop("share_scale", 1.0)
-        cfg = NearConfig.from_policy(pol.near, rel=noise_rel[which], own_body=False, **over)
+        cfg = NearConfig.from_policy(pol.near, rel=noise_rel[which], own_body=False, distance=CLIP_DISTANCE, **over)
         if scale != 1.0:
             cfg = replace(cfg, min_share=cfg.min_share * scale)
         react, calls, gpu_s, skips, per_clip, missing = {}, 0, 0.0, {}, {}, 0

@@ -37,6 +37,10 @@ near:
                           # ~1.8-2.0 m from the head camera (twin: torso 1.83 m, back of the body 1.95 m, 2026-12-10) +
                           # 0.5 m for someone standing back or leaning in. Passers-by behind the counter (>= 3 m) are
                           # outside. Swept 1.0-3.0 on the clip bench and the twin (results/social/glance_near_1210.json)
+  distance: range         # what R is compared with: range = metres from the head camera along each pixel's ray (the
+                          # depth's z x the ray's length); z = the depth image's own value. The head looks down at the
+                          # counter, so z reads an upright passer-by nearer than they are (twin, 12-10: a walker at
+                          # 3.0 m from the robot read z <= 2.5 m and glanced every gap; by range, never)
   grid_px: 160            # the gate's grid: long side in pixels (the head camera's 640 x 400 / 4 = 160 x 100)
   signal: both            # both (grey AND depth) | color | depth | either: which changes count (doc above)
   pixel_delta: 20         # grey levels: the still clips change 0.7-1.4 on average over 2 s (results/social/

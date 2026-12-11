@@ -20,6 +20,7 @@ Every number: configs/social/glance_policy.yaml `near` (with its sources).
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from pathlib import Path
 from typing import Callable, Mapping, Optional, Sequence, Tuple
 
@@ -31,6 +32,7 @@ from roplay.social.glance import GlancePolicy, Slot
 REPO = Path(__file__).resolve().parents[2]
 ROBOT_PROFILE = REPO / "configs" / "robots" / "agibot_g2_omnipicker.yaml"
 SIGNALS = ("both", "color", "depth", "either")
+DISTANCES = ("range", "z")
 
 # the scheduler's reasons (the console's Sight view shows them as they are)
 NEAR_CHANGE = "near change"
@@ -59,6 +61,28 @@ def geometric_min_share(part_m: Sequence[float], radius_m: float, intrinsics: Se
     return 2.0 * px / float(size[0] * size[1])
 
 
+@lru_cache(maxsize=8)
+def ray_lengths(h: int, w: int, camera: str = "head_color") -> np.ndarray:
+    """Per pixel of an h x w image of `camera` (its profile intrinsics, scaled to this size): the length of the
+    pixel's ray with z = 1. The depth image's z times this = the distance from the camera (pinhole; the head colour
+    lens's distortion, k1 -0.03, moves it under 2 % at the corners: ignored)."""
+    (fx, fy, cx, cy), (W, H) = camera_spec(camera)
+    sx, sy = w / W, h / H
+    u = (np.arange(w, dtype=np.float32) + 0.5) / sx - 0.5
+    v = (np.arange(h, dtype=np.float32) + 0.5) / sy - 0.5
+    x, y = (u - cx) / fx, (v - cy) / fy
+    return np.sqrt(1.0 + x[None, :] ** 2 + y[:, None] ** 2).astype(np.float32)
+
+
+def distance_m(z: np.ndarray, cfg: "NearConfig") -> np.ndarray:
+    """What R is compared with (glance_policy.yaml near.distance): "range" = metres from the camera along the
+    pixel's ray (z x the ray's length: a pitched-down head camera reads an upright person's z SHORTER than their
+    distance -- the twin's passer-by at 3 m read 2.3-2.5 m in z); "z" = the depth image's own value."""
+    if cfg.distance == "z":
+        return z
+    return z * ray_lengths(z.shape[0], z.shape[1], cfg.camera)
+
+
 @dataclass(frozen=True)
 class NearConfig:
     radius_m: float
@@ -72,6 +96,8 @@ class NearConfig:
     min_delta_m: float
     rise_share: float
     own_body: bool
+    distance: str = "range"
+    camera: str = "head_color"
 
     @classmethod
     def from_policy(cls, near: Mapping, **over) -> "NearConfig":
@@ -87,10 +113,13 @@ class NearConfig:
                   pixel_delta=float(n["pixel_delta"]), min_share=float(share),
                   sigma_at_1m_m=float(dn["sigma_at_1m_m"]), k=float(dn["k"]), rel=float(dn.get("rel", 0.0)),
                   min_delta_m=float(dn["min_delta_m"]), rise_share=float(inv["rise_share"]),
-                  own_body=bool(n.get("own_body", False)))
+                  own_body=bool(n.get("own_body", False)), distance=str(n.get("distance", "range")),
+                  camera=str(n.get("camera", "head_color")))
         cfg = replace(cfg, **over)
         if cfg.signal not in SIGNALS:
             raise ValueError(f"near.signal {cfg.signal!r}: one of {SIGNALS}")
+        if cfg.distance not in DISTANCES:
+            raise ValueError(f"near.distance {cfg.distance!r}: one of {DISTANCES}")
         return cfg
 
 
