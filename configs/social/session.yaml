@@ -23,9 +23,10 @@ speech_sight:
   # rule: which speech turns get the frame. `always` = every speech turn, all decisions of that turn (the same frame:
   # the server's prefix cache keeps matching within the turn). `off` = none. (No keyword rule: the model decides what
   # in the picture matters, user decision 12-11.) Chosen from the bench (results/social/speech_sight_1211.json):
-  # the added time per turn is small next to a turn (Thor est. ~0.15 s: one image's ViT + its prefill), and a cheaper
-  # rule (the model asks for a look with a tool, then a second decision) costs a whole extra decision on exactly
-  # the turns that need the picture.
+  # without the frame the model answered no visual question (0/28: "I can't see"), with it people's fingers 5/5 and
+  # held things / colours / people counted 6/6; the frame adds ~0.17 s per turn on the Thor (ESTIMATE: one image's
+  # published ViT + prefill; +0.96 s first words on this Mac), and a cheaper rule (the model asks for a look with a
+  # tool, then a second decision) costs a whole extra decision (0.46 s) on exactly the turns that need the picture.
   rule: always
   max_age_s: 1.5               # a frame older than this is not "now": none is attached (glance.yaml strip.span_s, the
                                # glance's own look-back). The lane reads at near.rate_hz (10 Hz) while the head is free

@@ -47,6 +47,9 @@ BOW_AFTER_S = 1.0  # they bow this long after the robot finished answering "can 
 TAIL_S = 14.0  # after the bow: the person stands, the passer-by walks
 LINES = ("Hi!", "How's your day going?", "How many fingers am I holding up?", "Can you dance?")
 FINGERS = LINES[2]
+# offered by default: the four the robot is to play on 12-12 (registry_modular; a twin-only dance, gangnam_full, appeared
+# there at 04:39 from a factory job: not cleared for the robot, so the robot would not offer it either)
+OFFERED = ("wave", "nod", "shake_head", "bow")
 
 
 class Router:
@@ -66,8 +69,15 @@ class Router:
         images = sum(1 for x in c if isinstance(x, dict) and x.get("type") == "image_url") if isinstance(c, list) else 0
         speech = not isinstance(c, list) or (c and c[0].get("type") == "text" and c[0].get("text") == self.caption)
         t0 = time.time()
-        d = self.inner.decide(messages, tools)
-        u = d.raw or {}
+        if speech:  # streamed, as the live voice asks (BrainVoice -> Brain._decide_speaking -> decider.stream)
+            ds = self.inner.stream(messages, tools)
+            for _ in ds:
+                pass
+            d = ds.decision
+            u = (d.raw or {}).get("usage") or {}
+        else:  # a sight turn is decided whole (Brain.see), as live
+            d = self.inner.decide(messages, tools)
+            u = d.raw or {}
         if speech:
             est = DECIDER_S + (thor_image_s(k=images) if images else 0.0)
             kind = "speech" + (" + frame" if images else "")
@@ -95,7 +105,8 @@ class Router:
         return ScriptedDecider(lambda m: self.decide(m, tools)).stream(messages, tools, max_sentences, soft_chars)
 
 
-def build(out: Path, persona: str = "default", still: Path = STILL, walker_m: float = WALKER_M):
+def build(out: Path, persona: str = "default", still: Path = STILL, walker_m: float = WALKER_M,
+          gestures: Optional[List[str]] = None):
     import cv2
 
     from roplay.orchestrator.decider import OpenAIDecider
@@ -160,7 +171,8 @@ def build(out: Path, persona: str = "default", still: Path = STILL, walker_m: fl
     customer = DemoCustomer(script, Ears())
     brain = social_brain(persona, sk, router, customer.ears, cfg)
     g = gesture_seam.attach(brain, robot, sk, meas, cfg, real=False)
-    offer_gestures(brain, g.names, cfg)
+    # the gestures offered: as on the robot, a chosen set (the robot offers only those cleared for it); None: the registry's
+    offer_gestures(brain, [n for n in g.names if gestures is None or n in gestures], cfg)
     body = g.handle
     state["body"] = body
     brain.body_moving = g.playing
@@ -290,6 +302,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     ap.add_argument("--out", default=str(Path.home() / "roplay_data" / "social" / "session_1211"))
     ap.add_argument("--persona", default="default")
     ap.add_argument("--still", default=str(STILL))
+    ap.add_argument("--gestures", default=",".join(OFFERED),
+                    help="the gestures offered to the brain (comma-separated; '' = every registered one)")
     ap.add_argument("--timeout", type=float, default=400.0, help="twin seconds")
     a = ap.parse_args(argv)
     os.environ.setdefault("ROPLAY_FAILURE_LOG", "0")
@@ -301,7 +315,7 @@ def main(argv: Optional[List[str]] = None) -> int:
     vlog.addHandler(fh)
     vlog.setLevel(logging.INFO)
     t0 = time.time()
-    s, lane, ch, body, rec, router, seeing, state = build(out, a.persona, Path(a.still))
+    s, lane, ch, body, rec, router, seeing, state = build(out, a.persona, Path(a.still), gestures=[x for x in a.gestures.split(",") if x] or None)
     try:
         run(s, lambda now: state.get("bow_t") is not None and now >= state["bow_t"] + TAIL_S, a.timeout)
     finally:
