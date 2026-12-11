@@ -132,13 +132,60 @@ SIDE_LABEL = "side"
 SWEEP_WAIT_S = float(os.environ.get("ROPLAY_EYES_SWEEP_WAIT_S", "45"))  # s the look waits for the sweep at most
 
 
+SWEEP_LOG = "sweep.log"  # in the raw folder: the sweep process's output (a file, not a pipe: it outlives the look)
+
+
+def _popen_logged(cmd: str, env, log: Path):
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with open(log, "ab") as f:  # the child keeps its own copy of the descriptor
+        return subprocess.Popen(["bash", "-c", cmd], stdout=f, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                                env=env)
+
+
 def sweep_local(out: Path, turns: str):
     """MOVES THE HEAD. Start the side sweep (head yaws `turns`, rad, comma-separated, + = left) in its own
     process; returns (process, start time). `sweep_finish` collects its shots."""
     cmd, env = _local_capture(out, SIDE_LABEL, f" --sweep={shlex.quote(turns)} --sweep-only")
     since = time.time()
-    p = subprocess.Popen(["bash", "-c", cmd], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, env=env)
-    return p, since
+    return _popen_logged(cmd, env, out / SWEEP_LOG), since
+
+
+def grab_sweep_local(out: Path, turns: str, label: str = "look"):
+    """MOVES THE HEAD. The shot ahead and the side sweep in ONE capture process (one GDK start: ~2.5 s less before
+    the head moves; 12-11): capture_view.py --sweep without --sweep-only, the side shots labelled SIDE_LABEL. Returns
+    (the look ahead, the process, its start time) as soon as the shot ahead is whole -- the head turns on while the
+    look is processed. A process that dies before the shot ahead is retried in a fresh one (as grab_local)."""
+    cmd, env = _local_capture(out, label, f" --sweep={shlex.quote(turns)} --side-label {SIDE_LABEL}")
+    for attempt in range(1, CAPTURE_TRIES + 1):
+        since = time.time()
+        p = _popen_logged(cmd, env, out / SWEEP_LOG)
+        while not captured(out, label, since) and p.poll() is None and time.time() - since < 60:
+            time.sleep(SWEEP_POLL_S)
+        if captured(out, label, since):
+            return out / label, p, since
+        if p.poll() is None:  # no shot ahead in 60 s: the process is stuck before any head move
+            p.kill()
+            p.wait()
+        if attempt < CAPTURE_TRIES:
+            print(f"capture failed (rc {p.returncode}): trying again in a fresh process")
+            time.sleep(0.3)
+    raise SystemExit(f"capture here failed (rc {p.returncode}):\n{_log_tail(out / SWEEP_LOG)}")
+
+
+def _log_tail(path: Path, n: int = 800) -> str:
+    try:
+        return path.read_text(errors="replace")[-n:]
+    except OSError:
+        return ""
+
+
+# sweeps whose head is still on its way back when their look returned (the warm worker reaps them at the next look;
+# the next capture and any arm move wait for the head themselves: motion_gate.wait_head)
+_RETURNING: list = []
+
+
+def reap_sweeps() -> None:
+    _RETURNING[:] = [p for p in _RETURNING if p.poll() is None]
 
 
 def sweep_shots(out: Path, since: float) -> list:
@@ -176,6 +223,7 @@ def sweep_finish(proc, out: Path, since: float, wait_s: float = SWEEP_WAIT_S, n=
             rc = proc.returncode
         except subprocess.TimeoutExpired:
             pass
+        out_text = out_text or _log_tail(out / SWEEP_LOG, 300)
     else:
         t_end = time.time() + max(0.0, wait_s)
         while True:
@@ -184,6 +232,7 @@ def sweep_finish(proc, out: Path, since: float, wait_s: float = SWEEP_WAIT_S, n=
                 break
             if proc.poll() is not None:
                 out_text, _ = proc.communicate()
+                out_text = out_text or _log_tail(out / SWEEP_LOG, 300)
                 rc = proc.returncode
                 break
             if time.time() >= t_end:
@@ -448,16 +497,19 @@ def serve(a, argv) -> int:
 
 
 def look(ap, a, seg=None, warm_load_s=None) -> int:
-    """One look (`_look`). A side sweep it started is waited for before it returns, whatever the look's end:
-    the next look's capture must not meet a head still turning."""
+    """One look (`_look`). A side sweep it started may still be bringing the head back when it returns (12-11: the
+    look goes on at the last side shot): that capture process holds motion_gate's head-moving record until the head
+    is back, and the next capture, another head move and any arm or gripper command wait for it
+    (motion_gate.wait_head). The warm worker reaps the process at its next look."""
+    reap_sweeps()
     a.sweep_run = None
     try:
         return _look(ap, a, seg=seg, warm_load_s=warm_load_s)
     finally:
         run = getattr(a, "sweep_run", None)
         if run is not None and run[0].poll() is None:
-            _, note = sweep_finish(run[0], run[2], run[1])
-            print(note)
+            _RETURNING.append(run[0])
+            print("side sweep: the head is on its way back (the next capture / arm move waits for it)")
 
 
 def _look(ap, a, seg=None, warm_load_s=None) -> int:
@@ -487,17 +539,19 @@ def _look(ap, a, seg=None, warm_load_s=None) -> int:
     d = Path(a.out) / stamp
     t0 = time.time()
     if look is None:
+        sweep_here = bool(a.sweep) and a.local and not a.aim
+        if a.sweep and not sweep_here:
+            print("side sweep: skipped (" + ("only with --local" if not a.local else "not with --aim") + ")")
         with st("capture"):
-            look = grab_local(d / "raw", aim=a.aim, frames=a.frames) if a.local else \
-                grab(d / "raw", aim=a.aim, frames=a.frames)
-        print(f"frame from the robot in {time.time() - t0:.1f} s")
-        if a.sweep:
-            if not a.local or a.aim:
-                print("side sweep: skipped (" + ("only with --local" if not a.local else "not with --aim") + ")")
-            else:
-                p, since = sweep_local(d / "raw", a.sweep)
+            if sweep_here:  # the shot ahead and the sweep in one capture process (one GDK start, 12-11)
+                look, p, since = grab_sweep_local(d / "raw", a.sweep)
                 a.sweep_run = (p, since, d / "raw")
-                print(f"side sweep: head to {a.sweep} rad while this look is processed")
+            else:
+                look = grab_local(d / "raw", aim=a.aim, frames=a.frames) if a.local else \
+                    grab(d / "raw", aim=a.aim, frames=a.frames)
+        print(f"frame from the robot in {time.time() - t0:.1f} s")
+        if sweep_here:
+            print(f"side sweep: head to {a.sweep} rad while this look is processed")
 
     from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop
     from roplay.perception.eyes.record import add_result, add_timings, save_look

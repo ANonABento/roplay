@@ -457,6 +457,68 @@ def owner() -> Optional[str]:
         os.close(fd)
 
 
+# --- the head on its way back (12-11) -----------------------------------------------------------------------------
+# An eyes look goes on at its last side shot while the head turns back (capture_view.py head_sweep / head_aim_shot);
+# that process holds this record until the head is back. Nothing else moves meanwhile: a capture or another head
+# move (capture_view.py) and an arm / gripper command (RealG2, g2common.Servo, character.py) wait for it first
+# (`wait_head`). It adds a wait only: every gate / dead-man check stays as it is. A record whose process is gone
+# (or past its own bound) is stale and ignored -- the vendor's head command runs to its end once sent.
+HEAD_WAIT_S = 15.0  # s a mover waits for the head at most (0.6 rad at the 0.3 rad/s peak: ~4-5 s), then refuses
+HEAD_POLL_S = 0.05
+
+
+def _head_file() -> str:
+    return _path("roplay_head_moving")
+
+
+def head_moving(who: str, until: float) -> None:
+    """This process is moving the head until about `until` (time.time()): others wait (`wait_head`)."""
+    _write(_head_file(), f"{os.getpid()}\t{float(until):.3f}\t{who}\n")
+
+
+def head_still() -> None:
+    """This process's head move is over (the head is back): the record goes (only its own)."""
+    try:
+        with open(_head_file()) as f:
+            pid = int((f.read().split("\t") + ["0"])[0] or 0)
+        if pid == os.getpid():
+            os.unlink(_head_file())
+    except (OSError, ValueError):
+        pass
+
+
+def head_busy() -> Optional[str]:
+    """Another live process moving the head now ("capture_view.py pid 123, back in ~2 s"), else None."""
+    try:
+        with open(_head_file()) as f:
+            pid_s, until_s, who = (f.read().rstrip("\n").split("\t") + ["", "", ""])[:3]
+        pid, until = int(pid_s), float(until_s)
+    except (OSError, ValueError):
+        return None
+    if pid == os.getpid() or time.time() > until:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass  # alive, someone else's
+    return f"{who or 'a head move'} pid {pid}, back in ~{max(0.0, until - time.time()):.0f} s"
+
+
+def wait_head(timeout_s: float = HEAD_WAIT_S, gate: bool = True) -> float:
+    """Wait until no other process is moving the head (seconds waited). Raises MotionStopped after `timeout_s`,
+    or (gate: a mover's wait) when the gate latches STOP meanwhile. A read-only capture passes gate=False."""
+    t0 = time.time()
+    while (why := head_busy()) is not None:
+        if gate and (s := state()) and s[0] == "stop":
+            raise MotionStopped(f"{s[0]}: {s[1]} (while the head was still turning back: {why})")
+        if time.time() - t0 > timeout_s:
+            raise MotionStopped(f"the head is still turning back after {timeout_s:.0f} s ({why})")
+        time.sleep(HEAD_POLL_S)
+    return time.time() - t0
+
+
 def release_motion() -> None:
     fd = getattr(sys, _OWNER_ATTR, None)
     if fd is None:

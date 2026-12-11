@@ -68,6 +68,7 @@ with gdk() as g:
 
         motion_gate.check()
         motion_gate.require_deadman()
+        motion_gate.wait_head()  # (12-11) another process's head move (an eyes sweep coming back) first
         robot.move_head_joint(tgt, [head_command_vel(args.vel)] * 3)
         print("  at:", [round(x, 4) for x in positions(robot, HEAD)])
         motion_gate.check()

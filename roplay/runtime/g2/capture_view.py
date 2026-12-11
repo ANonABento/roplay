@@ -31,6 +31,7 @@ teardown (to test it); an error still goes through gdk_release as before.
 """
 
 import argparse
+import contextlib
 import json
 import os
 import sys
@@ -60,12 +61,22 @@ def main():
     ap.add_argument("--sweep", default="", help="MOVES THE HEAD: after the shot ahead, one shot per head yaw "
                                                 "(rad, comma-separated, + = left), then the head back")
     ap.add_argument("--sweep-only", action="store_true",
-                    help="with --sweep: no shot ahead first (the look ahead was just taken; eyes_scene.py --sweep)")
+                    help="with --sweep: no shot ahead first (the look ahead was just taken)")
+    ap.add_argument("--side-label", default="",
+                    help="with --sweep: the side shots' label (<side-label>_yaw+0.60 ...; default: the label)")
     ap.add_argument("--head-vel", type=float, default=HEAD_VEL)
     ap.add_argument("--aim", default="", help="MOVES THE HEAD: head turn,pitch (rad) for the shot, then the head back")
     ap.add_argument("--frames", type=int, default=1, help="depth frames for the shot (their per-pixel median is saved)")
     args = ap.parse_args()
     os.makedirs(args.out, exist_ok=True)
+    import motion_gate
+
+    try:  # (12-11) an eyes look goes on while its sweep brings the head back: the next shot waits for the head
+        waited = motion_gate.wait_head(gate=False)
+        if waited > 0.05:
+            print(f"waited {waited:.1f} s for the head to come back", flush=True)
+    except motion_gate.MotionStopped as e:
+        print(f"capture: {e}: taking the shot anyway (read-only)", flush=True)
 
     with gdk() as g:
         robot, cam = g.Robot(), g.Camera()
@@ -81,10 +92,11 @@ def main():
             done()
             return
         if args.sweep:
-            if not args.sweep_only:
+            if not args.sweep_only:  # the look ahead, then the sweep in this same process (one GDK start, 12-11)
                 _shot(robot, cam, cams, args.out, args.label, args.note)
+                sys.stdout.flush()
             head_sweep(robot, cam, cams, args.out, args.label, [float(y) for y in args.sweep.split(",")],
-                       args.head_vel, args.note)
+                       args.head_vel, args.note, side_label=args.side_label or None)
             return  # it moved the head: the full teardown, as before
         for i in range(args.count):
             label = args.label if args.count == 1 else f"{args.label}_{i:02d}"
@@ -108,7 +120,7 @@ def done(code: int = 0) -> None:
     os._exit(code)
 
 
-def _head_to(robot, q, vel):
+def _head_to(robot, q, vel, settle=True):
     """The vendor's head move (character.py's nod), checked by the motion gate and the dead-man first (a one-shot
     command: once sent it runs to the end), then waited out. `vel`: the real peak (rad/s); the vendor is sent
     g2math.head_command_vel(vel) (12-10: its speed is about a mean, the peak ~2.5x it)."""
@@ -127,10 +139,35 @@ def _head_to(robot, q, vel):
         time.sleep(0.05)
     else:
         raise RuntimeError(f"head not at {q} after the move: at {positions(robot, HEAD)}")
-    time.sleep(HEAD_SETTLE_S)
+    if settle:  # still before a shot; a move with no shot after it (the way back) doesn't wait (12-11)
+        time.sleep(HEAD_SETTLE_S)
 
 
-def head_sweep(robot, cam, cams, out, label, yaws, vel=HEAD_VEL, note=""):
+def _moves_bound(h0, stops, vel) -> float:
+    """s the head moves h0 -> each stop -> h0 can take at most (each move as _head_to bounds it, its settle and a
+    shot): how long the head-moving record holds others off if this process dies without clearing it."""
+    from g2math import HEAD_PEAK_RATIO
+
+    pts = [list(h0)] + [list(q) for q in stops] + [list(h0)]
+    return sum(2.0 + 1.5 * HEAD_PEAK_RATIO * max(abs(a - b) for a, b in zip(p, q)) / vel + HEAD_SETTLE_S + 2.0
+               for p, q in zip(pts, pts[1:]))
+
+
+@contextlib.contextmanager
+def _head_busy(who, h0, stops, vel):
+    """While the head is away (until it is back): others wait for it (motion_gate.wait_head: a capture, another
+    head move, an arm or gripper command), first waiting out another process's head move."""
+    import motion_gate
+
+    motion_gate.wait_head(gate=True)
+    motion_gate.head_moving(who, time.time() + _moves_bound(h0, stops, vel))
+    try:
+        yield
+    finally:
+        motion_gate.head_still()
+
+
+def head_sweep(robot, cam, cams, out, label, yaws, vel=HEAD_VEL, note="", side_label=None):
     """MOVES THE HEAD. Turn the head yaw (idx11, + = to the robot's left) to each of `yaws` (clamped into
     its safe range), take a shot there (<label>_yaw+0.60 ...), and turn it back where it was. Only the
     head moves; the other head joints stay. Refuses when the robot isn't healthy or the gate says stop.
@@ -142,15 +179,19 @@ def head_sweep(robot, cam, cams, out, label, yaws, vel=HEAD_VEL, note=""):
         raise ValueError(f"head speed {vel} outside (0, {HEAD_VEL_MAX}] rad/s")
     h0 = positions(robot, HEAD)
     lo, hi = safe_limits(robot)[HEAD[0]]
-    try:
-        for y in yaws:
-            q = list(h0)
-            q[0] = min(max(float(y), lo), hi)
-            _head_to(robot, q, vel)
-            _shot(robot, cam, cams, out, f"{label}_yaw{q[0]:+.2f}", note)
-    finally:
-        _head_to(robot, h0, vel)  # back (the gate is checked: a stop leaves the head where it is)
-    print("head back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK")
+    stops = []
+    for y in yaws:
+        q = list(h0)
+        q[0] = min(max(float(y), lo), hi)
+        stops.append(q)
+    with _head_busy(f"capture_view {label} sweep", h0, stops, vel):
+        try:
+            for q in stops:
+                _head_to(robot, q, vel)
+                _shot(robot, cam, cams, out, f"{side_label or label}_yaw{q[0]:+.2f}", note)
+        finally:
+            _head_to(robot, h0, vel, settle=False)  # back (the gate is checked: a stop leaves the head where it is)
+    print("head back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK", flush=True)
 
 
 def head_aim_shot(robot, cam, cams, out, label, yaw, pitch, vel=HEAD_VEL, note="", depth_frames=1):
@@ -167,11 +208,12 @@ def head_aim_shot(robot, cam, cams, out, label, yaw, pitch, vel=HEAD_VEL, note="
     q = list(h0)
     q[0] = min(max(float(yaw), lim[HEAD[0]][0]), lim[HEAD[0]][1])
     q[2] = min(max(float(pitch), lim[HEAD[2]][0]), lim[HEAD[2]][1])
-    try:
-        _head_to(robot, q, vel)
-        _shot(robot, cam, cams, out, label, note, depth_frames=depth_frames)
-    finally:
-        _head_to(robot, h0, vel)  # back (the gate is checked: a stop leaves the head where it is)
+    with _head_busy(f"capture_view {label} aim", h0, [q], vel):
+        try:
+            _head_to(robot, q, vel)
+            _shot(robot, cam, cams, out, label, note, depth_frames=depth_frames)
+        finally:
+            _head_to(robot, h0, vel, settle=False)  # back (the gate is checked: a stop leaves the head where it is)
     print("head back:", [round(x, 4) for x in positions(robot, HEAD)], "health:", health(robot) or "OK")
 
 
