@@ -149,7 +149,14 @@ unmoved layout.
   table and items; at the pose >=15 cm. Reach map from it (7.4 cm cube, tub at the back centre): the same 6/16 as from
   the power-on pose. The outer sides (|y| 0.45 m) fail either way: the forearm itself passes through space beside the
   table outside the head camera's ~92 deg view (not hidden by the arms): the head sweep (`eyes/sweep.py`,
-  `capture_view.py --sweep`) is the general fix. Since 12-10 the look can do it while it processes the shot ahead (`eyes_scene.py --sweep 0.6,-0.6`; live: `ROPLAY_EYES_SWEEP=1`, off until one robot check). Twin, the 12-10 can 35 cm right: refused (unseen) with the look ahead only, reaches cleanly with the two side views (unseen 4.8 -> 3.9 m3). Next: a targeted look when a reach is still blocked by unseen space. x >= 0.95 m needs the waist turn: planner
+  `capture_view.py --sweep`) is the general fix. Since 12-10 the look can do it while it processes the shot ahead (`eyes_scene.py --sweep 0.6,-0.6`; live: `ROPLAY_EYES_SWEEP=1`, off until one robot check). Twin, the 12-10 can 35 cm right: refused (unseen) with the look ahead only, reaches cleanly with the two side views (unseen 4.8 -> 3.9 m3). Next: a targeted look when a reach is still blocked by unseen space.
+  **Robot 12-10 (gate open, user at the console):** the sweep ran beside a real look (26 s total; the two side shots in
+  18.4 s, hidden behind processing; the head back exactly at its start); the can 35 cm right: refused (unseen) with the
+  look ahead only, reaches cleanly with the side views (then slips at the lift: the grip question, not vision).
+  **The head is faster than commanded:** the vendor's `move_head_joint` speed is not a peak (measured, 0.3 rad yaw,
+  positions every 10 ms in a parallel thread: commanded 0.30 -> peak 0.75 rad/s, 0.15 -> 0.39; mean over the move
+  ~0.35 / ~0.21; the call blocks until the move ends). So every head move sent at 0.3 (side sweep, closer-look aim,
+  the nod) peaks ~2.5x over the 0.3 rad/s rule. Proposed, user to decide: command peak/2.6 (~0.12) and re-measure. x >= 0.95 m needs the waist turn: planner
   default on since 12-10 (`ROPLAY_GRASP_LEAN=0` turns it off); on the robot the torso stays held until runbook step 6.
 
 **Order of work:**
