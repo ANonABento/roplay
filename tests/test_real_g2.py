@@ -172,6 +172,35 @@ def test_a_request_over_the_speed_rule_is_refused_not_slowed(g2):
     assert all(abs(b - a) <= 0.003 + 1e-9 for (_, (a,)), (_, (b,)) in zip(arm.sent, arm.sent[1:]))
 
 
+def test_live_receipt_keeps_the_stream_open_and_reports_the_final_counters(g2, monkeypatch):
+    arm, real_g2, _ = g2
+    robot = _robot(real_g2, arm)
+    robot.servo([R1], robot.commanded_positions([R1]))
+    active = robot._servo
+    assert active is not None
+    active.clipped = 2
+    active.late = [0.001, 0.02]
+    active.stops = [{"delay_ms": 3.45, "kind": "pause"}]
+
+    def unexpected_call():
+        pytest.fail("the live receipt must neither close the stream nor read robot health")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(robot, "end_servo", unexpected_call)
+        patch.setattr(robot, "health", unexpected_call)
+        live = robot.receipt_now()
+    assert robot._servo is active
+    assert live["clipped_ticks"] == 2 and live["ticks"] == 2
+    assert live["ticks_near_watchdog"] == 1 and live["tick_late_max_ms"] == 20.0
+    assert live["stops"] == [{"delay_ms": 3.5, "kind": "pause"}]
+    assert "health_after" not in live and "ok" not in live
+
+    final = robot.receipt()
+    assert robot._servo is None and not final["ok"]
+    shared = live.keys() - {"entries", "servo_gaps", "moves", "servo_rt", "contact"}
+    assert {key: live[key] for key in shared} == {key: final[key] for key in shared}
+
+
 def test_pause_resume_keeps_to_the_planned_path(g2):
     """A PAUSE mid-move freezes the arm behind its command; on RESUME the commands go back onto the
     planned line and follow it (3:1 proportions kept), instead of cutting across (~65 mrad off before)."""
