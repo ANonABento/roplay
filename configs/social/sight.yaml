@@ -10,7 +10,7 @@
 # path (roplay.voice.table_live) until the Thor checks in docs/research/brain_skills_design.md have passed.
 env_sight: ROPLAY_SIGHT        # sight turns
 env_gestures: ROPLAY_GESTURES  # act(clip) plays a registered gesture in the twin (the robot: roplay/runtime/g2/real_gestures.py)
-gesture_registry: ~/roplay_data/gestures/registry_modular   # the gestures act may play ($ROPLAY_GESTURE_REGISTRY)
+gesture_registry: ~/roplay_data/gestures/registry_modular_core   # the gestures act may play ($ROPLAY_GESTURE_REGISTRY)
 
 # --- the request (a user message: the frames, then this text, then the state block) --------------------------------
 # {k_text}: glance.yaml k_text_one / k_text_many; {extra}: the prompt variant's words (glance.yaml variants).

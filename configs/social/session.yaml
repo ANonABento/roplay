@@ -45,7 +45,7 @@ speech_sight:
 # player: no gestures offered (honest).
 gestures:
   real_player: roplay.runtime.g2.real_gestures:attach_real_gestures
-  registry: ~/roplay_data/gestures/registry_modular   # sight.yaml gesture_registry ($ROPLAY_GESTURE_REGISTRY)
+  registry: ~/roplay_data/gestures/registry_modular_core   # sight.yaml gesture_registry ($ROPLAY_GESTURE_REGISTRY)
 
 # --- a gesture goes with the words (roplay.social.session_live.DeferredActs) -----------------------------------------
 # After one turn with a line + a gesture, Gemma 4 answered the next line with the gesture call alone (no words) 3 of 3

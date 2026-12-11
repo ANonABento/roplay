@@ -38,7 +38,7 @@ k_text_many: "{k} photos taken over the last {span:.1f} seconds, oldest first"
 max_tokens: 32            # the longest legal answer ("say: " + 12 words) fits; a ramble is cut
 
 # --- where the gestures come from (the registry the body lane plays) ----------------------------------------------
-gesture_registry: ~/roplay_data/gestures/registry_modular   # name + summary of every *.yaml (ROPLAY_GLANCE_GESTURES)
+gesture_registry: ~/roplay_data/gestures/registry_modular_core   # name + summary of every *.yaml (ROPLAY_GLANCE_GESTURES)
 
 # --- when to look: a cheap gate before any model call ---------------------------------------------------------------
 gate:
