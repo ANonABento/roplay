@@ -1,6 +1,6 @@
-"""console_app/src/v3/fixtures.json: what the v3 encoders write and the eyes' camera maths give, for the page's tests.
+"""Generate the world decoder and camera geometry fixtures from Python, from the repository root.
 
-    .venv/bin/python scripts/console_v3_fixtures.py . console_app/src/v3/fixtures.json
+    .venv/bin/python scripts/console_v3_fixtures.py . console_app/src/world/fixtures.json
 """
 import base64, json, sys
 import numpy as np
