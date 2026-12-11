@@ -42,7 +42,7 @@ import math
 import re
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -353,6 +353,64 @@ def _load_clip_inputs(out: Path, stem: str) -> _ClipInputs:
                        hand_frames=hand_frames, detections=load_dets(objects))
 
 
+def _cluster_rest_spots(clip: _ClipInputs, transforms: np.ndarray,
+                        in_tub: Callable[[int, int, np.ndarray], bool], *, want_tub: bool) -> List[Dict]:
+    """Cluster unheld detections in table coordinates, on the table or in the tub."""
+    spots: List[Dict] = []
+    for k, fr in enumerate(clip.detections):
+        i = fr["i"]
+        for d in fr["items"]:
+            bw, bh = d["box"][2] - d["box"][0], d["box"][3] - d["box"][1]
+            if bw * bh > 0.2 * clip.width * clip.height or min(bw, bh) < 8:
+                continue  # the table itself, a sliver
+            if fr["tub_box"] is not None and _iou(fr["tub_box"], d["box"]) > 0.5:
+                continue  # the tub found as an "object"
+            if in_tub(k, i, d["c"]) != want_tub:
+                continue
+            if d["held"]:
+                continue  # in a hand
+            p = warp(transforms[i], d["c"])[0]
+            sz = math.sqrt(bw * bh) * local_scale(transforms[i], d["c"])
+            best = None
+            for s in spots:
+                dist = float(np.linalg.norm(s["p"] - p))
+                if dist < 0.5 * max(s["size"], sz) and (best is None or dist < best[0]):
+                    best = (dist, s)
+            if best is None:
+                spots.append({"p": p, "size": sz, "obs": [k], "names": dict(d["names"]), "boxes": {k: d["box"]},
+                              "pts": [p], "first": (k, d)})
+            else:
+                s = best[1]
+                s["obs"].append(k)
+                s["boxes"][k] = d["box"]
+                s["pts"].append(p)
+                s["p"] = np.median(np.array(s["pts"]), 0)
+                for nm, sc in d["names"].items():
+                    s["names"][nm] = s["names"].get(nm, 0) + sc
+    return [s for s in spots if len(set(s["obs"])) >= 2]
+
+
+def _spot_states(spot: Dict, clip: _ClipInputs, transforms: np.ndarray, inverse: np.ndarray,
+                 in_tub: Callable[[int, int, np.ndarray], bool],
+                 hand_cover: Callable[[int, np.ndarray], bool], *, want_tub: bool) -> List[str]:
+    """Record whether the spot is here, covered, empty, or out of view in each SAM frame."""
+    st = []
+    for k, fr in enumerate(clip.detections):
+        i = fr["i"]
+        uv = warp(inverse[i], spot["p"])[0]
+        r = max(12.0, 0.5 * spot["size"] / max(1e-6, local_scale(transforms[i], uv)))
+        if not (8 <= uv[0] < clip.width - 8 and 8 <= uv[1] < clip.height - 8):
+            st.append("out")
+        elif any(np.linalg.norm(np.subtract(d["c"], uv)) < r and in_tub(k, i, d["c"]) == want_tub and not d["held"]
+                 for d in fr["items"]):
+            st.append("here")
+        elif hand_cover(i, uv):
+            st.append("covered")
+        else:
+            st.append("empty")
+    return st
+
+
 def run_clip(out: Path, stem: str, gone_n: int = 3, touch_px: float = 1.0) -> Dict:
     import cv2
 
@@ -396,65 +454,11 @@ def run_clip(out: Path, stem: str, gone_n: int = 3, touch_px: float = 1.0) -> Di
     def k_at(i) -> int:
         return int(np.argmin(np.abs(sam_i - i)))
 
-    def cluster(want_tub: bool) -> List[Dict]:
-        """Item detections clustered in table coords: at rest on the table (want_tub False: not in the
-        tub, not under a hand) or lying in the tub (True)."""
-        spots: List[Dict] = []
-        for k, fr in enumerate(dets):
-            i = fr["i"]
-            for d in fr["items"]:
-                bw, bh = d["box"][2] - d["box"][0], d["box"][3] - d["box"][1]
-                if bw * bh > 0.2 * Ww * Hh or min(bw, bh) < 8:
-                    continue  # the table itself, a sliver
-                if fr["tub_box"] is not None and _iou(fr["tub_box"], d["box"]) > 0.5:
-                    continue  # the tub found as an "object"
-                if in_tub(k, i, d["c"]) != want_tub:
-                    continue
-                if d["held"]:
-                    continue  # in a hand
-                p = warp(G[i], d["c"])[0]
-                sz = math.sqrt(bw * bh) * local_scale(G[i], d["c"])
-                best = None
-                for s in spots:
-                    dist = float(np.linalg.norm(s["p"] - p))
-                    if dist < 0.5 * max(s["size"], sz) and (best is None or dist < best[0]):
-                        best = (dist, s)
-                if best is None:
-                    spots.append({"p": p, "size": sz, "obs": [k], "names": dict(d["names"]), "boxes": {k: d["box"]},
-                                  "pts": [p], "first": (k, d)})
-                else:
-                    s = best[1]
-                    s["obs"].append(k)
-                    s["boxes"][k] = d["box"]
-                    s["pts"].append(p)
-                    s["p"] = np.median(np.array(s["pts"]), 0)
-                    for nm, sc in d["names"].items():
-                        s["names"][nm] = s["names"].get(nm, 0) + sc
-        return [s for s in spots if len(set(s["obs"])) >= 2]
-
-    def states(s: Dict, want_tub: bool) -> List[str]:
-        """Per SAM frame: here / covered (by a hand) / empty / out (of view)."""
-        st = []
-        for k, fr in enumerate(dets):
-            i = fr["i"]
-            uv = warp(Ginv[i], s["p"])[0]
-            r = max(12.0, 0.5 * s["size"] / max(1e-6, local_scale(G[i], uv)))
-            if not (8 <= uv[0] < Ww - 8 and 8 <= uv[1] < Hh - 8):
-                st.append("out")
-            elif any(np.linalg.norm(np.subtract(d["c"], uv)) < r and in_tub(k, i, d["c"]) == want_tub and not d["held"]
-                     for d in fr["items"]):
-                st.append("here")
-            elif hand_cover(i, uv):
-                st.append("covered")
-            else:
-                st.append("empty")
-        return st
-
     # 2. rest spots in table coords
-    spots = cluster(False)
-    tub_spots = cluster(True)
+    spots = _cluster_rest_spots(clip, G, in_tub, want_tub=False)
+    tub_spots = _cluster_rest_spots(clip, G, in_tub, want_tub=True)
     for s in tub_spots:
-        s["state"] = states(s, True)
+        s["state"] = _spot_states(s, clip, G, Ginv, in_tub, hand_cover, want_tub=True)
         here = [k for k, x in enumerate(s["state"]) if x == "here"]
         # appears: first sighting that holds (seen again in 2 of the next 4 frames it's in view, or the clip ends)
         s["appear"] = None
@@ -467,7 +471,7 @@ def run_clip(out: Path, stem: str, gone_n: int = 3, touch_px: float = 1.0) -> Di
     # 3. per spot, per SAM frame: present / covered / empty / out of view
     picks = []
     for sid, s in enumerate(spots):
-        state = s["state"] = states(s, False)
+        state = s["state"] = _spot_states(s, clip, G, Ginv, in_tub, hand_cover, want_tub=False)
         # the item was taken: the spot is empty in >= gone_n frames after the last "here", never back
         here = [k for k, x in enumerate(state) if x == "here"]
         if not here:
