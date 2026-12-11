@@ -304,20 +304,34 @@ def _score(labels: Sequence[Dict], R: Dict, reactions: Dict[str, List[Dict]], wa
 
 
 def score_glance(labels: Sequence[Dict], R: Dict, rows: Sequence[Dict], k: int, period: float,
-                 latency: Callable[[Dict], float]) -> Dict:
-    """One score per phase of the period on the 1 s grid (G = 2: starting on odd or even seconds)."""
-    phases = [p * TICK_S for p in range(max(1, int(round(period / TICK_S))))]
+                 latency: Callable[[Dict], float], stale: bool = True) -> Dict:
+    """One score per phase of the period on the 1 s grid (G = 2: the first glance at 1 s or at 2 s). The policy's
+    answer rules apply as on the robot (configs/social/glance_policy.yaml): a gesture or line within cooldown_s of the
+    last one is dropped, and (`stale`) an answer whose newest frame is older than stale_after_s when it arrives."""
+    pol = load_policy()
+    phases = [(p + 1) * TICK_S for p in range(max(1, int(round(period / TICK_S))))]
     minutes = sum(c["duration_s"] for c in labels) / 60.0
     results = []
     for ph in phases:
-        reactions, n_calls = {}, 0
+        reactions, n_calls, n_stale = {}, 0, 0
         for c in labels:
             rs = [r for r in rows if r["clip"] == _key(c) and r["k"] == k]
             sched = schedule(rs, period, latency, phase=ph)
             n_calls += len(sched)
-            reactions[c["file"]] = [{**r, "t": r["done"]} for r in sched]
+            kept, last_act = [], None
+            for r in sched:
+                if _acts(r):
+                    if stale and r["done"] - r["frames_t"][-1] > pol.stale_after_s:
+                        n_stale += 1
+                        continue
+                    if last_act is not None and r["done"] - last_act < pol.cooldown_s:
+                        continue
+                    last_act = r["done"]
+                kept.append({**r, "t": r["done"]})
+            reactions[c["file"]] = kept
         s = _score(labels, R, reactions, "glance")
         s["calls_per_min"] = round(n_calls / minutes, 1) if minutes else None
+        s["stale_dropped"] = n_stale
         results.append(s)
     return results[0] if len(results) == 1 else {"phases": results}
 
@@ -365,8 +379,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             rows = load_glances(m)
             for k in a.k:
                 for G in PERIODS:
-                    for timing, lat in (("mac", lambda r: r["s"]), ("thor_est", thor_latency)):
-                        out["glance"][f"{m}|k{k}|G{G:g}|{timing}"] = score_glance(labels, R, rows, k, G, lat)
+                    # Mac timing without the stale rule: every Mac K=3 answer is over stale_after_s old, so with it
+                    # the Mac rows would only say "too slow to act on" (counted in the thor rows' stale_dropped)
+                    for timing, lat, stale in (("mac_nostale", lambda r: r["s"], False), ("thor_est", thor_latency, True)):
+                        out["glance"][f"{m}|k{k}|G{G:g}|{timing}"] = score_glance(labels, R, rows, k, G, lat, stale)
                 out["glance"][f"{m}|k{k}|cost"] = cost(rows, k)
         text = json.dumps(out, indent=1, default=str)
         if a.out:
