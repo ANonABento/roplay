@@ -201,3 +201,26 @@ def test_bench_scoring():
     assert first_number("You're not holding up any fingers.") == 0
     assert score({"answer": 10}, "Ten fingers!") and not score({"answer": 2}, "Three.")
     assert score({"answer": ["egg"]}, "An egg with a face.") and score({"answer": None}, "x") is None
+
+
+def test_a_gesture_asked_before_any_words_plays_with_them():
+    """Gemma's pattern after a gesture turn: the call alone, then the words in a second decision. The gesture is held
+    back until the turn has its words (DeferredActs), not played first; with words it plays at once, after them."""
+    from roplay.social.session_live import defer_gestures
+
+    order = []
+    script = iter([Decision("", "act", {"clip": "nod"}, calls=[("act", {"clip": "nod"})]), Decision("Going well, thanks!"),
+                   Decision("Hi!", "act", {"clip": "wave"}, calls=[("act", {"clip": "wave"})])])
+    b = brain_with(lambda m: next(script))
+    sk = b.tb.skills
+    sk.act = lambda clip: order.append(f"play {clip}") or StubSkills.act(sk, clip)
+    b.speech = lambda piece: order.append(f"say {piece.strip()}")
+    defer_gestures(b, CFG)
+    t = b.hear("How's your day going?")
+    said = " ".join(x[4:] for x in order if x.startswith("say ")).split()
+    assert order[-1] == "play nod" and order.count("play nod") == 1 and said == "Going well, thanks!".split()
+    assert t.said == ["Going well, thanks!"]
+    assert any(CFG["deferred_receipt"].format(clip="nod") in str(m.get("content")) for m in b.msgs)
+    order.clear()
+    b.hear("hello")
+    assert order[-1] == "play wave" and order[0] == "say Hi!"

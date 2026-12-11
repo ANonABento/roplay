@@ -57,10 +57,31 @@ class SocialToolBox(ToolBox):
 
 
 class SocialBrain(Brain):
-    """The brain with the social state block (session.yaml `state`) instead of the table's order / hand / tray."""
+    """The brain with the social state block (session.yaml `state`) instead of the table's order / hand / tray, and
+    gestures that go with the words (`DeferredActs`: a gesture asked before any words of the turn plays once the turn
+    has its words, not before them)."""
 
     cfg: Dict = {}
     body_moving: Callable[[], bool] = staticmethod(lambda: False)
+    in_turn = False
+    deferred: List[str] = []
+    play_deferred: Callable[[str], Any] = staticmethod(lambda clip: None)
+
+    def hear(self, text: str):
+        self.in_turn, self.deferred = True, []
+        try:
+            return super().hear(text)
+        finally:
+            self.in_turn = False
+            todo, self.deferred = self.deferred, []
+            for clip in todo:
+                if self.cancel.is_set():  # the person cut in: their words come next, not the gesture
+                    _log_skip(clip, "the turn was cut")
+                    break
+                self.play_deferred(clip)
+
+    def said_this_turn(self) -> bool:
+        return bool(getattr(self, "_said_turn", None))
 
     def _state(self, readback: bool = True) -> str:
         c = self.cfg
@@ -68,6 +89,56 @@ class SocialBrain(Brain):
         notes = getattr(self, "sight_notes", None)
         seen = notes.line() if notes is not None else ""
         return out + (f"\n{seen}" if seen else "")
+
+
+def _log_skip(clip: str, why: str) -> None:
+    log.info("[voice] social  deferred %s not played: %s", clip, why)
+
+
+class DeferredActs:
+    """The session's skills, with `act(<gesture>)` held back when the brain asks for it before saying anything this
+    turn (Gemma 4 often answers a line after a gesture turn with the gesture call alone, then the words in a second
+    decision: 3 of 3 on the Mac, 12-11 dry run and repro; played at once, the gesture ran its whole length before the
+    words, 12 s of silence in the twin). Held back, the receipt says so, the brain writes its words, and the gesture
+    plays as the turn ends (with the words, which the voice is speaking by then). Anything else: the wrapped skills'."""
+
+    def __init__(self, skills, brain, cfg: Dict):
+        object.__setattr__(self, "_sk", skills)
+        object.__setattr__(self, "_brain", brain)
+        object.__setattr__(self, "_cfg", cfg)
+
+    def act(self, clip: str):
+        b = self._brain
+        if clip in b.tb.clips and b.in_turn and not b.said_this_turn():
+            from roplay.storage.schemas import Receipt
+
+            b.deferred.append(clip)
+            log.info("[voice] social  %s asked before any words: it plays with them", clip)
+            return Receipt(tool="act", args={"clip": clip}, status="done",
+                           say=self._cfg["deferred_receipt"].format(clip=clip))
+        return self._sk.act(clip)
+
+    def __getattr__(self, name: str):
+        return getattr(self._sk, name)
+
+    def __setattr__(self, name: str, value) -> None:
+        setattr(self._sk, name, value)
+
+
+def defer_gestures(brain: SocialBrain, cfg: Dict) -> None:
+    """Install DeferredActs over the session's skills (after the gesture player wrapped them); session.yaml
+    `gesture_with_words` off: nothing changes."""
+    if not cfg.get("gesture_with_words", True):
+        return
+    inner = brain.tb.skills
+    brain.tb.skills = DeferredActs(inner, brain, cfg)
+
+    def play(clip: str):
+        r = inner.act(clip)
+        log.info("[voice] social  %s played with the words: %s (%s)", clip, getattr(r, "status", "?"),
+                 str(getattr(r, "say", ""))[:120])
+        return r
+    brain.play_deferred = play
 
 
 def social_system_prompt(role, persona, gestures: List[str], cfg: Dict) -> str:
@@ -200,6 +271,7 @@ class SocialLive:
         t.gestures = gesture_seam.attach(brain, robot, sk, meas, cfg, real=arm == "real", player=player,
                                          head_owner=getattr(t, "head_owner", None))
         offer_gestures(brain, t.gestures.names, cfg)
+        defer_gestures(brain, cfg)  # a gesture asked before any words plays with them, not before (DeferredActs)
         brain.body_moving = playing
         reflex.moving = lambda: bool(getattr(sk, "activity", "")) or playing()
         log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,

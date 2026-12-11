@@ -121,7 +121,7 @@ def build(out: Path, persona: str = "default", still: Path = STILL, walker_m: fl
     from roplay.sim.tabletop import load, to_scene
     from roplay.social import gesture_seam
     from roplay.social.near_twin import WALKER_PREFIX, walker_choreography
-    from roplay.social.session_live import offer_gestures, social_brain
+    from roplay.social.session_live import defer_gestures, offer_gestures, social_brain
     from roplay.social.speech_sight import SeeingDecider, load_session_config
     from roplay.social.twin_person import ClipRef, Choreography, TwinPerson, load_clip, place
     from roplay.orchestrator.table_bench import SCENE
@@ -173,6 +173,7 @@ def build(out: Path, persona: str = "default", still: Path = STILL, walker_m: fl
     g = gesture_seam.attach(brain, robot, sk, meas, cfg, real=False)
     # the gestures offered: as on the robot, a chosen set (the robot offers only those cleared for it); None: the registry's
     offer_gestures(brain, [n for n in g.names if gestures is None or n in gestures], cfg)
+    defer_gestures(brain, cfg)
     body = g.handle
     state["body"] = body
     brain.body_moving = g.playing

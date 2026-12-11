@@ -47,6 +47,14 @@ gestures:
   real_player: roplay.runtime.g2.real_gestures:attach_real_gestures
   registry: ~/roplay_data/gestures/registry_modular   # sight.yaml gesture_registry ($ROPLAY_GESTURE_REGISTRY)
 
+# --- a gesture goes with the words (roplay.social.session_live.DeferredActs) -----------------------------------------
+# After one turn with a line + a gesture, Gemma 4 answered the next line with the gesture call alone (no words) 3 of 3
+# times (Mac, 12-11 repro), and the brain asked again for the words after the gesture had played: 12 s of silence in
+# the twin dry run. On: such a gesture is held back (its receipt below), the words are decided, and it plays as the
+# turn ends, while the voice speaks them. A gesture that comes with words plays as before.
+gesture_with_words: true
+deferred_receipt: "{clip} starts together with your words."
+
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
 # ~6 s (Mac; more on the Thor) for its twin rehearsal. Uses the player's own reuse (RealGestures._cached).

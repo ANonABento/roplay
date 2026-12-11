@@ -145,6 +145,9 @@ the variable in the console's environment however you start it). A console resta
 
 ## 7. Numbers to expect (Mac bench and twin dry run, 12-11; Thor times ESTIMATED)
 
-See docs/research/brain_skills_design.md, "Social session (checkpoint 1.5)": the finger and visual accuracy with and
-without the picture, the added time per turn (Thor est. ~0.17 s: one image's ViT 74 ms + its 262 tokens' prefill
-~68 ms + overhead), the dry run's table.
+See docs/research/brain_skills_design.md, "Social session (checkpoint 1.5)". In short (Gemma 4 on the Mac, local
+stills): with the head frame, people's raised fingers 5/5, held things / colours / people counted 6/6; a robot-hand
+proxy 8/16 (often one too many: watch for that on real hands); without the frame 0/28 (it says it can't see). The frame
+adds ~0.17 s per turn on the Thor (ESTIMATE: one image's ViT 74 ms + its 262 tokens' prefill ~68 ms + overhead);
++0.96 s first words on the Mac. "Can you dance?" -> "I'm afraid I can't do that yet" (+ shake_head) when no dance is
+offered.
