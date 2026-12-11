@@ -25,6 +25,7 @@ def main() -> None:
     ap.add_argument("--repo", required=True, help="the MLX model (a local path or a public HF repo already cached)")
     a = ap.parse_args()
 
+    import mlx.core as mx
     from mlx_vlm import apply_chat_template, generate, load
 
     t0 = time.perf_counter()
@@ -45,6 +46,7 @@ def main() -> None:
         t1 = time.perf_counter()
         r = generate(model, proc, prompt, image=images or None, max_tokens=int(req.get("max_tokens", 40)),
                      temperature=0.0, verbose=False)
+        mx.clear_cache()  # this Mac is shared and has 24 GB: give the buffers back between glances
         out.write(json.dumps({"text": r.text, "s": round(time.perf_counter() - t1, 4),
                               "prompt_tokens": r.prompt_tokens, "gen_tokens": r.generation_tokens,
                               "prompt_tps": round(r.prompt_tps, 1), "gen_tps": round(r.generation_tps, 1),

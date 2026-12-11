@@ -265,13 +265,15 @@ class MlxGlanceWorker:
         env = {**os.environ, "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1"}
         env.pop("HF_TOKEN", None)
         env.pop("HUGGING_FACE_HUB_TOKEN", None)
-        self.proc = subprocess.Popen([str(py), str(WORKER), "--repo", repo], stdin=subprocess.PIPE,
-                                     stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env, text=True)
+        self.tmp = Path(tempfile.mkdtemp(prefix="glance_"))
+        self.err = self.tmp / "worker.log"
+        with self.err.open("w") as err:
+            self.proc = subprocess.Popen([str(py), str(WORKER), "--repo", repo], stdin=subprocess.PIPE,
+                                         stdout=subprocess.PIPE, stderr=err, env=env, text=True)
         ready = self._read(WORKER_START_S)
         if not ready.get("ready"):
             raise RuntimeError(f"the glance worker did not start: {ready}")
         self.load_s = float(ready.get("load_s", 0.0))
-        self.tmp = Path(tempfile.mkdtemp(prefix="glance_"))
 
     def _read(self, timeout_s: float) -> Dict:
         import select
@@ -281,7 +283,8 @@ class MlxGlanceWorker:
             raise TimeoutError(f"the glance worker gave nothing in {timeout_s:g} s")
         line = self.proc.stdout.readline()
         if not line:
-            raise RuntimeError("the glance worker ended")
+            tail = self.err.read_text()[-600:] if self.err.exists() else ""
+            raise RuntimeError(f"the glance worker ended: {tail}")
         return json.loads(line)
 
     def ask(self, jpegs: Sequence[bytes], system: str, prompt: str, max_tokens: int) -> VlmReply:
@@ -335,7 +338,11 @@ class OllamaVlm:
                          "gen_s": float(r.get("eval_duration", 0)) / 1e9})
 
     def close(self) -> None:
-        pass
+        """Unload the model from the server (keep_alive 0): this Mac is shared."""
+        try:
+            _post(self.url.replace("/api/chat", "/api/generate"), {"model": self.model, "keep_alive": 0}, 30.0)
+        except Exception:  # noqa: BLE001 -- the server may be gone: nothing to free then
+            pass
 
 
 class OpenAIVlm:
