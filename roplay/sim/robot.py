@@ -57,14 +57,16 @@ class SimRobot:
                  profile: EmbodimentProfile | str = "agibot_g2_omnipicker",
                  viewer: Any = None, realtime: bool = False, sensor_noise: bool = True,
                  obstacle_stop: bool = True, scene: Optional[Scene] = None,
-                 start_joints: Optional[Dict[str, float]] = None):
+                 start_joints: Optional[Dict[str, float]] = None, scene_extras: Sequence[Any] = ()):
         """scene: a given world (e.g. roplay.sim.tabletop) instead of a generated booth;
-        start_joints: joint angles over the ready pose (e.g. the real robot's, to rehearse from them)."""
+        start_joints: joint angles over the ready pose (e.g. the real robot's, to rehearse from them);
+        scene_extras: callables f(spec) adding more to a given scene before it is compiled (scene_extras of
+        build_scene; none by default)."""
         self.profile = load_profile(profile) if isinstance(profile, str) else profile
         self.scene: Scene
         if scene is not None:
             self.scene = scene
-            self.m, self.d = build_scene(scene, self.profile, start_joints)
+            self.m, self.d = build_scene(scene, self.profile, start_joints, extras=scene_extras)
         else:
             self.scene, self.m, self.d = build(seed, venue, start, self.profile)
         self.viewer, self.realtime = viewer, realtime

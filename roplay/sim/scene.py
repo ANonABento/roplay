@@ -719,9 +719,10 @@ def robot_ctrl(m: mujoco.MjModel, profile, scene: Scene, overrides=None) -> np.n
     return ctrl
 
 
-def build_scene(scene: Scene, profile=None, joints=None):
+def build_scene(scene: Scene, profile=None, joints=None, extras=()):
     """Compiled model + data for a given scene, robot at the ready pose (or `joints` over it, e.g.
-    the real robot's joints right now), items settled."""
+    the real robot's joints right now), items settled. `extras`: callables f(spec) that add more to the world
+    before it is compiled (e.g. roplay.social.twin_person's animated person); none by default."""
     from roplay.embodiment.profile import load_profile
     from roplay.sim.g2_model import add_grip_pairs, load_model
     from roplay.sim.view import add_stage, settle
@@ -730,6 +731,8 @@ def build_scene(scene: Scene, profile=None, joints=None):
     spec = load_model()
     add_stage(spec)
     add_scene(spec, scene)
+    for add in extras:
+        add(spec)
     # each item's own friction reaches the grip (pad x item contact pairs; g2_model.add_grip_pairs)
     add_grip_pairs(spec, {it.name: it.friction for it in scene.items})
     m = spec.compile()
