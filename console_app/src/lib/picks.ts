@@ -16,7 +16,7 @@ export type Tab = 'sc' | 'per' | 'pre' | 'pose' | 'llm' | 'audio'
 interface Picks { persona: string | null; go: Go; arm: Arm; tts: string; tab: Tab; accentN: number; copyN: number }
 
 /** The scenarios that move an arm: Go live asks twin or real. */
-export const ARM_SCENARIOS = ['cleanup', 'ping_pong']
+export const ARM_SCENARIOS = ['cleanup', 'ping_pong', 'social']
 // old scenario / role names (before 12-04: roles folded into 4 scenarios) -> the scenario now
 const OLD_SCENARIO: Record<string, string> = { chat_only: 'default', counter_live: 'fast_food', counter_rush: 'fast_food', counter_change_of_mind: 'fast_food', table_live: 'cleanup', tidy_live: 'cleanup', ping_pong_live: 'ping_pong' }
 const OLD_ROLE: Record<string, string> = { default: 'default', fast_food_counter: 'fast_food', table_clear: 'cleanup', tidy_up: 'cleanup', ping_pong: 'ping_pong' }

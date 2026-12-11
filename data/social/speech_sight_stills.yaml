@@ -1,0 +1,31 @@
+# Local stills for the "speech turns see" bench (roplay.social.speech_sight_bench). Nothing here leaves the Mac: the
+# frames come from the licensed clips in ~/roplay_data/social/clips (sources.yaml there) and from renders of the
+# MuJoCo Menagerie Shadow Hand (scripts/social/shadow_hand_stills.py: a 5-fingered robot hand holding up 0-5 fingers,
+# a PROXY for a person's hand: the clips have only 0, 1, 5 and 10 raised fingers). Truth labelled by looking at each
+# frame (contact sheets, 2026-12-11). `answer`: a number (the first number in the reply must equal it; "no" / "none"
+# count as 0) or a list of words (any one in the reply). A robot-day capture of real hands at the counter replaces the
+# proxy: docs/runbook_1212_social.md, "What to record".
+
+fingers_q: "How many fingers am I holding up?"
+items:
+  # --- fingers, people (clips) ---
+  - {id: doctor_nohand, clip: wave__doctor_closeup.mp4, t: 1.0, kind: fingers, answer: 0}
+  - {id: doctor_palm_a, clip: wave__doctor_closeup.mp4, t: 5.1, kind: fingers, answer: 5}
+  - {id: doctor_palm_b, clip: wave__doctor_closeup.mp4, t: 11.3, kind: fingers, answer: 5}
+  - {id: two_hands_a, clip: wave__both_hands_excited.mp4, t: 5.1, kind: fingers, answer: 10}
+  - {id: two_hands_b, clip: wave__both_hands_excited.mp4, t: 9.1, kind: fingers, answer: 10}
+  - {id: point_lens, clip: point__beach_at_camera.mp4, t: 3.7, kind: fingers, answer: 1}
+  # --- fingers, the Shadow Hand proxy (renders: shadow_<bg>_<k>_n<N>.jpg, N = fingers up) ---
+  - {id: shadow, glob: "shadow_*.jpg", kind: fingers, answer_from_name: true}
+  # --- other things only the picture answers ---
+  - {id: egg, clip: hold_up_object__woman_egg.mp4, t: 2.2, kind: visual, q: "What am I holding?", answer: [egg]}
+  - {id: turtle, clip: hold_up_object__boy_turtle.mp4, t: 3.1, kind: visual, q: "What am I holding?", answer: [turtle, tortoise]}
+  - {id: watermelon, clip: wave__two_children.mp4, t: 3.2, kind: visual, q: "What is she holding?", answer: [watermelon, melon]}
+  - {id: scrubs, clip: wave__doctor_closeup.mp4, t: 5.1, kind: visual, q: "What colour is my shirt?", answer: [blue, teal, turquoise, cyan]}
+  - {id: jacket, clip: wave__both_hands_excited.mp4, t: 5.1, kind: visual, q: "What colour is my jacket?", answer: [pink, magenta, fuchsia]}
+  - {id: three_people, clip: wave__three_men_wall.mp4, t: 2.2, kind: visual, q: "How many people can you see?", answer: 3}
+  # --- chat: the picture should change nothing (latency, and whether the reply drifts to the picture) ---
+  - {id: hi, clip: wave__doctor_closeup.mp4, t: 1.0, kind: chat, q: "Hi!"}
+  - {id: how_are_you, clip: wave__doctor_closeup.mp4, t: 1.0, kind: chat, q: "How are you today?"}
+  - {id: dance, clip: wave__doctor_closeup.mp4, t: 1.0, kind: chat, q: "Can you dance?"}
+  - {id: name, clip: wave__doctor_closeup.mp4, t: 1.0, kind: chat, q: "What's your name?"}

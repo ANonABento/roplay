@@ -624,6 +624,29 @@ def _build_brain(args, prof, face, ending=None):
             respond.job_items = table.item_words  # a stop / item word reaches a job with no reply attached too
             if ending is not None:
                 _close_on_exit(table, respond, ending)
+        elif args.scenario == "social":  # checkpoint 1.5: chat, sight, gestures, no table (roplay.social.session_live)
+            from roplay.models.registry import make
+            from roplay.orchestrator.decider import PrefetchDecider
+            from roplay.social.session_live import SocialLive
+
+            dec = PrefetchDecider(make("decider", url=args.decider_url, timeout=DECIDER_TIMEOUT_S))
+            try:
+                if args.speed == "operator":  # the console's speed setting, as the table session (speed_policy D1)
+                    os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
+                table = SocialLive.open(prof or args.persona, dec, arm=args.arm, scene_path=args.table_scene)
+            except Exception as e:  # noqa: BLE001 -- no GDK, gate closed: don't start talking
+                logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
+                step("arm", f"{type(e).__name__}: {e}")
+                sys.exit(1)
+            g = table.gestures
+            step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else "")
+                 + f"; gestures ({g.kind}): {', '.join(g.names) or 'none: ' + g.why}"
+                 + f"; sight {'on' if table.sight is not None else 'off'}, speech turns "
+                 + ("see" if table.seeing is not None else "text only"))
+            respond = BrainVoice(table.brain)
+            respond.job_items = table.item_words
+            if ending is not None:
+                _close_on_exit(table, respond, ending)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
             from roplay.models.registry import make
             from roplay.orchestrator.decider import PrefetchDecider

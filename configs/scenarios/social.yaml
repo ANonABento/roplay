@@ -1,0 +1,26 @@
+# Checkpoint 1.5 (docs/roadmap.md "Plan 12-11"): social interaction, no table task. A person walks up and talks;
+# the robot chats, answers about what its head camera sees, gestures as it sees fit, and reacts to a close wave or
+# bow through the glance (sight turns, near gate). Code: roplay/social/session_live.py; numbers and switches:
+# configs/social/session.yaml. Arm: twin = a simulated robot (gestures in the twin only; no head camera frames of a
+# person there); real = the G2 (the console's speed setting and its warning, the dead-man, every gesture rehearsed
+# by the gesture player before it plays). Sight turns and seeing speech turns are on in this scenario only.
+scenario_id: social
+display_name: Social
+summary: Talk with the robot; it sees you through its head camera, answers about what it sees and gestures. No table task.
+job:
+  system_prompt: >-
+    You are a friendly humanoid robot standing at a counter. The person in front of you came to talk with you.
+    Chat with them naturally and answer their questions. Stay in character.
+  greeting: "Hi there! Nice to see you."
+  menu: {}
+  deliver: none
+  finish: none
+  words: {request: request, items: things, who: person}
+  rules: ""
+  vocab: []
+  hotwords: []
+options:
+  brain: tools
+  arm: twin                    # Go live's default; Setup picks twin / real
+  greet: auto
+  table_scene: data/robot/a4/demo_table.yaml   # the real robot's mirror (gestures are rehearsed against the counter)

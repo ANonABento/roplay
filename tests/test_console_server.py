@@ -621,7 +621,7 @@ def test_setup_words(console, tmp_path):
     rookie = next(p for p in c.personas if p["id"] == "rookie")
     w = [x.lower() for x in rookie["words_by_scenario"]["fast_food"]]
     assert "frosty" in w and "burger" not in w and "cheeseburger" in w
-    assert set(rookie["words_by_scenario"]) == {"default", "fast_food", "cleanup", "ping_pong"}
+    assert set(rookie["words_by_scenario"]) == {"default", "fast_food", "cleanup", "ping_pong", "social"}
     assert any(m["t"] == "personas" for m in ws.sent)
     run({"cmd": "words", "role": "fast_food_counter", "add": ["burger"], "remove": ["Frosty"]})  # an old console: both undone
     assert json.loads((tmp_path / "words.json").read_text()) == {"fast_food": {"add": [], "remove": []}}
@@ -813,6 +813,24 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
     assert "--arm" not in c.go_args("rookie", c.scenario_for("fast_food"), "real")  # no arm there
     a = c.go_args("rookie", c.scenario_for("ping_pong"), "twin")
     assert a[a.index("--arm") + 1] == "twin" and "--table-scene" not in a
+
+
+def test_go_live_social_session(console, monkeypatch):
+    """The social session (checkpoint 1.5): Setup's arm, the tool brain, the real arm at Setup's speed with the same
+    loud note as the table session; no eyes, no ready plans."""
+    c, ws, gate, run = console
+    calls = []
+    monkeypatch.setattr(c, "live_sh", lambda *a: calls.append(a) or (0, "ok"))
+    a = c.go_args("rookie", c.scenario_for("social"), "twin")
+    assert a[a.index("--scenario") + 1] == "social" and a[a.index("--brain") + 1] == "tools"
+    assert a[a.index("--arm") + 1] == "twin" and "--speed" not in a and "--eyes" not in a
+    run({"cmd": "golive", "scenario": "social", "persona": "rookie", "arm": "real"})
+    a = list(calls[-1])
+    assert a[a.index("--arm") + 1] == "real" and a[a.index("--speed") + 1] == "operator"
+    assert a[a.index("--table-scene") + 1].endswith("demo_table.yaml") and "--eyes" not in a and "--ready-plans" not in a
+    assert c.session_msg()["arm"] == "real"
+    msgs = [m.get("line", {}).get("msg", "") for m in ws.sent]
+    assert any(x.startswith("FAST SPEED (operator only)") for x in msgs)
 
 
 def test_console_page_served_when_built(console, monkeypatch, tmp_path):

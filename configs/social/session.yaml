@@ -1,0 +1,68 @@
+# The social session (checkpoint 1.5, docs/roadmap.md "Plan 12-11"): voice, brain, sight lane, gestures and chat, no
+# table task. Code: roplay/social/session_live.py (SocialLive, the live session the console starts with scenario
+# `social`), roplay/social/speech_sight.py (speech turns see the newest head frame), roplay/social/gesture_seam.py
+# (who plays `act` on this robot). The job's own words (prompt, greeting, rules): configs/scenarios/social.yaml.
+# Evidence for the numbers below: docs/research/brain_skills_design.md, "Social session: speech turns that see"
+# (2026-12-11), results/social/speech_sight_1211.json.
+
+# --- what the brain may call -------------------------------------------------------------------------------------
+# Only `act` (a gesture): there is no table here, so no order / fetch / pick / place / look tool is offered. With no
+# gesture player on this robot (gesture_seam: nothing to play), `act` is not offered either: the brain then cannot
+# claim a move it did not make.
+tools: [act]
+
+# --- sight turns (the glance: roplay.orchestrator.sight, configs/social/sight.yaml) ---------------------------------
+# User decision 12-11: sight is ON in this mode only. $ROPLAY_SIGHT=0 still turns it off; every other session keeps
+# its own default (off on the real robot's voice path: roplay.voice.table_live).
+sight_default: true
+
+# --- speech turns see the newest head frame (roplay.social.speech_sight.SeeingDecider) -------------------------------
+speech_sight:
+  env: ROPLAY_SPEECH_SIGHT     # 1 / 0 over `default`
+  default: true                # ON in this mode (only): the bench below
+  # rule: which speech turns get the frame. `always` = every speech turn, all decisions of that turn (the same frame:
+  # the server's prefix cache keeps matching within the turn). `off` = none. (No keyword rule: the model decides what
+  # in the picture matters, user decision 12-11.) Chosen from the bench (results/social/speech_sight_1211.json):
+  # the added time per turn is small next to a turn (Thor est. ~0.15 s: one image's ViT + its prefill), and a cheaper
+  # rule (the model asks for a look with a tool, then a second decision) costs a whole extra decision on exactly
+  # the turns that need the picture.
+  rule: always
+  max_age_s: 1.5               # a frame older than this is not "now": none is attached (glance.yaml strip.span_s, the
+                               # glance's own look-back). The lane reads at near.rate_hz (10 Hz) while the head is free
+                               # and still, so a fresh frame is <= 0.1 s old; during a gesture or an eyes' look none is read
+  long_side_px: 640            # the head camera's own size (640 x 400): glance.yaml strip.long_side_px
+  jpeg_quality: 85             # glance.yaml strip.jpeg_quality
+  # the text that goes with the picture (before the person's words), and one line in the system prompt. Neither says
+  # what to do with it (no lean toward gestures or speech)
+  caption: "[camera] Your head camera's view as they finished speaking:"
+  system_line: "When the person speaks you also get a picture from your own head camera, taken as they finished."
+
+# --- gestures -------------------------------------------------------------------------------------------------------
+# The real robot's player is roplay.runtime.g2.gesture_player.attach_real_gestures (branch robot-gesture-play); the
+# twin's is the body lane (roplay.orchestrator.sight.attach_gestures). No player: no gestures offered (honest).
+gestures:
+  real_player: roplay.runtime.g2.gesture_player:attach_real_gestures
+  registry: ~/roplay_data/gestures/registry_modular   # sight.yaml gesture_registry ($ROPLAY_GESTURE_REGISTRY)
+
+# --- the system prompt's parts (roplay.social.session_live.social_system_prompt) ------------------------------------
+gestures_line: "Gestures you can play with `act`: {gestures}."
+no_gestures_line: "You cannot move your body in this session: no gestures are available."
+rules: |-
+  How you work:
+  - Speak by writing your short line as the reply text (never as a tool): one or two short sentences, each thing
+    said once. At most one tool call per reply, after the line.
+  - The gestures listed are the only ways you can move. If you are asked to do anything else with your body, say
+    honestly that you can't do that yet.
+  - Say only what you can really see; if the picture doesn't show it clearly, say so.
+  - Receipts tell you what really happened; trust them over what you expected.
+
+# --- the state block each request ends with (SocialBrain._state; a table session's is the order and the hand) ----
+# {body}: body_free / body_moving; {seen}: the sight notes' line when there is one (none since the near gate)
+state: "[state]\nYour body: {body}"
+body_free: "still (free to gesture)"
+body_moving: "moving (a gesture is playing)"
+
+# --- the real robot -------------------------------------------------------------------------------------------------
+# RealG2 needs a scene for its mirror (the twin a gesture is rehearsed in): the scenario's options.table_scene (run.py
+# --table-scene), the demo table: the counter in front of the robot is an obstacle a gesture must clear.
+arms: [right]                  # the skills' arm list (as TableLive); gestures name their own joints

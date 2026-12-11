@@ -106,7 +106,10 @@ HOME_CMD = os.environ.get("ROPLAY_HOME_CMD") or \
     f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'home.py')}"
 DRIVE_CMD = os.environ.get("ROPLAY_DRIVE_CMD") or \
     f"source ~/app/env.sh ~/app >/dev/null 2>&1; exec python3 {os.path.join(G2, 'drive.py')}"
-ARM_SCENARIOS = ("cleanup", "ping_pong")  # the scenarios that move an arm: Setup picks twin / real
+ARM_SCENARIOS = ("cleanup", "ping_pong", "social")  # the scenarios that move an arm: Setup picks twin / real
+# ... and those whose real arm runs at Setup's speed (--speed; the loud FAST SPEED note at Start session): the social
+# session's gestures run at the same setting as the table job's picks (12-11, safety review D1)
+SPEED_SCENARIOS = ("cleanup", "social")
 # what a session runs besides persona / scenario; the TTS is models.yaml's console choice (qwen3fast)
 VOICE_ARGS = f"--brain llm --tts {_model('tts', context='console')} --front board"
 # The brains Setup offers. "local" is the console's --llm (llama.cpp; Go live starts it); "edge" is
@@ -752,6 +755,10 @@ class Console:
                     if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
                         out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator"),
                                 "--ready-plans", self.settings.get("ready_plans", "off")]
+                elif sc["id"] == "social":  # the real robot's mirror (gestures rehearsed against the counter), Setup's speed
+                    out += ["--table-scene", opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
+                    if (arm or opts.get("arm") or "twin") == "real":
+                        out += ["--speed", self.settings.get("speed", "operator")]
         return out + ["--volume", str(self.settings["volume"]),
                       "--endpoint", opts.get("endpoint") or self.settings.get("endpoint") or _model("turn")]
 
@@ -2100,6 +2107,7 @@ class Console:
                 table_scene = fl.get("scene")
                 await self.send_all(self.note("Start session, real arm: the robot looks at the table (eyes) before each pick"
                                               + (f"; starting from {fl['scene']}" if fl.get("scene") else "")))
+            if sc["id"] in SPEED_SCENARIOS and (arm or (sc.get("options") or {}).get("arm")) == "real":
                 if self.settings.get("speed", "operator") == "operator":  # loud: the supervised fast default (D1)
                     await self.send_all(self.note(
                         "FAST SPEED (operator only): reaching up to 1.5 rad/s, arm points under 1.0 m/s. Only you, at the "
