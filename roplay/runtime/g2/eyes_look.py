@@ -589,9 +589,11 @@ class TwinEyes:
         return {ph: [h.oid for h in find(ov, seg, ph) if h.oid] for ph in phrases}
 
     def look(self, phrase: str, aim: Optional[Sequence[float]] = None, frames: Optional[int] = None,
-             timeout_s: Optional[float] = None) -> LookResult:
+             timeout_s: Optional[float] = None, side: Optional[Sequence[str]] = None,
+             sweep: Optional[bool] = None) -> LookResult:
         """aim: (head turn, head pitch) rad for this look (closer_look.head_aim); frames: depth frames (median).
-        timeout_s: not enforced here (the twin renders in-process, a few seconds)."""
+        timeout_s: not enforced here (the twin renders in-process, a few seconds). side / sweep: EyesProcess's
+        (the twin's head doesn't sweep: both are taken and unused)."""
         import yaml
 
         from roplay.perception.eyes.objects import RELATIONS, find, look_objects, to_tabletop

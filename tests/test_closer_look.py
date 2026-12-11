@@ -153,13 +153,13 @@ class _FakeEyes:
         self.root, self.first, self.item, self.spread, self.delay = root, first, item, spread, delay
         self.asked = []
 
-    def look(self, phrase, aim=None, frames=None, timeout_s=None):
+    def look(self, phrase, aim=None, frames=None, timeout_s=None, sweep=None):
         import yaml
 
         from roplay.runtime.g2.eyes_look import LookResult
         from roplay.sim.tabletop import load
 
-        self.asked.append(dict(phrase=phrase, aim=aim, frames=frames, timeout_s=timeout_s))
+        self.asked.append(dict(phrase=phrase, aim=aim, frames=frames, timeout_s=timeout_s, sweep=sweep))
         time.sleep(self.delay)
         m = load(self.first)
         m.item(self.item).pose_std = [self.spread, 0.0]
@@ -195,6 +195,7 @@ def test_take_merges_beside_the_first_look_bounded_and_timed(tmp_path, model_pro
     assert load(rep["scene"]).item("obj_8").pose_std == [0.009, 0.0]
     a = eyes.asked[0]
     assert a["frames"] == cl.FRAMES and a["aim"] == (rep["aim"]["yaw"], rep["aim"]["pitch"])
+    assert a["sweep"] is False  # no second side sweep (12-11): the merge keeps the first look's views
     # bounded: SLOW_LOOK_X x a look's time + the head there and back at its speed cap (+ settling)
     from roplay.voice.table_live import SLOW_LOOK_X
 
