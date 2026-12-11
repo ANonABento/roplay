@@ -722,6 +722,10 @@ def test_go_live_with_the_arm_picked_in_setup(console, monkeypatch, tmp_path):
     assert a[a.index("--table-scene") + 1] == str(look / "scene.yaml")  # the look, not the measured demo table
     c.session, c.busy = None, None  # (the next Start session: the last one is still Starting here)
     assert "--eyes" not in c.go_args("rookie", c.scenario_for("cleanup"), "twin")  # the twin: its own truth
+    assert a[a.index("--speed") + 1] == "operator"  # supervised fast default (12-10, D1) ...
+    assert "--speed" not in c.go_args("rookie", c.scenario_for("cleanup"), "twin")  # ... for the real arm only
+    msgs = [m.get("line", {}).get("msg", "") for m in ws.sent]
+    assert any(x.startswith("FAST SPEED (operator only)") for x in msgs)
     run({"cmd": "golive", "scenario": "cleanup", "persona": "rookie", "arm": "fast"})
     assert refused(ws, "golive")
     assert "--arm" not in c.go_args("rookie", c.scenario_for("fast_food"), "real")  # no arm there
@@ -971,3 +975,14 @@ def test_the_way_home_check_reads_the_joints_and_the_newest_look(console, monkey
     assert ok and "NOT checked" in why
     monkeypatch.setattr(c, "run_home_result", lambda what, pose, t=0: {"ok": True, "why": "at the start pose", "rc": 0})
     assert check() == (True, "already at the start pose")
+
+
+def test_a_real_arm_session_runs_at_operator_speed_by_default_and_can_be_set_back(console):
+    """12-10 safety review D1 (user: yes): supervised real-arm sessions run the class speeds (operator only near,
+    at the console with the e-stop) until a live obstacle watch sets the speed; Setup: speed = near for the caps."""
+    c, ws, gate, run = console
+    assert c.settings["speed"] == "operator"
+    run({"cmd": "set", "key": "speed", "value": "warp"})
+    assert refused(ws, "set") and c.settings["speed"] == "operator"
+    run({"cmd": "set", "key": "speed", "value": "near"})
+    assert c.settings["speed"] == "near" and c.load_settings()["speed"] == "near"  # saved in console.json

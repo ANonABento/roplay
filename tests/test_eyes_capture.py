@@ -305,11 +305,13 @@ def test_capture_view_can_sweep_without_a_second_shot_ahead():
     assert "--sweep" in es.REQUEST_FLAGS  # the warm worker takes it per look
 
 
-def test_the_session_sweeps_only_when_switched_on_and_never_on_an_aimed_look(monkeypatch):
+def test_the_session_sweeps_unless_switched_off_and_never_on_an_aimed_look(monkeypatch):
     from roplay.runtime.g2 import eyes_look as el
 
     monkeypatch.delenv("ROPLAY_EYES_SWEEP", raising=False)
-    assert el.sweep_yaws() is None and el.capture_flags(None, None, el.sweep_yaws()) == []  # off by default
+    assert el.sweep_yaws() == el.SWEEP_YAWS  # on by default since 12-10 (robot-checked)
+    monkeypatch.setenv("ROPLAY_EYES_SWEEP", "0")
+    assert el.sweep_yaws() is None and el.capture_flags(None, None, el.sweep_yaws()) == []
     assert el.sweep_yaws("1") == el.SWEEP_YAWS
     assert el.sweep_yaws("0.5, -0.5") == "0.500,-0.500"
     assert el.sweep_yaws("left") is None and el.sweep_yaws("2.0,-0.6") is None and el.sweep_yaws("0") is None

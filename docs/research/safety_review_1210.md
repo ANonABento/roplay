@@ -38,6 +38,9 @@ the arm moves, so anything that enters afterwards is invisible.
 - Until the watch exists: class speeds only in supervised sessions with the operator at the e-stop (today's
   operator-only flag). Proposal: make that the default for demo sessions, said loudly at START.
 **Decide:** the interim default (operator-only on in supervised sessions?), and building the watch next.
+**Done 12-10 (user: yes):** real-arm sessions from the console run `--speed operator` (ROPLAY_OPERATOR_ONLY=1:
+reaching up to 1.5 rad/s, arm points under 1.0 m/s), said loudly at Start session; Setup `speed = near` brings the
+NEAR caps back. The live obstacle watch is step 2.
 
 ### D2. The twin stops vetoing picks on worst-case physics
 **Now:** items rehearse at weight +1σ and friction −1σ (D16). For an unknown item that is about 2.2× the guessed
@@ -74,6 +77,7 @@ Time budgets use the head's real mean (~0.14 rad/s). To do: re-measure on the ro
 person or thing could be, so it is the general obstacle rule. The sweep shrinks it instead of loosening it.
 Then the targeted look for anything still blocked.
 **Decide:** yes / no.
+**Done 12-10:** on by default in live looks (`ROPLAY_EYES_SWEEP=0`: off), after the head re-measure.
 
 ### D5. Hand-speed caps along the grasp lines, from measured tracking
 **Now:** straight hand lines at 0.10 m/s, grasp lines 0.08, carry 0.12 (B12), "slow until the real arm's
