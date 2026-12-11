@@ -10,7 +10,7 @@
    {
     "grip": "r:side25@f2~",
     "ok": false,
-    "why": "too close: obj_4|table_work -0 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_4 to the bin: holding obj_4, holding still. (rehearsal gate: too close: obj_4|table_work -0 mm (needs 0) at discard:carry)"
+    "why": "drop failed: Missed obj_4 at lift: it slipped out. Gripper open, arm above the table."
    },
    {
     "grip": "r:side25@f2^7~",
@@ -86,11 +86,11 @@
     "pair": "arm_l_link3|body_link5"
    },
    "pick:close": {
-    "m": 0.0392,
+    "m": 0.0391,
     "pair": "arm_l_link3|body_link5"
    },
    "pick:lift": {
-    "m": 0.0392,
+    "m": 0.0391,
     "pair": "arm_l_link3|body_link5"
    },
    "discard:carry": {
@@ -146,7 +146,7 @@
   },
   "violations": [],
   "steps": 13500,
-  "checks": 2803,
+  "checks": 2804,
   "t_sim_s": 27.5,
   "traj_len": 618,
   "traj_q_end": [
@@ -211,28 +211,21 @@
   ]
  },
  "cube_right_1641/right": {
-  "ok": false,
-  "why": "too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop failed: Let go of obj_2 but it missed the bin; the hand is empty.",
-  "hits": [
-   "table_work|obj_2"
-  ],
-  "grip": "r:side25@f1^7~",
-  "drop": null,
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "grip": "r:side25@f1~",
+  "drop": "r:spot3",
   "tries": [
    {
     "grip": "r:side25@f1^12~",
     "ok": false,
-    "why": "too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_2 to the bin: holding obj_2, holding still. (rehearsal gate: too close: obj_2|table_work -0 mm (needs 0) at discard:carry)"
+    "why": "drop failed: Missed obj_2 at lift: it slipped out. Gripper open, arm above the table."
    },
    {
     "grip": "r:side25@f1~",
-    "ok": false,
-    "why": "touched: obj_2|table_work -7 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_2 to the bin: holding obj_2, holding still. (rehearsal gate: touched: obj_2|table_work -3 mm (needs 0) at discard:carry)"
-   },
-   {
-    "grip": "r:side25@f1^7~",
-    "ok": false,
-    "why": "too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop failed: Let go of obj_2 but it missed the bin; the hand is empty."
+    "ok": true,
+    "why": "done"
    }
   ],
   "min_world_m": {
@@ -241,27 +234,39 @@
     "pair": "gripper_r_outer_link4|bin"
    },
    "pick:reach": {
-    "m": 0.0287,
+    "m": 0.0285,
     "pair": "gripper_r_outer_link4|bin"
    },
    "pick:pre": {
-    "m": 0.063,
+    "m": 0.0577,
     "pair": "gripper_r_outer_link4|table_work"
    },
    "pick:grasp": {
-    "m": 0.0368,
+    "m": 0.0313,
     "pair": "gripper_r_outer_link4|table_work"
    },
    "pick:close": {
-    "m": 0.0333,
+    "m": 0.0274,
     "pair": "gripper_r_outer_link4|table_work"
    },
    "pick:lift": {
-    "m": 0.0333,
+    "m": 0.0274,
     "pair": "gripper_r_outer_link4|table_work"
    },
+   "discard:lower": {
+    "m": 0.0764,
+    "pair": "gripper_r_outer_link4|bin"
+   },
+   "discard:release": {
+    "m": 0.0765,
+    "pair": "gripper_r_outer_link4|bin"
+   },
+   "discard:rise": {
+    "m": 0.0788,
+    "pair": "gripper_r_outer_link4|bin"
+   },
    "discard:retreat": {
-    "m": 0.0288,
+    "m": 0.0287,
     "pair": "gripper_r_outer_link4|bin"
    },
    "home": {
@@ -271,8 +276,28 @@
   },
   "min_self_m": {
    "pick:pre": {
-    "m": 0.0387,
+    "m": 0.0386,
     "pair": "arm_r_link7|body_link5"
+   },
+   "discard:lower": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:release": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:rise": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "discard:retreat": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
+   },
+   "home": {
+    "m": 0.04,
+    "pair": "arm_l_link3|body_link5"
    }
   },
   "min_unseen_m": {
@@ -285,7 +310,7 @@
     "pair": "arm_r_link5|unseen space"
    },
    "pick:pre": {
-    "m": 0.029,
+    "m": 0.0247,
     "pair": "gripper_r_inner_link2|unseen space"
    },
    "pick:grasp": {
@@ -309,28 +334,11 @@
     "pair": "arm_r_link5|unseen space"
    }
   },
-  "violations": [
-   {
-    "stage": "discard:carry",
-    "pair": "obj_2|table_work",
-    "kind": "held",
-    "dist_m": -0.0,
-    "need_m": 0.0,
-    "t": 18.54
-   },
-   {
-    "stage": "discard:lower",
-    "pair": "obj_2|table_work",
-    "kind": "held",
-    "dist_m": -0.0,
-    "need_m": 0.0,
-    "t": 19.75
-   }
-  ],
-  "steps": 13640,
-  "checks": 2832,
-  "t_sim_s": 27.8,
-  "traj_len": 624,
+  "violations": [],
+  "steps": 13375,
+  "checks": 2776,
+  "t_sim_s": 27.2,
+  "traj_len": 612,
   "traj_q_end": [
    -1.383,
    -1.544,
@@ -359,35 +367,35 @@
     "pick:grasp:obj_2"
    ],
    [
-    10.16,
+    10.18,
     "pick:close:obj_2"
    ],
    [
-    11.84,
+    11.86,
     "pick:lift:obj_2"
    ],
    [
-    13.68,
+    13.62,
     "discard:carry:obj_2"
    ],
    [
-    18.56,
+    18.1,
     "discard:lower:obj_2"
    ],
    [
-    20.35,
+    19.81,
     "discard:release:obj_2"
    ],
    [
-    20.39,
+    19.85,
     "discard:rise:obj_2"
    ],
    [
-    21.39,
+    20.85,
     "discard:retreat:obj_2"
    ],
    [
-    27.48,
+    26.95,
     ""
    ]
   ]
@@ -427,23 +435,23 @@
     "pair": "gripper_l_camera_link|table_work"
    },
    "pick:lift": {
-    "m": 0.0553,
+    "m": 0.0549,
     "pair": "gripper_l_camera_link|table_work"
    },
    "discard:carry": {
-    "m": 0.0744,
+    "m": 0.0745,
     "pair": "arm_r_link5|table_work"
    },
    "discard:lower": {
-    "m": 0.0699,
+    "m": 0.0702,
     "pair": "gripper_l_camera_link|bin"
    },
    "discard:release": {
-    "m": 0.0699,
+    "m": 0.0702,
     "pair": "gripper_l_camera_link|bin"
    },
    "discard:rise": {
-    "m": 0.0703,
+    "m": 0.0704,
     "pair": "gripper_l_camera_link|bin"
    },
    "discard:retreat": {
@@ -500,8 +508,8 @@
    }
   },
   "violations": [],
-  "steps": 18465,
-  "checks": 3796,
+  "steps": 18455,
+  "checks": 3794,
   "t_sim_s": 37.4,
   "traj_len": 866,
   "traj_q_end": [
@@ -548,19 +556,19 @@
     "discard:lower:obj_4"
    ],
    [
-    25.46,
+    25.44,
     "discard:release:obj_4"
    ],
    [
-    25.5,
+    25.48,
     "discard:rise:obj_4"
    ],
    [
-    26.5,
+    26.48,
     "discard:retreat:obj_4"
    ],
    [
-    37.13,
+    37.11,
     ""
    ]
   ]
@@ -575,7 +583,7 @@
    {
     "grip": "r:side25@f2~",
     "ok": false,
-    "why": "too close: obj_4|table_work -0 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_4 to the bin: holding obj_4, holding still. (rehearsal gate: too close: obj_4|table_work -0 mm (needs 0) at discard:carry)"
+    "why": "drop failed: Missed obj_4 at lift: it slipped out. Gripper open, arm above the table."
    },
    {
     "grip": "r:side25@f2^7~",
@@ -658,12 +666,16 @@
    "discard:retreat": {
     "m": 0.04,
     "pair": "arm_r_link5|unseen space"
+   },
+   "home": {
+    "m": 0.0432,
+    "pair": "arm_r_link5|unseen space"
    }
   },
   "violations": [],
-  "steps": 13535,
-  "checks": 2810,
-  "t_sim_s": 27.6,
+  "steps": 13525,
+  "checks": 2809,
+  "t_sim_s": 27.5,
   "traj_len": 619,
   "traj_q_end": [
    -1.384,
@@ -705,23 +717,23 @@
     "discard:carry:obj_4"
    ],
    [
-    16.76,
+    16.72,
     "discard:lower:obj_4"
    ],
    [
-    18.19,
+    18.17,
     "discard:release:obj_4"
    ],
    [
-    18.23,
+    18.21,
     "discard:rise:obj_4"
    ],
    [
-    19.07,
+    19.05,
     "discard:retreat:obj_4"
    ],
    [
-    27.27,
+    27.25,
     ""
    ]
   ],
@@ -754,7 +766,7 @@
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "pick:reach": {
-    "m": 0.023,
+    "m": 0.0229,
     "pair": "gripper_l_camera_link|obstacle_seen_52"
    },
    "pick:pre": {
@@ -857,7 +869,7 @@
     "pair": "arm_r_link5|unseen space"
    },
    "discard:carry": {
-    "m": 0.0366,
+    "m": 0.029,
     "pair": "arm_r_link5|unseen space"
    },
    "discard:retreat": {
@@ -866,10 +878,10 @@
    }
   },
   "violations": [],
-  "steps": 25670,
-  "checks": 5285,
-  "t_sim_s": 51.8,
-  "traj_len": 1189,
+  "steps": 25555,
+  "checks": 5263,
+  "t_sim_s": 51.6,
+  "traj_len": 1183,
   "traj_q_end": [
    -1.384,
    -1.545,
@@ -926,47 +938,47 @@
     "pick:reach:obj_4"
    ],
    [
-    30.34,
+    30.26,
     "pick:pre:obj_4"
    ],
    [
-    31.38,
+    31.3,
     "pick:grasp:obj_4"
    ],
    [
-    32.71,
+    32.62,
     "pick:close:obj_4"
    ],
    [
-    34.19,
+    34.1,
     "pick:probe:obj_4"
    ],
    [
-    35.34,
+    35.25,
     "pick:lift:obj_4"
    ],
    [
-    36.34,
+    36.25,
     "discard:carry:obj_4"
    ],
    [
-    40.5,
+    40.41,
     "discard:lower:obj_4"
    ],
    [
-    41.95,
+    41.86,
     "discard:release:obj_4"
    ],
    [
-    41.99,
+    41.9,
     "discard:rise:obj_4"
    ],
    [
-    42.83,
+    42.74,
     "discard:retreat:obj_4"
    ],
    [
-    51.54,
+    51.31,
     ""
    ]
   ],
