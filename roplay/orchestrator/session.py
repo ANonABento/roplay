@@ -9,7 +9,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import List, Optional, Sequence, Tuple
+from typing import Callable, List, Optional, Sequence, Tuple
 
 from roplay.orchestrator.brain import Brain, Turn
 from roplay.orchestrator.decider import Decider
@@ -18,6 +18,8 @@ from roplay.orchestrator.tools import ToolBox
 from roplay.orchestrator.world import WorldState
 from roplay.persona import load_persona
 from roplay.role import load_role
+
+IDLE_STEP_S = 0.1  # s: the idle loop's step while idle hooks run (the pose gate's 10 Hz)
 
 
 @dataclass
@@ -28,11 +30,16 @@ class Session:
     skills: object
     robot: object = None
     turns: List[Turn] = field(default_factory=list)
+    # called with the time while idle, at least every IDLE_STEP_S (the sight lane, deferred gestures:
+    # roplay.orchestrator.sight.attach_twin); none: the loop is exactly as before
+    idle_hooks: List[Callable[[float], None]] = field(default_factory=list)
 
     def run(self, timeout: float = 900.0) -> List[Turn]:
         sk, ears = self.skills, self.customer.ears
         while sk.now() < timeout:
             self.customer.poll(sk.now(), getattr(sk, "activity", ""))
+            for h in self.idle_hooks:
+                h(sk.now())
             lines = ears.take(sk.now())
             if lines:
                 self.reflex.mark_heard_while_idle()
@@ -43,7 +50,8 @@ class Session:
             nxt = [t for t in (ears.next_ready(), self.customer.next_time()) if t is not None]
             if not nxt:
                 break  # the rest of the script waits for something the robot isn't doing
-            sk.wait(max(0.05, min(nxt) - sk.now()))
+            step = max(0.05, min(nxt) - sk.now())
+            sk.wait(min(step, IDLE_STEP_S) if self.idle_hooks else step)
         return self.turns
 
     def hold_latencies(self) -> List[float]:
@@ -97,4 +105,7 @@ def twin_session(seed: int, persona: str, script: Sequence[Tuple[Trigger, str]],
     reflex = Reflex(customer, activity=lambda: sk.activity, on_hold=on_hold)
     r.reflex = reflex
     brain = Brain(tb, decider or OpenAIDecider(), rl, p, ears=customer.ears)
-    return Session(brain, customer, reflex, sk, r)
+    s = Session(brain, customer, reflex, sk, r)
+    from roplay.orchestrator.sight import attach_twin
+    attach_twin(s, r, r.scene, persona=persona)  # gestures through act; sight if a person is in the scene (sight.yaml)
+    return s

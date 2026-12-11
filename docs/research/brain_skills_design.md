@@ -1048,3 +1048,244 @@ E5. **Footage.** These clips are stock footage at camera height. Before trusting
   (W3).
 - `tests/test_brain_live_social.py::test_time_warp_pauses_and_resumes_on_the_same_path` fails in this worktree only
   because `third_party/genie_sim_robot_model` is not checked out here (the twin model can't rebuild); unrelated.
+
+## The glance is the brain: sight turns wired (2026-12-10)
+
+Branch `glance-wired` (off `g2-runtime` 89207c0, merged with its later head). User decisions of 12-10: the glance is
+the robot's social sense and it is a brain turn; the pose watcher is only its gate and the approached / left notes
+(its own wave / bow answers off); G = 2 s; skip a glance when nothing changed; a glance at once on a pose-gate event;
+the prompt variant "react only if it is meant for you" tried on the bench. Nothing ran on the robot or the Thor; no
+frame left this Mac (the models are local: MLX, MediaPipe).
+
+### What is wired
+
+```
+ head camera frames -> SightLane.tick (twin: the session's idle hook; live: its own thread, roplay.voice.sight_live)
+   pose model -> PoseGate (roplay.social.pose_gate): someone in view? triggers? approached / left -> notes
+   Scheduler (roplay.social.glance): a slot every G, or at once on a trigger; skipped while listening / deciding /
+            speaking / looking, 1 s after them, while the robot's own arms move, while a glance runs, 6 s after a
+            glance that reacted, with nobody in view, or (period slots) when nothing changed since the last glance
+   Strip: K = 3 JPEGs over 1.5 s -> Brain.see(strip) -> roplay.orchestrator.sight.see:
+       one decision of the brain's own decider: its system prompt and history + one user message (the frames, the
+       state block, the sight question); tools offered: act only (sight.yaml `tools`)
+       reply "nothing" -> nothing happens, the history is not touched
+       reply "say: <line> | saw: <what>" and/or "gesture: <name>" (or a native act call) -> the line is said, act
+       plays, the history gets text only:
+           user "[sight] You looked (3 frames, the last 1.5 s) and saw: <what>."  assistant <line> + act call  tool <receipt>
+   -> "[voice] sight {...}" log line (the console) + small copies of the strip in $ROPLAY_DATA/sight/<session>/
+```
+
+- **Brain** (`roplay/orchestrator/brain.py`, +12 lines): `Brain.see(strip)` (delegates to `sight.see`), and the state
+  block gets one more line, "Seen without you: 4 s ago a person came up to you", only when the lane has notes (no
+  notes: the prompt is byte for byte as before; tested). A sight turn makes at most one tool call and only `act`; any
+  other call the model writes is dropped and logged (`dropped`). The answer forms (below: why not free text) are
+  parsed by the harness; "| saw: ..." is never spoken, it goes into the history line. A sight turn is decided whole
+  (`decide`, not streamed).
+- **Switches** (`configs/social/sight.yaml`): `ROPLAY_SIGHT` (sight turns) and `ROPLAY_GESTURES` (act plays registered
+  gestures), `1` / `0`. Default ON in the twin session builders (`session.twin_session`, `table_job.table_session`:
+  one call, `sight.attach_twin`), OFF on the real robot's voice path (`voice/table_live.py`: `TableLive.open` calls
+  `sight_live.attach`, which does nothing unless `ROPLAY_SIGHT=1`). The tests run with both off (`tests/conftest.py`).
+  A twin with nobody in it gets no lane at all (no frame is rendered for it): on by default changes nothing on the
+  plain demo table; `table_session` with gestures on offers the registry's gestures to `act` and names them once in
+  the system prompt.
+- **Gestures through `act`** (twin): the builders wrap the skills object (`sight.GestureActs`) so `act(<registered
+  gesture>)` goes to the body lane (`next/body_lane.BodyLane.from_brain`: the gesture skill from the current pose, its
+  ways in and out, shrunk to fit; the persona's other clips go to the skills' own `act` as before). Gestures from
+  `~/roplay_data/gestures/registry_modular` (bow, look_around_head, nod, shake_head, thinking, wave; the `near` caps).
+  `tools.py`, `sim/skills.py`, `rehearsed.py` untouched. **On the real robot there is no gesture player**: the wrapper is
+  not installed when the robot does not see truth (RealG2), and `act` stays as it is today (recorded, no motion).
+- **The live path when switched on** (`roplay/voice/sight_live.py`): a daemon thread ticks the lane at 10 Hz; one lock
+  keeps a sight turn and a speech turn apart (a line heard while a glance runs waits for it: `on_conversation:
+  finish`); the voice loop's states come from `run.py` (`set_voice`: Interrupt.paused = listening, Interrupt.busy =
+  speaking, BrainVoice._busy = deciding; the eyes' lock = looking). **Not wired: a head-camera frame stream on the real
+  robot** (design W5): with `ROPLAY_SIGHT=1` on the real arm the session logs "no head-camera frame stream on the real
+  arm yet" and stays without sight. The twin arm of a live session uses the twin's own camera.
+- **Console**: `voicelog` reads `[voice] sight {json}` into `{"k": "sight", ...}`; the server serves the strip copies
+  at `/sight/<session>/<n>_<i>.jpg` from its own `--data` folder (name pattern checked; nothing else is served). The
+  conversation shows a dashed marker on the robot's side when a glance led to something ("saw | a man waving at me →
+  "Hello there!" + wave", with the glance's time and trigger); the Conversation pane's third view, **Sight**, lists
+  every glance (its three frames, the answer, the latency, who was in view, the change share, what started it), every
+  run of skipped glances with the reason ("skipped: no change ×3", "skipped: busy: speaking", "skipped: no person") and
+  the pose gate's notes. Files: `console_app/src/lib/sight.ts`, `pages/operate/Sight.tsx`, `conv.ts`,
+  `Conversation.tsx`, `ui/base.css`; tests `src/lib/sight.test.ts`, `tests/test_sight.py`.
+
+
+### When to glance: G, triggers, skip when nothing changed (clip bench)
+
+`roplay/social/trigger_bench.py`, results `results/social/glance_trigger_1210.json`. The same 32 real clips, rubric
+and Gemma 4 26B-A4B K = 3 answers as the glance section (the 1 s grid), plus 245 calls made at the exact times the
+replays needed off the grid (a triggered glance at 3.4 s; `<model>.exact.jsonl`). The live lane's own `Scheduler` and
+`PoseGate` are replayed on each clip at 10 Hz (cached MediaPipe heavy keypoints, cached 96 px thumbnails); each glance
+takes its ESTIMATED Thor time (0.7 s for "nothing", up to 1.3 s with a line), one in flight, the policy's cooldown and
+staleness. A range = the two phases of the 2 s clock (first slot at 1 s or 2 s). "GPU in view" = estimated glance time
+/ time someone is in view (5.6 min of the 6.5 min). New since the glance section: **no person in view, no glance** (the
+pose gate): it skipped 52 of the 360 G = 1 slots (24-28 at G = 2), and G = 2 catches 1-4/4 bows here, not 2-4/4 (in the
+worse phase the stage bow, the dark karate bow and the slow head bow fall between glances or on a "no person" slot:
+MediaPipe loses the far stage rows and the dark hall now and then).
+
+| config (prompt: base) | bows (4) | waves (6) | delay s, median | false alarms / min | wrong, all clips | aimed elsewhere (of 2) | glances / min | skipped: no change | GPU in view |
+|---|---|---|---|---|---|---|---|---|---|
+| G = 1 | 4/4 | 6/6 | 1.3 | 0.89 | 2 | 1 | 47.4 | - | 0.67 |
+| G = 2 | 1-4/4 | 6/6 | 1.7-2.3 | 0.44 | 1 | 1 | 23.1-25.4 | - | 0.32-0.36 |
+| G = 2 + skip (min share 0.0045) | 1-4/4 | 6/6 | 1.7-2.3 | 0.44 | 1 | 1 | 22.5-25.1 | 2-4 | 0.32-0.35 |
+| **G = 2 + rule triggers** (approached, hand up, head down) | 2-4/4 | 6/6 | **1.2-1.6** | 0.44 | 1 | 1 | 29.0-30.6 | - | 0.40-0.42 |
+| **G = 2 + rule triggers + skip** (the new default) | 2-4/4 | 6/6 | 1.2-1.6 | 0.44 | 1 | 1 | 28.6-30.3 | 2 | 0.40-0.42 |
+| G = 2 + all triggers (+ appeared, any big motion) | 3-4/4 | 5-6/6 | 1.4-2.3 | 0.44 | 1 | 2 | 39.4-41.3 | - | 0.53-0.55 |
+| G = 2 + all triggers + skip | 3-4/4 | 5-6/6 | 1.4-2.3 | 0.44 | 1 | 2 | 39.1-41.0 | 2 | 0.53-0.55 |
+
+Skip, threshold swept (G = 2 + skip; G = 2 + all triggers + skip gave the same catches at every share up to 0.05):
+
+| min share (pixels changed > 20 grey levels) | skipped (of ~155 slots) | bows | waves | glances / min | GPU in view |
+|---|---|---|---|---|---|
+| 0.0045 (a hand and forearm moving at 2 m: the default) | 2-4 | 1-4/4 | 6/6 | 22.5-25.1 | 0.32-0.35 |
+| 0.01 | 3-5 | 1-4/4 | 6/6 | 22.3-24.9 | 0.31-0.35 |
+| 0.02 | 9-10 | 1-4/4 | 6/6 | 21.6-24.0 | 0.30-0.34 |
+| 0.05 | 13-16 | 1-4/4 | 6/6 | 21.1-22.9 | 0.30-0.32 |
+| 0.1 | 19-22 | 1-3/4 | 6/6 | 20.2-22.0 | 0.28-0.31 |
+| 0.2 | 42-46 | 1/4 | 6/6 | 16.6-18.3 | 0.23-0.26 |
+
+What it says:
+- **Triggers buy speed and bows.** The watcher rules' own starts (approached, a hand going up, the head going down)
+  start a glance at once: delay 1.2-1.6 s instead of 1.7-2.3 s, the worse phase catches 2 bows instead of 1, for +25 %
+  glances (GPU in view 0.41 vs 0.34). G = 1 is still the best catcher (4/4, 1.3 s) at twice the GPU (0.67).
+- **"Appeared" and "any big motion" are not worth it**: MediaPipe re-finds people often (37 "appeared" on these clips)
+  and talking hands are big motions (85 "moved"): +65 % glances, a wave missed in one phase (walk-up goodbye: a triggered glance
+  was running when its slot came), and one more reaction to a bow aimed at someone else. Off by default (`glance_policy.yaml`).
+- **Skip when nothing changed costs nothing here and saves little here**: at the geometric threshold it skipped 2-4 of
+  ~155 slots and missed nothing; up to 0.05 it still missed nothing (13-16 skipped, GPU 0.30-0.32); at 0.1 it lost a
+  bow, at 0.2 three. Stock footage almost never stands still (handheld, tracking, people moving); the still clips
+  change by 0.2-7 % of the pixels over 2 s (`change_noise`). On the robot's fixed head camera at a quiet counter it
+  would skip far more; how much is a robot-day measurement (the Sight view shows every "skipped: no change").
+- False alarms did not change with any of it: the green-screen speaker talking into the lens gets "Hello! How can I
+  help you today?" in every configuration (one glance, cooldown after); with all triggers a seated doctor talking into
+  the camera got the same instead.
+
+### The prompt variant "react only if it is meant for you"
+
+Added as a variant in `configs/social/glance.yaml` (`variants.meant_for_you`; base = the 12-10 text byte for byte) and
+run over the whole 1 s grid (367 calls, Gemma K = 3, 26 min on this Mac):
+
+| prompt | config | bows | waves | delay | false / min | window wave (to someone else) | green-screen speaker greeted |
+|---|---|---|---|---|---|---|---|
+| base | G = 1 | 4/4 | 6/6 | 1.3 | 0.89 | reacted | yes |
+| meant_for_you | G = 1 | 2/4 | 5/6 | 1.7 | 0.44 | reacted | yes |
+| base | G = 2 | 1-4/4 | 6/6 | 1.7-2.3 | 0.44 | reacted | yes |
+| meant_for_you | G = 2 | 0-2/4 | 4-5/6 | 1.7-2.3 | 0.44-0.89 | reacted | yes |
+
+It fixes neither case it was meant for (the window wave is still answered; a person talking into the lens does face
+the camera, so it is "meant for you" by the prompt's own words) and it costs real catches (bows 4 -> 2, waves 6 -> 5
+at G = 1). **Kept: base** (`variant: base`). The variant stays in the file for the robot-day footage.
+
+### The sight turn's answer format (found on the twin, not benched)
+
+First wired as free text ("start with what you saw in square brackets, then your line and/or one gesture with act"):
+inside the brain's own request Gemma answered "nothing" to a twin person clearly waving at it in 6 of 6 tries (with and
+without the brain's system prompt, its tools and its state block; `scratchpad` ablation, the strip in the demo's
+`sight/` folder), while the benched glance prompt on the same three frames answered "gesture: wave". In the glance's
+one-line forms (`nothing` / `gesture: <name>` / `say: <line>`, plus "| saw: <what>") inside the brain's context it
+reacted. So a sight turn asks for those forms and the harness turns them into the turn's usual parts (the line said,
+`act(<gesture>)` called, both kept in the history as an assistant message with its tool call); a native tool call is
+still taken. The question comes after the state block (the frames, the state, then the question, as the glance). The
+brain-turn wording itself (`sight.yaml request`) was not re-run on the 32 clips: the bench numbers above are the
+standalone glance's.
+
+### The greeting demo with sight turns (twin)
+
+`python -m roplay.social.greeting --sense glance [--bow with_thanks|after_reply]` (`roplay/social/greeting_glance.py`):
+the demo table, the capsule person (CMU 141_27 walk, then CMU 111_37 wave, then CMU 111_02 bow after "Thank you"),
+speech scripted; speech turns by the stand-in decider (0.46 s each, as before); **sight turns by Gemma 4 26B-A4B on
+this Mac** (mlx-vlm's local OpenAI-style server, offline, `127.0.0.1` only), **each taking its estimated Thor time on
+the twin's clock** (`thor_sight_s`: published ViT and prefill for this model, our decode steps; 0.8 s for "nothing",
+1.5-1.8 s for a line), not the Mac's 12-49 s. The pose gate: MediaPipe heavy on the twin's own head-camera frames.
+Gestures: `registry_modular` at the near caps. Videos and timelines:
+
+| run | video (10 frames per twin s, played 3x) | timeline |
+|---|---|---|
+| bow while saying thank you | `~/roplay_data/social/greeting_glance_1210_with_thanks/greeting_glance.mp4` (538 frames, twin 54 s, wall 160 s) | `results/social/greeting_glance_1210_with_thanks_timeline.json` |
+| bow in silence after the reply | `~/roplay_data/social/greeting_glance_1210_after_reply/greeting_glance.mp4` (618 frames, twin 62 s, wall 270 s) | `results/social/greeting_glance_1210_timeline.json` |
+
+| twin s | what happened (run "after reply"; the other is the same up to 46 s) |
+|---|---|
+| 0.0-4.6 | the person walks up |
+| 1.3 | glance (period): `say: Hello! I am ready to help you. \| saw: a person standing in front of me` -> said at 3.07 (1.78 s est.) |
+| 5.6 | the person starts to wave; 6.4 the pose gate's hand-up trigger is held by the cooldown after the first reaction |
+| 7.37 | glance (trigger: hand_up): `say: I am ready to help!` -> said at 8.90: **the wave answered 3.3 s after it began, in words, no gesture** |
+| 9.9 | person: "Could you put the can in the bin, please?" -> order, fetch; the weather chat answered beside the pick (as before); no glance while the arm moves |
+| 44.7 | "Done, it's in the bin."; 46.3 "Thank you so much!"; 48.2 "You're welcome!" |
+| 49.4-50.4 | the bow (silent, after the reply); 50.72 glance (trigger: head_down): `nothing \| saw: a person standing in front of me`; 52.1, 53.5 the same |
+
+What it says:
+- **The wiring works end to end**: frames -> pose gate (in view, triggers) -> scheduler (skips while listening /
+  speaking / just after, "no change" 4x) -> the brain's own decider with the frames -> a spoken line -> the history
+  line; the console shows it (below).
+- **Gemma greeted in words and never chose a gesture** in these turns (both reactions were `say:`, the same in the two runs: temperature 0), and **did not
+  recognise the capsule figure's bow** (3 glances during and after it: "nothing"). The figure is a capsule body; the
+  bench's real bows were caught. Not tuned further on the twin (it is not the evaluation set).
+- **Conversation first hides a bow said with "thank you"**: in the first run the person bowed while speaking; every
+  slot in it was "busy: listening / speaking" or the quiet gap after, and the first glance after it (52.1) saw a
+  person standing. A thank-you is a speech turn: the brain answers it (it could add `act(nod)` there).
+- Gemma adds "| saw: ..." to "nothing" too (12 tokens instead of 2: ~0.5 s more per quiet glance on the Thor, est.).
+- Gestures through `act` in the twin were exercised by `tests/test_sight.py::test_twin_table_session_plays_a_registered_gesture`
+  (the table session, `act(nod)` -> the modular nod played from the crouch, 12.5 s of twin time), not by a sight turn.
+
+### The console (screenshots on a fake console, port 8812, replaying the "after reply" run)
+
+`scripts/social/sight_console_replay.py` turns a twin run into a console log (its speech, tools and the lane's own
+sight lines at their twin times; the strips served from the run's `sight/` folder); `scripts/console_sight_shots.py`
+takes the shots (headless Chrome). Shots (not in the repo): `/private/tmp/claude-501/s/651001242179/scratchpad/glance_ui/shots/`
+`operate_chat_top.jpg` (the conversation with the two "saw ... ->" markers), `operate_chat.jpg`, `operate_trace.jpg`,
+`operate_sight.jpg` / `operate_sight_top.jpg` (the Sight view: frames, answer, time "1.3 s est. (17.1 s here)", gate,
+change share, "skipped: no change"), `operate_sight_no_skips.jpg`. A replay has no live session, so the shots hide
+the console's "No session running" notice over the chat (the Sight view shows its list without it). An earlier
+layout check on a real clip with a canned brain: `glance_ui/dev_shots/` (dev only).
+
+### Switches and how to run
+
+| what | where | default |
+|---|---|---|
+| sight turns | `ROPLAY_SIGHT=1/0` (sight.yaml `env_sight`) | on in `twin_session` / `table_session` (a lane only when a person is in the twin), off in `TableLive.open` (the voice path, twin or real arm) |
+| gestures through act | `ROPLAY_GESTURES=1/0` | on in the twin builders; never on the real robot (no player) |
+| gesture registry | `ROPLAY_GESTURE_REGISTRY`, sight.yaml `gesture_registry` | `~/roplay_data/gestures/registry_modular` |
+| strip copies for the console | `ROPLAY_SIGHT_DIR`, else `$ROPLAY_DATA/sight` | none written when neither is set |
+| period, skip, triggers | `configs/social/glance_policy.yaml` | G = 2 s; skip at 0.0045; triggers approached, hand_up, head_down |
+| prompt variant | `configs/social/glance.yaml variant` | base |
+
+    python -m roplay.social.trigger_bench thumbs | fill | score --out results/social/glance_trigger_1210.json
+    python -m roplay.social.clip_bench glance gemma4-26b-a4b-mlx --k 3 --variant meant_for_you
+    python -m roplay.social.greeting --sense glance --bow after_reply --out ~/roplay_data/social/greeting_glance_1210_after_reply
+    pytest -q tests/test_sight.py          # 17, ~4 s (one plays a gesture in the twin); vitest src/lib/sight.test.ts
+
+### Not verified (sight turns)
+
+- Nothing ran on the robot or the Thor. Every Thor time is an estimate (published Edge-LLM ViT and prefill for this
+  model, our measured decode steps). Whether Edge-LLM takes images and tools in one request, keeps the brain's cached
+  prefix across a sight turn, and how a sight turn's GPU time affects a decision running next to it: the Thor checks
+  of the glance section, plus one new one: a sight turn as the brain's own request (the history and tools with three
+  images) against `:18090`.
+- The real robot has no head-camera frame stream for the lane (W5) and no gesture player; with `ROPLAY_SIGHT=1` on
+  the real arm the session says so and runs without sight. The live thread, the voice states and the lock were
+  exercised by unit tests and the twin only.
+- The bench numbers come from the standalone glance prompt on 32 stock clips (people at camera height, studio light),
+  replayed on the Thor estimate; the brain-turn sight request (sight.yaml) uses the same wording and answer forms plus
+  "| saw:", asked inside the brain's system prompt, history and tools: checked on twin strips and the two demo runs
+  only, not re-benched on the clips.
+- The live thread's lock, the voice states from run.py and the twin-arm frames in a live session ran only in unit
+  tests; no live voice session with ROPLAY_SIGHT=1 was started.
+- The change threshold is from geometry (a hand and forearm moving at 2 m), not measured on the robot's head camera:
+  its noise and auto-exposure decide how often "no change" really fires at the counter.
+- The twin demo's speech turns are the stand-in decider (`gold.py`); its sight turns are Gemma on this Mac with the
+  Thor estimate as twin time.
+
+### For the user (each with a recommendation)
+
+F1. **Triggers: the watcher rules' starts only** (approached, hand up, head down; set): 0.5-0.7 s sooner, +25 % glances.
+    "Appeared" and "any big motion" cost +65 % for nothing on these clips (off, one line each to turn on).
+F2. **Skip when nothing changed: kept at the geometric threshold** (0.0045). It saved 1-3 % of glances on stock
+    footage and missed nothing up to 0.05; measure on the robot's head camera at the counter before raising it.
+F3. **Prompt: base kept**; "only if it is meant for you" lost catches and fixed neither target case.
+F4. **A bow said with "thank you" is the speech turn's to answer** (conversation first blocks the glance while
+    they speak): recommend letting the brain's reply to thanks carry `act(nod)` / `act(bow)` when the persona would,
+    rather than glancing during speech.
+F5. **Gemma answered greetings in words, never with a gesture, in the brain's sight turns on the twin** (the bench's
+    standalone glance chose gestures 53 times in 365): check on robot-day footage before deciding whether a sight
+    turn should be nudged toward gestures (the line costs ~1 s of decode on the Thor, est.; a gesture name 2 tokens).

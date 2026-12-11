@@ -26,7 +26,7 @@ import urllib.request
 from collections import deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Deque, Dict, List, Optional, Protocol, Sequence, Tuple
+from typing import Callable, Deque, Dict, List, Optional, Protocol, Sequence, Tuple
 
 import numpy as np
 import yaml
@@ -64,11 +64,20 @@ def gesture_menu(folder: Optional[Path | str] = None, cfg: Optional[Dict] = None
 
 
 # --- the question and the answer --------------------------------------------------------------------------------
-def build_prompt(cfg: Dict, gestures: Dict[str, str], k: int, span_s: float) -> Tuple[str, str]:
-    """(system, user prompt) for a strip of k frames over span_s seconds."""
+def variant_text(cfg: Dict, variant: Optional[str] = None) -> str:
+    """The prompt variant's added words (configs/social/glance.yaml `variants`; "" for base or none)."""
+    name = variant or cfg.get("variant") or "base"
+    return str((cfg.get("variants") or {}).get(name, "") or "") if name != "base" else ""
+
+
+def build_prompt(cfg: Dict, gestures: Dict[str, str], k: int, span_s: float,
+                 variant: Optional[str] = None) -> Tuple[str, str]:
+    """(system, user prompt) for a strip of k frames over span_s seconds. `variant`: a name in `variants` (None: the
+    config's `variant`)."""
     k_text = cfg["k_text_one"] if k == 1 else cfg["k_text_many"].format(k=k, span=span_s)
     menu = "\n".join(f"- {n}: {s}" for n, s in gestures.items())
     system = cfg["system"].replace("{k_text}", k_text).replace("{gestures}", menu)
+    system = system.replace("{extra}", variant_text(cfg, variant))
     return system.strip(), cfg["prompt"]
 
 
@@ -206,6 +215,12 @@ class GlancePolicy:
     stale_after_s: float
     cooldown_s: float
     on_conversation: str
+    skip_no_change: bool = False
+    change: Dict = field(default_factory=dict)
+    refresh_s: Optional[float] = None
+    triggers: Dict = field(default_factory=dict)
+    trigger_gap_s: float = 0.0
+    trigger_hold_s: float = 0.0
     last_start: Optional[float] = None
     last_busy: Optional[float] = None  # when a skip_when state was last on
     in_flight: int = 0
@@ -232,6 +247,156 @@ class GlancePolicy:
         if answer.acts and self.last_act is not None and now - self.last_act < self.cooldown_s:
             return False, "cooldown"
         return True, "ok"
+
+
+def thumb(rgb: np.ndarray, side_px: int) -> np.ndarray:
+    """A small grey picture (uint8) with its long side `side_px`: what the change test compares."""
+    import cv2
+
+    h, w = rgb.shape[:2]
+    k = side_px / max(h, w)
+    small = rgb if abs(k - 1) < 1e-3 else cv2.resize(np.ascontiguousarray(rgb), (max(1, round(w * k)), max(1, round(h * k))),
+                                                     interpolation=cv2.INTER_AREA)
+    return small if small.ndim == 2 else cv2.cvtColor(small, cv2.COLOR_RGB2GRAY)
+
+
+class ChangeGate:
+    """Did anything change since the last glance? The share of thumbnail pixels that moved by more than
+    `pixel_delta` grey levels, the most of any strip frame against the last glance's newest frame
+    (configs/social/glance_policy.yaml `change`). No reference yet: everything changed."""
+
+    def __init__(self, cfg: Dict):
+        self.side = int(cfg.get("thumb_px", 96))
+        self.delta = float(cfg.get("pixel_delta", 20))
+        self.min_share = float(cfg.get("min_share", 0.0))
+        self.ref: Optional[np.ndarray] = None
+        self._rebase = False
+
+    def share(self, thumbs: Sequence[np.ndarray]) -> float:
+        if self.ref is None or not thumbs:
+            return float("inf")
+        out = 0.0
+        for th in thumbs:
+            if th.shape != self.ref.shape:
+                return float("inf")
+            d = np.abs(th.astype(np.int16) - self.ref.astype(np.int16))
+            out = max(out, float(np.mean(d > self.delta)))
+        return out
+
+    def changed(self, thumbs: Sequence[np.ndarray]) -> Tuple[bool, float]:
+        """(changed, share). Right after the robot's own arms moved (`arms_moved`) the newest view becomes the
+        reference and counts as unchanged: the arms' new place is not something the person did."""
+        if self._rebase and thumbs:
+            self.ref, self._rebase = thumbs[-1], False
+            return False, 0.0
+        s = self.share(thumbs)
+        return s >= self.min_share, s
+
+    def glanced(self, thumbs: Sequence[np.ndarray]) -> None:
+        if thumbs:
+            self.ref = thumbs[-1]
+
+    def arms_moved(self) -> None:
+        self._rebase = self.ref is not None
+
+
+@dataclass
+class Slot:
+    """A moment a glance was due (the period came round, or a pose-gate trigger): `go`, or why it was skipped."""
+
+    t: float
+    go: bool
+    why: str  # "period" / "trigger: <kind>" when it goes; the skip reason otherwise
+    trigger: str = ""
+    change: Optional[float] = None
+
+
+class Scheduler:
+    """When to glance (glance_policy.yaml), shared by the live sight lane and the bench replay (same rules, same order):
+    a slot comes every period (a fixed clock from the first step, or `phase`) or when a pose-gate trigger arrives (at
+    most one per `trigger_gap_s`, kept `trigger_hold_s` while blocked; a triggered glance is an extra one: the
+    period's clock goes on). A slot is skipped while the conversation has the GPU (or
+    within `quiet_after_s` of it), while the robot's own arms move, while a glance runs, with nobody in view, or
+    (period slots only, `skip_no_change`) when nothing changed since the last glance; else it goes. The caller says
+    when the glance it started is over (`done`)."""
+
+    def __init__(self, policy: GlancePolicy, phase: Optional[float] = None):
+        self.p = policy
+        self.change = ChangeGate(policy.change or {})
+        self.next_due: Optional[float] = phase
+        self.in_flight = 0
+        self.pending: Optional[Tuple[str, float]] = None  # (trigger kind, when)
+        self.last_trigger: Optional[float] = None
+        self.last_glance: Optional[float] = None
+        self.last_busy: Optional[float] = None
+        self.last_act: Optional[float] = None  # the last glance that led to a line or a gesture (`acted`)
+
+    def trigger(self, kind: str, now: float) -> bool:
+        """A pose-gate event: glance at once (rules allowing). False when within trigger_gap_s of the last one."""
+        if self.last_trigger is not None and now - self.last_trigger < self.p.trigger_gap_s - 1e-9:
+            return False
+        self.last_trigger, self.pending = now, (kind, now)
+        return True
+
+    def step(self, now: float, person: bool, states: Sequence[str] = (), arms_moving: bool = False,
+             thumbs: Optional[Callable[[], Sequence[np.ndarray]]] = None) -> Optional[Slot]:
+        """`thumbs()`: the strip's thumbnails now (asked only when the change test runs). None: nothing was due."""
+        p = self.p
+        if self.pending is not None and now - self.pending[1] > p.trigger_hold_s + 1e-9:
+            self.pending = None
+        if self.next_due is None:
+            self.next_due = now
+        period_due = now >= self.next_due - 1e-9
+        if period_due:  # the clock's next tick after now (a slot missed while stepping slowly is not made up)
+            while self.next_due <= now + 1e-9:
+                self.next_due += p.period_s
+        if not period_due and self.pending is None:
+            return None
+        busy = [s for s in states if s in p.skip_when]
+        why = ""
+        if busy:
+            self.last_busy = now
+            why = f"busy: {busy[0]}"
+        elif self.last_busy is not None and now - self.last_busy < p.quiet_after_s:
+            why = "quiet gap after the conversation"
+        elif p.blind_when_arms_move and arms_moving:
+            self.change.arms_moved()
+            why = "own arms moving"
+        elif self.in_flight >= p.max_in_flight:
+            why = "a glance is running"
+        elif self.last_act is not None and now - self.last_act < p.cooldown_s:
+            why = "cooldown after a reaction"
+        elif not person:
+            why = "no person"
+        if why:
+            if period_due:
+                return Slot(now, False, why)
+            return None  # a trigger waiting out the block (its hold lapses on its own)
+        trig = self.pending[0] if self.pending is not None else ""
+        share = None
+        if not trig and p.skip_no_change and thumbs is not None:
+            changed, share = self.change.changed(thumbs())
+            refresh = p.refresh_s is not None and self.last_glance is not None and now - self.last_glance >= p.refresh_s
+            if not changed and not refresh:
+                return Slot(now, False, "no change", change=share)
+        self.pending = None
+        self.last_glance = now
+        self.in_flight += 1
+        return Slot(now, True, f"trigger: {trig}" if trig else "period", trig,
+                    None if share is None or not np.isfinite(share) else share)
+
+    def done(self, thumbs: Sequence[np.ndarray] = ()) -> None:
+        """The glance started by the last go-slot is over; `thumbs`: its strip (the next change test's reference)."""
+        self.in_flight = max(0, self.in_flight - 1)
+        self.change.glanced(thumbs)
+
+    def acted(self, now: float) -> None:
+        """The glance just over led to a line or a gesture: none for cooldown_s (glance_policy.yaml)."""
+        self.last_act = now
+
+    def busy(self, now: float) -> None:
+        """The conversation had the GPU at `now` (a turn that just ended): the quiet gap starts from here."""
+        self.last_busy = now
 
 
 # --- the model -------------------------------------------------------------------------------------------------------

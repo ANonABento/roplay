@@ -138,6 +138,23 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .sys.arm.bad{border-color:var(--redLine);background:var(--redBg)}.sys.arm.bad b,.sys.arm.bad .tx>span{color:var(--redInk);font-weight:600}
 .sys.arm.stop{border-color:var(--amberLine);background:var(--amberBg)}.sys.arm.stop b,.sys.arm.stop .tx>span{color:var(--amberInk);font-weight:600}
 .sys.err{border-color:var(--redLine);background:var(--redBg)}.sys.err b{color:var(--redInk)}
+/* sight: a glance (a brain turn triggered by sight) that led to something, inline; and the Sight view's rows */
+.sys.sight{align-self:flex-end;max-width:90%;background:var(--sub);border-style:dashed;border-color:var(--personaLine)}
+.sys.sight b{color:var(--personaInk)}.sys.sight .tx{color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:12px}
+.sys.sight .c{font-size:11px;color:var(--mute)}
+.sg-log{gap:6px}
+.sg-row{font:12px var(--mono);color:var(--mute);border:1px solid var(--line);border-radius:var(--r);padding:4px 8px;display:flex;gap:8px;align-items:baseline;background:var(--card)}
+.sg-row .t{color:var(--faint);white-space:nowrap}.sg-row .sg-g{margin-left:auto;white-space:nowrap;color:var(--faint)}
+.sg-row.skip{background:none;border-style:dashed}.sg-row.note{background:none;border-color:transparent}
+.sg-row.glance{flex-direction:column;align-items:stretch;gap:6px;padding:6px 8px}
+.sg-row.glance .sg-hd{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}.sg-row .sg-hd b,.sg-row .sg-chip{white-space:nowrap}.sg-row.glance .sg-hd b{font-weight:600;color:var(--ink)}
+.sg-row.glance.acted{border-color:var(--personaLine);background:var(--personaBg)}.sg-row.glance.acted .sg-hd b{color:var(--personaInk)}
+.sg-row .sg-chip{font-size:11px;border:1px solid var(--line);background:var(--card);padding:0 4px;border-radius:3px}
+.sg-frames{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+.sg-frames img{width:100%;aspect-ratio:8/5;object-fit:cover;border-radius:3px;border:1px solid var(--line);background:var(--bg);display:block}
+.sg-frames.none{display:block;color:var(--faint);font-size:11px}
+.sg-row .sg-ans{display:flex;flex-direction:column;gap:2px}.sg-row .sg-ans .seen{color:var(--mute)}
+.sg-row .sg-ans .did{color:var(--ink);font-family:Inter,system-ui,sans-serif;font-size:13px}.sg-row .sg-ans.warn{color:var(--amberInk)}
 .heard{display:flex;align-items:center;gap:4px;padding:8px 12px;border-top:1px solid var(--line);flex-wrap:wrap;max-height:69px;overflow:hidden;flex:none}
 .word{font-size:12px;padding:0 8px;height:24px;display:inline-flex;align-items:center;border:1px solid var(--line);border-radius:3px;color:var(--mute)}
 .word.hit{color:var(--personaInk);border-color:var(--personaLine);background:var(--personaBg)}
