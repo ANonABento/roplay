@@ -27,6 +27,7 @@ jobs:
           tests/test_motion_gate.py::test_open_stop_pause_rearm
           tests/test_motion_gate.py::test_one_mover_at_a_time
           tests/test_motion_gate.py::test_flat_and_package_imports_share_gate_records
+          tests/test_motion_gate.py::test_standalone_gate_cli
           tests/test_motion_gate.py::test_pause_never_downgrades_a_stop_and_reasons_add_up
           tests/test_motion_gate.py::test_heartbeat_freshness_is_monotonic_not_wall_clock
           tests/test_console_server.py::test_origin_check
