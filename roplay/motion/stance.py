@@ -939,6 +939,8 @@ TORSO_REFIT_MAX = 0.20  # m: further than this out of reach isn't worth a lean
 
 FIT_CHUNKS = 3  # fit_fingers' misses split this many ways (the parent + workers, rehearse_par)
 FIT_PAR_MIN = 24  # fewer misses than this: all here (a fork costs ~10 ms)
+FLOOR_MARGIN = 0.001  # m: the finger fit backs a grip out so the gripper clears what the item stands on by the ghost's
+#                       gap + this (numerics: the ghost check compares its own MuJoCo distances with the gap)
 # (FIT_BACK_PREFER / PART_PINCH / SHAPE_GRIP_DEEPER / SHALLOW_TILTS: with the interim grasp heuristics above)
 
 
@@ -983,6 +985,8 @@ class GrabPlanner:
         self._kind: Optional[str] = None
         self._shape: Optional[str] = None  # the item's shape for the prior: "box" (a yaw) / "cylinder"
         self._roundness: Optional[Tuple[float, float]] = None  # a superquadric item's (e1, e2): the finger fit's shape
+        self._near: Tuple[str, ...] = ()  # the plan's `near` (things it may come close to): the fit then keeps no floor
+        self._skill_grips = False  # the plan's grips come from a skill (their width: the skill's contact width)
         self.keepout = None  # space the eyes didn't see (roplay.sim.keepout.KeepOut): the gate's rule, checked on the reach
         self._ko_pts: Dict[str, tuple] = {}
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
@@ -1031,6 +1035,8 @@ class GrabPlanner:
         primitives and a blob): the fingers fit its surface, not its bounding box's; the grip prior takes the
         primitive it is nearest (round footprint: a cylinder, else a box). None: a box / cylinder."""
         self._kind = kind
+        self._near = tuple(near)
+        self._skill_grips = skill is not None
         self._roundness = tuple(float(e) for e in roundness) if roundness is not None else None
         self._shape = "cylinder" if item_yaw_world is None else "box"
         size = extents if extents is not None else (footprint if footprint is not None else None)
@@ -1043,6 +1049,8 @@ class GrabPlanner:
                               arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std)
         finally:
             self._kind = self._shape = self._roundness = None
+            self._near = ()
+            self._skill_grips = False
 
     def _plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
               arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std=None) -> GrabPlan:
@@ -1217,7 +1225,7 @@ class GrabPlanner:
         # an optional memo (a split rehearsal's step-4 planner keeps one per look: its tries fit the same item to
         # the same grips): the fit is a function of exactly these numbers, so a hit is the same answer
         memo = getattr(self, "fit_memo", None)
-        item_key = (np.asarray(center_base, float).tobytes(), tuple(float(e) for e in extents),
+        item_key = (bool(self._near), self._skill_grips, np.asarray(center_base, float).tobytes(), tuple(float(e) for e in extents),
                     None if yaw is None else float(yaw), None if pose_std is None else float(pose_std),
                     None if roundness is None else tuple(float(e) for e in roundness))
         # each grip's fit: from the memo, else worked out (`_fit_one`, a pure function of the option and the
@@ -1275,25 +1283,61 @@ class GrabPlanner:
         # the finger axis -> aim the TCP so that centre, not the TCP, is on the item. Read at the opening the fit
         # chooses (MOT-22): a first guess, then once more at the fit's own open_m if that moves it (> 0.5 mm)
         widest = spec_max_opening(fp.spec)
-        off = centre_offset(self.profile, min(widest, (o.width or min(extents[:2])) + FALLBACK_OPEN_MARGIN_M))
-        out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off)
+        guess = min(widest, (o.width or min(extents[:2])) + FALLBACK_OPEN_MARGIN_M)
+        off = centre_offset(self.profile, guess)
+        floor = None if self._near else float(np.min(pts[:, 2]))  # what the item stands on: its lowest point
+        out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off, self._floor_back(o, Rb, off, floor, guess))
         if out[0] == "fit":
             off2 = centre_offset(self.profile, out[2][0])
-            if abs(off2 - off) > 5e-4:
-                out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off2)
+            b2 = self._floor_back(o, Rb, off2, floor, out[2][0])
+            if abs(off2 - off) > 5e-4 or b2 > out[2][2] + 1e-9:
+                # (the gripper at the fit's own opening reaches lower than at the first guess: from there)
+                out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off2, b2)
         return out
 
-    def _fit_at(self, o: GripOption, Rb, fp, pts, side: float, side0: float, pose_std, off: float) -> Tuple:
-        """_fit_one with the closing centre `off` m along the finger axis (calib centre_offset)."""
+    def _floor_back(self, o: GripOption, Rb, off: float, floor: Optional[float], width: float) -> float:
+        """How far (m) the grasp must back out along the approach so the open gripper's lowest point (the ghost
+        gripper at `width`, turned by Rb) keeps the ghost check's gap (clearance.GAP: the rehearsal gate's) from
+        `floor`, the item's lowest point (what it stands on: the table, a shelf, a bin's floor). 0 when it already
+        does; inf for an approach that backing out doesn't raise (level). The finger fit starts there: deeper, the
+        ghost check refuses the grip anyway (12-11 mat: every top grip on a 36-47 mm ball / sock was fitted with the
+        fingertips 6 mm over the table, 14 mm inside the gap, and refused; backed out 16-18 mm they fit and pass).
+        No floor (the plan may come close to something besides the item, `near`): 0, as before."""
+        if floor is None:
+            return 0.0
+        from roplay.motion import clearance
+
+        g = np.asarray(o.waypoints[1].pos, float) - off * Rb[:, 1]
+        low = clearance.ghost_lowest(self.ghost(o.arm, float(width), pads_only=True), Rb)
+        need = floor + clearance.GAP + FLOOR_MARGIN - (float(g[2]) + low)
+        if need <= 0.0:
+            return 0.0
+        rise = -float(Rb[2, 2])  # m the grasp rises per m backed out
+        return need / rise if rise > 1e-3 else math.inf
+
+    def _fit_at(self, o: GripOption, Rb, fp, pts, side: float, side0: float, pose_std, off: float,
+                back_min: float = 0.0) -> Tuple:
+        """_fit_one with the closing centre `off` m along the finger axis (calib centre_offset), backed out at least
+        `back_min` (_floor_back)."""
         from roplay.motion.fingers import fit_grip
 
         wps = [Waypoint(np.asarray(wp.pos, float) - off * Rb[:, 1], wp.approach, wp.cone_deg) for wp in o.waypoints]
         P = (pts - np.asarray(wps[1].pos, float)) @ Rb
         ys = P[np.abs(P[:, 0]) <= fp.x_half, 1]
-        if o.width and len(ys) and float(ys.max() - ys.min()) > o.width + PART_PINCH:
-            return ("pinch",)  # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit
+        span = float(ys.max() - ys.min()) if len(ys) else 0.0
+        if o.width and span > o.width + PART_PINCH and (self._skill_grips or span + 2 * side0 > spec_max_opening(fp.spec)):
+            # the fingers pinch a part of it (a tray's rim), not across it: no item-wide fit. A shape-only grip's width
+            # is the item's narrow side: one closing across a box's long side that fits whole between the open fingers
+            # is fitted as it is (12-11 mat: the 82 x 43 mm sock's long-side top grips were taken for a rim pinch, the
+            # ghost opened at 73 mm onto the 82 mm box and refused every one)
+            return ("pinch",)
+        if not math.isfinite(back_min):
+            from roplay.motion import clearance
+
+            return ("fail", f"{o.name}: level, the gripper can't keep {clearance.GAP * 1e3:.0f} mm from what it "
+                            f"stands on at this height")
         bands: Dict = {}  # the item's bands per depth, shared by the fits below (same points)
-        f, w = fit_grip(fp, P, side, bands=bands)
+        f, w = fit_grip(fp, P, side, bands=bands, back_min=back_min)
         used = side
         if f is None and pose_std and side > side0 + 1e-9:
             # 2 sigma doesn't fit the opening: the widest side clearance that does, down to the
@@ -1302,13 +1346,17 @@ class GrabPlanner:
             # the eyes' guessed spread, the 12-04 pass had 7.5 mm a side). The pre-close pose gate and
             # the edge-grip back-off still catch a miss.
             for s_try in np.linspace(side, side0, 9)[1:]:
-                f, w2 = fit_grip(fp, P, float(s_try), bands=bands)
+                f, w2 = fit_grip(fp, P, float(s_try), bands=bands, back_min=back_min)
                 if f is not None:
                     used = float(s_try)  # (MOT-05: the clearance really planned with rides on the option: side_m)
                     break
         if f is None:
-            if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands)[0] is not None:
+            if side > side0 + 1e-9 and fit_grip(fp, P, side0, bands=bands, back_min=back_min)[0] is not None:
                 w = f"need a closer look (+-{side * 1e3:.0f} mm a side is too much: {w})"
+            if back_min > 0.0:
+                from roplay.motion import clearance
+
+                w += f" (backed out {back_min * 1e3:.0f} mm to keep {clearance.GAP * 1e3:.0f} mm from what it stands on)"
             return ("fail", f"{o.name}: {w}")
         a = Rb[:, 2]
         return ("fit", tuple((np.array(np.asarray(wp.pos, float) - f.back_m * a, float),

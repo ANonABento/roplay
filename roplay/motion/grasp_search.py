@@ -828,9 +828,14 @@ class MoveCloser:
     by_m: Optional[float]  # None: further than the search looked (CLOSER_STEPS[-1])
     arm: Optional[str] = None
     toward: Optional[Tuple[float, float]] = None  # base_link xy direction the item / bin should come
+    sole: Optional[str] = None  # (the bin) the only arm that takes the item cleanly: the bin is out of ITS reach
 
     def say(self) -> str:
-        if self.what == "bin":
+        if self.what == "bin" and self.sole:
+            # (not "with the item held": 12-11 mat, an item only the left arm takes on the left of the table -- that
+            # arm's empty hand misses the bin's drop spots by 7-17 cm too; the other arm doesn't reach the item)
+            core = f"the bin is out of reach for the {self.sole} arm, the only one that takes it"
+        elif self.what == "bin":
             core = "the bin is out of reach with the item held"
         else:
             core = "out of reach for every grip"
@@ -1133,7 +1138,13 @@ class GraspSearch:
         if not ok.any():
             if ok_pre_bin.any():  # the item reaches cleanly, the bin doesn't: how far the bin must come
                 mc = self._bin_closer(C, ok_pre_bin, Q, T, chains, spots_b, height)
-            elif not grasp_ok.any():  # the item doesn't reach at all: how far it must come
+                took = {C.arms[a] for a in np.unique(C.arm[ok_pre_bin])}
+                if mc is not None and len(took) == 1 and len(C.arms) > 1:
+                    mc.sole = next(iter(took))
+            elif not grasp_ok.any() and rep["gripper_clear"]:  # the item doesn't reach at all: how far it must come
+                # (not when no grip's open gripper cleared the scene: nothing was solved, so nothing says it's far --
+                # 12-11 mat: a 10 mm screw at 0.68 m got "out of reach for every grip; move ~1 cm closer" while every
+                # grip's fingers were in the table. The planner says what stopped it and its hand-made grips still try)
                 mc = self._move_closer_item(cb, height, width, iy, arms, chains, shoulders,
                                             footprint if iy is not None else None, lift, t_now)
             rep.update(ms={"field": round((t1 - t0) * 1e3, 1), "ik": round((t2 - t1) * 1e3, 1),
@@ -1619,10 +1630,11 @@ class GraspSearch:
         return None
 
     def _move_closer_item(self, cb, height, width, iy, arms, chains, shoulders, footprint, lift, t_now
-                          ) -> MoveCloser:
+                          ) -> Optional[MoveCloser]:
         """No grip reaches the item: how far it must come toward the robot (or the robot toward it). Grips are sampled
         afresh around the item moved toward base_link's origin -- what a stand that much closer would offer -- in
-        CLOSER_COARSE steps, then halved down to CLOSER_FINE."""
+        CLOSER_COARSE steps, then halved down to CLOSER_FINE. None when a grip reaches it where it is (IK alone): then
+        it isn't the distance that stopped every grip, and 'move closer' would be wrong."""
         d0 = np.linalg.norm(cb[:2])
         to = -cb[:2] / max(d0, 1e-6)
 
@@ -1631,6 +1643,8 @@ class GraspSearch:
             c[:2] += s * to
             return self._reaches_at(c, height, width, iy, arms, chains, shoulders, footprint, lift, t_now)
 
+        if at(0.0) is not None:
+            return None
         lo, hi, arm = 0.0, None, None
         for s in np.arange(CLOSER_COARSE, min(CLOSER_STEPS[-1], d0 - 0.25) + 1e-9, CLOSER_COARSE):
             a = at(float(s))
@@ -1789,9 +1803,13 @@ class GraspSearch:
                     any("need a closer look" in n for n in (fit_notes or [])):
                 why = (f"need a closer look: the item's position is only known to +-{(pose_std or 0) * 1e3:.0f} mm, too "
                        f"loose for the fingers on every grip")
-            else:
+            elif r.get("sampled") and not r.get("gripper_clear"):
+                why = (f"no grip's open gripper clears what's around it (the table, the items, the bin) at any of the "
+                       f"{r['sampled']} grips sampled")
+            else:  # (the counts by the report's own keys: 'ik_reach' / 'arm_clear' were never in it and read None)
+                lz = r.get("lazy") or {}
                 why = (f"no grip of {r.get('sampled', 0)} sampled reaches cleanly (gripper clear {r.get('gripper_clear')}, "
-                       f"IK {r.get('ik_reach')}, arm clear {r.get('arm_clear')}, bin {r.get('bin_reach')}"
+                       f"IK {r.get('ik_grasp')}, arm clear {lz.get('arm_clear')}, bin {r.get('bin_reach')}"
                        + (f", exact checks {r['exact']}" if 'exact' in r else "") + ")")
             plan = GrabPlan(False, None, None, None, grip, list(dict.fromkeys(fit_notes or []))[-6:] + [why])
             plan.search = r
