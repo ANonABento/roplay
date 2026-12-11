@@ -492,7 +492,9 @@ class EyesProcess:
         """aim: (head turn, head pitch) rad to take this look at (capture_view --aim: the head moves there and
         back); frames: depth frames for the look (their per-pixel median); timeout_s: this look's own bound."""
         t0 = time.time()
-        more = capture_flags(aim, frames, sweep_yaws())
+        # the sweep as this looker's own env says (12-11: the console's LOOK NOW passes ROPLAY_EYES_SWEEP=0 in `env`,
+        # but this read the console's os.environ -- default on -- so LOOK NOW asked for a head sweep)
+        more = capture_flags(aim, frames, sweep_yaws(None if self.env is None else self.env.get("ROPLAY_EYES_SWEEP", "1")))
         limit = self.timeout_s if timeout_s is None else float(timeout_s)
         if self.server:
             log.info("[voice] eyes    looking for %r (warm worker %s)", phrase, self.server)

@@ -319,3 +319,31 @@ def test_the_session_sweeps_unless_switched_off_and_never_on_an_aimed_look(monke
     assert el.capture_flags((0.3, 0.5), None, "0.6,-0.6") == ["--aim=0.3000,0.5000"]  # a closer look keeps the views
     monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
     assert el.capture_flags(None, None, el.sweep_yaws()) == [f"--sweep={el.SWEEP_YAWS}"]
+
+
+def test_a_looker_with_its_own_env_takes_the_sweep_from_it(monkeypatch):
+    """12-11: the console's LOOK NOW gives EyesProcess env ROPLAY_EYES_SWEEP=0 (the head stays: nothing moves, the
+    gate isn't asked), but look() read the console's own os.environ (default on) and passed --sweep anyway."""
+    from roplay.runtime.g2 import eyes_look as el
+
+    cmds = []
+
+    class P:
+        returncode = 2
+
+        def __init__(self, cmd, **kw):
+            cmds.append(cmd)
+
+        def communicate(self, timeout=None):
+            return "NOT CHOSEN (nothing matches): ask the person.\n", None
+
+        def poll(self):
+            return 2
+
+    monkeypatch.setattr(el.subprocess, "Popen", P)
+    monkeypatch.setattr(el, "data_dir", lambda: Path(__import__("tempfile").mkdtemp()))
+    monkeypatch.setenv("ROPLAY_EYES_SWEEP", "1")
+    el.EyesProcess(python="py", script="s.py", env={"ROPLAY_EYES_SWEEP": "0"}).look("the cube")
+    el.EyesProcess(python="py", script="s.py").look("the cube")  # no env of its own: the process's (on)
+    assert not any(c.startswith("--sweep") for c in cmds[0])
+    assert f"--sweep={el.SWEEP_YAWS}" in cmds[1]
