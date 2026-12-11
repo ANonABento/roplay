@@ -1,0 +1,348 @@
+"""The social session (checkpoint 1.5): voice, brain, sight, gestures and chat, no table task.
+
+The console starts it as scenario `social` (configs/scenarios/social.yaml) like any session (run.py: Start session,
+RESET, the voice muted until GO; the dead-man is the console page's heartbeat, as always). It is its own module, not
+a mode of the table session: no table, no eyes' looks, no picks, no read-back.
+
+    the person speaks -> BrainVoice -> SocialBrain.hear:
+        the request carries the newest head-camera frame in front of their line (roplay.social.speech_sight:
+        "how many fingers am I holding up?" is answered from the picture; the history keeps text only)
+        the brain answers with a line and/or act(<gesture>) -- the only tool it has (configs/social/session.yaml tools)
+    something changes near the robot -> the sight lane (roplay.voice.sight_live, near gate, head feed) -> a sight turn
+        (Brain.see): a line and/or a gesture, or nothing. ON in this mode only (session.yaml sight_default)
+    act(<gesture>) -> who plays it (roplay.social.gesture_seam): the real robot's gesture player (branch
+        roplay.runtime.g2.real_gestures.attach_real_gestures: the cleared gestures, pre-rehearsed from the current
+        pose), the twin's body lane, or none:
+        then no gesture is offered and the brain is told it cannot move (it says so when asked to dance)
+
+The real robot runs at the console's speed setting (run.py --speed: `operator` = the class speeds with only the
+operator near, ROPLAY_OPERATOR_ONLY, exactly as the table session); the gesture player rehearses and plays at it.
+
+    s = SocialLive.open(persona, decider, arm="twin")
+    respond = BrainVoice(s.brain); ...; s.close(respond)
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Tuple
+
+from roplay.orchestrator.brain import Brain
+from roplay.orchestrator.tools import ToolBox
+from roplay.social.speech_sight import FrameTap, load_session_config
+
+log = logging.getLogger("roplay.voice")
+DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
+SCENARIO = "social"
+STATION = "counter"  # the one place in the world model (nothing is fetched: the world is only the brain's bookkeeping)
+
+
+class SocialToolBox(ToolBox):
+    """The toolbox with only the session's tools (session.yaml `tools`): no table, so nothing to order or fetch.
+    `act` validates its clip against the gestures this robot can play (ToolBox: an enum)."""
+
+    def __init__(self, *a, tools=("act",), **k):
+        super().__init__(*a, **k)
+        self.specs = {n: s for n, s in self.specs.items() if n in tools}
+        self.offered = dict(self.specs)  # every tool this session may offer (offer_gestures takes `act` out or back)
+        self.actions = {}
+
+    def todo(self) -> str:
+        return "nothing"
+
+
+class SocialBrain(Brain):
+    """The brain with the social state block (session.yaml `state`) instead of the table's order / hand / tray, and
+    gestures that go with the words (`DeferredActs`: a gesture asked before any words of the turn plays once the turn
+    has its words, not before them)."""
+
+    cfg: Dict = {}
+    body_moving: Callable[[], bool] = staticmethod(lambda: False)
+    in_turn = False
+    deferred: List[str] = []
+    play_deferred: Callable[[str], Any] = staticmethod(lambda clip: None)
+
+    def hear(self, text: str):
+        self.in_turn, self.deferred = True, []
+        try:
+            return super().hear(text)
+        finally:
+            self.in_turn = False
+            todo, self.deferred = self.deferred, []
+            for clip in todo:
+                if self.cancel.is_set():  # the person cut in: their words come next, not the gesture
+                    _log_skip(clip, "the turn was cut")
+                    break
+                self.play_deferred(clip)
+
+    def said_this_turn(self) -> bool:
+        return bool(getattr(self, "_said_turn", None))
+
+    def _state(self, readback: bool = True) -> str:
+        c = self.cfg
+        out = c["state"].format(body=c["body_moving"] if self.body_moving() else c["body_free"])
+        notes = getattr(self, "sight_notes", None)
+        seen = notes.line() if notes is not None else ""
+        return out + (f"\n{seen}" if seen else "")
+
+
+def _log_skip(clip: str, why: str) -> None:
+    log.info("[voice] social  deferred %s not played: %s", clip, why)
+
+
+class DeferredActs:
+    """The session's skills, with `act(<gesture>)` held back when the brain asks for it before saying anything this
+    turn (Gemma 4 often answers a line after a gesture turn with the gesture call alone, then the words in a second
+    decision: 3 of 3 on the Mac, 12-11 dry run and repro; played at once, the gesture ran its whole length before the
+    words, 12 s of silence in the twin). Held back, the receipt says so, the brain writes its words, and the gesture
+    plays as the turn ends (with the words, which the voice is speaking by then). Anything else: the wrapped skills'."""
+
+    def __init__(self, skills, brain, cfg: Dict):
+        object.__setattr__(self, "_sk", skills)
+        object.__setattr__(self, "_brain", brain)
+        object.__setattr__(self, "_cfg", cfg)
+
+    def act(self, clip: str):
+        b = self._brain
+        if clip in b.tb.clips and b.in_turn and not b.said_this_turn():
+            from roplay.storage.schemas import Receipt
+
+            b.deferred.append(clip)
+            log.info("[voice] social  %s asked before any words: it plays with them", clip)
+            return Receipt(tool="act", args={"clip": clip}, status="done",
+                           say=self._cfg["deferred_receipt"].format(clip=clip))
+        return self._sk.act(clip)
+
+    def __getattr__(self, name: str):
+        return getattr(self._sk, name)
+
+    def __setattr__(self, name: str, value) -> None:
+        setattr(self._sk, name, value)
+
+
+def defer_gestures(brain: SocialBrain, cfg: Dict) -> None:
+    """Install DeferredActs over the session's skills (after the gesture player wrapped them); session.yaml
+    `gesture_with_words` off: nothing changes."""
+    if not cfg.get("gesture_with_words", True):
+        return
+    inner = brain.tb.skills
+    brain.tb.skills = DeferredActs(inner, brain, cfg)
+
+    def play(clip: str):
+        r = inner.act(clip)
+        log.info("[voice] social  %s played with the words: %s (%s)", clip, getattr(r, "status", "?"),
+                 str(getattr(r, "say", ""))[:120])
+        return r
+    brain.play_deferred = play
+
+
+def social_system_prompt(role, persona, gestures: List[str], cfg: Dict) -> str:
+    """The job, the persona's character, what the body can do, the rules (session.yaml): nothing about tables."""
+    from roplay.voice.persona_live import VERBOSITY_STYLE
+
+    c = persona.character
+    lines = [role.system_prompt.strip()]
+    if c.prompt.strip():
+        lines += ["", c.prompt.strip()]
+    style = VERBOSITY_STYLE.get(c.verbosity, "")
+    if style:
+        lines.append(style)
+    if c.mood and c.mood != "neutral":
+        lines.append(f"Your mood: {c.mood}.")
+    lines += ["", cfg["gestures_line"].format(gestures=", ".join(gestures)) if gestures else cfg["no_gestures_line"],
+              "", cfg["rules"].strip()]
+    if role.rules.strip():
+        lines.append(role.rules.strip())
+    return "\n".join(lines)
+
+
+def social_brain(persona, skills, decider, ears, cfg: Optional[Dict] = None, scenario: str = SCENARIO) -> SocialBrain:
+    """A SocialBrain on these skills (twin or robot). Its gestures are set by `offer_gestures` once the player is
+    attached; until then the prompt says it cannot move."""
+    from roplay.orchestrator.world import WorldState
+    from roplay.persona import load_persona
+    from roplay.role import load_role
+
+    cfg = cfg or load_session_config()
+    p = persona if hasattr(persona, "behaviour") else load_persona(persona)
+    role = load_role(scenario)
+    w = WorldState([STATION], p, skills.lib)
+    w.at = STATION
+    skills.at = STATION
+    tb = SocialToolBox(w, skills, clips=[], job=role, tray_at=STATION, tools=tuple(cfg["tools"]))
+    b = SocialBrain(tb, decider, role, p, ears=ears)
+    b.cfg = cfg
+    offer_gestures(b, [], cfg)
+    return b
+
+
+def offer_gestures(brain: SocialBrain, names: List[str], cfg: Dict) -> None:
+    """`act` plays exactly these (none: `act` is not offered at all), and the system prompt says so."""
+    tb = brain.tb
+    tb.clips = list(dict.fromkeys(names))
+    if names and "act" in tb.offered:
+        tb.specs["act"] = tb.offered["act"]
+    else:
+        tb.specs.pop("act", None)
+    brain.system = social_system_prompt(brain.role, brain.persona, list(tb.clips), cfg)
+
+
+class SocialLive:
+    """The social session behind a live voice session (run.py): `brain`, `reflex`, `close()` (module doc)."""
+
+    def __init__(self, brain, skills, robot, reflex, real: bool, cfg: Dict):
+        from roplay.voice.table_live import StampedEvent
+
+        self.brain, self.skills, self.robot, self.reflex, self.real, self.cfg = brain, skills, robot, reflex, real, cfg
+        self.sight = None
+        self.seeing = None  # roplay.social.speech_sight.SeeingDecider (None: speech turns are text only)
+        self.gestures = None  # roplay.social.gesture_seam.Gestures
+        self._eyes_lock = None  # no eyes' looks in this session (sight_live reads it)
+        self.out: Dict[str, Any] = {}
+        self.t0 = time.time()
+        self._closed = False
+        if not isinstance(brain.cancel, StampedEvent):
+            old, brain.cancel = brain.cancel, StampedEvent(reflex.clock)
+            if old.is_set():
+                brain.cancel.set("set before the session")
+        cancel = brain.cancel
+        # the person talks over a gesture: it holds (the robot's reflex hook), their words come next
+        reflex.on_trip = lambda: cancel.set(f"hold: {reflex.last_why}") if not cancel.is_set() else None
+        reflex.cancelled = lambda: cancel.is_set() and not reflex.system_cancel(cancel.set_at)
+        reflex.cancel_why = lambda: (cancel.why or "") if cancel.is_set() else ""
+        if real:
+            brain.on_system = self.on_system
+
+    # -- building ----------------------------------------------------------------------------------------------------
+    @classmethod
+    def open(cls, persona, decider, arm: str = "twin", scene_path: str = "data/robot/a4/demo_table.yaml",
+             player: Optional[Callable] = None, frames: Optional[Callable] = None, depth: Optional[Callable] = None,
+             cfg: Optional[Dict] = None) -> "SocialLive":
+        """`arm`: "twin" (a simulated robot; anywhere) or "real" (the Thor's GDK; the motion gate as the console set
+        it). `scene_path`: the real robot's mirror (gestures are rehearsed against it). `player`: a fake gesture
+        player (tests). `frames` / `depth`: the head camera's (default: the head feed on the real arm, the twin's
+        camera on the twin)."""
+        from roplay.orchestrator.reflex import Ears
+        from roplay.sim.tabletop import load, to_scene
+        from roplay.social import gesture_seam, speech_sight
+        from roplay.voice import sight_live
+        from roplay.voice.table_live import LiveReflex
+
+        cfg = cfg or load_session_config()
+        meas = load(scene_path)
+        reflex = LiveReflex()
+        if arm == "real":
+            from roplay.runtime.g2.rehearsed import RehearsedSkills
+            from roplay.voice.table_live import TORSO, _real_robot
+
+            robot = _real_robot(to_scene(meas))
+            sk = RehearsedSkills(robot, stationary=True, allow_torso=TORSO, arms=list(cfg["arms"]))
+            from roplay.runtime.g2.arm_status import skills_extra
+
+            robot.status_extra = skills_extra(sk)
+        elif arm == "twin":
+            from roplay.runtime.g2.pick_place import SNAPSHOT, _snapshot_joints
+            from roplay.sim.robot import SimRobot
+            from roplay.sim.skills import SimSkills
+
+            robot = SimRobot(seed=0, scene=to_scene(meas, 0), sensor_noise=False, start_joints=_snapshot_joints(SNAPSHOT))
+            sk = SimSkills(robot, stationary=True, allow_torso=False, arms=list(cfg["arms"]))
+        else:
+            raise ValueError(f"arm is twin or real, not {arm!r}")
+        brain = social_brain(persona, sk, decider, Ears(), cfg)
+        robot.reflex = reflex
+        t = cls(brain, sk, robot, reflex, arm == "real", cfg)
+        playing = lambda: t.gestures is not None and t.gestures.playing()  # noqa: E731 (set below)
+        # 1. the head frames: one reader (the sight lane), its reads tapped for the speech turns; the lane also makes
+        # the head's owner register (table.head_owner), which the gesture player may hold while it moves the head
+        if frames is None and arm == "real":
+            frames, depth = sight_live.real_frames(robot)
+        if frames is None and arm == "twin":
+            frames, depth = sight_live.twin_live_frames(robot)
+        tap = FrameTap(frames) if frames is not None else None
+        t.sight = sight_live.attach(t, arm, tap, depth, default=bool(cfg["sight_default"]),
+                                    arms_moving=playing) if tap is not None else None
+        # 2. who plays act(<gesture>) (gesture_seam), and the prompt that says what the body can do
+        t.gestures = gesture_seam.attach(brain, robot, sk, meas, cfg, real=arm == "real", player=player,
+                                         head_owner=getattr(t, "head_owner", None))
+        offer_gestures(brain, t.gestures.names, cfg)
+        defer_gestures(brain, cfg)  # a gesture asked before any words plays with them, not before (DeferredActs)
+        brain.body_moving = playing
+        reflex.moving = lambda: bool(getattr(sk, "activity", "")) or playing()
+        log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,
+                 ", ".join(t.gestures.names) or f"none ({t.gestures.why})")
+        t.out["gestures"] = {"kind": t.gestures.kind, "names": t.gestures.names, "why": t.gestures.why}
+        # 3. speech turns see (after the prompt is final: it adds one line to it)
+        if tap is not None:
+            newest = tap.newest if t.sight is not None else tap  # no lane: the speech turn reads the camera itself
+            t.seeing = speech_sight.wrap(brain, newest, time.monotonic, cfg)
+        else:
+            log.warning("[voice] social  no head-camera frames on the %s arm: no sight turns, speech turns text only", arm)
+        t.out.update(sight=t.sight is not None, speech_sight=t.seeing is not None)
+        return t
+
+    # -- what run.py's hooks read --------------------------------------------------------------------------------------
+    def item_words(self) -> List[str]:
+        """The barge-in's job words: there is no job here, so only stop words hold a gesture."""
+        return []
+
+    def on_system(self, what: str) -> None:
+        """The console's PAUSE / RESUME (system_state.follow), as the table session: a cancel made while paused is
+        the pause's and RESUME lifts it."""
+        c = self.brain.cancel
+        if what == "pause":
+            self.reflex.paused_at = self.reflex.clock()
+        elif what == "resume":
+            if c.is_set() and self.reflex.system_cancel(getattr(c, "set_at", None)):
+                c.clear()
+            self.reflex.paused_at = None
+
+    # -- the end -------------------------------------------------------------------------------------------------------
+    def close(self, respond=None, join_s: float = 20.0) -> Dict[str, Any]:
+        """No sight turn after the session; the brain's turn finished (a gesture ends where it was rehearsed to);
+        the gesture player closed if it has a close(); the record written to $ROPLAY_DATA/social/."""
+        if self._closed:
+            return self.out
+        self._closed = True
+        if self.sight is not None:
+            self.sight.stop()
+        w = getattr(respond, "_worker", None)
+        if isinstance(w, threading.Thread) and w.is_alive():
+            w.join(join_s)
+        pre = getattr(self.gestures, "pre", None)
+        if pre is not None:
+            pre.stop()  # no rehearsal after the session
+        h = getattr(self.gestures, "handle", None)
+        if h is not None and callable(getattr(h, "close", None)) and self.gestures.kind == "real":
+            try:
+                h.close()
+            except Exception:  # noqa: BLE001 -- the record is still written
+                log.exception("[voice] social  the gesture player's close failed")
+        if pre is not None:
+            self.out["prerehearsed"] = pre.done
+        h_log = getattr(h, "log", None)
+        if self.gestures is not None and self.gestures.kind == "real" and isinstance(h_log, list):
+            self.out["gesture_requests"] = h_log
+        self._save()
+        return self.out
+
+    def _save(self) -> None:
+        self.out.update(started=self.t0, ended=time.time(), arm="real" if self.real else "twin",
+                        turns=[{"heard": t.heard, "said": t.said, "calls": t.calls} for t in self.brain.turns],
+                        speech_frames=list(getattr(self.seeing, "seen", []) or []),
+                        sight=[{"t": r.t, "kind": r.kind, "said": r.said, "calls": r.calls, "seen": r.seen,
+                                "latency_s": round(r.latency_s, 3)} for r in getattr(getattr(self.sight, "lane", None),
+                                                                                      "results", [])])
+        try:
+            d = DATA / "social"
+            d.mkdir(parents=True, exist_ok=True)
+            p = d / f"{time.strftime('%Y%m%d_%H%M%S', time.localtime(self.t0))}_live_{self.out['arm']}.json"
+            p.write_text(json.dumps(self.out, indent=1, default=str))
+            log.info("[voice] social  session record %s", p)
+        except OSError as e:
+            log.warning("[voice] social  session record not written: %s", e)

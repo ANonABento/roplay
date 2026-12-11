@@ -20,9 +20,12 @@ Limits, without clipping the shape:
 - the arms keep GAP_FACTOR x roplay.motion.ik's gaps to the robot itself and to whatever is in the twin they are
   solved in (roplay.factory.gesture.worlds.RETARGET_WORLD: the open world; what is in the way where it runs is
   the skill's to fit to, roplay.factory.gesture.skill);
+- the joint low-pass does not undo that: where it brings a pair closer than the gaps, the IK's own frames are blended
+  back in (`_keep_clear`);
 - what the solved arms cannot fix (the torso leaning the chest or a resting arm into the table) is fixed by making the
   torso's and head's rotation smaller, the same share everywhere (`retarget`: `amplitude`), until the whole track
-  is clear by the rehearsal gate's own measure (roplay.sim.gate.ClearanceGate, kinematically: `clearance_walk`).
+  is clear by the rehearsal gate's own measure (roplay.sim.gate.ClearanceGate, kinematically: `clearance_walk`); the
+  torso only for a pair its rotation moves apart (`torso_moves`), the head only for a pair it is in.
 
 Speed is not this module's: the result is key frames on the source's clock; roplay.factory.gesture.timing gives
 the whole gesture one time scale under the robot's caps.
@@ -79,6 +82,11 @@ IK_ITERS = 80  # per key frame at most (it starts from the frame before; the fir
 AMPLITUDE_STEP, AMPLITUDE_TRIES = 0.85, 14
 CLEAR_SLACK_M = 0.0  # m the retargeted key frames keep over the gaps the skill's fit will ask of the tape
 CLEAR_STEP_RAD = 0.02  # the clearance check interpolates key frames so no joint steps more than this between checks
+# The joint low-pass (`_lowpass`) may round a corner the IK took to keep the arms apart: two arms crossed at the wrists
+# (a dance) came 23 mm apart as solved and 10 mm after the smoothing (12 needed). Where the smoothed track is closer
+# than the gaps the IK's own frames are blended back in (`_keep_clear`), over one period of the low-pass's cut-off
+# either side of each such frame (a raised cosine), widened by this factor per try while it is still not clear
+KEEP_CLEAR_WIDEN, KEEP_CLEAR_TRIES = 2.0, 3
 SIDE_OF = {"left": "l", "right": "r"}  # profile arm name -> the track's side
 
 
@@ -610,11 +618,46 @@ class Retargeter:
         Q = np.stack([tracks[j] for j in names], 1) if names else np.zeros((len(motion), 0))
         # into the ranges with room to spare, then smoothed (a joint riding a limit leaves a corner, and a corner is an
         # acceleration the whole gesture would be slowed for), then the hair the smoothing carried back over
-        Q = self._inside(names, _lowpass(self._inside(names, Q, RANGE_MARGIN), motion.fps), RANGE_EDGE)
+        solved = self._inside(names, Q, RANGE_MARGIN)
+        Q = self._inside(names, _lowpass(solved, motion.fps), RANGE_EDGE)
+        Q, kept = self._keep_clear(names, self._inside(names, solved, RANGE_EDGE), Q, motion.fps) if sides else (Q, None)
         report = {"parts": list(parts), "amplitude": {p: round(amp[p], 3) for p in ("torso", "head") if p in parts},
                   "range_fit": {j: f for j, f in fits.items() if f["scale"] != 1.0 or f["shift_rad"] != 0.0},
-                  "ik": stats, "source_ranges": motion.ranges}
+                  "ik": stats, "source_ranges": motion.ranges, **({"smoothing_undone": kept} if kept else {})}
         return Retargeted(names, Q, motion.fps, list(parts), pj, report)
+
+    def _keep_clear(self, names: Sequence[str], solved: np.ndarray, smooth: np.ndarray,
+                    fps: float) -> Tuple[np.ndarray, Optional[Dict[str, Any]]]:
+        """(the smoothed track with the solved one's frames blended back in where the smoothing took the arms
+        closer than the gaps, what was done or None; KEEP_CLEAR_WIDEN). The blend is 1 at each such frame and falls
+        off over a raised cosine; the solved frames there are the IK's, which kept GAP_FACTOR x the gaps."""
+        from roplay.factory.gesture.body import SMOOTH_HZ
+
+        world_gap, self_gap, _ = self._gaps
+        gaps = dict(gap=world_gap + CLEAR_SLACK_M, self_gap=self_gap + CLEAR_SLACK_M)
+        start = _with_neutral(self, solved, names)
+        bad = [k - 1 for k in violating_rows(self.robot, names, _with_neutral(self, smooth, names), self.neutral, **gaps)
+               if 1 <= k <= len(smooth)]
+        if not bad:
+            return smooth, None
+        # (only where the IK's own frames are clear: elsewhere blending cannot help, and the caller's check reports it)
+        ik_bad = set(k - 1 for k in violating_rows(self.robot, names, start, self.neutral, **gaps))
+        bad = [k for k in bad if k not in ik_bad]
+        if not bad:
+            return smooth, None
+        half = fps / SMOOTH_HZ
+        t = np.arange(len(smooth))
+        out, tries = smooth, 0
+        while tries < KEEP_CLEAR_TRIES:
+            d = np.min(np.abs(t[:, None] - np.asarray(bad)[None, :]), axis=1) / half
+            w = np.where(d < 1.0, 0.5 * (1.0 + np.cos(np.pi * np.minimum(d, 1.0))), 0.0)
+            out = self._inside(names, smooth + w[:, None] * (solved - smooth), RANGE_EDGE)
+            tries += 1
+            if not violating_rows(self.robot, names, _with_neutral(self, out, names), self.neutral, **gaps):
+                break
+            half *= KEEP_CLEAR_WIDEN
+        return out, {"frames": len(bad), "first_s": round(bad[0] / fps, 2), "last_s": round(bad[-1] / fps, 2),
+                     "half_width_s": round(half / fps, 3), "tries": tries}
 
     def _inside(self, names: Sequence[str], Q: np.ndarray, margin: float) -> np.ndarray:
         """Every row `margin` inside the profile's safe ranges and coupled limits (roplay.robot.safety.
@@ -693,10 +736,15 @@ def retarget(rt: Retargeter, motion: BodyMotion, parts: Optional[Sequence[str]] 
     rep = rt.clearance(res.names, _from_neutral(rt, res))
     tries = 0
     while not rep["ok"] and tries < AMPLITUDE_TRIES:
-        # the torso carries everything above it, so a smaller lean can clear any pair; a smaller head turn clears
-        # only pairs the head is in. Anything else is the solved arms' own, and no amplitude fixes it
-        head_hit = any(v["pair"].split("|")[0].startswith("head_") for v in rep["violations"])
-        part = "torso" if "torso" in res.parts else ("head" if "head" in res.parts and head_hit else None)
+        # the torso carries the chest and everything on it: a smaller lean clears a pair only when one of the two is
+        # on the chest and the other is not (the table, the base); two parts both on the chest (an arm and the other
+        # arm, an arm and the chest: the arms are solved in the chest's frame) keep their distance whatever the lean.
+        # A smaller head turn clears only pairs the head is in. Anything else is the solved arms' own, and no
+        # amplitude fixes it
+        torso_hit = any(torso_moves(rt, v["pair"]) for v in rep["violations"])
+        head_hit = any(n.startswith("head_") for v in rep["violations"] for n in v["pair"].split("|"))
+        part = ("torso" if "torso" in res.parts and torso_hit else
+                ("head" if "head" in res.parts and head_hit else None))
         if part is None:
             break
         amp[part] *= AMPLITUDE_STEP
@@ -736,5 +784,53 @@ def retarget_held(rt: Retargeter, motion: BodyMotion, parts: Optional[Sequence[s
 
 def _from_neutral(rt: Retargeter, res: Retargeted) -> np.ndarray:
     """The key frames with the neutral pose before and after (the tape starts and ends there)."""
-    n = np.array([rt.neutral[j] for j in res.names], float)
-    return np.vstack([n[None], res.Q, n[None]]) if len(res.Q) else n[None]
+    return _with_neutral(rt, res.Q, res.names)
+
+
+def torso_moves(rt: Retargeter, pair: str) -> bool:
+    """Whether the torso's rotation changes how far apart the two bodies of a clearance report's pair ("a|b") are:
+    one moves rigidly with the chest (it hangs below the torso joint nearest the chest) and the other does not. A
+    name that is not a body of the model (e.g. space nobody saw) counts as not carried."""
+    m, body = rt.m, rt.body
+    moved = [int(m.jnt_bodyid[m.joint(j).id]) for j in body.torso_joints]
+    below = set(body._below(max(moved, key=lambda b: len(body._ancestors(b))))) if moved else set(body._below(body.chest))
+
+    def carried(name: str) -> bool:
+        b = mujoco.mj_name2id(rt.m, mujoco.mjtObj.mjOBJ_BODY, name)
+        return b >= 0 and b in below
+
+    a, _, b = pair.partition("|")
+    return carried(a) != carried(b)
+
+
+def _with_neutral(rt: Retargeter, Q: np.ndarray, names: Sequence[str]) -> np.ndarray:
+    """Rows Q of `names` with the neutral pose before and after."""
+    n = np.array([rt.neutral[j] for j in names], float)
+    return np.vstack([n[None], Q, n[None]]) if len(Q) else n[None]
+
+
+def violating_rows(robot, names: Sequence[str], Q: np.ndarray, start: Optional[Dict[str, float]] = None,
+                   gap: Optional[float] = None, self_gap: Optional[float] = None) -> List[int]:
+    """The rows of `Q` (joint rows of `names`) at which the rehearsal gate's measure (roplay.sim.gate.ClearanceGate,
+    its exceptions for what is already close at `start`) finds a pair closer than its gap, checked at the rows
+    themselves (no interpolation: for where, not whether; `clearance_walk` says whether). The twin is put back."""
+    from roplay.sim.gate import REHEARSE_GAP, SELF_GAP, ClearanceGate
+
+    r = robot
+    keep = r.d.qpos.copy()
+    adr = [int(r.m.jnt_qposadr[r.m.joint(j).id]) for j in names]
+    row: List[str] = [""]
+    try:
+        for n, v in (start or {}).items():
+            r.d.qpos[r.m.jnt_qposadr[r.m.joint(n).id]] = v
+        gate = ClearanceGate(r, gap=REHEARSE_GAP if gap is None else gap, self_gap=SELF_GAP if self_gap is None else self_gap,
+                             stage=lambda: row[0])
+        gate.check(clear=True)
+        for k, q in enumerate(np.asarray(Q, float)):
+            row[0] = str(k)
+            r.d.qpos[adr] = q
+            gate.check()
+        return sorted({int(v["stage"]) for v in gate.violations.values() if str(v["stage"]).isdigit()})
+    finally:
+        r.d.qpos[:] = keep
+        mujoco.mj_kinematics(r.m, r.d)

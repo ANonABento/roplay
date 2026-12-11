@@ -15,6 +15,8 @@ const PICKED = 0x38bdf8         // the box picked in the list or the view (its f
 const STATIC_OPACITY = 0.55     // the scene's fixed bodies (table, bin, the eyes' boxes): see-through, the arm behind shows
 const BOX_OPACITY = 0.35
 const PICK_TOLERANCE_PX = 4
+const GHOST = 0x38bdf8, GHOST_OPACITY = 0.3  // the twin's plan while the real robot plays it
+const GHOST_BACK = 0x3b4fd8                  // the ghost's usual colour (robot3d's: the start pose / a rehearsal)
 const HOME_EYE = new THREE.Vector3(2.3, -1.9, 1.75), HOME_AT = new THREE.Vector3(0.45, 0, 0.95)  // m, base_link
 
 function geomMesh(g: Geom, mat: THREE.Material): THREE.Object3D {
@@ -59,6 +61,7 @@ export class BenchView {
   close() {
     this.host?.removeEventListener('pointerdown', this.down, true)
     removeEventListener('pointermove', this.move); removeEventListener('pointerup', this.up)
+    this.live(false)
     robotView.solo(null); robotView.addLayer(LAYER, null); robotView.mount(null); this.host = null
     this.group.clear(); this.sceneG = new THREE.Group(); this.boxG = new THREE.Group(); this.group.add(this.sceneG, this.boxG)
     this.boxes = {}; this.movable = []
@@ -111,6 +114,22 @@ export class BenchView {
     robotView.setStill(Object.fromEntries(this.names.map((n, i) => [n, q[i]])))
     if (bodies) bodies.forEach((p, i) => { if (this.movable[i]) setPose(this.movable[i], p) })
     robotView.markDirty()
+  }
+
+  /** While a gesture plays on the robot: the robot from the live joint feed (on) and the twin's plan as the ghost
+   *  (`ghost`: its joints at the plan's time, null: none); off: back to posing the robot from a run's frames. */
+  private ghosted = false
+  live(on: boolean, ghost: Record<string, number> | null = null) {
+    if (on !== robotView.soloLive) robotView.solo([LAYER], on)
+    if (on && ghost) { robotView.setGhostColor(GHOST, GHOST_OPACITY); robotView.setGhostPose(ghost); robotView.setGhost(true); this.ghosted = true }
+    else if (this.ghosted) { robotView.setGhost(false); robotView.setGhostPose(null); robotView.setGhostColor(GHOST_BACK); this.ghosted = false }
+  }
+  /** The run's frame at time t as joints by name (the ghost's pose). */
+  jointsAt(f: Pick<Frames, 'time' | 'q' | 'b'>, t: number): Record<string, number> | null {
+    if (!f.time.length || !this.names.length) return null
+    const [k, u] = frameAt(f, t), k1 = Math.min(k + 1, f.time.length - 1)
+    const q = u > 0 ? lerpRow(f.q[k], f.q[k1], u) : f.q[k]
+    return Object.fromEntries(this.names.map((n, i) => [n, q[i]]))
   }
 
   /** The bench's view: in front of the robot and to its right, as a person watching it sees a gesture, the table

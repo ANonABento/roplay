@@ -1,0 +1,751 @@
+"""Play a rehearsed gesture on the real robot: exactly the trajectory a passing twin rehearsal commanded (runs ON the Thor).
+
+    # what the console's Play on robot runs ($ROPLAY_SKILL_CMD, roplay/runtime/g2/gesture_play.sh):
+    python -m roplay.runtime.g2.gesture_player <manifest.yaml> <skill name> <rehearsal record.json>
+    # last line: RESULT {"ok", "why", "fatal", "record", ...}
+
+The rehearsal (roplay.factory.bench.run, the console's bench) ran the gesture skill in a fresh twin from a start pose
+-- for a play, the robot's own joints ("robot" start) -- at a speed at or under what the robot runs at, and wrote down
+every servo tick the skill commanded (its `plan`: the way in from the start, the gesture, the way out). The player:
+
+1. **Re-checks the rehearsal** (`check_rehearsal`): it passed whole (done, no refusal, no contact, no clearance
+   violation, no guard refusal, no safety stop), it is at most `rehearsal_max_age_s` old, its plan is there and whole.
+2. **Re-checks the plan against what this robot enforces now** (`check_plan`): every tick inside the profile's safe
+   ranges and coupled limits (roplay.robot.safety.position_violations); no tick asks a joint for more than the speed
+   the robot runs at now (roplay.robot.speed_cap.current_cap: the NEAR cap, or the operator-only session's class
+   speeds), nor a link point for more than its link limit (current_link_limit); the rehearsal itself made at or under
+   that speed and link limit; a torso that moves only when torso streaming is on (config `torso`).
+3. **Checks the start** (`check_start`): every arm, torso and head joint within `start_tol_rad` of the rehearsal's start
+   (else: refused, "rehearse again from where it is", with the joint and how far).
+4. **Streams it** (`play`) through the guarded path every motion takes:
+   - the arms (and the torso when on): RealG2.servo, one tick per planned row -- every check RealG2 runs on any task
+     (safe ranges, the speed and link rules on the requested step, the rehearsal tube set around this plan, the motion
+     gate: PAUSE holds and RESUME rejoins the path, STOP and a lost dead-man (the gate latches STOP) end it with
+     MotionStopped; one mover: RealG2 holds the motion lock);
+   - the head: the G2 has no head stream, so its part goes as the vendor's one-shot head moves, the way the eyes'
+     sweep moves it (capture_view.py): waypoints of the rehearsed head track within `head_path_tol_rad`, each at the
+     rehearsed segment's own peak speed (never over the robot's cap), sent at peak / the profile's
+     head_motion.command_peak_ratio (the vendor's speed is about a mean); the gate checked before each move (a PAUSE
+     waits, a STOP ends it), a long move cut to `head_move_max_s`, the motion gate's head-moving record held meanwhile.
+     With an arm (the wave) the head's moves go from a second thread on the arm stream's clock (config
+     `head_with_arms`).
+5. **Writes a record** ($ROPLAY_DATA/gesture_play/<time>_<gesture>.json): the speed in use and the rehearsal's, the
+   start check, commanded vs measured joints at `record_hz`, the tracking error (arm: commanded vs measured at the
+   same tick, the arm's ~78 ms lag included; head: distance of the measured head from the rehearsed head path), why it
+   stopped if it did, and RealG2's safety receipt. The console shows it (bench.py) and replays it.
+
+A talk session's `act(clip)` uses the same `play` on the session's own RealG2 (roplay/runtime/g2/real_gestures.py).
+
+Numbers: configs/gestures/robot_play.yaml (each with its source). No speed is a constant here.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import os
+import sys
+import threading
+import time
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+import yaml
+
+REPO = Path(__file__).resolve().parents[3]
+CONFIG = REPO / "configs" / "gestures" / "robot_play.yaml"
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROGRESS_FILE = "roplay_gesture_play.json"  # in the gate's directory (tmpfs), read by the console
+TORSO_STILL_RAD = 0.002  # = real_g2.TORSO_HOLD_TOL (class A): a torso joint moving less than this does not move
+WHO = "gesture_player"
+
+
+def load_config(path: Path | str = CONFIG) -> Dict[str, Any]:
+    return yaml.safe_load(Path(path).read_text())
+
+
+class PlayRefused(RuntimeError):
+    """The play was refused before anything moved; `why` says what to do."""
+
+
+class HeadNotThere(RuntimeError):
+    """A vendor head move did not reach its waypoint in its time: the head's real pose is not what was planned."""
+
+
+# --- the speed ------------------------------------------------------------------------------------------------------
+def rehearsed_speed(profile, speed_class: Optional[str], speed_rad_s: Optional[float]) -> Tuple[Optional[float], Optional[float]]:
+    """(the joint speed, the link-point limit) a bench rehearsal was made under (roplay.factory.bench.run.retimed):
+    one joint speed -> it and the speed rule's link limit there (speeds.limits_at); the class near -> the NEAR cap and
+    link; a profile speed class -> its speed and the operator-only link limit; anything else (vendor) -> (None, None):
+    unlimited, never played."""
+    from roplay.embodiment.profile import SPEED_CLASSES
+    from roplay.robot.speed_policy import near_cap
+
+    if speed_rad_s is not None:
+        from roplay.factory.gesture.speeds import limits_at
+
+        return float(speed_rad_s), limits_at(profile, float(speed_rad_s))["link"]
+    if speed_class in (None, "near"):
+        return float(near_cap(profile)), profile.speed_caps.near_link_speed_m_s
+    if speed_class in SPEED_CLASSES and profile.speed_classes is not None:
+        return float(profile.speed_classes.get(speed_class).vel_rad_s), profile.speed_caps.operator_link_speed_m_s
+    return None, None
+
+
+def speed_for_mode(profile, mode: str) -> Dict[str, Any]:
+    """What a robot enforces in a speed mode ("near" | "operator"), from the profile (roplay.robot.speed_policy): the
+    joint cap and the link-point limit -- what a rehearsal must be at or under to be played."""
+    from roplay.robot.speed_policy import near_cap, session_top
+
+    if mode == "operator":
+        return {"mode": "operator", "cap_rad_s": float(session_top(profile)),
+                "link_m_s": profile.speed_caps.operator_link_speed_m_s}
+    return {"mode": "near", "cap_rad_s": float(near_cap(profile)), "link_m_s": profile.speed_caps.near_link_speed_m_s}
+
+
+def speed_in_use(robot) -> Dict[str, Any]:
+    """The speed `robot` runs at now (roplay.robot.speed_policy.mode, speed_cap.current_cap / current_link_limit)."""
+    from roplay.robot.speed_cap import current_cap, current_link_limit
+    from roplay.robot.speed_policy import mode
+
+    return {"mode": mode(robot), "cap_rad_s": float(current_cap(robot)), "link_m_s": current_link_limit(robot)}
+
+
+def class_for_mode(mode: str) -> str:
+    """The speed class a gesture is rehearsed at for a robot in `mode`: operator -> transit (the profile's free-space
+    class, under the operator-only link limit), else near."""
+    return "transit" if mode == "operator" else "near"
+
+
+def speed_fits(rehearsed: Tuple[Optional[float], Optional[float]], use: Dict[str, Any]) -> Optional[str]:
+    """Why a rehearsal at `rehearsed` (joint rad/s, link m/s) may not play at the speed in `use` (None: it may)."""
+    v, link = rehearsed
+    if v is None:
+        return "rehearsed with no speed limit (the vendor's rated speeds): twin only"
+    if v > float(use["cap_rad_s"]) + 1e-9:
+        return (f"rehearsed at {v:g} rad/s; the robot runs at most {float(use['cap_rad_s']):g} rad/s now "
+                f"({use['mode']}): rehearse at {float(use['cap_rad_s']):g} or slower")
+    lim = use.get("link_m_s")
+    if lim and (link is None or float(link) > float(lim) + 1e-9):
+        return (f"rehearsed with hand speeds up to {'unlimited' if link is None else f'{float(link):g} m/s'}; the robot "
+                f"allows {float(lim):g} m/s now ({use['mode']})")
+    return None
+
+
+# --- the plan -------------------------------------------------------------------------------------------------------
+@dataclass
+class Plan:
+    """A rehearsal's commanded trajectory (roplay.factory.bench.run.plan_of) and where it came from."""
+    names: List[str]
+    dt: float
+    q: np.ndarray  # (ticks, joints)
+    stages: List[List[Any]]
+    start: Dict[str, float]  # every joint at the rehearsal's start
+    gesture: str = ""
+    rehearsed: Tuple[Optional[float], Optional[float]] = (None, None)  # (joint rad/s, link m/s) it was made under
+    source: Dict[str, Any] = field(default_factory=dict)
+
+    @classmethod
+    def of(cls, plan: Dict[str, Any], **kw: Any) -> "Plan":
+        return cls(list(plan["names"]), float(plan["dt"]), np.asarray(plan["q"], float), list(plan.get("stages") or []),
+                   {k: float(v) for k, v in (plan.get("start") or {}).items()}, **kw)
+
+    @property
+    def duration_s(self) -> float:
+        return len(self.q) * self.dt
+
+
+def plan_from_record(rec: Dict[str, Any], profile) -> Plan:
+    """The plan of a bench rehearsal record (console/bench.py `record`); PlayRefused when it has none."""
+    p = rec.get("plan")
+    if not p or not p.get("q"):
+        raise PlayRefused("the rehearsal has no commanded plan (made before plans were recorded): rehearse again")
+    spec, res = rec.get("spec") or {}, rec.get("result") or {}
+    return Plan.of(p, gesture=str(res.get("name") or str(spec.get("skill") or "").rpartition("/")[2]),
+                   rehearsed=rehearsed_speed(profile, spec.get("speed_class"), spec.get("speed_rad_s")),
+                   source={k: rec.get(k) for k in ("key", "digest", "manifest", "rehearsed_at")} | {"skill": spec.get("skill")})
+
+
+def check_rehearsal(res: Dict[str, Any], rehearsed_at: Optional[float], plan: Optional[Plan], cfg: Dict[str, Any],
+                    now: Optional[float] = None) -> List[str]:
+    """What is wrong with the twin rehearsal (module doc, 1); [] when it may be played."""
+    out: List[str] = []
+    if res.get("verdict") != "pass" or not res.get("ran"):
+        out.append(f"the rehearsal did not pass ({res.get('verdict') or 'no verdict'}: {str(res.get('say') or '')[:160]})")
+    if res.get("unsafe"):
+        out.append(f"the rehearsal was unsafe: {res['unsafe'][0]}")
+    if res.get("contacts"):
+        out.append(f"the rehearsal touched something: {res['contacts'][0]}")
+    if res.get("clearance_violations"):
+        out.append(f"the rehearsal came too close {res['clearance_violations']}x")
+    if (res.get("guard") or {}).get("refused"):
+        out.append(f"the rehearsal's guard refused: {res['guard']['refused']}")
+    age = (time.time() if now is None else now) - float(rehearsed_at or 0.0)
+    if age > float(cfg["rehearsal_max_age_s"]):
+        out.append(f"the rehearsal is {age / 60:.0f} min old (at most {float(cfg['rehearsal_max_age_s']) / 60:.0f}): "
+                   f"rehearse again")
+    if plan is None or not len(plan.q):
+        out.append("the rehearsal commanded nothing")
+    elif not np.all(np.isfinite(plan.q)):
+        out.append("the plan has a target that is not a number")
+    elif res.get("plan_ticks") is not None and int(res["plan_ticks"]) != len(plan.q):
+        out.append(f"the plan has {len(plan.q)} ticks, the rehearsal says {res['plan_ticks']}")
+    return out
+
+
+def _parts(profile, names: Sequence[str]) -> Dict[str, List[int]]:
+    """The plan's columns by kind: arm (any arm), torso (the profile's body group), head, other."""
+    arm = {j for a in profile.arms.values() for j in a.joints}
+    torso, head = set(profile.groups.get("body", [])), set(profile.groups.get("head", []))
+    out: Dict[str, List[int]] = {"arm": [], "torso": [], "head": [], "other": []}
+    for k, n in enumerate(names):
+        out["arm" if n in arm else "torso" if n in torso else "head" if n in head else "other"].append(k)
+    return out
+
+
+def _moves(q: np.ndarray, cols: Sequence[int], tol: float) -> bool:
+    return bool(len(cols)) and float(np.ptp(q[:, list(cols)], axis=0).max()) > tol
+
+
+def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, Any]] = None) -> List[str]:
+    """What in the plan this robot may not do now (module doc, 2); [] when it may play it."""
+    from roplay.robot.safety import position_violations
+
+    P = robot.profile
+    use = use or speed_in_use(robot)
+    out: List[str] = []
+    if why := speed_fits(plan.rehearsed, use):
+        out.append(why)
+    parts = _parts(P, plan.names)
+    if parts["other"]:
+        out.append("the plan commands joints that are not arm, torso or head: "
+                   + ", ".join(plan.names[k] for k in parts["other"]))
+        return out
+    if _moves(plan.q, parts["torso"], TORSO_STILL_RAD) and not (cfg.get("torso") and getattr(robot, "torso", False)):
+        out.append("it moves the torso, and torso motion is not cleared on the robot (robot_play.yaml torso: false)")
+    if (_moves(plan.q, parts["head"], float(cfg["head_path_tol_rad"])) and _moves(plan.q, parts["arm"], 0.0)
+            and cfg.get("head_with_arms") != "thread"):
+        out.append("it moves the head and an arm together, and head_with_arms is not 'thread' (robot_play.yaml)")
+    for k, row in enumerate(plan.q):
+        if bad := position_violations(P, {**plan.start, **dict(zip(plan.names, row.tolist()))}):
+            out.append(f"tick {k} ({k * plan.dt:.2f} s) is outside the robot's limits: {bad[0]}")
+            break
+    full = np.vstack([[plan.start.get(n, plan.q[0][i]) for i, n in enumerate(plan.names)], plan.q])
+    step = np.abs(np.diff(full, axis=0)).max(axis=0) / plan.dt
+    cap = float(use["cap_rad_s"])
+    if float(step.max()) > cap * (1.0 + 1e-6) + 1e-9:
+        j = int(np.argmax(step))
+        out.append(f"{plan.names[j]} is asked {float(step[j]):.3f} rad/s; the robot runs at most {cap:g} rad/s now "
+                   f"({use['mode']})")
+    lim = use.get("link_m_s")
+    if lim and parts["arm"]:
+        from roplay.robot.speed_cap import link_speed_for
+
+        ls = link_speed_for(robot)
+        if ls is not None:
+            names = [plan.names[k] for k in parts["arm"]]
+            qpos = np.array(robot.d.qpos)
+            top = float(np.max(ls.path_steps(names, full[:, parts["arm"]], qpos))) / plan.dt
+            if top > float(lim) * (1.0 + 1e-6):
+                out.append(f"a link point is asked {top:.3f} m/s; the robot allows {float(lim):g} m/s now ({use['mode']})")
+    return out
+
+
+def check_start(plan: Plan, robot, tol: float, only: Optional[Sequence[str]] = None) -> Tuple[Optional[str], Dict[str, Any]]:
+    """(why the robot is not at the rehearsal's start, or None; {joint, off_rad}): every arm, torso and head joint
+    the rehearsal started from (`only`: these alone -- a head gesture beside a task that holds the arms), against the
+    robot's own joints now."""
+    P = robot.profile
+    mine = [j for a in P.arms.values() for j in a.joints] + list(P.groups.get("body", [])) + list(P.groups.get("head", []))
+    names = [j for j in mine if j in plan.start and (only is None or j in only)]
+    if not names:
+        return "the rehearsal recorded no start joints: rehearse again", {}
+    now = dict(zip(names, robot.joint_positions(names), strict=True))
+    j, off = max(((n, abs(float(now[n]) - plan.start[n])) for n in names), key=lambda x: x[1])
+    info = {"joint": j, "off_rad": round(off, 4), "tol_rad": tol}
+    if off > tol:
+        return (f"the robot is not where the rehearsal started: {j} is {off * 1e3:.0f} mrad off (at most "
+                f"{tol * 1e3:.0f}): rehearse again from where it is"), info
+    return None, info
+
+
+# --- the head: the vendor's one-shot moves ----------------------------------------------------------------------------
+def head_waypoints(Q: np.ndarray, tol: float) -> List[int]:
+    """The rows of a head track (K, 3) to send as waypoints: the fewest (Douglas-Peucker, per joint, worst joint) whose
+    straight lines stay within `tol` of every row; first and last always."""
+    n = len(Q)
+    if n < 2:
+        return list(range(n))
+    keep = {0, n - 1}
+    stack = [(0, n - 1)]
+    while stack:
+        a, b = stack.pop()
+        if b - a < 2:
+            continue
+        s = np.linspace(0.0, 1.0, b - a + 1)[1:-1, None]
+        line = Q[a] + s * (Q[b] - Q[a])
+        dev = np.abs(Q[a + 1:b] - line).max(axis=1)
+        k = int(np.argmax(dev))
+        if float(dev[k]) > tol:
+            m = a + 1 + k
+            keep.add(m)
+            stack += [(a, m), (m, b)]
+    return sorted(keep)
+
+
+@dataclass
+class HeadMove:
+    """One vendor head move: from plan row `k0` to row `k1` (the target), at `peak` rad/s real peak."""
+    k0: int
+    k1: int
+    target: List[float]
+    peak: float
+    est_s: float
+
+
+def head_moves(plan: Plan, cols: Sequence[int], cap: float, ratio: float, cfg: Dict[str, Any]) -> List[HeadMove]:
+    """The head part of the plan as vendor moves (module doc, 4): waypoints, each segment at its own rehearsed peak
+    (at most `cap`), a segment longer than head_move_max_s cut into equal pieces."""
+    Q = plan.q[:, list(cols)]
+    idx = head_waypoints(Q, float(cfg["head_path_tol_rad"]))
+    out: List[HeadMove] = []
+    max_s = float(cfg["head_move_max_s"])
+    for a, b in zip(idx, idx[1:]):
+        seg = Q[a:b + 1]
+        dist = float(np.abs(Q[b] - Q[a]).max())
+        if dist <= 0.0:
+            continue
+        peak = min(float(cap), float(np.abs(np.diff(seg, axis=0)).max()) / plan.dt) if len(seg) > 1 else float(cap)
+        peak = max(peak, 1e-6)
+        est = ratio * dist / peak  # the vendor's speed is about a mean: peak / ratio
+        pieces = max(1, math.ceil(est / max_s - 1e-9))
+        for i in range(1, pieces + 1):
+            f = i / pieces
+            out.append(HeadMove(a, b, (Q[a] + f * (Q[b] - Q[a])).tolist(), peak, est / pieces))
+    return out
+
+
+class VendorHead:
+    """The vendor's head move on a RealG2's GDK handle (capture_view.py _head_to): checked by the gate and the dead-man
+    before it is sent (it runs to its end once sent), then waited out until the head is within head_at_tol_rad."""
+
+    def __init__(self, robot, names: Sequence[str], ratio: float, cfg: Dict[str, Any], gate):
+        self.r, self.names, self.ratio, self.cfg, self.gate = robot, list(names), float(ratio), cfg, gate
+
+    def read(self) -> List[float]:
+        return [float(x) for x in self.r.joint_positions(self.names)]
+
+    def move(self, target: Sequence[float], peak: float, est_s: float) -> None:
+        while (s := self.gate.state()) is not None:  # (the last word before the one-shot: a PAUSE waits, else it ends)
+            if s[0] != "pause":
+                raise self.gate.MotionStopped(f"{s[0]}: {s[1]}")
+            time.sleep(0.02)
+        if why := self.gate.deadman():
+            raise self.gate.MotionStopped(why)
+        self.r.robot.move_head_joint([float(x) for x in target], [float(peak) / self.ratio] * len(self.names))
+        t_end = time.monotonic() + float(self.cfg["head_move_lead_s"]) + est_s
+        tol = float(self.cfg["head_at_tol_rad"])
+        while True:
+            now = self.read()
+            if max(abs(a - b) for a, b in zip(now, target)) < tol:
+                return
+            if time.monotonic() > t_end:
+                raise HeadNotThere(f"the head did not reach {[round(x, 3) for x in target]} in {est_s + float(self.cfg['head_move_lead_s']):.1f} s "
+                                   f"(at {[round(x, 3) for x in now]})")
+            time.sleep(0.01)
+
+
+# --- the record ---------------------------------------------------------------------------------------------------------
+class Recorder:
+    """Commanded vs measured joints at record_hz (module doc, 5)."""
+
+    def __init__(self, robot, plan: Plan, hz: float):
+        self.r, self.plan, self.every = robot, plan, 1.0 / float(hz)
+        self.t0 = time.monotonic()
+        self.last = -1e9
+        self.rows: List[Tuple[float, int, List[float], List[float]]] = []  # (t, plan tick, commanded, measured)
+        self.lock = threading.Lock()
+
+    def sample(self, k: int, force: bool = False) -> None:
+        t = time.monotonic() - self.t0
+        if not force and t - self.last < self.every:
+            return
+        self.last = t
+        try:
+            meas = [float(x) for x in self.r.joint_positions(self.plan.names)]
+        except Exception:  # noqa: BLE001 -- a record is never a reason to stop
+            return
+        k = int(min(max(k, 0), len(self.plan.q) - 1))
+        with self.lock:
+            self.rows.append((round(t, 3), k, self.plan.q[k].tolist(), meas))
+
+    def summary(self, parts: Dict[str, List[int]]) -> Dict[str, Any]:
+        with self.lock:
+            rows = list(self.rows)
+        out: Dict[str, Any] = {"samples": len(rows)}
+        if not rows:
+            return out
+        C = np.array([r[2] for r in rows])
+        M = np.array([r[3] for r in rows])
+        arm = parts["arm"] + parts["torso"]
+        if arm:
+            E = np.abs(M[:, arm] - C[:, arm])
+            j = int(np.argmax(E.max(axis=0)))
+            out["arm"] = {"max_mrad": round(float(E.max()) * 1e3, 1), "p95_mrad": round(float(np.percentile(E.max(axis=1), 95)) * 1e3, 1),
+                          "worst_joint": self.plan.names[arm[j]],
+                          "note": "commanded vs measured at the same tick: includes the arm's lag behind its command"}
+        if parts["head"]:
+            H = self.plan.q[:, parts["head"]]
+            d = np.abs(M[:, parts["head"]][:, None, :] - H[None, :, :]).max(axis=2).min(axis=1)
+            out["head"] = {"path_max_mrad": round(float(d.max()) * 1e3, 1),
+                           "note": "the measured head's distance from the rehearsed head path (any time)"}
+        return out
+
+    def frames(self) -> Dict[str, Any]:
+        with self.lock:
+            rows = list(self.rows)
+        return {"names": self.plan.names, "t": [r[0] for r in rows], "k": [r[1] for r in rows],
+                "cmd": [[round(x, 5) for x in r[2]] for r in rows], "meas": [[round(x, 5) for x in r[3]] for r in rows]}
+
+
+def records_dir(cfg: Dict[str, Any]) -> Path:
+    return Path(os.environ.get("ROPLAY_DATA", "/data/roplay")) / str(cfg["record_dir"])
+
+
+def write_record(rec: Dict[str, Any], cfg: Dict[str, Any]) -> Optional[str]:
+    d = records_dir(cfg)
+    try:
+        d.mkdir(parents=True, exist_ok=True)
+        import re
+
+        stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", str(rec.get("gesture") or "gesture"))[:60]
+        path = d / f"{time.strftime('%Y%m%d_%H%M%S')}_{stem}.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(rec, default=str))
+        os.replace(tmp, path)
+        return str(path)
+    except (OSError, ValueError, TypeError) as e:  # (the record is a log: never the reason a play fails)
+        print(f"[gesture] record not written: {type(e).__name__}: {e}", file=sys.stderr, flush=True)
+        return None
+
+
+# --- the play -----------------------------------------------------------------------------------------------------------
+class Progress:
+    """Where the play is (plan tick, state) for the console: handed to `on_progress` at most every progress_every_s."""
+
+    def __init__(self, plan: Plan, every: float, sink: Optional[Callable[[Dict[str, Any]], None]]):
+        self.plan, self.every, self.sink = plan, float(every), sink
+        self.k = 0
+        self.state = "starting"
+        self.last = -1e9
+
+    def tell(self, force: bool = False) -> None:
+        if self.sink is None:
+            return
+        t = time.monotonic()
+        if force or t - self.last >= self.every:
+            self.last = t
+            try:
+                self.sink({"gesture": self.plan.gesture, "k": int(self.k), "n": len(self.plan.q),
+                           "t_plan": round(self.k * self.plan.dt, 3), "duration_s": round(self.plan.duration_s, 2),
+                           "state": self.state, "at": time.time()})
+            except Exception:  # noqa: BLE001 -- the console's view is never a reason to stop
+                pass
+
+
+def _gate_of(robot):
+    g = getattr(robot, "gate", None)
+    if g is None:
+        from roplay.runtime.g2 import motion_gate as g
+    return g
+
+
+def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
+    """Before a head move: a PAUSE waits (the arm holds too), a STOP / START / lost dead-man raises MotionStopped."""
+    while True:
+        s = gate.state()
+        if s is None:
+            return
+        if s[0] != "pause" or stop.is_set():
+            raise gate.MotionStopped(f"{s[0]}: {s[1]}")
+        prog.state = "paused"
+        prog.tell()
+        time.sleep(0.02)
+
+
+def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
+         head=None, log: Callable[[str], None] = print, use: Optional[Dict[str, Any]] = None,
+         start_names: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+    """Play `plan` on `robot` (a RealG2, or anything with its interface: servo / end_servo / set_tube /
+    joint_positions / profile / gate) -- checks 2 and 3 first, then the stream (module doc, 4). Returns the record
+    (module doc, 5): {"ok", "why", "fatal", "moved", ...}. Never raises for a stop or a refusal: it says so."""
+    from roplay.robot.interface import Interrupted
+    from roplay.robot.safety import SafetyViolation
+
+    gate = _gate_of(robot)
+    use = use or speed_in_use(robot)
+    t_start = time.time()
+    rec: Dict[str, Any] = {"gesture": plan.gesture, "source": plan.source, "started": t_start,
+                           "speed": {"in_use": use, "rehearsed": {"joint_rad_s": plan.rehearsed[0], "link_m_s": plan.rehearsed[1]}},
+                           "plan": {"ticks": len(plan.q), "dt": plan.dt, "duration_s": round(plan.duration_s, 2),
+                                    "names": plan.names}, "moved": False}
+
+    def done(ok: bool, why: str, fatal: bool = False, kind: str = "") -> Dict[str, Any]:
+        rec.update(ok=ok, why=why, fatal=fatal, ended=time.time())
+        if not ok:
+            rec["abort"] = {"kind": kind or "refused", "why": why, "at_tick": prog.k if prog else None}
+        return rec
+
+    prog: Optional[Progress] = None
+    problems = check_plan(plan, robot, cfg, use)
+    if problems:
+        rec["checks"] = problems
+        return done(False, "refused before moving: " + problems[0], kind="refused")
+    why, info = check_start(plan, robot, float(cfg["start_tol_rad"]), start_names)
+    rec["start"] = info
+    if why:
+        return done(False, "refused before moving: " + why, kind="start")
+    if dm := gate.deadman():
+        return done(False, "refused before moving: " + dm, kind="deadman")
+    if (s := gate.state()) is not None:
+        return done(False, f"refused before moving: the gate is closed ({s[0]}: {s[1]})", kind="gate")
+
+    parts = _parts(robot.profile, plan.names)
+    torso_on = bool(cfg.get("torso")) and getattr(robot, "torso", False)
+    stream = parts["arm"] + (parts["torso"] if torso_on else [])
+    arm_moves = _moves(plan.q, parts["arm"], 0.0) or (torso_on and _moves(plan.q, parts["torso"], TORSO_STILL_RAD))
+    head_cols = parts["head"] if _moves(plan.q, parts["head"], float(cfg["head_path_tol_rad"])) else []
+    from roplay.runtime.g2 import profile_extra
+
+    ratio = float(profile_extra.section(robot.profile, "head_motion")[0]["command_peak_ratio"])
+    moves = head_moves(plan, head_cols, float(use["cap_rad_s"]), ratio, cfg) if head_cols else []
+    rec["head"] = {"moves": len(moves), "command_peak_ratio": ratio,
+                   "peaks_rad_s": sorted({round(m.peak, 3) for m in moves})[-3:]}
+    head = head or (VendorHead(robot, [plan.names[k] for k in head_cols], ratio, cfg, gate) if moves else None)
+    prog = Progress(plan, float(cfg["progress_every_s"]), on_progress)
+    recorder = Recorder(robot, plan, float(cfg["record_hz"]))
+    stop = threading.Event()
+    head_err: List[BaseException] = []
+    head_bound = sum(m.est_s + float(cfg["head_move_lead_s"]) for m in moves)
+    who = f"{WHO} {plan.gesture}"
+    if not gate.owns_motion():
+        gate.own_motion(who)
+
+    def head_run(sync: bool) -> None:
+        """The head's moves in order; `sync`: each starts when the arm stream reaches its segment's first tick."""
+        try:
+            for mv in moves:
+                while sync and prog.k < mv.k0 and not stop.is_set():
+                    stop.wait(plan.dt)
+                if stop.is_set():
+                    return
+                _wait_open(gate, prog, stop)
+                if not sync:
+                    prog.k = mv.k0
+                    prog.state = "moving"
+                    prog.tell()
+                head.move(mv.target, mv.peak, mv.est_s)
+                rec["moved"] = True
+                if not sync:
+                    prog.k = mv.k1
+                    recorder.sample(mv.k1, force=True)
+        except BaseException as e:  # noqa: BLE001 -- handed to the main thread, which ends the play
+            head_err.append(e)
+
+    try:
+        if moves:
+            gate.head_moving(who, time.time() + head_bound + plan.duration_s)
+        prog.state = "moving"
+        prog.tell(force=True)
+        if arm_moves and stream:
+            names = [plan.names[k] for k in stream]
+            rows = plan.q[:, stream]
+            if hasattr(robot, "set_tube"):
+                tube = {"names": names, "q": rows.tolist(), "const": {}}
+                robot.set_tube(tube, **({"rad": float(cfg["tube_rad"])} if cfg.get("tube_rad") else {}))
+            th = threading.Thread(target=head_run, args=(True,), daemon=True, name="gesture-head") if moves else None
+            if th is not None:
+                th.start()
+            try:
+                for k, row in enumerate(rows):
+                    if head_err:
+                        raise head_err[0]
+                    robot.servo(names, row.tolist())
+                    rec["moved"] = True
+                    prog.k = k
+                    prog.state = "moving"
+                    recorder.sample(k)
+                    prog.tell()
+                robot.end_servo()
+                if th is not None:  # the head's last moves (it may trail the arm: its vendor moves are slower)
+                    th.join(timeout=head_bound + float(cfg["head_move_lead_s"]))
+                    if th.is_alive():
+                        raise HeadNotThere("the head's moves did not end in their time")
+                if head_err:
+                    raise head_err[0]
+            finally:
+                stop.set()
+                if hasattr(robot, "set_tube"):
+                    robot.set_tube(None)
+        elif moves:  # the head alone: its moves in this thread, a sampler beside them
+            alive = threading.Event()
+
+            def sampler() -> None:
+                while not alive.is_set():
+                    recorder.sample(prog.k)
+                    time.sleep(recorder.every)
+
+            st = threading.Thread(target=sampler, daemon=True, name="gesture-sampler")
+            st.start()
+            try:
+                head_run(False)
+            finally:
+                alive.set()
+                st.join(timeout=1.0)
+            if head_err:
+                raise head_err[0]
+        prog.k = len(plan.q) - 1
+        recorder.sample(prog.k, force=True)
+        prog.state = "done"
+        prog.tell(force=True)
+        out = done(True, f"played {plan.gesture} ({plan.duration_s:.1f} s planned, {time.time() - t_start:.1f} s)")
+    except gate.MotionStopped as e:  # STOP, a lost dead-man (the gate latches STOP), another mover
+        prog.state = "stopped"
+        prog.tell(force=True)
+        kind = "deadman" if "heartbeat" in str(e) or "dead-man" in str(e) else "stop"
+        out = done(False, f"stopped: {e}", fatal=False, kind=kind)
+    except Interrupted as e:  # the session's reflex hook held the arm (a change of mind): it holds where it is
+        prog.state = "stopped"
+        prog.tell(force=True)
+        out = done(False, f"interrupted: {e}", fatal=False, kind="interrupted")
+    except SafetyViolation as e:  # a check refused a tick: the arm holds; a person looks
+        prog.state = "refused"
+        prog.tell(force=True)
+        out = done(False, f"refused by the robot's safety check: {e}", fatal=True, kind="safety")
+    except HeadNotThere as e:
+        prog.state = "refused"
+        prog.tell(force=True)
+        out = done(False, str(e), fatal=True, kind="head")
+    except Exception as e:  # noqa: BLE001 -- anything else: we do not understand it, the gate stays STOPPED
+        prog.state = "error"
+        prog.tell(force=True)
+        out = done(False, f"{type(e).__name__}: {e}"[:300], fatal=True, kind="error")
+    finally:
+        stop.set()
+        if moves:
+            gate.head_still()
+        try:
+            robot.end_servo()
+        except Exception:  # noqa: BLE001
+            pass
+    out["tracking"] = recorder.summary(parts)
+    out["frames"] = recorder.frames()
+    if hasattr(robot, "receipt_now"):
+        try:
+            out["receipt"] = robot.receipt_now()
+        except Exception as e:  # noqa: BLE001
+            out["receipt"] = {"error": f"{type(e).__name__}: {e}"}
+    log(f"[gesture] {plan.gesture}: {out['why']}")
+    return out
+
+
+# --- the console's player ($ROPLAY_SKILL_CMD) -----------------------------------------------------------------------------
+def progress_file() -> str:
+    from roplay.runtime.g2 import motion_gate
+
+    return os.path.join(motion_gate.DIR, PROGRESS_FILE)  # (the gate's directory, as every process resolves it)
+
+
+def _write_progress(d: Dict[str, Any]) -> None:
+    p = progress_file()
+    tmp = f"{p}.{os.getpid()}"
+    with open(tmp, "w") as f:
+        json.dump(d, f)
+    os.replace(tmp, p)
+
+
+def _scene_of(rec: Dict[str, Any]):
+    """The scene the rehearsal ran in, for RealG2's mirror (its link-point check and the arm's model)."""
+    from roplay.factory.bench import catalog
+    from roplay.factory.bench.run import with_obstacles
+    from roplay.factory.bench.spec import DETECTED, RunSpec
+    from roplay.factory.gesture import worlds as W
+    from roplay.sim.tabletop import to_scene
+
+    spec = RunSpec.model_validate(rec["spec"])
+    meas = catalog.load_look(rec.get("data"), spec.look)[0] if spec.scene == DETECTED else W.table_meas(spec.scene, spec.seed)
+    return to_scene(with_obstacles(meas, spec))
+
+
+def file_digest_of(path: str) -> Optional[str]:
+    """A manifest file's bytes, hashed as the bench's catalog does (roplay.factory.bench.catalog._row)."""
+    import hashlib
+
+    try:
+        return hashlib.sha256(Path(path).read_bytes()).hexdigest()[:16]
+    except OSError:
+        return None
+
+
+def result(**kw: Any) -> None:
+    print("RESULT " + json.dumps(kw, default=str), flush=True)
+
+
+def main(argv: Optional[Sequence[str]] = None) -> int:
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if len(argv) != 3:
+        print(__doc__)
+        return 2
+    manifest, skill, record = argv
+    cfg = load_config()
+    try:
+        rec = json.loads(Path(record).read_text())
+    except (OSError, ValueError) as e:
+        result(ok=False, why=f"no rehearsal record: {e}", fatal=False)
+        return 1
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.planner.skill import PROFILE
+
+    P = load_profile(PROFILE)
+    try:
+        plan = plan_from_record(rec, P)
+    except PlayRefused as e:
+        result(ok=False, why=str(e), fatal=False)
+        return 1
+    if file_digest_of(manifest) != rec.get("digest"):
+        result(ok=False, why="the skill's manifest changed since the rehearsal: rehearse again", fatal=False)
+        return 1
+    if bad := check_rehearsal(rec.get("result") or {}, rec.get("rehearsed_at"), plan, cfg):
+        result(ok=False, why="refused before moving: " + bad[0], fatal=False)
+        return 1
+    if HERE not in sys.path:
+        sys.path.insert(0, HERE)
+    from g2common import gdk  # noqa: E402  (the vendor GDK: only on the Thor)
+    from real_g2 import RealG2  # noqa: E402
+
+    out: Dict[str, Any] = {}
+    with gdk() as g:
+        try:
+            robot = RealG2(g.Robot(), _scene_of(rec), torso=bool(cfg.get("torso")), log=print)
+        except Exception as e:  # noqa: BLE001 -- no dead-man, another mover, unhealthy: nothing moved
+            result(ok=False, why=f"the robot could not be readied: {type(e).__name__}: {e}"[:300], fatal=False)
+            return 1
+        try:
+            out = play(robot, plan, cfg, on_progress=_write_progress)
+            try:
+                out["receipt"] = robot.receipt()
+            except Exception as e:  # noqa: BLE001
+                out["receipt_error"] = f"{type(e).__name__}: {e}"
+        finally:
+            robot.release()
+        out.update(skill=skill, spec=rec.get("spec"), key=rec.get("key"))
+        path = write_record(out, cfg)
+        result(ok=out["ok"], why=out["why"], fatal=out.get("fatal", False), record=path, speed=out["speed"],
+               tracking=out.get("tracking"), abort=out.get("abort"), start=out.get("start"))
+    return 0 if out.get("ok") else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

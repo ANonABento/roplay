@@ -252,5 +252,8 @@
 .bz-bench-checks{list-style:none;margin:0;padding:4px 0 0;display:flex;flex-direction:column;gap:2px;font-size:12px}
 .bz-files .bz-bench-checks li{display:block}
 .bz-bench-checks li.ok b{color:var(--ok)}.bz-bench-checks li.bad b{color:var(--bad)}
+.bz-bench-clear{border-top:1px solid var(--line,#2a2f38);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:6px}
+.bz-bench-clear .bz-search{width:140px;margin:0}
+.bz-bench-live{position:absolute;left:10px;bottom:10px;padding:4px 8px;border-radius:var(--r);font:600 12px Inter,sans-serif;background:rgba(220,38,38,.85);color:#fff}
 @media (max-width:1280px){.bz{--bz-side:240px;--bz-detail:340px;--bz-words-min:200px}.bz-root{display:none}.bz-ep{grid-template-columns:180px 1fr}.bz-seg-time{display:none}
   .bz-bench{--bz-bench-panel:340px}}

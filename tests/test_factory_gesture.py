@@ -585,3 +585,42 @@ def test_a_gesture_fits_itself_to_the_space_or_says_why_not(tmp_path):
                  watches=[lambda names, q: sent.append(set(names))])
     assert rc.status == "done" and rc.data["parts"] == ["l_arm"] and rc.data["monitor"]["refused"] is None, rc.say
     assert all(n <= set(left) for n in sent) and r.commanded_positions(list(profile.arms["right"].joints)) == right0
+
+
+@pytest.mark.slow
+def test_dance_fixes_torso_only_for_what_it_moves_rows_that_touch_and_ways_that_end_where_the_clip_starts(monkeypatch):
+    """Three general fixes met on a dance (12-11): the torso is made smaller only for a pair its rotation moves
+    apart (two arms crossed at the wrists ride the chest together); the rows where the gate's measure finds a pair
+    too close (where the joint low-pass is undone); a way in that ends exactly on the clip's first pose (a joint
+    within START_TOL_RAD of it used to be left a few mrad off: one tick over the cap)."""
+    _twin_or_skip()
+    from roplay.factory.gesture import retarget as RT
+    from roplay.factory.gesture import worlds as W
+    from roplay.factory.gesture.skill import START_TOL_RAD, GestureSkill
+    from roplay.robot.speed_cap import current_cap
+
+    neutral = W.neutral_pose()
+    rt = RT.Retargeter(W.build("open"), neutral)
+    assert not RT.torso_moves(rt, "arm_r_link7|gripper_l_outer_link4")  # both on the chest
+    assert RT.torso_moves(rt, "arm_r_link7|table_work")  # the chest against the world
+    # a forward lean at the demo table: the parked hands ride into it from some row on, and stay there
+    r = W.build("table")
+    lean = "idx03_body_joint3"
+    Q = np.array([[neutral[lean] + a] for a in np.linspace(0.0, 0.6, 13)])
+    rows = RT.violating_rows(r, [lean], Q, neutral)
+    assert rows and rows == list(range(rows[0], len(Q))) and 0 not in rows
+    assert RT.violating_rows(r, [lean], Q[:1].repeat(3, axis=0), neutral) == []
+    # a way in by groups (the straight line refused) still ends on b, the near joint moved under the cap too
+    twin = W.build("open")
+    sk = GestureSkill.__new__(GestureSkill)
+    sk.names = ["idx11_head_joint1", "idx21_arm_l_joint1", "idx61_arm_r_joint1"]
+    a = np.array([neutral[j] for j in sk.names])
+    b = a + np.array([0.5 * START_TOL_RAD, 0.2, -0.2])
+    real = RT.clearance_walk
+    monkeypatch.setattr(RT, "clearance_walk", lambda robot, names, P, **kw: (
+        {"ok": False, "violations": [{"pair": "x|y", "dist_m": 0.0, "need_m": 0.01}]} if len(P) == 2
+        else real(robot, names, P, **kw)))
+    Qw, how = sk.way(twin, a, b)
+    assert how["way"].startswith("one group after the other") and np.allclose(Qw[-1], b, atol=1e-9)
+    dt = 1.0 / twin.profile.control.joint_servo_rate_hz
+    assert np.abs(np.diff(np.vstack([a, Qw]), axis=0)).max() / dt <= current_cap(twin) + 1e-9

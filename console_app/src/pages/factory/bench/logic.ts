@@ -25,7 +25,19 @@ export const chipCount = (es: Entry[], chip: Chip) => chip === 'all' ? es.length
 
 /* ---- the settings and the run they ask for ------------------------------------------------------------------- */
 export type Space = 'empty' | 'around'
-export interface Settings { space: Space; speed: number | null; params: Record<string, number>; obstacles: Obstacle[] }
+/** Where a gesture starts: as it was made (the tape's reference pose), or where the robot is (its live joints, taken
+ *  once when chosen and again on "take again": the rehearsal Play on robot needs). */
+export type Start = 'made' | 'robot'
+export interface Settings { space: Space; speed: number | null; params: Record<string, number>; obstacles: Obstacle[]
+  start?: Start; joints?: Record<string, number> | null }
+export const START_DIGITS = 4  // decimals of a live joint angle in the spec (0.1 mrad: under the feed's noise, far under the start tolerance)
+/** The live joints, as a start: the arm, torso and head joints, rounded. */
+export function liveJoints(names: string[] | null, q: number[] | null): Record<string, number> | null {
+  if (!names || !q) return null
+  const out: Record<string, number> = {}
+  names.forEach((n, i) => { if (/_(arm|body|head)_/.test(n) && isFinite(q[i])) out[n] = +q[i].toFixed(START_DIGITS) })
+  return Object.keys(out).length ? out : null
+}
 export const SPACES: Record<'gesture' | 'action', [Space, string, string][]> = {
   gesture: [['empty', 'Empty', 'Nothing in reach: the gesture as it was made'], ['around', 'Around the robot', 'What the robot saw at its latest look']],
   action: [['empty', 'Demo table', 'The demo table and its items (an action needs a table and an item)'], ['around', 'Around the robot', 'What the robot saw at its latest look']],
@@ -37,7 +49,7 @@ export const latestLook = (sc: Scenes) => sc.looks.find(l => !l.error) || null
  *  declared defaults, no obstacles: for a gesture, exactly its saved tape. */
 export function defaults(skill: SkillDetail, scale: SpeedScale): Settings {
   return { space: 'empty', speed: skill.kind === 'gesture' ? skill.speed_info?.saved_speed_rad_s ?? scale.robot : null,
-    params: Object.fromEntries(Object.entries(skill.params || {}).map(([k, d]) => [k, d.default])), obstacles: [] }
+    params: Object.fromEntries(Object.entries(skill.params || {}).map(([k, d]) => [k, d.default])), obstacles: [], start: 'made', joints: null }
 }
 
 /** The run spec of these settings (roplay/factory/bench/spec.py RunSpec), with the server's defaults filled in. */
@@ -45,14 +57,16 @@ export function specOf(skill: SkillDetail, sc: Scenes, s: Settings): RunSpec | n
   const g = skill.kind === 'gesture', look = latestLook(sc)
   if (s.space === 'around' && !look) return null
   const scene = s.space === 'around' ? 'detected' : g ? sc.empty : sc.action[0]?.id || 'demo'
-  return normSpec({ skill: skill.id, scene, look: s.space === 'around' ? look!.stamp : null, start: null, seed: 0, item: null,
-    speed_class: 'near', speed_rad_s: g ? s.speed : null, time_scale: null, params: s.params, obstacles: s.obstacles })
+  const live = g && s.start === 'robot' && s.joints ? s.joints : null
+  return normSpec({ skill: skill.id, scene, look: s.space === 'around' ? look!.stamp : null, start: live ? 'robot' : null, seed: 0,
+    item: null, speed_class: 'near', speed_rad_s: g ? s.speed : null, time_scale: null, params: s.params, obstacles: s.obstacles,
+    joints: live })
 }
 
 /** Is the skill's saved tape exactly what these settings play (no twin needed to watch it)? */
 export function isSavedTape(skill: SkillDetail, s: Settings): boolean {
   const saved = skill.speed_info?.saved_speed_rad_s
-  return skill.kind === 'gesture' && s.space === 'empty' && !s.obstacles.length && saved != null && s.speed != null
+  return skill.kind === 'gesture' && s.space === 'empty' && s.start !== 'robot' && !s.obstacles.length && saved != null && s.speed != null
     && Math.abs(s.speed - saved) < SPEED_SAME && Object.entries(skill.params || {}).every(([k, d]) => Math.abs((s.params[k] ?? d.default) - d.default) < PARAM_SAME)
 }
 const SPEED_SAME = 1e-6, PARAM_SAME = 1e-9
@@ -152,7 +166,8 @@ function canon(x: unknown): string {
 export function normSpec(s: RunSpec): RunSpec {
   return { skill: s.skill, scene: s.scene, look: s.look ?? null, start: s.start ?? null, seed: s.seed ?? 0, item: s.item ?? null,
     speed_class: s.speed_class || 'near', speed_rad_s: s.speed_rad_s ?? null, time_scale: s.time_scale ?? null, params: { ...s.params },
-    obstacles: s.obstacles.map(o => ({ name: o.name, x: o.x, y: o.y, z: o.z, size: [...o.size] as [number, number, number] })) }
+    obstacles: s.obstacles.map(o => ({ name: o.name, x: o.x, y: o.y, z: o.z, size: [...o.size] as [number, number, number] })),
+    joints: s.joints ? { ...s.joints } : null }
 }
 
 /** A new box's name: the first free "box_<n>" / "pillar_<n>". */

@@ -1,7 +1,8 @@
 """What one bench run is, its key, and the parameters a skill declares.
 
 **A run** (`RunSpec`): a skill of the catalog, a scene and how the robot starts in it (a gesture world and a start
-pose; a table kind, a seed and the item), the speed (gestures: a class, or one joint speed in rad/s) and time scale,
+pose -- one of the worlds' starts, the joints at an eyes look, or LIVE: the robot's joints as given in `joints`; a
+table kind, a seed and the item), the speed (gestures: a class, or one joint speed in rad/s) and time scale,
 the skill's own parameters,
 and the boxes the person added. Its `key` is a hash of all of that and of the manifest file's bytes: "a passing
 rehearsal of exactly this run" is a stored result under the same key.
@@ -37,6 +38,11 @@ SPEC_LIMIT_PARAMS = 32  # declared parameters a run may set
 DECLARED_KEYS = ("min", "max")  # a mapping with both (numbers) is a declared parameter
 DETECTED = "detected"  # the scene the robot perceived (an eyes look), beside the scenes made as data
 AT_LOOK = "look"  # a start pose: the robot's joints when it took that look (the look's view records them)
+# a start pose: the robot's joints as they are now (the console reads them from its live joint feed and sends them as
+# the spec's `joints`): the rehearsal Play on robot needs, its way in from where the robot really stands
+LIVE = "robot"
+MAX_JOINTS = 40  # joints a LIVE start may name (the G2 has 22 + 2 grippers)
+JOINT_ABS_MAX_RAD = 6.3  # a joint angle the spec accepts at all (one turn; the profile's safe ranges are far inside)
 
 
 class _Strict(BaseModel):
@@ -76,9 +82,20 @@ class RunSpec(_Strict):
     time_scale: Optional[float] = Field(default=None, ge=MIN_TIME_SCALE, le=MAX_TIME_SCALE)  # None: the class's fastest
     params: Dict[str, float] = Field(default_factory=dict)
     obstacles: List[Obstacle] = Field(default_factory=list, max_length=MAX_OBSTACLES)
+    # the LIVE start's joints {name: rad} (the robot's, as the console read them); only with start LIVE
+    joints: Optional[Dict[str, float]] = None
 
     @model_validator(mode="after")
     def _ok(self):
+        if (self.start == LIVE) != (self.joints is not None):
+            raise ValueError(f"a start '{LIVE}' names the robot's joints (joints: {{name: rad}}), and only it does")
+        if self.joints is not None:
+            if not self.joints or len(self.joints) > MAX_JOINTS:
+                raise ValueError(f"joints: 1..{MAX_JOINTS} of them")
+            if not all(isinstance(k, str) and 0 < len(k) <= 60 for k in self.joints):
+                raise ValueError("joints: names are short strings")
+            if not all(math.isfinite(v) and abs(v) <= JOINT_ABS_MAX_RAD for v in self.joints.values()):
+                raise ValueError(f"joints: finite angles within +-{JOINT_ABS_MAX_RAD} rad")
         if len(self.params) > SPEC_LIMIT_PARAMS:
             raise ValueError(f"at most {SPEC_LIMIT_PARAMS} parameters")
         if not all(math.isfinite(v) for v in self.params.values()):

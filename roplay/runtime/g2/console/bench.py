@@ -23,17 +23,28 @@ closed to START after; a failure we do not understand leaves it STOPPED. Before 
     rehearsed     a finished twin run of exactly this spec (same skill, scene, start, params, obstacles, time scale),
                   on the same manifest bytes, at most REHEARSAL_MAX_AGE_S old
     passed        that run did the skill whole: no refusal, no contact, no clearance violation, no guard refusal
-    robot caps    it was rehearsed under the robot's own caps (speed class near, or a speed at most the NEAR cap the
-                  profile says is measured safe): never faster, twin only
-    cleared       the manifest says real_ok for this embodiment (a person cleared it; the skills refuse otherwise)
-    player        a robot skill player is configured ($ROPLAY_SKILL_CMD). None is in the repo: running a registry
-                  skill on the robot needs RehearsedSkills.run_skill (roplay/runtime/g2/rehearsed.py, not changed
-                  here). Until then the button stays disabled and says so
+    robot caps    it was rehearsed at or under the speed the robot runs at now (`speed_now`: the console's speed
+                  setting, near or operator, roplay.robot.speed_policy; the joint cap and the link-point limit from
+                  the profile): never faster
+    from here     it started where the robot is: the start "robot" (the live joints the page sent) or the joints at a
+                  look; the player itself refuses when the robot has moved since (roplay.runtime.g2.gesture_player)
+    cleared       the manifest says real_ok for this embodiment now (a person cleared it: skill_clear), and when the
+                  clearance was given here (the ledger), at a speed at least this rehearsal's
+    player        a robot skill player is configured ($ROPLAY_SKILL_CMD: roplay/runtime/g2/gesture_play.sh) and
+                  this is a gesture with a recorded plan (the player plays gestures only)
     dead-man      a fresh heartbeat from a console page (motion_gate.deadman, strict)
     gate          START, nothing running, nobody holding the robot
 
-The player is run as `$ROPLAY_SKILL_CMD <manifest> <skill> <record.json>` (bash, like home.py / drive.py) and its
-last line is `RESULT {json}`. The record holds the spec and the rehearsal's result.
+The player is run as `$ROPLAY_SKILL_CMD <manifest> <skill> <record.json>` (bash, like home.py / drive.py), with
+ROPLAY_OPERATOR_ONLY=1 when the console's speed is "operator", and its last line is `RESULT {json}`. The record holds
+the spec, the rehearsal's result and its commanded plan. While it plays, its progress file (gesture_player.PROGRESS_FILE
+on the gate's tmpfs) is forwarded to the pages as {"t": "skill_progress", ...}: the view shows the real arm from the
+live joint feed with the rehearsal posed as a ghost at the plan's time.
+
+**Clearing a skill for the robot** ({"cmd": "skill_clear", "run": id, "spec": {...}, "who": name, "ok": true|false}):
+after watching a passing twin run of it, a person sets the manifest's real_ok for this embodiment (or takes it back).
+Logged in the manifest's note and in $ROPLAY_DATA/bench/clearances.jsonl: who, when, at what speed (the run's), the
+run, the manifest's bytes before and after. The bench's runs of the same bytes carry over (only real_ok changed).
 """
 
 from __future__ import annotations
@@ -69,6 +80,12 @@ SKILL_CMD_ENV = "ROPLAY_SKILL_CMD"
 PLAY_TIMEOUT_MARGIN_S = 60.0  # the player's wall limit: twice the rehearsed run, plus this
 NEAR = "near"  # the speed class a robot enforces today (roplay.factory.gesture.speeds.NEAR)
 PLAY = "skill_play"
+CLEAR = "skill_clear"
+PROGRESS = "skill_progress"
+CLEARANCES = "clearances.jsonl"  # $ROPLAY_DATA/bench/: every clearance given or taken back here
+WHO_MAX = 40  # characters of the name a clearance is logged under
+FROM_HERE = ("robot", "look")  # spec.LIVE, spec.AT_LOOK: the starts that are where the robot stood
+OPERATOR_ENV = "ROPLAY_OPERATOR_ONLY"  # (roplay.robot.speed_policy.OPERATOR_ENV) the player's speed, as a session's
 
 
 class Run:
@@ -88,10 +105,13 @@ class Run:
         self.error: Optional[str] = None
         self.started, self.ended = time.time(), None
         self.proc: Optional[asyncio.subprocess.Process] = None
+        self.plan: Optional[Dict[str, Any]] = None  # a gesture's commanded ticks (run.py plan_of): the player's, not the page's
 
     def take(self, msg: Dict[str, Any]) -> None:
         t = msg.get("t")
-        if t == "key":
+        if t == "plan":
+            self.plan = {k: v for k, v in msg.items() if k != "t"}
+        elif t == "key":
             self.key, self.file, self.digest = msg.get("key"), msg.get("file"), msg.get("digest")
         elif t == "scene":
             self.scene = msg
@@ -130,13 +150,12 @@ def normal_spec(spec: Any) -> Optional[Dict[str, Any]]:
         return None
 
 
-_CAP: Dict[str, Any] = {}  # the profile file's (path, mtime, size) -> its NEAR cap
+_CAP: Dict[str, Any] = {}  # the profile file's (path, mtime, size) -> the profile, its NEAR cap
 
 
-def robot_cap() -> float:
-    """The joint speed the robot runs at most today (rad/s): the profile's NEAR cap, the one measured safe. Read
-    again only when the profile file changes (12-11: a pydantic load of the whole profile per bench check / play,
-    8 ms warm, 94 ms cold on the Mac, on the console's event loop)."""
+def _profile_now() -> Dict[str, Any]:
+    """The robot's profile and its NEAR cap, read again only when the profile file changes (12-11: a pydantic load of
+    the whole profile per bench check / play, 8 ms warm, 94 ms cold on the Mac, on the console's event loop)."""
     from roplay.embodiment.profile import ROBOT_CONFIG_DIR, load_profile
     from roplay.factory.planner.skill import PROFILE
     from roplay.robot.speed_policy import near_cap
@@ -149,8 +168,51 @@ def robot_cap() -> float:
         key = None
     if key is None or _CAP.get("key") != key:
         _CAP.clear()
-        _CAP.update(key=key, cap=float(near_cap(load_profile(PROFILE))))
-    return _CAP["cap"]
+        P = load_profile(PROFILE)
+        _CAP.update(key=key, cap=float(near_cap(P)), profile=P)
+    return _CAP
+
+
+def robot_cap() -> float:
+    """The NEAR cap (rad/s): the speed measured safe with people near (the profile's)."""
+    return _profile_now()["cap"]
+
+
+def speed_now(mode: str) -> Dict[str, Any]:
+    """What the robot runs at in the console's speed setting (`mode`: near | operator): {mode, cap_rad_s, link_m_s},
+    every number from the profile (roplay.runtime.g2.gesture_player.speed_for_mode, roplay.robot.speed_policy)."""
+    from roplay.runtime.g2.gesture_player import speed_for_mode
+
+    return speed_for_mode(_profile_now()["profile"], mode)
+
+
+_REAL_OK: Dict[str, Any] = {}  # manifest path -> ((mtime, size), its real_ok for the embodiment, or None)
+
+
+def manifest_real_ok(path: Optional[str]) -> Optional[bool]:
+    """The manifest file's real_ok for the bench's embodiment now (None: not a manifest that loads). Read again only
+    when the file changes."""
+    from roplay.factory.planner.skill import PROFILE
+
+    try:
+        st = os.stat(str(path))
+    except (OSError, TypeError):
+        return None
+    key = (st.st_mtime_ns, st.st_size)
+    hit = _REAL_OK.get(str(path))
+    if hit is not None and hit[0] == key:
+        return hit[1]
+    try:
+        import yaml
+
+        from roplay.skills.manifest import parse_manifest
+
+        ver = parse_manifest(yaml.safe_load(open(str(path)).read()), str(path)).verified_on(PROFILE)
+        val: Optional[bool] = bool(ver and ver.real_ok)
+    except Exception:  # noqa: BLE001 -- not a manifest that loads: say nothing about it
+        val = None
+    _REAL_OK[str(path)] = (key, val)
+    return val
 
 
 def file_digest(path: Optional[str]) -> Optional[str]:
@@ -251,10 +313,19 @@ class Bench:
         if not self.origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
             raise web.HTTPForbidden(text="console: other origins may not start a bench run")
 
+    def mode(self) -> str:
+        """The console's speed setting for the real arm (server.SPEEDS: operator | near; near when it has none)."""
+        m = (getattr(self.c, "settings", None) or {}).get("speed") or NEAR
+        return m if m in ("operator", NEAR) else NEAR
+
     async def skills_h(self, request: web.Request) -> web.StreamResponse:
         res = await self.query({"mode": "skills", "data": self.c.data})
+        use = speed_now(self.mode())
+        # the slider's "safe on the robot" mark: the speed the robot runs at in the console's setting now
+        speed = {**res["speed"], "robot": use["cap_rad_s"], "mode": use["mode"], "link_m_s": use["link_m_s"],
+                 "near": res["speed"].get("robot")}
         return self._json({"skills": res["skills"], "entries": res["entries"], "scenes": res["scenes"],
-                           "speed": res["speed"], "player": bool(self.skill_cmd)})
+                           "speed": speed, "player": bool(self.skill_cmd)})
 
     async def skill_h(self, request: web.Request) -> web.StreamResponse:
         res = await self.query({"mode": "skill", "id": request.match_info["id"]})
@@ -338,7 +409,10 @@ class Bench:
     async def play_h(self, request: web.Request) -> web.StreamResponse:
         run = self.runs.get(request.match_info["id"])
         checks = self.checks(run, run.spec if run else None)
-        return self._json({"checks": checks, "ok": all(c["ok"] for c in checks), "last": self.last_play})
+        return self._json({"checks": checks, "ok": all(c["ok"] for c in checks), "last": self.last_play,
+                           "speed": speed_now(self.mode()), "rehearsed": self.run_speed(run),
+                           "clearance": self.clearance(run.file) if run is not None else None,
+                           "real_ok": manifest_real_ok(run.file) if run is not None else None})
 
     def install(self, app: web.Application) -> None:
         app.router.add_get(f"{BENCH}/skills", self.skills_h)
@@ -371,19 +445,34 @@ class Bench:
               + (f" ({res.get('say')})" if res.get("say") else ""))
         timing = res.get("timing") or {}
         rs = (run.spec or {}) if run is not None else {}
-        at, robot_speed = rs.get("speed_rad_s"), robot_cap()
-        check("robot caps", done and bool(timing.get("robot_caps")) and not timing.get("over") and (
-              rs.get("speed_class") == NEAR if at is None else float(at) <= robot_speed + 1e-9),
-              f"over the robot's caps: {', '.join(timing['over'])}" if timing.get("over") else
-              f"rehearsed at {float(at):g} rad/s: the robot runs at most {robot_speed:g} rad/s (measured safe); "
-              f"rehearse at {robot_speed:g} or slower" if at is not None else
-              f"rehearsed at the {timing.get('class') or rs.get('speed_class') or '?'} class: the robot runs at its own "
-              f"caps ({NEAR}); rehearse at {NEAR}")
-        check("cleared", bool(res.get("real_ok")), "the skill is not cleared for the real robot (its manifest's "
-                                                   "real_ok is false: a person clears it after the twin)")
-        check("player", bool(self.skill_cmd), f"no robot skill player on this console (${SKILL_CMD_ENV}): running a "
-                                              f"registry skill on the robot needs RehearsedSkills.run_skill "
-                                              f"(roplay/runtime/g2/rehearsed.py), not built")
+        use = speed_now(self.mode())
+        if res.get("kind") == "action":  # the planner times its own path under the robot's NEAR caps
+            fits = None if timing.get("robot_caps") else "the planner's run was not timed under the robot's caps"
+        else:
+            from roplay.runtime.g2.gesture_player import speed_fits
+
+            fits = speed_fits(self.run_speed(run, as_tuple=True), use)
+        check("robot caps", done and not timing.get("over") and fits is None,
+              f"over the robot's caps: {', '.join(timing['over'])}" if timing.get("over") else str(fits))
+        gesture = res.get("kind", "gesture") == "gesture"
+        check("from here", not gesture or rs.get("start") in FROM_HERE,
+              "rehearsed from a made-up start pose: choose Start: where the robot is (its live joints), then it plays "
+              "from there")
+        real_ok = manifest_real_ok(run.file) if run is not None else None
+        if real_ok is None:
+            real_ok = bool(res.get("real_ok"))
+        cl = self.clearance(run.file) if run is not None else None
+        v = self.run_speed(run)
+        under = cl is None or not cl.get("ok") or v is None or float(v) <= float(cl.get("speed_rad_s") or 0.0) + 1e-9
+        check("cleared", real_ok and under,
+              "the skill is not cleared for the real robot (its manifest's real_ok is false: a person clears it after "
+              "watching it in the twin)" if not real_ok else "" if under else
+              f"cleared by {cl.get('who')} up to {cl.get('speed_rad_s')} rad/s only: this rehearsal is at {v:g}")
+        has_plan = run is not None and bool(run.plan) and gesture
+        check("player", bool(self.skill_cmd) and has_plan,
+              f"no robot skill player on this console (${SKILL_CMD_ENV}: roplay/runtime/g2/gesture_play.sh)"
+              if not self.skill_cmd else "the robot player plays gestures with a recorded plan: rehearse again"
+              if gesture else "the robot player plays gestures only")
         dm = motion_gate.deadman(strict=True)
         check("dead-man", dm is None, str(dm))
         g = motion_gate.state()
@@ -395,11 +484,115 @@ class Bench:
                        if g[0] == "pause" else "not at START"))
         return out
 
-    def run_skill(self, args: List[str], timeout: float) -> Dict[str, Any]:
+    def run_speed(self, run: Optional[Run], as_tuple: bool = False):
+        """The joint speed (rad/s) a run was rehearsed at (as_tuple: with its link-point limit), from its spec and the
+        profile (gesture_player.rehearsed_speed); None for none."""
+        from roplay.runtime.g2.gesture_player import rehearsed_speed
+
+        rs = (run.spec or {}) if run is not None else {}
+        got = rehearsed_speed(_profile_now()["profile"], rs.get("speed_class"), rs.get("speed_rad_s")) \
+            if run is not None else (None, None)
+        return got if as_tuple else got[0]
+
+    # --- clearing a skill for the robot ---------------------------------------------------------------------------
+    def ledger(self) -> str:
+        return os.path.join(self.c.data, "bench", CLEARANCES)
+
+    def clearance(self, path: Optional[str]) -> Optional[Dict[str, Any]]:
+        """The last clearance given or taken back here for this manifest file (the ledger), or None."""
+        last = None
+        try:
+            with open(self.ledger()) as f:
+                for ln in f:
+                    try:
+                        e = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if e.get("file") == str(path):
+                        last = e
+        except OSError:
+            return None
+        return last
+
+    def clear(self, run: Run, who: str, ok: bool, peer: Optional[str]) -> Dict[str, Any]:
+        """Set (or take back) the manifest's real_ok for the bench's embodiment after watching `run` (module doc):
+        the manifest's note says who, when, at what speed; the ledger keeps the whole entry. The bench's runs of the
+        old bytes carry over to the new ones (only the clearance changed). Returns the ledger entry."""
+        import yaml
+
+        from roplay.factory.planner.skill import PROFILE
+        from roplay.skills.manifest import parse_manifest
+
+        path = str(run.file)
+        raw = open(path, "rb").read()
+        before = hashlib.sha256(raw).hexdigest()[:16]
+        data = yaml.safe_load(raw)
+        ver = (data.get("verified_embodiments") or {}).get(PROFILE)
+        if not isinstance(ver, dict):
+            raise ValueError(f"the manifest has no verification for {PROFILE}")
+        use = speed_now(self.mode())
+        v, link = self.run_speed(run, as_tuple=True)
+        at = time.strftime("%Y-%m-%d %H:%M:%S")
+        line = (f"real robot: cleared by {who} {at} after the twin run {run.key} at {v:g} rad/s (console speed "
+                f"{use['mode']})" if ok else f"real robot: clearance taken back by {who} {at}")
+        ver["real_ok"] = bool(ok)
+        ver["note"] = (str(ver.get("note") or "") + ("; " if ver.get("note") else "") + line)[-2000:]
+        parse_manifest(data, path)  # (still a manifest: never write one that does not load)
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            yaml.safe_dump(data, f, sort_keys=False, allow_unicode=True)
+        os.replace(tmp, path)
+        after = file_digest(path)
+        for r in self.runs.values():  # the same skill, only real_ok changed: its rehearsals still stand
+            if r.file == path and r.digest == before:
+                r.digest = after
+        entry = {"at": time.time(), "when": at, "who": who, "peer": peer, "ok": bool(ok), "skill": run.spec.get("skill"),
+                 "name": (run.result or {}).get("name"), "file": path, "run": run.id, "run_key": run.key,
+                 "speed_rad_s": v, "link_m_s": link, "speed_mode": use["mode"], "spec": run.spec,
+                 "rehearsal": {k: (run.result or {}).get(k) for k in ("verdict", "scale", "form", "clearance")},
+                 "digest_before": before, "digest_after": after}
+        os.makedirs(os.path.dirname(self.ledger()), exist_ok=True)
+        with open(self.ledger(), "a") as f:
+            f.write(json.dumps(entry, default=str) + "\n")
+        return entry
+
+    async def clear_cmd(self, ws, m: Dict[str, Any]) -> None:
+        """skill_clear {run, spec, who, ok}: the person clears the gesture they just watched (or takes it back)."""
+        c = self.c
+        run = self.runs.get(str(m.get("run") or ""))
+        who = " ".join(str(m.get("who") or "").split())[:WHO_MAX]
+        ok = m.get("ok", True) is not False
+        spec = normal_spec(m.get("spec"))
+        res = (run.result or {}) if run is not None else {}
+        if not who:
+            return await c.refuse(ws, CLEAR, "say who clears it (a name, logged with the clearance)")
+        if run is None or run.state != "done" or spec is None or _canon(spec) != _canon(run.spec):
+            return await c.refuse(ws, CLEAR, "watch a finished twin run of these settings first")
+        if ok:
+            if res.get("kind", "gesture") != "gesture" or res.get("verdict") != "pass" or not res.get("ran"):
+                return await c.refuse(ws, CLEAR, "only a gesture whose twin run passed whole can be cleared")
+            if file_digest(run.file) != run.digest:
+                return await c.refuse(ws, CLEAR, "the manifest changed since that twin run: watch it again")
+            from roplay.runtime.g2.gesture_player import speed_fits
+
+            if why := speed_fits(self.run_speed(run, as_tuple=True), speed_now(self.mode())):
+                return await c.refuse(ws, CLEAR, why)
+        try:
+            entry = await asyncio.get_running_loop().run_in_executor(None, self.clear, run, who, ok,
+                                                                     getattr(ws, "peer", None))
+        except (OSError, ValueError) as e:
+            return await c.refuse(ws, CLEAR, f"the manifest could not be changed: {e}"[:300])
+        word = f"cleared for the robot up to {entry['speed_rad_s']:g} rad/s" if ok else "no longer cleared for the robot"
+        await c.send_all(c.note(f"CLEARED: {entry['name']} {word} by {who}", "warn" if ok else "info"))
+        await c.send_all({"t": CLEAR, **{k: entry[k] for k in ("ok", "who", "when", "name", "skill", "speed_rad_s",
+                                                                "speed_mode")}})
+
+    # --- playing ------------------------------------------------------------------------------------------------
+    def run_skill(self, args: List[str], timeout: float, env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
         """The player <args> -> its RESULT dict (ok, why, fatal), as server.Console.run_drive."""
         try:
             r = subprocess.run(["bash", "-c", f'{self.skill_cmd} "$@"', "skill", *args], capture_output=True, text=True,
-                               errors="replace", timeout=timeout, check=False)
+                               errors="replace", timeout=timeout, check=False, env={**os.environ, **(env or {})})
         except subprocess.TimeoutExpired:
             return {"ok": False, "why": f"the skill player took over {timeout:.0f} s", "fatal": True}
         except (OSError, subprocess.SubprocessError) as e:
@@ -420,9 +613,30 @@ class Bench:
         path = os.path.join(d, f"{run.key}.json")
         with open(path, "w") as f:
             json.dump({"key": run.key, "spec": run.spec, "manifest": run.file, "digest": run.digest,
-                       "rehearsed_at": run.ended, "result": {k: v for k, v in (run.result or {}).items() if k != "fit"}},
-                      f, indent=1, default=str)
+                       "rehearsed_at": run.ended, "data": self.c.data, "speed_mode": self.mode(),
+                       "result": {k: v for k, v in (run.result or {}).items() if k != "fit"}, "plan": run.plan},
+                      f, default=str)
         return path
+
+    async def forward_progress(self, stop: asyncio.Event) -> None:
+        """While the player runs: its progress file (plan time, state) to every page, as it changes."""
+        from roplay.runtime.g2.gesture_player import load_config, progress_file
+
+        every = float(load_config()["progress_every_s"])
+        path, seen = progress_file(), None
+        while not stop.is_set():
+            try:
+                with open(path) as f:
+                    text = f.read()
+                if text != seen:
+                    seen = text
+                    await self.c.send_all({"t": PROGRESS, **json.loads(text)})
+            except (OSError, ValueError):
+                pass
+            try:
+                await asyncio.wait_for(stop.wait(), every)
+            except asyncio.TimeoutError:
+                pass
 
     async def play(self, ws, m: Dict[str, Any]) -> None:
         """skill_play {run, spec}: one rehearsed skill run on the robot (module doc)."""
@@ -440,26 +654,48 @@ class Bench:
         except OSError as e:
             return await c.refuse(ws, PLAY, f"the rehearsal could not be written for the player: {e}")
         played = float((run.result.get("times") or {}).get("played_s") or run.result.get("sim_s") or 0.0)
+        use = speed_now(self.mode())
+        env = {OPERATOR_ENV: "1" if use["mode"] == "operator" else "0"}
+        # (the head's vendor moves run at about a mean speed: up to command_peak_ratio x the planned time)
+        from roplay.runtime.g2 import profile_extra
+        from roplay.runtime.g2.gesture_player import progress_file
+
+        ratio = float(profile_extra.section(_profile_now()["profile"], "head_motion")[0]["command_peak_ratio"])
+        try:
+            os.unlink(progress_file())
+        except OSError:
+            pass
         c.homing = f"playing {name} on the robot"
         motion_gate.rearm()
         motion_gate.heartbeat()
-        await c.send_all(c.note(f"SKILL: {name} on the robot (rehearsed {run.key})"))
+        await c.send_all(c.note(f"SKILL: {name} on the robot (rehearsed {run.key}) at {use['mode']} speed: joints up "
+                                f"to {use['cap_rad_s']:g} rad/s, arm points under {use['link_m_s']:g} m/s"))
+        if use["mode"] == "operator":  # loud, as a session at the operator speed (server.py, 12-10 safety review D1)
+            await c.send_all(c.note(
+                f"FAST SPEED (operator only): joints up to {use['cap_rad_s']:g} rad/s, arm points under "
+                f"{use['link_m_s']:g} m/s. Only you, at the console with the e-stop, near the robot. Setup: speed = "
+                f"near for the slow caps.", "warn"))
         await c.send_all(gate_msg())
         await c.send_all(c.session_msg())
+        stop = asyncio.Event()
+        fwd = asyncio.create_task(self.forward_progress(stop))
         try:
             res = await loop.run_in_executor(None, self.run_skill, [str(run.file), name, path],
-                                             2 * played + PLAY_TIMEOUT_MARGIN_S)
+                                             (1.0 + ratio) * played + PLAY_TIMEOUT_MARGIN_S, env)
         except BaseException as e:  # (cancelled at shutdown, a bug): never leave the gate open behind it
             motion_gate.stop(f"SKILL failed: {e!r}")
             raise
         finally:
             c.homing = None
+            stop.set()
+            await asyncio.gather(fwd, return_exceptions=True)
         if motion_gate.state() is None:  # it ended with the gate still open: close it again
             if res.get("fatal"):
                 motion_gate.stop("SKILL: " + str(res.get("why")))
             else:
                 motion_gate.start("after a skill" + ("" if res.get("ok") else ": " + str(res.get("why"))))
-        self.last_play = {**res, "skill": name, "run": run.id, "key": run.key, "at": time.time()}
+        self.last_play = {**res, "skill": name, "run": run.id, "key": run.key, "at": time.time(), "speed_mode": use["mode"],
+                          "speed_now": use}
         await c.send_all(c.note(f"SKILL {name}: {res.get('why')}", "info" if res.get("ok") else
                                 "error" if res.get("fatal") else "warn"))
         await c.send_all({"t": PLAY, **self.last_play})

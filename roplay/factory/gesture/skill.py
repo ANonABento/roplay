@@ -67,7 +67,8 @@ MAX_WAYS = 25  # orders tried at most for a way in / out (all together + the ord
 END_ARG, END_RETURN, END_STAY = "end", "return", "stay"  # the optional `end` argument
 RETURN_ARG = "return_to"  # the optional argument: a JSON object {joint: value or null}
 SAFE_EDGE_RAD = 0.0005  # rad a servo target keeps inside a safe range's edge
-START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no lead-in (roplay.runtime.g2.pick_place.START_TOL)
+START_TOL_RAD = 0.01  # a joint this close to the tape's start needs no step of its own (roplay.runtime.g2.pick_place.START_TOL)
+SAME_POSE_RAD = 1e-6  # rad: two poses this close are the same (no way between them); any more is moved under the caps
 TIMEOUT_FACTOR, TIMEOUT_LEAD_S = 1.25, 30.0  # commands.timeout_s: the tape's length x this + a lead-in's allowance
 MAX_TIMEOUT_S = 600.0  # the manifest's own limit (roplay.skills.manifest.Commands.timeout_s)
 PARAMS_ARG = "params"  # the optional argument: a JSON object {name: value} of the gesture's declared parameters
@@ -251,8 +252,10 @@ class GestureSkill:
         from roplay.motion import timing as mt
         from roplay.motion.ik import COLLISION_GAP, SELF_GAP
 
-        if float(np.abs(a - b).max()) <= START_TOL_RAD:
+        if float(np.abs(a - b).max()) <= SAME_POSE_RAD:
             return np.zeros((0, len(self.names))), {"way": "none needed", "s": 0.0}
+        # (a group nearer than START_TOL_RAD gets no step of its own, but every way ends exactly at b: the clip's
+        # first servo target follows the way's last, and even a few mrad in one tick is over the cap)
         groups = [g for g in self._groups(twin.profile).values() if float(np.abs(a[g] - b[g]).max()) > START_TOL_RAD]
         ways: List[Tuple[str, np.ndarray]] = [("together", np.vstack([a, b]))]
         for order in permutations(range(len(groups))) if len(groups) > 1 else ():
@@ -261,6 +264,8 @@ class GestureSkill:
                 q = q.copy()
                 q[groups[k]] = b[groups[k]]
                 rows.append(q)
+            if float(np.abs(rows[-1] - b).max()) > SAME_POSE_RAD:
+                rows.append(b.copy())
             ways.append(("one group after the other: " + ", ".join(self.names[groups[k][0]] for k in order), np.array(rows)))
         last = None
         for label, path in ways[:MAX_WAYS]:

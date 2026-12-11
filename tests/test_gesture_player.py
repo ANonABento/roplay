@@ -1,0 +1,387 @@
+"""The robot gesture player (roplay/runtime/g2/gesture_player.py) and act(clip) on the real robot
+(roplay/runtime/g2/real_gestures.py), against the stubbed vendor GDK of tests/test_real_g2.py (an arm that trails its
+command, a head that goes where it is sent), on the Mac: nothing reaches a robot.
+
+Every refusal path (not rehearsed, over the cap, not cleared, start mismatch, gate held, dead-man released mid-play,
+STOP mid-play), a full play (head alone; arm and head together), and act from a brain turn."""
+
+import json
+import time
+import types
+
+import numpy as np
+import pytest
+
+from tests.test_real_g2 import FakeArm, _joints, g2  # noqa: F401  (the stubbed GDK and its fixture)
+
+from roplay.runtime.g2 import gesture_player as GP
+
+HEAD = ["idx11_head_joint1", "idx12_head_joint2", "idx13_head_joint3"]
+R_ARM = [f"idx6{i}_arm_r_joint{i}" for i in range(1, 8)]
+
+
+class HeadArm(FakeArm):
+    """The stubbed GDK Robot plus the vendor's head move: the head goes where it is sent (at once)."""
+
+    def __init__(self, joints, **kw):
+        super().__init__(joints, **kw)
+        self.head_moves = []  # (target, speed sent)
+        self.on_head = None
+
+    def move_head_joint(self, q, vel):
+        self.head_moves.append((list(q), list(vel)))
+        for n, v in zip(HEAD, q):
+            self.q[n] = self.c[n] = float(v)
+        if self.on_head is not None:
+            self.on_head(self)
+
+
+@pytest.fixture
+def rig(g2, monkeypatch):  # noqa: F811
+    """(arm with a head, real_g2, the flat gate, a RealG2 on it)."""
+    _, real_g2, gate = g2
+    from roplay.sim.tabletop import load, to_scene
+    from tests.test_real_g2 import SCENE
+
+    import sys
+
+    arm = HeadArm(_joints())
+    sys.modules["agibot_gdk"].Robot = lambda: arm
+    robot = real_g2.RealG2(arm, to_scene(load(str(SCENE))), log=lambda *a: None)
+    gate.rearm()  # the gate open, as after START / GO
+    yield arm, real_g2, gate, robot
+    robot.release()
+
+
+def _cfg(**kw):
+    return {**GP.load_config(), **kw}
+
+
+def _plan(robot, names, rows, cap=None, start=None):
+    """A plan as a rehearsal records it: rows from the robot's own joints now, made at the speed in use."""
+    P = robot.profile
+    every = list(P.joints)
+    s = dict(zip(every, robot.joint_positions(every))) if start is None else start
+    use = GP.speed_in_use(robot)
+    return GP.Plan(list(names), 1.0 / P.control.joint_servo_rate_hz, np.asarray(rows, float), [[0, "play"]], s,
+                   gesture="test", rehearsed=(use["cap_rad_s"] if cap is None else cap, use["link_m_s"]))
+
+
+def _swing(robot, names, amp, n, col=-1):
+    """n ticks of one joint out by `amp` and back (a min-jerk there and back), the others still."""
+    q0 = np.array(robot.joint_positions(names), float)
+    s = np.linspace(0.0, 1.0, n)
+    a = amp * np.sin(np.pi * s) ** 2
+    rows = np.repeat(q0[None], n, axis=0)
+    rows[:, col] += a
+    return rows
+
+
+# --- refusals before anything moves ---------------------------------------------------------------------------------
+def test_not_rehearsed_is_refused():
+    cfg = _cfg()
+    with pytest.raises(GP.PlayRefused, match="no commanded plan"):
+        GP.plan_from_record({"spec": {}, "result": {}}, None)
+    plan = GP.Plan(["x"], 0.01, np.zeros((3, 1)), [], {"x": 0.0})
+    now = time.time()
+    assert GP.check_rehearsal({"verdict": "refused", "ran": False, "say": "no room"}, now, plan, cfg)[0].startswith(
+        "the rehearsal did not pass")
+    assert any("touched" in w for w in GP.check_rehearsal({"verdict": "pass", "ran": True, "contacts": ["a|b"]}, now, plan, cfg))
+    assert any("min old" in w for w in GP.check_rehearsal({"verdict": "pass", "ran": True}, now - 3600, plan, cfg))
+    assert GP.check_rehearsal({"verdict": "pass", "ran": True, "plan_ticks": 3}, now, plan, cfg) == []
+
+
+def test_over_the_cap_is_refused_and_nothing_moves(rig):
+    arm, _, gate, robot = rig
+    use = GP.speed_in_use(robot)
+    assert use["mode"] == "near" and use["cap_rad_s"] == pytest.approx(0.3)
+    fast = _plan(robot, R_ARM, _swing(robot, R_ARM, 0.3, 60))  # ~0.5 rad/s peak at 100 Hz
+    rec = GP.play(robot, fast, _cfg())
+    assert not rec["ok"] and not rec["moved"] and "rad/s" in rec["why"] and rec["abort"]["kind"] == "refused"
+    over = _plan(robot, R_ARM, _swing(robot, R_ARM, 0.02, 200), cap=0.6)  # slow ticks, but rehearsed at 0.6 rad/s
+    rec = GP.play(robot, over, _cfg())
+    assert not rec["ok"] and "rehearsed at 0.6 rad/s" in rec["why"]
+    assert not arm.sent  # nothing was streamed
+
+
+def test_operator_speed_is_the_speed_in_use_not_a_constant(rig):
+    """The operator-only session: the class speeds (session_top) and the operator link limit; a rehearsal at the
+    transit class plays, the same one is refused at NEAR."""
+    _, _, _, robot = rig
+    P = robot.profile
+    transit = GP.rehearsed_speed(P, "transit", None)
+    near = GP.speed_for_mode(P, "near")
+    op = GP.speed_for_mode(P, "operator")
+    assert op["cap_rad_s"] > near["cap_rad_s"] and op["link_m_s"] == P.speed_caps.operator_link_speed_m_s
+    assert GP.speed_fits(transit, op) is None and "rad/s" in GP.speed_fits(transit, near)
+    robot.operator_only = True
+    assert GP.speed_in_use(robot)["mode"] == "operator" and GP.speed_in_use(robot)["cap_rad_s"] == op["cap_rad_s"]
+    robot.operator_only = False
+    assert GP.class_for_mode("operator") == "transit" and GP.class_for_mode("near") == "near"
+
+
+def test_start_mismatch_is_refused_with_the_joint(rig):
+    arm, _, _, robot = rig
+    plan = _plan(robot, R_ARM, _swing(robot, R_ARM, 0.02, 200))
+    # rehearsed from a pose 50 mrad away on the elbow (the robot moved since)
+    plan.start = {**plan.start, R_ARM[3]: plan.start[R_ARM[3]] + 0.05}
+    plan.q[:, 3] += 0.05
+    rec = GP.play(robot, plan, _cfg())
+    assert not rec["ok"] and not rec["moved"] and R_ARM[3] in rec["why"] and "rehearse again" in rec["why"]
+    assert rec["abort"]["kind"] == "start" and rec["start"]["off_rad"] == pytest.approx(0.05, abs=1e-3)
+    assert not arm.sent
+
+
+@pytest.mark.parametrize("closed", ["stop", "pause", "start"])
+def test_gate_held_is_refused(rig, closed):
+    arm, _, gate, robot = rig
+    getattr(gate, closed)("test")
+    rec = GP.play(robot, _plan(robot, R_ARM, _swing(robot, R_ARM, 0.02, 200)), _cfg())
+    assert not rec["ok"] and not rec["moved"] and "gate is closed" in rec["why"] and not arm.sent
+
+
+def test_no_dead_man_is_refused(rig, monkeypatch):
+    arm, _, gate, robot = rig
+    monkeypatch.delenv("ROPLAY_NO_DEADMAN")
+    rec = GP.play(robot, _plan(robot, R_ARM, _swing(robot, R_ARM, 0.02, 200)), _cfg())
+    assert not rec["ok"] and rec["abort"]["kind"] == "deadman" and not arm.sent
+
+
+def test_the_torso_is_refused_while_torso_motion_is_off(rig):
+    _, _, _, robot = rig
+    body = list(robot.profile.groups["body"])
+    plan = _plan(robot, body[2:3], _swing(robot, body[2:3], 0.02, 200))
+    rec = GP.play(robot, plan, _cfg())
+    assert not rec["ok"] and "torso" in rec["why"]
+
+
+# --- mid-play stops ---------------------------------------------------------------------------------------------------
+def test_stop_mid_play_ends_it_and_says_so(rig):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, R_ARM, _swing(robot, R_ARM, 0.05, 400))
+
+    def hook(a):
+        if len(a.sent) == 150:
+            gate.stop("console STOP")
+
+    arm.on_send = hook
+    rec = GP.play(robot, plan, _cfg())
+    assert not rec["ok"] and rec["moved"] and rec["abort"]["kind"] == "stop" and "console STOP" in rec["why"]
+    assert not rec["fatal"] and rec["abort"]["at_tick"] < 400 and len(arm.sent) < 400
+    assert gate.state()[0] == "stop" and not gate.owns_motion()  # RealG2 let go of the arm (RESET may home it)
+
+
+def test_dead_man_released_mid_play_latches_stop(rig):
+    arm, _, gate, robot = rig
+    gate.heartbeat()
+    plan = _plan(robot, R_ARM, _swing(robot, R_ARM, 0.05, 400))
+
+    def hook(a):
+        if len(a.sent) == 120:  # the console went quiet: its last heartbeat is old now
+            gate._write(gate._hb_file(), f"{time.time() - 5:.3f}\t{time.monotonic() - 5:.6f}\n")
+
+    arm.on_send = hook
+    rec = GP.play(robot, plan, _cfg())
+    assert not rec["ok"] and rec["abort"]["kind"] == "deadman" and "heartbeat" in rec["why"]
+    assert gate.state()[0] == "stop" and len(arm.sent) < 400
+
+
+def test_pause_holds_the_play_and_resume_carries_on(rig):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, R_ARM, _swing(robot, R_ARM, 0.05, 300))
+    held = {"n": 0}
+
+    def hook(a):
+        if len(a.sent) == 100:
+            gate.pause("console PAUSE")
+        if gate.state() is not None:
+            held["n"] += 1
+            if held["n"] >= 30:
+                gate.rearm()
+
+    arm.on_send = hook
+    rec = GP.play(robot, plan, _cfg())
+    assert rec["ok"], rec["why"]
+    assert held["n"] >= 30 and len(arm.sent) > 300  # held, then the rest of the plan
+
+
+def test_stop_between_head_moves_ends_a_head_gesture(rig):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, HEAD, np.vstack([_swing(robot, HEAD, 0.08, 150, col=2)] * 3))
+
+    def head(a):
+        if len(a.head_moves) == 2:
+            gate.stop("console STOP")
+
+    arm.on_head = head
+    rec = GP.play(robot, plan, _cfg())
+    assert not rec["ok"] and rec["moved"] and rec["abort"]["kind"] == "stop"
+    assert len(arm.head_moves) == 2 < rec["head"]["moves"]
+
+
+# --- full plays ------------------------------------------------------------------------------------------------------
+def test_a_head_gesture_plays_as_vendor_moves_under_the_cap(rig, tmp_path, monkeypatch):
+    arm, _, gate, robot = rig
+    plan = _plan(robot, HEAD, np.vstack([_swing(robot, HEAD, 0.08, 150, col=2)] * 2))
+    seen = []
+    rec = GP.play(robot, plan, _cfg(), on_progress=seen.append)
+    assert rec["ok"], rec["why"]
+    ratio = rec["head"]["command_peak_ratio"]
+    assert arm.head_moves and all(v[0] * ratio <= 0.3 + 1e-9 for _, v in arm.head_moves)  # real peak <= the cap
+    tops = np.array([q for q, _ in arm.head_moves])
+    assert tops[:, 2].max() == pytest.approx(plan.q[:, 2].max(), abs=0.01)  # the nod's depth, within the path tolerance
+    assert rec["tracking"]["head"]["path_max_mrad"] <= 10.0 + 1e-6
+    assert seen[-1]["state"] == "done" and rec["speed"]["in_use"]["mode"] == "near"
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    path = GP.write_record(rec, _cfg())
+    assert json.loads(open(path).read())["gesture"] == "test"
+
+
+def test_an_arm_and_head_gesture_streams_the_arm_and_moves_the_head_beside_it(rig):
+    arm, _, gate, robot = rig
+    names = HEAD + R_ARM
+    rows = np.hstack([_swing(robot, HEAD, 0.06, 400, col=0), _swing(robot, R_ARM, 0.05, 400)])
+    plan = _plan(robot, names, rows)
+    rec = GP.play(robot, plan, _cfg())
+    assert rec["ok"], rec["why"]
+    arm_sent = [q for n, q in arm.sent if n == R_ARM]
+    assert len(arm_sent) >= 400 and arm.head_moves  # every planned arm tick, through RealG2's guarded servo
+    assert max(abs(a - b) for a, b in zip(arm_sent[-1], rows[-1, 3:])) < 1e-6
+    assert rec["tracking"]["arm"]["max_mrad"] < 50 and rec["receipt"]["violations"] == []
+    assert robot.tube is None  # the tube around the plan was taken away after
+
+
+# --- a twin rehearsal, then the robot ---------------------------------------------------------------------------------
+def _manifest(robot, name, names, amp_col, amp, real_ok):
+    """A hand-made gesture over `names`, starting from the robot's own pose (no way in), timed under the NEAR caps."""
+    from roplay.factory.gesture import timing as T
+    from roplay.factory.gesture.skill import gesture_manifest
+
+    P = robot.profile
+    now = dict(zip(P.joints, robot.joint_positions(list(P.joints))))
+    fps, dur = 30.0, 1.5
+    t = np.arange(int(dur * fps) + 1) / fps
+    Q = np.array([[now[j] for j in names]] * len(t))
+    Q[:, amp_col] += amp * np.sin(np.pi * t / dur) ** 2
+    tape = T.build_tape(names, Q, fps, T.caps_of(P))
+    parts = sorted({"head" if n in HEAD else "r_arm" for n in names})
+    m = gesture_manifest(name, tape, summary=f"{name} (test).", parts=parts, neutral=now, job="test",
+                         core=[2, len(tape.knots) - 3])
+    if real_ok:
+        ver = m.verified_embodiments[P.embodiment_id].model_copy(update={"real_ok": True})
+        m = m.model_copy(update={"verified_embodiments": {P.embodiment_id: ver}})
+    return m
+
+
+def _registry(tmp_path, robot):
+    from roplay.factory.planner.stages import write_manifest
+
+    d = tmp_path / "gestures"
+    d.mkdir()
+    write_manifest(d / "nod.yaml", _manifest(robot, "nod", HEAD, 2, 0.12, real_ok=True))
+    write_manifest(d / "wave.yaml", _manifest(robot, "wave", HEAD + R_ARM, 9, 0.15, real_ok=False))
+    return d
+
+
+def test_act_from_a_brain_turn_plays_on_the_robot_and_refuses_what_is_not_cleared(rig, tmp_path):
+    from tests.test_factory_bench import _twin_or_skip
+
+    _twin_or_skip()
+    from roplay.factory.gesture import worlds as W
+    from roplay.orchestrator.brain import Brain
+    from roplay.orchestrator.decider import Decision, ScriptedDecider
+    from roplay.persona import load_all
+    from roplay.runtime.g2.real_gestures import attach_real_gestures
+    from tests.test_brain import ROLE, _box
+
+    arm, _, gate, robot = rig
+    tb, sk, w = _box()
+    # (act is cosmetic: no second decide round after it, tools.COSMETIC_TOOLS -- one decision per turn here)
+    script = [Decision("Hello!", "act", {"clip": "nod"}, calls=[("act", {"clip": "nod"})]),
+              Decision("Hi!", "act", {"clip": "wave"}, calls=[("act", {"clip": "wave"})])]
+    b = Brain(tb, ScriptedDecider(script), ROLE, load_all()["rookie"])
+    rg = attach_real_gestures(types.SimpleNamespace(brain=b), robot, scene=W.table_meas("open"),
+                              registry_dir=_registry(tmp_path, robot))
+    assert {"nod", "wave"} <= set(b.tb.clips) and "act` on this robot: nod" in b.system
+    b.hear("Hi")
+    acts = [r for r in b.tb.log if r.tool == "act"]
+    assert acts and acts[0].status == "done", acts[0].say
+    assert arm.head_moves and not [n for n, _ in arm.sent if n == R_ARM]  # the nod: the head, no arm
+    assert acts[0].data["speed"]["in_use"]["mode"] == "near"
+    n_moves = len(arm.head_moves)
+    b.hear("Wave at me")
+    acts = [r for r in b.tb.log if r.tool == "act"]
+    assert acts[-1].status == "refused" and "hasn't been cleared" in acts[-1].say, [(a.args, a.status, a.say) for a in acts]
+    assert len(arm.head_moves) == n_moves and not [n for n, _ in arm.sent if n == R_ARM]  # nothing moved
+    # the same nod again from the same pose: the rehearsal is reused
+    assert rg.acts.act("nod").status == "done" and len(rg.cache) == 1
+
+
+def test_act_with_the_arms_busy_nods_instead_and_without_a_scene_refuses(rig, tmp_path):
+    from tests.test_factory_bench import _twin_or_skip
+
+    _twin_or_skip()
+    from roplay.factory.gesture import worlds as W
+    from roplay.runtime.g2.real_gestures import RealGestures
+
+    arm, _, gate, robot = rig
+    d = _registry(tmp_path, robot)
+    # the wave cleared too (a copy of the file with real_ok): busy arms -> the nod
+    import yaml
+
+    data = yaml.safe_load((d / "wave.yaml").read_text())
+    data["verified_embodiments"][robot.profile.embodiment_id]["real_ok"] = True
+    (d / "wave.yaml").write_text(yaml.safe_dump(data, sort_keys=False))
+    sk = types.SimpleNamespace(activity="pick:lift:can_0", act=lambda clip: None, look_meas=None)
+    rg = RealGestures(robot, sk, d, scene=W.table_meas("open"))
+    rc = rg.play("wave")
+    assert rc.status == "done" and "nod instead" in rc.say and not [n for n, _ in arm.sent if n == R_ARM]
+    sk.activity = ""
+    rg2 = RealGestures(robot, sk, d, scene=None)  # no look anywhere: never rehearsed in a made-up space
+    rc = rg2.play("nod")
+    assert rc.status == "refused" and "no look" in rc.say
+    # the arms free: the wave itself, rehearsed in the twin, the arm streamed and the head beside it
+    rc = rg.play("wave")
+    assert rc.status == "done" and "instead" not in rc.say, rc.say
+    assert [n for n, _ in arm.sent if n == R_ARM] and rc.data["tracking"]["arm"]["max_mrad"] < 50
+
+
+def test_the_console_player_plays_a_bench_record_and_prints_its_result(rig, tmp_path, monkeypatch, capsys):
+    """gesture_player.main: what $ROPLAY_SKILL_CMD runs -- a bench rehearsal record in, the play, RESULT + the record."""
+    from tests.test_factory_bench import _twin_or_skip
+
+    _twin_or_skip()
+    import yaml
+
+    from roplay.factory.bench.spec import RunSpec
+    from roplay.factory.gesture import worlds as W
+    from roplay.runtime.g2.real_gestures import RealGestures
+    from roplay.skills.manifest import parse_manifest
+
+    arm, _, gate, robot = rig
+    d = _registry(tmp_path, robot)
+    P = robot.profile
+    joints = dict(zip(P.joints, robot.joint_positions(list(P.joints))))
+    m = parse_manifest(yaml.safe_load((d / "nod.yaml").read_text()))
+    res, plan = RealGestures.rehearse_in_twin(m, W.table_meas("open"), joints, "near")
+    assert res["verdict"] == "pass" and plan and res["plan_ticks"] == len(plan["q"])
+    spec = RunSpec(skill="test/nod", scene="open", start="robot", joints={k: round(v, 6) for k, v in joints.items()})
+    rec = {"key": "k", "spec": spec.model_dump(mode="json"), "manifest": str(d / "nod.yaml"),
+           "digest": GP.file_digest_of(str(d / "nod.yaml")), "rehearsed_at": time.time(), "result": res, "plan": plan}
+    (tmp_path / "rec.json").write_text(json.dumps(rec, default=str))
+    robot.release()  # (the console's player is its own process: it makes its own RealG2)
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path / "data"))
+    capsys.readouterr()
+    assert GP.main([str(d / "nod.yaml"), "nod", str(tmp_path / "rec.json")]) == 0
+    cap = capsys.readouterr()
+    out = json.loads(cap.out.strip().splitlines()[-1][len("RESULT "):])
+    assert out["ok"] and out["speed"]["in_use"]["mode"] == "near" and arm.head_moves
+    assert out["record"], cap.err[-500:]
+    saved = json.loads(open(out["record"]).read())
+    assert saved["frames"]["meas"] and saved["tracking"]["head"]["path_max_mrad"] <= 10.0 + 1e-6
+    assert not gate.owns_motion()  # the player let go of the robot
+    # a manifest changed since: refused, nothing moved
+    (d / "nod.yaml").write_text((d / "nod.yaml").read_text() + "\n")
+    n = len(arm.head_moves)
+    assert GP.main([str(d / "nod.yaml"), "nod", str(tmp_path / "rec.json")]) == 1
+    assert "changed" in capsys.readouterr().out and len(arm.head_moves) == n

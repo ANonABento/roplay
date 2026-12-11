@@ -149,6 +149,32 @@ def test_a_gesture_run_in_the_twin_streams_frames_and_says_what_happened(registr
     assert tr["verdict"] == "pass" and not tr["timing"]["robot_caps"] and tr["timing"]["duration_s"] < tm["duration_s"]
 
 
+def test_a_run_from_the_robots_own_joints_records_the_plan_it_commanded(registry):
+    """start "robot": the twin starts at the joints given (the console's live feed); every servo tick the skill
+    commanded comes back as the plan a robot player streams, from exactly those joints."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.bench import run as R
+    from roplay.factory.gesture import worlds as W
+    from roplay.factory.planner.skill import PROFILE
+
+    with pytest.raises(ValueError):
+        RunSpec(skill="test/bench_nod", scene="open", start="robot")  # the robot's joints, or no "robot" start
+    with pytest.raises(ValueError):
+        RunSpec(skill="test/bench_nod", scene="open", joints={"idx11_head_joint1": 0.1})
+    P = load_profile(PROFILE)
+    joints = {k: round(v + 0.03, 4) for k, v in W.start_joints("lowered", P).items()}
+    msgs = []
+    res = R.run(RunSpec(skill="test/bench_nod", scene="open", start="robot", joints=joints), msgs.append)
+    plan = next(m for m in msgs if m["t"] == "plan")
+    assert res["verdict"] == "pass" and res["plan_ticks"] == len(plan["q"]) and res["start"]["pose"] == "robot"
+    assert all(abs(plan["start"][j] - v) < 1e-4 for j, v in joints.items() if j in plan["start"])
+    q = np.array(plan["q"])
+    first = np.array([plan["start"][n] for n in plan["names"]])
+    assert set(plan["names"]) == set(P.groups["head"]) and float(np.abs(q[0] - first).max()) < 0.01
+    assert float(np.abs(np.diff(q, axis=0)).max()) / plan["dt"] <= res["guard"]["cap_rad_s"] + 1e-6
+    assert plan["stages"][0][0] == 0 and any("play" in s for _, s in plan["stages"])  # each tick's step, as the skill said
+
+
 def test_declared_params_reach_the_skill_as_arguments(registry):
     from roplay.factory.bench import run as R
 

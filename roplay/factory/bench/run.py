@@ -9,7 +9,12 @@ Writes JSON lines on stdout, in this order (a catalog request: only the result):
     {"t": "scene", "bodies": [...], "names": [...], "base": [7], "q0": [...], "items": [...], "start": {...}}
     {"t": "frames", "from": n, "time": [...], "q": [[...]], "base": [[7]], "b": [[[7]...]]}    (as the twin runs)
     {"t": "progress", "sim_s": .., "doing": ".."}
+    {"t": "plan", "names": [...], "dt": .., "q": [[...]], "stages": [[tick, step]], "start": {joint: rad}}   (a gesture)
     {"t": "result", ...}  or  {"t": "error", "why": ".."}
+
+`plan` is what the skill commanded the twin, tick by tick (roplay.factory.planner.tape.CommandTape on the twin's
+servo): the exact trajectory a robot player streams after this rehearsal passed (roplay.runtime.g2.gesture_player),
+with every joint's angle at the start (what the robot's own joints must match before it plays).
 
 `bodies` are the scene's non-robot bodies with their geoms (boxes, cylinders, spheres, capsules; a mesh is sent as
 its bounding box), the movable ones (free joints: the items) posed per frame in `b`; the robot is posed per frame by
@@ -46,8 +51,8 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.factory.bench import catalog
-from roplay.factory.bench.spec import (AT_LOOK, DETECTED, OBSTACLE_PREFIX, ParamSpec, RunSpec, as_args, param_values,
-                                       run_key)
+from roplay.factory.bench.spec import (AT_LOOK, DETECTED, LIVE, OBSTACLE_PREFIX, ParamSpec, RunSpec, as_args,
+                                       param_values, run_key)
 
 FPS = 20.0  # frames per second of twin time sent to the page
 FLUSH_FRAMES = 40  # frames per "frames" line (2 s of twin time)
@@ -233,6 +238,8 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
     if timeout > MAX_TIMEOUT_S:
         raise BenchError(f"at {s:.1f}x the gesture takes {duration:.0f} s: over what a skill may run ({MAX_TIMEOUT_S:g} s "
                          f"with its lead-ins); choose a faster time scale")
+    if p.get("params"):  # (room for the parameters' larger corners, as gesture_manifest gives it; the skill refuses
+        timeout = max(timeout, MAX_TIMEOUT_S)  # a run longer than its re-timed tape allows by itself)
     vel = np.asarray(cls["vel"], float)
     reach = {"speed": {"cap": round(float(vel.min()), 4), "reached": round(max(peaks["vel"]) / f, 4),
                        "ratio": round(max(v / c for v, c in zip(peaks["vel"], vel)) / f, 4)},
@@ -265,28 +272,36 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
 
 
 def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool,
-                data: Optional[str] = None) -> Dict[str, Any]:
+                data: Optional[str] = None, scene_meas=None) -> Dict[str, Any]:
+    """One gesture run (module doc). `scene_meas`: the caller's own scene (a TabletopMeas: a talk session's table on
+    the robot, roplay.runtime.g2.real_gestures) instead of the spec's world or look."""
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import worlds as W
     from roplay.factory.gesture.gate import RETURN_TOL_RAD, REST_RAD_S, SETTLE_MAX_S, SETTLE_S
     from roplay.factory.gesture.skill import FIT_STAGE, GestureParams
     from roplay.factory.planner.skill import PROFILE
+    from roplay.factory.planner.tape import CommandTape
     from roplay.sim.gate import ClearanceGate
     from roplay.skills.registry import SkillRegistry, is_stop
 
     P = load_profile(PROFILE)
-    seen, look_joints = (catalog.load_look(data, spec.look) if spec.scene == DETECTED else (None, None))
+    if scene_meas is not None:
+        seen, look_joints = scene_meas, None
+    else:
+        seen, look_joints = (catalog.load_look(data, spec.look) if spec.scene == DETECTED else (None, None))
     if seen is None and spec.scene not in W.WORLDS:
         raise BenchError(f"no gesture scene {spec.scene!r} (scenes: {', '.join(W.WORLDS)}, {DETECTED})")
     start = spec.start or (AT_LOOK if look_joints else W.REFERENCE)
-    if start == AT_LOOK:
+    if start == LIVE:  # the robot's joints now (the console's live feed): the profile's joints among them
+        joints = {**W.neutral_pose(), **{k: float(v) for k, v in (spec.joints or {}).items() if k in P.joints}}
+    elif start == AT_LOOK:
         if not look_joints:
             raise BenchError("the start 'look' is the robot's joints at a detected scene's look; this one has none")
         joints = {**W.neutral_pose(), **look_joints}
     elif start in W.STARTS:
         joints = W.start_joints(start, P)
     else:
-        raise BenchError(f"no start pose {start!r} (starts: {', '.join(W.STARTS)}, {AT_LOOK})")
+        raise BenchError(f"no start pose {start!r} (starts: {', '.join(W.STARTS)}, {AT_LOOK}, {LIVE})")
     m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale, spec.speed_rad_s)
     meas = with_obstacles(seen if seen is not None else W.table_meas(spec.scene, spec.seed), spec)
     r = W.twin(meas, joints, profile)
@@ -297,9 +312,12 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
     p = GestureParams.model_validate(m2.params)
     names = list(p.joints)
     began = np.array(r.commanded_positions(names), float)
+    every = list(P.joints)
+    start_joints = {j: round(float(v), PLAN_DIGITS) for j, v in zip(every, r.joint_positions(every))}
     state = {"doing": ""}
     gate = ClearanceGate(r).attach()
     rec = Recorder(r, movable, emit, lambda: state["doing"]).attach()
+    tape = CommandTape().attach(r, _Doing(state))  # (each tick tagged with the skill's step: lead_in / play / lead_out)
     reg = SkillRegistry()
     reg.register(m2)
     safety, rc = None, None
@@ -310,7 +328,12 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
         if not is_stop(e):
             raise
         safety = f"{type(e).__name__}: {e}"[:300]
+    finally:
+        tape.detach()
     run_wall = time.perf_counter() - t_wall
+    plan = plan_of(tape.events, 1.0 / float(r.profile.control.joint_servo_rate_hz), start_joints)
+    if plan is not None:
+        emit({"t": "plan", **plan})
     state["doing"] = "settling"
     r._step(int(round(SETTLE_S / r.m.opt.timestep)))
     dofs = [int(r.m.jnt_dofadr[r.m.joint(j).id]) for j in names]
@@ -367,7 +390,48 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
             "ways": {"in": data.get("way_in"), "out": data.get("way_out")},
             "fit": [{k: v for k, v in t.items()} for t in (fit.get("tried") or [])][:24],
             "end_off_start_mrad": round(off * 1e3, 1), "settled_s": round(settled, 1), "args": dict(args),
+            "start": {"pose": start, "joints": start_joints}, "plan_ticks": 0 if plan is None else len(plan["q"]),
             "sim_s": round(r.now() - rec.t0, 2), "wall_s": round(run_wall, 1), "frames": rec.n}
+
+
+class _Doing:
+    """What CommandTape reads as the skills' activity: the step the gesture skill says it is in."""
+
+    def __init__(self, state: Dict[str, str]):
+        self._state = state
+
+    @property
+    def activity(self) -> str:
+        return self._state.get("doing", "")
+
+
+PLAN_DIGITS = 6  # decimals of a planned joint target (a micro-radian: far under any tolerance the player checks)
+
+
+def plan_of(events, dt: float, start: Dict[str, float]) -> Optional[Dict[str, Any]]:
+    """The servo ticks a twin run commanded (CommandTape events) as one plan: the joints (every one the run
+    streamed, in first-seen order), one row per servo period (a joint not in a tick keeps its last target; time
+    between two ticks with no command is that many rows of the last targets: the robot holds there as the twin
+    did), the step each stretch began at, and every joint at the start. None when nothing was streamed."""
+    from roplay.factory.planner.tape import SERVO
+
+    servo = [e for e in events if e.kind == SERVO]
+    if not servo:
+        return None
+    names: List[str] = list(dict.fromkeys(n for e in servo for n in e.names))
+    cur = {n: float(start.get(n, 0.0)) for n in names}
+    rows: List[List[float]] = []
+    stages: List[List[Any]] = []
+    t0 = servo[0].t
+    for e in servo:
+        k = int(round((e.t - t0) / dt))
+        while len(rows) < k:  # (time passed with no command: hold)
+            rows.append([round(cur[n], PLAN_DIGITS) for n in names])
+        cur.update(zip(e.names, (float(v) for v in e.values)))
+        if not stages or stages[-1][1] != e.stage:
+            stages.append([len(rows), e.stage])
+        rows.append([round(cur[n], PLAN_DIGITS) for n in names])
+    return {"names": names, "dt": dt, "q": rows, "stages": stages, "start": dict(start)}
 
 
 # --- actions ----------------------------------------------------------------------------------------------------
@@ -475,6 +539,15 @@ def run_action(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_
 
 
 # --- one run ------------------------------------------------------------------------------------------------------
+def gesture_args(values: Mapping[str, float]) -> Dict[str, str]:
+    """A gesture's call arguments for these parameter values: the one `params` argument, a JSON object
+    (roplay.factory.gesture.skill.PARAMS_ARG; the skill reads its values there and nowhere else). None declared: none."""
+    from roplay.factory.gesture.skill import PARAMS_ARG
+
+    return {PARAMS_ARG: json.dumps({k: float(v) for k, v in values.items()}, sort_keys=True)} if values else {}
+
+
+
 def run(spec: RunSpec, emit: Emit, scene_only: bool = False, data: Optional[str] = None) -> Dict[str, Any]:
     """One run (module doc); emits its key, the scene and the frames, returns the result. data: the console's data
     folder (its eyes looks: the detected scene)."""
@@ -487,7 +560,11 @@ def run(spec: RunSpec, emit: Emit, scene_only: bool = False, data: Optional[str]
         raise BenchError("parameters: " + "; ".join(problems))
     emit({"t": "key", "key": run_key(spec, row["digest"]), "file": row["file"], "digest": row["digest"]})
     fn = run_gesture if row["kind"] == catalog.GESTURE else run_action
-    out = fn(spec, manifest, as_args(values), emit, scene_only, data)
+    # (a gesture reads its declared parameters from one JSON argument, `params`; values for names its manifest does
+    # not declare to the skill itself -- a declaration kept elsewhere in its params -- go as plain arguments)
+    own = (manifest.params or {}).get("params") if row["kind"] == catalog.GESTURE else None
+    args = gesture_args({k: v for k, v in values.items() if k in own}) if own else as_args(values)
+    out = fn(spec, manifest, args, emit, scene_only, data)
     return {**out, "skill": spec.skill, "name": row["name"], "version": row.get("version"), "params": values,
             "real_ok": row["real_ok"]}
 
