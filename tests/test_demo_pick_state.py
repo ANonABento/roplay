@@ -32,6 +32,7 @@ def test_next_rehearsal_uses_the_observed_bin_position(monkeypatch, status, obse
 
     live = TableLive.__new__(TableLive)
     live.skills = sk
+    live._dc = object()  # the test supplies the drop verdict below
 
     def check(*_):
         if observed is None:
