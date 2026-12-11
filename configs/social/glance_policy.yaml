@@ -32,15 +32,19 @@ on_conversation: finish   # a line heard while a glance runs: finish (the glance
 # share of the whole view that is near, changed and not the robot itself is compared with min_share.
 near:
   rate_hz: 10             # frames looked at per second (of the head camera's 30): a change is seen within 0.1 s
-  radius_m: 2.5          # R. The demo counter: the person stands 1.9 m from base_link (roplay.social.greeting SPOT,
-                          # the twin's demo table; the real 12-08 table's near edge 0.55 m, configs/robots table_near_x_m),
-                          # ~1.8-2.0 m from the head camera (twin: torso 1.83 m, back of the body 1.95 m, 2026-12-10) +
-                          # 0.5 m for someone standing back or leaning in. Passers-by behind the counter (>= 3 m) are
-                          # outside. Swept 1.0-3.0 on the clip bench and the twin (results/social/glance_near_1210.json)
+  radius_m: 2.5           # R. The demo counter: the person stands 1.9 m from base_link (roplay.social.greeting SPOT,
+                          # the twin's demo table; the real 12-08 table's near edge 0.55 m, configs/robots table_near_x_m):
+                          # hips 1.80 m from the head camera, nearest point 1.34 m (twin, results/social/
+                          # glance_near_twin_1210.json). A passer-by behind the counter at 3.0 m from the robot: nearest
+                          # point 2.47 m (CMU walk). Twin sweep: R = 1.5 never saw the counter person, 2.0 and 2.5 saw
+                          # arrival, wave and bow (7 glances), 3.0 also glanced at the 3 m passer-by every gap. Clip bench
+                          # (results/social/glance_near_1210.json, ESTIMATED depth): 2.5 caught the most (2/4 bows, 5/6
+                          # waves), no false alarm, no glance on the walk-past clips. Not fitted to the bows: the twin's
+                          # geometry sets it; SET FROM ROBOT-DAY FOOTAGE at the real counter
   distance: range         # what R is compared with: range = metres from the head camera along each pixel's ray (the
                           # depth's z x the ray's length); z = the depth image's own value. The head looks down at the
-                          # counter, so z reads an upright passer-by nearer than they are (twin, 12-10: a walker at
-                          # 3.0 m from the robot read z <= 2.5 m and glanced every gap; by range, never)
+                          # counter, so z reads an upright passer-by nearer than they are (twin: the 3 m walker's z
+                          # 2.39 m; by z 13 glances in 30 s, by range none)
   grid_px: 160            # the gate's grid: long side in pixels (the head camera's 640 x 400 / 4 = 160 x 100)
   signal: both            # both (grey AND depth) | color | depth | either: which changes count (doc above)
   pixel_delta: 20         # grey levels: the still clips change 0.7-1.4 on average over 2 s (results/social/

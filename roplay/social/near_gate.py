@@ -77,7 +77,7 @@ def ray_lengths(h: int, w: int, camera: str = "head_color") -> np.ndarray:
 def distance_m(z: np.ndarray, cfg: "NearConfig") -> np.ndarray:
     """What R is compared with (glance_policy.yaml near.distance): "range" = metres from the camera along the
     pixel's ray (z x the ray's length: a pitched-down head camera reads an upright person's z SHORTER than their
-    distance -- the twin's passer-by at 3 m read 2.3-2.5 m in z); "z" = the depth image's own value."""
+    distance -- the twin's passer-by at 3 m read 2.39 m in z); "z" = the depth image's own value."""
     if cfg.distance == "z":
         return z
     return z * ray_lengths(z.shape[0], z.shape[1], cfg.camera)
