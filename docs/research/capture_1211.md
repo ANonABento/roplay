@@ -17,7 +17,8 @@ no tape. Offline on the Mac; nothing touched the robot.
   its label). **The far-range cube is in this set:** corner-on (L09b, 45 deg, 0.94 m) it is a 7.9-8.3 cm cylinder
   in 8 of 8 views (its diagonal); near it is a box 15 of 16 times.
 - **Segment 94 %, naming 80 % without the VLM** (SAM 3's text finds nothing for socks, flashlight, screw: 0/56;
-  90-100 % on the rest). VLM_SHORT
+  90-100 % on the rest); **89 % with the VLM** fallback (Gemma; 81 -> 89 % on the 24 frames where both ran):
+  socks and flashlight found, but absent things start to get answers ("the can" with no can -> the sock).
 - **Depth vs markers (the 7-13 mm):** not the colour intrinsics. A colour-only calibration on the mat (286 sheet
   views, three head yaws) puts the focal at 305.77 px against the profile's 305.50 (+0.09 %, 90 % range
   -0.10..+0.29 %). The gap is two things: the registered depth is turned ~0.45-0.6 deg about the camera's
@@ -117,12 +118,18 @@ under one mask with the cube in 4 of 6 frames).
 |---|---|---|---|
 | capture | 80/80 | 100 % | - (10 % of pixels without depth) |
 | segment | 262/279 key items (94 %) | 95 % | 13 "under a neighbour's mask": the L06 cluster (can + cube one mask); 4 "no mask": the screw (6 mm thick) |
-| naming | 500/623 phrases (80 %); 498/594 where the item was offered (84 %) | 90 % | SAM 3's text head finds nothing for "the sock / the black socks" (0/24), "the flashlight / the torch" (0/16), "the screw" (1/16); the rest 90-100 % ("the cube" 51/56, "the cup" 43/48, can 54/56, bottle 32/32, balls 32/33); absent things 101/104 |
+| naming | 500/623 phrases (80 %); 498/594 where the item was offered (84 %) | 90 % | SAM 3's text head finds nothing for "the sock / the black socks" (0/24), "the flashlight / the torch" (0/16), "the screw" (1/16); the rest 90-100 % ("the cube" 51/56, "the cup" 43/48, can 54/56, bottle 32/32, balls 38/39); absent things 101/104 |
 | 3d | 80/80, table 0.782 m (median) | 100 % | - (bin seen in 63; the side looks miss it) |
 | fit (stage_sweep's bar: size within 5 mm, shape right) | 83/262 (32 %) | 90 % | sizes 5-20 mm off (below), "points" for the cup, the far cube as a cylinder |
 | twin | 80/80 | 100 % | (before the fix in "Files": 4 of the first 5 frames crashed the scene write) |
 
-VLM_PARAGRAPH
+**With the VLM** (`--vlm mlx`: Gemma as the fallback when SAM 3's text finds nothing; `out/stages/capture_1211_vlm`,
+24 straight-ahead frames: L01 x6, L02 x2, two per layout L03-L10; ~1.5 min a frame on the shared Mac): **149/168
+phrases (89 %) vs 136/168 (81 %) without it on the same frames.** Gained: "the black socks" 0 -> 6/6, "the sock"
+0 -> 5/6, "the flashlight" / "the torch" 0 -> 8/8, "the screw" 0 -> 2/4. Lost: absent things now get an answer:
+"the mug" 7/7 -> 3/7 (the paper cup: arguably fair), "the can" with no can 6/6 -> 3/6 (the sock, the bottle: wrong),
+"the apple" 7/7 -> 6/7 (the yellow ball). Unchanged misses: the cup in 2 of 12 (its mask not offered) and the
+cube / can mix-up in L06's cluster.
 
 ### Centre error (mm, straight ahead, against the crosses)
 
@@ -320,7 +327,10 @@ table plane with the depth's height: the colour-only fit placed the cups within 
 eyes were 21 mm off.
 
 **P6. Naming.** SAM 3's text head finds nothing for socks, the flashlight / torch and the screw (0 of 56 phrases)
-and is 90-100 % on the rest. VLM_PROPOSAL
+and is 90-100 % on the rest. The VLM fallback closes most of that (81 -> 89 % on the same frames) but
+answers absent things with the nearest lookalike (the "can" that isn't there -> the black sock): the fallback should
+answer only for a thing it names as that kind and say "none" otherwise; re-score on the same 24 frames
+(`stage_sweep.py eyes --vlm mlx --frames ...`, ~35 min). The 90 % bar looks reachable on this set.
 
 **Anything that looked wrong in the data:** L01's can is on C3, not C2 (keyed on C3); L06's cluster pushed the cube
 4 cm off B3 (left out); the printed top row of the sheets is the far row (labels fine); the yaw -0.6 looks see sheet
@@ -339,6 +349,8 @@ $E scripts/item_photo_sizes.py $D/item_photos --out out/capture_1211/sizes      
 $P scripts/mat_depth_check.py $D --mat out/capture_1211/key/mat.json --out out/capture_1211/depth   # depth.json
 $E scripts/stage_sweep.py eyes --key $D/answers.yaml --out out/stages/capture_1211   # under the sweep lock
 $P scripts/stage_sweep.py report --out out/stages/capture_1211
+$E scripts/stage_sweep.py eyes --key $D/answers.yaml --out out/stages/capture_1211_vlm --vlm mlx \
+    --frames L01_00,...,L10_02                                                    # the 24 VLM frames (section 2)
 $P scripts/eyes_vs_mat_key.py --run out/stages/capture_1211 --key $D/answers.yaml \
     --measure-seen out/capture_1211/key/mat.json --seen out/capture_1211/seen.json --out x   # colour-only centres
 $P scripts/eyes_vs_mat_key.py --run out/stages/capture_1211 --key $D/answers.yaml \
