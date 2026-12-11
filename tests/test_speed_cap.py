@@ -137,10 +137,16 @@ def test_the_profile_stop_model_uses_the_measured_stops_and_only_grows_the_separ
     assert (s.envelope_decel_rad_s2, s.stop_brake_rad_s2, s.stop_even_decel_rad_s2) == (5.0, 3.6, 1.0)
     assert g.decel == 5.0 and g.stop.even_decel_rad_s2 == 1.0 and g.stop.brake_accel_rad_s2 == 3.6
     before = StopModel(5.0, s.tracking_lag_s, s.lever_m_per_rad)  # the stop model before 12-06
+    measured = [tuple(m) for m in s.measured_stops]  # 12-08 robot stop tests (profile, entered 12-10)
+
+    def bound(v, k):  # the next measured cap at or above v bounds the stop from below (StopModel._measured_at)
+        above = [m for m in measured if m[0] >= v - 1e-9]
+        return min(above)[k] if above else 0.0
     for v in (0.1, 0.2, 0.3, 0.5, 1.0, 2.0):
         lag_brake = v * s.tracking_lag_s + v * v / (2 * 3.6)
-        assert g.stop.stop_distance_m(v) == pytest.approx(s.lever_m_per_rad * max(lag_brake, v * v / 2.0))
-        assert g.stop.stop_time_s(v) == pytest.approx(max(s.tracking_lag_s + v / 3.6, v / 1.0))
+        model_m = s.lever_m_per_rad * max(lag_brake, v * v / 2.0)
+        assert g.stop.stop_distance_m(v) == pytest.approx(max(model_m, bound(v, 1)))
+        assert g.stop.stop_time_s(v) == pytest.approx(max(s.tracking_lag_s + v / 3.6, v / 1.0, bound(v, 2)))
         assert separation_m(g.stop, g.sep, v, DT) > separation_m(before, g.sep, v, DT)
     assert clear_radius_m(g.stop, g.sep, 1.0, DT) == pytest.approx(4.53, abs=0.01)
     assert clear_radius_m(g.stop, g.sep, 2.0, DT) == pytest.approx(9.58, abs=0.01)
