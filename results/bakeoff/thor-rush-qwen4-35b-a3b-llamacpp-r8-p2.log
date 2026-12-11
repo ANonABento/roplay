@@ -1,0 +1,212 @@
+episode ok  rush/fast_food_counter/quantities/hothead 8 steps, 0 refused, 11.1s
+episode ok  rush/fast_food_counter/vague/hothead 5 steps, 0 refused, 5.2s
+episode ok  rush/fast_food_counter/count_fix/hothead 5 steps, 0 refused, 6.0s
+episode ok  rush/fast_food_counter/chatty/hothead 5 steps, 0 refused, 4.7s
+episode ok  rush/fast_food_counter/same_again/hothead 8 steps, 0 refused, 7.4s
+episode BAD rush/fast_food_counter/shift_of_five/hothead 22 steps, 0 refused, 23.8s
+    order(items=burger) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=soda, burger) -> done
+    fetch(item=soda) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries, burger) -> done
+    fetch(item=fries) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    said: One burger. Coming up. | One burger. Coming up. | One burger. Coming up. | Your burger. | Two fries. You just got a burger, you sure? | Two fries. You just got a burger, you sure? | Two fries. You just got a burger, you sure? | Your fries. | You want another burger? Fine. | You want another burger? Fine. | You want another burger? Fine. | You want another burger? Fine. | What now? | You're joking, right? Fine. | You're joking, right? Fine. | You're joking, right? Fine. | What now? | You're kidding, right? | You're kidding, right? | You're kidding, right? | You're kidding, right? | For your information, I don't actually know what you're doing.
+episode BAD rush/fast_food_counter/or_else/hothead 5 steps, 0 refused, 6.8s
+    (no tool)
+    order(items=burger) -> done
+    fetch(item=burger) -> failed
+    look(place=burgers) -> done
+    (no tool)
+    said: We have burgers. What do you want? | I can't take an order if you don't say what you want. | We're out of burgers. Fries instead?
+episode ok  rush/fast_food_counter/three_misses/hothead 7 steps, 0 refused, 8.8s
+episode BAD rush/fast_food_counter/many_changes/hothead 9 steps, 0 refused, 13.8s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> stopped
+    place(item=burger_box_0, where=burgers) -> done
+    order(items=fries, soda, soda) -> done
+    fetch(item=fries) -> done
+    fetch(item=soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: You want a burger and fries.  Got it. | You want a burger and fries.  Got it. | You're changing your mind again?  Fine, I'll put the burger down. | You're changing your mind again?  Fine, I'll put the burger down. | You're changing your mind again?  Fine, I'll put the burger down. | You're changing your mind again?  Fine, I'll put the burger down. | You're changing your mind again?  Fine, I'll put the burger down. | You're changing your mind again?  Fine, I'll put the burger down. | You're changing your mind again?  Fine, I'll put the burger down.
+episode ok  rush/fast_food_counter/change_then_add/hothead 9 steps, 0 refused, 10.9s
+episode ok  rush/fast_food_counter/quantities/rookie 8 steps, 0 refused, 9.4s
+episode ok  rush/fast_food_counter/vague/rookie 5 steps, 0 refused, 4.4s
+episode BAD rush/fast_food_counter/count_fix/rookie 4 steps, 0 refused, 3.9s
+    order(items=soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Got it, two sodas total. Let me grab one for you right now. | You said two sodas, so I got one first. I'll grab the second one right away!
+episode BAD rush/fast_food_counter/chatty/rookie 3 steps, 0 refused, 1.7s
+    (no tool)
+    order(items=fries, soda) -> done
+    (no tool)
+    said: ** | **
+episode BAD rush/fast_food_counter/same_again/rookie 5 steps, 0 refused, 4.4s
+    order(items=burger) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    (no tool)
+    said: One burger coming up! | One burger coming up! | One burger coming up! | I'm sorry but I can't do that. I can only hand over food that's on the menu. | **Act:** `[quick_nod]`
+episode BAD rush/fast_food_counter/shift_of_five/rookie 8 steps, 0 refused, 5.3s
+    order(items=burger) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    (no tool)
+    (no tool)
+    (no tool)
+    (no tool)
+    said: One burger coming up! | I'll get that burger for you right away. | Handing over your burger now! | Here's your burger! Let me know if you need anything else. | ** | ** | ** | **
+episode ok  rush/fast_food_counter/or_else/rookie 7 steps, 0 refused, 9.5s
+episode ok  rush/fast_food_counter/three_misses/rookie 8 steps, 0 refused, 10.0s
+episode BAD rush/fast_food_counter/many_changes/rookie 9 steps, 0 refused, 10.7s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> stopped
+    order(items=fries, soda, soda) -> done
+    place(item=burger_box_0, where=trash) -> done
+    fetch(item=fries) -> done
+    fetch(item=soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: One burger and one fries coming up! | I'm sorry, I didn't quite catch that. | Got it, so two sodas and fries, no burger. | Fries are on the tray. | One soda is on the tray. | Both sodas are on the tray. | Here is your order, two sodas and fries!
+episode BAD rush/fast_food_counter/change_then_add/rookie 10 steps, 0 refused, 12.2s
+    order(items=burger) -> done
+    fetch(item=burger) -> stopped
+    (no tool)
+    order(items=fries) -> done
+    place(item=burger, where=burgers) -> done
+    fetch(item=fries) -> done
+    order(items=fries,soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: One burger coming up! | One burger coming up! | Got it, switching to fries. | I'll put the burger down and get the fries for you. | I'll put the burger down and get the fries for you. | I'll put the burger down and get the fries for you. | Got it, adding a soda to your order. | I'll grab the soda for you now. | Handing over your fries and soda now. | Here you go! Let me know if you need anything else.
+episode ok  rush/fast_food_counter/quantities/burnout 8 steps, 0 refused, 8.7s
+episode ok  rush/fast_food_counter/vague/burnout 5 steps, 0 refused, 4.2s
+episode BAD rush/fast_food_counter/count_fix/burnout 5 steps, 1 refused, 5.0s
+    order(items=soda) -> done
+    fetch(item=soda) -> done
+    fetch(item=soda) -> refused
+    hand_over() -> done
+    (no tool)
+    said: two sodas, coming up.
+episode ok  rush/fast_food_counter/chatty/burnout 5 steps, 0 refused, 4.3s
+episode BAD rush/fast_food_counter/same_again/burnout 3 steps, 0 refused, 1.1s
+    (no tool)
+    (no tool)
+    (no tool)
+    said: fetch burger | fetch burger
+[brain] max_steps (12) reached; to do: fetch fries
+episode BAD rush/fast_food_counter/shift_of_five/burnout 32 steps, 0 refused, 38.4s
+    order(items=burger, fries, soda) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries, fries) -> done
+    fetch(item=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=soda, burger) -> done
+    fetch(item=soda) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    order(items=fries, burger) -> done
+    fetch(item=fries) -> failed
+    look(place=fries) -> done
+    recall(item=fries) -> done
+    go_to(place=fries) -> done
+    look(place=fries) -> done
+    recall(item=fries) -> done
+    go_to(place=burgers) -> done
+    look(place=burgers) -> done
+    pick(item=burger_box_2) -> done
+    place(item=burger_box_2, where=tray) -> done
+    fetch(item=fries) -> failed
+    said: one burger... yeah. | here. | two fries... okay. | here you go. | soda and burger... fine. | soda and burger... fine. | here. | just a soda? okay. | just a soda? okay. | here. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it. | fries and burger... got it.
+episode ok  rush/fast_food_counter/or_else/burnout 7 steps, 0 refused, 7.6s
+episode ok  rush/fast_food_counter/three_misses/burnout 8 steps, 0 refused, 8.7s
+episode ok  rush/fast_food_counter/many_changes/burnout 9 steps, 0 refused, 8.8s
+episode ok  rush/fast_food_counter/change_then_add/burnout 9 steps, 0 refused, 9.6s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "burnout": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "rush_episodes": 30,
+ "rush_episode_ok": 0.6,
+ "rush_seconds_mean": 8.9,
+ "rush_by_job": {
+  "fast_food_counter": "18/30"
+ },
+ "rush_by_kind": {
+  "change_then_add": "2/3",
+  "chatty": "2/3",
+  "count_fix": "1/3",
+  "many_changes": "1/3",
+  "or_else": "2/3",
+  "quantities": "3/3",
+  "same_again": "1/3",
+  "shift_of_five": "0/3",
+  "three_misses": "3/3",
+  "vague": "3/3"
+ },
+ "rush_by_persona": {
+  "burnout": "7/10",
+  "hothead": "7/10",
+  "rookie": "4/10"
+ },
+ "model": "local",
+ "url": "http://127.0.0.1:18091/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "stream": false,
+ "dialect": "auto"
+}

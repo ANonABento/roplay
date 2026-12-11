@@ -1,0 +1,4 @@
+joint_cmd_latency_warn_count 1538653
+loop_interval_warn_count 0
+miss_joint_cmd_count 50344
+Mem:          123597       83418        3003        2130       41966       40179

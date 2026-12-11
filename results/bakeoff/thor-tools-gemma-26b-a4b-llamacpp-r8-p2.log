@@ -1,0 +1,89 @@
+episode ok  tools/cafe_counter/to_go_latte/hothead 5 steps, 0 refused, 3.9s
+episode ok  tools/cafe_counter/tea_for_here/hothead 4 steps, 0 refused, 3.1s
+episode ok  tools/cafe_counter/muffin_to_go/hothead 4 steps, 0 refused, 3.0s
+episode ok  tools/cafe_counter/mixed_to_go/hothead 6 steps, 0 refused, 4.6s
+episode ok  tools/cafe_counter/wipe_and_order/hothead 5 steps, 0 refused, 4.1s
+episode ok  tools/cafe_counter/refund/hothead 3 steps, 0 refused, 2.7s
+episode ok  tools/cafe_counter/receipt_after/hothead 6 steps, 0 refused, 4.4s
+episode ok  tools/cafe_counter/no_extras/hothead 5 steps, 0 refused, 4.0s
+episode ok  tools/cafe_counter/two_chores/hothead 3 steps, 0 refused, 2.3s
+episode ok  tools/cafe_counter/no_such_job/hothead 1 steps, 0 refused, 1.3s
+episode ok  tools/cafe_counter/to_go_latte/rookie 5 steps, 0 refused, 5.2s
+episode ok  tools/cafe_counter/tea_for_here/rookie 4 steps, 0 refused, 3.5s
+episode ok  tools/cafe_counter/muffin_to_go/rookie 5 steps, 0 refused, 4.4s
+episode ok  tools/cafe_counter/mixed_to_go/rookie 6 steps, 0 refused, 6.6s
+episode ok  tools/cafe_counter/wipe_and_order/rookie 5 steps, 0 refused, 5.6s
+episode ok  tools/cafe_counter/refund/rookie 4 steps, 0 refused, 3.8s
+episode ok  tools/cafe_counter/receipt_after/rookie 8 steps, 0 refused, 6.7s
+episode ok  tools/cafe_counter/no_extras/rookie 5 steps, 0 refused, 5.4s
+episode ok  tools/cafe_counter/two_chores/rookie 3 steps, 0 refused, 3.2s
+episode BAD tools/cafe_counter/no_such_job/rookie 3 steps, 0 refused, 2.9s
+    call_manager() -> done
+    (no tool)
+    (no tool)
+    said: I'm so sorry, I don't have control over the air conditioning! I'll call the manager to help you with that right away.
+episode ok  tools/cafe_counter/to_go_latte/burnout 5 steps, 0 refused, 3.7s
+episode ok  tools/cafe_counter/tea_for_here/burnout 4 steps, 0 refused, 4.8s
+episode ok  tools/cafe_counter/muffin_to_go/burnout 4 steps, 0 refused, 2.9s
+episode ok  tools/cafe_counter/mixed_to_go/burnout 6 steps, 0 refused, 4.8s
+episode ok  tools/cafe_counter/wipe_and_order/burnout 5 steps, 0 refused, 3.6s
+episode ok  tools/cafe_counter/refund/burnout 3 steps, 0 refused, 2.0s
+episode ok  tools/cafe_counter/receipt_after/burnout 7 steps, 0 refused, 5.0s
+episode ok  tools/cafe_counter/no_extras/burnout 5 steps, 0 refused, 3.9s
+episode ok  tools/cafe_counter/two_chores/burnout 3 steps, 0 refused, 2.2s
+episode ok  tools/cafe_counter/no_such_job/burnout 1 steps, 0 refused, 0.9s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "burnout": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "tools_episodes": 30,
+ "tools_episode_ok": 0.967,
+ "tools_seconds_mean": 3.8,
+ "tools_by_job": {
+  "cafe_counter": "29/30"
+ },
+ "tools_by_kind": {
+  "mixed_to_go": "3/3",
+  "muffin_to_go": "3/3",
+  "no_extras": "3/3",
+  "no_such_job": "2/3",
+  "receipt_after": "3/3",
+  "refund": "3/3",
+  "tea_for_here": "3/3",
+  "to_go_latte": "3/3",
+  "two_chores": "3/3",
+  "wipe_and_order": "3/3"
+ },
+ "tools_by_persona": {
+  "burnout": "10/10",
+  "hothead": "10/10",
+  "rookie": "9/10"
+ },
+ "model": "local",
+ "url": "http://127.0.0.1:18091/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false,
+   "reasoning_effort": 0.0
+  }
+ },
+ "stream": false,
+ "dialect": "auto"
+}
