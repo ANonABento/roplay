@@ -371,6 +371,18 @@ arm back at its start pose).
   brain must re-call the tool. Proposal (not built): resume from the held pose, sort interruptions (stop word /
   order change / chat) before the brain, later no freeze for chat.
 
+## Decided (user, 2026-12-10)
+
+- **The glance is the robot's social sense, and a glance is a brain turn.** The same model, frames are sent with one
+  request only, and the answer is a line, a gesture, both, or nothing. The pose watcher only gates (no person in
+  view, no glance) and triggers a glance early.
+- **Glance every 2 s**, skipped when nothing changed, plus an immediate glance on the rule triggers. Keep the skip
+  threshold until it is measured on the robot's own camera.
+- **No lean toward gestures or speech:** the model picks whatever it thinks fits. The prompt stays neutral.
+- **A bow with "thank you" is answered by the speech turn** (a line and a nod as one reply).
+- **Base prompt kept** ("meant for you" did worse on the clips).
+- **Pointing at a target** (a gesture given a 3-D target) is parked (`docs/roadmap.md`, Later).
+
 ## Open questions
 
 1. Should `order` be allowed as a plan's first step when the read-back is off (it would make it 2 calls)?
