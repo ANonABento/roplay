@@ -288,6 +288,19 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
     return m2, timing, (P if robot else speeds.twin_profile(P, caps, klass if speed_rad_s is None else SPEED_TWIN))
 
 
+def vendor_twin_caps(profile, klass: Optional[str], speed_rad_s: Optional[float]) -> Optional[Dict[str, float]]:
+    """What a twin rehearsing at `klass` enforces per joint instead of one cap (SimRobot.vendor_caps): under the class
+    vendor_limits the vendor's per-joint limits -- the caps the player lends the robot for that play (gesture_player
+    vendor_use -> RealG2.use_vendor_limits), with no link-point limit; any other class or one joint speed: None. Fix
+    12-12 19:09: an operator-only twin added the operator link limit (1 m/s) to a vendor_limits rehearsal and refused
+    the vendor wave's stroke (1.13 m/s) that the play, under the vendor's limits, allows."""
+    from roplay.factory.gesture import speeds
+
+    if speed_rad_s is not None or klass != speeds.VENDOR_LIMITS:
+        return None
+    return speeds.vendor_limits_joint_caps(profile) or None
+
+
 def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene_only: bool,
                 data: Optional[str] = None, scene_meas=None) -> Dict[str, Any]:
     """One gesture run (module doc). `scene_meas`: the caller's own scene (a TabletopMeas: a talk session's table on
@@ -322,6 +335,7 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
     m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale, spec.speed_rad_s, joints)
     meas = with_obstacles(seen if seen is not None else W.table_meas(spec.scene, spec.seed), spec)
     r = W.twin(meas, joints, profile)
+    r.vendor_caps = vendor_twin_caps(P, spec.speed_class, spec.speed_rad_s)
     bodies, movable = scene_bodies(r)
     emit(scene_line(r, bodies, {"world": spec.scene, "look": spec.look, "pose": start}))
     if scene_only:

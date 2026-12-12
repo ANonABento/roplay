@@ -216,11 +216,18 @@ class RealGestures:
 
     def class_now(self) -> str:
         """The speed class a play would rehearse at, without asking the vendor anything (for a pre-rehearsal from a
-        background thread: no GDK service call there, GDK_LOCK_NOTE): the last play's when the session's mode is the
-        operator mode, else the mode's."""
+        background thread: no GDK service call there, GDK_LOCK_NOTE): in the operator mode the last play's, and before
+        the first play vendor_limits when nothing but the contact detection's reading (made at play) stands in its way
+        (GP.vendor_offered) -- the class the play uses with the interlock on (fix 12-12 19:09: the pre-rehearsal ran at
+        envelope while every play rehearsed at vendor_limits); else the mode's. A wrong guess costs only a rehearsal:
+        the play reads the interlock itself and rehearses at the class it plays under (`_play_one`)."""
+        from roplay.factory.gesture.speeds import VENDOR_LIMITS
+
         mode = GP.speed_in_use(self.r)["mode"]
         if mode == "operator" and self.last_class is not None:
             return self.last_class
+        if mode == "operator" and not GP.vendor_offered(self.r, self.cfg):
+            return VENDOR_LIMITS
         return GP.class_for_mode(mode)
 
     # --- the scene ------------------------------------------------------------------------------------------------
@@ -400,12 +407,25 @@ class RealGestures:
 
     def hold_for(self, name: str) -> Optional[Callable[[], bool]]:
         """What keeps `name` in its hold: character.yaml `holds` read against the session's voice events (`events`,
-        roplay.social.voice_events). None: it does not hold. No events source: the hold ends at once."""
+        roplay.social.voice_events), never shorter than its `min_hold_s` on the robot's clock unless a `release_on`
+        event comes (fix 12-12 19:11: a short reply let 'thinking' drop ~1 s into its hold, which read as a glitch). A
+        stop still ends it at once (the player's gate and reflex, every tick). None: it does not hold. No events
+        source: the hold ends after min_hold_s (at once without one)."""
         h = (self.char.get("holds") or {}).get(name)
         if not h:
             return None
-        ev = self.events
-        return lambda: ev is not None and ev.keep_holding(h.get("hold_while") or (), h.get("release_on") or ())
+        ev, hold_while, release_on = self.events, h.get("hold_while") or (), h.get("release_on") or ()
+        least = float(h.get("min_hold_s") or 0.0)
+        began: List[float] = []  # (the robot clock at the hold's first tick: one hold per callable, per play)
+
+        def keep() -> bool:
+            if not began:
+                began.append(self.r.now())
+            if least > 0.0 and self.r.now() - began[0] < least:  # (min_hold_s: the pose reads, unless an act waits)
+                released = getattr(ev, "released", None)
+                return not (callable(released) and released(release_on))
+            return ev is not None and ev.keep_holding(hold_while, release_on)
+        return keep
 
     def warm(self, name: str, meas, joints: Dict[str, float], klass: str) -> Dict[str, Any]:
         """The pre-rehearsal of a phased gesture (gesture_seam.PreRehearse): every piece from `joints` (the way in from

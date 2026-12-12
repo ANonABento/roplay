@@ -60,6 +60,10 @@ class VoiceEvents:
             pass
         return out
 
+    def released(self, release_on: Iterable[str]) -> bool:
+        """A `release_on` event is on: a hold lets go now, even inside its min_hold_s (character.yaml `holds`)."""
+        return bool(self.active() & set(release_on))
+
     def keep_holding(self, hold_while: Iterable[str], release_on: Iterable[str] = ()) -> bool:
         """A hold goes on while any `hold_while` event is on and no `release_on` event is."""
         now = self.active()

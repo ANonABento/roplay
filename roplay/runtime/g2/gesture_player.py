@@ -158,31 +158,42 @@ def class_for_mode(mode: str) -> str:
     return ENVELOPE if mode == "operator" else NEAR
 
 
+def vendor_offered(robot, cfg: Dict[str, Any]) -> str:
+    """Why the vendor's limits cannot be in use for `robot` whatever its contact detection reads ("": they may be,
+    if the vendor's contact detection reads back on at play: `vendor_use`). No vendor call: safe from any thread."""
+    from roplay.embodiment.profile import vendor_joint_limits
+
+    if not cfg.get("vendor_limits"):
+        return "the vendor's limits are switched off (robot_play.yaml vendor_limits: false)"
+    mode = speed_in_use(robot)["mode"]
+    if mode != "operator":
+        return f"the session runs {mode} mode, not operator"
+    if not vendor_joint_limits(robot.profile):
+        return "the profile has no vendor limits (gesture_envelope)"
+    g = getattr(robot, "robot", None)
+    if g is None or not hasattr(g, "get_collision_detection_config") or not hasattr(robot, "use_vendor_limits"):
+        return "this robot cannot read the vendor's contact detection or stream under its limits"
+    return ""
+
+
 def vendor_use(robot, cfg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str, Dict[str, Any]]:
     """The interlock (module doc): (the speed in use under the vendor's limits, "", what was read) when this play may
     use them, else (None, why not, what was read). Read now, by getters: the session's mode and the vendor's contact
     detection (vendor_safety.read_contact)."""
-    from roplay.embodiment.profile import vendor_joint_limits
     from roplay.runtime.g2 import vendor_safety as VS
 
-    if not cfg.get("vendor_limits"):
-        return None, "the vendor's limits are switched off (robot_play.yaml vendor_limits: false)", {}
-    base = speed_in_use(robot)
-    if base["mode"] != "operator":
-        return None, f"the session runs {base['mode']} mode, not operator", {}
-    lim = vendor_joint_limits(robot.profile)
-    if not lim:
-        return None, "the profile has no vendor limits (gesture_envelope)", {}
-    g = getattr(robot, "robot", None)
-    if g is None or not hasattr(g, "get_collision_detection_config") or not hasattr(robot, "use_vendor_limits"):
-        return None, "this robot cannot read the vendor's contact detection or stream under its limits", {}
+    if why := vendor_offered(robot, cfg):
+        return None, why, {}
+    g = robot.robot
     try:
         cd = VS.read_contact(g)
     except Exception as e:  # noqa: BLE001 -- unread is not on
         return None, f"the vendor's contact detection could not be read ({type(e).__name__}: {e})"[:200], {}
     if why := VS.contact_ok(cd):
         return None, why, {"contact_detection": cd}
-    caps = {j: float(x.vel_rad_s) for j, x in lim.items()}
+    from roplay.factory.gesture.speeds import vendor_limits_joint_caps
+
+    caps = vendor_limits_joint_caps(robot.profile)  # (the same caps a vendor_limits rehearsal's twin enforces)
     return ({"mode": "operator", "limits": "vendor", "cap_rad_s": max(caps.values()), "joint_caps": caps,
              "link_m_s": None, "contact_detection": cd}, "", {"contact_detection": cd})
 

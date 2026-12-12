@@ -115,11 +115,18 @@ def hot_tokens(hotwords: Iterable[str]) -> set:
     return {w for h in hotwords for w in words(h) if len(w) >= 4}
 
 
-def near_miss(text: str, hot: set, ratio: float = 0.55) -> Optional[str]:
+def known_tokens(phrases: Iterable[str]) -> set:
+    """Every word of `phrases` (any length): words heard right as they are (`near_miss` `known`)."""
+    return {w for h in phrases for w in words(h)}
+
+
+def near_miss(text: str, hot: set, ratio: float = 0.55, known: Iterable[str] = ()) -> Optional[str]:
     """A word that looks like a hot word but isn't one ("code"/"cop" ~ "coke", "colour" ~ "cola"):
-    '<word>~<hot word>'. Common words are never near misses."""
+    '<word>~<hot word>'. Common words and `known` words (a gesture's name: roplay.voice.vocab.BOOST_ONLY) are never
+    near misses ("thinking" ~ "thanks" sent a right "thinking" to a re-check that made it "dinking", robot 12-12)."""
+    known = set(known)
     for w in words(text):
-        if w in hot or len(w) < 3 or w in COMMON:
+        if w in hot or w in known or len(w) < 3 or w in COMMON:
             continue
         scored = [(difflib.SequenceMatcher(None, w, h).ratio(), h) for h in sorted(hot) if w[0] == h[0]]
         best = max(scored, key=lambda s: s[0], default=(0.0, ""))  # closest; ties -> alphabetical
@@ -138,7 +145,7 @@ def slow(text: str, speech_s: Optional[float], min_wps: float = MIN_WORDS_PER_S)
 
 
 def reason(text: str, hot: set, barge: bool = False, short_words: int = 0,
-           speech_s: Optional[float] = None, slow_wps: float = 0.0) -> Optional[str]:
+           speech_s: Optional[float] = None, slow_wps: float = 0.0, known: Iterable[str] = ()) -> Optional[str]:
     """Why this turn should be re-checked, or None. ``short_words``: also re-check turns of at most
     this many words -- off by default: on 28 labelled turns, with Nemotron boosted, re-checking
     the short ones fixed 3 and broke 2 ("Coca-Cola" -> "Coke-Cola", "Two." -> "That's two.").
@@ -147,7 +154,7 @@ def reason(text: str, hot: set, barge: bool = False, short_words: int = 0,
     "Uh." -> Russian subtitles credit) and took 0.6-1.5 s each while the TTS shared the GPU.
     ``slow_wps`` (0 = off; MIN_WORDS_PER_S is the measured floor) with ``speech_s``: also re-check a
     turn with fewer words per second of speech than that (`slow`); returns SLOW, which
-    `keep_streamed` reads."""
+    `keep_streamed` reads. ``known``: words never taken for a near miss (`near_miss`)."""
     w = words(text)
     if not w:
         # Nemotron dropped "No." and "Make that two." entirely -- but over the robot, nothing heard
@@ -159,7 +166,7 @@ def reason(text: str, hot: set, barge: bool = False, short_words: int = 0,
         return "short"
     if w[-1] in DANGLING:  # with or without a full stop ("Tell me a bit more about.")
         return f"cut off after {w[-1]!r}"
-    m = near_miss(text, hot)
+    m = near_miss(text, hot, known=known)
     if m:
         return f"near miss {m}"
     if slow_wps and not barge and slow(text, speech_s, slow_wps) is not None:

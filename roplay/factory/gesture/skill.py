@@ -211,14 +211,17 @@ def tape_events(names: Sequence[str], Q: np.ndarray, dt: float, step: str, t0: f
     return [TapeEvent(round(t0 + k * dt, 6), SERVO, stage, names, tuple(float(x) for x in q)) for k, q in enumerate(Q)]
 
 
-def _twin(scene, joints: Dict[str, float], profile):
+def _twin(scene, joints: Dict[str, float], profile, vendor_caps: Optional[Dict[str, float]] = None):
     """A private twin of the scene the caller believes in (a TabletopMeas of a look, or a Scene) at `joints`,
-    enforcing what the robot's own profile enforces."""
+    enforcing what the robot's own profile enforces, and the robot's per-joint vendor limits when it runs under them
+    (`vendor_caps`: SimRobot.vendor_caps / RealG2.vendor_caps)."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.tabletop import to_scene
 
     sc = to_scene(scene) if hasattr(scene, "table") else scene
-    return SimRobot(scene=sc, start_joints=dict(joints), sensor_noise=False, profile=profile)
+    t = SimRobot(scene=sc, start_joints=dict(joints), sensor_noise=False, profile=profile)
+    t.vendor_caps = dict(vendor_caps) if vendor_caps else None
+    return t
 
 
 class GestureSkill:
@@ -423,7 +426,7 @@ class GestureSkill:
         from roplay.factory.gesture.retarget import clearance_walk
         from roplay.motion.ik import COLLISION_GAP, SELF_GAP
         from roplay.robot.safety import project_to_safe
-        from roplay.robot.speed_cap import current_cap, current_link_limit, link_speed_for
+        from roplay.robot.speed_cap import current_link_limit, link_speed_for
 
         dt = 1.0 / twin.profile.control.joint_servo_rate_hz
         rows = scaled(clip, share, about)
@@ -445,10 +448,11 @@ class GestureSkill:
                       (project_to_safe(twin.profile, dict(zip(self.names, row)), margin=SAFE_EDGE_RAD) for row in Q)])
         # (a part of the tape starts and ends at rest here where the whole tape did not: its ticks must still be
         # under what the robot enforces, or this form is not played)
-        step = np.abs(np.diff(np.vstack([rows[:1], Q]), axis=0)).max() / dt
+        per = np.abs(np.diff(np.vstack([rows[:1], Q]), axis=0)).max(axis=0) / dt
+        step = float(per.max())
         ls, lim = link_speed_for(twin), current_link_limit(twin)
         link = float(np.max(ls.path_steps(self.names, np.vstack([rows[:1], Q]), np.array(twin.d.qpos)))) / dt if ls and lim else 0.0
-        if step > current_cap(twin) + 1e-9 or (lim and link > lim + 1e-9):
+        if self.over_joint_caps(twin, per) or (lim and link > lim + 1e-9):
             return {**why, "at": "the caps", "joint_speed_rad_s": round(float(step), 3), "link_speed_m_s": round(link, 3)}
         rep = clearance_walk(twin, self.names, np.vstack([cur[None], lead, rows, out]), gap=COLLISION_GAP, self_gap=SELF_GAP)
         if not rep["ok"]:
@@ -492,15 +496,44 @@ class GestureSkill:
                 break
         return best, {"tried": tried}
 
-    def too_fast_for(self, robot, twin, speed: Optional[Dict[str, Any]] = None) -> Optional[str]:
+    def over_joint_caps(self, robot, per: np.ndarray) -> List[str]:
+        """The tape's joints whose speeds `per` (rad/s, one per joint of the tape) are over what `robot` enforces:
+        under the vendor's limits (`vendor_caps`: SimRobot / RealG2) each joint against its own vendor limit (a joint
+        without one may not move), else every joint against the one cap in force (speed_cap.current_cap)."""
+        from roplay.robot.speed_cap import current_cap
+
+        vc = getattr(robot, "vendor_caps", None)
+        caps = [float(vc.get(j, 0.0)) for j in self.names] if vc is not None else [current_cap(robot)] * len(self.names)
+        return [f"{j} {float(v):.2f} > {c:g} rad/s" for j, v, c in zip(self.names, per, caps) if float(v) > c + 1e-9]
+
+    def joint_peaks(self, knots: np.ndarray, dt: float) -> np.ndarray:
+        """Per joint of the tape, the top speed (rad/s) of its servo targets `knots` at the tape's rate, from the first
+        knot on (what the skill streams of it: servo_samples)."""
+        Q = servo_samples(knots, self.params.tape_hz, dt)
+        return np.abs(np.diff(np.vstack([knots[:1], Q]), axis=0)).max(axis=0) / dt
+
+    def too_fast_for(self, robot, twin, speed: Optional[Dict[str, Any]] = None,
+                     knots: Optional[np.ndarray] = None) -> Optional[str]:
         """Why this tape may not play on `robot` (None: it may): it was timed under a speed class, and a robot
         that enforces less than the tape reaches would refuse it part-way. It is refused whole instead, before
         anything moves; it is not re-timed here (a tape is what the gate checked: for a slower robot, register the
         gesture's job at that robot's class). speed: what the tape to play reaches (default: the stored one's)."""
         from roplay.robot.speed_cap import current_link_limit
 
+        from roplay.factory.gesture.speeds import VENDOR_LIMITS
+
         sp = {**self.params.speed, **(speed or {})}
         if not sp:
+            return None
+        vc = getattr(robot, "vendor_caps", None)
+        if sp.get("class") == VENDOR_LIMITS and vc is not None and getattr(twin, "vendor_caps", None) is not None:
+            # (the robot runs under the vendor's per-joint limits and no link-point limit, its twin too: each joint of
+            # the tape -- `knots`, default the stored one -- against its own vendor limit, as the robot checks a tick)
+            dt = 1.0 / float(robot.profile.control.joint_servo_rate_hz)
+            per = self.joint_peaks(self.knots if knots is None else np.asarray(knots, float), dt)
+            if over := self.over_joint_caps(robot, per):
+                return (f"{self.params.gesture} was timed under the 'vendor_limits' speed class and a joint goes past its "
+                        f"vendor limit ({'; '.join(over[:3])})")
             return None
         cap = float(getattr(robot, "cap", robot.profile.control.max_joint_vel_rad_s))
         top = float(sp.get("joint_speed_rad_s") or 0.0)
@@ -550,14 +583,15 @@ class GestureSkill:
         ctx.doing("fit")
         every = list(r.profile.joints)
         try:
-            twin = _twin(ctx.scene, dict(zip(every, r.joint_positions(every), strict=True)), r.profile)
+            twin = _twin(ctx.scene, dict(zip(every, r.joint_positions(every), strict=True)), r.profile,
+                         getattr(r, "vendor_caps", None))
         except Exception as e:  # noqa: BLE001 -- no twin of where the robot stands: nothing is checked, nothing moves
             return not_started(f"no twin of the scene at the robot's joints ({type(e).__name__}: {e})"[:300])
         try:
             knots, core, timed = self.retime(values, r.profile, twin)
         except (ValueError, RuntimeError) as e:
             return not_started(f"the gesture could not be timed at {values}: {e}"[:300])
-        if slow := self.too_fast_for(r, twin, None if timed.get("stored") else timed):
+        if slow := self.too_fast_for(r, twin, None if timed.get("stored") else timed, knots):
             return not_started(slow, speed=dict(p.speed))
         long_s = (len(knots) - 1) / p.tape_hz * TIMEOUT_FACTOR + TIMEOUT_LEAD_S
         if long_s > ctx.manifest.commands.timeout_s:

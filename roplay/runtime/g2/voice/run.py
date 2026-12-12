@@ -337,9 +337,12 @@ def main(argv=None):
         from roplay.role import RoleProfile
 
         def session_vocab(respond):
-            live_role = getattr(getattr(respond, "brain", None), "role", None)
+            brain = getattr(respond, "brain", None)
+            live_role = getattr(brain, "role", None)
+            # (the gestures offered to the brain, `act`'s clips: boosted and in the re-check prompt, vocab BOOST_ONLY)
+            clips = list(getattr(getattr(brain, "tb", None), "clips", None) or [])
             return Vocab.for_session(live_role if isinstance(live_role, RoleProfile) else load_role(args.role),
-                                     args.persona, (args.vocab or "").split(","), edits=edits)
+                                     args.persona, (args.vocab or "").split(","), edits=edits, gestures=clips)
 
         vocab = session_vocab(respond)
         hot = vocab.words()
@@ -364,10 +367,14 @@ def main(argv=None):
                                                       **({"boost": hot} if hot and args.stt == "nemotron" else {})))
         final = f_final.result() if f_final is not None else None
         pool.shutdown(wait=False)
-        hot_now = {"words": hot, "set": recheck.hot_tokens(hot)}
+        # words: boosted and the re-check prompt; set: what a re-check / barge looks for; known: never a near miss
+        hot_now = {"words": hot, "set": recheck.hot_tokens(vocab.targets()), "known": recheck.known_tokens(vocab.known())}
+        cur_vocab = [vocab]  # (the session's Vocab: a warm process's next session makes its own)
 
         def on_vocab(words):  # a layer changed while running (e.g. a new task): re-boost, re-prompt
-            hot_now["words"], hot_now["set"] = words, recheck.hot_tokens(words)
+            v = cur_vocab[0]
+            hot_now["words"], hot_now["set"] = words, recheck.hot_tokens(v.targets())
+            hot_now["known"] = recheck.known_tokens(v.known())
             if hasattr(main_stt, "set_boost"):
                 main_stt.set_boost(words)
 
@@ -389,7 +396,7 @@ def main(argv=None):
                 main_stt, fb, args.language, final=final, on_end=save_beam,
                 final_when=None if args.recheck == "all" else
                 (lambda utt, text: recheck.reason(
-                    text, hot_now["set"], barge=judge.is_barge(utt.stream_id),
+                    text, hot_now["set"], barge=judge.is_barge(utt.stream_id), known=hot_now["known"],
                     speech_s=recheck.speech_seconds(utt.audio.seconds, utt.silence_ms),
                     slow_wps=recheck.MIN_WORDS_PER_S if args.recheck_slow else 0.0)),
                 final_prompt=lambda: (", ".join(hot_now["words"]) + ". " + interrupt.speaking[-300:]).strip(" ."),
@@ -550,6 +557,7 @@ def main(argv=None):
             logging.getLogger("roplay.voice").info("[voice] warm    session %d: %s (%d old turns dropped)",
                                                    sessions.served, " ".join(req["argv"])[:300], dropped)
             vocab = session_vocab(sessions.respond)  # this table's words
+            cur_vocab[0] = vocab
             on_vocab(vocab.words())
             vocab.on_change(on_vocab)
             hear_table(vocab)

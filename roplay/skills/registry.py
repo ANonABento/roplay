@@ -63,7 +63,8 @@ class GuardedRobot:
     MonitorRefused and that tick is not sent. Blocking moves and the base are not a skill's to command."""
 
     _READS = ("now", "health", "joint_positions", "commanded_positions", "end_effector_state", "base_pose",
-              "camera_frame", "lidar_scan", "say", "set_led")
+              "camera_frame", "lidar_scan", "say", "set_led",
+              "vendor_caps")  # (a read: the per-joint vendor limits the robot runs under, or None -- SimRobot, RealG2)
 
     def __init__(self, robot: Robot, manifest: SkillManifest, watches: Sequence[Watch] = ()):
         P = robot.profile

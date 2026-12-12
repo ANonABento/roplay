@@ -47,10 +47,16 @@ cycles:
 # max_hold_s 20: a proposal from the session's own numbers -- the LLM's first words came 5.7 s late on the robot 12-12
 # (plan §1) and a chatty persona's reply is up to three sentences (persona_live.VERBOSITY_STYLE), ~36 words at the
 # conversational 2.5 words/s (voice/recheck.py) = 14.4 s: 5.7 + 14.4 = ~20 s. Past it the hand goes down anyway.
+# min_hold_s: the hold lasts at least this long even when no hold_while event is on (a short reply ended 'thinking'
+# ~1 s into its hold on the robot 12-12 19:11 -- "played thinking (24.9 s planned, 4.9 s)" -- and a pose that drops at
+# once reads as a glitch); a release_on event or a stop still ends it at once. 1.8 s = the vendor clip's own hold:
+# vendor_thinking (registry_vendor_full, 20 Hz, time_scale 1.0) is still at the chin -- every knot under
+# clip_phases.STILL_RATIO (0.1) of its 2.81 rad/s peak -- from knot 48 to its relax cut at knot 84: 36 knots = 1.8 s.
 holds:
   thinking:
     hold_while: [thinking, speaking]
     release_on: [next_act]
+    min_hold_s: 1.8
     max_hold_s: 20.0
 
 # --- the piece cache (roplay.runtime.g2.real_gestures: rehearsed pieces kept per session, like session_cache) ---------

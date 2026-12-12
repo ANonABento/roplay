@@ -159,6 +159,15 @@ def vendor_limits_top(profile) -> float:
     return max(float(x.vel_rad_s) for x in lim.values())
 
 
+def vendor_limits_joint_caps(profile) -> Dict[str, float]:
+    """{joint: rad/s}: what a robot under the `vendor_limits` class enforces per joint -- each joint's vendor limit
+    (profile.vendor_joint_limits), the caps the player lends RealG2 at play (gesture_player.vendor_use ->
+    RealG2.use_vendor_limits) and a twin rehearsing at that class (SimRobot.vendor_caps). Empty: no vendor limits."""
+    from roplay.embodiment.profile import vendor_joint_limits
+
+    return {j: float(x.vel_rad_s) for j, x in (vendor_joint_limits(profile) or {}).items()}
+
+
 def vendor_limits_caps(profile, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any]]:
     """(the `vendor_limits` class's caps for a tape of `joints`, where each number comes from) (module doc): per joint
     its vendor limit (profile.vendor_joint_limits) x the planners' share and its vendor acceleration; no link-point

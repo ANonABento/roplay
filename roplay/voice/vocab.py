@@ -23,7 +23,13 @@ import yaml
 
 VOCAB_DIR = Path(__file__).resolve().parents[2] / "configs" / "vocab"
 # "scene": what the eyes see on the table this session (each look's item names: roplay.voice.table_live S10)
-LAYERS = ("core", "role", "persona", "task", "scene")
+# "gesture": the gestures offered to the brain (`act`'s clips), so a person can ask for one by name (robot 12-12 19:10:
+# "thinking" heard as "dinking" by the Whisper re-check, whose prompt did not have it)
+LAYERS = ("core", "role", "persona", "task", "scene", "gesture")
+# Layers boosted (Nemotron) and in the re-check prompt (Whisper) only: never a re-check or barge target (`targets`), so
+# they add no re-check ("look", "head", "rest" would make "looking", "heads", "rested" near misses); their words are
+# `known` instead -- never a near miss themselves (roplay.voice.recheck.near_miss), which only removes re-checks
+BOOST_ONLY = ("gesture",)
 log = logging.getLogger("roplay.voice")
 
 
@@ -109,6 +115,11 @@ def job_words(role) -> List[str]:
     return merge(w.replace("_", " ") for w in out if w and w.lower() not in ("none", "tray"))
 
 
+def gesture_words(clips: Iterable[str]) -> List[str]:
+    """The gestures offered to the brain as words a person says ("shake_head" -> "shake head")."""
+    return merge(str(c).replace("_", " ").strip() for c in clips if c and str(c).strip())
+
+
 class Vocab:
     def __init__(self, folder: Path = VOCAB_DIR):
         self.folder = Path(folder)
@@ -120,7 +131,8 @@ class Vocab:
 
     @classmethod
     def for_session(cls, role=None, persona: Optional[str] = None, task: Iterable[str] = (),
-                    folder: Path = VOCAB_DIR, edits: Optional[Dict[str, List[str]]] = None) -> "Vocab":
+                    folder: Path = VOCAB_DIR, edits: Optional[Dict[str, List[str]]] = None,
+                    gestures: Iterable[str] = ()) -> "Vocab":
         v = cls(folder)
         if edits:
             v.edits = {"add": list(edits.get("add") or ()), "remove": list(edits.get("remove") or ())}
@@ -131,6 +143,7 @@ class Vocab:
         if persona and (v.folder / f"persona_{persona}.yaml").exists():
             v.names["persona"] = [f"persona_{persona}"]
         v.names["task"] = [t for t in task if t]
+        v.inline["gesture"] = gesture_words(gestures)
         return v
 
     def add_words(self, layer: str, words: Iterable[str]) -> List[str]:
@@ -142,12 +155,23 @@ class Vocab:
             return self.words()
         return self.set_layer(layer, self.names[layer], merge(self.inline[layer], new))
 
-    def words(self) -> List[str]:
+    def words(self, layers: Iterable[str] = LAYERS) -> List[str]:
+        """The boosted words of `layers` (default every layer), the operator's edits applied."""
+        layers = [k for k in LAYERS if k in set(layers)]
         with self._lock:
             gone = {w.strip().lower() for w in self.edits["remove"]}
             out = merge(*([w for n in self.names[k] for w in load_list(n, self.folder)] + self.inline[k]
-                          for k in LAYERS), self.edits["add"])
+                          for k in layers), self.edits["add"])
             return [w for w in out if w.lower() not in gone]
+
+    def targets(self) -> List[str]:
+        """The words a re-check or a barge looks for (every layer but BOOST_ONLY's)."""
+        return self.words([k for k in LAYERS if k not in BOOST_ONLY])
+
+    def known(self) -> List[str]:
+        """The BOOST_ONLY layers' words: boosted and prompted, never a near miss (recheck.near_miss `known`)."""
+        with self._lock:
+            return merge(*(self.inline[k] for k in BOOST_ONLY))
 
     def describe(self) -> Dict[str, List[str]]:
         d = {k: self.names[k] + self.inline[k] for k in LAYERS}
