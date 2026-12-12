@@ -118,7 +118,7 @@ class StreamingListener:
                             prompt = self.final_prompt() if self.final_prompt else None
                             ftr = (self.final.transcribe(utt.audio, self.language, prompt=prompt) if prompt
                                    else self.final.transcribe(utt.audio, self.language))
-                            if tr is not None and keep_streamed(streamed, ftr.text, is_stop, utt.audio.seconds):
+                            if tr is not None and keep_streamed(streamed, ftr.text, is_stop, utt.audio.seconds, why):
                                 log.info("[voice] recheck %r -> %r ignored, kept the streamed text (%s)",
                                          streamed, ftr.text, why)
                             elif (tr is not None and not streamed.strip() and prompt and self.recites
