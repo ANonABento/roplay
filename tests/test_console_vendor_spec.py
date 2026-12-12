@@ -1,0 +1,29 @@
+"""Console Library: an operator-mode run asked above the evidence ceiling is rehearsed at the vendor's per-joint limits
+(robot 12-12: the slider's robot mark became the vendor top 4.7 rad/s and RunSpec refused it)."""
+
+import types
+
+from roplay.factory.bench.spec import RunSpec
+from roplay.factory.gesture.speeds import VENDOR_LIMITS
+from roplay.runtime.g2.console import bench as B
+
+SPEC = {"skill": "gestures_vendor_full/vendor_wave_one_hand", "scene": "empty", "speed_class": "near",
+        "speed_rad_s": 4.7}
+
+
+def bench(mode: str):
+    cls = next(getattr(B, n) for n in dir(B) if isinstance(getattr(B, n), type) and hasattr(getattr(B, n), "vendor_spec"))
+    o = cls.__new__(cls)
+    o.c = types.SimpleNamespace(settings={"speed": mode})
+    return o
+
+
+def test_operator_above_ceiling_is_vendor_class():
+    out = bench("operator").vendor_spec(SPEC)
+    assert out["speed_class"] == VENDOR_LIMITS and out["speed_rad_s"] is None
+    assert RunSpec.model_validate(out).speed_class == VENDOR_LIMITS
+
+
+def test_under_ceiling_or_near_unchanged():
+    assert bench("operator").vendor_spec({**SPEC, "speed_rad_s": 1.5}) == {**SPEC, "speed_rad_s": 1.5}
+    assert bench("near").vendor_spec(SPEC) == SPEC  # near never sends it; RunSpec still refuses it there

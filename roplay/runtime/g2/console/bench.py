@@ -318,6 +318,21 @@ class Bench:
         m = (getattr(self.c, "settings", None) or {}).get("speed") or NEAR
         return m if m in ("operator", NEAR) else NEAR
 
+    def vendor_spec(self, spec: Dict[str, Any]) -> Dict[str, Any]:
+        """A Library run asked above the evidence ceiling in operator mode is a run at the vendor's per-joint limits.
+        The slider's "robot" mark is the operator top speed, which is the vendor's top (4.7 rad/s) since the
+        vendor-limits merge. One uniform 4.7 would exceed the torso's 1.21 and the head's 2.5, and RunSpec refuses it
+        (robot 12-12: "speed_rad_s Input should be less than or equal to 2"). So the run is rehearsed in the class
+        vendor_limits, each joint at its own vendor limit. Whether it may PLAY at those limits stays the player's
+        interlock, read at play time (gesture_player.vendor_use)."""
+        from roplay.embodiment.profile import HARD_CEILING_RAD_S
+        from roplay.factory.gesture.speeds import VENDOR_LIMITS
+
+        v = spec.get("speed_rad_s") if isinstance(spec, dict) else None
+        if v is None or float(v) <= HARD_CEILING_RAD_S or self.mode() != "operator":
+            return spec
+        return {**spec, "speed_class": VENDOR_LIMITS, "speed_rad_s": None}
+
     async def skills_h(self, request: web.Request) -> web.StreamResponse:
         res = await self.query({"mode": "skills", "data": self.c.data})
         use = speed_now(self.mode())
@@ -369,7 +384,7 @@ class Bench:
         try:
             body = await request.json()
             mode = body.get("mode", "run")
-            spec = RunSpec.model_validate(body.get("spec") or {}).model_dump(mode="json")
+            spec = RunSpec.model_validate(self.vendor_spec(body.get("spec") or {})).model_dump(mode="json")
         except (ValueError, AttributeError, ValidationError) as e:
             return self._json({"error": str(e)[:600]}, 422)
         if mode not in ("run", "scene"):
