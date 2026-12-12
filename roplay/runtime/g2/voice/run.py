@@ -83,6 +83,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--dtln", default=spec("aec").get("path") or "",
                     help="thor front: DTLN-aec prefix for the barge-in detector (e.g. $ROPLAY_DATA/models/"
                          "dtln_aec_128); '' = off")
+    from roplay.runtime.g2.voice.agc import add_agc_arg
+
+    add_agc_arg(ap)  # thor front: gain on the turn audio to STT (the board front has its own --agc)
     ap.add_argument("--bench-stts", default="nemotron,parakeet", help="bench-stt: backends to race")
     ap.add_argument("--tts", default=default("tts"))  # qwen3fast = Qwen3-TTS sidecar (tts_sidecar.sh), Kokoro fallback
     ap.add_argument("--tts-fallback", default="", help="'' = the --tts model's own (configs/models.yaml: qwen3fast -> kokoro, else none)")
@@ -491,7 +494,9 @@ def main(argv=None):
                 from roplay.runtime.g2.voice.dtln_aec import DtlnAec
 
                 residual = DtlnAec(args.dtln)
-            seg = Segmenter(barge_sink, beam=beam, endpoint=endpoint, residual=residual)
+            from roplay.runtime.g2.voice.agc import maybe_agc
+
+            seg = Segmenter(maybe_agc(barge_sink, args.agc), beam=beam, endpoint=endpoint, residual=residual)
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
         models = f"stt {args.stt}{' + ' + args.final_stt if final is not None else ''}, tts {args.tts}, brain {args.brain}"
