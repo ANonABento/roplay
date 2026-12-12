@@ -900,6 +900,10 @@ comes from the robot's own logged grasps (A3 grip statistics).
   it's cleared for the robot and for the talk session, rehearse, play), with the state shown plainly. Clearance
   shown apart from rehearsal freshness, one gesture library per use (robot session, twin lanes, vendor), and Setup
   showing every setting the robot runs with (speed mode, persona, scenario, gesture library).
+  Also show the robot's own faults live (robot 12-12: the vendor controller stopped both arms at 13:28 while
+  idle, with left j1/j2 drive faults 0xFF57/0xFF22. The console said nothing for 40 min, until the next session
+  start refused. Fixed with `clear_hal_error()` then `clear_motion_control_error()`). The console should show the fault
+  as it happens and offer that clear.
 - **Dance while singing** (idea 12-11, later): the robot dances to a song and sings its lyrics along with it (the
   voice and the gesture player in step with the music).
 - **Aimed gestures: a gesture given a target** (idea 12-10, parked): point, look at, wave at, or nod toward a 3-D
