@@ -537,6 +537,26 @@ def _gate_of(robot):
     return g
 
 
+def reflex_hold(robot, part: str = "head") -> None:
+    """Raise Interrupted when the session's reflex hook asks to hold now (a person's stop word, "no" or correction:
+    roplay.voice.table_live.LiveReflex, set as `robot.reflex`), as RealG2.servo does on every arm tick (real_g2.py, "arm
+    STOPPED by the reflex hook"). The head's own loops never call servo, so before 12-12 a nod ignored a stop: the
+    head now stops on the same tick rule -- no further command is sent, the vendor head servo holds its last one, as
+    the arm holds where end_servo leaves it. No hook (the console's player): nothing to ask."""
+    from roplay.robot.interface import Interrupted
+
+    hook = getattr(robot, "reflex", None)
+    if hook is None:
+        return
+    now = robot.now() if hasattr(robot, "now") else time.monotonic()
+    why = hook(now)
+    if why:
+        say = getattr(robot, "say_log", None)
+        if callable(say):
+            say(f"[real] {part} STOPPED by the reflex hook: {why}")  # S8: who/what stopped it (as the arm's line)
+        raise Interrupted(why, now)
+
+
 def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
     """Before a head move: a PAUSE waits (the arm holds too), a STOP / START / lost dead-man raises MotionStopped."""
     while True:
@@ -633,7 +653,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 if stop.is_set():
                     return
                 _wait_open(gate, prog, stop)
-                if not sync:
+                if not sync:  # the head alone: the hold is asked here (with an arm, the arm's servo asks it)
+                    reflex_hold(robot)
                     prog.k = mv.k0
                     prog.state = "moving"
                     prog.tell()
@@ -693,6 +714,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 _wait_open(gate, prog, stop)
                 if dm := gate.deadman():
                     raise gate.MotionStopped(dm)
+                reflex_hold(robot)  # a stop word holds a nod as it holds an arm (the arm's servo asks every tick)
                 now = time.monotonic()
                 if now < nxt:
                     time.sleep(nxt - now)

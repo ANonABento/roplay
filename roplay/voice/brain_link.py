@@ -9,7 +9,9 @@ the pieces for the TTS (``clauses``) and plays them with barge-in as before.
 A barge-in closes the stream: the brain's ``cancel`` is set, so the reply being written stops
 (the request is closed) and no tool runs after it. A tool already running finishes first -- on
 the robot, stopping motion mid-move is the reflex lane's job, not the voice's. The next turn
-waits for the worker to finish, so ``Brain`` is never used from two threads at once.
+waits for the worker to finish, so ``Brain`` is never used from two threads at once. A gesture is
+not in the worker: the social session plays it off the turn (roplay.social.gesture_runner), so the
+next turn never waits for one (12-12).
 """
 
 from __future__ import annotations
@@ -73,8 +75,19 @@ def intent_item(decision) -> Optional[str]:
     return None if first.lower().strip(".!") in ("", "none", "nothing", "cancel", "cancelled") else first
 
 
-# tools that are no job of their own (instant, nothing moves): speech over them is judged as over a reply
-NOT_A_JOB = ("say", "act")
+# tools that are no job of their own (instant, nothing moves): speech over them is judged as over a reply. `act` is a
+# job since 12-12 (character controller plan, M0; user: "if i say stop, i expect the robot to fully stop"): a stop
+# word, "no" or a correction holds a gesture, other speech is heard and answered and the gesture carries on. A gesture
+# played off the turn (roplay.social.gesture_runner) is the brain's `gesture_job()`
+NOT_A_JOB = ("say",)
+# (said where no turn is being spoken: set_off_turn_speaker; a line said with none set goes to the log only)
+_OFF_TURN: dict = {"say": None}
+
+
+def set_off_turn_speaker(say: Optional[Callable[[str], None]]) -> None:
+    """How a line is said when no reply is being spoken (run.py: the voice's own speak(), as RESUME's line): an apology
+    for a gesture that did not happen, from the gesture's own thread after the turn ended (BrainVoice.say_now)."""
+    _OFF_TURN["say"] = say
 
 
 def set_cancel(ev, why: str) -> None:
@@ -167,9 +180,19 @@ class BrainVoice:
 
     def tool_running(self) -> Optional[str]:
         """The job in progress: the name of the tool running now ("fetch"), unless it is no job of its own
-        (NOT_A_JOB); else None. The voice's barge-in judge reads it (Interrupt.job): while a job runs, only a
-        stop word or words about the job stop it (12-08 user decision, audit VO-02)."""
-        return next((n for n in list(self._tools) if n not in NOT_A_JOB), None)
+        (NOT_A_JOB); else the gesture playing off the turn (the brain's `gesture_job`: "act:wave"); else None. The
+        voice's barge-in judge reads it (Interrupt.job): while a job runs, only a stop word or words about the job stop
+        it (12-08 user decision, audit VO-02)."""
+        job = next((n for n in list(self._tools) if n not in NOT_A_JOB), None)
+        return job if job is not None else self._gesture_job()
+
+    def _gesture_job(self) -> Optional[str]:
+        fn = getattr(self.brain, "gesture_job", None)
+        try:
+            return fn() if callable(fn) else None
+        except Exception:  # noqa: BLE001 -- a read for the barge-in, never a reason to fail it
+            log.exception("[voice] brain   gesture_job failed")
+            return None
 
     def _order_words(self) -> list:
         tb = getattr(self.brain, "tb", None)
@@ -182,10 +205,14 @@ class BrainVoice:
         cancel). The barge-in judge only acts while a reply is in progress, so nothing else would stop it for
         them. B5's rule for speech during a job holds here too (12-08 decision, audit VO-02;
         loop.job_interrupt): a stop word, a "no", a correction or an item / the bin named cancels it (the arm
-        holds on its next tick, no further tool); anything else is answered after the job. True: cut."""
-        if self._worker is None or not self._worker.is_alive() or self.brain.cancel.is_set():
+        holds on its next tick, no further tool); anything else is answered after the job. True: cut.
+        A gesture playing off the turn (the brain's `gesture_job`) is such a job too, with or without a turn running:
+        the same words hold it (the brain's `stop_gesture`); other words are answered while it plays."""
+        alive = self._worker is not None and self._worker.is_alive()
+        gesture = self._gesture_job()
+        if (not alive or self.brain.cancel.is_set()) and gesture is None:
             return False
-        job = self.tool_running()
+        job = self.tool_running() if alive and not self.brain.cancel.is_set() else gesture
         if job is None:
             return False
         from roplay.voice.loop import is_stop, job_interrupt
@@ -196,10 +223,14 @@ class BrainVoice:
             items = set()
         stop = "stop word" if is_stop(text) else job_interrupt(text, items)
         if stop is None:
-            log.info("[voice] brain   %r (%s) while %s runs with no reply: not about the job, answered after it",
-                     text, why, job)
+            log.info("[voice] brain   %r (%s) while %s runs with no reply: not about the job, answered %s", text, why,
+                     job, "beside it" if job == gesture else "after it")
             return False
-        set_cancel(self.brain.cancel, f"{stop}: {text!r} during {job} (no reply attached: {why})")
+        what = f"{stop}: {text!r} during {job} (no reply attached: {why})"
+        if gesture is not None and callable(getattr(self.brain, "stop_gesture", None)):
+            self.brain.stop_gesture(what)
+        if alive and not self.brain.cancel.is_set():
+            set_cancel(self.brain.cancel, what)
         return True
 
     def stop_heard(self, text: str = "stop") -> None:
@@ -212,7 +243,18 @@ class BrainVoice:
         "Let me take a look.", "Practising it first."). Its own sentence; it counts as speech, so the
         generic working lines wait their 7 s after it. Dropped once the turn was cut."""
         line = (line or "").strip()
-        if not line or self.brain.cancel.is_set():
+        if not line:
+            return
+        if not self._busy:  # no turn is being written: said on its own (set_off_turn_speaker), not into a closed turn
+            say = _OFF_TURN["say"]
+            log.info("[voice] brain   off the turn: %r%s", line, "" if say is not None else " (no speaker set: log only)")
+            if say is not None:
+                try:
+                    say(line)
+                except Exception:  # noqa: BLE001 -- a line, never a reason to fail the caller
+                    log.exception("[voice] brain   off-turn line failed")
+            return
+        if self.brain.cancel.is_set():
             return
         ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
         piece = (" " if ended else ". ") + line
@@ -287,7 +329,10 @@ class BrainVoice:
         if self._prepared_norm is not None and _norm(text) == self._prepared_norm:
             text = self._prepared_text  # the words the prefetched request was sent with
         self._prepared_text = self._prepared_norm = None
-        if self._worker is not None and self._worker.is_alive():
+        if not (self._worker is not None and self._worker.is_alive()):
+            # no turn running, maybe a gesture playing off the turn: "no, ..." holds it, other words never wait for it
+            self._cut_running(text, "a new turn")
+        if self._worker is not None and self._worker.is_alive():  # a job's turn (a fetch): the next turn waits for it
             self._cut_running(text, "a new turn")
             log.info("[voice] brain   waiting for the last turn's tool to finish")
             t_end = time.monotonic() + self.join_s

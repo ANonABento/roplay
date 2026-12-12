@@ -54,9 +54,23 @@ gestures:
 # turn ends, while the voice speaks them. A gesture that comes with words plays as before.
 gesture_with_words: true
 deferred_receipt: "{clip} starts together with your words."
-# said at once when a gesture that went with the words did not happen (refused or stopped): the words may have claimed
-# it (robot 12-12: "Can you bow?" -> "I just did!" while the bow was refused)
-gesture_not_done_line: "Sorry, I couldn't {clip} just now."
+# --- gestures off the turn (roplay.social.gesture_runner; character controller plan 12-12, M0) -----------------------
+# On: every gesture plays on its own thread; the brain's turn, the reply and the next turn never wait for it (robot
+# 12-12: a turn's LLM call started 5.7 s late behind an 8 s nod). A gesture asked while one plays waits for it
+# (body_language.yaml defer_max_s); the same one asked again while it is under way is not queued twice. Off: a gesture
+# plays inside the turn, as before.
+gesture_off_the_turn: true
+gesture_started_receipt: "{clip} is playing now, while you talk."
+gesture_queued_receipt: "{clip} plays next, {why}."
+gesture_dropped_receipt: "{clip} not played: {why}."
+# said at once when a gesture did not happen (refused, not cleared, failed): the words may have claimed it (robot
+# 12-12: "Can you bow?" -> "I just did!" while the bow was refused). Never when the person stopped it. No clip name in
+# the line: "Sorry, I couldn't {clip} just now." read "Sorry, I couldn't thinking just now." (12-12)
+gesture_not_done_line: "Sorry, I couldn't do that just now."
+# `act` with `rest` (roplay.runtime.g2.real_gestures: a rehearsed way from wherever the robot is to the console's start
+# pose): offered with the gestures, said in the prompt with this line (plan 12-12, decision 4: after a stop the robot
+# holds; the LLM may take it home)
+rest_line: "`act` with `rest` takes you back to your start pose: after you were stopped mid-gesture, or whenever you want to settle."
 
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
