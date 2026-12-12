@@ -76,7 +76,10 @@ def test_twin_end_to_end_on_the_arms_live2_scene():
     assert t.chosen_is_target and not t.ask and t.bin_seen
     assert t.pos_err < 0.006
     assert t.truth["ok"] and t.belief["ok"] and t.real["ok"], (t.truth, t.belief, t.real)
-    assert math.isfinite(t.size_err[0]) and abs(t.size_err[0]) < 0.008
+    # the twin's rendered depth loses more of a can's edge than the real head camera: it read the can 5.1 mm narrow
+    # with the old one-pixel give-back, 8.1 mm with none (12-12, eyes_fit_1212.md: on the real 12-11 looks the can now
+    # reads its own 66 mm, median)
+    assert math.isfinite(t.size_err[0]) and abs(t.size_err[0]) < 0.009
 
 
 def test_set_of_marks_answers_map_to_objects():

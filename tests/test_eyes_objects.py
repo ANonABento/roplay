@@ -31,12 +31,15 @@ RNG = np.random.default_rng(0)
 
 
 def _cyl_front(cx, cy, r, h, noise=0.003, n=600):
-    """What one view sees of an upright cylinder: the half facing the eye, plus its top rim."""
+    """What one view sees of an upright cylinder: the half facing the eye, plus its top rim. Depth's noise is along
+    its rays (range); across them a point is a pixel, so the silhouette's edge stays sharp (0.5 mm)."""
     view = math.atan2(cy - EYE[1], cx - EYE[0]) + math.pi
     a = view + RNG.uniform(-math.pi / 2, math.pi / 2, n)
     z = TABLE + RNG.uniform(0.005, h, n)
     p = np.c_[cx + r * np.cos(a), cy + r * np.sin(a), z]
-    return p + RNG.normal(0, noise, p.shape)
+    ray = p - EYE
+    ray /= np.linalg.norm(ray, axis=1, keepdims=True)
+    return p + RNG.normal(0, noise, (len(p), 1)) * ray + RNG.normal(0, 0.0005, p.shape)
 
 
 def _box_seen(cx, cy, sx, sy, h, yaw, noise=0.002, n=900):
