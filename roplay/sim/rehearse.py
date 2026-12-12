@@ -854,7 +854,7 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
 # real try -- and the result carries `slip_risk`. A real slip is logged per grip and kind (roplay.motion.grip_log)
 # and feeds the grip choice. $ROPLAY_SLIP_VETO=1: the twin's slip vetoes the pick again (before 12-10).
 SLIP_WHY = re.compile(r"slipped out|rose -?\d+ mm of the hand", re.I)
-HOLD_FRICTION = 1.5  # the "held firm" world: the item's friction (table and grip) ...
+HOLD_FRICTION = 1.5  # the "held firm" world: the item's friction (table and grip; the pads' too: held_firm_grip) ...
 HOLD_MASS_X = 0.5  # ... and its mass x this, so it stays in the fingers whatever the guess was
 
 
@@ -883,6 +883,19 @@ def held_firm(meas, item: str):
     return None
 
 
+def held_firm_grip():
+    """The gripper contact of the "held firm" world: the pads' friction raised to HOLD_FRICTION too. The grip's
+    friction is min(pad mu, item mu) (g2_model.grip_mu: the pads are the rubber's ceiling), so the item's 1.5 alone
+    never reached the fingers -- held firm gripped at the pads' 0.425, the best guess (twin 12-11,
+    docs/research/can_slip_1211.md)."""
+    from dataclasses import replace
+
+    from roplay.sim.g2_model import current_grip
+
+    gc = current_grip()
+    return replace(gc, pad_mu=max(float(gc.pad_mu), HOLD_FRICTION))
+
+
 def _slip_risk_rehearsal(meas, item, start_joints, slip: Dict, avoid: Sequence[str], kw: Dict, log) -> Optional[Dict]:
     """The grip that slipped (`slip`: its try), rehearsed again with the item held firm: the path checked, the
     hold left to the real try. Returns that rehearsal with `slip_risk` (passed or not), or None (can't be built)."""
@@ -891,8 +904,11 @@ def _slip_risk_rehearsal(meas, item, start_joints, slip: Dict, avoid: Sequence[s
     firm_meas = held_firm(meas, item)
     if firm_meas is None:
         return None
+    from roplay.sim.g2_model import use_grip_contact
+
     key = grip_key(slip["grip"])
-    out = rehearse(firm_meas, item, start_joints, avoid=[a for a in avoid if a != key], **kw)
+    with use_grip_contact(held_firm_grip()):
+        out = rehearse(firm_meas, item, start_joints, avoid=[a for a in avoid if a != key], **kw)
     grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
     out["slip_risk"] = {"grip": slip["grip"], "best_guess": str(slip.get("why"))[:300], "firm_grip": grip,
                         "note": "slipped in the twin at the best-guess physics; " + (
