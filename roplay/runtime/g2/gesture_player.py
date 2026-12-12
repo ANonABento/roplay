@@ -161,6 +161,10 @@ class Plan:
     gesture: str = ""
     rehearsed: Tuple[Optional[float], Optional[float]] = (None, None)  # (joint rad/s, link m/s) it was made under
     source: Dict[str, Any] = field(default_factory=dict)
+    # [first, end) rows of each hold (roplay.runtime.g2.chain: a cleared still pose repeated up to its longest). play()
+    # may leave a span early when its `hold` says so: every row of a span is one pose (check_plan), so that streams a
+    # shorter hold of the same pose. Empty: a plan played row by row (every plan before M1)
+    holds: List[Tuple[int, int]] = field(default_factory=list)
 
     @classmethod
     def of(cls, plan: Dict[str, Any], **kw: Any) -> "Plan":
@@ -247,7 +251,13 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
             and cfg.get("head_mode") != "stream" and cfg.get("head_with_arms") != "thread"):
         out.append("it moves the head and an arm together, and neither head_mode is 'stream' nor head_with_arms "
                    "'thread' (robot_play.yaml)")
+    out += hold_problems(plan)
+    seen: set = set()
     for k, row in enumerate(plan.q):
+        key = row.tobytes()
+        if key in seen:  # (a row already checked: a hold repeats one pose many times)
+            continue
+        seen.add(key)
         if bad := position_violations(P, {**plan.start, **dict(zip(plan.names, row.tolist()))}):
             out.append(f"tick {k} ({k * plan.dt:.2f} s) is outside the robot's limits: {bad[0]}")
             break
@@ -273,6 +283,38 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
             if top > float(lim) * (1.0 + 1e-6):
                 out.append(f"a link point is asked {top:.3f} m/s; the robot allows {float(lim):g} m/s now ({use['mode']})")
     return out
+
+
+def hold_problems(plan: Plan) -> List[str]:
+    """What is wrong with the plan's hold spans (Plan.holds): each inside the plan, after its first row, in order, and
+    one still pose (every row the same: leaving it early then only shortens a still hold)."""
+    out: List[str] = []
+    last = 0
+    for a, b in plan.holds:
+        if not (0 < a < b <= len(plan.q)) or a < last:
+            out.append(f"hold span [{a}, {b}) is not inside the plan's {len(plan.q)} ticks in order")
+            continue
+        last = b
+        if float(np.ptp(plan.q[a:b], axis=0).max()) > 0.0:
+            out.append(f"hold span [{a}, {b}) is not one still pose")
+    return out
+
+
+def hold_end(plan: Plan, k: int) -> Optional[int]:
+    """The end row of the hold span row `k` is in, else None."""
+    for a, b in plan.holds:
+        if a <= k < b:
+            return b
+    return None
+
+
+def tube_rows(rows: np.ndarray) -> np.ndarray:
+    """The rows of a plan as the tube RealG2 checks against (set_tube: within its radius of SOME row): the same set of
+    poses with each run of repeated rows (a hold) kept once."""
+    if len(rows) < 2:
+        return rows
+    keep = np.concatenate([[True], np.any(rows[1:] != rows[:-1], axis=1)])
+    return rows[keep]
 
 
 def check_start(plan: Plan, robot, tol: float, only: Optional[Sequence[str]] = None) -> Tuple[Optional[str], Dict[str, Any]]:
@@ -557,6 +599,25 @@ def reflex_hold(robot, part: str = "head") -> None:
         raise Interrupted(why, now)
 
 
+def ticks(plan: Plan, hold: Optional[Callable[[], bool]], rec: Dict[str, Any]):
+    """The plan's rows to stream, in order: every row, except that inside a hold span (Plan.holds) `hold()` is read
+    each tick and False jumps to the row after the span (recorded in rec["holds"]: rows held, the tick it ended)."""
+    k, n = 0, len(plan.q)
+    while k < n:
+        yield k
+        end = hold_end(plan, k) if hold is not None and plan.holds else None
+        if end is not None and end > k + 1:
+            try:
+                keep = bool(hold())
+            except Exception:  # noqa: BLE001 -- an event read never moves anything: the hold ends
+                keep = False
+            if not keep:
+                rec.setdefault("holds", []).append({"released_at": k, "span_end": end})
+                k = end
+                continue
+        k += 1
+
+
 def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
     """Before a head move: a PAUSE waits (the arm holds too), a STOP / START / lost dead-man raises MotionStopped."""
     while True:
@@ -572,10 +633,12 @@ def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
 
 def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
          head=None, log: Callable[[str], None] = print, use: Optional[Dict[str, Any]] = None,
-         start_names: Optional[Sequence[str]] = None) -> Dict[str, Any]:
+         start_names: Optional[Sequence[str]] = None, hold: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
     """Play `plan` on `robot` (a RealG2, or anything with its interface: servo / end_servo / set_tube /
     joint_positions / profile / gate) -- checks 2 and 3 first, then the stream (module doc, 4). Returns the record
-    (module doc, 5): {"ok", "why", "fatal", "moved", ...}. Never raises for a stop or a refusal: it says so."""
+    (module doc, 5): {"ok", "why", "fatal", "moved", ...}. Never raises for a stop or a refusal: it says so.
+    `hold()`: read on every tick inside one of the plan's hold spans (Plan.holds); False leaves the span at once (the
+    next row streamed is the one after it). None: every row is streamed (a hold to its longest)."""
     from roplay.robot.interface import Interrupted
     from roplay.robot.safety import SafetyViolation
 
@@ -678,17 +741,17 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
             names = [plan.names[k] for k in stream]
             rows = plan.q[:, stream]
             if hasattr(robot, "set_tube"):
-                tube = {"names": names, "q": rows.tolist(), "const": {}}
+                tube = {"names": names, "q": tube_rows(rows).tolist(), "const": {}}
                 robot.set_tube(tube, **({"rad": float(cfg["tube_rad"])} if cfg.get("tube_rad") else {}))
             th = threading.Thread(target=head_run, args=(True,), daemon=True, name="gesture-head") if moves else None
             if th is not None:
                 th.start()
             try:
-                for k, row in enumerate(rows):
+                for k in ticks(plan, hold, rec):
                     if head_err:
                         raise head_err[0]
                     with gdk_lock:  # GDK_LOCK_NOTE
-                        robot.servo(names, row.tolist())
+                        robot.servo(names, rows[k].tolist())
                         if hs is not None:  # the head's row of the same tick, from this same thread
                             hs.send(k)
                     rec["moved"] = True
@@ -710,7 +773,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     robot.set_tube(None)
         elif hs is not None:  # the head alone, streamed on the plan's clock: the gate and the dead-man every tick
             nxt = time.monotonic()
-            for k in range(len(plan.q)):
+            for k in ticks(plan, hold, rec):
                 _wait_open(gate, prog, stop)
                 if dm := gate.deadman():
                     raise gate.MotionStopped(dm)
