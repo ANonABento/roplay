@@ -133,6 +133,21 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    printed mat, per shape, 5-12 mm): 7/7 can cases pass on try 1 with no other change; the hold-line branch
    (`can_slip_1211.md`) stays unmerged as an option. Far items (84-91 cm) fit as wrong shapes (the cube as a
    cylinder: P3).
+   **Robot 12-12 (first real demo-1 picks):** the mat sat ~2.5 cm farther and ~3 cm right of 12-11: spots re-mapped
+   from today's look, twin grid with the bin at its real place (can 10/24 spots, cube 10/24; sheet A and the left-arm
+   drop to the bin are out of reach, the far-right cube is held off by the 20 mm table gap: a 12 mm table gap was tried
+   in the twin and doesn't help, branch `worktree-agent-a93b938d6fc5ba133`, `table_gap_1212.md`). A nod aborted on
+   12-11 night left the head at yaw 0.127 / pitch 0.387 through every RESET (outside the head calibration: +5 mm on
+   every spread): **RESET now brings everything back but the base** (head, torso, grippers; 21df821). Reach check on
+   the can: clean. **First real can pick (half speed): missed** -- the arm landed within 2 mm, but the fingers closed
+   only to the first stall (2.3 mm squeeze, 61.5 mm on a full can: an edge / upper grip, 36 mm above its middle), the
+   can squeezed out at the lift, and the pick didn't notice (carried an empty hand to the bin, "done (not checked)").
+   Drops release ~12 cm above the bin floor (the drop spots sit at the rim). Fixes in progress (twin first): squeeze
+   by item weight, grips near the centre of mass for heavy items + the hold line, release low in the bin, catch a miss.
+   Cube: refused 3 times, nothing moved -- the eyes read the unmoved cube as a 55 mm box twice, then as a rounded
+   64-77 mm shape (77 = its diagonal: corner-on, the P3 branch's case); one look took a far surface as the table; a look
+   for "the things on the table" picks one item and keeps the rest as obstacles. Rehearsal on the Thor ~33 s for two
+   grips: the speed gap.
 3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat (done 12-11: P1), the capture session at this table
    (answer key ready) with the gripper bench and 10-20 teleop picks (physics + grip priors).
 4. **Try:** demo 1 on the robot, three items in a row.

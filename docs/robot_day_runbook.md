@@ -77,6 +77,14 @@ before every real attempt, the console page open the whole time.
 
 Abort as in the rules above; any refused / STOP / unexpected contact ends that step, note why, move on.
 
+**How 12-12 went** (details in `docs/roadmap.md`, Robot 12-12): the mat had moved, so the spots came from that day's
+look -- can **B4**, cube **C1**, bottle **C5**, bin right of the mat; order can -> bottle -> cube (the bottle blocks
+the cube). RESET now also brings the head, torso and grippers back: press it after any gesture before a look. Looks
+for a pick: name the item ("the rubik's cube"), not "the things on the table" (that picks one item and keeps the rest
+as obstacles). Reach check clean; the can pick missed (weak squeeze, high grip, not noticed); the cube was refused on
+the eyes' corner-on reading. Next: the pick fixes (squeeze, grip height, low release, miss check) and the eyes P3
+branch, then retry.
+
 ## A. Final review (15 min, before anything else)
 
 | min | topic | what to look at |
