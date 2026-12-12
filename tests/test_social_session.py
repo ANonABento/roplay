@@ -203,6 +203,26 @@ def test_bench_scoring():
     assert score({"answer": ["egg"]}, "An egg with a face.") and score({"answer": None}, "x") is None
 
 
+def test_a_gesture_that_went_with_the_words_and_did_not_happen_is_owned_up_to():
+    """Robot 12-12: "Can you bow?" -> "I just did!" while the bow was refused. The robot says so at once and the history
+    keeps it, so the next turn knows."""
+    from roplay.social.session_live import defer_gestures
+    from roplay.storage.schemas import Receipt
+
+    order = []
+    script = iter([Decision("", "act", {"clip": "bow"}, calls=[("act", {"clip": "bow"})]), Decision("I just did!")])
+    b = brain_with(lambda m: next(script))
+    sk = b.tb.skills
+    sk.act = lambda clip: order.append(f"play {clip}") or Receipt(tool="act", args={"clip": clip}, status="refused",
+                                                                    say="I didn't bow: refused before moving")
+    b.speech = lambda piece: order.append(f"say {piece.strip()}")
+    defer_gestures(b, CFG)
+    b.hear("Can you bow?")
+    line = CFG["gesture_not_done_line"].format(clip="bow")
+    assert order[-2:] == ["play bow", f"say {line}"]
+    assert b.msgs[-1] == {"role": "assistant", "content": line}
+
+
 def test_a_gesture_asked_before_any_words_plays_with_them():
     """Gemma's pattern after a gesture turn: the call alone, then the words in a second decision. The gesture is held
     back until the turn has its words (DeferredActs), not played first; with words it plays at once, after them."""

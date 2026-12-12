@@ -54,6 +54,9 @@ gestures:
 # turn ends, while the voice speaks them. A gesture that comes with words plays as before.
 gesture_with_words: true
 deferred_receipt: "{clip} starts together with your words."
+# said at once when a gesture that went with the words did not happen (refused or stopped): the words may have claimed
+# it (robot 12-12: "Can you bow?" -> "I just did!" while the bow was refused)
+gesture_not_done_line: "Sorry, I couldn't {clip} just now."
 
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait

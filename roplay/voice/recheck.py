@@ -29,7 +29,12 @@ DANGLING = set("""a an the to of for about with and or but some my your our uh u
 # live 11-30, on the 24 turns Nemotron heard nothing in: "Thank you." x5, "I hear you", "Oh", "."
 HALLUCINATIONS = {"thank you", "thanks", "thank you very much", "thanks for watching",
                   "thank you for watching", "yeah thank you", "you", "bye", "i hear you",
-                  "ladies and gentlemen", "oh", "uh", "um", "hmm"}
+                  "ladies and gentlemen", "oh", "uh", "um", "hmm",
+                  # robot 12-12: 0.67 s of the robot's own voice tail -> "and I'll see you next time." (a goodbye + bow)
+                  "see you next time", "i'll see you next time", "and i'll see you next time"}
+# The most words a person says in a second. Conversational English runs about 2.5-3 words/s and fast speech about 5;
+# a re-check of near-silence that reads faster than this was made up (robot 12-12: 6 words in 0.67 s of echo, 9/s).
+MAX_WORDS_PER_S = 6.0
 
 
 def filler(text: str) -> bool:
@@ -41,13 +46,19 @@ def filler(text: str) -> bool:
     return not w or " ".join(w) in HALLUCINATIONS
 
 
-def keep_streamed(streamed: str, final: str, stop=None) -> bool:
+def too_fast(text: str, audio_s: Optional[float]) -> bool:
+    """More words than anyone says in `audio_s` seconds (MAX_WORDS_PER_S): text made up over a short noise."""
+    return bool(audio_s) and len(words(text)) > MAX_WORDS_PER_S * float(audio_s)
+
+
+def keep_streamed(streamed: str, final: str, stop=None, audio_s: Optional[float] = None) -> bool:
     """Keep the streaming text over the re-check: a stop word Nemotron heard ("Stop." became
     "Thank you." live, and the robot said "You're welcome") or a Whisper filler phrase. Also when
     Nemotron heard nothing and Whisper only made up a filler (live 04:07: '' -> "Thank you.", and
-    the robot answered it): the turn stays empty and is dropped."""
+    the robot answered it) or more words than the audio could hold (`too_fast`): the turn stays empty
+    and is dropped."""
     if not words(streamed):
-        return filler(final)
+        return filler(final) or too_fast(final, audio_s)
     if stop is not None and stop(streamed) and not stop(final):
         return True
     if len(words(final)) > 2 * len(words(streamed)) + 3:

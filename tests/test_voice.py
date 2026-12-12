@@ -1123,7 +1123,8 @@ def test_recheck_on_nothing_heard_drops_the_robots_own_words():
     def heard(text, i):
         fin.text = text
         lis("begin", i, 0.0)
-        lis("end", Utterance(Audio(np.zeros(1600, np.float32), 16000), i, 0.0, _t.time()))
+        # 1 s of audio: a real turn's length (a re-check reading more words than 1 s holds is dropped: recheck.too_fast)
+        lis("end", Utterance(Audio(np.zeros(16000, np.float32), 16000), i, 0.0, _t.time()))
         return next(turns)[1].text
 
     assert heard("One order.", 1) == ""  # the robot's words: the turn stays empty (the barge resumes)
@@ -1168,6 +1169,10 @@ def test_recheck_cut_off_and_keep_streamed():
     assert not keep_streamed("No by just a couple.", "no, but just a Coke.", is_stop)
     assert not keep_streamed("", "No.", is_stop)  # Nemotron drops "No.": take Whisper's
     assert not keep_streamed("", "Make that two.", is_stop)
+    # robot 12-12: 0.67 s of the robot's own voice tail, nothing streamed, Whisper made up a goodbye (9 words/s)
+    assert keep_streamed("", "and I'll see you next time.", is_stop, 0.67)
+    assert keep_streamed("", "Could you tell me what the weather is like?", is_stop, 0.8)  # too many words for 0.8 s
+    assert not keep_streamed("", "Make that two.", is_stop, 0.9)  # a real short line still goes through
 
 
 def test_vocab_layers(tmp_path):

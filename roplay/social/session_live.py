@@ -78,7 +78,17 @@ class SocialBrain(Brain):
                 if self.cancel.is_set():  # the person cut in: their words come next, not the gesture
                     _log_skip(clip, "the turn was cut")
                     break
-                self.play_deferred(clip)
+                r = self.play_deferred(clip)
+                if r is not None and getattr(r, "status", "done") != "done":
+                    self._own_up(clip)
+
+    def _own_up(self, clip: str) -> None:
+        """A gesture that went with the words did not happen (refused, stopped): the words may already have claimed it
+        (robot 12-12: "Can you bow?" -> "I just did!", the bow refused). Say so at once, and keep it in the history."""
+        line = self.cfg["gesture_not_done_line"].format(clip=clip.replace("_", " "))
+        (self.speech or self.tb.skills.say)((" " if self.speech is not None else "") + line)
+        self.msgs.append({"role": "assistant", "content": line})
+        log.info("[voice] social  %s did not happen: said %r", clip, line)
 
     def said_this_turn(self) -> bool:
         return bool(getattr(self, "_said_turn", None))

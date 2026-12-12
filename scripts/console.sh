@@ -17,6 +17,12 @@ URL=http://127.0.0.1:$PORT/
 case "${1:-up}" in
   up)
     ssh "${K[@]}" "$T" "$R restart ${*:2}" || exit 1
+    # the warm voice process (one process, a session after another: voice/warm.py) outlives a console restart and keeps
+    # the code it started with (robot 12-12: a fix deployed at 12:50 never ran in the 12:40 process). Older than the
+    # checkout's last commit: stop it, so the next Start session loads the deployed code.
+    ssh "${K[@]}" "$T" "cd $ROOT && head=\$(git log -1 --format=%ct) && for p in \$(pgrep -f 'roplay.runtime.g2.voice.run loop'); do
+      if [ \$(stat -c %Y /proc/\$p) -lt \$head ]; then echo \"voice process \$p is older than the deployed code: stopping it (Start session loads the new code)\";
+      bash $ROOT/roplay/runtime/g2/voice/live.sh stop >/dev/null 2>&1; break; fi; done" || true
     if ! curl -s -o /dev/null --max-time 2 "$URL"; then  # no tunnel yet (one may already ride an open ssh connection)
       # aes128-gcm: the Thor's ARM crypto does it in hardware (0.9 % of a core at 5 MB/s of camera frames vs 1.5 % chacha20)
       ssh "${K[@]}" -c aes128-gcm@openssh.com,chacha20-poly1305@openssh.com -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
