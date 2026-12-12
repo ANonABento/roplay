@@ -199,11 +199,14 @@ def scene_line(r, movable_bodies, start: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # --- gestures ---------------------------------------------------------------------------------------------------
-def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Optional[float] = None):
+def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Optional[float] = None,
+            start: Optional[Dict[str, float]] = None):
     """(the manifest with its tape played at `time_scale` under speed class `klass`, or at the one joint speed
     `speed_rad_s` (speeds.caps_at), the timing it reaches: per limit the planned cap, what the tape reaches, the
     ratio; which binds; the twin profile that enforces those caps). time_scale None: as fast as the caps allow. The
-    twin's own per-joint ceilings the tape was timed under (its `track_limit_rad_s`) stay in force."""
+    twin's own per-joint ceilings the tape was timed under (its `track_limit_rad_s`) stay in force. The link-point
+    speed is measured by the one measure the robot checks with (catalog.tape_peaks); `start`: the robot's joints the
+    run starts from (the "from here" form measured too)."""
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture import speeds
     from roplay.factory.gesture.skill import MAX_TIMEOUT_S, TIMEOUT_FACTOR, TIMEOUT_LEAD_S
@@ -231,7 +234,7 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
     acc = acc_of(caps)  # (one for every joint, or one per joint: the envelope class)
     cls = {"vel": [float(v) for v in vel], "acc": None if acc is None else float(acc) if acc.ndim == 0 else
            [float(a) for a in acc], "link": caps.link}
-    peaks = catalog.tape_peaks(p, caps.dt)
+    peaks = catalog.tape_peaks(p, caps.dt, start)
     # (as fast as the caps allow, but no moment faster than the person did it -- a tape's own floor, its tempo 1 --
     # and the whole tape not shorter than the person's clip: a manifest's time_scale is at least 1)
     s0 = float(p["time_scale"])
@@ -308,7 +311,7 @@ def run_gesture(spec: RunSpec, manifest, args: Dict[str, str], emit: Emit, scene
         joints = W.start_joints(start, P)
     else:
         raise BenchError(f"no start pose {start!r} (starts: {', '.join(W.STARTS)}, {AT_LOOK}, {LIVE})")
-    m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale, spec.speed_rad_s)
+    m2, timing, profile = retimed(manifest, spec.speed_class, spec.time_scale, spec.speed_rad_s, joints)
     meas = with_obstacles(seen if seen is not None else W.table_meas(spec.scene, spec.seed), spec)
     r = W.twin(meas, joints, profile)
     bodies, movable = scene_bodies(r)

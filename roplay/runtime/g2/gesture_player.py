@@ -13,7 +13,8 @@ every servo tick the skill commanded (its `plan`: the way in from the start, the
 2. **Re-checks the plan against what this robot enforces now** (`check_plan`): every tick inside the profile's safe
    ranges and coupled limits (roplay.robot.safety.position_violations); no tick asks a joint for more than the speed
    the robot runs at now (roplay.robot.speed_cap.current_cap: the NEAR cap, or the operator-only session's class
-   speeds), nor a link point for more than its link limit (current_link_limit); the rehearsal itself made at or under
+   speeds), nor a link point for more than its link limit (current_link_limit; measured over every commanded joint by
+   the one measure the timing used, roplay.robot.speed_cap.LinkSpeed); the rehearsal itself made at or under
    that speed and link limit; a torso that moves only when torso streaming is on (config `torso`).
 3. **Checks the start** (`check_start`): every arm, torso and head joint within `start_tol_rad` of the rehearsal's start
    (else: refused, "rehearse again from where it is", with the joint and how far).
@@ -258,14 +259,17 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
         out.append(f"{plan.names[j]} is asked {float(step[j]):.3f} rad/s; the robot runs at most {cap:g} rad/s now "
                    f"({use['mode']})")
     lim = use.get("link_m_s")
-    if lim and parts["arm"]:
+    body = parts["arm"] + parts["torso"] + parts["head"]
+    if lim and body:
         from roplay.robot.speed_cap import link_speed_for
 
+        # (every commanded joint, the torso's too: the one measure the timing used, speed_cap.LinkSpeed -- each hand in
+        # the world and relative to the torso; a bow's torso alone carries the hands, so it is checked too)
         ls = link_speed_for(robot)
         if ls is not None:
-            names = [plan.names[k] for k in parts["arm"]]
+            names = [plan.names[k] for k in body]
             qpos = np.array(robot.d.qpos)
-            top = float(np.max(ls.path_steps(names, full[:, parts["arm"]], qpos))) / plan.dt
+            top = float(np.max(ls.path_steps(names, full[:, body], qpos))) / plan.dt
             if top > float(lim) * (1.0 + 1e-6):
                 out.append(f"a link point is asked {top:.3f} m/s; the robot allows {float(lim):g} m/s now ({use['mode']})")
     return out

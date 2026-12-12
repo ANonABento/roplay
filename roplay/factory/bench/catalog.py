@@ -251,11 +251,53 @@ def played_knots(params: Mapping[str, Any]):
     return ease_part(knots, p.tape_hz, *played_span(p, len(knots)))[0]
 
 
-def tape_peaks(params: Mapping[str, Any], dt: float) -> Dict[str, Any]:
+@functools.lru_cache(maxsize=1)
+def _link_measure():
+    """(the robot's link-point measure, roplay.robot.speed_cap.LinkSpeed with the profile's arms; the twin's qpos at
+    the tape's reference pose): what the robot's checks measure a tape's link-point speed with."""
+    import numpy as np
+
+    from roplay.factory.gesture import worlds as W
+    from roplay.robot.speed_cap import LinkSpeed
+
+    twin = W.build(W.RETARGET_WORLD, W.REFERENCE)
+    return LinkSpeed.for_profile(twin.m, _profile()), np.array(twin.d.qpos)
+
+
+def link_peak(params: Mapping[str, Any], Q, dt: float, start: Optional[Mapping[str, float]] = None) -> Optional[float]:
+    """The top link-point speed (m/s) of servo targets Q (rows of the tape's joints, the first the pose they start
+    from, one per `dt`) by the one measure the robot checks with (`_link_measure`): as the tape was made (from its
+    reference pose) and, given the robot's joints `start`, as the skill plays it "from here" (the torso's and the head's columns
+    shifted by where they are: roplay.factory.gesture.skill.GestureSkill.clips). None when the twin has no such
+    joints (a test's made-up tape)."""
+    import numpy as np
+
+    from roplay.factory.gesture.timing import decode
+
+    names = list(params["joints"])
+    try:
+        ls, qpos = _link_measure()
+        top = float(np.max(ls.path_steps(names, Q, qpos), initial=0.0))
+        if start:
+            P = _profile()
+            rel = [k for k, j in enumerate(names) if any(j in g for g in P.groups.values()) and j in start]
+            if rel:
+                ref = decode(params["knots"])[0]
+                Qh = np.array(Q, float)
+                Qh[:, rel] += np.array([float(start[names[k]]) for k in rel]) - ref[rel]
+                top = max(top, float(np.max(ls.path_steps(names, Qh, qpos), initial=0.0)))
+    except (KeyError, ValueError):
+        return None
+    return top / dt
+
+
+def tape_peaks(params: Mapping[str, Any], dt: float, start: Optional[Mapping[str, float]] = None) -> Dict[str, Any]:
     """The peaks of what a gesture's skill plays of its tape (`played_knots`) at the tape's own timing: per joint
-    speed (rad/s), the top acceleration (rad/s^2) and per joint (`acc_joint`), the top link-point speed (m/s, from the
-    manifest's `speed`: measured on the twin over the whole tape when it was made, an upper bound of the span's; None
-    if not)."""
+    speed (rad/s), the top acceleration (rad/s^2) and per joint (`acc_joint`), the top link-point speed (m/s): the
+    larger of the manifest's `speed` (measured on the twin over the whole tape when it was made) and the tape measured
+    now by the one measure the robot's checks use (`link_peak`; `start`: the robot's joints, for the "from here"
+    form). Robot 12-12: `thinking`'s stored 0.92 m/s was measured in the world only; relative to its moving torso a
+    hand reached 1.153 m/s and the player refused it. None if neither is known."""
     import numpy as np
 
     from roplay.factory.gesture.timing import servo_samples
@@ -265,9 +307,11 @@ def tape_peaks(params: Mapping[str, Any], dt: float) -> Dict[str, Any]:
     full = np.vstack([knots[:1], Q])
     V = np.diff(full, axis=0) / dt
     A = np.diff(np.vstack([np.zeros((1, V.shape[1])), V, np.zeros((1, V.shape[1]))]), axis=0) / dt
-    link = (params.get("speed") or {}).get("link_speed_m_s")
+    stored = (params.get("speed") or {}).get("link_speed_m_s")
+    measured = link_peak(params, full, dt, start)
+    links = [float(x) for x in (stored, measured) if x is not None]
     return {"vel": [round(float(v), 5) for v in np.abs(V).max(axis=0)], "acc": round(float(np.abs(A).max()), 4),
-            "acc_joint": [round(float(a), 4) for a in np.abs(A).max(axis=0)], "link": None if link is None else float(link)}
+            "acc_joint": [round(float(a), 4) for a in np.abs(A).max(axis=0)], "link": max(links) if links else None}
 
 
 def person_floor(params: Mapping[str, Any]) -> float:
