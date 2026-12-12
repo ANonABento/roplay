@@ -91,6 +91,48 @@ def caps_of(profile) -> Caps:
     return Caps(min(lim.vel, lim.cap), lim.acc, None if not link else LINK_SHARE * float(link), lim.cap, lim.dt)
 
 
+def way_samples(path: np.ndarray, caps: Caps, jerk_time_s: float, link=None,
+                fallback_acc: Optional[float] = None) -> np.ndarray:
+    """Servo targets (K, J) along a gesture's way in or out -- `path` (N, J) joint waypoints, start first, straight
+    joint lines between them -- from rest to rest under the gesture's OWN caps (the class its clip is timed under:
+    per-joint speed and acceleration, roplay.factory.gesture.speeds), not the planners' default class. Character
+    controller plan 12-12, decision 2: "the envelope applies to every phase, transitions included"; before, a way ran
+    at the `approach` class (0.38 rad/s) even beside an envelope clip, and the ways were 5.3 of a nod's 8.0 s.
+
+    Timed by the one routine that times every planned arm move (roplay.motion.timing.time_path: time-optimal, then the
+    acceleration ramped in over `jerk_time_s`, so the speed rises and falls as a bell, never steps), in joint
+    coordinates divided by each joint's speed cap: there one speed limit of 1 holds every joint at its own cap (the
+    routine knows one speed for all). The acceleration limit there is the tightest acc / vel of the joints that move,
+    so no joint exceeds its own acceleration (a torso that moves with the arms holds the arms to the torso's ratio).
+    `link`: (steps(Q) -> m per row pair, limit m/s) as roplay.motion.timing.link_for, on real joint rows. `fallback_acc`:
+    the acceleration when the caps rate none (the vendor class). The last row is exactly the path's end."""
+    from roplay.motion import timing as mt
+
+    P = np.asarray(path, float)
+    if P.ndim != 2 or len(P) < 2:
+        return np.zeros((0, P.shape[-1] if P.ndim == 2 else 0))
+    vel = np.broadcast_to(np.asarray(caps.vel, float), (P.shape[1],)).astype(float)
+    acc = acc_of(caps)
+    moves = np.abs(P - P[0]).max(axis=0) > 0.0
+    if not moves.any():
+        return np.zeros((0, P.shape[1]))
+    if acc is None:
+        if fallback_acc is None:
+            raise ValueError("the caps rate no acceleration and no fallback was given")
+        acc = np.full(P.shape[1], float(fallback_acc))
+    acc = np.broadcast_to(acc, (P.shape[1],)).astype(float)
+    a_norm = float(np.min(acc[moves] / vel[moves]))
+    # (cap = 1 / SAFE_SHARE: time_path's backstop keeps every tick under SAFE_SHARE x cap = 1, i.e. each joint under its
+    # own speed cap -- which already holds the planners' share of the class speed)
+    lim = mt.Limits(vel=1.0, acc=a_norm, jerk_time=float(jerk_time_s), dt=float(caps.dt), cap=1.0 / mt.SAFE_SHARE,
+                    scale=1.0, default="gesture")
+    norm_link = None if link is None else (lambda U, _s=link[0]: _s(np.asarray(U, float) * vel), link[1])
+    out = mt.time_path(P / vel, lim, link=norm_link) * vel
+    if len(out):
+        out[-1] = P[-1]
+    return out
+
+
 def caps_json(caps: Caps) -> Dict[str, Any]:
     """The caps as a report writes them (per-joint values as lists)."""
     a = acc_of(caps)
