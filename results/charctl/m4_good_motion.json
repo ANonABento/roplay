@@ -1,0 +1,1152 @@
+{
+ "vendor": [
+  {
+   "clip": "vendor_bow_v1",
+   "pass": false,
+   "fails": [
+    "bell: LDLJ -13.82 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.0438
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.35,
+      "plateau_share": 0.156,
+      "peak": 2.523
+     },
+     "out": {
+      "s": 2.0,
+      "plateau_share": 0.145,
+      "peak": 1.342
+     }
+    },
+    "moving_s": 4.94,
+    "ldlj": -13.82
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_bow_v2",
+   "pass": true,
+   "fails": [],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.0523
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.72,
+      "plateau_share": 0.105,
+      "peak": 1.552
+     },
+     "out": {
+      "s": 2.53,
+      "plateau_share": 0.115,
+      "peak": 1.191
+     }
+    },
+    "moving_s": 4.63,
+    "ldlj": -12.3
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_fist_and_raise",
+   "pass": false,
+   "fails": [
+    "no_stop: 3 stop(s) inside the gesture (0.30 s under 3% of its peak speed)"
+   ],
+   "no_stop": {
+    "stops": 3,
+    "stop_s": 0.3,
+    "at_s": [
+     1.97,
+     2.92,
+     2.99
+    ],
+    "min_share_of_peak": 0.0157
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.23,
+      "plateau_share": 0.138,
+      "peak": 2.388
+     },
+     "out": {
+      "s": 2.04,
+      "plateau_share": 0.078,
+      "peak": 1.756
+     }
+    },
+    "moving_s": 4.1,
+    "ldlj": -12.11
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_hand_raise",
+   "pass": true,
+   "fails": [],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.0311
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 2.65,
+      "plateau_share": 0.042,
+      "peak": 2.494
+     }
+    },
+    "moving_s": 3.03,
+    "ldlj": -11.86
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_hand_shake",
+   "pass": false,
+   "fails": [
+    "no_stop: 4 stop(s) inside the gesture (0.15 s under 3% of its peak speed)",
+    "bell: LDLJ -14.81 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 4,
+    "stop_s": 0.15,
+    "at_s": [
+     2.7,
+     2.9,
+     2.96,
+     3.07
+    ],
+    "min_share_of_peak": 0.0217
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 2.08,
+      "plateau_share": 0.062,
+      "peak": 0.805
+     },
+     "out": {
+      "s": 2.16,
+      "plateau_share": 0.125,
+      "peak": 0.941
+     }
+    },
+    "moving_s": 8.37,
+    "ldlj": -14.81
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_idle_v1",
+   "pass": false,
+   "fails": [
+    "no_stop: 8 stop(s) inside the gesture (0.61 s under 3% of its peak speed)",
+    "bell: LDLJ -15.48 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 8,
+    "stop_s": 0.61,
+    "at_s": [
+     1.86,
+     4.29,
+     4.41,
+     4.84,
+     6.3,
+     8.02
+    ],
+    "min_share_of_peak": 0.0062
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {},
+    "moving_s": 10.82,
+    "ldlj": -15.48
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_nod",
+   "pass": false,
+   "fails": [
+    "no_stop: 1 stop(s) inside the gesture (0.06 s under 3% of its peak speed)",
+    "bell: LDLJ -13.51 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 1,
+    "stop_s": 0.06,
+    "at_s": [
+     0.12
+    ],
+    "min_share_of_peak": 0.0107
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {},
+    "moving_s": 4.43,
+    "ldlj": -13.51
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_thinking",
+   "pass": false,
+   "fails": [
+    "no_stop: 5 stop(s) inside the gesture (0.67 s under 3% of its peak speed)",
+    "bell: the way in plateaus (24% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 5,
+    "stop_s": 0.67,
+    "at_s": [
+     2.82,
+     3.2,
+     3.41,
+     3.61,
+     4.18
+    ],
+    "min_share_of_peak": 0.0152
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.07,
+      "plateau_share": 0.243,
+      "peak": 2.364
+     },
+     "out": {
+      "s": 2.22,
+      "plateau_share": 0.131,
+      "peak": 1.654
+     }
+    },
+    "moving_s": 5.1,
+    "ldlj": -11.93
+   },
+   "palm": null
+  },
+  {
+   "clip": "vendor_wave_one_hand",
+   "pass": true,
+   "fails": [],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.0453
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.41,
+      "plateau_share": 0.113,
+      "peak": 2.8
+     },
+     "out": {
+      "s": 1.56,
+      "plateau_share": 0.141,
+      "peak": 2.087
+     }
+    },
+    "moving_s": 2.74,
+    "ldlj": -11.37
+   },
+   "palm": {
+    "palm_forward": 0.951,
+    "hand_up_m": 0.248,
+    "hand_fwd_m": 0.413
+   }
+  },
+  {
+   "clip": "vendor_wave_two_hand",
+   "pass": false,
+   "fails": [
+    "bell: LDLJ -13.33 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.051
+   },
+   "bell": {
+    "effector": "hand (left_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.57,
+      "plateau_share": 0.108,
+      "peak": 2.153
+     },
+     "out": {
+      "s": 1.14,
+      "plateau_share": 0.053,
+      "peak": 1.467
+     }
+    },
+    "moving_s": 4.75,
+    "ldlj": -13.33
+   },
+   "palm": {
+    "palm_forward": 0.922,
+    "hand_up_m": 0.274,
+    "hand_fwd_m": 0.434
+   }
+  }
+ ],
+ "ours": [
+  {
+   "clip": "registry_modular_core_envelope/bow",
+   "played_s": 7.85,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.19 s under 3% of its peak speed)",
+    "bell: LDLJ -13.78 under -12.5",
+    "bell: the way in plateaus (21% of it over 90% of its peak)",
+    "bell: the way out plateaus (20% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.19,
+    "at_s": [
+     0.75,
+     6.97
+    ],
+    "min_share_of_peak": 0.0032
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 0.73,
+      "plateau_share": 0.205,
+      "peak": 0.621
+     },
+     "out": {
+      "s": 0.74,
+      "plateau_share": 0.203,
+      "peak": 0.667
+     }
+    },
+    "moving_s": 7.61,
+    "ldlj": -13.78
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/gangnam",
+   "played_s": 23.8,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "bell: LDLJ -18.93 under -12.5",
+    "bell: the way in plateaus (23% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.0522
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 0.44,
+      "plateau_share": 0.227,
+      "peak": 0.481
+     },
+     "out": {
+      "s": 0.52,
+      "plateau_share": 0.192,
+      "peak": 0.486
+     }
+    },
+    "moving_s": 23.69,
+    "ldlj": -18.93
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/gangnam_full",
+   "played_s": 25.27,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 1 stop(s) inside the gesture (0.03 s under 3% of its peak speed)",
+    "bell: LDLJ -18.21 under -12.5",
+    "bell: the way in plateaus (21% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 1,
+    "stop_s": 0.03,
+    "at_s": [
+     0.75
+    ],
+    "min_share_of_peak": 0.0242
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 0.61,
+      "plateau_share": 0.213,
+      "peak": 0.571
+     },
+     "out": {
+      "s": 0.76,
+      "plateau_share": 0.197,
+      "peak": 0.372
+     }
+    },
+    "moving_s": 25.07,
+    "ldlj": -18.21
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/look_around_head",
+   "played_s": 24.42,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 8 stop(s) inside the gesture (0.16 s under 3% of its peak speed)",
+    "bell: LDLJ -19.68 under -12.5",
+    "bell: the way in plateaus (42% of it over 90% of its peak)",
+    "bell: the way out plateaus (36% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 8,
+    "stop_s": 0.16,
+    "at_s": [
+     0.37,
+     2.19,
+     3.63,
+     4.56,
+     7.68,
+     9.71
+    ],
+    "min_share_of_peak": 0.0107
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 0.36,
+      "plateau_share": 0.417,
+      "peak": 0.7
+     },
+     "out": {
+      "s": 0.69,
+      "plateau_share": 0.362,
+      "peak": 1.465
+     }
+    },
+    "moving_s": 24.34,
+    "ldlj": -19.68
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/nod",
+   "played_s": 4.38,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.22 s under 3% of its peak speed)",
+    "bell: LDLJ -12.68 under -12.5",
+    "bell: the way in plateaus (40% of it over 90% of its peak)",
+    "bell: the way out plateaus (44% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.22,
+    "at_s": [
+     0.76,
+     3.44
+    ],
+    "min_share_of_peak": 0.0038
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 0.75,
+      "plateau_share": 0.4,
+      "peak": 1.45
+     },
+     "out": {
+      "s": 0.81,
+      "plateau_share": 0.444,
+      "peak": 1.469
+     }
+    },
+    "moving_s": 4.3,
+    "ldlj": -12.68
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/shake_head",
+   "played_s": 2.0,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.03 s under 3% of its peak speed)",
+    "bell: the way in plateaus (46% of it over 90% of its peak)",
+    "bell: the way out plateaus (46% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.03,
+    "at_s": [
+     0.35,
+     1.6
+    ],
+    "min_share_of_peak": 0.0137
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 0.35,
+      "plateau_share": 0.457,
+      "peak": 0.564
+     },
+     "out": {
+      "s": 0.35,
+      "plateau_share": 0.457,
+      "peak": 0.607
+     }
+    },
+    "moving_s": 1.94,
+    "ldlj": -11.53
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/thinking",
+   "played_s": 7.59,
+   "ok": false,
+   "why": "size: only 83% of the gesture in the open scene, where it must run whole",
+   "pass": false,
+   "fails": [
+    "no_stop: 3 stop(s) inside the gesture (1.04 s under 3% of its peak speed)",
+    "bell: LDLJ -13.08 under -12.5",
+    "bell: the way in plateaus (21% of it over 90% of its peak)",
+    "bell: the way out plateaus (35% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 3,
+    "stop_s": 1.04,
+    "at_s": [
+     0.53,
+     1.06,
+     5.54
+    ],
+    "min_share_of_peak": 0.0039
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 0.47,
+      "plateau_share": 0.213,
+      "peak": 0.193
+     },
+     "out": {
+      "s": 2.07,
+      "plateau_share": 0.348,
+      "peak": 0.381
+     }
+    },
+    "moving_s": 7.35,
+    "ldlj": -13.08
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core_envelope/wave",
+   "played_s": 4.39,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "bell: the way in plateaus (54% of it over 90% of its peak)",
+    "bell: the way out plateaus (47% of it over 90% of its peak)",
+    "palm: faces 49 deg off forward (0.658 < 0.9)",
+    "palm: the hand +0.27 m up / +0.11 m forward of the shoulder (at least 0.2 / 0.3)"
+   ],
+   "no_stop": {
+    "stops": 0,
+    "stop_s": 0.0,
+    "at_s": [],
+    "min_share_of_peak": 0.0482
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.06,
+      "plateau_share": 0.538,
+      "peak": 1.029
+     },
+     "out": {
+      "s": 1.0,
+      "plateau_share": 0.47,
+      "peak": 1.008
+     }
+    },
+    "moving_s": 4.29,
+    "ldlj": -12.18
+   },
+   "palm": {
+    "palm_forward": 0.658,
+    "hand_up_m": 0.266,
+    "hand_fwd_m": 0.107
+   },
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/bow",
+   "played_s": 33.04,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.22 s under 3% of its peak speed)",
+    "bell: LDLJ -18.44 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.22,
+    "at_s": [
+     1.09,
+     31.79
+    ],
+    "min_share_of_peak": 0.0012
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 1.08,
+      "plateau_share": 0.185,
+      "peak": 0.215
+     },
+     "out": {
+      "s": 1.1,
+      "plateau_share": 0.182,
+      "peak": 0.231
+     }
+    },
+    "moving_s": 32.82,
+    "ldlj": -18.44
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/gangnam",
+   "played_s": 99.67,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.28 s under 3% of its peak speed)",
+    "bell: LDLJ -21.54 under -12.5",
+    "bell: the way in plateaus (28% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.28,
+    "at_s": [
+     1.26,
+     98.29
+    ],
+    "min_share_of_peak": 0.005
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.09,
+      "plateau_share": 0.275,
+      "peak": 0.137
+     },
+     "out": {
+      "s": 1.3,
+      "plateau_share": 0.169,
+      "peak": 0.138
+     }
+    },
+    "moving_s": 99.41,
+    "ldlj": -21.54
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/gangnam_full",
+   "played_s": 114.28,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.27 s under 3% of its peak speed)",
+    "bell: LDLJ -22.23 under -12.5",
+    "bell: the way in plateaus (29% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.27,
+    "at_s": [
+     1.7,
+     112.9
+    ],
+    "min_share_of_peak": 0.0059
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.55,
+      "plateau_share": 0.29,
+      "peak": 0.156
+     },
+     "out": {
+      "s": 1.32,
+      "plateau_share": 0.174,
+      "peak": 0.162
+     }
+    },
+    "moving_s": 114.03,
+    "ldlj": -22.23
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/look_around_head",
+   "played_s": 77.15,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 10 stop(s) inside the gesture (0.87 s under 3% of its peak speed)",
+    "bell: LDLJ -20.84 under -12.5",
+    "bell: the way in plateaus (20% of it over 90% of its peak)",
+    "bell: the way out plateaus (28% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 10,
+    "stop_s": 0.87,
+    "at_s": [
+     0.95,
+     1.48,
+     6.88,
+     11.71,
+     14.63,
+     19.31
+    ],
+    "min_share_of_peak": 0.0008
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 0.94,
+      "plateau_share": 0.202,
+      "peak": 0.238
+     },
+     "out": {
+      "s": 1.63,
+      "plateau_share": 0.276,
+      "peak": 0.289
+     }
+    },
+    "moving_s": 76.91,
+    "ldlj": -20.84
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/nod",
+   "played_s": 13.84,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 4 stop(s) inside the gesture (0.53 s under 3% of its peak speed)",
+    "bell: LDLJ -14.31 under -12.5",
+    "bell: the way in plateaus (39% of it over 90% of its peak)",
+    "bell: the way out plateaus (44% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 4,
+    "stop_s": 0.53,
+    "at_s": [
+     1.97,
+     2.26,
+     11.32,
+     11.59
+    ],
+    "min_share_of_peak": 0.0004
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 1.95,
+      "plateau_share": 0.395,
+      "peak": 0.285
+     },
+     "out": {
+      "s": 2.1,
+      "plateau_share": 0.438,
+      "peak": 0.289
+     }
+    },
+    "moving_s": 13.59,
+    "ldlj": -14.31
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/shake_head",
+   "played_s": 10.62,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 4 stop(s) inside the gesture (0.55 s under 3% of its peak speed)",
+    "bell: LDLJ -13.71 under -12.5"
+   ],
+   "no_stop": {
+    "stops": 4,
+    "stop_s": 0.55,
+    "at_s": [
+     1.14,
+     5.14,
+     7.22,
+     9.22
+    ],
+    "min_share_of_peak": 0.0012
+   },
+   "bell": {
+    "effector": "joints",
+    "transports": {
+     "in": {
+      "s": 1.12,
+      "plateau_share": 0.179,
+      "peak": 0.224
+     },
+     "out": {
+      "s": 1.09,
+      "plateau_share": 0.193,
+      "peak": 0.217
+     }
+    },
+    "moving_s": 10.4,
+    "ldlj": -13.71
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/thinking",
+   "played_s": 18.51,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 3 stop(s) inside the gesture (0.44 s under 3% of its peak speed)",
+    "bell: LDLJ -15.15 under -12.5",
+    "bell: the way out plateaus (71% of it over 90% of its peak)"
+   ],
+   "no_stop": {
+    "stops": 3,
+    "stop_s": 0.44,
+    "at_s": [
+     1.1,
+     2.78,
+     13.8
+    ],
+    "min_share_of_peak": 0.0015
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 1.02,
+      "plateau_share": 0.196,
+      "peak": 0.045
+     },
+     "out": {
+      "s": 4.69,
+      "plateau_share": 0.712,
+      "peak": 0.074
+     }
+    },
+    "moving_s": 18.21,
+    "ldlj": -15.15
+   },
+   "palm": null,
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  },
+  {
+   "clip": "registry_modular_core/wave",
+   "played_s": 21.48,
+   "ok": true,
+   "why": "",
+   "pass": false,
+   "fails": [
+    "no_stop: 2 stop(s) inside the gesture (0.30 s under 3% of its peak speed)",
+    "bell: LDLJ -14.61 under -12.5",
+    "bell: the way in plateaus (58% of it over 90% of its peak)",
+    "bell: the way out plateaus (68% of it over 90% of its peak)",
+    "palm: faces 49 deg off forward (0.65 < 0.9)",
+    "palm: the hand +0.27 m up / +0.10 m forward of the shoulder (at least 0.2 / 0.3)"
+   ],
+   "no_stop": {
+    "stops": 2,
+    "stop_s": 0.3,
+    "at_s": [
+     4.09,
+     17.97
+    ],
+    "min_share_of_peak": 0.0072
+   },
+   "bell": {
+    "effector": "hand (right_tool_tcp)",
+    "transports": {
+     "in": {
+      "s": 3.92,
+      "plateau_share": 0.579,
+      "peak": 0.252
+     },
+     "out": {
+      "s": 3.45,
+      "plateau_share": 0.678,
+      "peak": 0.25
+     }
+    },
+    "moving_s": 21.22,
+    "ldlj": -14.61
+   },
+   "palm": {
+    "palm_forward": 0.65,
+    "hand_up_m": 0.268,
+    "hand_fwd_m": 0.098
+   },
+   "bars": {
+    "stop_ratio": 0.03,
+    "plateau_ratio": 0.9,
+    "plateau_share": 0.2,
+    "ldlj_min": -12.5,
+    "move_ratio": 0.05,
+    "palm_min": 0.9,
+    "hand_up_m": 0.2,
+    "hand_fwd_m": 0.3,
+    "lowpass_hz": 8.0
+   }
+  }
+ ],
+ "bars": {
+  "stop_ratio": 0.03,
+  "plateau_ratio": 0.9,
+  "plateau_share": 0.2,
+  "ldlj_min": -12.5,
+  "move_ratio": 0.05,
+  "palm_min": 0.9,
+  "hand_up_m": 0.2,
+  "hand_fwd_m": 0.3,
+  "lowpass_hz": 8.0
+ }
+}

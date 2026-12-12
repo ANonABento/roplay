@@ -152,6 +152,19 @@ Twin first for each milestone, then one robot session at the end of each (batche
 - **Run time.** The gesture runner offers a head gesture to the play under way (`layer`). If taken, it is `layered`: nothing is queued, so the hold isn't released for it. A pair that is unchecked, refused, or asked after the hold has ended is queued and plays after the hold, as before.
 - **Twin, open scene, thinking** (`results/charctl/m3_layers.json`): nod passes at 70 % (the hold pitches the head to 0.33 rad; the full 0.21 rad dip would exceed the 0.47 limit), 1.50 s at vendor_limits/envelope, 6.13 s near. shake_head passes at full size, 3.61 / 17.67 s. Zero contacts, zero clearance violations, min gap 38 mm. Demo table: thinking itself is refused (the M1 way-out issue), so no layer. Pre-check 2.4–4.4 s, in the background; play path +0.7 ms (near +2.3 ms), off the turn.
 
+**M4 done (12-12, branch `charctl-m4`; twin only, robot session pending).**
+- **Idle layer** (`roplay/runtime/g2/idle.py`, `roplay/social/idle_layer.py`, `character.yaml idle`). A breath around the rest pose: head pitch −0.057 rad and waist pitch (`idx03_body_joint3`) −0.0104 rad, swelled and back every 5.72 s.
+  - **Vendor numbers** (`results/charctl/m4_idle_numbers.json`). `vendor_idle_v1` is the only idle clip and moves the head only: yaw ±0.47 rad (a look-around, left to the glance), pitch RMS 0.057, period 11.44 s with a 5.72 s second harmonic. The waist is the vendor wave's 0.0104 rad swing.
+  - **Safety.** The box (home ± each amplitude) is cleared in the twin by a tour of its corners. The breath is rehearsed too and must stay inside the box. It plays 4.6× slower than rehearsed; slowing down is free (§2.2). Every row still goes through `check_plan` and the per-tick checks.
+- **Hand-off.** `gesture_player.play(leave=)` brakes the breath, then the breath goes home along the rehearsed rows (the M2 rewind) in ≤ 0.76 s (near: 1.03 s). Every gesture (`RealGestures.play`, wrapped) waits for that, so it starts from the pose its pre-rehearsal used (`PreRehearse.pose`).
+  - The idle also yields to a head holder, a gesture's stop, and the glance: `SightLane.wants_head` is true once the conversation is quiet for `quiet_after_s`, which follows the 12-10 decision "idle, the glance owns the head".
+  - A person's stop brakes and holds the breath (`RealGestures.stopped`). After 4 s of quiet it goes home and breathes again.
+- **Switch.** `session.yaml idle_layer` is on for the social session only (`$ROPLAY_IDLE`). `character.yaml idle.enabled: false` covers every other session. Real player only.
+- **Twin** (`results/charctl/m4_idle_twin.json`). The box and breath pass in the open and factory-table scenes at vendor_limits, envelope and near (≈1 s of rehearsal, in the background). `leave()` costs 0.13 µs per tick; the reply path costs nothing. At the demo table the box is refused: the crouch's gripper camera is 20.4 mm from `can_0`, inside the 23 mm gap (the M0/M1 issue).
+- **§2.6 in the factory** (`roplay/factory/gesture/good_motion.py`; the gate scores every reference replay, `style: score`, or `enforce` to bar it). It checks no stop (<3 % of peak), bell-shaped ways (<20 % above 90 % of peak), LDLJ ≥ −12.5, and a palm-forward wave (≥ 0.9, hand 0.2 m up and 0.3 m forward).
+  - The vendor waveOneHand passes and scores as the vendor comparison measured it: LDLJ −11.37, palm 0.951, 0 stops.
+  - Every factory clip fails (`results/charctl/m4_good_motion.json`). The envelope wave has palm 0.66 and plateaued ways (0.54 / 0.47). The nod has 2 stops and plateaus of 0.40 / 0.44.
+
 ## 4. Decisions (user, 12-12)
 
 1. **Rest pose = the start pose set in the console.** It is not the vendor's stance. Clips join through the rest pose, or through each other's join poses. A vendor clip's own raise and lower get replaced by a dynamic transition from wherever the arm is to the clip's first stroke pose.

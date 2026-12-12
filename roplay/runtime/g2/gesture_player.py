@@ -822,7 +822,8 @@ def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
 def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
          head=None, log: Callable[[str], None] = print, use: Optional[Dict[str, Any]] = None,
          start_names: Optional[Sequence[str]] = None, hold: Optional[Callable[[], bool]] = None,
-         cut: Optional[Callable[[], bool]] = None, layer=None) -> Dict[str, Any]:
+         cut: Optional[Callable[[], bool]] = None, layer=None,
+         leave: Optional[Callable[[], Optional[str]]] = None) -> Dict[str, Any]:
     """Play `plan` on `robot` (a RealG2, or anything with its interface: servo / end_servo / set_tube /
     joint_positions / profile / gate) -- checks 2 and 3 first, then the stream (module doc, 4). Returns the record
     (module doc, 5): {"ok", "why", "fatal", "moved", ...}. Never raises for a stop or a refusal: it says so.
@@ -830,6 +831,9 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
     next row streamed is the one after it). None: every row is streamed (a hold to its longest).
     `cut()`: read at each join pose after the first (Plan.joins); True ends the play there, ok (pre-emption, M2).
     `layer`: a head_layer.LayerQueue -- a head clip asked during a hold plays its pre-checked rows (Plan.layers, M3).
+    `leave()`: read before every row; a reason ends the play the way a stop does (it brakes along the rows, then
+    holds), recorded as rec["left"] -- the idle layer giving the body up to a gesture or the glance (M4,
+    roplay.social.idle_layer). None (every play before M4): never read.
     A stop asked by the session's reflex hook (a person's stop word) BRAKES (`brake_now`, roplay.runtime.g2.brake):
     the rows go on along the plan, slowing to a stop within each joint's vendor acceleration, then hold; the record's
     `brake` says where it stopped (its path parameter: the way out rewinds from there). The gate's STOP, a lost
@@ -940,6 +944,22 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
             return None
         return hook(robot.now() if hasattr(robot, "now") else time.monotonic())
 
+    def asked_to_leave() -> Optional[str]:
+        """`leave()` (M4): why the play gives the body up now, else None. A read that fails: None (it goes on).
+        With no brake possible it holds at once (as a stop does then)."""
+        if leave is None:
+            return None
+        try:
+            why = leave()
+        except Exception:  # noqa: BLE001 -- an event read never moves anything
+            return None
+        if not why:
+            return None
+        rec["left"] = str(why)
+        if acc is None:
+            raise Interrupted(str(why), robot.now() if hasattr(robot, "now") else time.monotonic())
+        return str(why)
+
     def brake_now(why: str, pace: Optional[Callable[[], None]] = None) -> None:
         """Brake along the plan to a stop (module roplay.runtime.g2.brake), then hold: raises Interrupted. The rows go
         through RealG2.servo (every per-tick check, the gate's STOP included) and the head stream's step check; only the
@@ -957,7 +977,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         say = getattr(robot, "say_log", None)
         if callable(say):
             say(f"[real] {plan.gesture}: braking to a stop over {len(rows)} ticks: {why}")
-        hook = robot.reflex
+        hook = getattr(robot, "reflex", None)
         robot.reflex = None
         try:
             for row in rows:
@@ -1034,7 +1054,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     for k in ticks(plan, hold, rec, cut, layer):  # (a hold streams its still row: the trip is read every tick)
                         if head_err:
                             raise head_err[0]
-                        if why := asked_to_stop():
+                        if why := asked_to_stop() or asked_to_leave():
                             brake_now(why)
                         with gdk_lock:  # GDK_LOCK_NOTE
                             robot.servo(names, rows[k].tolist())
@@ -1073,7 +1093,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     clock["next"] = max(clock["next"] + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: no catch up
 
                 for k in ticks(plan, hold, rec, cut, layer):
-                    if why := asked_to_stop():  # a stop word brakes a nod as it brakes an arm
+                    if why := asked_to_stop() or asked_to_leave():  # a stop word brakes a nod as it brakes an arm
                         brake_now(why, pace)
                     pace()
                     if acc is None:

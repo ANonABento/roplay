@@ -61,9 +61,9 @@ holds:
 
 # --- the piece cache (roplay.runtime.g2.real_gestures: rehearsed pieces kept per session, like session_cache) ---------
 # 5 session gestures x up to 4 pieces (way in, stroke, hold, way out) x 2 speed classes = 40, + a few ways in from other
-# poses (8), + the head layers below (M3: 2 head clips over thinking's hold x 2 classes = 4). A piece is still
-# re-rehearsed once older than robot_play.yaml rehearsal_max_age_s.
-piece_cache: 52
+# poses (8), + the head layers below (M3: 2 head clips over thinking's hold x 2 classes = 4), + the idle (M4: its box
+# and its breath x 2 classes = 4). A piece is still re-rehearsed once older than robot_play.yaml rehearsal_max_age_s.
+piece_cache: 56
 
 # --- pre-emption (M2, plan §2.4; gesture_player.play's `cut`, real_gestures `preempt_for`) ----------------------------
 # A gesture asked while a phased one plays takes over at the playing one's NEXT JOIN POSE (where its next piece begins:
@@ -80,3 +80,44 @@ preempt_on: [next_act]
 # nod, shake_head: the two head-only session gestures (nod = the vendor nod's one dip, shake_head the factory clip).
 layers:
   thinking: [nod, shake_head]
+
+# --- the idle layer (M4, plan §3; roplay.runtime.g2.idle, roplay.social.idle_layer) ----------------------------------
+# A small breathing-like torso and head motion around the pose the robot rests in, while nobody gestures and the glance
+# does not need the head. `enabled`: off here for every user of the gesture player; a session turns it on for itself
+# (configs/social/session.yaml `idle_layer`: the social session only). Numbers from the vendor's own idle clip
+# (results/charctl/m4_idle_numbers.json, scripts/analysis/charctl_m4_idle_numbers.py; registry_vendor_full, 100 Hz):
+# vendor_idle_v1 (the only idle_* clip the vendor ships) is 11.44 s and moves the head only: yaw +-0.47 rad (a look
+# around -- the glance's business, not a breath: no yaw here), roll p2p 0.108 (RMS 0.027), pitch p2p 0.157 (RMS 0.057).
+idle:
+  enabled: false
+  # The period: the vendor idle's motion repeats at 11.44 s (its fundamental: one look-around) and its pitch and roll
+  # at half that, 5.72 s (their second-strongest FFT period, the strongest after the clip's own length): one breath =
+  # 5.72 s (10.5 breaths a minute: a calm person's pace).
+  period_s: 5.72
+  # {joint: the breath's peak, signed rad}. A breath swells each joint from the rest pose to this and back (idle.SWELL).
+  #   idx13_head_joint3 (head pitch): -0.057 = the vendor idle's pitch RMS (0.0573) as the breath's whole swing; the
+  #     sign lifts the head (the vendor nod dips +0.213 rad on this joint: an inhale is the other way).
+  #   idx03_body_joint3 (waist pitch): -0.0104 = the vendor wave's waist swing (vendor_wave_one_hand idx03_body_joint3
+  #     p2p 0.0104, from its start -0.0077..+0.0027: the sign it moves most): idle_v1 moves no torso, and the wave's
+  #     waist is the vendor's own torso micro-motion (vendor_vs_ours_motion_1212.md: "waist 0.004-0.013").
+  joints:
+    idx13_head_joint3: -0.057
+    idx03_body_joint3: -0.0104
+  # The pace the breath is asked to be rehearsed at: half a breath = 0.5 s = configs/social/head.yaml still.settle_s,
+  # what the glance waits after any head move anyway. It plays period_s / (the rehearsed length) slower (idle.slowed);
+  # a yield goes home along the rehearsed rows at up to their pace. Twin 12-12 (results/charctl/m4_idle_twin.json):
+  # rehearsed 1.25 s (the rest-to-rest ease adds 0.25 s; near 1.78 s), played 5.69 s, home from the peak in 0.76 s
+  # (near 1.03 s).
+  rehearse_s: 1.0
+  # After a person's stop held the idle (it brakes and holds, as any gesture): it goes home and breathes again only
+  # after this long with no hold and no one talking: 2 x configs/social/glance_policy.yaml gap_s (2 s, the sight
+  # lane's own beat between two looks) = 4.0 s.
+  resume_quiet_s: 4.0
+  # How often the idle thread looks whether it may breathe = glance_policy.yaml near.rate_hz (10 Hz): as often as the
+  # glance looks at the head.
+  poll_s: 0.1
+  # A gesture waits at most this for the idle to give the body back: its way home from the breath's peak, 1.03 s at
+  # the slowest class (near; twin 12-12 above) + the brake's longest, brake.BRAKE_STOP_MULT x the slowest vendor stop
+  # (0.27 s) = 0.54 s: 1.57 -> 1.6 s. Past it the gesture goes on and its own checks decide (the start check refuses a
+  # robot not where its rehearsal began). Typical: 0.76 s from the peak at vendor_limits / envelope, less elsewhere.
+  yield_wait_s: 1.6

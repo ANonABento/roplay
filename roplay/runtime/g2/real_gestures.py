@@ -734,6 +734,44 @@ class RealGestures:
             out.append((clip, plan_msg, res))
         return out
 
+    # --- the idle layer (M4; roplay.runtime.g2.idle, roplay.social.idle_layer) --------------------------------------
+    def idle_plan(self, home: Dict[str, float], meas, klass: str, rehearse: bool = True):
+        """The idle's breath around `home` (every arm, torso and head joint where the robot rests), cleared in the twin
+        (idle module doc): the box tour and the breath each rehearsed from `home` at `klass` (or found rehearsed: the
+        piece cache) and judged by check_rehearsal; the tour must reach every corner and the breath stay inside the
+        box. -> idle.IdlePlan; raises idle.IdleRefused with why. Not `rehearse`: only what is cached (None if not)."""
+        from roplay.factory.gesture.timing import TAPE_HZ
+        from roplay.runtime.g2 import idle as ID
+
+        spec = ID.IdleSpec.from_config(self.char)
+        names = ID.names_for(home, self.r.profile)
+        tol = float(self.cfg["start_tol_rad"])
+        made = {}
+        for name, knots, what in ((ID.BOX, ID.box_knots(home, names, spec, TAPE_HZ), "the idle's cleared box"),
+                                  (ID.BREATH, ID.breath_knots(home, names, spec, TAPE_HZ), "the idle's breath")):
+            m = ID.manifest(name, home, names, knots, TAPE_HZ, what)
+            self._piece_manifests[name] = m  # (keyed by its knots: a new home is a new piece, _key)
+            hit = self._cache_hit(name, meas, home, klass)
+            if hit is None and not rehearse:
+                return None
+            res, plan_msg = hit if hit is not None else self._cached(name, meas, home, klass)
+            plan = self._plan_of(name, plan_msg, klass)
+            if bad := GP.check_rehearsal(res, res.get("_at"), plan, self.cfg):
+                raise ID.IdleRefused(f"{what}: {bad[0]}")
+            made[name] = (res, plan)
+        (bres, bplan), (res, fast) = made[ID.BOX], made[ID.BREATH]
+        if not ID.corners_reached(bplan.names, bplan.q, home, spec, tol):
+            raise ID.IdleRefused("the idle's cleared box: the twin's tour did not reach every corner")
+        if bad := ID.out_of_box(fast.names, fast.q, home, spec, tol):
+            raise ID.IdleRefused(f"the idle's breath leaves its cleared box: {bad[0]}")
+        stretch = spec.period_s / max(fast.duration_s, fast.dt)
+        played = ID.slowed(fast, max(1.0, stretch))
+        return ID.IdlePlan(played, fast, max(1.0, stretch), min(float(bres.get("_at") or 0), float(res.get("_at") or 0)),
+                           dict(home), ID.box(home, spec),
+                           {"box_s": round(bplan.duration_s, 2), "breath_rehearsed_s": round(fast.duration_s, 2),
+                            "breath_played_s": round(played.duration_s, 2),
+                            "min_gap_mm": [(r.get("clearance") or {}).get("min_gap_mm") for r in (bres, res)]})
+
     # --- settling after the last gesture (SETTLE_TIMEOUT_WINDOWS) -------------------------------------------------
     def settle_timeout_s(self) -> float:
         return SETTLE_TIMEOUT_WINDOWS * float(self.cfg["head_track_window_s"])

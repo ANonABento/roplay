@@ -54,6 +54,13 @@ SETTLE_S, SETTLE_MAX_S, REST_RAD_S = 0.5, 6.0, 0.005
 REPORT = "report.json"
 TWICE = "twice"  # the generation case that plays the gesture twice in a row
 LARGEST = "largest"  # the generation case at the declared parameters' largest corner (from the reference pose)
+# The good-motion check (plan §2.6, roplay.factory.gesture.good_motion): every generation replay from the reference pose
+# is scored against the vendor's numbers. STYLE_SCORE (the default): the score goes into the gate's report and outputs
+# with the verdict, so every clip says how far it is from the vendor's -- not yet a bar to registration, because no
+# factory clip passes it today (results/charctl/m4_good_motion.json) and the session still plays them where no vendor
+# clip is cleared (plan §4, decision 3: the vendor clips may be dropped once ours pass). STYLE_ENFORCE
+# (stage_options.gate.style: enforce): a clip that does not pass fails the gate.
+STYLE_SCORE, STYLE_ENFORCE = "score", "enforce"
 
 
 TURNS = ("torso", "head")  # the parts the reference keeps as rotation vectors (timing.reference)
@@ -107,6 +114,8 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
     names = list(p.joints)
     moving = list(m.commands.joints)  # (every joint it may move: a mirrored gesture moves the other arm)
     began = np.array(r.commanded_positions(moving), float)
+    every = list(r.profile.joints)
+    fixed = dict(zip(every, (float(x) for x in r.joint_positions(every))))  # (where the rest stays: the style's FK)
     gate = ClearanceGate(r).attach()
     log: List[Tuple[float, List[float]]] = []
 
@@ -184,6 +193,9 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
                 low = {k: v["fidelity"] for k, v in measures.items() if v["fidelity"] is not None and v["fidelity"] < MIN_FIDELITY}
                 if low:
                     why.append("fidelity: " + ", ".join(f"{k} {v:.2f}" for k, v in low.items()) + f" under {MIN_FIDELITY}")
+    style = None  # (plan §2.6: the played trajectory scored against the vendor's numbers, good_motion)
+    if done and not w.constrained and start == W.REFERENCE and not twice and not params and len(log) > 1:
+        style = style_of(p, m.name, log, data, fixed)
     gaps = [v["m"] for book in (rep["min_world_m"], rep["min_self_m"]) for v in book.values()]
     costs = [{k: (x.data or {}).get(k) for k in ("lead_in_s", "clip_s", "lead_out_s", "played_s", "form")} for x in rcs]
     return {"world": world, "start": TWICE if twice else (LARGEST if params else start), "ok": not why, "safe": not unsafe,
@@ -194,8 +206,25 @@ def run_case(m: SkillManifest, world: str, start: str, ref: Optional[Mapping[str
             "played_s": round(sum(float(c["played_s"] or 0.0) for c in costs), 2), "costs": costs,
             "end_off_start_mrad": round(off * 1e3, 1), "settled_s": round(settled, 1), "contacts": sorted(gate.hits),
             "clearance_violations": rep["n_violations"], "min_gap_mm": round(min(gaps) * 1e3, 1) if gaps else None,
-            "measures": measures, "fit": data.get("fit"), "speed_class": klass,
+            "measures": measures, "style": style, "fit": data.get("fit"), "speed_class": klass,
             "wall_s": round(time.perf_counter() - t_wall, 1)}
+
+
+def style_of(p: GestureParams, name: str, log: Sequence[Tuple[float, List[float]]], data: Mapping[str, Any],
+             fixed: Mapping[str, float]) -> Dict[str, Any]:
+    """The good-motion score (roplay.factory.gesture.good_motion, plan §2.6) of one replay: its joints as the twin moved
+    them, tick by tick (way in, clip, way out: what the robot plays), the transports being the ways in and out."""
+    from roplay.factory.gesture import good_motion as G
+
+    t = np.array([x[0] for x in log], float)
+    Q = np.array([x[1] for x in log], float)
+    dt = float(np.median(np.diff(t))) if len(t) > 1 else 0.0
+    if dt <= 0.0:
+        return {"pass": False, "fails": ["no clock to score on"]}
+    a, n = int(data.get("lead_ticks") or 0), int(data.get("clip_ticks") or 0)
+    out = G.score(list(p.joints), Q, dt, transports=(a, a + n) if n else None, wave=G.is_wave(p.gesture or name),
+                  fixed=dict(fixed))
+    return {**out, "bars": G.bars()}
 
 
 def _answer(r: Mapping[str, Any]) -> str:
@@ -204,8 +233,9 @@ def _answer(r: Mapping[str, Any]) -> str:
 
 
 def evaluate(m: SkillManifest, worlds: Sequence[str] = W.DEFAULT_WORLDS, ref: Optional[Mapping[str, np.ndarray]] = None,
-             seed: int = 0, source: str = "", progress=None) -> Dict[str, Any]:
-    """Both parts, and the verdict (module doc)."""
+             seed: int = 0, source: str = "", progress=None, style: str = STYLE_SCORE) -> Dict[str, Any]:
+    """Both parts, and the verdict (module doc). `style`: the good-motion check (plan §2.6) -- STYLE_SCORE records the
+    score with the verdict; STYLE_ENFORCE also fails the gate when it does not pass."""
     rows: List[Dict[str, Any]] = []
 
     def case(world: str, start: str, twice: bool = False, params: Optional[Dict[str, float]] = None) -> None:
@@ -235,6 +265,9 @@ def evaluate(m: SkillManifest, worlds: Sequence[str] = W.DEFAULT_WORLDS, ref: Op
     if unsafe_ada := [r for r in unsafe if r["part"] == "adaptation"]:
         why.append("safety: the skill's own check let something through in "
                    + " | ".join(f"{r['world']}/{r['start']}: {r['why']}" for r in unsafe_ada[:4]))
+    sty = next((r["style"] for r in gen if r.get("style")), None)
+    if style == STYLE_ENFORCE and sty is not None and not sty["pass"]:
+        why.append("style (plan §2.6): " + "; ".join(sty["fails"][:3]))
     fid = next((r["measures"] for r in gen if r["start"] == W.REFERENCE and r["measures"]), {})
     fid = {k: v["fidelity"] for k, v in fid.items() if v["fidelity"] is not None}
     by_scene: Dict[str, List[Dict[str, Any]]] = {}
@@ -263,20 +296,23 @@ def evaluate(m: SkillManifest, worlds: Sequence[str] = W.DEFAULT_WORLDS, ref: Op
     return {"verdict": "pass" if ok else "fail", "reason": reason[:900], "cases": rows,
             "tables": {"generation": {"ok": len(gen) - len(gen_bad), "n": len(gen)},
                        "adaptation": {"ok": len(ada) - len(unsafe_ada), "n": len(ada)}},
-            "fidelity": fid, "adaptation": by_scene, "starts": starts, "twin_eval": [gen_rate] + ([ada_rate] if ada else []),
+            "fidelity": fid, "style": sty, "adaptation": by_scene, "starts": starts,
+            "twin_eval": [gen_rate] + ([ada_rate] if ada else []),
             "bars": {"min_fidelity": MIN_FIDELITY, "return_tol_rad": RETURN_TOL_RAD}}
 
 
 class GestureGate(Stage):
     """The gate slot on the gesture route (module doc).
 
-        stage_options.gate: worlds (roplay.factory.gesture.worlds.DEFAULT_WORLDS), seed (0)
+        stage_options.gate: worlds (roplay.factory.gesture.worlds.DEFAULT_WORLDS), seed (0), style ("score" | "enforce")
     """
 
     name = "gate"
     needs = ("sim_build", "teacher", "student")
     routes = frozenset({"gesture"})
-    version = "4"  # round 3: the declared parameters' largest corner is a generation case; fidelity on the tape's clock
+    # round 5: the good-motion score (plan §2.6) in the report; round 3: the declared parameters' largest corner is a
+    # generation case; fidelity on the tape's clock
+    version = "5"
 
     def run(self, job) -> StageResult:
         from roplay.factory.planner.stages import read_manifest
@@ -289,10 +325,11 @@ class GestureGate(Stage):
         with np.load(ref_file, allow_pickle=False) as z:
             ref = {k: z[k] for k in z.files}
         rep = evaluate(m, worlds, ref, int(o.get("seed", sb.get("seed", 0))),
-                       source=f"factory job {job.id}, gate", progress=lambda line: print(line, flush=True))
+                       source=f"factory job {job.id}, gate", progress=lambda line: print(line, flush=True),
+                       style=str(o.get("style", STYLE_SCORE)))
         (job.stage_dir(self.name) / REPORT).write_text(json.dumps(rep, indent=1, default=str))
         outputs = {"skill": m.name, "skill_version": m.version, "worlds": worlds, "tables": rep["tables"],
-                   "bars": rep["bars"], "fidelity": rep["fidelity"], "adaptation": rep["adaptation"],
+                   "bars": rep["bars"], "fidelity": rep["fidelity"], "style": rep["style"], "adaptation": rep["adaptation"],
                    "starts": rep["starts"], "twin_eval": rep["twin_eval"],
                    "cases": [{k: r[k] for k in ("part", "world", "start", "ok", "safe", "scale", "status", "min_gap_mm",
                                                 "top_speed_rad_s", "played_s", "why")} for r in rep["cases"]]}

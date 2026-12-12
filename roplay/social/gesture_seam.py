@@ -74,6 +74,10 @@ class PreRehearse:
         self._stop = threading.Event()
         self.thread: Optional[threading.Thread] = None
         self.done: List[Dict[str, Any]] = []  # each pass: {t, gesture, s, verdict}
+        # where the robot rests for the next gesture, when something else moves it meanwhile (the idle layer's breath,
+        # M4: roplay.social.idle_layer.IdleLayer.home -- a gesture takes the body back to there first); None: read the
+        # robot's joints, as before
+        self.pose: Callable[[], Optional[Dict[str, float]]] = lambda: None
         cached = rg._cached
 
         def locked(*a, **k):
@@ -136,6 +140,8 @@ class PreRehearse:
                 break
             every = list(self.robot.profile.joints)
             joints = {j: float(v) for j, v in zip(every, self.robot.joint_positions(every))}
+            if (rest := self.pose()) is not None:  # (the idle breathes around it: rehearse from it, M4)
+                joints.update(rest)
             cn = getattr(self.rg, "class_now", None)  # (the class the next play rehearses at; no vendor call here)
             klass = cn() if callable(cn) else GP.class_for_mode(GP.speed_in_use(self.robot)["mode"])
             t0 = self.clock()
