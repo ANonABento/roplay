@@ -893,6 +893,13 @@ comes from the robot's own logged grasps (A3 grip statistics).
   Reuse the ping-pong track's pose reader (`roplay/rally/pose2d.py`, `human.py`) where it fits. Needs first: gestures
   at a usable speed, rules against false triggers (facing the robot, standing still, a cooldown), and a decision on
   who has the head camera while the robot looks at items.
+- **Console redesign: a proper overhaul, next after the character controller** (user 12-12, raised again after the Library's Clear kept refusing with no visible reason):
+  start from a real design pass: user flows, information architecture, a design system. Don't patch screens. Must-haves:
+  - every refusal visible and plain, with its fix one click away;
+  - one obvious path from a gesture to the robot (rehearse, watch, clear, play) at the speed the robot will actually use (vendor limits);
+  - live robot health and vendor faults;
+  - the settings the robot runs with, shown and editable in one place.
+  Earlier notes on the same problem:
 - **Console revamp** (user 12-12, future): the UI and the flow are hard to follow. Clearances already done didn't
   show unless the exact settings (version, space, speed) were picked again. After a restart, a cleared gesture
   looked uncleared because its rehearsal (memory only, 15 min) was gone. Several gesture versions per name, and a

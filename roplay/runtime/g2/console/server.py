@@ -1977,6 +1977,7 @@ class Console:
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
     async def refuse(self, ws, cmd: str, why: str) -> None:
+        log.warning("[console] %s refused: %s", cmd.upper(), why)  # (in the log too: 12-12 a CLEAR refusal showed only on the page)
         await self.post(ws, json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
         await self.post(ws, json.dumps(gate_msg()))
         await self.post(ws, json.dumps(self.session_msg()))
