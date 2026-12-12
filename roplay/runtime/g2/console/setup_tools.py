@@ -23,7 +23,7 @@ from typing import Any, Dict, List, Optional, Tuple
 
 ID = re.compile(r"^[a-z0-9_]{1,40}$")
 EDITS = "persona_edits.json"
-ORDER = ("default", "rookie", "burnout", "hothead", "synthetic")  # the roster's first cards
+ORDER = ("default", "rookie", "burnout", "hothead", "mateo", "synthetic")  # the roster's first cards
 NOT_CHAT = re.compile(r"speech|asr|parakeet|whisper|mmproj|tts|silero|nemotron", re.I)
 NOT_MAIN = re.compile(r"eagle|assistant|draft|mtp", re.I)
 
