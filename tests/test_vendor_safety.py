@@ -19,6 +19,16 @@ from roplay.runtime.g2 import g2math
 from roplay.runtime.g2 import gesture_player as GP
 from roplay.runtime.g2 import vendor_safety as VS
 
+
+@pytest.fixture(autouse=True)
+def _clear_step_on(monkeypatch):
+    """These tests pin the clear step on (robot_play.yaml require_clearance: off on the robot since 12-12)."""
+    from roplay.runtime.g2 import gesture_player as _GP
+
+    real = _GP.load_config
+    monkeypatch.setattr(_GP, "load_config", lambda *a, **k: {**real(*a, **k), "require_clearance": True})
+
+
 COLLISION = 0x0103040000000002  # MC_SAFETY_COMMON_EXTERNAL_COLLISION
 
 

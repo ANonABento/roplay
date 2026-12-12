@@ -17,6 +17,16 @@ from roplay.social.speech_sight_bench import StubSkills, first_number, score
 from tests.test_gesture_player import _registry, rig  # noqa: F401  (the stubbed GDK rig)
 from tests.test_real_g2 import g2  # noqa: F401
 
+
+@pytest.fixture(autouse=True)
+def _clear_step_on(monkeypatch):
+    """These tests pin the clear step on (robot_play.yaml require_clearance: off on the robot since 12-12)."""
+    from roplay.runtime.g2 import gesture_player as _GP
+
+    real = _GP.load_config
+    monkeypatch.setattr(_GP, "load_config", lambda *a, **k: {**real(*a, **k), "require_clearance": True})
+
+
 CFG = load_session_config()
 RGB = np.full((400, 640, 3), 120, np.uint8)
 

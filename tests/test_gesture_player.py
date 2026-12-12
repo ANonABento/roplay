@@ -16,6 +16,16 @@ from tests.test_real_g2 import FakeArm, _joints, g2  # noqa: F401  (the stubbed 
 
 from roplay.runtime.g2 import gesture_player as GP
 
+
+@pytest.fixture(autouse=True)
+def _clear_step_on(monkeypatch):
+    """These tests pin the clear step on (robot_play.yaml require_clearance: off on the robot since 12-12)."""
+    from roplay.runtime.g2 import gesture_player as _GP
+
+    real = _GP.load_config
+    monkeypatch.setattr(_GP, "load_config", lambda *a, **k: {**real(*a, **k), "require_clearance": True})
+
+
 HEAD = ["idx11_head_joint1", "idx12_head_joint2", "idx13_head_joint3"]
 R_ARM = [f"idx6{i}_arm_r_joint{i}" for i in range(1, 8)]
 
