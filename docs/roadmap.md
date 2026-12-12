@@ -893,6 +893,13 @@ comes from the robot's own logged grasps (A3 grip statistics).
   Reuse the ping-pong track's pose reader (`roplay/rally/pose2d.py`, `human.py`) where it fits. Needs first: gestures
   at a usable speed, rules against false triggers (facing the robot, standing still, a cooldown), and a decision on
   who has the head camera while the robot looks at items.
+- **Console revamp** (user 12-12, future): the UI and the flow are hard to follow. Clearances already done didn't
+  show unless the exact settings (version, space, speed) were picked again. After a restart, a cleared gesture
+  looked uncleared because its rehearsal (memory only, 15 min) was gone. Several gesture versions per name, and a
+  speed setting that exists in code but has no control in Setup. Goal: one obvious path (pick a gesture, see whether
+  it's cleared for the robot and for the talk session, rehearse, play), with the state shown plainly. Clearance
+  shown apart from rehearsal freshness, one gesture library per use (robot session, twin lanes, vendor), and Setup
+  showing every setting the robot runs with (speed mode, persona, scenario, gesture library).
 - **Dance while singing** (idea 12-11, later): the robot dances to a song and sings its lyrics along with it (the
   voice and the gesture player in step with the music).
 - **Aimed gestures: a gesture given a target** (idea 12-10, parked): point, look at, wave at, or nod toward a 3-D
