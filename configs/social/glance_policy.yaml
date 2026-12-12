@@ -13,7 +13,11 @@ skip_when:                # the conversation's own states (voice loop / brain): 
   - deciding              # a decider call is in flight
   - speaking              # the robot is talking (TTS on the same GPU on the Thor)
   - looking               # the eyes' own VLM call (set-of-marks) uses the same server
-quiet_after_s: 1.0        # and not within this long after the last of them ended (a follow-up line is likely)
+quiet_after_s: 15.0       # and not within this long after the last of them ended: the conversation is still on.
+                          # Robot 12-12 at 1.0 s: 46 glances in ~3 min of chat, all "nothing", each ~1 s (max 1.9 s) on the
+                          # one-request-at-a-time Edge-LLM; the person's next turn queued behind them (first reply audio
+                          # 4-6 s against 1.6-3.5 s). The pauses between their turns ran 5-12 s; 15 s spans them. The glance
+                          # is for noticing someone arrive or act, not for the middle of a chat.
 blind_when_arms_move: true  # while a pick / place / gesture moves the robot's arms or head: no glance, and the near
                           # view seen afterwards becomes the reference (the robot moved, not the person). The own-body
                           # mask (near.own_body) covers the robot in view the rest of the time
