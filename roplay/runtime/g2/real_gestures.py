@@ -49,6 +49,22 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    each rehearsed from its join pose (pre-rehearsed by `warm` at the session's pre-rehearsal) and checked by
    check_rehearsal; the chain refuses pieces that do not join, and the joined plan goes through play's checks whole.
    Phase-less clips play as in 3-4, unchanged.
+7. Interruption (character controller M2, plan §2.2 / §2.4). A person's stop BRAKES the gesture to a full stop along
+   its own rehearsed rows within the vendor's acceleration (gesture_player.play, roplay.runtime.g2.brake) and it STAYS
+   there (`stopped`): nothing returns by itself. The next `act` -- `rest` or any gesture -- first leaves the stop by
+   rewinding along the path already played back to the last join pose (`_leave_stop`: the same rows reversed, from
+   rest, within the same acceleration, through every check of a play), then plays as usual from there (rest's way to
+   the start pose, a gesture's own way in). A rewind that cannot be used (too old for its rehearsal, the space looked
+   different, refused by the checks, the robot moved since) is not played: the act is rehearsed from where the robot
+   is, as before M2. Pre-emption: a gesture asked while a phased one plays takes over at the playing one's next join
+   pose (character.yaml `preempt_on`; gesture_player.play's `cut`), not after its whole way out.
+8. Head layers (character controller M3; roplay.runtime.g2.head_layer). A head clip listed for a held gesture
+   (character.yaml `layers`, e.g. nod over thinking) is pre-checked once per (head clip x hold pose) pair in the twin
+   (`precheck_layers`, at the pre-rehearsal: never on a play's path) -- the head moving while the arms hold -- and a
+   passing layer's rows are carried in the held gesture's plan (head_layer.with_layers: checked whole by check_plan,
+   in the tube, every row through RealG2's per-tick checks). Asked while that gesture plays and before its hold ends
+   (`layer`, from the gesture runner), it plays over the hold and the hold goes on. An unchecked or failed pair, or one
+   asked too late, plays after the hold, as before M3 (`requeue`).
 
 Numbers: configs/gestures/robot_play.yaml, configs/gestures/character.yaml.
 """
@@ -58,6 +74,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+
+import numpy as np
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,6 +138,14 @@ class RealGestures:
         self.log: List[Dict[str, Any]] = []
         self._moved_end: Optional[float] = None  # robot clock when the last play that moved ended (settle)
         self.last_class: Optional[str] = None  # the class the last play rehearsed at (`class_now`)
+        self.stopped: Optional[Stopped] = None  # where a person's stop left the robot (M2; module doc, 7)
+        # --- head layers (M3; module doc, 8) ---
+        self.layer_checks: Dict[Tuple, Dict[str, Any]] = {}  # the pairs' verdicts: (hold gesture, head clip, class) ->
+        self._layer_refused: Dict[Tuple, Tuple[Dict[str, Any], float]] = {}  # a refused pair's rehearsal, by its key
+        self._layer_share: Dict[Tuple[str, str], float] = {}  # (held gesture, head clip) -> the share of it that fits
+        self._layer_made: Dict[str, Tuple[Any, List]] = {}  # held gesture -> (its hold piece, layer_manifests' answer)
+        self.layering = None  # head_layer.LayerQueue of the play under way (offers land there), else None
+        self.requeue: Optional[Callable[[str], Any]] = None  # the gesture runner's submit: a layer not played goes there
         self.acts = RealGestureActs(skills, self)
         self._load()
 
@@ -216,11 +242,18 @@ class RealGestures:
 
     def class_now(self) -> str:
         """The speed class a play would rehearse at, without asking the vendor anything (for a pre-rehearsal from a
-        background thread: no GDK service call there, GDK_LOCK_NOTE): the last play's when the session's mode is the
-        operator mode, else the mode's."""
+        background thread: no GDK service call there, GDK_LOCK_NOTE): in the operator mode the last play's, and before
+        the first play vendor_limits when nothing but the contact detection's reading (made at play) stands in its way
+        (GP.vendor_offered) -- the class the play uses with the interlock on (fix 12-12 19:09: the pre-rehearsal ran at
+        envelope while every play rehearsed at vendor_limits); else the mode's. A wrong guess costs only a rehearsal:
+        the play reads the interlock itself and rehearses at the class it plays under (`_play_one`)."""
+        from roplay.factory.gesture.speeds import VENDOR_LIMITS
+
         mode = GP.speed_in_use(self.r)["mode"]
         if mode == "operator" and self.last_class is not None:
             return self.last_class
+        if mode == "operator" and not GP.vendor_offered(self.r, self.cfg):
+            return VENDOR_LIMITS
         return GP.class_for_mode(mode)
 
     # --- the scene ------------------------------------------------------------------------------------------------
@@ -293,6 +326,8 @@ class RealGestures:
         if (vn := use.get("vendor")) and vn.get("why"):
             _log.info("[voice] gesture %s at the session's caps: the vendor's limits are not in use (%s)", name, vn["why"])
         every = list(P.joints)
+        if self.stopped is not None and (rc := self._leave_stop(name, meas, use, beside, answer)) is not None:
+            return rc
         self._settle_after_last()
         for attempt in range(1 + START_RETRIES):
             joints = {j: float(v) for j, v in zip(every, self.r.joint_positions(every))}
@@ -312,7 +347,8 @@ class RealGestures:
             if bad:
                 return answer("refused", f"I won't {name} here: {bad[0]}.", why=bad[0], stage="rehearse",
                               rehearsal={k: res.get(k) for k in ("verdict", "say", "scale", "unsafe", "contacts")})
-            rec = self._stream(name, plan, use, beside, hold=self.hold_for(name) if ph is not None else None)
+            rec = self._stream(name, plan, use, beside, hold=self.hold_for(name) if ph is not None else None,
+                               cut=self.preempt_for() if ph is not None else None, layered=True)
             if rec.get("moved") or (rec.get("abort") or {}).get("kind") != START_ABORT or attempt == START_RETRIES:
                 break
             _log.info("[voice] gesture %s: the robot was not at the rehearsal's start (%s): rehearsing again from "
@@ -320,6 +356,7 @@ class RealGestures:
             self.log.append({"t": round(self.r.now(), 3), "asked": name, "status": "retry", "say": str(rec.get("why"))})
         if rec.get("moved"):
             self._moved_end = self.r.now()
+        self._note_stop(plan, rec, res.get("_at"), meas)
         path = GP.write_record({**rec, "skill": f"{SESSION_SOURCE}/{name}", "rehearsal": {
             k: res.get(k) for k in ("verdict", "scale", "form", "times", "clearance")}}, self.cfg)
         small = {"record": path, "speed": rec.get("speed"), "tracking": rec.get("tracking"), "abort": rec.get("abort"),
@@ -327,6 +364,8 @@ class RealGestures:
         if rec.get("ok"):
             scale = res.get("scale")
             smaller = "" if scale is None or float(scale) >= 1.0 else f" at {float(scale):.0%} of its size"
+            if rec.get("preempted"):
+                small["preempted"] = rec["preempted"]
             return answer("done", f"Did {name}{smaller}.", **small)
         kind = (rec.get("abort") or {}).get("kind")
         if not rec.get("moved"):
@@ -341,9 +380,18 @@ class RealGestures:
             if plan_msg else None
 
     def _stream(self, name: str, plan, use: Dict[str, Any], beside: bool,
-                hold: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+                hold: Optional[Callable[[], bool]] = None, cut: Optional[Callable[[], bool]] = None,
+                layered: bool = False) -> Dict[str, Any]:
         """GP.play `plan` on the robot, the skills' activity saying "gesture:<name>" meanwhile (unless `beside`).
-        `hold`: what keeps a phased gesture in its hold (hold_for)."""
+        `hold`: what keeps a phased gesture in its hold (hold_for); `cut`: what hands it over at a join
+        (preempt_for); `layered`: head clips offered meanwhile (`layer`) play over its hold when the plan carries
+        them (module doc, 8)."""
+        from roplay.runtime.g2.head_layer import LayerQueue
+
+        carried = getattr(plan, "layers", None)  # (a plan made before M3, or a stand-in: none)
+        lq = LayerQueue(carried, on_left=self._requeue) if layered and carried else None
+        self.layering = lq
+        rec: Dict[str, Any] = {}
         prev = getattr(self.sk, "activity", "")
         if not beside:
             try:
@@ -351,9 +399,17 @@ class RealGestures:
             except AttributeError:
                 pass
         try:
-            return GP.play(self.r, plan, self.cfg, use=use, log=lambda s: _log.info("[voice] arm     %s", s),
-                           start_names=plan.names if beside else None, **({"hold": hold} if hold is not None else {}))
+            rec = GP.play(self.r, plan, self.cfg, use=use, log=lambda s: _log.info("[voice] arm     %s", s),
+                          start_names=plan.names if beside else None, **({"hold": hold} if hold is not None else {}),
+                          **({"cut": cut} if cut is not None else {}), **({"layer": lq} if lq is not None else {}))
+            return rec
         finally:
+            if lq is not None:
+                self.layering = None
+                # (not played: queued after this gesture, as before M3 -- unless a person stopped it: dropped, as the
+                # runner drops its queue on a stop)
+                kind = (rec.get("abort") or {}).get("kind")
+                lq.close(hand_back=kind not in ("stop", "deadman", "interrupted", "contact"))
             if not beside:
                 try:
                     self.sk.activity = prev or ""
@@ -400,12 +456,106 @@ class RealGestures:
 
     def hold_for(self, name: str) -> Optional[Callable[[], bool]]:
         """What keeps `name` in its hold: character.yaml `holds` read against the session's voice events (`events`,
-        roplay.social.voice_events). None: it does not hold. No events source: the hold ends at once."""
+        roplay.social.voice_events), never shorter than its `min_hold_s` on the robot's clock unless a `release_on`
+        event comes (fix 12-12 19:11: a short reply let 'thinking' drop ~1 s into its hold, which read as a glitch). A
+        stop still ends it at once (the player's gate and reflex, every tick). None: it does not hold. No events
+        source: the hold ends after min_hold_s (at once without one)."""
         h = (self.char.get("holds") or {}).get(name)
         if not h:
             return None
-        ev = self.events
-        return lambda: ev is not None and ev.keep_holding(h.get("hold_while") or (), h.get("release_on") or ())
+        ev, hold_while, release_on = self.events, h.get("hold_while") or (), h.get("release_on") or ()
+        least = float(h.get("min_hold_s") or 0.0)
+        began: List[float] = []  # (the robot clock at the hold's first tick: one hold per callable, per play)
+
+        def keep() -> bool:
+            if not began:
+                began.append(self.r.now())
+            if least > 0.0 and self.r.now() - began[0] < least:  # (min_hold_s: the pose reads, unless an act waits)
+                released = getattr(ev, "released", None)
+                return not (callable(released) and released(release_on))
+            return ev is not None and ev.keep_holding(hold_while, release_on)
+        return keep
+
+    def preempt_for(self) -> Optional[Callable[[], bool]]:
+        """What hands a phased gesture over at its next join (module doc, 7): character.yaml `preempt_on` read against
+        the voice's events (next_act: another gesture waits). None: no events source or nothing listed."""
+        on = tuple(self.char.get("preempt_on") or ())
+        released = getattr(self.events, "released", None)
+        if not on or not callable(released):
+            return None
+        return lambda: bool(released(on))
+
+    # --- leaving a stop (M2; module doc, 7) ------------------------------------------------------------------------
+    def _note_stop(self, plan, rec: Dict[str, Any], rehearsed_at: Optional[float], meas) -> None:
+        """After a play: where a person's stop left the robot on `plan` (the brake's end, or the last row sent when it
+        held at once), kept as `stopped` until the next act leaves it. Any other end: nothing kept."""
+        ab = rec.get("abort") or {}
+        if plan is None or not rec.get("moved") or ab.get("kind") != "interrupted":
+            return
+        b = rec.get("brake") or {}
+        s = float(b["s_end"]) if b.get("made") else float(ab.get("at_tick") or 0)
+        self.stopped = Stopped(plan, s, float(rehearsed_at or 0.0), self._scene_key(meas))
+        _log.info("[voice] gesture %s stopped at %.2f s of its plan: held there until the next act", plan.gesture,
+                  s * plan.dt)
+
+    def rewind_plan(self, st: "Stopped"):
+        """The plan that leaves the stop `st` (brake.exit_rows from rest: back to the last join, or on along a
+        stopped rewind), or None: no vendor acceleration to time it under, or nothing to rewind (at a join)."""
+        from roplay.runtime.g2 import brake as BR
+
+        p, P = st.plan, self.r.profile
+        acc = BR.accel_caps(P, p.names)
+        if acc is None:
+            return None
+        acc = BR.bound(acc, p.q, p.dt)
+        start = np.array([p.start.get(n, float(p.q[0][i])) for i, n in enumerate(p.names)], float)
+        path = BR.exit_rows(p.q, st.s, p.joins, start, p.rewind)
+        rows = BR.from_rest(path, p.dt, acc, BR.max_brake_ticks(P, p.names, p.dt))
+        if rows is None or not len(rows) or float(np.abs(path - path[0]).max()) <= 0.0:
+            return None
+        base = p.gesture[:-len(REWIND_SUFFIX)] if p.rewind else p.gesture
+        return GP.Plan(list(p.names), p.dt, rows, [[0, "rewind"]], {**p.start, **BR.row_dict(p.names, path[0])},
+                       gesture=f"{base}{REWIND_SUFFIX}", rehearsed=p.rehearsed,
+                       source={**p.source, "rewind_from_s": round(st.s, 4)}, rewind=True)
+
+    def _rewind_refused(self, st: "Stopped", meas) -> Optional[str]:
+        """Why the stop's rewind may not be used (its rows' rehearsal too old, or the space looks different now)."""
+        age = time.time() - st.rehearsed_at
+        if age > float(self.cfg["rehearsal_max_age_s"]):
+            return f"its rehearsal is {age / 60:.0f} min old"
+        if self._scene_key(meas) != st.scene:
+            return "the space around the robot looks different since"
+        return None
+
+    def _leave_stop(self, name: str, meas, use: Dict[str, Any], beside: bool, answer) -> Optional[Receipt]:
+        """Before `name` plays from a stop: rewind to the last join pose (module doc, 7). None: go on with `name` (the
+        rewind played, or it could not be used: `name` is then rehearsed from where the robot is). A Receipt: `name`
+        does not play (stopped again on the way back, or the rewind was cut short)."""
+        st, self.stopped = self.stopped, None
+        if why := self._rewind_refused(st, meas):
+            _log.info("[voice] gesture %s: no rewind out of the stop (%s): rehearsed from where it is", name, why)
+            return None
+        plan = self.rewind_plan(st)
+        if plan is None:
+            _log.info("[voice] gesture %s: nothing to rewind out of the stop (at a join, or no acceleration to time "
+                      "it): rehearsed from where it is", name)
+            return None
+        rec = self._stream(plan.gesture, plan, use, beside)
+        GP.write_record({**rec, "skill": f"{SESSION_SOURCE}/{plan.gesture}"}, self.cfg)
+        self.log.append({"t": round(self.r.now(), 3), "asked": name, "status": "rewind", "say": str(rec.get("why"))})
+        if rec.get("moved"):
+            self._moved_end = self.r.now()
+        if rec.get("ok"):
+            return None
+        if not rec.get("moved"):  # refused before moving (the checks, the start): the old way, from where it is
+            _log.info("[voice] gesture %s: the rewind was refused (%s): rehearsed from where it is", name, rec.get("why"))
+            return None
+        self.stopped = None
+        self._note_stop(plan, rec, st.rehearsed_at, meas)
+        kind = (rec.get("abort") or {}).get("kind")
+        return answer("stopped" if kind in ("stop", "deadman", "interrupted") else "failed",
+                      f"{name} didn't start: the way back from the stop was cut short: {rec.get('why')}",
+                      stage=f"rewind:{kind}", abort=rec.get("abort"))
 
     def warm(self, name: str, meas, joints: Dict[str, float], klass: str) -> Dict[str, Any]:
         """The pre-rehearsal of a phased gesture (gesture_seam.PreRehearse): every piece from `joints` (the way in from
@@ -413,21 +563,25 @@ class RealGestures:
         ph = self.phased(name)
         if ph is None:
             return self._cached(name, meas, joints, klass)[0]
-        res, _plan, bad = self._chained(name, ph, meas, joints, klass)
+        res, _plan, bad = self._chained(name, ph, meas, joints, klass, check_layers=True)
         return {**res, "verdict": res.get("verdict") if not bad else "refused", "why": bad[0] if bad else None}
 
-    def _chained(self, name: str, ph: "Phased", meas, joints: Dict[str, float], klass: str, reuse: bool = True):
+    def _chained(self, name: str, ph: "Phased", meas, joints: Dict[str, float], klass: str, reuse: bool = True,
+                 check_layers: bool = False):
         """(summary, the chained Plan or None, what is wrong: [] when it may be played). Each piece rehearsed (or
         found rehearsed, the piece cache) from where the pieces before it leave the robot -- the way in from `joints`
         (afresh unless `reuse`) -- and checked by check_rehearsal like a whole gesture; then chain.chain, which refuses
-        pieces that do not join."""
+        pieces that do not join. A held gesture then carries its head layers that passed their pre-check (module doc,
+        8): rehearsed now only with `check_layers` (the pre-rehearsal), else only those already checked."""
         from roplay.runtime.g2 import chain as CH
 
         P = self.r.profile
         state = dict(joints)
+        held: Optional[Dict[str, float]] = None  # every joint at the hold (the pose a head layer is checked over)
         parts: List[Tuple[str, Dict[str, Any]]] = []
         times: Dict[str, float] = {}
         info: Dict[str, Any] = {}
+        ats: List[float] = []
         summary: Dict[str, Any] = {"verdict": "pass", "ran": True, "scale": 1.0, "form": "pieces", "times": times,
                                    "pieces": info, "cut": ph.cut.to_json()}
         for label, m in ph.sequence():
@@ -440,8 +594,11 @@ class RealGestures:
                                contacts=res.get("contacts"))
                 return summary, None, [f"its {label.replace('_', ' ')}: {bad[0]}"]
             times[label] = round(plan.duration_s, 2)
+            ats.append(float(res.get("_at") or 0.0))
             parts.append((label, plan_msg))
             state = CH.end_state(state, plan_msg)
+            if label == HOLD_PIECE:
+                held = dict(state)
         try:
             plan = CH.chain(parts, P, float(self.cfg["start_tol_rad"]), ph.hold_rows(parts[0][1]["dt"]), gesture=name,
                             rehearsed=GP.rehearsed_speed(P, klass, None),
@@ -451,7 +608,169 @@ class RealGestures:
             return summary, None, [str(e)]
         if plan.holds:
             times[HOLD_PIECE] = f"up to {ph.hold_s:g}"
+        if held is not None and plan.holds and (self.char.get("layers") or {}).get(name):
+            from roplay.runtime.g2.head_layer import with_layers
+
+            passed = self.precheck_layers(name, ph, meas, held, klass, rehearse=check_layers)
+            plan, left = with_layers(plan, [(c, lp) for c, lp, _ in passed], float(self.cfg["start_tol_rad"]))
+            for c, why in left:
+                self.layer_checks[(name, c, klass)] = {"ok": False, "why": why}
+            ats += [float(r.get("_at") or 0.0) for c, _, r in passed if c in plan.layers]
+            summary["layers"] = {c: v for (g, c, k), v in self.layer_checks.items() if g == name and k == klass}
+            if plan.layers:
+                times["layers"] = {c: round((b - a) * plan.dt, 2) for c, (a, b) in plan.layers.items()}
+        summary["_at"] = min(ats) if ats else None  # (the oldest piece's: what a rewind of this plan is as old as)
         return summary, plan, []
+
+    # --- head layers (M3; module doc, 8; roplay.runtime.g2.head_layer) ----------------------------------------------
+    def layer(self, clip: str) -> bool:
+        """`clip` taken to play over the hold of the gesture under way (the gesture runner asks before queueing it):
+        a cleared head-only gesture whose layer the playing plan carries, offered before its hold ended. False: queue
+        it (it plays after, as before M3)."""
+        lq = self.layering
+        if lq is None or clip not in lq.carried:
+            return False
+        m = self._manifests.get(clip)
+        if m is None or not self.is_cleared(m) or set(m.params.get("parts") or ()) - set(LAYER_PARTS):
+            return False
+        ok = lq.offer(clip)
+        if ok:
+            self.log.append({"t": round(self.r.now(), 3), "asked": clip, "status": "layered", "say": "over the hold"})
+            _log.info("[voice] gesture %s: over the hold of the gesture under way (pre-checked pair)", clip)
+        return ok
+
+    def _requeue(self, clips: List[str]) -> None:
+        """Head clips offered as layers and not played (the hold ended first): after the gesture, as before M3."""
+        for c in clips:
+            _log.info("[voice] gesture %s: the hold ended before it could play over it: queued after", c)
+            if self.requeue is not None:
+                try:
+                    self.requeue(c)
+                except Exception:  # noqa: BLE001 -- a lost nod is never the session's end
+                    _log.exception("[voice] gesture %s could not be queued", c)
+
+    def layer_manifests(self, name: str, ph: "Phased") -> List[Tuple[str, Any, Optional[str]]]:
+        """[(head clip, its layer manifest over `name`'s hold, or None, why not)] for character.yaml `layers[name]`:
+        the head clip's played knots (a phased clip's stroke piece, else its whole tape) as head_layer.layer_deltas
+        over the hold piece's pose (skill.layer_manifest)."""
+        from roplay.factory.gesture.skill import LAYER_SEP, GestureParams, layer_manifest
+        from roplay.factory.gesture.timing import decode
+        from roplay.factory.gesture.retarget import RANGE_EDGE
+        from roplay.runtime.g2.head_layer import LayerRefused, fit_share, layer_deltas
+
+        made = self._layer_made.get(name)
+        if made is not None and made[0] is ph.hold:  # (made once per hold piece: nothing rebuilt on a play's path)
+            return made[1]
+        P = self.r.profile
+        heads = list(P.groups.get("head", []))
+        hold_pose = dict(zip(*_pose_of(ph.hold))) if ph.hold is not None else {}
+        out: List[Tuple[str, Any, Optional[str]]] = []
+        for clip in (self.char.get("layers") or {}).get(name) or []:
+            if ph.hold is None or clip not in self._manifests:
+                out.append((clip, None, "no hold to lay it over" if ph.hold is None else "no such gesture"))
+                continue
+            hp = self.phased(clip)
+            src = hp.stroke if hp is not None else self._manifests[clip]
+            p = GestureParams.model_validate(src.params)
+            least = float(GestureParams.model_validate(self._manifests[clip].params).min_scale)  # (the clip's own:
+            # a piece is made at full size only, skill.piece_manifest)
+            if set(p.parts) - set(LAYER_PARTS):
+                out.append((clip, None, f"it moves {', '.join(sorted(set(p.parts) - set(LAYER_PARTS)))}, not only "
+                                        f"the head"))
+                continue
+            try:  # (a phase-less clip: its whole tape, which starts and ends on its neutral pose, GestureParams)
+                D = layer_deltas(decode(p.knots), p.joints, heads, p.tape_hz)
+                # (smaller when the full clip leaves a head joint's safe range over this hold, as the gesture skill
+                # plays any clip smaller; never under the clip's own min_scale)
+                cols = [i for i, j in enumerate(p.joints) if j in heads]
+                base = np.array([float(hold_pose[p.joints[i]]) for i in cols])
+                share = fit_share(D[:, cols], base, [(lo + RANGE_EDGE, hi - RANGE_EDGE) for lo, hi in
+                                                     (P.safe_range(p.joints[i]) for i in cols)], least)
+                m = layer_manifest(f"{clip}{LAYER_SEP}{name}", src, D * share, ph.hold)
+            except (LayerRefused, ValueError, KeyError) as e:
+                out.append((clip, None, str(e)))
+                continue
+            self._piece_manifests[m.name] = m
+            self._layer_share[(name, clip)] = round(share, 3)
+            out.append((clip, m, None))
+        self._layer_made[name] = (ph.hold, out)
+        return out
+
+    def precheck_layers(self, name: str, ph: "Phased", meas, held: Dict[str, float], klass: str,
+                        rehearse: bool = True) -> List[Tuple[str, Dict[str, Any], Dict[str, Any]]]:
+        """Each (head clip x `name`'s hold pose) pair checked in the twin, once (module doc, 8): the layer rehearsed
+        from `held` (every joint at the hold) at `klass` and judged by check_rehearsal; passes kept in the piece
+        cache, refusals here, both until rehearsal_max_age_s or the pose, scene or class changes. Not `rehearse`
+        (a play's path): only pairs already checked. -> [(head clip, its rehearsed plan dict, its result)] that
+        pass; every verdict in `layer_checks`."""
+        out = []
+        for clip, m, why in self.layer_manifests(name, ph):
+            key3 = (name, clip, klass)
+            if m is None:
+                self.layer_checks[key3] = {"ok": False, "why": why}
+                continue
+            key = self._key(m.name, meas, held, klass)
+            old = self._layer_refused.get(key)
+            if old is not None and time.time() - old[1] <= float(self.cfg["rehearsal_max_age_s"]):
+                continue  # (refused already: never layered, not rehearsed again)
+            hit = self._cache_hit(m.name, meas, held, klass)
+            if hit is None and not rehearse:
+                continue  # (not checked yet: plays after the hold)
+            try:
+                res, plan_msg = hit if hit is not None else self._cached(m.name, meas, held, klass)
+            except Exception as e:  # noqa: BLE001 -- no rehearsal: no layer
+                res, plan_msg = {"verdict": "error", "say": f"{type(e).__name__}: {e}", "_at": time.time()}, None
+            bad = GP.check_rehearsal(res, res.get("_at"), self._plan_of(m.name, plan_msg, klass), self.cfg)
+            self.layer_checks[key3] = {"ok": not bad, "why": bad[0] if bad else None, "at": res.get("_at"),
+                                       "share": self._layer_share.get((name, clip)), "contacts": res.get("contacts"),
+                                       "clearance_violations": res.get("clearance_violations"),
+                                       "min_gap_mm": (res.get("clearance") or {}).get("min_gap_mm"),
+                                       "s": round(len(plan_msg["q"]) * float(plan_msg["dt"]), 2)
+                                       if plan_msg and plan_msg.get("q") else None}
+            if bad:
+                self._layer_refused[key] = (res, float(res.get("_at") or time.time()))
+                _log.info("[voice] gesture %s over %s's hold refused in the twin: %s", clip, name, bad[0])
+                continue
+            out.append((clip, plan_msg, res))
+        return out
+
+    # --- the idle layer (M4; roplay.runtime.g2.idle, roplay.social.idle_layer) --------------------------------------
+    def idle_plan(self, home: Dict[str, float], meas, klass: str, rehearse: bool = True):
+        """The idle's breath around `home` (every arm, torso and head joint where the robot rests), cleared in the twin
+        (idle module doc): the box tour and the breath each rehearsed from `home` at `klass` (or found rehearsed: the
+        piece cache) and judged by check_rehearsal; the tour must reach every corner and the breath stay inside the
+        box. -> idle.IdlePlan; raises idle.IdleRefused with why. Not `rehearse`: only what is cached (None if not)."""
+        from roplay.factory.gesture.timing import TAPE_HZ
+        from roplay.runtime.g2 import idle as ID
+
+        spec = ID.IdleSpec.from_config(self.char)
+        names = ID.names_for(home, self.r.profile)
+        tol = float(self.cfg["start_tol_rad"])
+        made = {}
+        for name, knots, what in ((ID.BOX, ID.box_knots(home, names, spec, TAPE_HZ), "the idle's cleared box"),
+                                  (ID.BREATH, ID.breath_knots(home, names, spec, TAPE_HZ), "the idle's breath")):
+            m = ID.manifest(name, home, names, knots, TAPE_HZ, what)
+            self._piece_manifests[name] = m  # (keyed by its knots: a new home is a new piece, _key)
+            hit = self._cache_hit(name, meas, home, klass)
+            if hit is None and not rehearse:
+                return None
+            res, plan_msg = hit if hit is not None else self._cached(name, meas, home, klass)
+            plan = self._plan_of(name, plan_msg, klass)
+            if bad := GP.check_rehearsal(res, res.get("_at"), plan, self.cfg):
+                raise ID.IdleRefused(f"{what}: {bad[0]}")
+            made[name] = (res, plan)
+        (bres, bplan), (res, fast) = made[ID.BOX], made[ID.BREATH]
+        if not ID.corners_reached(bplan.names, bplan.q, home, spec, tol):
+            raise ID.IdleRefused("the idle's cleared box: the twin's tour did not reach every corner")
+        if bad := ID.out_of_box(fast.names, fast.q, home, spec, tol):
+            raise ID.IdleRefused(f"the idle's breath leaves its cleared box: {bad[0]}")
+        stretch = spec.period_s / max(fast.duration_s, fast.dt)
+        played = ID.slowed(fast, max(1.0, stretch))
+        return ID.IdlePlan(played, fast, max(1.0, stretch), min(float(bres.get("_at") or 0), float(res.get("_at") or 0)),
+                           dict(home), ID.box(home, spec),
+                           {"box_s": round(bplan.duration_s, 2), "breath_rehearsed_s": round(fast.duration_s, 2),
+                            "breath_played_s": round(played.duration_s, 2),
+                            "min_gap_mm": [(r.get("clearance") or {}).get("min_gap_mm") for r in (bres, res)]})
 
     # --- settling after the last gesture (SETTLE_TIMEOUT_WINDOWS) -------------------------------------------------
     def settle_timeout_s(self) -> float:
@@ -488,25 +807,20 @@ class RealGestures:
         made = json.dumps(self.rest_pose(), sort_keys=True) if name == REST and f is None else None
         if name in self._piece_manifests:  # (a piece: what it is made of -- the clip's phase, the rest pose)
             made = json.dumps(self._piece_manifests[name].params.get("knots"), sort_keys=True)
-        return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made,
-                json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str))
+        return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made, self._scene_key(meas))
+
+    @staticmethod
+    def _scene_key(meas) -> str:
+        return json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str)
 
     def _cached(self, name: str, meas, joints: Dict[str, float], klass: str, reuse: bool = True):
         """A passing rehearsal of `name` from `joints` (the cache's within start_tol_rad, unless not `reuse`: the
         retry after a start miss rehearses from the live pose afresh)."""
-        key = self._key(name, meas, joints, klass)
-        tol = float(self.cfg["start_tol_rad"])
-        piece = name in self._piece_manifests
-        cache, size = (self.pieces, int(self.char["piece_cache"])) if piece else (self.cache, int(self.cfg["session_cache"]))
-        hit = cache.get(key) if reuse else None
+        hit = self._cache_hit(name, meas, joints, klass) if reuse else None
         if hit is not None:
-            res, plan = hit
-            start = (plan or {}).get("start") or {}
-            near = all(abs(float(start.get(j, v)) - v) <= tol for j, v in joints.items() if j in start)
-            fresh = time.time() - float(res.get("_at") or 0) <= float(self.cfg["rehearsal_max_age_s"])
-            if near and fresh:
-                cache.move_to_end(key)
-                return hit
+            return hit
+        key = self._key(name, meas, joints, klass)
+        cache, size = self._cache_for(name)
         res, plan = self._rehearse(self.manifest_of(name), meas, joints, klass)
         res["_at"] = time.time()
         if res.get("verdict") == "pass":
@@ -514,6 +828,29 @@ class RealGestures:
             while len(cache) > size:
                 cache.popitem(last=False)
         return res, plan
+
+    def _cache_for(self, name: str):
+        """(the cache `name`'s rehearsals go in, its size): the piece cache for a piece or a layer, else the session's."""
+        if name in self._piece_manifests:
+            return self.pieces, int(self.char["piece_cache"])
+        return self.cache, int(self.cfg["session_cache"])
+
+    def _cache_hit(self, name: str, meas, joints: Dict[str, float], klass: str):
+        """A cached passing rehearsal of `name` from within start_tol_rad of `joints`, fresh enough; else None."""
+        key = self._key(name, meas, joints, klass)
+        cache, _ = self._cache_for(name)
+        hit = cache.get(key)
+        if hit is None:
+            return None
+        res, plan = hit
+        tol = float(self.cfg["start_tol_rad"])
+        start = (plan or {}).get("start") or {}
+        near = all(abs(float(start.get(j, v)) - v) <= tol for j, v in joints.items() if j in start)
+        fresh = time.time() - float(res.get("_at") or 0) <= float(self.cfg["rehearsal_max_age_s"])
+        if not (near and fresh):
+            return None
+        cache.move_to_end(key)
+        return hit
 
     @staticmethod
     def rehearse_in_twin(manifest, meas, joints: Dict[str, float], klass: str) -> Tuple[Dict[str, Any], Optional[Dict[str, Any]]]:
@@ -535,12 +872,35 @@ class RealGestures:
 
 # --- character controller M1 -------------------------------------------------------------------------------------------
 HOLD_PIECE = "hold"
+# What a head layer may move (M3): the head only (the arms and torso hold). = the body lane's layer parts
+# (configs/social/body_language.yaml layer_parts: the head is the one part a gesture may go beside another on).
+LAYER_PARTS = ("head",)
+REWIND_SUFFIX = ":rewind"  # a rewind's plan is named after the gesture it leaves (M2)
+
+
+@dataclass
+class Stopped:
+    """Where a person's stop left the robot (M2): on `plan` at path parameter `s` (rows, a brake's end may fall
+    between two); the oldest rehearsal its rows come from (time.time()) and the scene it was rehearsed in."""
+    plan: Any  # gesture_player.Plan
+    s: float
+    rehearsed_at: float
+    scene: str
 
 
 def load_character_config() -> Dict[str, Any]:
     from roplay.factory.gesture.clip_phases import load_config
 
     return load_config()
+
+
+def _pose_of(m) -> Tuple[List[str], List[float]]:
+    """(joints, values) of a pose manifest's pose (its first knot: skill.pose_manifest holds one pose)."""
+    from roplay.factory.gesture.skill import GestureParams
+    from roplay.factory.gesture.timing import decode
+
+    p = GestureParams.model_validate(m.params)
+    return list(p.joints), [float(x) for x in decode(p.knots)[0]]
 
 
 def library_files(char: Dict[str, Any]) -> Tuple[Dict[str, Path], Path]:
@@ -632,6 +992,10 @@ class RealGestureActs:
         if clip in self.gestures.gestures:
             return self.gestures.play(clip)
         return self._sk.act(clip)
+
+    def layer(self, clip: str) -> bool:
+        """The gesture runner's offer of a head clip over the hold under way (RealGestures.layer, M3)."""
+        return self.gestures.layer(clip)
 
     def __getattr__(self, name: str):
         return getattr(self._sk, name)

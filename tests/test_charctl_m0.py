@@ -161,7 +161,9 @@ def test_a_head_only_gesture_obeys_the_reflex_hold_like_the_arm(rig):  # noqa: F
     robot.reflex = lambda now: calls.append(now) or ("the person said 'stop'" if len(calls) > 40 else None)
     rec = GP.play(robot, plan, _cfg(head_mode="stream"))
     assert not rec["ok"] and rec["moved"] and rec["abort"]["kind"] == "interrupted"
-    assert len(arm.head_stream) == 40  # no head row after the hold
+    # M2: the stop brakes along the plan within the head's vendor acceleration, then holds (no head row after it)
+    b = rec["brake"]
+    assert b["made"] and len(arm.head_stream) == 40 + b["ticks"] and calls[-1] == calls[40]
     robot.reflex = None
 
 

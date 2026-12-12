@@ -78,6 +78,7 @@ def chain(pieces: Sequence[Tuple[str, Dict[str, Any]]], profile, tol: float, hol
     rows: List[List[float]] = []
     stages: List[List[Any]] = []
     holds: List[Tuple[int, int]] = []
+    joins: List[int] = []  # the row each piece begins at (Plan.joins: a stop rewinds to one, a new gesture takes over at one)
     for label, p in pieces:
         if abs(float(p["dt"]) - dt) > 1e-12:
             raise ChainRefused(f"{label} was rehearsed at a {p['dt']} s tick, the chain at {dt} s")
@@ -86,6 +87,7 @@ def chain(pieces: Sequence[Tuple[str, Dict[str, Any]]], profile, tol: float, hol
             raise ChainRefused(f"{label} was rehearsed from a pose {off * 1e3:.1f} mrad away from where the chain "
                                f"leaves the robot ({j}; at most {tol * 1e3:.0f}): it does not join")
         k0 = len(rows)
+        joins.append(k0)
         cols = list(p["names"])
         for r in p.get("q") or []:
             state.update(zip(cols, (float(x) for x in r)))
@@ -101,4 +103,5 @@ def chain(pieces: Sequence[Tuple[str, Dict[str, Any]]], profile, tol: float, hol
             rows.extend([list(rows[-1]) for _ in range(max(0, int(hold_rows) - len(span)))])
             holds.append((k0, len(rows)))
     start = {k: float(v) for k, v in (first.get("start") or {}).items()}
-    return Plan(names, dt, np.asarray(rows, float), stages, start, gesture=gesture, holds=holds, **plan_kw)
+    return Plan(names, dt, np.asarray(rows, float), stages, start, gesture=gesture, holds=holds, joins=joins,
+                **plan_kw)

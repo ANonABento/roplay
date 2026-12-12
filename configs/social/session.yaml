@@ -75,6 +75,16 @@ gesture_not_done_line: "Sorry, I couldn't do that just now."
 # argument, not a tool of its own: same schema cost, and tools.py / the dialects' act speech rule stay as they are.
 rest_rule: "rest = go back to your start pose; only when the person asks you to go back, reset or relax."
 
+# --- the idle layer (character controller M4; roplay.social.idle_layer, numbers in configs/gestures/character.yaml
+# `idle`): a small breathing-like torso and head motion around the rest pose, cleared in the twin first, while no
+# gesture plays and the glance does not need the head. ON in this session only (user 12-12: "default ON for the social
+# session only"); every other session leaves it off (character.yaml idle.enabled: false). $ROPLAY_IDLE=1 / 0 wins. Real
+# robot only (the rehearse-and-check player; the twin arm's body lane has none).
+idle_layer:
+  env: ROPLAY_IDLE
+  default: true
+  nice: 10                     # the idle thread's nice (Linux), = prerehearse.nice: the conversation and the arm first
+
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
 # ~6 s (Mac; more on the Thor) for its twin rehearsal. Uses the player's own reuse (RealGestures._cached).

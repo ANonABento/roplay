@@ -506,6 +506,16 @@ class SightLane:
         self._skipped(now, hs.why, None, None, extra)
         return False
 
+    def wants_head(self, now: float) -> bool:
+        """Does the glance need a still head now (the idle layer gives it up, character controller M4)? Yes once the
+        conversation is quiet: no `skip_when` state and its `quiet_after_s` gap over -- the moments the lane watches the
+        view for a change (user decision 2026-12-10: idle, the glance owns the head). While the conversation runs, the
+        lane takes no glance anyway (NearScheduler: busy / quiet), so the head is free for the idle."""
+        if any(s in self.policy.skip_when for s in self.states()):
+            return False
+        last = self.sched.last_busy
+        return last is None or now - last >= self.policy.quiet_after_s
+
     def turn_over(self, now: float) -> None:
         """A speech turn just ended: the quiet gap after the conversation starts now."""
         self.sched.busy(now)

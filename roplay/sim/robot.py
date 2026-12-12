@@ -27,7 +27,7 @@ from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan, PathBlocked
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.robot import speed_policy
-from roplay.robot.speed_cap import current_cap, link_move_ticks, link_violation
+from roplay.robot.speed_cap import current_cap, link_move_ticks, link_violation, vendor_step_violations
 from roplay.sim.g2_model import GRIP_TORQUE_NM, DamperFeedforward
 from roplay.sim.scene import VISITOR_PARK, Scene, build, build_scene
 from roplay.sim.venue import ROBOT_RADIUS, Pose2D, Venue
@@ -114,6 +114,10 @@ class SimRobot:
         # operator near -> the class speeds and the profile's operator link limit. Read once, here, as RealG2 does,
         # so a rehearsal runs at exactly the speeds its replay will
         self.operator_only: bool = speed_policy.operator_only(self.profile)
+        # None (default): the caps above. {joint: rad/s} (a twin rehearsing at the speed class vendor_limits,
+        # roplay.factory.bench.run.run_gesture): each joint under its own vendor limit and no link-point limit, exactly
+        # as RealG2.use_vendor_limits streams the play that rehearsal is for (speed_cap.current_link_limit is None)
+        self.vendor_caps: Optional[Dict[str, float]] = None
         # None (default): an arm joint's actuator takes its command at once. use_measured_arm_response() (opt-in,
         # hardware twins only): the real arm's command dead time per joint, as {actuator id: [dead_s, [(t, q)]]}
         self._delay: Optional[Dict[int, list]] = None
@@ -307,7 +311,10 @@ class SimRobot:
         bad = position_violations(self.profile, target)
         gov = self.speed_cap
         cap = current_cap(self)  # (the governor's this tick, the operator-only session's, else the NEAR cap)
-        bad += step_violations(self.profile, self._target, target, dt, cap)
+        if self.vendor_caps is not None:  # (each joint under its own vendor limit, as RealG2.servo under them)
+            bad += vendor_step_violations(self.vendor_caps, self._target, target, dt)
+        else:
+            bad += step_violations(self.profile, self._target, target, dt, cap)
         if not bad:  # the link-point speed at NEAR (speed_caps.near_link_speed_m_s), as RealG2 checks it
             names = list(target)
             why = link_violation(self, names, [self._target[n] for n in names], [target[n] for n in names], dt)

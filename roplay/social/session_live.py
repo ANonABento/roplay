@@ -219,7 +219,9 @@ def defer_gestures(brain: SocialBrain, cfg: Dict) -> None:
         from roplay.orchestrator.next.body_lane import load_body_policy
         from roplay.social.gesture_runner import GestureRunner
 
-        brain.runner = GestureRunner(inner.act, load_body_policy(), on_end=brain.gesture_ended)
+        # (layer: a head gesture over the hold of the one under way, when the player carries it -- M3; else None)
+        brain.runner = GestureRunner(inner.act, load_body_policy(), on_end=brain.gesture_ended,
+                                     layer=getattr(inner, "layer", None))
     brain.tb.skills = DeferredActs(inner, brain, cfg, defer=bool(cfg.get("gesture_with_words", True)))
 
     def play(clip: str):
@@ -307,6 +309,7 @@ class SocialLive:
         self.seeing = None  # roplay.social.speech_sight.SeeingDecider (None: speech turns are text only)
         self.gestures = None  # roplay.social.gesture_seam.Gestures
         self._eyes_lock = None  # no eyes' looks in this session (sight_live reads it)
+        self.idle = None  # roplay.social.idle_layer.IdleLayer (character controller M4), when its switch is on
         self.out: Dict[str, Any] = {}
         self.t0 = time.time()
         self._closed = False
@@ -391,6 +394,14 @@ class SocialLive:
             from roplay.social.voice_events import VoiceEvents
 
             h.events = VoiceEvents(next_act=(runner.waiting if runner is not None else lambda: False))
+        if h is not None and hasattr(h, "requeue") and runner is not None:  # (M3: a layer not played goes after)
+            h.requeue = runner.submit
+        # (M4: the idle layer breathes while nothing else owns the body -- session.yaml idle_layer; off for the twin's
+        # body lane, which has no rehearse-and-check player)
+        from roplay.social import idle_layer
+
+        t.idle = idle_layer.attach(t, cfg)
+        t.out["idle"] = t.idle is not None
         log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,
                  ", ".join(t.gestures.names) or f"none ({t.gestures.why})")
         t.out["gestures"] = {"kind": t.gestures.kind, "names": t.gestures.names, "why": t.gestures.why}
@@ -428,6 +439,9 @@ class SocialLive:
         self._closed = True
         if self.sight is not None:
             self.sight.stop()
+        if self.idle is not None:  # (M4) no breath after the session; one under way ends where it was rehearsed to
+            self.idle.close(join_s)
+            self.out["idle_log"] = self.idle.log
         w = getattr(respond, "_worker", None)
         if isinstance(w, threading.Thread) and w.is_alive():
             w.join(join_s)
