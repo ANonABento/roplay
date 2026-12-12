@@ -185,3 +185,25 @@ def test_a_stop_during_the_drop_still_names_the_grip_so_the_next_try_runs(monkey
                    arms=["right"])
     assert not out["ok"] and "discard:release" in out["why"]
     assert out["pick"]["data"]["grip"], out.get("pick")  # the grip it ran with: the next try can avoid it
+
+
+# --- the grip as a commanded force (sketch, off by default; not wired to the robot) -------------------------------
+def test_force_mode_is_off_by_default_and_sizes_a_force_from_the_weight(monkeypatch):
+    from types import SimpleNamespace
+
+    from roplay.motion import squeeze as S
+
+    monkeypatch.delenv("ROPLAY_GRIP_FORCE", raising=False)
+    assert not S.force_mode()
+    can = SimpleNamespace(mass=0.385, mass_std=0.058, friction=0.6, rigidity="rigid", kind="can", aka=[])
+    assert S.for_item(can).force_cmd is None and S.for_item(can).depth_m > 0  # off: the lag-based squeeze, as now
+    monkeypatch.setenv("ROPLAY_GRIP_FORCE", "1")
+    f = S.for_item(can)
+    assert f.depth_m == 0.0  # no squeeze past the stall: the drive holds the force
+    assert f.mu == S.FORCE_MU  # the fitted band's low end, not the item's 0.6
+    assert f.force_n == pytest.approx(4 * 0.443 * (9.81 + 2.0) / 0.8) and f.force_cmd == pytest.approx(f.force_n / 30, abs=1e-4)
+    heavy = S.plan_force(0.55)  # the 0.55 kg bottle: more than the full scale asks
+    assert heavy.force_n == S.FORCE_FULL_SCALE_N and heavy.capped_by == "force full scale" and heavy.force_cmd == 1.0
+    cube = S.plan_force(0.08)
+    assert cube.force_n == pytest.approx(4 * 0.08 * (9.81 + 2.0) / (2 * 0.40)) and 0 < cube.force_cmd < 0.25
+    assert S.plan_force(0.015).force_n == S.FORCE_MIN_N  # an empty can: the floor, not ~1 N

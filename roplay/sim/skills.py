@@ -548,6 +548,16 @@ class SimSkills:
         return {j: v for a in self.P.arms for j, v in zip(self.P.arms[a].joints,
                                                           self.r.joint_positions(self.P.arms[a].joints), strict=True)}
 
+    def _pick_again(self, obj: PerceivedObject) -> Receipt:
+        """A pick's one retry with another grip, through `self.pick(obj)` as anyone calls it (a subclass's or a
+        wrapper's pick(obj) included: they take only the item); the no-further-retry flag rides on the instance,
+        not as an argument (12-12: the miss check's retry passed `_again=False` into vid2sim's wrapper, a TypeError)."""
+        was, self._retrying = getattr(self, "_retrying", False), True
+        try:
+            return self.pick(obj)
+        finally:
+            self._retrying = was
+
     @_receipt_on_error
     def pick(self, obj: PerceivedObject, _again: bool = True) -> Receipt:
         """`_again`: if the hand doesn't get to the grasp point (the fingers never closed, nothing was
@@ -556,6 +566,7 @@ class SimSkills:
         from roplay.motion.grab import grab
 
         t0, r = self.r.now(), self.r
+        _again = _again and not getattr(self, "_retrying", False)  # (a retry's own pick: no retry of its own)
         only, self.only_grip = self.only_grip, None
         avoid = self._avoid(obj)
         skill = retrieve(self.lib, obj.label)
@@ -679,7 +690,7 @@ class SimSkills:
                 self.missed.setdefault(obj.object_id, set()).add(grip_key(opt.name))
                 self._retreat(plan.stance.arm, (obj.object_id,))
                 seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
-                again = self.pick(seen[0] if seen else obj, _again=False)
+                again = self._pick_again(seen[0] if seen else obj)
                 if again.status != "failed":  # held it, or stopped mid-pick (maybe holding): that's the news
                     return again
                 data["retry"] = {"say": again.say, "stage": again.stage}
@@ -771,7 +782,7 @@ class SimSkills:
         if _again and only is None:
             self._retreat(arm, (obj.object_id,))
             seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
-            again = self.pick(seen[0] if seen else obj, _again=False)
+            again = self._pick_again(seen[0] if seen else obj)
             if again.status != "failed":
                 again.data = dict(again.data or {}, probe_retry={"slipped": opt.name, "probe": p})
                 return again

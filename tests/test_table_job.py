@@ -19,6 +19,15 @@ def _where(s, meas, name):
         else "table"
 
 
+def _twin_reads_as_twin(monkeypatch):
+    """RealG2 over a twin standing in for the hardware: the fingers read as the twin's, with no real reading offset
+    (+4.7 mm). Else every stall reads ~5 mm narrower than planned and grab calls it a miss (the narrow-stall miss,
+    12-12; as tests/test_a1.py)."""
+    import roplay.motion.fingers as fingers
+
+    monkeypatch.setattr(fingers, "reading_offset", lambda profile, real=False: 0.0)
+
+
 def test_menu_comes_from_the_table():
     assert table_menu(load(SCENE)) == {"sock roll": "sock roll", "can": "can"}
 
@@ -72,6 +81,7 @@ def test_on_the_robot_code_every_pick_is_rehearsed_first(monkeypatch, tmp_path):
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
     monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test on a fake GDK: no console heartbeat
     monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))  # the robot's grip log goes here
+    _twin_reads_as_twin(monkeypatch)
     m0 = load(SCENE)
     far = ItemMeas(name="cube_0", kind="cube", shape="box", dims=[0.057] * 3, x=0.66, y=0.35, mass=0.05)  # left: out of reach
     meas = TabletopMeas(table=m0.table, bin=m0.bin, items=[m0.item("can_0")] + ([far] if WITH_FAR else []))
@@ -152,6 +162,7 @@ def _real_on_twin(monkeypatch, tmp_path, meas):
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
     monkeypatch.setenv("ROPLAY_NO_DEADMAN", "1")  # a bench test on a fake GDK: no console heartbeat
     monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    _twin_reads_as_twin(monkeypatch)
     hw = SimRobot(scene=to_scene(meas), start_joints=_snapshot_joints(SNAPSHOT), sensor_noise=False)
     gdk = _SimGDK(hw)
     patch_sleep(monkeypatch, g2common, lambda s: None)

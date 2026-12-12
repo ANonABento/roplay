@@ -53,6 +53,37 @@ PROVENANCE = {
 }
 
 
+# --- force mode (12-12 sketch, off by default; NOT wired to the robot) ---------------------------------------------
+# If the OmniPicker grips at a commanded force (the HAL has default_force_data and a 30 N force full scale; whether the
+# GDK takes a force per grasp is open: vendor_assets_thor_1212.md open question 8), the squeeze is a force in newtons
+# from the item's weight, not a depth of command lag, and the lag-based squeeze goes away.
+FORCE_FULL_SCALE_N = 30.0  # ending_range.yaml omnipicker force_full_scale (its comment: the FEEDBACK frame's D4 = 0xFF)
+FORCE_MU = 0.40  # the fitted pad x item friction band's low end (12-05 grip fit: 0.40-0.45)
+FORCE_MIN_N = 3.0  # never less than this (an empty can's ~1 N would read as no grip at all; twin guess)
+
+
+def force_mode() -> bool:
+    """The grip as a commanded force (plan_force): only with env ROPLAY_GRIP_FORCE 1 / on. Off by default."""
+    import os
+
+    return os.environ.get("ROPLAY_GRIP_FORCE", "0").strip().lower() in ("1", "on", "true", "yes")
+
+
+def plan_force(mass_kg: float, mu: Optional[float] = None, rigidity: str = UNKNOWN_RIGIDITY,
+               rigidity_src: str = "") -> Squeeze:
+    """The grip force per finger for an item of `mass_kg` (its band's heavy end): SAFETY x m (g + LIFT_ACCEL) / (2 mu),
+    mu the fitted band's low end (or the item's, if lower), at least FORCE_MIN_N, capped at FORCE_FULL_SCALE_N.
+    depth_m 0: no squeeze past the stall (the drive holds the force). force_cmd: that force as the HAL's 0..1 share of
+    the full scale, ASSUMING the scale is linear (unmeasured: the force gauge, runbook L)."""
+    mu = max(min(float(mu) if mu is not None else FORCE_MU, FORCE_MU), 0.05)
+    need = SAFETY * max(float(mass_kg), 0.0) * (G + LIFT_ACCEL_M_S2) / (2.0 * mu)
+    force, capped = max(need, FORCE_MIN_N), "force mode"
+    if force > FORCE_FULL_SCALE_N:
+        force, capped = FORCE_FULL_SCALE_N, "force full scale"
+    return Squeeze(depth_m=0.0, force_n=force, need_n=need, mass_kg=float(mass_kg), mu=mu, rigidity=rigidity,
+                   rigidity_src=rigidity_src, capped_by=capped, force_cmd=round(force / FORCE_FULL_SCALE_N, 4))
+
+
 def enabled() -> bool:
     """The squeeze past the stall: on unless env ROPLAY_GRIP_SQUEEZE is 0 / off (then the close stops at the first
     stall, as before 12-12)."""
@@ -70,7 +101,10 @@ class Squeeze:
     mu: float
     rigidity: str
     rigidity_src: str
-    capped_by: str  # "" | "rigidity" | "drive" | "thin item"
+    capped_by: str  # "" | "rigidity" | "drive" | "thin item" | "force mode" | "force full scale"
+    # force mode (ROPLAY_GRIP_FORCE, off): the grip force to command, as the HAL's 0..1 share of its full scale
+    # (uniform_*_config default_force_data 0.5; ending_range force_full_scale 30 N). None: position-only (as now)
+    force_cmd: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -151,4 +185,6 @@ def for_item(item, profile=None, end_effector: Optional[str] = None, stall_m: Op
     src = "the scene's"
     if rig not in RIGIDITY_MAX_M:
         rig, src = rigidity_of([item.kind, *(getattr(item, "aka", None) or [])])
+    if force_mode():
+        return plan_force(mass, grip_mu(getattr(item, "friction", None)), rig, src)
     return plan_squeeze(mass, grip_mu(getattr(item, "friction", None)), rig, src, profile, end_effector, stall_m)

@@ -303,3 +303,30 @@ Tests: `test_fingers.py::test_a_grasp_the_floor_holds_back_keeps_its_hold_line_s
 `test_pick_fixes_1212.py::test_a_stop_during_the_drop_still_names_the_grip_so_the_next_try_runs`. Run: fingers,
 grasp_search, pick_fixes, rehearsed_grip, slip_risk, grab_gates, closer_look 63 passed; sim_skills,
 rehearsal_gate, drop_check, tub_bin, stance 51 passed, 1 xfailed, test_stance's two IndexErrors (as before).
+
+## 9. Can the grip force be set per grasp through the GDK? (12-12, Mac only)
+
+**Not answerable from what is on the Mac; nothing found says yes.**
+- Every call site (`runtime/g2/real_g2.py`, `gripper.py`, `home.py`, `gripper_steps.py`, the fakes in the tests) uses
+  `move_end_effector_joint(positions, velocities, group)`: position and velocity, no force or effort argument. No GDK
+  stubs or headers are vendored (`third_party/` holds only the robot model).
+- The HAL copies in `~/roplay_data/gestures/vendor_src/hal/`: `uniform_{left,right}_config.yaml` has
+  `default_force: false`, `default_force_data: [0.5]` (and `default_speed_data: [1.0]`). That is a startup default
+  for the CAN command frame (0x201), switched off. `ending_range.yaml` gives `force_full_scale: 30.0` with the comment
+  "corresponds to feedback frame D4=0xFF", so the 30 N is the *reported* force's scale. Whether the command frame's
+  force byte uses the same scale is not stated.
+- The Thor's skill agents list `control_end_effector` (vendor_assets_thor_1212.md section 6), which may take more than a
+  position.
+
+**Read-only check on the Thor** (no robot call; imports and help text only):
+
+    python3 -c "import agibot_gdk as g; R=g.Robot; print([n for n in dir(R) if any(k in n.lower() for k in ('effector','grip','force','tool'))]); help(R.move_end_effector_joint)"
+    grep -rn -i "force" ~/app/gdk/examples/python | grep -i -E "effector|gripper|tool"; ls ~/app/conf/skill_agents/; grep -n -i -A5 "control_end_effector" ~/app/conf/skill_agents/skill_agents.json
+
+**Sketch in code, off by default and not wired to the robot.** `ROPLAY_GRIP_FORCE=1` turns the squeeze into a force
+(`squeeze.plan_force`): `SAFETY x m (g + a) / (2 mu)` with mu the fitted 0.40 (or the item's, if lower), at least 3 N,
+capped at 30 N; `depth_m` 0 (the lag squeeze is dropped); `force_cmd` = force / 30 as the HAL's 0..1 share. The linear
+scale is an assumption. Full can (0.443 kg heavy end) 26 N = 0.87, cube 0.08 kg 4.7 N, 0.55 kg bottle capped at 30 N.
+Test: `test_pick_fixes_1212.py::test_force_mode_is_off_by_default_and_sizes_a_force_from_the_weight`. If the GDK has
+a force argument, the wiring goes in `RealG2.command_end_effector` and `ParallelGripper.grasp`. The force gauge
+(runbook L) checks the scale.
