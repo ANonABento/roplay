@@ -120,7 +120,7 @@ def _sched(**kw):
 
 
 def test_scheduler_one_rule_gap_cooldown_conversation_first():
-    s = _sched()
+    s = _sched(quiet_after_s=1.0)  # the rules' order at a short quiet gap; the configured gap: the test below
     still, moved = _view(), _view(block=(20, 80, 40, 70), z_block=1.6)
     assert s.step(0.0, lambda: [still]).why == NOTHING_NEARBY  # the first view: the reference
     assert s.step(0.1, lambda: [still]).why == NOTHING_NEARBY
@@ -173,3 +173,9 @@ def test_bench_replay_glances_on_near_change_only():
     assert [g["t"] for g in r["glances"]] == [3.0] and asked == [3.0] and not r["missing"]
     assert replay_near({"file": "y.mp4"}, load_policy(), _cfg(), far, answer)["glances"] == []
     assert within_r({"a": 1.0, "b": 3.0, "c": None}, 2.5, {"a": 1.2, "b": None, "c": 0.5}) == (1, 1)
+
+
+def test_the_quiet_gap_spans_the_pauses_of_a_chat():
+    """Robot 12-12: the person's pauses between turns ran 5-12 s; at a 1 s quiet gap the glance ran in each pause
+    (46 glances in ~3 min, all 'nothing') and the next turn queued behind it on the one-request Edge-LLM."""
+    assert load_policy().quiet_after_s >= 12.0
