@@ -14,6 +14,10 @@ and returns at once; the brain gets a receipt that says it is under way.
   gesture under way is `halted` until it ends: the session's reflex hook reads `halted()` (SocialLive), so the arm and
   the head hold on their next tick, even one that has not started moving yet (still being rehearsed).
 - `on_end(clip, receipt, halted)`: after every gesture (the brain owns up to one that genuinely did not happen).
+- `layer(clip) -> bool` (character controller M3): a head gesture asked while another plays is first offered to that
+  play, to go over its hold (roplay.runtime.g2.head_layer: only a pre-checked pair is taken); taken -> LAYERED, nothing
+  queued (so a held gesture is not let go for it). Not taken: queued as above. One the hold ends before is handed back
+  by the player and queued then.
 
 Tasks are untouched: only `act` goes through here; a fetch still runs in the turn and the next turn waits for it.
 """
@@ -27,7 +31,7 @@ from collections import deque
 from typing import Callable, Deque, Dict, List, Optional, Tuple
 
 log = logging.getLogger("roplay.voice")
-STARTED, QUEUED, DROPPED = "started", "queued", "dropped"
+STARTED, QUEUED, DROPPED, LAYERED = "started", "queued", "dropped", "layered"
 
 
 class GestureRunner:
@@ -36,8 +40,9 @@ class GestureRunner:
 
     def __init__(self, play: Callable[[str], object], policy, *,
                  on_end: Optional[Callable[[str, object, bool], None]] = None,
-                 clock: Callable[[], float] = time.monotonic):
-        self.play, self.policy, self.on_end, self.clock = play, policy, on_end, clock
+                 clock: Callable[[], float] = time.monotonic,
+                 layer: Optional[Callable[[str], bool]] = None):
+        self.play, self.policy, self.on_end, self.clock, self.layer = play, policy, on_end, clock, layer
         self._lock = threading.Lock()
         self._queue: Deque[Tuple[float, str]] = deque()
         self.current: Optional[str] = None
@@ -76,6 +81,8 @@ class GestureRunner:
             same = self._same(clip)
             if self.current in same or any(c in same for _, c in self._queue):
                 verdict, why = DROPPED, f"{clip} is already under way"
+            elif self._layered(clip):
+                verdict, why = LAYERED, f"over {self.current}'s hold"
             else:
                 verdict, why = (QUEUED, f"after {self.current or self._queue[-1][1]}") if (
                     self.current or self._queue) else (STARTED, "the body is free")
@@ -84,6 +91,16 @@ class GestureRunner:
             self.log.append({"t": round(now, 3), "what": verdict, "clip": clip, "why": why})
         log.info("[voice] gesture %s %s (%s)", clip, verdict, why)
         return verdict, why
+
+    def _layered(self, clip: str) -> bool:
+        """(under the lock) `clip` taken by the gesture under way to go over its hold (module doc)."""
+        if self.layer is None or self.current is None or self._queue or self._halt is not None:
+            return False
+        try:
+            return bool(self.layer(clip))
+        except Exception:  # noqa: BLE001 -- an offer that fails: queued, as before
+            log.exception("[voice] gesture %s: the layer offer failed", clip)
+            return False
 
     def stop(self, why: str) -> List[str]:
         """A person's stop: drop the queue and hold the gesture under way (module doc). Returns what was dropped."""

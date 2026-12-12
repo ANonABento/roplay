@@ -219,7 +219,9 @@ def defer_gestures(brain: SocialBrain, cfg: Dict) -> None:
         from roplay.orchestrator.next.body_lane import load_body_policy
         from roplay.social.gesture_runner import GestureRunner
 
-        brain.runner = GestureRunner(inner.act, load_body_policy(), on_end=brain.gesture_ended)
+        # (layer: a head gesture over the hold of the one under way, when the player carries it -- M3; else None)
+        brain.runner = GestureRunner(inner.act, load_body_policy(), on_end=brain.gesture_ended,
+                                     layer=getattr(inner, "layer", None))
     brain.tb.skills = DeferredActs(inner, brain, cfg, defer=bool(cfg.get("gesture_with_words", True)))
 
     def play(clip: str):
@@ -391,6 +393,8 @@ class SocialLive:
             from roplay.social.voice_events import VoiceEvents
 
             h.events = VoiceEvents(next_act=(runner.waiting if runner is not None else lambda: False))
+        if h is not None and hasattr(h, "requeue") and runner is not None:  # (M3: a layer not played goes after)
+            h.requeue = runner.submit
         log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,
                  ", ".join(t.gestures.names) or f"none ({t.gestures.why})")
         t.out["gestures"] = {"kind": t.gestures.kind, "names": t.gestures.names, "why": t.gestures.why}

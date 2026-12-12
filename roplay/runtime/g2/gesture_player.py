@@ -255,6 +255,12 @@ class Plan:
     joins: List[int] = field(default_factory=list)
     # A rewind out of a stop (RealGestures): stopped again part-way, its own way out goes on along it, not back
     rewind: bool = False
+    # Head layers (character controller M3, roplay.runtime.g2.head_layer): {head clip: [first, end) rows} of a head
+    # clip played over a hold's still pose, each rehearsed in the twin from that pose. They sit in the plan's rows
+    # right after their hold span, each followed by one row of the hold pose, so every step into and out of a layer
+    # is a step between two adjacent rows (check_plan checks it; `layer_problems` checks the layout). They are
+    # streamed only when asked during the hold (`ticks`' `layer`), then the hold goes on; otherwise skipped.
+    layers: Dict[str, Tuple[int, int]] = field(default_factory=dict)
 
     @classmethod
     def of(cls, plan: Dict[str, Any], **kw: Any) -> "Plan":
@@ -344,6 +350,7 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
         out.append("it moves the head and an arm together, and neither head_mode is 'stream' nor head_with_arms "
                    "'thread' (robot_play.yaml)")
     out += hold_problems(plan)
+    out += layer_problems(plan)
     seen: set = set()
     for k, row in enumerate(plan.q):
         key = row.tobytes()
@@ -397,6 +404,45 @@ def hold_problems(plan: Plan) -> List[str]:
         if float(np.ptp(plan.q[a:b], axis=0).max()) > 0.0:
             out.append(f"hold span [{a}, {b}) is not one still pose")
     return out
+
+
+def layer_problems(plan: Plan) -> List[str]:
+    """What is wrong with the plan's head layers (Plan.layers): they lie back to back right after one hold span (the
+    first starts on the row after the span), each followed by one row of exactly the span's pose, the next layer
+    starting on the row after that. Then a jump from any row of the span into a layer, and from a layer's end back
+    into the span, is a step between two adjacent rows of the plan, which check_plan checked like every other step."""
+    if not plan.layers:
+        return []
+    spans = sorted(plan.layers.items(), key=lambda kv: kv[1][0])
+    n = len(plan.q)
+    first = spans[0][1][0]
+    hold = next(((h0, h1) for h0, h1 in plan.holds if h1 == first), None)
+    if hold is None:
+        return [f"the head layers do not start right after a hold span (row {first})"]
+    pose = plan.q[hold[1] - 1]
+    out: List[str] = []
+    at = first
+    for name, (a, b) in spans:
+        if a != at or not (a < b < n):
+            out.append(f"layer {name} [{a}, {b}) is not where the layers before it end (row {at})")
+            break
+        if not np.array_equal(plan.q[b], pose):
+            out.append(f"layer {name} [{a}, {b}) is not followed by its hold's pose")
+        at = b + 1
+    return out
+
+
+def layer_region(plan: Plan) -> Optional[Tuple[int, int]]:
+    """[first, end) rows of the head layers (their closing rows included), or None: the stream skips it unless a
+    layer is asked."""
+    if not plan.layers:
+        return None
+    return min(a for a, _ in plan.layers.values()), max(b for _, b in plan.layers.values()) + 1
+
+
+def layer_of(plan: Plan, k: int) -> Optional[Tuple[int, int]]:
+    """The layer span row k is in, else None."""
+    return next(((a, b) for a, b in plan.layers.values() if a <= k < b), None)
 
 
 def hold_end(plan: Plan, k: int) -> Optional[int]:
@@ -703,15 +749,29 @@ def reflex_hold(robot, part: str = "head") -> None:
 
 
 def ticks(plan: Plan, hold: Optional[Callable[[], bool]], rec: Dict[str, Any],
-          cut: Optional[Callable[[], bool]] = None):
+          cut: Optional[Callable[[], bool]] = None, layer=None):
     """The plan's rows to stream, in order: every row, except that inside a hold span (Plan.holds) `hold()` is read
     each tick and False jumps to the row after the span (recorded in rec["holds"]: rows held, the tick it ended); and
     at each join after the first (Plan.joins: where the next piece begins, the last one ended at rest) `cut()` is read
-    and True ends the stream there (pre-emption, M2: another gesture takes over from this join pose; rec["preempted"])."""
+    and True ends the stream there (pre-emption, M2: another gesture takes over from this join pose; rec["preempted"]).
+    Head layers (Plan.layers, M3): `layer.take()` is read on each hold tick; a head clip the plan carries jumps to its
+    rows, then back into the hold as far on as the layer took (the hold's clock runs meanwhile), recorded in
+    rec["layers"]. Rows of layers not asked are skipped. Once the stream is past its last hold, `layer.close()`."""
     k, n = 0, len(plan.q)
     joins = set(plan.joins) if cut is not None else set()
+    region = layer_region(plan)
+    last_hold = max((b for _, b in plan.holds), default=0)
+    playing: Optional[Tuple[int, int, int]] = None  # (first, end, the hold row to go back to): a layer streams
     while k < n:
-        if k in joins and k > 0:
+        if playing is not None and k >= playing[1]:  # the layer's end: back into the hold, its pose again
+            k, playing = playing[2], None
+        if playing is None and region is not None and k == region[0]:
+            k = region[1]  # (no layer asked: past them; the row after has the hold's pose behind it, checked)
+            if k >= n:
+                break
+        if layer is not None and playing is None and k >= last_hold:
+            layer.close()
+        if k in joins and k > 0 and playing is None:
             try:
                 leave = bool(cut())
             except Exception:  # noqa: BLE001 -- an event read never moves anything: the gesture goes on
@@ -720,8 +780,19 @@ def ticks(plan: Plan, hold: Optional[Callable[[], bool]], rec: Dict[str, Any],
                 rec["preempted"] = {"at_row": k, "t_plan": round(k * plan.dt, 3)}
                 return
         yield k
-        end = hold_end(plan, k) if hold is not None and plan.holds else None
-        if end is not None and end > k + 1:
+        end = hold_end(plan, k) if plan.holds and playing is None else None
+        if end is not None and layer is not None and plan.layers:
+            try:
+                name = layer.take()
+            except Exception:  # noqa: BLE001 -- an event read never moves anything: the hold goes on
+                name = None
+            if name in plan.layers:
+                a, b = plan.layers[name]
+                playing = (a, b, min(k + 1 + (b - a), end))  # (the hold row as far on as the layer's ticks)
+                rec.setdefault("layers", []).append({"layer": name, "at_row": k, "rows": b - a})
+                k = a
+                continue
+        if end is not None and hold is not None and end > k + 1:
             try:
                 keep = bool(hold())
             except Exception:  # noqa: BLE001 -- an event read never moves anything: the hold ends
@@ -731,6 +802,8 @@ def ticks(plan: Plan, hold: Optional[Callable[[], bool]], rec: Dict[str, Any],
                 k = end
                 continue
         k += 1
+    if layer is not None:
+        layer.close()
 
 
 def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
@@ -749,13 +822,14 @@ def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
 def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
          head=None, log: Callable[[str], None] = print, use: Optional[Dict[str, Any]] = None,
          start_names: Optional[Sequence[str]] = None, hold: Optional[Callable[[], bool]] = None,
-         cut: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+         cut: Optional[Callable[[], bool]] = None, layer=None) -> Dict[str, Any]:
     """Play `plan` on `robot` (a RealG2, or anything with its interface: servo / end_servo / set_tube /
     joint_positions / profile / gate) -- checks 2 and 3 first, then the stream (module doc, 4). Returns the record
     (module doc, 5): {"ok", "why", "fatal", "moved", ...}. Never raises for a stop or a refusal: it says so.
     `hold()`: read on every tick inside one of the plan's hold spans (Plan.holds); False leaves the span at once (the
     next row streamed is the one after it). None: every row is streamed (a hold to its longest).
     `cut()`: read at each join pose after the first (Plan.joins); True ends the play there, ok (pre-emption, M2).
+    `layer`: a head_layer.LayerQueue -- a head clip asked during a hold plays its pre-checked rows (Plan.layers, M3).
     A stop asked by the session's reflex hook (a person's stop word) BRAKES (`brake_now`, roplay.runtime.g2.brake):
     the rows go on along the plan, slowing to a stop within each joint's vendor acceleration, then hold; the record's
     `brake` says where it stopped (its path parameter: the way out rewinds from there). The gate's STOP, a lost
@@ -870,7 +944,11 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         """Brake along the plan to a stop (module roplay.runtime.g2.brake), then hold: raises Interrupted. The rows go
         through RealG2.servo (every per-tick check, the gate's STOP included) and the head stream's step check; only the
         reflex hook is not read again meanwhile (it asked for this very stop). No brake within its bound: hold at once."""
-        got = BR.brake(plan.q, sent["k"] + 1, sent["before"], plan.dt, acc, brake_max)
+        # (inside a head layer: along its rows only, to its closing row of the hold pose at most -- never on into the
+        # next layer's rows, which were not asked)
+        lay = layer_of(plan, sent["k"])
+        Q = plan.q[:lay[1] + 1] if lay is not None else plan.q
+        got = BR.brake(Q, sent["k"] + 1, sent["before"], plan.dt, acc, brake_max)
         now = robot.now() if hasattr(robot, "now") else time.monotonic()
         if got is None:
             rec["brake"] = {"made": False, "why": why, "at_row": sent["k"]}
@@ -953,7 +1031,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 if th is not None:
                     th.start()
                 try:
-                    for k in ticks(plan, hold, rec, cut):  # (a hold streams its still row: the trip is read every tick)
+                    for k in ticks(plan, hold, rec, cut, layer):  # (a hold streams its still row: the trip is read every tick)
                         if head_err:
                             raise head_err[0]
                         if why := asked_to_stop():
@@ -994,7 +1072,7 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                         time.sleep(clock["next"] - now)
                     clock["next"] = max(clock["next"] + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: no catch up
 
-                for k in ticks(plan, hold, rec, cut):
+                for k in ticks(plan, hold, rec, cut, layer):
                     if why := asked_to_stop():  # a stop word brakes a nod as it brakes an arm
                         brake_now(why, pace)
                     pace()

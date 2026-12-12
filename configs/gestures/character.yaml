@@ -61,8 +61,9 @@ holds:
 
 # --- the piece cache (roplay.runtime.g2.real_gestures: rehearsed pieces kept per session, like session_cache) ---------
 # 5 session gestures x up to 4 pieces (way in, stroke, hold, way out) x 2 speed classes = 40, + a few ways in from other
-# poses. A piece is still re-rehearsed once older than robot_play.yaml rehearsal_max_age_s.
-piece_cache: 48
+# poses (8), + the head layers below (M3: 2 head clips over thinking's hold x 2 classes = 4). A piece is still
+# re-rehearsed once older than robot_play.yaml rehearsal_max_age_s.
+piece_cache: 52
 
 # --- pre-emption (M2, plan §2.4; gesture_player.play's `cut`, real_gestures `preempt_for`) ----------------------------
 # A gesture asked while a phased one plays takes over at the playing one's NEXT JOIN POSE (where its next piece begins:
@@ -70,3 +71,12 @@ piece_cache: 48
 # voice events (next_act: another gesture waits; a repeat of the same gesture is never queued -- the body lane's repeat
 # rule, gesture_runner). The next gesture then starts from that join pose with its own way in. [] : never.
 preempt_on: [next_act]
+
+# --- head layers (M3, plan §2.5; roplay.runtime.g2.head_layer) ----------------------------------------------------------
+# Per held gesture (the session name, one with a `holds` entry): the head-only gestures that may play OVER its hold --
+# the arms and torso stay in the held pose, the head moves -- instead of after it. Each (head clip x hold pose) pair is
+# rehearsed once in the twin at the pre-rehearsal (the thinking hand sits near the chin: the twin's contact and
+# clearance checks decide) and only a passing pair is ever layered; any other plays after the hold, as before M3.
+# nod, shake_head: the two head-only session gestures (nod = the vendor nod's one dip, shake_head the factory clip).
+layers:
+  thinking: [nod, shake_head]

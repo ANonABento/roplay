@@ -703,6 +703,36 @@ def piece_manifest(parent: SkillManifest, phase: str, knots: np.ndarray, profile
     return m.model_copy(update={"entry": PIECE_ENTRY})
 
 
+LAYER_SEP = "__over__"  # a head layer's manifest name: <head gesture>__over__<held gesture> (session names, M3)
+
+
+def layer_manifest(name: str, head: SkillManifest, head_knots: np.ndarray, hold: SkillManifest,
+                   profile: str = PROFILE) -> SkillManifest:
+    """A head clip played over a held pose (character controller M3, roplay.runtime.g2.head_layer): the hold piece's
+    pose (`hold`, a pose_manifest) on every joint it sets, its head joints moved by `head_knots` -- the head clip's
+    own head columns as a change from its first knot, ending at no change (head_layer.layer_deltas) -- on the head
+    clip's tape rate and time scale. Played whole as a piece (PieceSkill: rest to rest from its first knot, which is
+    the hold pose itself) and rehearsed from the hold pose like any piece: the twin sees the head move while the arms
+    and torso hold, so its contact and clearance checks judge the pair (the thinking hand sits near the chin)."""
+    hp, op = GestureParams.model_validate(head.params), GestureParams.model_validate(hold.params)
+    D = np.asarray(head_knots, float)
+    heads = [j for j in hp.joints if j in op.joints]
+    if not heads or D.shape != (len(D), len(hp.joints)):
+        raise ValueError(f"{head.name} moves no joint {hold.name} holds")
+    base = decode(op.knots)[0]
+    knots = np.repeat(base[None], len(D), axis=0)
+    for j in heads:
+        knots[:, op.joints.index(j)] += D[:, hp.joints.index(j)]
+    dur = (len(knots) - 1) / hp.tape_hz
+    tape = Tape(list(op.joints), knots, hp.tape_hz, hp.time_scale, hp.binding, max(dur / hp.time_scale, 1.0 / hp.tape_hz))
+    m = gesture_manifest(name, tape, summary=f"{head.name} over {hold.name}",
+                         parts=sorted(set(op.parts) | set(hp.parts)), neutral=dict(zip(op.joints, base.tolist())),
+                         job=f"layer:{head.name}", min_scale=1.0, profile=profile, core=[0, len(knots) - 1],
+                         span=SPAN_CLIP, origin=dict(hp.origin), source=hp.source, licence=hp.licence,
+                         speed=_track_only(hp.speed), note=f"{head.name}'s head over the held pose of {hold.name}")
+    return m.model_copy(update={"entry": PIECE_ENTRY})
+
+
 class RestSkill(GestureSkill):
     """`rest` (above): the gesture skill's run -- a private twin at the robot's joints, the fit, the guard, the tape
     player -- with one form, the pose as it is (no part of it a change from here: the torso and the head go to the
