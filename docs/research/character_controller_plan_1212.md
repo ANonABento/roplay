@@ -1,0 +1,100 @@
+# Character controller plan (12-12)
+
+Inputs:
+- `character_controller_research_1212.md`: how games and expressive robots do it.
+- `vendor_vs_ours_motion_1212.md`: why AgiBot's wave looks better.
+- The gesture-stack survey of 12-12 (summarised in §1).
+
+Rule over everything: **speed first**. A gesture never delays speech or the next reply.
+
+## 1. Where we are
+
+- **A gesture is one fixed plan:** way in, clip, way out. It is rehearsed whole in the twin, then played.
+  - The ways in and out run at the old `approach` class (0.4 rad/s, rest to rest). That is why a nod takes 8 s and a wave 11 s; the clips themselves are about 3 s and 1.3 s.
+- **`act` is not a job** (`brain_link.NOT_A_JOB`). Any speech holds the arm mid-pose (barge.py:137, real_g2.py:650), and nothing returns it to rest.
+  - Head-only gestures ignore the hold.
+  - The next turn waits for the gesture.
+- **Safety means a whole plan was rehearsed** (`check_rehearsal`, the tube, per-tick checks). A variable-length hold or a live blend has no safe route today.
+- **Layering exists only in the twin** (`body_lane.Overlay`), because one process owns the robot's servo stream.
+- **The vendor wave is one continuous recorded motion:** raise, a side-to-side wave pivoting at the elbow, lower. It takes 3.8 s with bell-shaped speed and no stops. The palm faces forward, the hand is high and in front, and the head and waist add small motion. Every vendor clip starts and ends in one shared stance.
+- **Our wave** is a fore-aft wrist flap with the palm about 43° off. Its two stops and slow joint-line ways take 5.4 of its 7.9 s, and every other joint is frozen.
+
+## 2. Architecture
+
+**One controller in the process that owns the servo stream** (the gesture player's 100 Hz loop). It composes every tick from body-part channels, then sends the result through a limiter and the existing per-tick checks.
+
+```
+brain / voice events ──► controller ──► channels: torso | head | l_arm | r_arm
+ (thinking, speaking,      (state per channel: idle → in → stroke ⟲ → hold ⟲ → out → idle)
+  listening, stop word)              │  + additive head layer (nod over a held arm pose)
+                                     ▼
+                       limiter (vendor envelope: vel / acc per joint)
+                                     ▼
+                       existing checks (step, link point, tube, reflex, gate)
+```
+
+### 2.1 Clips with phases and one stance
+
+- Each clip has `in`, `stroke` (loopable cycles), `hold` (a pose, optionally with small motion) and `out`, plus sync markers (`ready`, `stroke_peak`, `relax`). This is BML's sync points in the shape of Unreal's montage sections.
+- Every clip starts and ends in a **shared social stance**, as the vendor clips do. Any clip can then follow any other with no way in or way out: a motion graph. The ways disappear, and so do 5 of the 8 s.
+- **Library:** the vendor clips are the base (wave, nod, thinking, bow, handRaise, idle_*). Their phases are cut at speed minima.
+  - They stay on the robot and in `~/roplay_data`, not in git; only numbers and source paths go in git.
+  - Our video-to-gesture factory keeps working, but it must pass the criteria in §2.6.
+
+### 2.2 Safety: rehearsed pieces, sequenced at run time
+
+- **Pieces:** each phase is a piece, rehearsed once in the twin from the stance or the preceding join pose. That happens at clearance time, not on every play. At run time the controller only chains pieces whose join poses match (within `start_tol`).
+- **Holds:** a hold is a cleared still pose, safe for any length. Small motion in a hold stays inside a small cleared box around the pose.
+- **Slowing down is free:** playing a cleared piece slower, or decelerating to a stop along it, sweeps the same space. The tube stays valid, so the per-tick checks still apply.
+- **Interruption exit:** a stop part-way through a stroke exits by **rewinding along the path already played** back to the last join pose, then playing `out`. Reversing a cleared path is also inside the swept space. No new plan is needed and nothing is untested.
+
+### 2.3 Hold until an event
+
+- Events come from the voice loop: `thinking` (LLM busy), `speaking` (TTS playing), `listening`, `turn_end`, and the next `act`.
+- Each clip's config maps them to phases. For example, `thinking`:
+  - `in` on LLM start;
+  - `hold` while thinking or speaking;
+  - `out` when speech ends or a new gesture arrives;
+  - a hold of at most `max_hold_s`, with idle sway after `sway_after_s`.
+- Data, not code.
+
+### 2.4 Interruption policy
+
+- **Stop word:** decelerate to a stop within the vendor acceleration, then hold. After `stop_hold_s` of quiet, rewind and go to the stance. The demo-1 session owns full RESET; ask them about the auto-return.
+- **Other speech:** the gesture carries on and the words are answered after it, the way `job_interrupt` already works for tasks. Exception: a gesture still in `in` jumps to `out` if the brain's next `act` replaces it.
+- **Head-only gestures obey stop too.**
+
+### 2.5 Layers
+
+- **Now:** a head layer (nod, shake) added over an arm or torso **hold**.
+  - Arm vs head is pre-checked once per (head clip × hold pose) pair in the twin, and the result cached. The thinking hand sits near the chin, so that pair could collide.
+- **Later:** arm-over-arm and stroke-over-stroke layering, with a run-time self-collision check. That's the "joints as obstacles" problem: parked.
+
+### 2.6 What counts as good motion
+
+These numbers come from the vendor clips and are enforced by the factory and the clip check:
+- no stop inside a gesture (speed above x% of peak between sync points);
+- bell-shaped hand speed in `in` and `out` (a jerk bound);
+- a wave pivots at the elbow side to side, palm facing forward (cos ≥ 0.9), hand above the shoulder and in front;
+- a nod's pitch range is about 0.23 rad (ours is 0.92);
+- secondary motion: small head and waist movement in arm gestures.
+
+## 3. Milestones
+
+| # | What | Why first | Size |
+|---|---|---|---|
+| M0 | Ways in and out at the clip's speed class, not `approach`; `act` becomes a job (stop words stop, other speech doesn't); head-only gestures obey stop; fix the apology line; the next turn never waits for a gesture; a `rest` action (rehearsed way from the current pose to the console start pose) | Gestures 8–11 s → ~3–4 s; no more freezing mid-pose; the LLM can go home after a stop. Small, in today's code | hours |
+| M1 | Phased clip format plus the shared stance; vendor wave, nod, thinking and bow cut into pieces; piece rehearsal and a run-time chainer; `thinking` holds until speech ends | The core of the controller | 1–2 days |
+| M2 | Stop with rewind exit; a new gesture takes over at the next join pose | Interruption done properly | 1 day |
+| M3 | Head layer over arm holds (pair pre-check) | Nod while thinking | 1 day |
+| M4 | Idle layer (breathing sway, glance hand-off); our factory clips held to the §2.6 numbers | Life between gestures | 1–2 days |
+| Later | Arm-over-arm layering with self-collision at run time; motion generated live from the speech audio (RoboGesture-class, ~0.25 s to first motion) | Complex; not needed for the demo | |
+
+Twin first for each milestone, then one robot session at the end of each (batched).
+
+## 4. Decisions (user, 12-12)
+
+1. **Rest pose = the start pose set in the console.** It is not the vendor's stance. Clips join through the rest pose, or through each other's join poses. A vendor clip's own raise and lower get replaced by a dynamic transition from wherever the arm is to the clip's first stroke pose.
+2. **Full vendor speed everywhere, scaled dynamically.** The envelope applies to every phase, transitions included. Context scales it down: the vendor's own rule is 0.5x within 0.3 m of an obstacle or person (`vendor_envelope_1212.md`).
+3. **Vendor clips are the base library** (on the robot and in `~/roplay_data`, out of git). They may be dropped once the factory's own clips pass the §2.6 numbers.
+4. **Stop means a full stop and a hold.** A **`rest` action** is offered to the LLM: a dynamic transition from wherever the robot is to the console's start pose. Any next action likewise blends from the stopped pose to its start, so there's no separate RESET step. Pick-and-place home stays the demo-1 session's (`home.py`).
