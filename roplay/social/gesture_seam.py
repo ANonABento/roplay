@@ -136,7 +136,8 @@ class PreRehearse:
                 break
             every = list(self.robot.profile.joints)
             joints = {j: float(v) for j, v in zip(every, self.robot.joint_positions(every))}
-            klass = GP.class_for_mode(GP.speed_in_use(self.robot)["mode"])
+            cn = getattr(self.rg, "class_now", None)  # (the class the next play rehearses at; no vendor call here)
+            klass = cn() if callable(cn) else GP.class_for_mode(GP.speed_in_use(self.robot)["mode"])
             t0 = self.clock()
             # (a phased gesture, character controller M1: every piece -- the way in from here, the rest from their
             # join poses -- into the player's piece cache; any other: the whole gesture, as before)

@@ -27,6 +27,9 @@
     # entries, timed under the operator mode's vendor envelope (class envelope), gated in the twin like ours:
     python scripts/factory/gesture.py vendor-import [waveOneHand bow_v1 ...] [--force]
         # jobs ~/roplay_data/gestures/jobs_vendor_agibot, manifests ~/roplay_data/gestures/registry_vendor (real_ok false)
+    # the same under the vendor's own limits only (class vendor_limits: no link limit, no 1.5 / 2.0 caps), kept apart:
+    python scripts/factory/gesture.py --speed vendor_limits --root ~/roplay_data/gestures/jobs_vendor_full \
+        --registry ~/roplay_data/gestures/registry_vendor_full vendor-import
 
 With --speed X (not near) the defaults become jobs_X, registry_X and renders_X.
 Jobs live under --root (default ~/roplay_data/gestures/jobs); skills are registered into --registry (default
@@ -587,11 +590,13 @@ def main(argv=None) -> int:
         from roplay.factory.gesture.speeds import ENVELOPE
         from roplay.factory.gesture.vendor import load_config
 
+        klass = ENVELOPE if a.speed == "near" else a.speed  # (--speed vendor_limits: the vendor's limits only)
+
         vroot = Path(a.root).expanduser() if a.root != str(DATA / f"jobs{tag}") else VENDOR_ROOT
         vreg = a.registry if a.registry != str(DATA / f"registry{tag}") else str(VENDOR_REGISTRY)
         rows = []
         for name in a.names or load_config()["import"]:
-            job = make_job(vendor_entry(name), vroot, vreg, speed=ENVELOPE)
+            job = make_job(vendor_entry(name), vroot, vreg, speed=klass)
             st = Runner(job).run(force=a.force)
             print(f"== {job.id}: {st['state']}" + (f" at {st['stopped_at']}: {st['reason'][:300]}" if st["stopped_at"] else ""), flush=True)
             rows.append(row_of(job))

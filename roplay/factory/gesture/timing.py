@@ -223,25 +223,33 @@ def ease_part(knots: np.ndarray, tape_hz: float, a: int, b: int) -> Tuple[np.nda
     w_in = EASE_SLOPE * v_in / peak if v_in > EASE_REST_RAD_S else 0.0
     w_out = EASE_SLOPE * v_out / peak if v_out > EASE_REST_RAD_S else 0.0
     span = tb - ta
+    # (the eases asked for, lengthened by S_BUMP each try; the knots' rounding is taken up afresh each try from these,
+    # never compounded into them: compounded, the way out's ease grew a whole knot a try until the part no longer held
+    # two eases and was played as cut -- the sharpest stop of all; the vendor wave's 0.55 s stroke, 12-12)
+    new, t_first = None, ta
     for _ in range(EASE_TRIES):
-        if (w_in + w_out) / 2 > span:  # (a short part: the eases share it)
-            f = 2 * span / (w_in + w_out)
-            w_in, w_out = w_in * f, w_out * f
-        n = max(MIN_KNOTS, int(np.ceil((span + (w_in + w_out) / 2) * tape_hz - 1e-9)))
+        wi, wo = w_in, w_out
+        if (wi + wo) / 2 > span:  # (a short part: the eases share it)
+            f = 2 * span / (wi + wo)
+            wi, wo = wi * f, wo * f
+        n = max(MIN_KNOTS, int(np.ceil((span + (wi + wo) / 2) * tape_hz - 1e-9)))
         L = n / tape_hz
-        if w_out > 0:  # (the knots are on the tape's clock: the way out's ease takes up what is left of the last knot)
-            w_out = 2 * (L - span) - w_in
+        if wo > 0:  # (the knots are on the tape's clock: the way out's ease takes up what is left of the last knot)
+            wo = 2 * (L - span) - wi
         else:
-            w_in = 2 * (L - span)
-        if w_in + w_out > L:  # (a part too short for two eases: at most MIN_KNOTS knots of the tape; played as cut)
-            return knots[a:b + 1].copy(), ta
-        new = sp(_eased_clock(L, w_in, w_out, ta, tb, np.arange(n + 1) / tape_hz))
+            wi = 2 * (L - span)
+        if wi + wo > L:  # (a part too short for two eases: at most MIN_KNOTS knots of the tape)
+            if new is None:  # (played as cut)
+                return knots[a:b + 1].copy(), ta
+            break  # (the last try that held them)
+        new = sp(_eased_clock(L, wi, wo, ta, tb, np.arange(n + 1) / tape_hz))
         new[0], new[-1] = sp(ta), sp(tb)
+        t_first = ta - 0.5 * wi
         got = float(np.abs(np.diff(servo_samples(new, tape_hz, 1.0 / (tape_hz * FINE)), n=2, axis=0)).max()) * (tape_hz * FINE) ** 2
-        if got <= peak * S_BUMP or (w_in + w_out) / 2 >= span:
+        if got <= peak * S_BUMP or (wi + wo) / 2 >= span:
             break
         w_in, w_out = w_in * S_BUMP, w_out * S_BUMP
-    return new, ta - 0.5 * w_in
+    return new, t_first
 
 
 def scaled(knots: np.ndarray, share: float, about: Optional[np.ndarray] = None) -> np.ndarray:

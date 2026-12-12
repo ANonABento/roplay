@@ -29,6 +29,16 @@ phased: []
 #   vendor_wave_two_hand  ready 38, stroke_peak 39, relax 82, last 122
 cuts: {}
 
+# --- the stroke's cycles (clip_phases.with_cycles; the factory's modular `cycles` idea, modular.cycles_played) --------
+# Per gesture (the session name): play only the stroke's first N cycles, cut at the clip's own cycle boundaries (speed
+# minima back at the stroke's first pose: clip_phases.cycle_bounds). Not listed: every cycle the clip has.
+# nod 1: the vendor nod's stroke is 3 dips over 4.8 s (vendor_vs_ours_motion_1212.md: "3 dips of about 1.3 s each"),
+# which made the session's nod slower than M0's (user 12-12). One dip is one nod: the factory nod the session played
+# through M0 is one stroke (modular.py: no `cycles` for a nod) and read as a nod. Found cut: knots 13..39 of 96 (1.3 s).
+# shake_head: no vendor clip (see `library`): the factory clip, its cycles set by its own params, as before.
+cycles:
+  nod: 1
+
 # --- holds until an event (plan §2.3; roplay.social.voice_events) ------------------------------------------------------
 # Per gesture (the session name): hold its `hold` pose while any `hold_while` event is on, and none of `release_on`;
 # at most `max_hold_s`. Events: thinking (a turn is being written, no words yet), speaking (the reply is being written

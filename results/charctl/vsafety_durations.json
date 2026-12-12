@@ -1,0 +1,525 @@
+{
+ "made": "2026-12-12 02:17",
+ "rest": "M0 start (demo crouch)",
+ "scene": "open",
+ "rows": [
+  {
+   "gesture": "nod",
+   "class": "vendor_limits",
+   "scene": "open",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 13,
+    "stroke_peak": 25,
+    "relax": 39,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 0.39,
+   "stroke_s": 1.35,
+   "hold_s": 0.0,
+   "way_out_s": 0.4,
+   "total_s": 2.14,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.9,
+   "use": "vendor (interlock on)",
+   "cycles": 1
+  },
+  {
+   "gesture": "wave",
+   "class": "vendor_limits",
+   "scene": "open",
+   "clip": "vendor_wave_one_hand",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 30,
+    "stroke_peak": 30,
+    "relax": 41,
+    "last": 84,
+    "source": "auto"
+   },
+   "way_in_s": 1.16,
+   "stroke_s": 0.69,
+   "hold_s": 0.0,
+   "way_out_s": 1.1,
+   "total_s": 2.95,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__stroke.",
+     "factor": 0.9769,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.6,
+   "use": "vendor (interlock on)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "thinking",
+   "class": "vendor_limits",
+   "scene": "open",
+   "clip": "vendor_thinking",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 33,
+    "stroke_peak": 68,
+    "relax": 84,
+    "last": 132,
+    "source": "auto"
+   },
+   "way_in_s": 1.14,
+   "stroke_s": 2.65,
+   "hold_s": "0-20",
+   "way_out_s": 1.18,
+   "total_s": 4.97,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__stroke.",
+     "factor": 1.0,
+     "binds": "acc"
+    },
+    "hold": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__hold.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 2.2,
+   "use": "vendor (interlock on)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "bow",
+   "class": "vendor_limits",
+   "scene": "open",
+   "clip": "vendor_bow_v2",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 37,
+    "stroke_peak": 45,
+    "relax": 52,
+    "last": 104,
+    "source": "auto"
+   },
+   "way_in_s": 1.26,
+   "stroke_s": 1.23,
+   "hold_s": 0.0,
+   "way_out_s": 1.3,
+   "total_s": 3.79,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__stroke.",
+     "factor": 1.5309,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.7,
+   "use": "vendor (interlock on)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "shake_head",
+   "class": "vendor_limits",
+   "scene": "open",
+   "clip": "shake_head",
+   "verdict": "pass",
+   "why": null,
+   "phased": false,
+   "way_in_s": 0.36,
+   "stroke_s": 1.22,
+   "hold_s": 0.0,
+   "way_out_s": 0.36,
+   "total_s": 1.94,
+   "rehearse_wall_s": 0.6,
+   "use": "vendor (interlock on)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "nod",
+   "class": "vendor_limits",
+   "scene": "open",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 0,
+    "stroke_peak": 0,
+    "relax": 96,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 0.39,
+   "stroke_s": 4.8,
+   "hold_s": 0.0,
+   "way_out_s": 0.39,
+   "total_s": 5.58,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.5,
+   "use": "vendor (interlock on)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "nod",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 13,
+    "stroke_peak": 25,
+    "relax": 39,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 0.4,
+   "stroke_s": 1.35,
+   "hold_s": 0.0,
+   "way_out_s": 0.41,
+   "total_s": 2.16,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.3,
+   "use": "operator (interlock off)",
+   "cycles": 1
+  },
+  {
+   "gesture": "wave",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_wave_one_hand",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 30,
+    "stroke_peak": 30,
+    "relax": 41,
+    "last": 84,
+    "source": "auto"
+   },
+   "way_in_s": 1.88,
+   "stroke_s": 0.82,
+   "hold_s": 0.0,
+   "way_out_s": 1.76,
+   "total_s": 4.46,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__stroke.",
+     "factor": 1.1676,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.7,
+   "use": "operator (interlock off)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "thinking",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_thinking",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 33,
+    "stroke_peak": 68,
+    "relax": 84,
+    "last": 132,
+    "source": "auto"
+   },
+   "way_in_s": 1.69,
+   "stroke_s": 2.89,
+   "hold_s": "0-20",
+   "way_out_s": 1.78,
+   "total_s": 6.36,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__stroke.",
+     "factor": 1.0894,
+     "binds": "speed"
+    },
+    "hold": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__hold.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 2.1,
+   "use": "operator (interlock off)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "bow",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_bow_v2",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 37,
+    "stroke_peak": 45,
+    "relax": 52,
+    "last": 104,
+    "source": "auto"
+   },
+   "way_in_s": 1.48,
+   "stroke_s": 1.23,
+   "hold_s": 0.0,
+   "way_out_s": 1.61,
+   "total_s": 4.32,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__stroke.",
+     "factor": 1.5309,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.5,
+   "use": "operator (interlock off)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "shake_head",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "shake_head",
+   "verdict": "pass",
+   "why": null,
+   "phased": false,
+   "way_in_s": 0.37,
+   "stroke_s": 1.22,
+   "hold_s": 0.0,
+   "way_out_s": 0.38,
+   "total_s": 1.97,
+   "rehearse_wall_s": 0.5,
+   "use": "operator (interlock off)",
+   "cycles": "all"
+  },
+  {
+   "gesture": "nod",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 0,
+    "stroke_peak": 0,
+    "relax": 96,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 0.39,
+   "stroke_s": 4.8,
+   "hold_s": 0.0,
+   "way_out_s": 0.39,
+   "total_s": 5.58,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.4,
+   "use": "operator (interlock off)",
+   "cycles": "all"
+  }
+ ]
+}

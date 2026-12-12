@@ -266,7 +266,10 @@ def current_cap(robot) -> float:
 def current_link_limit(robot) -> Optional[float]:
     """The link-point speed limit (m/s) a robot enforces right now, None for none: its governor's (NEAR:
     `near_link`, CLEAR: none), or the profile's `speed_caps.near_link_speed_m_s` without a governor (every
-    robot is at NEAR then: demo 1)."""
+    robot is at NEAR then: demo 1). None while the robot plays under the vendor's own limits (`robot.vendor_caps`
+    set: RealG2.use_vendor_limits, an operator-mode gesture with the vendor's contact detection on, user 12-12)."""
+    if getattr(robot, "vendor_caps", None) is not None:
+        return None
     gov = getattr(robot, "speed_cap", None)
     if gov is not None:
         gov.limit_at(robot.now())
@@ -553,6 +556,20 @@ def link_violation(robot, names: Sequence[str], prev: Sequence[float], target: S
 
 
 LINK_SHARE = 0.98  # of the link limit: a planned tick steps no more (the robot's check refuses > 1.0 x)
+
+
+def vendor_step_violations(caps, current, target, dt: float) -> List[str]:
+    """The per-joint step rule under the vendor's own limits (RealG2.use_vendor_limits): joints of `target` that move
+    faster than their own cap in `caps` ({joint: rad/s}) over dt seconds; a joint without a cap may not move at all."""
+    out = []
+    for n in target:
+        c = caps.get(n)
+        d = float(target[n]) - float(current[n])
+        lim = (0.0 if c is None else float(c)) * dt + 1e-9
+        if abs(d) > lim:
+            out.append(f"{n} step {d:+.4f} rad in {dt * 1e3:.0f} ms exceeds {lim:.4f}"
+                       + ("" if c is not None else " (no vendor limit for it)"))
+    return out
 
 
 def link_move_ticks(robot, names: Sequence[str], q0: Sequence[float], q1: Sequence[float], ticks: int,

@@ -139,6 +139,61 @@ def cut_phases(knots: np.ndarray, tape_hz: float) -> PhaseCut:
     return PhaseCut(ready, peak, relax, last, AUTO).checked()
 
 
+# --- the stroke's cycles (character.yaml `cycles`) --------------------------------------------------------------------
+def cycle_bounds(knots: np.ndarray, tape_hz: float, cut: PhaseCut) -> List[int]:
+    """The stroke's cycle boundaries, knots in [ready, relax]: where the motion is at a speed minimum (`candidates`)
+    AND back at the stroke's first pose (within RETURN_RATIO of the stroke's farthest excursion from it: the same bar
+    that tells a nod's dips from a transport). A run of such knots is one boundary: the run the stroke starts in ends at
+    its last knot (where the motion leaves), the run it ends in at its first (where the motion arrives), any other at
+    its slowest knot. Cycle k is bounds[k] .. bounds[k + 1]; a stroke that never comes back has one cycle
+    [ready, relax]. Nothing here knows a gesture (the vendor nod: 3 dips, bounds 13 / 39 / 63 / 90 of 96)."""
+    K = np.asarray(knots, float)
+    a, b = cut.span(STROKE)
+    if b <= a:
+        return [a, b]
+    s = speed_profile(K, tape_hz)
+    d = np.abs(K[a:b + 1] - K[a]).max(axis=1)
+    top = float(d.max())
+    back = [k for k in candidates(s) if a < k < b and top > 0 and d[k - a] <= RETURN_RATIO * top]
+    runs: List[List[int]] = []
+    for k in back:
+        if runs and k == runs[-1][-1] + 1:
+            runs[-1].append(k)
+        else:
+            runs.append([k])
+    first, last, inner = a, b, []
+    for r in runs:
+        if r[0] == a + 1:  # still at the stroke's start: the cycle starts where the motion leaves
+            first = r[-1]
+        elif r[-1] == b - 1:  # still at its end: the last cycle ends where the motion arrives
+            last = r[0]
+        else:
+            inner.append(min(r, key=lambda k: float(s[k])))
+    return [first, *inner, last]
+
+
+def cycles_in(knots: np.ndarray, tape_hz: float, cut: PhaseCut) -> int:
+    """How many cycles the stroke has (`cycle_bounds`)."""
+    return len(cycle_bounds(knots, tape_hz, cut)) - 1
+
+
+def with_cycles(cut: PhaseCut, knots: np.ndarray, tape_hz: float, cycles: Optional[int]) -> PhaseCut:
+    """The cut with its stroke cut to its first `cycles` cycles (`cycle_bounds`), the way the factory's modular clips
+    play N of the person's cycles (roplay.factory.gesture.modular.cycles_played: 1 .. what the clip did). The stroke
+    then starts and ends at its own boundaries (speed minima back at its first pose), so its ends still match.
+    None, or as many as the clip has (or more): the cut as it is."""
+    if cycles is None:
+        return cut
+    bounds = cycle_bounds(knots, tape_hz, cut)
+    n = max(1, min(int(cycles), len(bounds) - 1))
+    if n >= len(bounds) - 1:
+        return cut
+    ready, relax = bounds[0], bounds[n]
+    K = np.asarray(knots, float)
+    peak = ready + int(np.argmax(np.abs(K[ready:relax + 1] - K[ready]).max(axis=1)))  # (as cut_phases: the farthest)
+    return PhaseCut(ready, peak, relax, cut.last, cut.source).checked()
+
+
 def load_config(path: Path | str = CONFIG) -> Dict[str, Any]:
     import yaml
 

@@ -376,6 +376,8 @@ def saved_speed(speed: Mapping[str, Any], profile=None) -> Optional[float]:
         return float(P.speed_classes.get(klass).vel_rad_s)
     if klass == speeds.ENVELOPE and P.gesture_envelope is not None:
         return float(speeds.envelope_top(P))
+    if klass == speeds.VENDOR_LIMITS and P.gesture_envelope is not None:
+        return float(speeds.vendor_limits_top(P))
     return None
 
 
