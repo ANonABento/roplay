@@ -374,6 +374,11 @@ class RealGestures:
             return self._phased[key]
         p = GestureParams.model_validate(m.params)
         cut = phases_of(m.name, p, self.char)
+        if cut.source != NONE and (n := (self.char.get("cycles") or {}).get(name)) is not None:
+            from roplay.factory.gesture.clip_phases import with_cycles
+            from roplay.factory.gesture.timing import decode
+
+            cut = with_cycles(cut, decode(p.knots), float(p.tape_hz), int(n))  # character.yaml `cycles`
         ph = None if cut.source == NONE or not rest else make_phased(name, m, cut, rest, self.r.profile,
                                                                       (self.char.get("holds") or {}).get(name))
         if ph is not None:
