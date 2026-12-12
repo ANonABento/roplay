@@ -22,7 +22,8 @@ RNG = np.random.default_rng(3)
 
 
 def _fit(p, **kw):
-    return fit_shape(p, TABLE, EYE, edge_px=1.0, depth_fx=FX, box_edge_px=0.0, superquadric=False, **kw)
+    return fit_shape(p, TABLE, EYE, edge_px=O.EDGE_PX, depth_fx=FX, box_edge_px=0.0, superquadric=False,
+                     rim_edge_px=O.RIM_EDGE_PX, **kw)
 
 
 def _cyl_front(cx, cy, r, h, noise=0.002, n=600):

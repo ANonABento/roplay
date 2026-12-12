@@ -59,11 +59,13 @@ SAME_MASK_IOU = 0.5
 ERODE_PX = 2
 SIL_TRIM = 2.0  # % of a silhouette's points trimmed at each side: real edges have stray points (0.5 % let
 #                them in: cans read 58-78 mm and two failed the cylinder test)
-EDGE_PX = 1.0  # depth pixels given back at each edge of a round thing's silhouette (the flying-pixel filter drops
-#                one). Retuned 12-04 under the registered reading (depth on the colour grid, fx 305.5) on the real
-#                looks: 13 cans (6.6 cm; 10 a1/live at 0.72-0.86 m, the tape snaps at 0.8-1.25 m) read 59-67 mm at
-#                demo range and 66-74 at 1.0-1.25 m with 1.0 (mean -0.6 mm); 0.5 read 3.4 mm narrow. The loss
-#                changes with range (narrow near, wide far); one number is the compromise
+EDGE_PX = 0.0  # depth pixels given back at each edge of a round thing's silhouette, on top of the trim's own bias
+#                (sil_width). 12-12 (docs/research/eyes_fit_1212.md): the 2-98 % silhouette of the 12-11 mat's can
+#                (6.6 cm, 36 views at 0.76-0.90 m) is 63.5 mm median = 0.96 x 66, exactly the trim's shrink of an
+#                even spread; the old 1.0 px give-back (12-04) on top read 69-75 mm. 0: the trim's bias alone
+RIM_EDGE_PX = 1.0  # the same for an open top's rim (_rim_circle): a thin lip seen edge-on at its sides loses more
+#                    (the 12-11 paper cup, lip 9.1 cm, reads 8.1-9.3 with 1.0); the rim's points crowd its ends, so
+#                    the trim costs it little
 BOX_EDGE_PX = 0.0  # the same for a box's sides measured on its top face: the 7.5 cm cube (5 eyes looks + 2 a1/live,
 #                    saved masks) reads 72.7-75.8 mm with 0, 75-78 with 0.5, 78-81 with 1 (the top face's near and
 #                    side edges run on into the faces below: no depth jump, nothing dropped)
@@ -98,6 +100,16 @@ HOLLOW_SHARE = 0.2  # share of the low points seen through the top, with a top t
 #                     look, under a round face). From a camera above, a solid's top hides what is under it
 UNSEEN_LOW = 0.03  # m: the lowest point depth saw on a region this far over its surface: depth missed its lower part
 #                    (a clear body under a cap, a black base): its prompt box reaches down to the table (_column_box)
+OPEN_TOP_PCT = 98.0  # an open top's height: this percentile of its points' heights. A rim is a thin edge over a
+#                     wall going down: the top face's 75th percentile of the top band sits on the inner wall under
+#                     it (the 12-11 cup, 11.0 cm, read 10.2-10.5); the 98th reads 10.4-11.4
+COLOUR_EDGE_PX = 0.0  # pixels given back to the colour mask's width (colour_width): SAM 3's mask edge already sits on
+#                       or past the thing's edge (12-11 mat: the 6.1 cm clear bottle read 6.6-7.2 with 1 px given
+#                       back; the can's mask, depth aside, 6.7-7.3 for 6.6), so nothing is given back
+MASK_OVER_TOP = 0.5  # share of the mask's pixels whose rays pass over the thing's top at its centre: over this, the
+#                      mask took in what lies behind it (a shadow: the 12-04 cube's mask, 0.66, read 9.7 cm), and its
+#                      width is no measure of the thing. A clear bottle 0.07-0.10, a box seen from above ~0.37
+SPLIT = True  # split_merged: one mask over two things standing together
 COVER_MIN = 0.5  # share of the colour mask's pixels (eroded ERODE_PX) depth has a point of the thing on: under this,
 #                  depth missed most of what the mask holds and the footprint comes from the mask (colour_place)
 
@@ -507,6 +519,33 @@ def colour_place(sil: Tuple[np.ndarray, np.ndarray], surface_z: float, top_z: fl
     return c, float(w)
 
 
+SIL_KEEP = 1 - 2 * SIL_TRIM / 100  # share of an even spread's width its SIL_TRIM..100-SIL_TRIM percentiles span
+
+
+def sil_width(lo: float, hi: float) -> float:
+    """A silhouette's width from its SIL_TRIM and 100-SIL_TRIM percentiles across the line of sight. Seen from the
+    front, an upright thing's points (or pixels) spread evenly across its width, so the trimmed span is SIL_KEEP of
+    it (0.96: 2.6 mm short on a 6.6 cm can); the trim keeps the stray edge points out, this gives its bias back."""
+    return (hi - lo) / SIL_KEEP
+
+
+def over_top(sil: Tuple[np.ndarray, np.ndarray], p: np.ndarray, surface_z: float, top: float, top_xy: np.ndarray,
+             eye: np.ndarray) -> float:
+    """Share of the mask's rays (`sil`) that meet the upright plane through the thing (its top face's middle, else its
+    points', square to the line of sight) over its top + 1 cm: what of the mask lies behind the thing, not on it
+    (MASK_OVER_TOP). 0 when no ray meets the plane."""
+    o, d = sil
+    c = top_xy.mean(0) if len(top_xy) >= TOP_MIN_PTS else p[:, :2].mean(0)
+    dv = c - np.asarray(eye[:2], float)
+    dv /= max(1e-9, np.linalg.norm(dv))
+    den = d[:, :2] @ dv
+    ok = np.abs(den) > 1e-6
+    t = np.where(ok, ((c - o[:2]) @ dv) / np.where(ok, den, 1.0), -1.0)
+    z = o[2] + t * d[:, 2] - surface_z
+    sel = t > 0
+    return float((z[sel] > top + 0.01).mean()) if sel.any() else 0.0
+
+
 def choose_superquadric(sq: Optional[Dict], prim_rms: Optional[float], tol: float) -> bool:
     """The fit criterion between the primitives and the superquadric (its fit_rms: seen points to the
     fitted surface, before the never-too-small grow). Kept when it fits within SQ_TOL x the primitives'
@@ -524,7 +563,8 @@ def choose_superquadric(sq: Optional[Dict], prim_rms: Optional[float], tol: floa
 
 def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None, edge_px: float = 0.0,
               depth_fx: Optional[float] = None, box_edge_px: Optional[float] = None, superquadric: bool = True,
-              sil: Optional[Tuple[np.ndarray, np.ndarray]] = None, cover: float = 1.0) -> Dict:
+              sil: Optional[Tuple[np.ndarray, np.ndarray]] = None, cover: float = 1.0,
+              rim_edge_px: Optional[float] = None) -> Dict:
     """Shape of one object's points. `eye`: the camera's position (depth sees the side facing it).
     `edge_px`: pixels lost at each silhouette edge (the scene layer's flying-pixel filter drops one
     at every depth jump), given back to the width at the object's range; `box_edge_px` the same for
@@ -537,6 +577,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     mask (colour_place).
     Returns shape, pose, extents, rms, hull (points), roundness (superquadric), fits (each tier's rms)."""
     depth_fx = _depth_fx() if depth_fx is None else depth_fx
+    rim_edge_px = edge_px if rim_edge_px is None else rim_edge_px
     h = p[:, 2] - surface_z
     top, top_xy = _top_face(p, surface_z)
     outline, _ = _top_outline(top_xy)  # the top's outline: a disc or a rectangle (the head looks down on items)
@@ -557,7 +598,8 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     top_band = p[h > top - TOP_BAND, :2]
     open_top = outline is None and seen_through_top(p, h, top) > HOLLOW_SHARE and _rim_not_front(top_band, eye)
     if open_top:
-        c, r, rms = _rim_circle(top_band, eye, edge_px * px_m)
+        c, r, rms = _rim_circle(top_band, eye, rim_edge_px * px_m)
+        top = float(np.percentile(h, OPEN_TOP_PCT))  # (the rim's edge, not the wall under it)
         if 0.012 < r < 0.09 and rms < tol:
             out["cylinder"] = dict(pose=(float(c[0]), float(c[1]), surface_z + top / 2, 0.0), extents=(2 * r, 2 * r, top),
                                    rms=rms)
@@ -570,7 +612,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
         side = np.array([-dv[1], dv[0]])
         along, across = band[:, :2] @ dv, band[:, :2] @ side
         lo, hi = np.percentile(across, [SIL_TRIM, 100 - SIL_TRIM])
-        r_sil = (hi - lo) / 2 + edge_px * px_m
+        r_sil = sil_width(lo, hi) / 2 + edge_px * px_m
         mid = np.abs(across - (lo + hi) / 2) < r_sil / 2
         front = float(np.percentile(along[mid] if mid.sum() > 5 else along, 5))
         c = (front + r_sil) * dv + (lo + hi) / 2 * side
@@ -615,7 +657,7 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
     # sight is its diagonal (12-11 mat: the cube turned 45 deg at 0.94 m was a 7.9-8.3 cm "cylinder", its top too
     # sparse for the outline to see corners and its two faces a V that arcs enough)
     if "cylinder" in out and "box" in out and not open_top and out["cylinder"]["rms"] >= DIAGONAL_FIT * out["box"]["rms"] \
-            and out["cylinder"]["extents"][0] - 2 * edge_px * px_m > DIAGONAL * max(out["box"]["extents"][:2]):
+            and (out["cylinder"]["extents"][0] - 2 * edge_px * px_m) * SIL_KEEP > DIAGONAL * max(out["box"]["extents"][:2]):
         del out["cylinder"], surf_rms["cylinder"]
     fits = {k: round(float(v["rms"]), 5) for k, v in out.items()}
     kind = None
@@ -652,16 +694,17 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
             res["hull"] = q[ConvexHull(q).vertices]
         except Exception:  # flat or degenerate
             res["hull"] = None
-    if sil is not None and eye is not None and cover < COVER_MIN and small and not open_top and res["shape"] != "superquadric":
+    if sil is not None and eye is not None and cover < COVER_MIN and small and not open_top and res["shape"] != "superquadric" \
+            and over_top(sil, p, surface_z, top, top_xy, eye) <= MASK_OVER_TOP:
         # depth saw little of what the colour mask holds (a clear bottle's body: 12-11 mat, it read as its 3.9 cm cap,
         # the body is 6.1): the width from the mask, the height depth's top; the centre under the top face depth saw.
         # Hand-sized things only (the bin's mask holds its inside too: depth covers 0.46 of it, 12-05)
         # (a cap, a lid: the mask's bottom edge on a clear base stops ~1 cm short of the table), else the mask's
         c = top_xy.mean(0) if len(top_xy) >= TOP_MIN_PTS else None
         if c is None:
-            cp = colour_place(sil, surface_z, surface_z + top, eye, np.asarray(res["pose"][:2]), px_m)
+            cp = colour_place(sil, surface_z, surface_z + top, eye, np.asarray(res["pose"][:2]), COLOUR_EDGE_PX * px_m)
             c = None if cp is None else cp[0]
-        cw = None if c is None else colour_width(sil, c, eye, surface_z, surface_z + top, px_m)
+        cw = None if c is None else colour_width(sil, c, eye, surface_z, surface_z + top, COLOUR_EDGE_PX * px_m)
         if cw is not None:
             (x, y), w = c, cw[0]
             kind = "cylinder" if res["shape"] == "cylinder" or outline == "round" else "box"
@@ -706,7 +749,8 @@ def fit_seen(view: SceneView, p: np.ndarray, surface_z: float, mask: Optional[np
     """fit_shape as a look does it: the head camera's eye, its edge give-backs and pixel size, the mask's rays and
     how much of the mask depth covers."""
     return fit_shape(p, surface_z, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX,
-                     superquadric=superquadric, sil=mask_rays(view, mask), cover=depth_cover(view, mask, p))
+                     superquadric=superquadric, sil=mask_rays(view, mask), cover=depth_cover(view, mask, p),
+                     rim_edge_px=RIM_EDGE_PX)
 
 
 def shape_tiers(ov: "ObjectView") -> List[str]:
@@ -864,6 +908,8 @@ def look_objects(view: SceneView, seg: Segmenter, bin_words: Sequence[str] = ("c
                                   fit["extents"], fit["rms"], m.score, sz,
                                   tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
                                   roundness=fit.get("roundness"), fits=fit["fits"], idx=idx))
+    if SPLIT:
+        split_merged(view, objects)
     t["fuse"] = time.perf_counter() - t0
 
     # people: their arms and sleeves come up as raised regions; drop those (they stay obstacles, as
@@ -1018,10 +1064,97 @@ def objects_from_masks(view: SceneView, masks: Dict[str, np.ndarray], bin_oid: O
         objects.append(SeenObject(oid, p, m, sorted(rids), fit["shape"], fit["pose"], fit["extents"], fit["rms"], 1.0,
                                   sz, tuple(int(c) for c in np.median(view.colors[idx], axis=0)), hull=fit.get("hull"),
                                   roundness=fit.get("roundness"), fits=fit["fits"], idx=idx, label="bin" if oid == bin_oid else ""))
+    if SPLIT:
+        split_merged(view, objects)
     explained = {r for o in objects for r in o.regions}
     ov.unexplained = [r.rid for r in view.regions if r.rid not in explained]
     mark_occlusions(objects, eye)
     return ov
+
+
+SPLIT_MIN_PTS = 100  # points each part of a split needs (a 4 cm ball at 0.9 m shows ~250)
+SPLIT_MIN_GAP = 0.03  # m between the two parts' centres (top down): two things, not two faces of one
+SPLIT_TOP_STEP = 0.02  # m: the two parts' tops differ by this much (12-11 L06: the can 12 cm, the cube 5.6): one thing
+#                        of one height (a sock, a lying flashlight) isn't cut in two by a split that happens to fit
+SPLIT_COLUMN = 0.008  # m: a point's column (top down) for its column's top
+
+
+def _column_top(p: np.ndarray, r: float = SPLIT_COLUMN) -> np.ndarray:
+    """Each point's column's top: the highest point within r of it, top down."""
+    tree = cKDTree(p[:, :2])
+    return np.array([p[nb, 2].max() for nb in tree.query_ball_point(p[:, :2], r)])
+
+
+def _two_means(xy: np.ndarray, iters: int = 15) -> np.ndarray:
+    """0 / 1 labels of a 2-means split of the rows of xy (any number of columns; seeded at the two points farthest
+    apart along the main axis)."""
+    d = xy - xy.mean(0)
+    ax = np.linalg.svd(d, full_matrices=False)[2][0]
+    t = d @ ax
+    c = np.array([xy[t.argmin()], xy[t.argmax()]])
+    lab = np.zeros(len(xy), int)
+    for _ in range(iters):
+        lab = (np.linalg.norm(xy - c[1], axis=1) < np.linalg.norm(xy - c[0], axis=1)).astype(int)
+        if lab.min() == lab.max():
+            break
+        c = np.array([xy[lab == 0].mean(0), xy[lab == 1].mean(0)])
+    return lab
+
+
+def split_merged(view: SceneView, objects: List[SeenObject]) -> List[str]:
+    """One mask over two things standing together (SAM 3 gave one mask to a can and the cube pushed against it:
+    12-11 mat L06, "points" 15 cm wide): an object no shape fits whose points split (top down and by their column's
+    height) into two parts of two heights (SPLIT_TOP_STEP) that each fit a primitive (cylinder or box) is two objects;
+    the mask is shared out by the nearer part's points. Only hand-sized things (SQ_MAX_SIZE). Appends the new
+    objects; returns their oids."""
+    new = []
+    taken = {o.oid for o in objects}
+    for o in list(objects):
+        if o.shape != "points" or o.label == "bin" or o.flat or o.points is None or len(o.points) < 2 * SPLIT_MIN_PTS:
+            continue
+        p = o.points
+        if float(np.ptp(p[:, :2], axis=0).max()) > SQ_MAX_SIZE:
+            continue
+        col = _column_top(p)
+        lab = _two_means(np.c_[p[:, :2], col])  # top down and by how tall the column is: two things of two heights
+        parts = [p[lab == k] for k in (0, 1)]
+        if min(len(q) for q in parts) < SPLIT_MIN_PTS or \
+                np.linalg.norm(parts[0][:, :2].mean(0) - parts[1][:, :2].mean(0)) < SPLIT_MIN_GAP or \
+                abs(float(np.median(col[lab == 0])) - float(np.median(col[lab == 1]))) < SPLIT_TOP_STEP:
+            continue
+        # the mask shared out: each pixel to the part whose projected point is nearest
+        uv = view.color_uv(p)
+        vv, uu = np.nonzero(o.mask)
+        near = cKDTree(uv).query(np.c_[uu, vv])[1]
+        masks = []
+        for k in (0, 1):
+            m = np.zeros_like(o.mask)
+            sel = lab[near] == k
+            m[vv[sel], uu[sel]] = True
+            masks.append(m)
+        fits = [fit_seen(view, q, o.surface_z, m) for q, m in zip(parts, masks)]
+        if any(f["shape"] not in ("cylinder", "box") for f in fits):
+            continue
+        idx = o.idx if o.idx is not None and len(o.idx) == len(p) else None
+        k0 = 0 if len(parts[0]) >= len(parts[1]) else 1  # the bigger part keeps the oid
+        for k in (k0, 1 - k0):
+            f = fits[k]
+            if k == k0:
+                o.points, o.mask = parts[k], masks[k]
+                o.idx = None if idx is None else idx[lab == k]
+                o.set_fit(f)
+                continue
+            n = 0
+            while f"obj_{n}" in taken:
+                n += 1
+            oid = f"obj_{n}"
+            taken.add(oid)
+            objects.append(SeenObject(oid, parts[k], masks[k], list(o.regions), f["shape"], f["pose"], f["extents"],
+                                      f["rms"], o.score, o.surface_z, o.colour, hull=f.get("hull"),
+                                      roundness=f.get("roundness"), fits=f["fits"],
+                                      idx=None if idx is None else idx[lab == k]))
+            new.append(oid)
+    return new
 
 
 def mark_occlusions(objects: Sequence[SeenObject], eye: np.ndarray, touch_px: int = 3, min_touch: int = 8) -> None:
