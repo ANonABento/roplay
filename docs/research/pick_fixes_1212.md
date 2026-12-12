@@ -131,6 +131,9 @@ The discard now tries three levels in order:
 3. The opening as before, named `l:spot<i>` (unchanged names).
 
 How it plans them:
+- The low and middle levels are only offered where the open hand fits. Each spot must sit
+  `max(the item's margin, half the release opening + 30 mm of finger) + 20 mm gap + 10 mm` in from the floor's edges
+  on both axes (the fingers may open either way); if no spot does, the bin's middle is used.
 - For the low and middle levels the hand comes over the rim at the usual carry height and goes straight down.
 - These levels are planned with the bin as an obstacle, keeping the usual 20 mm gap. The opening release may
   still brush the bin as before.
@@ -163,11 +166,69 @@ stays at the opening, which every drop can fall back to.
 
 ## 5. Before / after (rehearse_grips, 3 tries, both arms, views on; twin, tucked start)
 
-BENCH_TABLE
+"Before" is g2-runtime 43becaa and "after" is this branch. Both use the same harness: `rh.py --views`, 3 tries,
+the tucked start pose. Today's scene is `look1212/20261212_112934`. In the re-run look, the merged eyes read the
+bottle as a 62-66 mm cylinder.
+
+| case | before | after |
+|---|---|---|
+| today: can (obj_3, 0.015 kg as seen) | PASS try 2 (`l:side30@-35^34`) | PASS try 2 (`r:side50@+35^34~`); `l:side20@-35^34` held deeper by the hold line, drop out of reach |
+| today: bottle, can removed | PASS try 1 (`l:side60@f3^50~`) | PASS try 2 (`r:side60@f3^50~`); try 1 `side50^33` (holding term) tipped the box at the close |
+| today: cube, can + bottle removed | PASS | PASS |
+| full-can look (the pick log's, 0.385 kg) | PASS try 2 | PASS try 2 |
+| re-run look 200001: can | PASS try 3 | **FAIL**: no side grip plans (the hold line; passes with `hold_depth_m` 0) |
+| re-run look: bottle | FAIL (3 tries, unseen space at the drop) | **PASS** try 1 (a mid-level drop) |
+| re-run look: cube | FAIL (unseen space at the drop) | FAIL (same) |
+| 24-spot grid, can (1 try each) | 10 / 24 | 8 / 24 |
+| 24-spot grid, cube (1 try each) | 11 / 24 | 13 / 24 |
+
+Grid changes:
+- **Cube B2, C2: fixed.** They slipped at the lift before; the squeeze now carries them to the bin.
+- **Can C3: fixed.** The drop now reaches.
+- **Can B6, C6: lost to the hold line.** Both pass again with `hold_depth_m` 0.
+- **Can C1: lost to the hold line and the holding term together.** Each moves the grip (`^35` to `^23`), and that
+  grip's drop is out of reach at 1 try. With 3 tries the rehearsal moves on.
+
+The rest are the same as before: mostly out-of-reach drops and far items.
+
+Where the drop let go (rehearse_grips, after):
+
+| case | drop | height above the bin floor |
+|---|---|---|
+| today's can | `r:low1` | 10 mm (was 105 mm) |
+| today's bottle | `r:low1` | 10 mm |
+| re-run bottle | `r:mid1t3` | 57 mm |
+| cubes (top grips, tipped over the bin) | at the opening | 105-107 mm, as before |
+
+Twin reproduction of the real pick, after the fixes:
+- With the robot's grip geometry (`HOLD=0`), the real-size cans (mesh and 66 mm cylinder) stall 9-10 mm narrow.
+  That is a **miss**: let go, back off, report it.
+- With the miss check off, all five real-size variants hold and reach the bin at 21-24 N. Before the fixes they
+  slipped or were marginal at 8-12 N.
 
 ## 6. Tests
 
-TESTS
+New tests, `tests/test_pick_fixes_1212.py` (5):
+- the squeeze plan: full can, empty can, soft, thin, unknown;
+- the gripper squeezing on from the stall;
+- a pick that squeezes by item and drops low in a demo-size bin;
+- an empty hand after the lift is a miss and goes home;
+- the holding term.
+
+Changed tests:
+- `test_grab_gates`: a narrow stall is now a miss (it was a warning).
+- `test_a1` / `test_lift_probe` (RealG2 driving the twin as its hardware): no real reading offset. The twin reads
+  as the twin; with +4.7 mm applied, every stall reads ~5 mm narrow and is called a miss.
+
+Results (run under the sweep lock, 3 processes):
+
+| test files | result |
+|---|---|
+| grab_gates, fingers, stance, grasp_search, embodiment, lift_probe, grip_log, pick_fixes | all pass but test_stance's two IndexErrors (pre-existing) |
+| sim_skills, drop_check, tub_bin, slip_risk, closer_look, payload | 56 passed, 1 xfailed |
+| rehearsal_gate, rehearsed_grip, real_g2, split_rehearsal, b4_runtime_audit, a1 | 105 passed |
+
+On base 43becaa, test_stance fails 3: the far-item lean plus the same two IndexErrors.
 
 ## 7. What the robot must still measure
 
