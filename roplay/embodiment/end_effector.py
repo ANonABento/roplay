@@ -20,7 +20,7 @@ class EndEffector(Protocol):
     def pre_shape(self, object_width_m: float, open_m: Optional[float] = None) -> None: ...
 
     def grasp(self, object_width_m: float, max_force_n: Optional[float] = None, expect_m: Optional[float] = None,
-              width_std: Optional[float] = None) -> None: ...
+              width_std: Optional[float] = None, squeeze_m: Optional[float] = None) -> None: ...
 
     def release(self) -> None: ...
 
@@ -63,12 +63,18 @@ class ParallelGripper:
     # sent the fingers into the cube at full speed and knocked a held side50 grip out in the twin.
     FAST_TO_M = 0.010  # m wider than the first step's command
     FAST_WAIT_S = 0.15  # s for that command to get there before the walk (~0.1 m/s fingers)
+    # The squeeze after the stall (grasp's squeeze_m; roplay.motion.squeeze sizes it): never more than this share of
+    # the stalled reading inside it (never shut on a thin item), and nothing sent for less than SQUEEZE_MIN_EXTRA_M
+    # past the command the stall already has
+    SQUEEZE_SHARE_MAX = 0.25
+    SQUEEZE_MIN_EXTRA_M = 0.0005
 
     def __init__(self, robot: "Robot", name: str, spec: ParallelGripperSpec, holding_tol_m: float = 0.001):
         self.robot, self.name, self.spec = robot, name, spec
         self.holding_tol_m = holding_tol_m
         self._grasp_target: Optional[float] = None
         self.steps: list = []  # (commanded, settled) widths of the last grasp, for receipts
+        self.contact_m: Optional[float] = None  # the reading the last grasp stalled at on the item (None: no stall)
 
     def _send_width(self, width_m: float) -> None:
         self.robot.command_end_effector(self.name, [self.spec.command_for_width(width_m)])
@@ -112,12 +118,16 @@ class ParallelGripper:
             self.robot.wait(self.RAMP_DT_S)
 
     def grasp(self, object_width_m: float, max_force_n: Optional[float] = None, expect_m: Optional[float] = None,
-              width_std: Optional[float] = None) -> None:
+              width_std: Optional[float] = None, squeeze_m: Optional[float] = None) -> None:
         """Close in steps until the fingers stall. `expect_m`: the reading the finger model says they
         stall at on this item (the width reading is not the gap between the pads: twin tip gap ~
         reading + 7 mm, and the faces taper); the first command goes just inside the nearer of it and
         the item's width. `width_std`: the width's spread (1 sigma): the floor is never above
-        width - 3 sigma (a smaller item than seen still gets squeezed)."""
+        width - 3 sigma (a smaller item than seen still gets squeezed). `squeeze_m`: after the first stall,
+        command this far inside the stalled reading (roplay.motion.squeeze: from the item's weight and rigidity),
+        so the squeeze doesn't depend on where the last step happened to land (1.5-3.8 mm of lag: ~8-19 N in the
+        twin; robot 12-12 a full can stopped at 2.3 mm and slipped out at the lift). Never more than
+        SQUEEZE_SHARE_MAX of the reading; None / 0: stop at the stall (as before). `contact_m`: the stalled reading."""
         # max_force_n: the OmniPicker has no force command; stopping at the first stall stands in.
         if object_width_m > self.spec.max_width_m:
             raise ValueError(f"{self.name}: object {object_width_m * 1e3:.0f} mm wider than gripper")
@@ -130,6 +140,7 @@ class ParallelGripper:
             self._send_width(near)
             self.robot.wait(self.FAST_WAIT_S)
         self._ramp_to(target)
+        self.contact_m = None
         while True:
             self._send_width(target)
             got = self._settled_width()
@@ -137,6 +148,15 @@ class ParallelGripper:
             if got > target + self.CONTACT_LAG_M or target <= floor:
                 break  # stalled on the item, or closed as far as allowed without meeting it
             target = max(floor, target - self.STEP_M)
+        if got > target + self.CONTACT_LAG_M:
+            self.contact_m = got  # the reading the fingers stalled at, on the item
+            # the squeeze: on from the stall by the item's depth (beyond the lag the stall already has)
+            depth = min(float(squeeze_m or 0.0), self.SQUEEZE_SHARE_MAX * got)
+            deeper = got - depth
+            if deeper < target - self.SQUEEZE_MIN_EXTRA_M:
+                self._send_width(deeper)
+                self.steps.append((round(deeper, 4), round(self._settled_width(), 4)))
+                target = deeper
         self._grasp_target = target
 
     def release(self) -> None:

@@ -101,9 +101,10 @@ def test_a_stall_wider_than_the_pads_would_is_not_a_hold(monkeypatch):
     assert r.d.body("cube_0").xpos[2] < 0.76 + 0.07  # never lifted
 
 
-def test_a_stall_much_narrower_than_the_pads_would_is_recorded_as_a_warning(monkeypatch):
-    """Robot day 12-05 16:41: the fingers stalled 12 mm narrower than expected on a cube and it slipped
-    out at the lift. Recorded (log + receipt + grip log), not refused (yet)."""
+def test_a_stall_much_narrower_than_the_pads_would_is_a_miss(monkeypatch):
+    """Robot day 12-05 16:41 (a cube stalled 12 mm narrower than expected) and 12-12 11:36 (a full can 10.7 mm
+    narrower): both slipped out at the lift. Since 12-12 a miss: let go, back off, report it, nothing lifted (it was a
+    warning before)."""
     import roplay.motion.stance as ST
 
     r, sk, obj = _skills()
@@ -117,12 +118,15 @@ def test_a_stall_much_narrower_than_the_pads_would_is_recorded_as_a_warning(monk
         return kept, why
 
     monkeypatch.setattr(ST.GrabPlanner, "fit_fingers", pads_say_wider)
-    rc = sk.pick(obj)
-    assert rc.status == "done", rc.say  # not refused
-    warn = [e.data for e in r.log if e.kind == "stall_warning"]
-    assert warn and warn[0]["narrow_by_m"] > 0.008
-    assert "narrower than the pads" in rc.data["stall_warning"]
-    assert sk.grip_log.records[-1]["stall_warning"]
+    sk.only_grip = None
+    rc = sk.pick(obj, _again=False)
+    assert rc.status == "failed" and rc.stage == "grasp", rc.say
+    assert "Missed cube_0" in rc.say and "narrower" in rc.say
+    miss = [e.data for e in r.log if e.kind == "stall_miss"]
+    assert miss and miss[0]["narrow_by_m"] > miss[0]["allowed_m"]
+    assert sk.grip_log.records[-1]["result"] == "missed" and sk.grip_log.records[-1]["stall_warning"]
+    assert sk.held is None
+    assert r.d.body("cube_0").xpos[2] < 0.76 + 0.07  # never lifted
 
 
 def test_held_pose_comes_from_the_measured_hand():

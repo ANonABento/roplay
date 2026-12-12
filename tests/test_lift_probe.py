@@ -168,6 +168,11 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
 
     monkeypatch.setenv("ROPLAY_GRASP_SEARCH", "0")  # (the put-back, not the grip: built on the old families' grip)
 
+    # the twin standing in for the hardware reads as the twin: no real reading offset (+4.7 mm), else every stall
+    # reads ~5 mm narrower than expected and grab calls it a miss (STALL_MISS_*, 12-12)
+    import roplay.motion.fingers as _fingers
+
+    monkeypatch.setattr(_fingers, "reading_offset", lambda profile, real=False: 0.0)
     monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on")
     # the probe's put-back mechanics, on the grip the worst-case physics picks (the default before 12-10): the
     # best guess picks a firmer family that the forced slip below doesn't move

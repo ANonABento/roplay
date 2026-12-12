@@ -81,6 +81,11 @@ class Item(BaseModel):
     #                          cylinder with a mesh collides as the mesh (a can's tapered neck)
     band_rgba: list[float] | None = None  # a label band round a cylinder's middle (look only)
     roundness: list[float] | None = None  # shape "superquadric": e1 (vertical), e2 (footprint); roplay/sim/superquadric.py
+    # what the grip needs to know beyond the body (roplay.motion.squeeze): the mass band's 1 sigma (the eyes'), the
+    # object library's rigidity tag for its category, and what it has been called (the eyes' names). None: not known
+    mass_std: float | None = None
+    rigidity: str | None = None  # rigid | deformable | soft
+    aka: list[str] | None = None
 
 
 class SensorNoise(BaseModel):
