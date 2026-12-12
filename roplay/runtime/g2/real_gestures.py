@@ -157,7 +157,7 @@ class RealGestures:
             m = read(p) if p.exists() else None
             if m is None:
                 continue
-            if (v := m.verified_on(eid)) is not None and v.real_ok:
+            if self.is_cleared(m):
                 out[name], where[name] = m, p
                 _log.info("[voice] gesture %s: the vendor's %s (%s)", name, m.name, p)
             else:
@@ -203,7 +203,16 @@ class RealGestures:
         """The gestures cleared for this robot (real_ok for its embodiment)."""
         self._load()
         eid = self.r.profile.embodiment_id
-        return [n for n, m in self._manifests.items() if (v := m.verified_on(eid)) is not None and v.real_ok]
+        return [n for n, m in self._manifests.items() if self.is_cleared(m, eid)]
+
+    def is_cleared(self, m, eid: Optional[str] = None) -> bool:
+        """May `m` play on this robot: cleared by a person (real_ok for this embodiment), or any gesture when
+        robot_play.yaml `require_clearance` is false (user 12-12: the clear step removed; the twin rehearsal must still
+        pass, and every per-tick check and the vendor's contact detection still apply)."""
+        if not self.cfg.get("require_clearance", True):
+            return True
+        v = m.verified_on(eid or self.r.profile.embodiment_id)
+        return v is not None and bool(v.real_ok)
 
     def class_now(self) -> str:
         """The speed class a play would rehearse at, without asking the vendor anything (for a pre-rehearsal from a

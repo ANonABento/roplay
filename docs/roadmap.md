@@ -894,7 +894,7 @@ comes from the robot's own logged grasps (A3 grip statistics).
   at a usable speed, rules against false triggers (facing the robot, standing still, a cooldown), and a decision on
   who has the head camera while the robot looks at items.
 - **Console redesign: a proper overhaul, next after the character controller** (user 12-12, raised again after the Library's Clear kept refusing with no visible reason):
-  start from a real design pass: user flows, information architecture, a design system. Don't patch screens. Must-haves:
+  start from a real design pass: user flows, information architecture, a design system. Don't patch screens. Reference popular, well-designed tools in the same space (robot fleet and teleop consoles, animation timelines and asset libraries, DCC tools, dashboard products) and borrow their patterns. The clear step is removed (user 12-12: `require_clearance: false`). Must-haves:
   - every refusal visible and plain, with its fix one click away;
   - one obvious path from a gesture to the robot (rehearse, watch, clear, play) at the speed the robot will actually use (vendor limits);
   - live robot health and vendor faults;

@@ -138,6 +138,13 @@ def _canon(spec: Any) -> str:
     return json.dumps(spec, sort_keys=True, separators=(",", ":"))
 
 
+def clearance_required() -> bool:
+    """Does a gesture need a person's clear (real_ok) to play on the robot (robot_play.yaml require_clearance)."""
+    from roplay.runtime.g2.gesture_player import load_config
+
+    return bool(load_config().get("require_clearance", True))
+
+
 def normal_spec(spec: Any) -> Optional[Dict[str, Any]]:
     """A spec as a run keeps it (every field, defaults filled in), or None when it is not one."""
     from pydantic import ValidationError
@@ -491,6 +498,8 @@ class Bench:
         cl = self.clearance(run.file) if run is not None else None
         v = self.run_speed(run)
         under = cl is None or not cl.get("ok") or v is None or float(v) <= float(cl.get("speed_rad_s") or 0.0) + 1e-9
+        if not clearance_required():  # (user 12-12: the clear step removed; robot_play.yaml require_clearance)
+            real_ok, under = True, True
         check("cleared", real_ok and under,
               "the skill is not cleared for the real robot (its manifest's real_ok is false: a person clears it after "
               "watching it in the twin)" if not real_ok else "" if under else
@@ -589,7 +598,7 @@ class Bench:
         run = self.runs.get(str(m.get("run") or ""))
         who = " ".join(str(m.get("who") or "").split())[:WHO_MAX]
         ok = m.get("ok", True) is not False
-        spec = normal_spec(m.get("spec"))
+        spec = normal_spec(self.vendor_spec(m.get("spec") or {}))
         res = (run.result or {}) if run is not None else {}
         if not who:
             return await c.refuse(ws, CLEAR, "say who clears it (a name, logged with the clearance)")
@@ -669,7 +678,7 @@ class Bench:
 
         c = self.c
         run = self.runs.get(str(m.get("run") or ""))
-        bad = [x for x in self.checks(run, normal_spec(m.get("spec"))) if not x["ok"]]
+        bad = [x for x in self.checks(run, normal_spec(self.vendor_spec(m.get("spec") or {}))) if not x["ok"]]
         if bad:
             return await c.refuse(ws, PLAY, f"{bad[0]['name']}: {bad[0]['why']}")
         name = str(run.result.get("name") or run.spec.get("skill"))

@@ -16,6 +16,12 @@ from test_factory_bench import registry  # noqa: E402,F401  (a registry folder w
 
 from roplay.runtime.g2.console import bench as B  # noqa: E402
 
+
+@pytest.fixture(autouse=True)
+def _clear_step_on(monkeypatch):
+    """These tests pin the clear step (robot_play.yaml require_clearance, off on the robot since 12-12)."""
+    monkeypatch.setattr(B, "clearance_required", lambda: True)
+
 POLL_S = 0.2
 WAIT_S = 180.0
 

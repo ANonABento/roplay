@@ -73,6 +73,10 @@ head_track_stop_rad: 0.03
 # record's abort kind is "contact", and nothing restarts by itself. NEAR is never affected.
 # false: never (every play at the session's own caps).
 vendor_limits: true
+# Does a gesture need a person's clear in the console Library (its manifest's real_ok) before it plays on the robot.
+# false (user 12-12: "remove the whole clear system, i find it annoying"): any gesture plays once its twin rehearsal
+# passes; the rehearsal checks, the per-tick checks, the motion gate and the vendor's contact detection all still apply.
+require_clearance: false
 
 # --- the record -----------------------------------------------------------------------------------------------------
 # Commanded vs measured joints, sampled this often (= roplay.factory.bench.run.FPS: what the console's view replays).

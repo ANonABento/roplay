@@ -325,6 +325,9 @@ def test_a_vendor_clip_replaces_the_factory_one_only_when_cleared_itself(rig, tm
     write_manifest(v / "vendor_nod.yaml", m)
     char = {"vendor_registry": str(v), "library": {"nod": "vendor_nod"}, "holds": {}, "piece_cache": 4}
     rg = _rg(robot, d, char, rest={j: 0.0 for j in CH.body_joints(robot.profile)})
+    rg.cfg = {**rg.cfg, "require_clearance": True}  # (the clear step on: robot_play.yaml has it off since 12-12)
+    rg._reg_key = None  # (load again under that setting)
+    rg._load()
     assert rg._manifests["nod"].name == "nod"  # the vendor's nod is not cleared: the factory nod plays
     eid = robot.profile.embodiment_id
     ver = m.verified_embodiments[eid].model_copy(update={"real_ok": True})
@@ -334,6 +337,27 @@ def test_a_vendor_clip_replaces_the_factory_one_only_when_cleared_itself(rig, tm
     ph = rg.phased("nod")
     assert ph is not None and ph.cut.stroke_only and ph.hold is None
     assert [label for label, _ in ph.sequence()] == ["way_in", "stroke", "way_out"]
+
+
+def test_without_the_clear_step_the_vendor_clip_plays_uncleared(rig, tmp_path):
+    """robot_play.yaml require_clearance: false (user 12-12): the vendor's clip replaces the factory one uncleared."""
+    arm, _, gate, robot = rig
+    from roplay.factory.planner.stages import write_manifest
+    from roplay.skills.manifest import parse_manifest
+
+    d = tmp_path / "reg"
+    d.mkdir()
+    write_manifest(d / "nod.yaml", _manifest(robot, "nod", HEAD, 2, 0.12, real_ok=False))
+    v = tmp_path / "vendor"
+    v.mkdir()
+    write_manifest(v / "vendor_nod.yaml", parse_manifest(yaml.safe_load((VENDOR / "vendor_nod.yaml").read_text()),
+                                                         "vendor_nod"))
+    char = {"vendor_registry": str(v), "library": {"nod": "vendor_nod"}, "holds": {}, "piece_cache": 4}
+    rg = _rg(robot, d, char, rest={j: 0.0 for j in CH.body_joints(robot.profile)})
+    rg.cfg = {**rg.cfg, "require_clearance": False}
+    rg._reg_key = None
+    rg._load()
+    assert rg._manifests["nod"].name == "vendor_nod" and "nod" in rg.cleared()
 
 
 # --- the twin: every piece of the five session gestures -------------------------------------------------------------------------
