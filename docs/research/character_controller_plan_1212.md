@@ -134,6 +134,16 @@ Twin first for each milestone, then one robot session at the end of each (batche
   The vendor wave (3.84 s) is out of reach under the operator caps (1.425 rad/s, 0.98 m/s). The wave's stroke is retimed ×1.89 by the wrist's acceleration at the eased cut.
 - **Demo table.** The nod and shake_head pass. The wave and thinking are refused at the way out: the crouch's wrist is 11.5 mm from `can_0`, as with M0's `rest`. The bow is refused at the way in: its torso dip takes the right arm into the table.
 
+**M2 done (12-12, branch `charctl-m2`; twin only, robot session pending).**
+- **Stop = brake, then hold.** A stop word no longer freezes the arm on the tick (the old hold asked ~v/dt, e.g. 60 rad/s² from 0.8 rad/s). `gesture_player.play` reads the reflex hook before each row. It then follows the same rehearsed rows, slowing as fast as each joint's vendor acceleration allows (`roplay/runtime/g2/brake.py`), and holds. Every braking row lies between rehearsed rows, no faster than the plan, and still goes through `RealG2.servo`'s per-tick checks. Nothing returns by itself. The gate's STOP and a lost dead-man stay the instant e-stop path. Head-only gestures brake the same way.
+- **Leaving a stop.** The next `act` (`rest` or a gesture) rewinds first, back along the played path (time-reversed, rest to rest, within the same bound) to the last join pose (`Plan.joins`, set by `chain`), through every check of a play. Then it plays as usual: rest's way home, or a gesture's way in.
+  - A rewind is not used when its rows' rehearsal is older than `rehearsal_max_age_s`, the scene changed, the checks refuse it (e.g. the interlock is now off for rows rehearsed at vendor_limits), or the robot moved. The act is then rehearsed from where the robot is (M0's way).
+- **Pre-emption.** A gesture asked while a phased one plays takes over at the next join pose (`character.yaml preempt_on: [next_act]`), not after the whole way out. The same gesture asked again is dropped (the body lane's repeat rule), so it never pre-empts.
+- **Bound.** Each joint's vendor acceleration, or the rehearsed plan's own peak where that is higher. The twin's chained bow asks its waist 1.06× the vendor acceleration in its own timing: a pre-existing planner overshoot, flagged.
+  - A rewind arriving at a join that is not quite at rest (the bow's waist) slows to the first pace in `brake.PACES` that arrives at rest.
+- **Twin, mid-stroke stop** (brake / rewind to the stroke's join, vendor_limits): wave 0.03 / 0.36 s, bow 0.06 / 0.81 s, nod 0.00 / 0.67 s. On every row of wave, nod and bow, at vendor_limits and at envelope, a brake exists: the longest is 0.46 s (bow), the wave's 0.16 s. A rewind exists from every row outside a still hold.
+- **Cost.** A brake is computed once per stop: 0.2 ms median, 3.6 ms worst on the desktop. A rewind is computed before it plays, in ≤ 10 ms. Nothing on the reply path.
+
 ## 4. Decisions (user, 12-12)
 
 1. **Rest pose = the start pose set in the console.** It is not the vendor's stance. Clips join through the rest pose, or through each other's join poses. A vendor clip's own raise and lower get replaced by a dynamic transition from wherever the arm is to the clip's first stroke pose.

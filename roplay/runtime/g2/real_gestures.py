@@ -49,6 +49,15 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    each rehearsed from its join pose (pre-rehearsed by `warm` at the session's pre-rehearsal) and checked by
    check_rehearsal; the chain refuses pieces that do not join, and the joined plan goes through play's checks whole.
    Phase-less clips play as in 3-4, unchanged.
+7. Interruption (character controller M2, plan §2.2 / §2.4). A person's stop BRAKES the gesture to a full stop along
+   its own rehearsed rows within the vendor's acceleration (gesture_player.play, roplay.runtime.g2.brake) and it STAYS
+   there (`stopped`): nothing returns by itself. The next `act` -- `rest` or any gesture -- first leaves the stop by
+   rewinding along the path already played back to the last join pose (`_leave_stop`: the same rows reversed, from
+   rest, within the same acceleration, through every check of a play), then plays as usual from there (rest's way to
+   the start pose, a gesture's own way in). A rewind that cannot be used (too old for its rehearsal, the space looked
+   different, refused by the checks, the robot moved since) is not played: the act is rehearsed from where the robot
+   is, as before M2. Pre-emption: a gesture asked while a phased one plays takes over at the playing one's next join
+   pose (character.yaml `preempt_on`; gesture_player.play's `cut`), not after its whole way out.
 
 Numbers: configs/gestures/robot_play.yaml, configs/gestures/character.yaml.
 """
@@ -58,6 +67,8 @@ from __future__ import annotations
 import json
 import logging
 import time
+
+import numpy as np
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
@@ -120,6 +131,7 @@ class RealGestures:
         self.log: List[Dict[str, Any]] = []
         self._moved_end: Optional[float] = None  # robot clock when the last play that moved ended (settle)
         self.last_class: Optional[str] = None  # the class the last play rehearsed at (`class_now`)
+        self.stopped: Optional[Stopped] = None  # where a person's stop left the robot (M2; module doc, 7)
         self.acts = RealGestureActs(skills, self)
         self._load()
 
@@ -300,6 +312,8 @@ class RealGestures:
         if (vn := use.get("vendor")) and vn.get("why"):
             _log.info("[voice] gesture %s at the session's caps: the vendor's limits are not in use (%s)", name, vn["why"])
         every = list(P.joints)
+        if self.stopped is not None and (rc := self._leave_stop(name, meas, use, beside, answer)) is not None:
+            return rc
         self._settle_after_last()
         for attempt in range(1 + START_RETRIES):
             joints = {j: float(v) for j, v in zip(every, self.r.joint_positions(every))}
@@ -319,7 +333,8 @@ class RealGestures:
             if bad:
                 return answer("refused", f"I won't {name} here: {bad[0]}.", why=bad[0], stage="rehearse",
                               rehearsal={k: res.get(k) for k in ("verdict", "say", "scale", "unsafe", "contacts")})
-            rec = self._stream(name, plan, use, beside, hold=self.hold_for(name) if ph is not None else None)
+            rec = self._stream(name, plan, use, beside, hold=self.hold_for(name) if ph is not None else None,
+                               cut=self.preempt_for() if ph is not None else None)
             if rec.get("moved") or (rec.get("abort") or {}).get("kind") != START_ABORT or attempt == START_RETRIES:
                 break
             _log.info("[voice] gesture %s: the robot was not at the rehearsal's start (%s): rehearsing again from "
@@ -327,6 +342,7 @@ class RealGestures:
             self.log.append({"t": round(self.r.now(), 3), "asked": name, "status": "retry", "say": str(rec.get("why"))})
         if rec.get("moved"):
             self._moved_end = self.r.now()
+        self._note_stop(plan, rec, res.get("_at"), meas)
         path = GP.write_record({**rec, "skill": f"{SESSION_SOURCE}/{name}", "rehearsal": {
             k: res.get(k) for k in ("verdict", "scale", "form", "times", "clearance")}}, self.cfg)
         small = {"record": path, "speed": rec.get("speed"), "tracking": rec.get("tracking"), "abort": rec.get("abort"),
@@ -334,6 +350,8 @@ class RealGestures:
         if rec.get("ok"):
             scale = res.get("scale")
             smaller = "" if scale is None or float(scale) >= 1.0 else f" at {float(scale):.0%} of its size"
+            if rec.get("preempted"):
+                small["preempted"] = rec["preempted"]
             return answer("done", f"Did {name}{smaller}.", **small)
         kind = (rec.get("abort") or {}).get("kind")
         if not rec.get("moved"):
@@ -348,9 +366,10 @@ class RealGestures:
             if plan_msg else None
 
     def _stream(self, name: str, plan, use: Dict[str, Any], beside: bool,
-                hold: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+                hold: Optional[Callable[[], bool]] = None, cut: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
         """GP.play `plan` on the robot, the skills' activity saying "gesture:<name>" meanwhile (unless `beside`).
-        `hold`: what keeps a phased gesture in its hold (hold_for)."""
+        `hold`: what keeps a phased gesture in its hold (hold_for); `cut`: what hands it over at a join
+        (preempt_for)."""
         prev = getattr(self.sk, "activity", "")
         if not beside:
             try:
@@ -359,7 +378,8 @@ class RealGestures:
                 pass
         try:
             return GP.play(self.r, plan, self.cfg, use=use, log=lambda s: _log.info("[voice] arm     %s", s),
-                           start_names=plan.names if beside else None, **({"hold": hold} if hold is not None else {}))
+                           start_names=plan.names if beside else None, **({"hold": hold} if hold is not None else {}),
+                           **({"cut": cut} if cut is not None else {}))
         finally:
             if not beside:
                 try:
@@ -427,6 +447,87 @@ class RealGestures:
             return ev is not None and ev.keep_holding(hold_while, release_on)
         return keep
 
+    def preempt_for(self) -> Optional[Callable[[], bool]]:
+        """What hands a phased gesture over at its next join (module doc, 7): character.yaml `preempt_on` read against
+        the voice's events (next_act: another gesture waits). None: no events source or nothing listed."""
+        on = tuple(self.char.get("preempt_on") or ())
+        released = getattr(self.events, "released", None)
+        if not on or not callable(released):
+            return None
+        return lambda: bool(released(on))
+
+    # --- leaving a stop (M2; module doc, 7) ------------------------------------------------------------------------
+    def _note_stop(self, plan, rec: Dict[str, Any], rehearsed_at: Optional[float], meas) -> None:
+        """After a play: where a person's stop left the robot on `plan` (the brake's end, or the last row sent when it
+        held at once), kept as `stopped` until the next act leaves it. Any other end: nothing kept."""
+        ab = rec.get("abort") or {}
+        if plan is None or not rec.get("moved") or ab.get("kind") != "interrupted":
+            return
+        b = rec.get("brake") or {}
+        s = float(b["s_end"]) if b.get("made") else float(ab.get("at_tick") or 0)
+        self.stopped = Stopped(plan, s, float(rehearsed_at or 0.0), self._scene_key(meas))
+        _log.info("[voice] gesture %s stopped at %.2f s of its plan: held there until the next act", plan.gesture,
+                  s * plan.dt)
+
+    def rewind_plan(self, st: "Stopped"):
+        """The plan that leaves the stop `st` (brake.exit_rows from rest: back to the last join, or on along a
+        stopped rewind), or None: no vendor acceleration to time it under, or nothing to rewind (at a join)."""
+        from roplay.runtime.g2 import brake as BR
+
+        p, P = st.plan, self.r.profile
+        acc = BR.accel_caps(P, p.names)
+        if acc is None:
+            return None
+        acc = BR.bound(acc, p.q, p.dt)
+        start = np.array([p.start.get(n, float(p.q[0][i])) for i, n in enumerate(p.names)], float)
+        path = BR.exit_rows(p.q, st.s, p.joins, start, p.rewind)
+        rows = BR.from_rest(path, p.dt, acc, BR.max_brake_ticks(P, p.names, p.dt))
+        if rows is None or not len(rows) or float(np.abs(path - path[0]).max()) <= 0.0:
+            return None
+        base = p.gesture[:-len(REWIND_SUFFIX)] if p.rewind else p.gesture
+        return GP.Plan(list(p.names), p.dt, rows, [[0, "rewind"]], {**p.start, **BR.row_dict(p.names, path[0])},
+                       gesture=f"{base}{REWIND_SUFFIX}", rehearsed=p.rehearsed,
+                       source={**p.source, "rewind_from_s": round(st.s, 4)}, rewind=True)
+
+    def _rewind_refused(self, st: "Stopped", meas) -> Optional[str]:
+        """Why the stop's rewind may not be used (its rows' rehearsal too old, or the space looks different now)."""
+        age = time.time() - st.rehearsed_at
+        if age > float(self.cfg["rehearsal_max_age_s"]):
+            return f"its rehearsal is {age / 60:.0f} min old"
+        if self._scene_key(meas) != st.scene:
+            return "the space around the robot looks different since"
+        return None
+
+    def _leave_stop(self, name: str, meas, use: Dict[str, Any], beside: bool, answer) -> Optional[Receipt]:
+        """Before `name` plays from a stop: rewind to the last join pose (module doc, 7). None: go on with `name` (the
+        rewind played, or it could not be used: `name` is then rehearsed from where the robot is). A Receipt: `name`
+        does not play (stopped again on the way back, or the rewind was cut short)."""
+        st, self.stopped = self.stopped, None
+        if why := self._rewind_refused(st, meas):
+            _log.info("[voice] gesture %s: no rewind out of the stop (%s): rehearsed from where it is", name, why)
+            return None
+        plan = self.rewind_plan(st)
+        if plan is None:
+            _log.info("[voice] gesture %s: nothing to rewind out of the stop (at a join, or no acceleration to time "
+                      "it): rehearsed from where it is", name)
+            return None
+        rec = self._stream(plan.gesture, plan, use, beside)
+        GP.write_record({**rec, "skill": f"{SESSION_SOURCE}/{plan.gesture}"}, self.cfg)
+        self.log.append({"t": round(self.r.now(), 3), "asked": name, "status": "rewind", "say": str(rec.get("why"))})
+        if rec.get("moved"):
+            self._moved_end = self.r.now()
+        if rec.get("ok"):
+            return None
+        if not rec.get("moved"):  # refused before moving (the checks, the start): the old way, from where it is
+            _log.info("[voice] gesture %s: the rewind was refused (%s): rehearsed from where it is", name, rec.get("why"))
+            return None
+        self.stopped = None
+        self._note_stop(plan, rec, st.rehearsed_at, meas)
+        kind = (rec.get("abort") or {}).get("kind")
+        return answer("stopped" if kind in ("stop", "deadman", "interrupted") else "failed",
+                      f"{name} didn't start: the way back from the stop was cut short: {rec.get('why')}",
+                      stage=f"rewind:{kind}", abort=rec.get("abort"))
+
     def warm(self, name: str, meas, joints: Dict[str, float], klass: str) -> Dict[str, Any]:
         """The pre-rehearsal of a phased gesture (gesture_seam.PreRehearse): every piece from `joints` (the way in from
         there, the others from their join poses), into the piece cache. The summary of `_chained`."""
@@ -448,6 +549,7 @@ class RealGestures:
         parts: List[Tuple[str, Dict[str, Any]]] = []
         times: Dict[str, float] = {}
         info: Dict[str, Any] = {}
+        ats: List[float] = []
         summary: Dict[str, Any] = {"verdict": "pass", "ran": True, "scale": 1.0, "form": "pieces", "times": times,
                                    "pieces": info, "cut": ph.cut.to_json()}
         for label, m in ph.sequence():
@@ -460,6 +562,7 @@ class RealGestures:
                                contacts=res.get("contacts"))
                 return summary, None, [f"its {label.replace('_', ' ')}: {bad[0]}"]
             times[label] = round(plan.duration_s, 2)
+            ats.append(float(res.get("_at") or 0.0))
             parts.append((label, plan_msg))
             state = CH.end_state(state, plan_msg)
         try:
@@ -471,6 +574,7 @@ class RealGestures:
             return summary, None, [str(e)]
         if plan.holds:
             times[HOLD_PIECE] = f"up to {ph.hold_s:g}"
+        summary["_at"] = min(ats) if ats else None  # (the oldest piece's: what a rewind of this plan is as old as)
         return summary, plan, []
 
     # --- settling after the last gesture (SETTLE_TIMEOUT_WINDOWS) -------------------------------------------------
@@ -508,8 +612,11 @@ class RealGestures:
         made = json.dumps(self.rest_pose(), sort_keys=True) if name == REST and f is None else None
         if name in self._piece_manifests:  # (a piece: what it is made of -- the clip's phase, the rest pose)
             made = json.dumps(self._piece_manifests[name].params.get("knots"), sort_keys=True)
-        return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made,
-                json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str))
+        return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made, self._scene_key(meas))
+
+    @staticmethod
+    def _scene_key(meas) -> str:
+        return json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str)
 
     def _cached(self, name: str, meas, joints: Dict[str, float], klass: str, reuse: bool = True):
         """A passing rehearsal of `name` from `joints` (the cache's within start_tol_rad, unless not `reuse`: the
@@ -555,6 +662,17 @@ class RealGestures:
 
 # --- character controller M1 -------------------------------------------------------------------------------------------
 HOLD_PIECE = "hold"
+REWIND_SUFFIX = ":rewind"  # a rewind's plan is named after the gesture it leaves (M2)
+
+
+@dataclass
+class Stopped:
+    """Where a person's stop left the robot (M2): on `plan` at path parameter `s` (rows, a brake's end may fall
+    between two); the oldest rehearsal its rows come from (time.time()) and the scene it was rehearsed in."""
+    plan: Any  # gesture_player.Plan
+    s: float
+    rehearsed_at: float
+    scene: str
 
 
 def load_character_config() -> Dict[str, Any]:

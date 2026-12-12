@@ -63,3 +63,10 @@ holds:
 # 5 session gestures x up to 4 pieces (way in, stroke, hold, way out) x 2 speed classes = 40, + a few ways in from other
 # poses. A piece is still re-rehearsed once older than robot_play.yaml rehearsal_max_age_s.
 piece_cache: 48
+
+# --- pre-emption (M2, plan §2.4; gesture_player.play's `cut`, real_gestures `preempt_for`) ----------------------------
+# A gesture asked while a phased one plays takes over at the playing one's NEXT JOIN POSE (where its next piece begins:
+# the pieces meet at rest there, chain.py), instead of waiting behind its whole way out. Read at each join, from the
+# voice events (next_act: another gesture waits; a repeat of the same gesture is never queued -- the body lane's repeat
+# rule, gesture_runner). The next gesture then starts from that join pose with its own way in. [] : never.
+preempt_on: [next_act]

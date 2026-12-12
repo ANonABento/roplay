@@ -249,6 +249,12 @@ class Plan:
     # may leave a span early when its `hold` says so: every row of a span is one pose (check_plan), so that streams a
     # shorter hold of the same pose. Empty: a plan played row by row (every plan before M1)
     holds: List[Tuple[int, int]] = field(default_factory=list)
+    # The rows each rehearsed piece begins at (roplay.runtime.g2.chain: the join poses, where pieces meet at rest). A
+    # stop's way out rewinds to the last one (roplay.runtime.g2.brake.exit_rows); a new gesture takes over at the next
+    # one (play's `cut`). Empty: a whole plan, joined only at its start
+    joins: List[int] = field(default_factory=list)
+    # A rewind out of a stop (RealGestures): stopped again part-way, its own way out goes on along it, not back
+    rewind: bool = False
 
     @classmethod
     def of(cls, plan: Dict[str, Any], **kw: Any) -> "Plan":
@@ -543,8 +549,9 @@ class HeadStream:
         self.call_s: List[float] = []
         self.track_max = 0.0
 
-    def send(self, k: int) -> None:
-        q = np.asarray(self.plan.q[k, self.cols], float)
+    def send(self, k: int, row: Optional[np.ndarray] = None) -> None:
+        """Command the plan's head row k, or `row` (a full plan row between rehearsed rows: a brake, brake.py)."""
+        q = np.asarray((self.plan.q[k] if row is None else row)[self.cols], float)
         d = np.abs(q - self.prev)
         if bool(np.any(d > self.step_max)):
             j = int(np.argmax(d - self.step_max))
@@ -695,11 +702,23 @@ def reflex_hold(robot, part: str = "head") -> None:
         raise Interrupted(why, now)
 
 
-def ticks(plan: Plan, hold: Optional[Callable[[], bool]], rec: Dict[str, Any]):
+def ticks(plan: Plan, hold: Optional[Callable[[], bool]], rec: Dict[str, Any],
+          cut: Optional[Callable[[], bool]] = None):
     """The plan's rows to stream, in order: every row, except that inside a hold span (Plan.holds) `hold()` is read
-    each tick and False jumps to the row after the span (recorded in rec["holds"]: rows held, the tick it ended)."""
+    each tick and False jumps to the row after the span (recorded in rec["holds"]: rows held, the tick it ended); and
+    at each join after the first (Plan.joins: where the next piece begins, the last one ended at rest) `cut()` is read
+    and True ends the stream there (pre-emption, M2: another gesture takes over from this join pose; rec["preempted"])."""
     k, n = 0, len(plan.q)
+    joins = set(plan.joins) if cut is not None else set()
     while k < n:
+        if k in joins and k > 0:
+            try:
+                leave = bool(cut())
+            except Exception:  # noqa: BLE001 -- an event read never moves anything: the gesture goes on
+                leave = False
+            if leave:
+                rec["preempted"] = {"at_row": k, "t_plan": round(k * plan.dt, 3)}
+                return
         yield k
         end = hold_end(plan, k) if hold is not None and plan.holds else None
         if end is not None and end > k + 1:
@@ -729,13 +748,20 @@ def _wait_open(gate, prog: Progress, stop: threading.Event) -> None:
 
 def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callable[[Dict[str, Any]], None]] = None,
          head=None, log: Callable[[str], None] = print, use: Optional[Dict[str, Any]] = None,
-         start_names: Optional[Sequence[str]] = None, hold: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+         start_names: Optional[Sequence[str]] = None, hold: Optional[Callable[[], bool]] = None,
+         cut: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
     """Play `plan` on `robot` (a RealG2, or anything with its interface: servo / end_servo / set_tube /
     joint_positions / profile / gate) -- checks 2 and 3 first, then the stream (module doc, 4). Returns the record
     (module doc, 5): {"ok", "why", "fatal", "moved", ...}. Never raises for a stop or a refusal: it says so.
     `hold()`: read on every tick inside one of the plan's hold spans (Plan.holds); False leaves the span at once (the
-    next row streamed is the one after it). None: every row is streamed (a hold to its longest)."""
+    next row streamed is the one after it). None: every row is streamed (a hold to its longest).
+    `cut()`: read at each join pose after the first (Plan.joins); True ends the play there, ok (pre-emption, M2).
+    A stop asked by the session's reflex hook (a person's stop word) BRAKES (`brake_now`, roplay.runtime.g2.brake):
+    the rows go on along the plan, slowing to a stop within each joint's vendor acceleration, then hold; the record's
+    `brake` says where it stopped (its path parameter: the way out rewinds from there). The gate's STOP, a lost
+    dead-man and every safety refusal still end the stream on the tick (the e-stop path, unchanged)."""
     from roplay.robot.interface import Interrupted
+    from roplay.runtime.g2 import brake as BR
     from roplay.robot.safety import SafetyViolation
 
     gate = _gate_of(robot)
@@ -821,6 +847,59 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
     head_err: List[BaseException] = []
     head_bound = sum(m.est_s + float(cfg["head_move_lead_s"]) for m in moves)
     who = f"{WHO} {plan.gesture}"
+    # the brake (M2): each joint's vendor acceleration; none (no envelope) or one-shot head moves (they run to their end
+    # once sent): a stop holds at once, as before
+    acc = BR.accel_caps(robot.profile, plan.names) if not moves else None
+    acc = BR.bound(acc, plan.q, plan.dt) if acc is not None else None
+    brake_max = BR.max_brake_ticks(robot.profile, plan.names, plan.dt) if acc is not None else 0
+    start_row = np.array([plan.start.get(n, float(plan.q[0][i])) for i, n in enumerate(plan.names)], float)
+    sent: Dict[str, Any] = {"k": -1, "before": start_row, "last": start_row}  # the plan rows streamed last
+
+    def streamed(k: int) -> None:
+        sent["before"], sent["last"], sent["k"] = sent["last"], plan.q[k], k
+
+    def asked_to_stop() -> Optional[str]:
+        """The session's reflex hook read before a row is sent (the hook RealG2.servo reads too: a stop it sees first
+        still holds at once). No hook, or no brake possible: None (servo's own reading stands)."""
+        hook = getattr(robot, "reflex", None)
+        if hook is None or acc is None:
+            return None
+        return hook(robot.now() if hasattr(robot, "now") else time.monotonic())
+
+    def brake_now(why: str, pace: Optional[Callable[[], None]] = None) -> None:
+        """Brake along the plan to a stop (module roplay.runtime.g2.brake), then hold: raises Interrupted. The rows go
+        through RealG2.servo (every per-tick check, the gate's STOP included) and the head stream's step check; only the
+        reflex hook is not read again meanwhile (it asked for this very stop). No brake within its bound: hold at once."""
+        got = BR.brake(plan.q, sent["k"] + 1, sent["before"], plan.dt, acc, brake_max)
+        now = robot.now() if hasattr(robot, "now") else time.monotonic()
+        if got is None:
+            rec["brake"] = {"made": False, "why": why, "at_row": sent["k"]}
+            raise Interrupted(why, now)
+        rows, s_end = got
+        say = getattr(robot, "say_log", None)
+        if callable(say):
+            say(f"[real] {plan.gesture}: braking to a stop over {len(rows)} ticks: {why}")
+        hook = robot.reflex
+        robot.reflex = None
+        try:
+            for row in rows:
+                if pace is not None:
+                    pace()
+                with gdk_lock:
+                    if arm_moves and stream:
+                        robot.servo([plan.names[c] for c in stream], row[stream].tolist())
+                    if hs is not None:
+                        hs.send(sent["k"], row)
+                    tripped()
+                recorder.sample(sent["k"])
+        finally:
+            robot.reflex = hook
+        rec["brake"] = {"made": True, "why": why, "from_row": sent["k"], "s_end": round(float(s_end), 4),
+                        "ticks": len(rows), "acc_max_rad_s2": [round(float(x), 3) for x in BR.accel_over(
+                            np.vstack([sent["before"][None], sent["last"][None], rows, rows[-1:]])
+                            if len(rows) else sent["last"][None], plan.dt)]}
+        raise Interrupted(why, robot.now() if hasattr(robot, "now") else time.monotonic())
+
     if not gate.owns_motion():
         gate.own_motion(who)
 
@@ -874,15 +953,18 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 if th is not None:
                     th.start()
                 try:
-                    for k in ticks(plan, hold, rec):  # (a hold streams its still row: the trip is read every tick)
+                    for k in ticks(plan, hold, rec, cut):  # (a hold streams its still row: the trip is read every tick)
                         if head_err:
                             raise head_err[0]
+                        if why := asked_to_stop():
+                            brake_now(why)
                         with gdk_lock:  # GDK_LOCK_NOTE
                             robot.servo(names, rows[k].tolist())
                             if hs is not None:  # the head's row of the same tick, from this same thread
                                 hs.send(k)
                             tripped()
                         rec["moved"] = True
+                        streamed(k)
                         prog.k = k
                         prog.state = "moving"
                         recorder.sample(k)
@@ -900,19 +982,28 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     if hasattr(robot, "set_tube"):
                         robot.set_tube(None)
             elif hs is not None:  # the head alone, streamed on the plan's clock: the gate and the dead-man every tick
-                nxt = time.monotonic()
-                for k in ticks(plan, hold, rec):
+                clock = {"next": time.monotonic()}
+
+                def pace() -> None:
+                    """The plan's clock, with the gate and the dead-man every tick (as the arm's servo has them)."""
                     _wait_open(gate, prog, stop)
                     if dm := gate.deadman():
                         raise gate.MotionStopped(dm)
-                    reflex_hold(robot)  # a stop word holds a nod as it holds an arm (the arm's servo asks every tick)
                     now = time.monotonic()
-                    if now < nxt:
-                        time.sleep(nxt - now)
-                    nxt = max(nxt + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: on from now, no catching up
+                    if now < clock["next"]:
+                        time.sleep(clock["next"] - now)
+                    clock["next"] = max(clock["next"] + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: no catch up
+
+                for k in ticks(plan, hold, rec, cut):
+                    if why := asked_to_stop():  # a stop word brakes a nod as it brakes an arm
+                        brake_now(why, pace)
+                    pace()
+                    if acc is None:
+                        reflex_hold(robot)  # (no brake possible: holds at once, as the arm's servo does)
                     hs.send(k)
                     tripped()
                     rec["moved"] = True
+                    streamed(k)
                     prog.k = k
                     prog.state = "moving"
                     recorder.sample(k)
@@ -946,10 +1037,13 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     pass
             raise
         prog.k = len(plan.q) - 1
+        if (pre := rec.get("preempted")) is not None:
+            prog.k = max(0, int(pre["at_row"]) - 1)
         recorder.sample(prog.k, force=True)
         prog.state = "done"
         prog.tell(force=True)
-        out = done(True, f"played {plan.gesture} ({plan.duration_s:.1f} s planned, {time.time() - t_start:.1f} s)")
+        out = done(True, f"played {plan.gesture} ({plan.duration_s:.1f} s planned, {time.time() - t_start:.1f} s)"
+                   + (f"; handed over at the join at {pre['t_plan']:.2f} s" if pre is not None else ""))
     except ContactTrip as e:  # the vendor's contact detection stopped the arm: our gate to STOP (latched), a person looks
         try:
             gate.stop(f"contact: {e}"[:200])
