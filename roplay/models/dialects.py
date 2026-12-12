@@ -89,6 +89,13 @@ _NAME_LINE = re.compile(r"(?m)^[ \t]*`?([a-z_]+)`?[ \t]*(?:\n|\Z)")  # a line th
 _EATEN_CALL = re.compile(r"(?:^|(?<=\s))call:([\w.-]+)\s*\{(.*?)\}(?:\s*<tool_call\|>)?(?:\s*<\|tool_response>.*)?",
                          re.S)
 _CUT_TICK = re.compile(r"`[a-z_]+(?:[({][^`\n]*)?\Z")  # a backticked call cut off at the end ("`act(clip='apo")
+# an offered one-parameter tool, a colon and its value, anywhere in the line: "act:nod" / "act: shake_head" (robot
+# 12-12: a persona's short replies ended "Four, obviously. act:nod" on every turn, no native call, and the voice said
+# "Act. Nod.")
+_COLON_CALL = re.compile(r"(?<![\w.])([a-z_]+):[ \t]*([A-Za-z0-9_-]+)")
+# while streaming: the reply ends in what may still become one ("... act", "... act:", "... act: sha")
+_COLON_TAIL = 64  # chars: longer than any tool name + ': ' + a value
+_COLON_SO_FAR = re.compile(r"(?:(?<=\s)|^)([a-z_]+)(:[ \t]*[A-Za-z0-9_-]*)?\Z")  # a word of its own
 _STUB_LINE = re.compile(r"(?m)^[ \t]*`[a-z_]*[ \t]*(?:\n|\Z)")  # a line that is a call's cut-off start ("`act")
 # while streaming: the reply's last line so far is one lowercase word, maybe Gemma's "call:<name>" -- a call's name
 # being written ("act" of "act(", "wash" of an unknown "wash(", "call:fetch"): held back until it is a word of the line
@@ -142,6 +149,17 @@ def _shape(span: str) -> Optional[Tuple[str, Dict[str, str]]]:
     return m.group(1), (_args(_TEXT_ARG, m.group(2)) if m.group(2) is not None else _args(_BRACE_ARG, m.group(3)))
 
 
+def _one_param(params: Optional[dict]) -> Optional[str]:
+    """The tool's one parameter (its only property, or its only required one), else None."""
+    if not isinstance(params, dict):
+        return None
+    props = params.get("properties") if isinstance(params.get("properties"), dict) else {}
+    req = [k for k in params.get("required") or () if isinstance(k, str)]
+    if len(props) == 1:
+        return next(iter(props))
+    return req[0] if len(req) == 1 else None
+
+
 def _code_span(span: str) -> bool:
     """Is a backticked span code (a call)? A word in backticks stays ("use the `fetch` routine": a mention)."""
     return _shape(span) is not None
@@ -182,6 +200,22 @@ def written_calls(text: str, tools=()) -> Tuple[str, List[Tuple[str, Dict[str, s
     out = _EATEN_CALL.sub(lambda m: take(m.group(1), {k: q or b.strip() for k, q, b in _GEMMA_ARG.findall(m.group(2))}),
                           out)
     out = _OWN_LINE.sub(own_line, out)
+
+    def colon(m) -> str:
+        """"act:nod": an offered tool whose one parameter is a closed list (an enum), a colon and one of its values ->
+        a call; written tight ("act:dance") it is code either way and leaves the speech. Prose stays: "your order:
+        burger, fries" (an open parameter), "act: now" (a space and no such value)."""
+        name, value = m.group(1), m.group(2)
+        param = _one_param(tools.get(name)) if name in tools else None
+        enum = ((tools[name].get("properties") or {}).get(param) or {}).get("enum") if param else None
+        if not isinstance(enum, list):
+            return m.group(0)
+        if value in map(str, enum):
+            take(name, {param: value})
+            return ""
+        return "" if not m.group(0)[len(name) + 1:].startswith((" ", "\t")) else m.group(0)
+
+    out = _COLON_CALL.sub(colon, out) if ":" in out else out
     out = _NAME_LINE.sub(lambda m: ("\n" if m.group(0).endswith("\n") else "") if m.group(1) in tools else m.group(0),
                          out)
     out = _STUB_LINE.sub(lambda m: "\n" if m.group(0).endswith("\n") else "", out)
@@ -217,6 +251,15 @@ def _code_start(text: str, names, final: bool) -> int:
         if (not final and colon is None) or (final and colon is None and word in names) \
                 or (colon is not None and word == GEMMA_CALL_WORD):
             cut = m.start()
+    for m in _COLON_CALL.finditer(text, 0, cut):  # "act:nod" anywhere in a line, if written_calls takes it out
+        if m.group(1) in names and written_calls(m.group(0), names)[0] != m.group(0):
+            cut = m.start()
+            break
+    tail0 = max(0, len(text) - _COLON_TAIL)  # (only the end can still become one: scan a short tail, not the reply)
+    m = None if final else _COLON_SO_FAR.search(text, tail0)
+    if m and m.start() < cut and any(n.startswith(m.group(1)) for n in names) and (m.group(2) is None
+                                                                                  or m.group(1) in names):
+        cut = m.start()  # "... a" / "... act" / "... act: sha" at the end: held until it is plain words or a call
     m = None if final else _INDENT.search(text)
     if m and m.start() < cut:
         cut = m.start()

@@ -240,9 +240,14 @@ LEAKED = [  # (reply text, what is said, the calls run)
      [("fetch", {"item": "cereal"}), ("act", {"clip": "bow"})]),  # Thor bake-off: three calls written after the line
     ('call:fetch{item:<|"|>fries<|"|>}<tool_call|>', "", [("fetch", {"item": "fries"})]),  # Thor rush run
     ("Fine.\n\n`act(clip='apo", "Fine.", []),  # cut off at the token cap
+    # robot 12-12, a persona's short replies: "<words> act:<clip>" on every turn, no native call; the voice said "Act. Nod."
+    ("Four, obviously. act:wave", "Four, obviously.", [("act", {"clip": "wave"})]),
+    ("What do you want? act: bow", "What do you want?", [("act", {"clip": "bow"})]),
+    ("Two. act:dance", "Two.", []),  # not one of act's clips: dropped, never said
 ]
 UNTOUCHED = ["I'll act fast (promise)", "Act now (or never)!", "Use the `fetch` routine.", "Wave (if you like).",
-             "Text (with parens) inline.", "I thought so.", "Let's call it a day: done."]
+             "Text (with parens) inline.", "I thought so.", "Let's call it a day: done.", "Note: it's 3:30 now.",
+             "Step one: fetch the cup."]
 
 
 def _streamed(text, how, tools=TOOLS, d="auto"):
