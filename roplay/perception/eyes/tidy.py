@@ -295,7 +295,7 @@ def piece_of(ov, o):
 
 def merge_fragments(ov) -> List[Tuple[str, str]]:
     """Rule 1: pieces join their parent. Returns [(piece oid, parent oid)]."""
-    from roplay.perception.eyes.objects import BOX_EDGE_PX, EDGE_PX, _depth_fx, fit_shape
+    from roplay.perception.eyes.objects import fit_seen
 
     view = ov.scene
     merged: List[Tuple[str, str]] = []
@@ -320,8 +320,7 @@ def merge_fragments(ov) -> List[Tuple[str, str]]:
         best.regions = sorted(set(best.regions) | set(o.regions))
         trees.pop(best.oid, None)
         if best.label != "bin":  # the bin is the drop target as found: its own fit (a rim piece adds nothing to it)
-            f = fit_shape(best.points, best.surface_z, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(),
-                          box_edge_px=BOX_EDGE_PX, superquadric=False)
+            f = fit_seen(view, best.points, best.surface_z, best.mask)
             best.set_fit(f)
         gone.add(o.oid)
         merged.append((o.oid, best.oid))
