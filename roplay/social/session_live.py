@@ -386,6 +386,11 @@ class SocialLive:
             reflex.cancelled = lambda: cut() or runner.halted() is not None
             reflex.moving = lambda: bool(getattr(sk, "activity", "")) or playing() or runner.playing() is not None
             brain.stop_gesture = runner.stop  # BrainVoice: a stop word, "no" or a correction with no reply attached
+        h = getattr(t.gestures, "handle", None)
+        if h is not None and hasattr(h, "events"):  # a phased gesture's hold reads the voice's events (M1): flags only
+            from roplay.social.voice_events import VoiceEvents
+
+            h.events = VoiceEvents(next_act=(runner.waiting if runner is not None else lambda: False))
         log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,
                  ", ".join(t.gestures.names) or f"none ({t.gestures.why})")
         t.out["gestures"] = {"kind": t.gestures.kind, "names": t.gestures.names, "why": t.gestures.why}

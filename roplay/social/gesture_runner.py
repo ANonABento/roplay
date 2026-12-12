@@ -56,6 +56,11 @@ class GestureRunner:
         with self._lock:
             return self.current or (self._queue[0][1] if self._queue else None)
 
+    def waiting(self) -> bool:
+        """Another gesture waits behind the one under way (a held gesture lets go for it: voice_events NEXT_ACT)."""
+        with self._lock:
+            return bool(self._queue)
+
     def halted(self) -> Optional[str]:
         """Why the gesture under way must hold now (a stop came while it played), else None."""
         return self._halt

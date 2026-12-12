@@ -40,8 +40,16 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    the console's start pose (roplay.runtime.g2.start_pose; roplay.factory.gesture.skill.rest_manifest / RestSkill):
    a way from wherever the robot is -- a gesture held mid-way by a stop too -- to that pose at the gesture speed class,
    and no way out. No Library clearance: it is no clip (RESET drives there unrehearsed). Already there: nothing moves.
+6. Phased gestures (character controller M1; configs/gestures/character.yaml): a vendor clip (the base library, under
+   the session name when it is cleared itself) or a clip the config names is cut into phases
+   (roplay.factory.gesture.clip_phases) and played as rehearsed pieces chained at run time (roplay.runtime.g2.chain):
+   a way in from the live pose (rehearsed live, cached), the stroke, a hold (a still pose; held while character.yaml
+   `holds` says, read from the voice's events: `events`, roplay.social.voice_events) and a way out to the rest pose,
+   each rehearsed from its join pose (pre-rehearsed by `warm` at the session's pre-rehearsal) and checked by
+   check_rehearsal; the chain refuses pieces that do not join, and the joined plan goes through play's checks whole.
+   Phase-less clips play as in 3-4, unchanged.
 
-Numbers: configs/gestures/robot_play.yaml.
+Numbers: configs/gestures/robot_play.yaml, configs/gestures/character.yaml.
 """
 
 from __future__ import annotations
@@ -50,6 +58,7 @@ import json
 import logging
 import time
 from collections import OrderedDict
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -85,7 +94,8 @@ class RealGestures:
     def __init__(self, robot, skills, registry_dir: Path, *, scene=None, head_owner=None,
                  cfg: Optional[Dict[str, Any]] = None, policy=None,
                  rehearse: Optional[Callable[..., Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]] = None,
-                 rest_pose: Optional[Callable[[], Optional[Dict[str, float]]]] = None):
+                 rest_pose: Optional[Callable[[], Optional[Dict[str, float]]]] = None,
+                 char_cfg: Optional[Dict[str, Any]] = None):
         from roplay.orchestrator.next.body_lane import load_body_policy
         from roplay.runtime.g2.start_pose import start_pose_joints
 
@@ -100,6 +110,12 @@ class RealGestures:
         self._manifests: Dict[str, Any] = {}
         self._files: Dict[str, Path] = {}
         self.cache: "OrderedDict[Tuple, Tuple[Dict[str, Any], Dict[str, Any]]]" = OrderedDict()
+        # --- character controller M1 (configs/gestures/character.yaml; module doc, 6) ---
+        self.char = char_cfg if char_cfg is not None else load_character_config()
+        self.pieces: "OrderedDict[Tuple, Tuple[Dict[str, Any], Dict[str, Any]]]" = OrderedDict()  # piece rehearsals
+        self._piece_manifests: Dict[str, Any] = {}  # piece name -> its manifest (made from the clip and the rest pose)
+        self._phased: Dict[Tuple, Any] = {}  # (gesture, file, rest pose) -> Phased, or None for a phase-less clip
+        self.events = None  # roplay.social.voice_events.VoiceEvents (SocialLive sets it): what a hold waits on
         self.log: List[Dict[str, Any]] = []
         self._moved_end: Optional[float] = None  # robot clock when the last play that moved ended (settle)
         self.acts = RealGestureActs(skills, self)
@@ -113,18 +129,38 @@ class RealGestures:
         import yaml
 
         files = sorted(p for p in self.dir.glob("*.yaml") if not p.name.startswith("_")) if self.dir.is_dir() else []
-        key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files)
+        lib, vdir = library_files(self.char)
+        key = tuple((str(p), p.stat().st_mtime_ns, p.stat().st_size) for p in files + [f for f in lib.values() if f.exists()])
         if key == self._reg_key:
             return
-        out, where = {}, {}
-        for p in files:
+
+        def read(p: Path):
             try:
                 m = parse_manifest(yaml.safe_load(p.read_text()), str(p))
                 if "gesture" in (m.params or {}):
                     GestureParams.model_validate(m.params)
-                    out[m.name], where[m.name] = m, p
+                    return m
             except Exception as e:  # noqa: BLE001 -- one bad file hides nothing else
                 _log.info("[voice] gesture %s does not load: %s", p.name, e)
+            return None
+        out, where = {}, {}
+        for p in files:
+            if (m := read(p)) is not None:
+                out[m.name], where[m.name] = m, p
+        # the vendor clips are the base library (character.yaml `library`, plan 12-12 decision 3): one replaces the
+        # factory clip of its session name only when it is cleared for this robot itself (a clip never plays on the
+        # clearance of another)
+        eid = self.r.profile.embodiment_id
+        for name, p in lib.items():
+            m = read(p) if p.exists() else None
+            if m is None:
+                continue
+            if (v := m.verified_on(eid)) is not None and v.real_ok:
+                out[name], where[name] = m, p
+                _log.info("[voice] gesture %s: the vendor's %s (%s)", name, m.name, p)
+            else:
+                _log.info("[voice] gesture %s: the vendor's %s is not cleared for this robot (%s): the factory clip "
+                          "plays", name, m.name, vdir)
         self._manifests, self._files, self._reg_key = out, where, key
 
     @property
@@ -148,7 +184,10 @@ class RealGestures:
             return False
 
     def manifest_of(self, name: str, joints: Optional[Dict[str, float]] = None):
-        """The manifest `name` rehearses: the registry's, or for `rest` one made for the start pose now."""
+        """The manifest `name` rehearses: the registry's, a phased gesture's piece (made by `phased`), or for `rest`
+        one made for the start pose now."""
+        if name in self._piece_manifests:
+            return self._piece_manifests[name]
         if name == REST and name not in self._manifests:
             from roplay.factory.gesture.skill import rest_manifest
 
@@ -236,18 +275,21 @@ class RealGestures:
             joints = {j: float(v) for j, v in zip(every, self.r.joint_positions(every))}
             if name == REST and (there := self._at_rest(joints)) is not None:
                 return answer("done", there, why="already there")
+            ph = self.phased(name)
             try:
-                res, plan_msg = self._cached(name, meas, joints, klass, reuse=attempt == 0)
+                if ph is not None:  # character controller M1: rehearsed pieces, chained (roplay.runtime.g2.chain)
+                    res, plan, bad = self._chained(name, ph, meas, joints, klass, reuse=attempt == 0)
+                else:
+                    res, plan_msg = self._cached(name, meas, joints, klass, reuse=attempt == 0)
+                    plan = self._plan_of(name, plan_msg, klass)
+                    bad = GP.check_rehearsal(res, res.get("_at"), plan, self.cfg)
             except Exception as e:  # noqa: BLE001 -- no rehearsal: nothing moves
                 return answer("failed", f"I couldn't rehearse {name}: {type(e).__name__}: {e}"[:300],
                               stage="rehearse")
-            plan = GP.Plan.of(plan_msg, gesture=name, rehearsed=GP.rehearsed_speed(P, klass, None),
-                              source={"skill": f"{SESSION_SOURCE}/{name}", "file": str(self._files.get(name))}) \
-                if plan_msg else None
-            if bad := GP.check_rehearsal(res, res.get("_at"), plan, self.cfg):
+            if bad:
                 return answer("refused", f"I won't {name} here: {bad[0]}.", why=bad[0], stage="rehearse",
                               rehearsal={k: res.get(k) for k in ("verdict", "say", "scale", "unsafe", "contacts")})
-            rec = self._stream(name, plan, use, beside)
+            rec = self._stream(name, plan, use, beside, hold=self.hold_for(name) if ph is not None else None)
             if rec.get("moved") or (rec.get("abort") or {}).get("kind") != START_ABORT or attempt == START_RETRIES:
                 break
             _log.info("[voice] gesture %s: the robot was not at the rehearsal's start (%s): rehearsing again from "
@@ -269,8 +311,16 @@ class RealGestures:
         return answer("stopped" if kind in ("stop", "deadman", "interrupted") else "failed",
                       f"{name} was cut short: {rec.get('why')}", stage=kind, **small)
 
-    def _stream(self, name: str, plan, use: Dict[str, Any], beside: bool) -> Dict[str, Any]:
-        """GP.play `plan` on the robot, the skills' activity saying "gesture:<name>" meanwhile (unless `beside`)."""
+    def _plan_of(self, name: str, plan_msg: Optional[Dict[str, Any]], klass: str):
+        """A rehearsal's plan dict as the player's Plan (None: it commanded nothing)."""
+        return GP.Plan.of(plan_msg, gesture=name, rehearsed=GP.rehearsed_speed(self.r.profile, klass, None),
+                          source={"skill": f"{SESSION_SOURCE}/{name}", "file": str(self._files.get(name))}) \
+            if plan_msg else None
+
+    def _stream(self, name: str, plan, use: Dict[str, Any], beside: bool,
+                hold: Optional[Callable[[], bool]] = None) -> Dict[str, Any]:
+        """GP.play `plan` on the robot, the skills' activity saying "gesture:<name>" meanwhile (unless `beside`).
+        `hold`: what keeps a phased gesture in its hold (hold_for)."""
         prev = getattr(self.sk, "activity", "")
         if not beside:
             try:
@@ -279,13 +329,101 @@ class RealGestures:
                 pass
         try:
             return GP.play(self.r, plan, self.cfg, use=use, log=lambda s: _log.info("[voice] arm     %s", s),
-                           start_names=plan.names if beside else None)
+                           start_names=plan.names if beside else None, **({"hold": hold} if hold is not None else {}))
         finally:
             if not beside:
                 try:
                     self.sk.activity = prev or ""
                 except AttributeError:
                     pass
+
+    # --- phased gestures: rehearsed pieces, chained (character controller M1; roplay.runtime.g2.chain) --------------
+    def phased(self, name: str) -> Optional["Phased"]:
+        """The pieces `name` plays as (module doc, 6), or None: a phase-less clip (one stroke with its ways, as before
+        M1), `rest`, or no rest pose saved to anchor the pieces at (the clip then plays as before M1)."""
+        from roplay.factory.gesture.clip_phases import NONE, phases_of
+        from roplay.factory.gesture.skill import GestureParams
+
+        self._load()
+        if name == REST or name not in self._manifests:
+            return None
+        m = self._manifests[name]
+        try:
+            rest = self.rest_pose()
+        except Exception:  # noqa: BLE001 -- an unreadable pose file: no anchor, the clip plays as before
+            _log.exception("[voice] gesture the start pose could not be read")
+            rest = None
+        f = self._files.get(name)
+        st = f.stat() if f is not None and f.exists() else None
+        key = (name, m.name, None if st is None else (st.st_mtime_ns, st.st_size), json.dumps(rest, sort_keys=True))
+        if key in self._phased:
+            return self._phased[key]
+        p = GestureParams.model_validate(m.params)
+        cut = phases_of(m.name, p, self.char)
+        ph = None if cut.source == NONE or not rest else make_phased(name, m, cut, rest, self.r.profile,
+                                                                      (self.char.get("holds") or {}).get(name))
+        if ph is not None:
+            for pm in ph.manifests():
+                self._piece_manifests[pm.name] = pm
+            _log.info("[voice] gesture %s plays as pieces (%s cut: ready %d, relax %d of %d knots)", name, cut.source,
+                      cut.ready, cut.relax, cut.last)
+        self._phased[key] = ph
+        return ph
+
+    def hold_for(self, name: str) -> Optional[Callable[[], bool]]:
+        """What keeps `name` in its hold: character.yaml `holds` read against the session's voice events (`events`,
+        roplay.social.voice_events). None: it does not hold. No events source: the hold ends at once."""
+        h = (self.char.get("holds") or {}).get(name)
+        if not h:
+            return None
+        ev = self.events
+        return lambda: ev is not None and ev.keep_holding(h.get("hold_while") or (), h.get("release_on") or ())
+
+    def warm(self, name: str, meas, joints: Dict[str, float], klass: str) -> Dict[str, Any]:
+        """The pre-rehearsal of a phased gesture (gesture_seam.PreRehearse): every piece from `joints` (the way in from
+        there, the others from their join poses), into the piece cache. The summary of `_chained`."""
+        ph = self.phased(name)
+        if ph is None:
+            return self._cached(name, meas, joints, klass)[0]
+        res, _plan, bad = self._chained(name, ph, meas, joints, klass)
+        return {**res, "verdict": res.get("verdict") if not bad else "refused", "why": bad[0] if bad else None}
+
+    def _chained(self, name: str, ph: "Phased", meas, joints: Dict[str, float], klass: str, reuse: bool = True):
+        """(summary, the chained Plan or None, what is wrong: [] when it may be played). Each piece rehearsed (or
+        found rehearsed, the piece cache) from where the pieces before it leave the robot -- the way in from `joints`
+        (afresh unless `reuse`) -- and checked by check_rehearsal like a whole gesture; then chain.chain, which refuses
+        pieces that do not join."""
+        from roplay.runtime.g2 import chain as CH
+
+        P = self.r.profile
+        state = dict(joints)
+        parts: List[Tuple[str, Dict[str, Any]]] = []
+        times: Dict[str, float] = {}
+        info: Dict[str, Any] = {}
+        summary: Dict[str, Any] = {"verdict": "pass", "ran": True, "scale": 1.0, "form": "pieces", "times": times,
+                                   "pieces": info, "cut": ph.cut.to_json()}
+        for label, m in ph.sequence():
+            res, plan_msg = self._cached(m.name, meas, state, klass, reuse=reuse or label != CH.WAY_IN)
+            plan = self._plan_of(m.name, plan_msg, klass)
+            info[label] = {k: res.get(k) for k in ("verdict", "scale", "say")} | {
+                "factor": (res.get("timing") or {}).get("factor"), "binds": (res.get("timing") or {}).get("binds")}
+            if bad := GP.check_rehearsal(res, res.get("_at"), plan, self.cfg):
+                summary.update(verdict=res.get("verdict"), say=res.get("say"), unsafe=res.get("unsafe"),
+                               contacts=res.get("contacts"))
+                return summary, None, [f"its {label.replace('_', ' ')}: {bad[0]}"]
+            times[label] = round(plan.duration_s, 2)
+            parts.append((label, plan_msg))
+            state = CH.end_state(state, plan_msg)
+        try:
+            plan = CH.chain(parts, P, float(self.cfg["start_tol_rad"]), ph.hold_rows(parts[0][1]["dt"]), gesture=name,
+                            rehearsed=GP.rehearsed_speed(P, klass, None),
+                            source={"skill": f"{SESSION_SOURCE}/{name}", "file": str(self._files.get(name)),
+                                    "pieces": [m.name for _, m in ph.sequence()]})
+        except CH.ChainRefused as e:
+            return summary, None, [str(e)]
+        if plan.holds:
+            times[HOLD_PIECE] = f"up to {ph.hold_s:g}"
+        return summary, plan, []
 
     # --- settling after the last gesture (SETTLE_TIMEOUT_WINDOWS) -------------------------------------------------
     def settle_timeout_s(self) -> float:
@@ -320,6 +458,8 @@ class RealGestures:
         st = f.stat() if f is not None and f.exists() else None
         # (`rest` has no file: its start pose is its manifest)
         made = json.dumps(self.rest_pose(), sort_keys=True) if name == REST and f is None else None
+        if name in self._piece_manifests:  # (a piece: what it is made of -- the clip's phase, the rest pose)
+            made = json.dumps(self._piece_manifests[name].params.get("knots"), sort_keys=True)
         return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made,
                 json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str))
 
@@ -328,21 +468,23 @@ class RealGestures:
         retry after a start miss rehearses from the live pose afresh)."""
         key = self._key(name, meas, joints, klass)
         tol = float(self.cfg["start_tol_rad"])
-        hit = self.cache.get(key) if reuse else None
+        piece = name in self._piece_manifests
+        cache, size = (self.pieces, int(self.char["piece_cache"])) if piece else (self.cache, int(self.cfg["session_cache"]))
+        hit = cache.get(key) if reuse else None
         if hit is not None:
             res, plan = hit
             start = (plan or {}).get("start") or {}
             near = all(abs(float(start.get(j, v)) - v) <= tol for j, v in joints.items() if j in start)
             fresh = time.time() - float(res.get("_at") or 0) <= float(self.cfg["rehearsal_max_age_s"])
             if near and fresh:
-                self.cache.move_to_end(key)
+                cache.move_to_end(key)
                 return hit
         res, plan = self._rehearse(self.manifest_of(name), meas, joints, klass)
         res["_at"] = time.time()
         if res.get("verdict") == "pass":
-            self.cache[key] = (res, plan)
-            while len(self.cache) > int(self.cfg["session_cache"]):
-                self.cache.popitem(last=False)
+            cache[key] = (res, plan)
+            while len(cache) > size:
+                cache.popitem(last=False)
         return res, plan
 
     @staticmethod
@@ -361,6 +503,77 @@ class RealGestures:
         if plan is not None:
             plan = {k: v for k, v in plan.items() if k != "t"}
         return res, plan
+
+
+# --- character controller M1 -------------------------------------------------------------------------------------------
+HOLD_PIECE = "hold"
+
+
+def load_character_config() -> Dict[str, Any]:
+    from roplay.factory.gesture.clip_phases import load_config
+
+    return load_config()
+
+
+def library_files(char: Dict[str, Any]) -> Tuple[Dict[str, Path], Path]:
+    """({session gesture name: the vendor clip's manifest file}, the vendor registry) from character.yaml `library`
+    ($ROPLAY_VENDOR_REGISTRY wins over `vendor_registry`)."""
+    import os
+
+    d = Path(os.path.expanduser(os.environ.get("ROPLAY_VENDOR_REGISTRY") or str(char.get("vendor_registry") or "")))
+    lib = char.get("library") or {}
+    return ({str(k): d / f"{v}.yaml" for k, v in lib.items()} if str(d) not in ("", ".") else {}), d
+
+
+@dataclass
+class Phased:
+    """A phased gesture's pieces (module doc, 6; roplay.runtime.g2.chain), made from its clip, its cut and the rest pose."""
+    gesture: str
+    cut: Any  # clip_phases.PhaseCut
+    way_in: Any  # the manifests (SkillManifest)
+    stroke: Any
+    hold: Any  # None: it does not hold
+    way_out: Any
+    hold_s: float = 0.0
+
+    def sequence(self) -> List[Tuple[str, Any]]:
+        from roplay.runtime.g2 import chain as CH
+
+        out = [(CH.WAY_IN, self.way_in), (CH.STROKE, self.stroke)]
+        if self.hold is not None:
+            out.append((HOLD_PIECE, self.hold))
+        return out + [(CH.WAY_OUT, self.way_out)]
+
+    def manifests(self) -> List[Any]:
+        return [m for _, m in self.sequence()]
+
+    def hold_rows(self, dt: float) -> int:
+        return int(round(self.hold_s / float(dt))) if self.hold is not None else 0
+
+
+def make_phased(name: str, m, cut, rest: Dict[str, float], profile, hold: Optional[Dict[str, Any]] = None) -> Phased:
+    """The pieces of manifest `m` cut at `cut` (module doc, 6): its torso, head and idle arm anchored at the rest pose
+    (clip_phases.anchored, relative_joints), the stroke rest to rest (clip_phases.piece_knots), the ways in and out and the hold as
+    poses (skill.pose_manifest; their poses read back from the stroke manifest's own knots, so every join is the
+    exact pose the pieces hold). hold: character.yaml `holds` for this gesture, or None."""
+    from roplay.factory.gesture import clip_phases as C
+    from roplay.factory.gesture.skill import GestureParams, PIECE_SEP, piece_manifest, pose_manifest
+    from roplay.factory.gesture.timing import decode
+
+    p = GestureParams.model_validate(m.params)
+    K0 = decode(p.knots)
+    K = C.anchored(K0, p.joints, rest, C.relative_joints(K0, p.joints, profile), profile)
+    stroke = piece_manifest(m, C.STROKE, C.piece_knots(K, p.tape_hz, cut, C.STROKE))
+    S = decode(stroke.params["knots"])
+    first, last = dict(zip(p.joints, S[0])), dict(zip(p.joints, S[-1]))
+
+    def pose(label: str, q: Dict[str, float]):
+        return pose_manifest(f"{m.name}{PIECE_SEP}{label}", q, summary=f"{label} of {m.name}", parts=list(p.parts),
+                             kind=label, speed=p.speed)
+    held = pose(C.HOLD, last) if hold else None
+    return Phased(name, cut, pose("way_in", first), stroke, held,
+                  pose("way_out", {j: float(rest[j]) for j in p.joints if j in rest}),
+                  float((hold or {}).get("max_hold_s") or 0.0))
 
 
 def settle(robot, names: List[str], speed_rad_s: float, sample_s: float, timeout_s: float) -> Dict[str, Any]:

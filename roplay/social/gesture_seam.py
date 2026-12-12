@@ -138,7 +138,10 @@ class PreRehearse:
             joints = {j: float(v) for j, v in zip(every, self.robot.joint_positions(every))}
             klass = GP.class_for_mode(GP.speed_in_use(self.robot)["mode"])
             t0 = self.clock()
-            res, _ = self.rg._cached(name, meas, joints, klass)
+            # (a phased gesture, character controller M1: every piece -- the way in from here, the rest from their
+            # join poses -- into the player's piece cache; any other: the whole gesture, as before)
+            phased = callable(getattr(self.rg, "phased", None)) and self.rg.phased(name) is not None
+            res = self.rg.warm(name, meas, joints, klass) if phased else self.rg._cached(name, meas, joints, klass)[0]
             rec = {"t": round(t0, 2), "gesture": name, "s": round(self.clock() - t0, 2), "verdict": res.get("verdict")}
             out.append(rec)
             if rec["s"] > float(self.cfg["log_over_s"]):  # a real rehearsal ran (a cache hit takes no time)
