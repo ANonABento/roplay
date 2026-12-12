@@ -12,6 +12,13 @@ own data. TWIN ONLY above "near": nothing here changes the profile file or any c
                above the evidence ceiling (roplay.embodiment.profile.speed_ceiling) nor the operator mode's joint cap
                (speed_policy.session_top); link points under the operator mode's limit (operator_link_speed_m_s).
                Kept apart from the planners' classes and from NEAR
+    vendor_limits
+               operator-mode gestures with the vendor's own safety on (user 12-12, "match the vendor"): each joint at
+               the maker's planning speed and acceleration (profile.vendor_joint_limits: the envelope's per-joint
+               numbers, an arm joint also under the firmware's 7.33), nothing else -- no evidence ceiling, no operator
+               joint cap, no link-point limit. The robot plays such a tape only when its session is operator mode AND
+               the vendor's contact detection reads back on (roplay.runtime.g2.gesture_player.vendor_use); else it
+               falls back to the envelope class's caps and says why
     vendor     the vendor's rated joint speeds: the `velocity` of each joint's <limit> in the robot's URDF
                (third_party/genie_sim_robot_model, G2 crs arm and body xacro), per joint. The URDF rates no
                acceleration and no link speed, so neither is limited: what the tape reaches is reported
@@ -37,7 +44,7 @@ import numpy as np
 
 from roplay.factory.gesture.timing import Caps, acc_of, caps_of
 
-NEAR, VENDOR, ENVELOPE = "near", "vendor", "envelope"
+NEAR, VENDOR, ENVELOPE, VENDOR_LIMITS = "near", "vendor", "envelope", "vendor_limits"
 SPEED_KEY = "speed_rad_s"  # in a tape's `speed`: it was timed at this one joint speed (`caps_at`), not a class
 # the share of a twin joint's force-limited top speed a tape may ask (`track_limits`): the rest of the force is left to
 # accelerate and to hold against the arms' reaction (stated, as the planners keep 0.95 of a cap; lower because at the
@@ -52,7 +59,7 @@ def names(profile) -> List[str]:
     from roplay.embodiment.profile import SPEED_CLASSES
 
     return [NEAR, *(SPEED_CLASSES if profile.speed_classes is not None else ()),
-            *((ENVELOPE,) if profile.gesture_envelope is not None else ()), VENDOR]
+            *((ENVELOPE, VENDOR_LIMITS) if profile.gesture_envelope is not None else ()), VENDOR]
 
 
 def vendor_joint_speeds(files: Optional[Sequence[Path]] = None) -> Dict[str, float]:
@@ -93,6 +100,8 @@ def caps(profile, name: str, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any
                  "acc": f"speed_classes.{name}.accel_rad_s2", "link": "speed_caps.operator_link_speed_m_s x the planners' share"})
     if name == ENVELOPE:
         return envelope_caps(profile, joints)
+    if name == VENDOR_LIMITS:
+        return vendor_limits_caps(profile, joints)
     if name == VENDOR:
         rated = vendor_joint_speeds()
         if miss := [j for j in joints if j not in rated]:
@@ -138,6 +147,43 @@ def envelope_caps(profile, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any]]
              "link": "speed_caps.operator_link_speed_m_s x the planners' share",
              "top_rad_s": top, "envelope_source": {profile.envelope_part(j): env.source.get(profile.envelope_part(j) or "")
                                                    for j in joints}})
+
+
+def vendor_limits_top(profile) -> float:
+    """The fastest any joint of the `vendor_limits` class may go (rad/s): the fastest joint's vendor limit."""
+    from roplay.embodiment.profile import vendor_joint_limits
+
+    lim = vendor_joint_limits(profile)
+    if not lim:
+        raise ValueError("the profile has no gesture_envelope: no vendor_limits class")
+    return max(float(x.vel_rad_s) for x in lim.values())
+
+
+def vendor_limits_caps(profile, joints: Sequence[str]) -> Tuple[Caps, Dict[str, Any]]:
+    """(the `vendor_limits` class's caps for a tape of `joints`, where each number comes from) (module doc): per joint
+    its vendor limit (profile.vendor_joint_limits) x the planners' share and its vendor acceleration; no link-point
+    limit; the class's top the fastest joint's limit."""
+    from roplay.embodiment.profile import vendor_joint_limits
+    from roplay.motion.ik import _vel_margin
+
+    lim = vendor_joint_limits(profile)
+    if not lim:
+        raise ValueError("the profile has no gesture_envelope: no vendor_limits class")
+    if miss := [j for j in joints if j not in lim]:
+        raise ValueError(f"the vendor limits have nothing for {', '.join(miss)}")
+    vel = np.array([lim[j].vel_rad_s for j in joints], float)
+    acc = np.array([lim[j].accel_rad_s2 for j in joints], float)
+    top = vendor_limits_top(profile)
+    dt = 1.0 / float(profile.control.joint_servo_rate_hz)
+    return (Caps(vel * _vel_margin(), acc, None, top, dt),
+            {"class": VENDOR_LIMITS,
+             "joint_speed": "gesture_envelope.joints.<joint>.vel_rad_s (an arm joint at most "
+                            "speed_caps.arm_firmware_vel_limit_rad_s) x the planners' share; no evidence ceiling, no "
+                            "operator joint cap",
+             "acc": "gesture_envelope.joints.<joint>.accel_rad_s2",
+             "link": "none: the operator mode's link-point limit is off under the vendor's own contact detection",
+             "top_rad_s": top, "envelope_source": {profile.envelope_part(j): profile.gesture_envelope.source.get(
+                 profile.envelope_part(j) or "") for j in joints}})
 
 
 # --- one joint speed (rad/s) instead of a class: the console's speed slider ------------------------------------------
