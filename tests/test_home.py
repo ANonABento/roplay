@@ -23,3 +23,25 @@ def test_no_pose_saved(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(home, "POSES", str(tmp_path / "none.json"))
     assert home.main(["home.py", "check"]) == 1  # refuses before touching the GDK
     assert "no start pose 'default' saved" in capsys.readouterr().out
+
+
+def test_rest_fills_what_an_old_pose_lacks():
+    """A pose saved before 12-12 (arms only): RESET still brings the head (the calibration's pose) and torso back."""
+    arms = {"idx21_arm_l_joint1": 0.1, "idx61_arm_r_joint1": -0.1}
+    joints, grips = home.full_pose(arms)
+    assert joints["idx13_head_joint3"] == 0.3535 and joints["idx11_head_joint1"] == 0.0
+    assert joints["idx02_body_joint2"] == home.REST["idx02_body_joint2"] and joints["idx21_arm_l_joint1"] == 0.1
+    assert grips == {"left": home.GRIPPER_REST, "right": home.GRIPPER_REST}
+    assert not any("base" in k or "wheel" in k for k in joints)  # navigation is never RESET's
+    # a pose saved with everything keeps its own values
+    saved = {**arms, "idx13_head_joint3": 0.3, home.GRIPPER_NAMES["left"]: -0.4}
+    joints, grips = home.full_pose(saved)
+    assert joints["idx13_head_joint3"] == 0.3 and grips["left"] == -0.4 and grips["right"] == home.GRIPPER_REST
+    assert home.GRIPPER_NAMES["left"] not in joints
+
+
+def test_gripper_step():
+    assert home.gripper_step(0.0, 1.3, 0.0) == "leave"  # closed at rest (12-12 reads: effort 0.2-1.3)
+    assert home.gripper_step(-0.785, 0.1, 0.0) == "move"  # open, nothing in it
+    assert home.gripper_step(-0.40, 8.0, 0.0) == "holding"  # closed on a can: closing harder would squeeze it
+    assert home.gripper_step(-0.40, 0.5, 0.0) == "move"
