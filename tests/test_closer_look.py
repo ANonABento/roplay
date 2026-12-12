@@ -36,8 +36,10 @@ def _item(shape="cylinder", dims=(0.0315, 0.12), spread=0.0179, x=0.69, y=-0.157
 
 # --- when ------------------------------------------------------------------------------------------------------
 def test_the_tolerance_comes_from_the_finger_fit(model_profile):
-    """The 12-08 can: the grip takes ~12 mm (level side grip, the fit's own back-out rule), above the eyes' 8 mm
-    floor and below the 15-18 mm the robot's eyes gave -> a closer look. Tighter spread: none needed."""
+    """The 12-08 can: the grip takes ~9 mm (level side grip, the fit's own back-out rule; ~12 mm before the 12-11 hold
+    line, which keeps a can deep in the hand instead of backing it out toward the tips: docs/research/can_slip_1211.md),
+    above the eyes' 8 mm floor and below the 15-18 mm the robot's eyes gave -> a closer look. Tighter spread: none
+    needed."""
     from roplay.motion.fingers import calibration, finger_profile, fit_grip, item_points, side_clearance
     from roplay.motion.stance import FIT_BACK_PREFER
     from roplay.runtime.g2 import closer_look as cl
@@ -45,7 +47,7 @@ def test_the_tolerance_comes_from_the_finger_fit(model_profile):
     m, P = model_profile
     it = _item()
     tol = cl.spread_tolerance(m, P, it)
-    assert 0.010 < tol < 0.015, tol
+    assert 0.008 < tol < 0.015, tol
     # it is the fit's own edge: at the tolerance the grip sits within FIT_BACK_PREFER of where it does at no spread,
     # 1 mm past it it doesn't (or doesn't fit at all)
     fp = finger_profile(m, P, "right")
@@ -63,7 +65,7 @@ def test_the_tolerance_comes_from_the_finger_fit(model_profile):
                         bin=BinMeas(x=1.0, y=0.0, size=(0.3, 0.2, 0.1)), items=[it])
     nd = cl.need(meas, "obj_8", m, P)
     assert nd["need"] and nd["tol"] == pytest.approx(tol, abs=1e-4) and nd["floor"] == 0.007  # (a cylinder: 12-11 mat)
-    meas.items[0].pose_std = [0.009, 0.0]
+    meas.items[0].pose_std = [tol - 0.0002, 0.0]  # (a spread just under what the grip takes: 0.009 before the 12-11 hold line)
     assert not cl.need(meas, "obj_8", m, P)["need"]
 
 

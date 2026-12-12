@@ -57,6 +57,9 @@ def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
     out["drop"] = drop.model_dump()
     if not drop.ok:
         out.update(ok=False, why=f"drop {drop.status}: {drop.say}")
+        if getattr(skills, "held", None) is None and drop.status == "failed":
+            # the hand is empty (it slipped out at the lift: a miss): home, as a failed pick does (12-12)
+            _home(robot, skills, home, out)
         return out  # still holding it: don't swing the arm home with the item
     used = getattr(skills, "rest_used", None)
     if used:  # where the retreat took the hand (the start pose, or the ready pose: it stays there)
@@ -387,7 +390,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
              stop_early: bool = False, merge_lift: bool = True, draws: Optional[Sequence] = None,
              split=None, planner=None,
              rest: Optional[Mapping[str, float]] = None, ready: bool = False, memo: Optional[Dict] = None,
-             on_plan: Optional[Callable[[str], None]] = None, cap_rad_s: Optional[float] = None) -> Dict:
+             on_plan: Optional[Callable[[str], None]] = None, cap_rad_s: Optional[float] = None,
+             bin_low: bool = True) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -422,7 +426,9 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     on_plan: told the pick's first planned grip (its name) as soon as the planner has it (observation only).
     cap_rad_s: the fastest the real arm may run in this session (S9: the gate's world gap widens to cover its measured
     tracking error, gate.rehearsal_gap); None: session_cap_rad_s (the NEAR cap unless the operator-only flag is set).
-    A cap faster than anything measured refuses (out["refused"] = "speed_gap"). out["gap"] says which gap and why."""
+    A cap faster than anything measured refuses (out["refused"] = "speed_gap"). out["gap"] says which gap and why.
+    bin_low: the drop tries spots just above the bin's floor first (SimSkills.discard, 12-12); False: at the opening
+    only (rehearse_grips' second go at a grip whose low drop the gate stopped). out["drop_spot"]: the drop it planned."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -443,6 +449,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     if not gap["ok"]:  # faster than anything measured: fail closed, nothing rehearsed, nothing moves
         return gap_refusal(item, gap)
     sk = SimSkills(r, stationary=True, allow_torso=torso, arms=arms)
+    sk.bin_low = bin_low
     plan_t = _time_plans(sk.gp, on_plan)  # (observation only: how long the grip planner took, for the console's timing)
     # (a split rehearsal's planner that keeps the look's unseen space between its tries: the same scene, the same
     # grid; else built here, as ever)
@@ -508,6 +515,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         out = run_pick_place(r, sk, item, home, merge_lift=merge_lift)
     except Interrupted as e:  # the early stop outside a skill's own handling (the look, the way home)
         out = {"item": item, "ok": False, "why": f"stopped: {e}"}
+        grip = getattr(sk, "planned_grip", None)
+        if grip:  # (the grip it ran with: rehearse_grips tries the drop at the opening / the next grip, 12-12 scorecard:
+            # a gate stop at a low drop's release named no grip, so neither was tried)
+            out["pick"] = {"status": "stopped", "say": f"stopped: {e}", "data": {"grip": grip}}
     except SafetyViolation as e:
         # the twin's own safety check refused a command this plan would send: a refusal of this grip (the
         # real arm never runs it), not a crash -- rehearse_grips plans again without it
@@ -529,6 +540,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     if record and gate.keepout is not None:  # what the gate kept out of, for the console's plan view
         out["keepout"] = _keepout_view(memo, gate.keepout)
     out["hits"] = sorted(gate.hits)
+    out["drop_spot"] = getattr(sk, "last_drop", None)
     out["clearance"] = gate.report()
     out["gap"] = gap  # S9: gap_m and its source (the session cap, the measured tracking error)
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
@@ -818,6 +830,19 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
             if log is not None:
                 log(f"[rehearse] try {k + 1}: {'PASS' if out.get('ok') else 'FAIL'} grip {grip}"
                     + ("" if out.get("ok") else f" ({str(out.get('why'))[:160]})"))
+            if not out.get("ok") and grip and _low_drop_failed(out) and kw.get("bin_low", True):
+                # the gate stopped the drop low in the bin (the hand or the held item too near its walls down there):
+                # the same grip once more, let go at the opening as before 12-12 (the drop's own fallback to the
+                # opening only sees the planner's checks, not the gate's)
+                again = rehearse(meas_or_scene, item, start_joints, avoid=avoid, stop_early=not last,
+                                 **{**kw, "bin_low": False})
+                g2 = ((again.get("pick") or {}).get("data") or {}).get("grip")
+                tried.append({"grip": g2, "ok": bool(again.get("ok")), "why": again.get("why"), "bin_low": False})
+                if log is not None:
+                    log(f"[rehearse] try {k + 1} at the bin's opening: {'PASS' if again.get('ok') else 'FAIL'} grip {g2}"
+                        + ("" if again.get("ok") else f" ({str(again.get('why'))[:160]})"))
+                if again.get("ok") or g2 == grip:
+                    out = again
             if out.get("ok") or not grip or grip_key(grip) in avoid:
                 break  # passed; or no grip was even planned (another grip won't help the plan) or it repeats
             avoid.append(grip_key(grip))
@@ -854,8 +879,16 @@ def rehearse_grips(meas_or_scene, item: str, start_joints: Optional[Dict[str, fl
 # real try -- and the result carries `slip_risk`. A real slip is logged per grip and kind (roplay.motion.grip_log)
 # and feeds the grip choice. $ROPLAY_SLIP_VETO=1: the twin's slip vetoes the pick again (before 12-10).
 SLIP_WHY = re.compile(r"slipped out|rose -?\d+ mm of the hand", re.I)
-HOLD_FRICTION = 1.5  # the "held firm" world: the item's friction (table and grip) ...
+HOLD_FRICTION = 1.5  # the "held firm" world: the item's friction (table and grip; the pads' too: held_firm_grip) ...
 HOLD_MASS_X = 0.5  # ... and its mass x this, so it stays in the fingers whatever the guess was
+
+
+def _low_drop_failed(out: Dict) -> bool:
+    """A rehearsal that planned a drop inside the bin ("...:low<i>", "...:mid<i>") and failed in the drop's lower / release / rise
+    (the gate: the hand or the held item too near the bin's walls down there)."""
+    spot = str(out.get("drop_spot") or "")
+    why = str(out.get("why") or "")
+    return (":low" in spot or ":mid" in spot) and any(f"discard:{st}" in why for st in ("lower", "release", "rise", "retreat"))
 
 
 def slip_veto_on() -> bool:
@@ -883,6 +916,19 @@ def held_firm(meas, item: str):
     return None
 
 
+def held_firm_grip():
+    """The gripper contact of the "held firm" world: the pads' friction raised to HOLD_FRICTION too. The grip's
+    friction is min(pad mu, item mu) (g2_model.grip_mu: the pads are the rubber's ceiling), so the item's 1.5 alone
+    never reached the fingers -- held firm gripped at the pads' 0.425, the best guess (twin 12-11,
+    docs/research/can_slip_1211.md)."""
+    from dataclasses import replace
+
+    from roplay.sim.g2_model import current_grip
+
+    gc = current_grip()
+    return replace(gc, pad_mu=max(float(gc.pad_mu), HOLD_FRICTION))
+
+
 def _slip_risk_rehearsal(meas, item, start_joints, slip: Dict, avoid: Sequence[str], kw: Dict, log) -> Optional[Dict]:
     """The grip that slipped (`slip`: its try), rehearsed again with the item held firm: the path checked, the
     hold left to the real try. Returns that rehearsal with `slip_risk` (passed or not), or None (can't be built)."""
@@ -891,8 +937,11 @@ def _slip_risk_rehearsal(meas, item, start_joints, slip: Dict, avoid: Sequence[s
     firm_meas = held_firm(meas, item)
     if firm_meas is None:
         return None
+    from roplay.sim.g2_model import use_grip_contact
+
     key = grip_key(slip["grip"])
-    out = rehearse(firm_meas, item, start_joints, avoid=[a for a in avoid if a != key], **kw)
+    with use_grip_contact(held_firm_grip()):
+        out = rehearse(firm_meas, item, start_joints, avoid=[a for a in avoid if a != key], **kw)
     grip = ((out.get("pick") or {}).get("data") or {}).get("grip")
     out["slip_risk"] = {"grip": slip["grip"], "best_guess": str(slip.get("why"))[:300], "firm_grip": grip,
                         "note": "slipped in the twin at the best-guess physics; " + (

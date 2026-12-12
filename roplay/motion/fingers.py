@@ -46,6 +46,12 @@ R_STEP = 0.0025  # m between tabulated openings (linear in between)
 BACK_STEP = 0.002  # m: the grasp point is backed out of the hand in these steps
 BACK_MAX = 0.040  # m: at most this far (further and the pads hardly hold anything)
 WIDE_TOL = 0.005  # m: the fingers must meet the item where it's within this of its widest
+# The hold line (calib hold_depth_m): the item must already be at its widest (within HOLD_WIDE_TOL) that far behind
+# the closed fingertips -- nothing wider in front of it, where a squeeze pushes it out of the hand (_out_front). A
+# round item that misses it goes deeper into the hand, at most PUSH_MAX past the planned grasp point.
+HOLD_WIDE_TOL = 0.001  # m (the bands' own resolution: 1 mm steps, 2 mm surface samples)
+HOLD_SLAB = 0.004  # m either side of the grasp's centre line (TCP x) the hold line reads the item's width on
+PUSH_MAX = 0.030  # m
 EDGE_ZONE = 0.004  # m: a first touch this close to the item's end nearest the palm is on that end's edge
 FACES_MEMO = 256  # stacked face tables FingerProfile.faces_at keeps
 DILATE = 1  # profile bands (1 mm each) an item sample also counts for, either side
@@ -57,6 +63,7 @@ CALIB_DEFAULTS: Dict[str, Tuple[object, str]] = {
     "pad_len_m": (0.015, "default (no calib file): the OmniPicker reviewer estimate 2026-12-03"),
     "pad_tol_m": (0.0015, "default (no calib file)"),
     "pad_min_engage_m": (0.008, "default (no calib file)"),
+    "hold_depth_m": (0.0, "default (no calib file): no hold line"),
     "side_min_m": (0.005, "default (no calib file)"),
     "sigma_k": (2.0, "default (no calib file)"),
     "stall_sigma_m": (0.002, "default (no calib file)"),
@@ -206,6 +213,8 @@ class FingerProfile:
         self.pad_len = float(cal["pad_len_m"])
         self.pad_tol = float(cal["pad_tol_m"])
         self.pad_min_engage = float(cal["pad_min_engage_m"])
+        self.hold_depth = float(cal.get("hold_depth_m") or 0.0)
+        self.push_max = PUSH_MAX
         self.z = np.arange(Z_LO, Z_HI + 1e-9, Z_STEP)
         self.readings = np.arange(0.0, self.spec.max_width_m + 1e-9, R_STEP)
         if self.readings[-1] < self.spec.max_width_m - 1e-6:
@@ -353,6 +362,10 @@ class Fit:
     engage_m: float  # how much of the pads' length overlaps the item at contact
     side_m: float  # the side clearance asked for (each finger, every depth)
     slack_m: float  # the smallest side clearance it got (>= side_m)
+    # how much wider (m) the item is in front of the hold line than on it, where that is kept (0: the line is met).
+    # Only a grasp the floor holds back (back_min > 0) keeps it: deeper is refused anyway, so no depth meets the line
+    # (fit_grip); the grasp search ranks it after the grips that meet it (grasp_search.W_BACK)
+    out_front_m: float = 0.0
 
 
 def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0):
@@ -448,6 +461,34 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
                 slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
 
 
+def _out_front(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float, back: float, stall_m: float) -> float:
+    """How much wider (m) the item is in front of the hold line than on it. The hold line: `hold_depth` behind the
+    closed fingertips (at the reading `stall_m`), or where the item starts if that is deeper; the item's width there
+    and in front of it (toward and past the tips) is read on the grasp's centre line (|TCP x| <= HOLD_SLAB: where
+    the robot bench measured its depths, and what a tilted item's far corner across the finger can't stand in
+    for). > HOLD_WIDE_TOL: its widest section sticks out past where the fingers hold it, and a squeeze pushes it out
+    of the hand (twin 12-11: a can centred 23 mm in front of the fingertips, docs/research/can_slip_1211.md). A flat
+    face is as wide on the line as in front of it (0): only items that widen toward the tips are held to it."""
+    if fp.hold_depth <= 0:
+        return 0.0
+    P = pts_tcp[np.abs(pts_tcp[:, 0]) <= HOLD_SLAB]
+    if not len(P):
+        return 0.0
+    k = np.clip(np.round((P[:, 2] + back - fp.z[0]) / Z_STEP).astype(int), 0, len(fp.z))  # (len: past the far end)
+    pos = np.full(len(fp.z) + 1, -np.inf)
+    neg = np.full(len(fp.z) + 1, -np.inf)
+    np.maximum.at(pos, k, P[:, 1] - centre_off)
+    np.maximum.at(neg, k, -(P[:, 1] - centre_off))
+    d = DILATE  # (the surface is sampled every ~2 mm: a band between two samples takes the wider neighbour)
+    pos = np.max(np.stack([np.roll(np.pad(pos, d, constant_values=-np.inf), s)[d:-d] for s in range(-d, d + 1)]), axis=0)
+    neg = np.max(np.stack([np.roll(np.pad(neg, d, constant_values=-np.inf), s)[d:-d] for s in range(-d, d + 1)]), axis=0)
+    w = pos + neg
+    present = np.isfinite(w)
+    kh = int(np.clip(np.searchsorted(fp.z, fp.tip_z(stall_m) - fp.hold_depth), 0, len(fp.z) - 1))
+    kh = max(kh, int(np.argmax(present)))  # (the item starts deeper than the line: from where it starts)
+    return max(0.0, float(w[kh:][present[kh:]].max()) - float(w[kh]))
+
+
 def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Optional[float] = None,
              back_max: float = BACK_MAX, centre_off: float = 0.0,
              bands: Optional[Dict] = None, back_min: float = 0.0) -> Tuple[Optional[Fit], str]:
@@ -468,19 +509,48 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
     b0 = BACK_STEP * math.ceil(max(0.0, back_min) / BACK_STEP - 1e-9)
     if b0 > back_max + 1e-9:
         return None, f"it would have to back out {b0 * 1e3:.0f} mm (more than {back_max * 1e3:.0f})"
-    for back in np.arange(b0, back_max + 1e-9, BACK_STEP):
-        # TCP moved back along the approach: the item is less deep
+
+    def at(back: float):
         b = bands.get(float(back))
-        if b is None:
+        if b is None:  # TCP moved back along the approach (+): the item less deep; (-) deeper
             b = bands[float(back)] = _item_bands(fp, pts_tcp, centre_off, back)
+        f, w = _fit_at(fp, b[0], b[1], side, max_open)
+        if f is not None:
+            key = ("front", float(back), float(f["stall_m"]))
+            if key not in bands:
+                bands[key] = _out_front(fp, pts_tcp, centre_off, back, f["stall_m"])
+            f["out_front"] = bands[key]
+        return b, (f, w)
+
+    def fit(f, b, back: float, out_front: float = 0.0) -> Fit:
+        p, n = fp.faces(f["open_m"])
         ip, ineg = b
-        f, w = _fit_at(fp, ip, ineg, side, max_open)
+        present = np.isfinite(ip) & np.isfinite(ineg)
+        slack = float(min(np.where(present & np.isfinite(p), p - ip, np.inf).min(),
+                          np.where(present & np.isfinite(n), n - ineg, np.inf).min()))
+        return Fit(open_m=f["open_m"], back_m=float(back), stall_m=f["stall_m"], contact_z=f["contact_z"],
+                   engage_m=f["engage_m"], side_m=side, slack_m=slack, out_front_m=float(out_front))
+
+    shallow = ""  # set when a depth failed only because the item's widest stuck out in front of the hold line
+    for back in np.arange(b0, back_max + 1e-9, BACK_STEP):
+        b, (f, w) = at(back)
         if f is None:
             why = w
             continue
         if f["narrow"]:
             why = "the fingers would close on a narrower part of it than its widest (it squeezes out)"
             continue
+        floor_bound = False
+        if f["out_front"] > HOLD_WIDE_TOL:
+            why = shallow = (f"its widest part sits in front of where the fingers hold ({f['out_front'] * 1e3:.0f} mm "
+                             f"wider than {fp.hold_depth * 1e3:.0f} mm behind the tips): a squeeze pushes it out")
+            if b0 <= 0:
+                break  # backing out only moves it further out (deeper is tried below)
+            # the gripper's gap to what the item stands on (back_min) holds it back here: no depth meets the line (a
+            # deeper grasp is refused by the ghost check / IK anyway; 12-12 scorecard: a 40 mm ball on the table had
+            # no side or top grip at all). Kept at the deepest the floor allows, with its shortfall (out_front_m),
+            # ranked after the grips that meet the line; the rehearsal judges the hold
+            floor_bound = True
         if not f["on_pad"] and f["edge"]:
             why = (f"closing, the finger roots meet it {-(f['contact_z'] - fp.tip_z(f['stall_m'])) * 1e3:.0f} mm "
                    f"in from the tips before the pads do")
@@ -488,12 +558,20 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
         if f["engage_m"] < fp.pad_min_engage - 1e-9:
             why = f"only {f['engage_m'] * 1e3:.0f} mm of pad on it"
             break  # backing out further only leaves less
-        p, n = fp.faces(f["open_m"])
-        present = np.isfinite(ip) & np.isfinite(ineg)
-        slack = float(min(np.where(present & np.isfinite(p), p - ip, np.inf).min(),
-                          np.where(present & np.isfinite(n), n - ineg, np.inf).min()))
-        return Fit(open_m=f["open_m"], back_m=float(back), stall_m=f["stall_m"], contact_z=f["contact_z"],
-                   engage_m=f["engage_m"], side_m=side, slack_m=slack), ""
+        return fit(f, b, back, f["out_front"] if floor_bound else 0.0), ""
+    if shallow and b0 <= 0:
+        # the item goes deeper into the hand instead (the grasp point moved forward along the approach: a negative
+        # back), as little as needed, while the open faces still clear it by `side` (not when back_min keeps the
+        # gripper backed out for its gap to what the item stands on: deeper, the ghost check refuses it anyway)
+        for back in -np.arange(BACK_STEP, fp.push_max + 1e-9, BACK_STEP):
+            b, (f, w) = at(back)
+            if f is None:
+                break  # deeper only leaves the faces less room
+            if f["narrow"] or f["out_front"] > HOLD_WIDE_TOL or (not f["on_pad"] and f["edge"]) \
+                    or f["engage_m"] < fp.pad_min_engage - 1e-9:
+                continue
+            return fit(f, b, back), ""
+        why = shallow + f" (and no deeper grasp up to {fp.push_max * 1e3:.0f} mm in clears it by {side * 1e3:.0f} mm a side)"
     return None, why
 
 

@@ -309,6 +309,11 @@ def test_realg2_on_the_twin_plans_and_lands_like_the_rehearsal(tmp_path, monkeyp
 
     monkeypatch.setattr(g2_model, "_grip", g2_model.GripContact(pad_mu=1.5, pad_torsion=0.02, grip_torque_nm=6.0,
                                                                 item_pairs=False))
+    # the twin standing in for the hardware reads as the twin: no real reading offset (+4.7 mm), else every stall
+    # reads ~5 mm narrower than expected and grab calls it a miss (STALL_MISS_*, 12-12)
+    import roplay.motion.fingers as _fingers
+
+    monkeypatch.setattr(_fingers, "reading_offset", lambda profile, real=False: 0.0)
     fake = types.ModuleType("agibot_gdk")
     fake.JointServoControlReq = lambda: types.SimpleNamespace()
     monkeypatch.setitem(sys.modules, "agibot_gdk", fake)

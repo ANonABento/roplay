@@ -448,6 +448,14 @@ def _point_in(poly: np.ndarray, pts: np.ndarray) -> np.ndarray:
     return ok
 
 
+def _rigidity(it: ItemMeas) -> str:
+    """The object library's rigidity for the item's category, matched on its kind and the eyes' names (the grip's
+    squeeze: roplay.motion.squeeze)."""
+    from roplay.motion.squeeze import rigidity_of
+
+    return rigidity_of([it.kind, *(it.aka or [])])[0]
+
+
 def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None) -> Scene:
     """The twin's Scene for a measured table. fail_safe: items with a mass / friction band go in at its heavy /
     slippery end (conservative_meas; logged) -- the rehearsal gate, RealG2's mirror (which RehearsedSkills
@@ -481,7 +489,8 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
                   friction=i.friction, pos=(i.x, i.y, t.height + _height(i) / 2 + 0.001), yaw=i.yaw,
                   rgba=list(i.rgba), graspable=True, mesh=i.mesh if i.shape == "mesh" else None,
-                  roundness=list(i.roundness) if i.shape == "superquadric" else None) for i in meas.items]
+                  roundness=list(i.roundness) if i.shape == "superquadric" else None,
+                  mass_std=i.mass_std, rigidity=_rigidity(i), aka=list(i.aka) if i.aka else None) for i in meas.items]
     obstacles = [Box(name=o.name, pos=(o.x, o.y, o.z), size=tuple(o.size)) for o in meas.obstacles]
     return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0), obstacles=obstacles,
                  lights=[Light(pos=(1.0, 0.5, 3.0), diffuse=0.6)], floor_rgb=[0.78, 0.78, 0.76],

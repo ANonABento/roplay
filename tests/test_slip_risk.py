@@ -18,8 +18,10 @@ def _fake(monkeypatch, outcomes):
     calls = []
 
     def fake(meas, item, joints, avoid=(), stop_early=False, **kw):
+        from roplay.sim.g2_model import current_grip
+
         ok, why, grip = outcomes.pop(0)
-        calls.append({"meas": meas, "avoid": list(avoid)})
+        calls.append({"meas": meas, "avoid": list(avoid), "pad_mu": current_grip().pad_mu})
         return {"ok": ok, "why": why, "pick": {"data": {"grip": grip}}}
 
     monkeypatch.setattr(R, "rehearse", fake)
@@ -43,6 +45,11 @@ def test_a_twin_slip_is_rehearsed_held_firm_and_goes_ahead_with_slip_risk(monkey
     held = firm["meas"].item("cube")
     assert held.friction >= R.HOLD_FRICTION and held.mass == pytest.approx(0.113 * R.HOLD_MASS_X)
     assert "l:side20@f3" not in " ".join(firm["avoid"])  # the slipped grip may be planned again (held firm)
+    # ... and the firm friction reaches the fingers: the grip's mu is min(pads, item), so the pads go up too (12-11:
+    # held firm used to grip at the pads' 0.425, and a can "slipped held firm" on the best-guess friction)
+    from roplay.sim.g2_model import current_grip
+
+    assert firm["pad_mu"] >= R.HOLD_FRICTION and all(c["pad_mu"] == current_grip().pad_mu < 1.0 for c in calls[:-1])
     assert out["tries"][-1]["ok"] and "slip risk" in out["tries"][-1]["why"] and len(out["tries"]) == 4
     assert meas.item("cube").friction == 0.6  # the look's own numbers are untouched
 

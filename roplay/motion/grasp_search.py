@@ -122,6 +122,18 @@ W_NATURAL = 0.4  # per 3 rad of shape change from the arm now (shoulder x3: ik.s
 W_TILT_ROUND = 1.2  # x (tilt / 50 deg)^2 for a round item: steep pads wedge it out (12-01 robot, 12-08 twin)
 W_TOP_ROUND = 0.3  # a top-down pinch on a round item: after the level side grips
 W_HEIGHT = 0.3  # x (height above the middle / half height): the higher, the more it tips in the hand
+# The holding term (12-12: a full can held 36 mm above its centre, near its tapered top, slipped out at the lift):
+# W_HOLD x the twist the item's weight puts on the grip line (mass x HOLD_ACCEL x the centre of mass's distance from
+# the line between the pads) as a share of the pads' twisting friction (2 x pad torsion x the drive's most squeeze),
+# over the share of the sliding friction its weight leaves (1 - m (g + a) / (2 mu N)): heavy items are held near
+# their centre of mass, light ones barely care (hold_cost). The centre of mass = the item's middle (no better guess)
+# W_HOLD: a full can held 34 mm up costs ~0.16, a 0.55 kg bottle held 50 mm up ~0.35 (W_HEIGHT gives both ~0.2-0.3).
+# Kept that small on purpose (twin 12-12, docs/research/pick_fixes_1212.md section 2): the twin holds both high grips
+# once the squeeze is firm, and at W_HOLD 0.5-1.0 the bottle's lower grips came first and its rehearsal ran out of tries
+# on other checks (the close tipping it). The robot's grip log says whether the twist matters more
+W_HOLD = 0.25
+HOLD_ACCEL = 5.4  # m/s^2: the carry's accelerations + gravity across a hand tipped ~20 deg (twin guess 2026-12-12)
+HOLD_SLIP_FLOOR = 0.2  # the share left is never taken below this (an item too heavy to hold: every grip equally bad)
 W_PRIOR = 1.0  # x log(prior multiplier)
 W_BACK = 1.0  # per BACK_REF the finger fit backed the grasp out of the hand (the item toward the fingertips)
 BACK_REF = 0.02
@@ -1044,6 +1056,7 @@ class GraspSearch:
         from roplay.motion.ik import shape_change
 
         prior = getattr(gp, "prior", None)
+        hold, rep["hold"] = hold_cost(m, item, C, cb)  # (per candidate: how hard its weight twists this grip line)
 
         def first_score(i, q_arm, clear_i):
             s = W_CLEAR * min(clear_i, CLEAR_CAP) / CLEAR_CAP
@@ -1055,6 +1068,7 @@ class GraspSearch:
                 s -= W_TILT_ROUND * (min(C.tilt[i], 60.0) / 50.0) ** 2 if not C.top[i] else W_TOP_ROUND
             if height > 0 and not C.top[i]:
                 s -= W_HEIGHT * C.height[i] / max(height / 2, 1e-3)
+            s -= W_HOLD * hold[i]
             if prior is not None and kind is not None:
                 from roplay.learn.real_grips import prior_weight
 
@@ -1186,8 +1200,10 @@ class GraspSearch:
                 # the finger fit's back-out into the score: a grip it had to back far out of the hand holds the item at
                 # the fingertips (twin 12-08 can: 38 mm back, it squeezed out at every tilt); the planner checks those
                 # last too (GrabPlanner.plan_with: back_m > FIT_BACK_PREFER after the rest)
+                # A grip the floor kept short of the hold line (fingers.Fit.out_front_m) pays the same way for how much
+                # wider the item is in front of where the fingers hold: it, too, has the item toward the fingertips
                 for i, o in chunk:
-                    score[i] -= W_BACK * o.back_m / BACK_REF
+                    score[i] -= W_BACK * (o.back_m + o.out_front_m) / BACK_REF
             chunk.sort(key=lambda t: -score[t[0]])
             for i, o in chunk:
                 built.append((i, o, self._exact_one(o, i, C, Q, T, chains, qpos, item, base_pose, center_world, grip,
@@ -1838,10 +1854,40 @@ class GraspSearch:
 BIN_SPOT_MARGIN = 0.05  # m: the nearest drop spot is this far inside the opening's edge toward the robot
 
 
+def hold_cost(m: mujoco.MjModel, item: str, C: "Candidates", centre_base) -> Tuple[np.ndarray, Dict]:
+    """Per candidate: the twisting load the item's weight puts on the grip (about the line between the two pads) as a
+    share of what the pads' friction resists, over the share of the sliding friction its weight leaves (W_HOLD's
+    note). 0 for a grip line through the centre of mass. The item's mass and friction are the twin's (the scene's best
+    guess, as the rehearsal holds it); the squeeze is the drive's most (roplay.motion.squeeze.drive). Also a summary
+    for the search report. No such body (a test without a scene): zeros."""
+    from roplay.motion.squeeze import G, LIFT_ACCEL_M_S2, drive
+    from roplay.sim.g2_model import current_grip, grip_mu
+
+    try:
+        b = m.body(item).id
+    except KeyError:
+        return np.zeros(len(C)), {}
+    mass = float(m.body_mass[b])
+    geoms = [g for g in range(m.ngeom) if m.geom_bodyid[g] == b]
+    mu = grip_mu(float(m.geom_friction[geoms[0], 0]) if geoms else None)
+    _, most = drive()
+    slip = mass * (G + LIFT_ACCEL_M_S2) / (2.0 * mu * most)
+    left = max(1.0 - slip, HOLD_SLIP_FLOOR)
+    twist_max = 2.0 * float(current_grip().pad_torsion) * most
+    info = {"mass_kg": round(mass, 3), "slip_share": round(slip, 3), "twist_max_nm": round(twist_max, 3)}
+    if not len(C):
+        return np.zeros(0), info
+    f = C.R[:, :, 1]
+    r = np.asarray(centre_base, float)[None, :] - C.grasp
+    d = np.linalg.norm(r - (r * f).sum(1)[:, None] * f, axis=1)  # the centre of mass off the grip line
+    return mass * HOLD_ACCEL * d / max(twist_max, 1e-9) / left, info
+
+
 def bin_spots_of(robot) -> Optional[Dict[str, List[np.ndarray]]]:
     """Drop spots (world) at a twin's bin opening for stage 1's drop check, per arm: its centre and toward that arm's
     shoulder, as `SimSkills.discard` lays them out (that one also knows the held item's size: this keeps
-    BIN_SPOT_MARGIN)."""
+    BIN_SPOT_MARGIN). At the opening's height: a reach check only. The drop itself tries the same spots just above
+    the bin's floor first (discard's deep spots, 12-12) and these after, so a grip that reaches these can always drop."""
     venue = getattr(robot, "venue", None)
     b = getattr(venue, "bin", None) if venue is not None else None
     if b is None:

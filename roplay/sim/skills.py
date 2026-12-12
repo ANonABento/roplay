@@ -9,8 +9,9 @@ stack: navigation + LiDAR docking, the skill library, the grab planner, the stag
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -26,6 +27,11 @@ REPLAY_HOLD_MAX_S = 2.0  # s: a pause inside a replayed segment is held at most 
 LIFT_SHARE = 0.5  # a lifted item rises with the hand: under this share of the hand's rise, it stayed behind
 LIFT_MIN_M = 0.02  # m the hand must have risen before that is judged (the first mm are the pads taking the weight)
 LOST_FRACTION = 0.6  # real robot: a finger reading under this share of the held item's width = it fell out
+# at the top of the lift: the reading closed more than this share of the way from where the fingers settled on the
+# item to the close's last command = the hand is empty (_came_up_check). A held item keeps the fingers where they
+# settled (the twin 12-12: within ~0.3 mm through the lift); an empty hand closes onto the command (12-05 side25:
+# 81.4 -> 67.9 mm). DESIGN VALUE 2026-12-12: half way. Robot: the lift readings of held items (grasp_steps + lift_empty)
+LIFT_EMPTY_SHARE = 0.5
 CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups standing on the 0.76-0.80 m tables
 # other spots the carrying hand may wait at (base_link x, y on the holding arm's side, extra height),
 # tried in order, each with the wrist turned about the vertical by CARRY_TURNS (rad, + = inward)
@@ -129,8 +135,17 @@ def _corner_dip(R: np.ndarray, extents) -> float:
     return 0.5 * float(np.hypot(extents[0], extents[1])) * math.sin(min(tip, math.pi / 2))
 
 
-def _spot_index(name: str) -> int:
-    return int(name.split("spot")[1].split("t")[0])
+BIN_LOW_ABOVE_FLOOR_M = 0.010  # m: a low drop spot = the item's bottom this far above the bin's floor (+ the skill's low_z)
+BIN_LOW_FINGER_M = 0.03  # m: an open finger's own thickness outside the opening (link4 + pad; twin geometry, rounded up)
+BIN_LOW_SLACK_M = 0.01  # m: on top of the gate's gap, for the arm's tracking down there (design value 2026-12-12)
+
+
+def bin_low_on() -> bool:
+    """Drops low in the bin first (discard's deep spots): on unless env ROPLAY_BIN_LOW is 0 / off (then at the
+    opening only, as before 12-12)."""
+    import os
+
+    return os.environ.get("ROPLAY_BIN_LOW", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
 class SimSkills:
@@ -172,6 +187,10 @@ class SimSkills:
         self.lift_into_transport = False
         self._lift_pending: Optional[Tuple[str, str, np.ndarray, np.ndarray]] = None  # (arm, item, lift point, quat)
         self._lift_grip: Optional[Tuple[PerceivedObject, dict]] = None  # the pick whose lift is pending (obj, its data)
+        # the last close that held: (arm, item, settled reading, last command) -- the lift's empty-hand check
+        self._grip_hold: Optional[Tuple[str, str, float, float]] = None
+        self.bin_low = True  # discard tries spots just above the bin's floor first (rehearse(bin_low=False): not)
+        self.last_drop: Optional[str] = None  # the drop the last _release_at planned (its option's name)
         # perception's position spread per item (1 sigma xy, m; the eyes' ItemMeas.pose_std[0]): the
         # pick keeps the open fingers 2 sigma from it each side or asks for a closer look. Whoever builds
         # the skills from a scene.yaml fills it; empty = positions as seen (the twin's truth)
@@ -204,6 +223,19 @@ class SimSkills:
     def _doing(self, what: str) -> None:
         self.activity = what
         self.r._record("activity", what=what)
+
+    def _squeeze(self, item: str, arm: str, stall_m: Optional[float]):
+        """How far past the stall the fingers keep closing on `item` (roplay.motion.squeeze: its mass band's heavy end,
+        the grip's friction, its category's rigidity), or None (off: ROPLAY_GRIP_SQUEEZE=0, or the scene doesn't know
+        the item)."""
+        from roplay.motion import squeeze
+
+        if not squeeze.enabled():
+            return None
+        it = next((i for i in getattr(self.r.scene, "items", []) if i.name == item), None)
+        if it is None:
+            return None
+        return squeeze.for_item(it, self.P, self.P.arms[arm].end_effector, stall_m=stall_m)
 
     def _stopped(self, tool: str, e: Interrupted, t0: float, where: str, data: Optional[dict] = None) -> Receipt:
         """The reflex held the robot: report where it stopped and what's in the hand."""
@@ -516,6 +548,16 @@ class SimSkills:
         return {j: v for a in self.P.arms for j, v in zip(self.P.arms[a].joints,
                                                           self.r.joint_positions(self.P.arms[a].joints), strict=True)}
 
+    def _pick_again(self, obj: PerceivedObject) -> Receipt:
+        """A pick's one retry with another grip, through `self.pick(obj)` as anyone calls it (a subclass's or a
+        wrapper's pick(obj) included: they take only the item); the no-further-retry flag rides on the instance,
+        not as an argument (12-12: the miss check's retry passed `_again=False` into vid2sim's wrapper, a TypeError)."""
+        was, self._retrying = getattr(self, "_retrying", False), True
+        try:
+            return self.pick(obj)
+        finally:
+            self._retrying = was
+
     @_receipt_on_error
     def pick(self, obj: PerceivedObject, _again: bool = True) -> Receipt:
         """`_again`: if the hand doesn't get to the grasp point (the fingers never closed, nothing was
@@ -524,6 +566,7 @@ class SimSkills:
         from roplay.motion.grab import grab
 
         t0, r = self.r.now(), self.r
+        _again = _again and not getattr(self, "_retrying", False)  # (a retry's own pick: no retry of its own)
         only, self.only_grip = self.only_grip, None
         avoid = self._avoid(obj)
         skill = retrieve(self.lib, obj.label)
@@ -594,9 +637,12 @@ class SimSkills:
             reach, self.replay_reach = self.replay_reach, None
             lines, self.replay_lines = self.replay_lines, None
             n_log = len(getattr(r, "log", []))
+            sq = self._squeeze(obj.object_id, plan.stance.arm, opt.stall_m)  # how hard, from its weight and rigidity
+            if sq is not None:
+                data["squeeze"] = sq.to_dict()
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
-                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m,
+                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m, squeeze_m=None if sq is None else sq.depth_m,
                        replay_reach=None if reach is None else
                        (lambda on_stage=None: self._replay(reach, plan.stance.arm, "reach_replay", on_stage=on_stage)),
                        replay_line=None if reach is None or not lines or not any(lines.values()) else
@@ -632,7 +678,10 @@ class SimSkills:
         if out.get("aborted"):
             data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
                                                                          if k not in ("holding", "aborted")})
-            self._log_grip(obj, data, "no_reach")
+            if "stall_miss" in out:  # the fingers stalled far narrower than the plan: not on it where planned
+                data["stall_warning"] = (f"the fingers stalled {out['stall_miss'] * 1e3:.0f} mm narrower than the pads "
+                                         f"on {obj.object_id} would: a miss")
+            self._log_grip(obj, data, "missed" if "stall_miss" in out else "no_reach")
             if _again and only is None:
                 # another grip, planned from here (a stance with a base shift has made its shift),
                 # on the item as it's seen now (the pads may have brushed it)
@@ -641,11 +690,14 @@ class SimSkills:
                 self.missed.setdefault(obj.object_id, set()).add(grip_key(opt.name))
                 self._retreat(plan.stance.arm, (obj.object_id,))
                 seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
-                again = self.pick(seen[0] if seen else obj, _again=False)
+                again = self._pick_again(seen[0] if seen else obj)
                 if again.status != "failed":  # held it, or stopped mid-pick (maybe holding): that's the news
                     return again
                 data["retry"] = {"say": again.say, "stage": again.stage}
-            if "off_pads" in out:
+            if "stall_miss" in out:
+                what = (f"Missed {obj.object_id}: the fingers stalled {out['stall_miss'] * 1e3:.0f} mm narrower than the "
+                        f"pads on it would (not where the plan put it), so let go before lifting. Backed off.")
+            elif "off_pads" in out:
                 what = (f"The fingers stopped {out['off_pads'] * 1e3:.0f} mm wider than the pads on {obj.object_id} "
                         f"would (an edge, not the pads), so let go before lifting. Backed off.")
             elif out.get("landed_short", 0.0) > 0.004:
@@ -658,16 +710,20 @@ class SimSkills:
             return self._rc("pick", "failed", what, t0, stage="grasp", data=data)
         gap = tool.width()
         data.update(grip=opt.name, arm=plan.stance.arm, gap_m=round(gap, 4), item_width_m=round(opt.width, 4),
-                    tcp_err_m={k: round(v, 4) for k, v in out.items() if k not in ("holding", "stall_narrow")})
+                    tcp_err_m={k: round(v, 4) for k, v in out.items() if k != "holding"})
         if gap >= 0.005:  # the item's size along the grip, from where the fingers stalled (payload.width_check)
             from roplay.motion.fingers import reading_offset
             from roplay.motion.payload import width_check
 
             data["width_check"] = width_check(gap, opt.width, opt.stall_m,
                                               reading_offset(self.P, real=not getattr(r, "sees_truth", True)))
-        if out.get("stall_narrow"):  # a warning only (grab.STALL_NARROW_M): the pads may not be on it as planned
-            data["stall_warning"] = (f"the fingers stalled {out['stall_narrow'] * 1e3:.0f} mm narrower than the pads on "
-                                     f"{obj.object_id} would: the hold may slip")
+        # where the fingers ended on it (the close's last command and its settled reading): the lift's empty-hand check
+        # compares the reading after the lift with these (_came_up_check)
+        st = [e.data for e in list(getattr(r, "log", []))[n_log:] if e.kind == "grasp_steps"]
+        self._grip_hold = None
+        if st and st[-1].get("steps"):
+            cmd_m, settled_m = st[-1]["steps"][-1]
+            self._grip_hold = (plan.stance.arm, obj.object_id, float(settled_m), float(cmd_m))
         # receipt checks from the skill's stages (the gate will stop mid-way on these later)
         exp = next((s.expect for s in skill.stages if s.name == "close"), None) if skill else None
         lo, hi = exp.gap_vs_contacts_m if exp and exp.gap_vs_contacts_m else (-0.02, 0.01)
@@ -726,7 +782,7 @@ class SimSkills:
         if _again and only is None:
             self._retreat(arm, (obj.object_id,))
             seen = [o for o in self.perceive(self.at) if o.object_id == obj.object_id] if self.at else []
-            again = self.pick(seen[0] if seen else obj, _again=False)
+            again = self._pick_again(seen[0] if seen else obj)
             if again.status != "failed":
                 again.data = dict(again.data or {}, probe_retry={"slipped": opt.name, "probe": p})
                 return again
@@ -791,10 +847,14 @@ class SimSkills:
         return True, ""
 
     def _release_at(self, tool: str, spots: List[np.ndarray], skill_id: str, touch: Tuple[str, ...],
-                    what: str, where: str = "") -> Receipt:
+                    what: str, where: str = "", deep: Sequence[Tuple[str, Sequence[np.ndarray]]] = ()) -> Receipt:
         """Put the held item down: for each candidate spot (world point the item's bottom should end
         on), the skill's stages give carry -> lower heights above it; the grab planner finds a stance
-        + arm path (rotation kept from the pick), then carry, lower, open, rise."""
+        + arm path (rotation kept from the pick), then carry, lower, open, rise. `deep`: levels below `spots`' height,
+        deepest first, each (tag, its spots) (a bin's: just above its floor, then half way up): each level is tried,
+        all of its spots, before the next and before `spots`; the hand comes over them as high as over `spots` (the
+        carry heights count from there) and goes straight down. A level's options are named by its tag ("l:low0",
+        "l:mid2t1"), `spots`' as before ("l:spot0"), the same in the rehearsal and the real run."""
         from roplay.embodiment import make_end_effector
         from roplay.motion.cartesian import move_tcp
         from roplay.motion.grab import SHIFT_MIN as SHIFT_MIN_PLACE
@@ -808,12 +868,18 @@ class SimSkills:
         off = self._bottom_from_tcp()
         # after letting go, rise until the fingertips clear the item's top (a cup held round its
         # middle needs more than RETREAT_UP, or the next move clips it)
-        rise = max(RETREAT_UP, h.extents[2] + off[2] + FINGER_BELOW_TCP + 0.04)
-        if where == "bin" and spots:
+        rise0 = max(RETREAT_UP, h.extents[2] + off[2] + FINGER_BELOW_TCP + 0.04)
+        rim_z = float(spots[0][2]) if spots else None
+        levels = [(tag, [np.asarray(s_, float) for s_ in sp]) for tag, sp in deep if sp] + [("spot", list(spots))]
+        all_spots = [sp for _, lv in levels for sp in lv]
+
+        def rise_at(spot) -> float:
+            if where != "bin":
+                return rise0
             # ... and out of the bin: the fingertips over its rim (the hand left at the rim brushed it on
             # the way home)
             b = r.venue.bin
-            rise = max(rise, b.z + b.size[2] + 0.03 + FINGER_BELOW_TCP - float(spots[0][2]) - low_z + float(off[2]))
+            return max(rise0, b.z + b.size[2] + 0.03 + FINGER_BELOW_TCP - float(spot[2]) - low_z + float(off[2]))
         opts = []
         # the hand may also turn about the vertical: the item stays upright, and a far spot often
         # needs the wrist turned differently than it was at the pick
@@ -835,17 +901,26 @@ class SimSkills:
         # the hand comes over the spot at the skill's carry height, or (a far spot) lower: halfway down
         # to the release, still over everything there (the waypoints after it are the same)
         carry_zs = [carry_z] + ([0.5 * (carry_z + low_z)] if carry_z - low_z > 0.04 else [])
+        spot_of = {}  # option name -> its spot
         for hi, cz in enumerate(carry_zs):
-            for i0, spot in enumerate(spots):
-                i = i0 + hi * len(spots)  # (spot index; _spot_index takes it modulo the spots)
+            for lvl, tag, i0, spot in [(lv, t, j, sp) for lv, (t, sps) in enumerate(levels) for j, sp in enumerate(sps)]:
+                low = tag != "spot"
+                i = i0 + hi * len(levels[lvl][1])  # (spot index within its level: "spot" at the opening as ever)
+                over = cz + (rim_z - float(spot[2]) if low and rim_z is not None else 0.0)
+                rise = rise_at(spot)
                 for k, Rz in enumerate(rots):
+                    if low and k >= len(turns):
+                        continue  # (low in the bin: upright, the wrist turned at most; tipping it is for the opening)
                     o_, a_, f_ = Rz @ off, Rz @ a, Rz @ f
                     # tipped this far, the item's low corner hangs well below its bottom's centre:
                     # let go that much higher, so that corner (not the centre) is at the release height
                     dip = _corner_dip(Rz, h.extents) if k >= far_tip else 0.0
-                    tcp = [spot + np.array([0, 0, z + dip]) - o_ for z in (cz, low_z, low_z + rise)]
-                    opts.append(GripOption(name=f"{h.arm[0]}:spot{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
-                                           width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp]))
+                    tcp = [spot + np.array([0, 0, z + dip]) - o_ for z in (over, low_z, low_z + rise)]
+                    o = GripOption(name=f"{h.arm[0]}:{tag}{i}" + (f"t{k}" if k else ""), arm=h.arm, finger=f_,
+                                   width=h.width, waypoints=[Waypoint(self._base_frame(p), a_, 15.0) for p in tcp])
+                    o._deep = lvl if low else None
+                    spot_of[o.name] = spot
+                    opts.append(o)
         if tool == "discard" and self.only_drop is not None:
             # the real run: exactly the drop the rehearsal passed with (another spot leaves the rehearsed
             # path; robot-on-twin test 12-05: the measured arm after the lift ranked spot5 over the
@@ -865,28 +940,43 @@ class SimSkills:
                 arm_q0[j] = v
 
         def _plan(cands, checks):
-            return self.gp.plan_with(qpos0.copy(), cands, touch + (h.item,), min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), spots[0],
+            # a deep drop goes into the bin: the hand keeps its usual gap from the bin's walls and floor there (the bin
+            # is only `touch` -- may be brushed -- for a release at the opening, as before)
+            low = bool(cands) and getattr(cands[0], "_deep", None) is not None
+            tch = tuple(t for t in touch if t != "bin") if low else touch
+            return self.gp.plan_with(qpos0.copy(), cands, tch + (h.item,), min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), all_spots[0],
                                      bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks)
 
         def rot_k(o) -> int:
-            t_ = o.name.split("spot")[1]
+            t_ = re.split(r"spot|low|mid", o.name)[1]
             return int(t_.split("t")[1]) if "t" in t_ else 0
 
-        straight = [o for o in opts if rot_k(o) == 0]
-        near = [o for o in opts if rot_k(o) < far_tip]
-        plan = _plan(straight, 4)
-        if not plan.ok and len(straight) < len(near):  # only then turn (or tip) the wrist, and check more of them:
-            plan = _plan(near, 10)  # the reach maps rank a held rotation coarsely (a 4 mm different hold flipped a drop)
-        if not plan.ok and len(near) < len(opts):  # and only then tip it further (the planner would rank them first)
-            plan = _plan([o for o in opts if rot_k(o) >= far_tip], 6)
-        data = {"skill": skill_id, "plan_tried": plan.tried}
-        if not plan.ok:
+        plan, tried = None, 0
+        # low in the bin first (the item let go just above the floor: it doesn't fall the bin's depth, 12-12), then at
+        # the opening as before; each the same way: straight, then the wrist turned, then tipped further
+        for lvl in [k for k, (tag, _) in enumerate(levels) if tag != "spot"] + [None]:
+            group = [o for o in opts if getattr(o, "_deep", None) == lvl]
+            if not group:
+                continue
+            straight = [o for o in group if rot_k(o) == 0]
+            near = [o for o in group if rot_k(o) < far_tip]
+            plan = _plan(straight, 4) if straight else None
+            if (plan is None or not plan.ok) and len(straight) < len(near):  # only then turn (or tip) the wrist, and
+                plan = _plan(near, 10)  # check more of them (the reach maps rank a held rotation coarsely)
+            if (plan is None or not plan.ok) and len(near) < len(group):  # and only then tip it further
+                plan = _plan([o for o in group if rot_k(o) >= far_tip], 6)
+            tried += plan.tried if plan is not None else 0
+            if plan is not None and plan.ok:
+                break
+        data = {"skill": skill_id, "plan_tried": tried}
+        if plan is None or not plan.ok:
             self._finish_lift()
-            why = plan.notes[-1] if plan.notes else "no path"
+            why = plan.notes[-1] if plan is not None and plan.notes else "no path"
             data["at"] = self.at
             return self._rc(tool, "failed", f"Can't reach {what} with {h.item} ({why}). Still holding it.", t0,
                             stage="plan", data=data)
         st, opt = plan.stance, plan.option
+        self.last_drop = opt.name  # (the rehearsal reads it: a low drop the gate stopped is tried at the opening)
         data["torso_lean"] = {j: round(st.torso[j] - v, 3) for j, v in self._torso_q().items() if j in st.torso}
         from roplay.motion.grab import bring_in
 
@@ -906,7 +996,18 @@ class SimSkills:
             from roplay.motion.grab import joint_glide
 
             replay, self.replay_carry = self.replay_carry, None
-            done = self._replay(replay, h.arm, "carry_how") if tool == "discard" else None
+            on_carry = None
+            if replay and self._lift_pending is not None:
+                # the real run's carry replays the rehearsed lift with it: at the top of the lift (the carry's own
+                # stage mark) the same empty-hand check as the twin's merged lift (_came_up_check), else it carried an
+                # empty hand on to the bin (robot 12-12 11:36)
+                came_up = self._came_up_check(h)
+
+                def on_carry(name: str) -> None:
+                    if name == "carry":
+                        came_up()  # (raises LiftSlip: the item stayed on the table, nothing to carry)
+                    self._doing(f"{'pick' if name == 'lift' else tool}:{name}:{h.item}")
+            done = self._replay(replay, h.arm, "carry_how", on_stage=on_carry) if tool == "discard" else None
             if done is not None:
                 self._lift_pending = None  # (the rehearsal's carry began with it when it was pending there too)
             elif self._lift_pending is not None and lift is None:
@@ -972,7 +1073,7 @@ class SimSkills:
         self.held = None
         self.gp.iks[h.arm].held = ()
         if not getattr(r, "sees_truth", True):  # the robot's model of the scene: it's where we let go
-            r.believe_item_at(item, spots[_spot_index(opt.name) % len(spots)])
+            r.believe_item_at(item, spot_of[opt.name])
             data["checked"] = False  # nobody looked yet (the eyes come in A2)
         p = r.d.body(item).xpos.copy()
         Rz = r.d.body(item).xmat.reshape(3, 3)[:, 2]
@@ -984,7 +1085,7 @@ class SimSkills:
             return self._rc(tool, "failed", f"Let go of {item} but it {why}; the hand is empty.", t0,
                             stage="release", data=data)
         data.update(spot=opt.name, low_err_m=round(e_low, 4), up_err_m=round(e_up, 4),
-                    spot_xyz=[round(float(v), 3) for v in spots[_spot_index(opt.name) % len(spots)]], item_final=[round(float(v), 3) for v in p],
+                    spot_xyz=[round(float(v), 3) for v in spot_of[opt.name]], item_final=[round(float(v), 3) for v in p],
                     tilt_deg=round(math.degrees(math.acos(min(1.0, abs(float(Rz[2]))))), 1))
         where_to = "in the bin" if tool == "discard" else "on " + what
         if data.get("checked") is False:
@@ -1112,11 +1213,29 @@ class SimSkills:
         seen (the twin: `sees_truth`) it raises LiftSlip when the item rose less than LIFT_SHARE of what the hand did --
         the pick's own lift ends with the same question (is it still in the fingers); a lift merged into the carry
         never asked, so a grip that let go at the lift carried on to the bin with an empty hand and read as "the held
-        item touched the table in the carry; missed the bin". On the real robot (no truth to read) it checks nothing:
-        the real run replays a rehearsal in which the item came up."""
+        item touched the table in the carry; missed the bin". On the real robot (no truth to read) and in the twin
+        alike, the fingers say it too: the reading after the lift closed more than LIFT_EMPTY_SHARE of the way from
+        where they settled on the item to the close's last command (the drive keeps pushing in: an empty hand closes
+        onto that command) = the hand is empty. Robot 12-12 11:36: a full can stayed on the table at the lift, the
+        fingers closed on air and the run carried on to the bin ("let go over the bin, not checked")."""
         r = self.r
+        from roplay.embodiment import make_end_effector
+
+        gh = self._grip_hold if self._grip_hold is not None and self._grip_hold[:2] == (h.arm, h.item) else None
+        tool = make_end_effector(r, self.P.arms[h.arm].end_effector) if gh is not None else None
+
+        def fingers() -> None:
+            if gh is None:
+                return
+            settled, cmd = gh[2], gh[3]
+            w = float(tool.width())
+            if w < cmd + LIFT_EMPTY_SHARE * (settled - cmd):
+                r._record("lift_empty", item=h.item, reading_m=round(w, 4), settled_m=round(settled, 4), cmd_m=round(cmd, 4))
+                raise LiftSlip(f"the fingers closed to {w * 1e3:.1f} mm after the lift (they had settled on {h.item} at "
+                               f"{settled * 1e3:.1f} mm, command {cmd * 1e3:.1f}): the hand is empty", r.now())
+
         if not getattr(r, "sees_truth", True):
-            return lambda: None
+            return fingers
         tcp = r.d.site(f"{self.P.arms[h.arm].end_effector}_tcp")  # (the twin's own hand: read, nothing solved or set)
         z_item, z_hand = float(r.d.body(h.item).xpos[2]), float(tcp.xpos[2])
 
@@ -1125,6 +1244,7 @@ class SimSkills:
             up_item = float(r.d.body(h.item).xpos[2]) - z_item
             if up_hand > LIFT_MIN_M and up_item < LIFT_SHARE * up_hand:
                 raise LiftSlip(f"{h.item} rose {up_item * 1e3:.0f} mm of the hand's {up_hand * 1e3:.0f} mm", r.now())
+            fingers()  # (the real robot's check, rehearsed: what it would say there)
         return check
 
     def _lift_slipped(self, tool: str, h: Held, e: LiftSlip, t0: float, data: dict) -> Receipt:
@@ -1639,7 +1759,35 @@ class SimSkills:
             clear = [sp for sp in spots + grid if min(np.hypot(*(sp[:2] - q)) for q in inside) > margin + BIN_ITEM_GAP]
             clear.sort(key=lambda sp: np.hypot(sp[0] - x, sp[1] - y))
             spots = clear[:5] or spots
-        return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin")
+        # low first: the same spots just above the bin's floor (the release puts the item's bottom the skill's low_z
+        # higher still: ~15 mm), so it is set down, not dropped the bin's depth (12-12: let go at the rim, items fell
+        # ~12 cm into a 113 mm bin); the planner and the rehearsal gate keep the hand its usual gap from the walls,
+        # and where it can't get down there the spots at the opening follow, as before
+        deep = []
+        if bin_low_on() and self.bin_low:
+            floor = float(self.r.d.body("bin").xpos[2]) + float(getattr(bin_, "wall", 0.0) or 0.0)
+            low = floor + BIN_LOW_ABOVE_FLOOR_M
+            # inside the bin the open hand, not just the item, must keep the gate's gap from the walls: only spots
+            # (or else the bin's middle) that far in from the floor's edges on both axes (the fingers may open either
+            # way), whatever the item's own margin allowed
+            from roplay.sim.gate import REHEARSE_GAP
+
+            hand = 0.5 * min(RELEASE_OPEN_MAX_M, self.held.width + RELEASE_OPEN_MARGIN_M) + BIN_LOW_FINGER_M
+            need = max(margin, hand) + REHEARSE_GAP + BIN_LOW_SLACK_M
+            fx, fy = foot[0] / 2 - need, foot[1] / 2 - need
+
+            def inside_by(sp) -> bool:
+                du_, dv_ = sp[0] - bin_.pose.x, sp[1] - bin_.pose.y
+                return abs(cb * du_ + sb * dv_) <= fx and abs(-sb * du_ + cb * dv_) <= fy
+
+            xy = [sp for sp in spots if inside_by(sp)] if fx >= 0 and fy >= 0 else []
+            mid = np.array([bin_.pose.x, bin_.pose.y, top])
+            if not xy and fx >= 0 and fy >= 0 and not inside:
+                xy = [mid]
+            if top - low > 0.02 and xy:  # just above the floor, then half way up (where the hand can't get that deep)
+                deep = [("low", [np.array([sp[0], sp[1], low]) for sp in xy]),
+                        ("mid", [np.array([sp[0], sp[1], 0.5 * (low + top)]) for sp in xy])]
+        return self._release_at("discard", spots, "drop_in_bin", ("bin",), "the bin", "bin", deep=deep)
 
     @_receipt_on_error
     def hand_over(self, skill_id, _avoid: Tuple[str, ...] = (), _left: Optional[float] = None,

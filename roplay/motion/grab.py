@@ -40,11 +40,17 @@ MEAS_GRASP_TOL = GRASP_TOL_M  # m: and never further than this from the grasp po
 SETTLE_ALLOW_MAX_M = 0.006
 HOLD_AFTER_CLOSE_S = 0.4  # s the closed fingers hold still before the lift (was 0.8; the stall check has settled them)
 LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this many times, then abort
-# Fingers stalled much NARROWER than the pads on the item would: recorded as a warning (not refused yet).
-# Robot day 12-05 16:41: a 25-deg side grip on a 71 mm cube stalled at 68 mm against an expected ~80 mm
-# (the twin, same grip: 76 mm) and the cube slipped out at the lift -- the pads weren't where the finger
-# model put them (pads giving, the cube turning in the fingers or held on its edges)
-STALL_NARROW_M = 0.008  # m narrower than expected (or STALL_K sigma, if more)
+# Fingers stalled much NARROWER than the pads on the item would: a MISS since 12-12 (was a warning): let go, back off,
+# report it (the pick fails at the close; the voice path's caller homes). Robot day 12-05 16:41: a 25-deg side grip
+# on a 71 mm cube stalled at 68 mm against an expected ~80 mm (the twin, same grip: 76 mm) and the cube slipped out at
+# the lift; 12-12 11:36: a full can planned at 72 mm stalled 10.7 mm narrower (the real can was 66 mm, held 36 mm above
+# its centre) and slipped out at the lift -- the pads weren't where the finger model put them. Narrower than expected
+# by more than STALL_MISS_K sigma (the item's width spread, the reading offset's on the robot: stall_gate_sigma) +
+# STALL_MISS_TOL_M. DESIGN VALUES 2026-12-12 (user: -10.7 mm against today's spread is a miss): the eyes read
+# cylinders +4 mm wide on average (sd ~5, physics.WIDTH_STD), so a real can read wide can trip it -- the robot's
+# stall_check records (got - want per pick) say how often; widen K or fix the eyes' bias if it refuses good grips
+STALL_MISS_K = 1.0
+STALL_MISS_TOL_M = 0.003
 STALL_K = 3.0  # fingers stalled wider than the predicted pad-contact reading + this many sigma = not on the pads
 # Self-check S6 (per pick): the running mean of the stall's got - want over a session's real picks. The applied
 # reading offset (+4.7 mm, gripper calib) should leave it near 0; drifting past this = the offset (or the finger
@@ -1029,7 +1035,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
          gripper_open_m: Optional[float] = None,
          sync=None, speed: float = GRAB_SPEED_M_S, on_stage=None, max_grasp_err: Optional[float] = None,
          stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
-         replay_reach=None, lift: bool = True, replay_line=None, replay_back=None) -> Dict[str, float]:
+         replay_reach=None, lift: bool = True, replay_line=None, replay_back=None,
+         squeeze_m: Optional[float] = None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
@@ -1045,7 +1052,10 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     they close (no narrower pre-shape than what was checked).
     `stall_m` / `stall_sigma_m`: the reading the fingers should stall at with the pads on the item
     (the finger fit's) and its spread: a stall wider than stall_m + STALL_K sigma is an edge or the
-    finger roots, not the pads -> open, back off, abort (errs["off_pads"]).
+    finger roots, not the pads -> open, back off, abort (errs["off_pads"]); narrower than stall_m - (STALL_MISS_K
+    sigma + STALL_MISS_TOL_M): the pads aren't on it where the plan put them -> open, back off, abort
+    (errs["stall_miss"]). `squeeze_m`: how far past the stall the fingers keep closing (roplay.motion.squeeze, from
+    the item's weight and rigidity; ParallelGripper.grasp); None: stop at the stall.
     `replay_reach()`: the real run's reach -- streams the rehearsal's own reach and returns its last
     joints, or None (nothing moved: then the reach is planned here as usual). `replay_line(label)`: the same for
     the rehearsal's own line to the pre-grasp / into the grasp ("pre" / "grasp") when it was a move of its own (a
@@ -1242,8 +1252,12 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 # The close's fast phase stops short of the same number
                 want = stall_expected(robot.profile, stall_m, real)
                 off = want - stall_m
-            tool.grasp(object_width_m, **({"expect_m": want} if want is not None else {}))
-            rec("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])))
+            kw = {"expect_m": want} if want is not None else {}
+            if squeeze_m:
+                kw["squeeze_m"] = float(squeeze_m)
+            tool.grasp(object_width_m, **kw)
+            rec("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])),
+                **({"squeeze_m": round(float(squeeze_m), 4)} if squeeze_m else {}))
             if stall_m is not None:
                 # the pads on the item stall where the finger model says; much wider = an edge or the
                 # finger roots (real 12:59: 92.7 mm on a 75 mm cube), which a lift drops or tips.
@@ -1252,18 +1266,22 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 # offset's own spread in quadrature (fingers.stall_sigma)
                 wstd = getattr(option, "width_std", None)
                 sig = stall_gate_sigma(robot.profile, real, wstd, stall_sigma_m)
-                got = tool.width()
+                got = getattr(tool, "contact_m", None) or tool.width()  # (where it stalled, before any squeeze)
                 rec("stall_check", expected_m=round(want, 4), got_m=round(got, 4), sigma_m=round(sig, 4),
                     ok=bool(got <= want + STALL_K * sig), off_m=round(got - want, 4), reading_offset_m=round(off, 4),
                     reading_offset_src=calib_value(robot.profile, "reading_offset_real_m")[1] if real else "twin",
                     width_std_m=None if wstd is None else round(float(wstd), 4))
                 errs["stall_off"] = got - want
                 _stall_drift(robot, got - want, real, rec)
-                narrow = max(STALL_NARROW_M, STALL_K * sig)
-                if got < want - narrow:
-                    errs["stall_narrow"] = want - got
-                    rec("stall_warning", expected_m=round(want, 4), got_m=round(got, 4), narrow_by_m=round(want - got, 4),
-                        note="fingers stalled much narrower than the pads on the item would: the hold may slip")
+                miss = STALL_MISS_K * sig + STALL_MISS_TOL_M
+                if got < want - miss:  # the pads aren't on it where the plan put them: a miss, not a hold to carry
+                    rec("stall_miss", expected_m=round(want, 4), got_m=round(got, 4), narrow_by_m=round(want - got, 4),
+                        allowed_m=round(miss, 4), note="fingers stalled much narrower than the pads on the item would")
+                    tool.open_to(gripper_open_m)
+                    robot.wait(0.4)
+                    back_off()
+                    errs.update(aborted=1.0, holding=0.0, stall_miss=want - got)
+                    return errs
                 if got > want + STALL_K * sig:
                     tool.open_to(gripper_open_m)
                     robot.wait(0.4)

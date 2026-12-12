@@ -6,6 +6,8 @@
   "_pad_tol_m": "a contact counts as on the pads if the pads meet the item within this much closing of wherever the fingers meet it first (near-parallel faces touch along their length).",
   "pad_min_engage_m": 0.008,
   "_pad_min_engage_m": "at least this much of the pad length must overlap the item at contact.",
+  "hold_depth_m": 0.025,
+  "_hold_depth_m": "the hold line (fingers.fit_grip / _out_front): an item must already be at its widest (within 1 mm, on the grasp's centre line) this far behind the closed fingertips -- nothing wider in front of it, where a squeeze pushes it out of the hand; a round item that misses it is planned deeper (at most fingers.PUSH_MAX), and the side clearance gives way first. Flat faces are as wide on the line as in front of it, so boxes are untouched. For a can the centre ends up ~19-21 mm behind the tips (d - sqrt(r x 1 mm)). DESIGN VALUE 2026-12-11 (twin, docs/research/can_slip_1211.md): between the twin's own hold edge (holds a can from ~9 mm, twin bench 14-19 mm) and the robot bench's (2026-12-02, hand-held empty can: squeezed out at 15 / 25 mm, held at the palm ~33 mm); 30 mm left no side grip on the 12-11 cans (the 117.5 mm opening can't clear a 71-78 mm eyes' can that deep). Robot day: the can depth sweep (docs/research/sim_realism.md section 6 test 1; runbook section L) gives the real squeeze-out depth -> this value.",
   "side_min_m": 0.005,
   "_side_min_m": "side clearance between each open finger and the item when perception gives no spread (twin truth; 1 mm over the ghost check's 4 mm touch gap, so the two agree); else 2 sigma_xy (the larger).",
   "sigma_k": 2.0,
@@ -35,7 +37,8 @@
     "centre_offset_m": "unmeasured",
     "free_air_settle_err_m": "unmeasured",
     "tracking_floor_m": "logged real grasp_pose records 2026-12-01..02 (n 32)",
-    "sag_residual_k": "fitted 2026-12-08 on the same records vs the static-sag model (n 10 targets)"
+    "sag_residual_k": "fitted 2026-12-08 on the same records vs the static-sag model (n 10 targets)",
+    "hold_depth_m": "design value 2026-12-11 (twin; between the twin's hold edge ~9-19 mm and the robot bench's 25-33 mm; unmeasured on the robot)"
   },
   "_provenance": "where each value came from: 'unmeasured' / 'estimate' entries are listed loudly by the real-run preflight (roplay.motion.fingers.calib_status, roplay.motion.preflight)."
 }

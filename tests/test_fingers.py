@@ -299,3 +299,98 @@ def test_fast_fit_is_bit_identical_to_the_one_reading_at_a_time_scan(fp):
             assert (f, why) == (g, why2)
             n_fit += f is not None
     assert n_fit > 10  # the cases do reach fits (not only refusals)
+
+
+# --- the hold line: a round item is never planned with its widest in front of the fingertips (twin 12-11) ------
+SIDE_IN = np.array([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]])  # TCP axes: approach along world +x
+
+
+def _can_side(r=0.0355, h=0.119, tilt_deg=10.0, up=0.034):
+    """Points of the 12-11 can (the eyes' 71 mm) in the TCP frame of a side grip `up` m above its centre, the hand
+    tilted down tilt_deg: the planner's l:side10@-20^34, the grip that held its centre 23 mm in front of the tips."""
+    from roplay.motion.fingers import item_points
+
+    t = math.radians(tilt_deg)
+    a = np.array([math.cos(t), 0.0, -math.sin(t)])  # approach
+    f = np.array([0.0, 1.0, 0.0])
+    R = np.stack([np.cross(f, a), f, a], axis=1)
+    return (item_points(np.zeros(3), (2 * r, 2 * r, h), None) - np.array([0.0, 0.0, up])) @ R
+
+
+def _widest_behind_tips(fp, pts, f):
+    s = pts[np.abs(pts[:, 0]) <= 0.004]
+    zc = float(np.median(s[np.abs(s[:, 1]) > np.abs(s[:, 1]).max() - 0.001][:, 2]))
+    return fp.tip_z(f.stall_m) - (zc + f.back_m)
+
+
+def test_a_round_item_is_never_held_in_front_of_the_fingertips(fp):
+    """Twin 12-11: the eyes' +-18 mm on a can asked 29 mm of side clearance, the fit backed the can 30 mm out of the
+    hand to find it, and the fingers closed on its near half with its centre 23 mm in front of the tips (contact
+    normals 28-35 deg off the closing axis against a 23 deg friction cone): every side grip "slipped out at the
+    lift". The hold line refuses that and takes the item deeper with less clearance instead."""
+    from roplay.motion.fingers import fit_grip
+
+    pts = _can_side()
+    hold, fp.hold_depth = fp.hold_depth, 0.0
+    try:
+        old, _ = fit_grip(fp, pts, 0.0287)  # (before 12-11: what the rehearsal ran)
+    finally:
+        fp.hold_depth = hold
+    assert old is not None and _widest_behind_tips(fp, pts, old) < -0.015  # widest ~20 mm in front of the tips
+    assert hold == pytest.approx(0.025)
+    f, why = fit_grip(fp, pts, 0.0287)
+    assert f is None and "in front of where the fingers hold" in why
+    bands = {}
+    for side in np.linspace(0.0287, 0.005, 7):  # the planner's relaxation (stance._fit_at)
+        f, why = fit_grip(fp, pts, float(side), bands=bands)
+        if f is not None:
+            break
+    assert f is not None, why
+    assert f.back_m < 0.0  # pushed into the hand, not backed out
+    assert _widest_behind_tips(fp, pts, f) >= hold - 0.007  # the centre on the pads' hold line (d - sqrt(r x 1 mm))
+
+
+def test_the_hold_line_leaves_flat_faces_alone(fp):
+    """Boxes face-on are as wide on the hold line as in front of it: every fit is the one before the hold line."""
+    from roplay.motion.fingers import fit_grip, item_points
+
+    rng = np.random.default_rng(3)
+    hold = fp.hold_depth
+    try:
+        for case in range(40):
+            w, h = rng.uniform(0.03, 0.10), rng.uniform(0.03, 0.2)
+            R = TOP_DOWN if case % 2 else SIDE_IN
+            ctr = np.array([rng.normal(0, 0.004), rng.normal(0, 0.004), h / 2 - rng.uniform(0.0, 0.06)])
+            pts = (item_points(np.zeros(3), (w, w * rng.uniform(0.6, 1.4), h), 0.0) - ctr) @ R
+            side = float(rng.uniform(0.005, 0.03))
+            fp.hold_depth = 0.0
+            a = fit_grip(fp, pts, side)
+            fp.hold_depth = hold
+            assert fit_grip(fp, pts, side) == a
+    finally:
+        fp.hold_depth = hold
+
+
+def test_a_grasp_the_floor_holds_back_keeps_its_hold_line_shortfall(fp):
+    """12-12 scorecard: a 40-46 mm ball on the table. The gripper's gap to the table backs every grasp 18-34 mm out
+    (back_min), so no depth puts the ball's widest 25 mm behind the tips; the hold line refused every side and top
+    grip and the ball (11/18 before) went to 5/18. Such a grasp is kept at the deepest the floor allows, with its
+    shortfall (out_front_m, ranked like backing out); with no floor in the way the hold line is as before."""
+    from roplay.motion.fingers import fit_grip, item_points
+
+    d = 0.046
+    pts = item_points(np.zeros(3), (d, d, d), 0.0, roundness=(1.0, 1.0)) @ TOP_DOWN  # a ball, top grip at its centre
+    hold = fp.hold_depth
+    assert hold > 0.0
+    f, why = fit_grip(fp, pts, 0.005, back_min=0.018)
+    assert f is not None, why
+    assert f.back_m >= 0.018 - 1e-9 and f.out_front_m > 0.001  # short of the line, and says by how much
+    fp.hold_depth = 0.0
+    try:
+        f0, _ = fit_grip(fp, pts, 0.005, back_min=0.018)
+    finally:
+        fp.hold_depth = hold
+    assert f0 is not None and f0.back_m == f.back_m and f0.out_front_m == 0.0  # the same depth as with no hold line
+    # no floor in the way: a grasp that misses the line is never kept short of it (pushed in, or refused)
+    g, _ = fit_grip(fp, pts, 0.005)
+    assert g is None or g.out_front_m == 0.0
