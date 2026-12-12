@@ -237,8 +237,11 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
         out.append("the plan commands joints that are not arm, torso or head: "
                    + ", ".join(plan.names[k] for k in parts["other"]))
         return out
-    if _moves(plan.q, parts["torso"], TORSO_STILL_RAD) and not (cfg.get("torso") and getattr(robot, "torso", False)):
-        out.append("it moves the torso, and torso motion is not cleared on the robot (robot_play.yaml torso: false)")
+    if _moves(plan.q, parts["torso"], TORSO_STILL_RAD):
+        if not cfg.get("torso"):
+            out.append("it moves the torso, and torso motion is not cleared on the robot (robot_play.yaml torso: false)")
+        elif not hasattr(robot, "torso"):
+            out.append("it moves the torso, and this robot has no torso streaming")
     if (_moves(plan.q, parts["head"], float(cfg["head_path_tol_rad"])) and _moves(plan.q, parts["arm"], 0.0)
             and cfg.get("head_mode") != "stream" and cfg.get("head_with_arms") != "thread"):
         out.append("it moves the head and an arm together, and neither head_mode is 'stream' nor head_with_arms "
@@ -587,7 +590,13 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         return done(False, f"refused before moving: the gate is closed ({s[0]}: {s[1]})", kind="gate")
 
     parts = _parts(robot.profile, plan.names)
-    torso_on = bool(cfg.get("torso")) and getattr(robot, "torso", False)
+    # TORSO_LEND: torso streaming is cleared for gestures (robot_play.yaml torso) whoever made the RealG2 (a talk
+    # session's comes from table_live with ROPLAY_TORSO, off by default: 12-12 the bow was refused there). A gesture that
+    # moves the torso turns the RealG2's torso streaming on for its own play and back as it was after (finally below).
+    lend_torso = bool(cfg.get("torso")) and _moves(plan.q, parts["torso"], TORSO_STILL_RAD) \
+        and getattr(robot, "torso", None) is False
+    torso_was = getattr(robot, "torso", None)
+    torso_on = bool(cfg.get("torso")) and (lend_torso or getattr(robot, "torso", False))
     stream = parts["arm"] + (parts["torso"] if torso_on else [])
     arm_moves = _moves(plan.q, parts["arm"], 0.0) or (torso_on and _moves(plan.q, parts["torso"], TORSO_STILL_RAD))
     head_cols = parts["head"] if _moves(plan.q, parts["head"], float(cfg["head_path_tol_rad"])) else []
@@ -633,6 +642,9 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
             head_err.append(e)
 
     try:
+        if lend_torso:  # TORSO_LEND
+            robot.torso = True
+            log(f"[gesture] {plan.gesture}: torso streaming on for this gesture (robot_play.yaml torso: true)")
         if moves or hs:
             gate.head_moving(who, time.time() + head_bound + plan.duration_s)
         prog.state = "moving"
@@ -732,6 +744,8 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         out = done(False, f"{type(e).__name__}: {e}"[:300], fatal=True, kind="error")
     finally:
         stop.set()
+        if lend_torso:  # TORSO_LEND: back as the RealG2's maker set it
+            robot.torso = torso_was
         if moves or hs:
             gate.head_still()
         try:

@@ -230,7 +230,9 @@ def test_lane_glances_skips_and_logs(caplog, tmp_path):
     glances = [x for x in lines if x["kind"] == "glance"]
     assert len(glances) == 1 and 3.0 <= glances[0]["t"] <= 3.2  # at once when the near person moved
     assert glances[0]["said"] == "Hi!" and glances[0]["calls"] == ["act(clip=wave)"] and glances[0]["why"] == "near change"
-    assert len(glances[0]["frames"]) == 3 and (tmp_path / glances[0]["frames"][0]).is_file()
+    from roplay.social.glance import load_config as glance_config
+
+    assert len(glances[0]["frames"]) == glance_config()["strip"]["frames"] and (tmp_path / glances[0]["frames"][0]).is_file()
     whys = [x["why"] for x in lines if x["kind"] == "skip"]
     assert "nothing changed nearby" in whys and whys.count("cooldown") == 1  # a run is logged once
     runs = [x for x in lane.log if x.kind == "skip"]

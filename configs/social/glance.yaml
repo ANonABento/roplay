@@ -5,7 +5,8 @@
 
 # --- what is sent -----------------------------------------------------------------------------------------------
 strip:
-  frames: 3               # K: frames per glance (oldest first); 1 = the newest frame only
+  frames: 2               # K: frames per glance (oldest first); 1 = the newest frame only. At most 2: the robot's
+                          # Edge-LLM vision engine refuses 3+ images per request at any size (12-12 probe: 2 x 640x400 ok, 3 x 320x200 HTTP 500)
   span_s: 1.5             # the strip covers this much time back from the newest frame (K > 1)
   long_side_px: 640       # each frame resized so its longer side is this (the head camera is 640 x 400)
   jpeg_quality: 85

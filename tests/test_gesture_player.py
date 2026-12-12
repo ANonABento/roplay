@@ -170,8 +170,21 @@ def test_the_torso_is_refused_while_torso_motion_is_off(rig):
     _, _, _, robot = rig
     body = list(robot.profile.groups["body"])
     plan = _plan(robot, body[2:3], _swing(robot, body[2:3], 0.02, 200))
-    rec = GP.play(robot, plan, _cfg())
+    rec = GP.play(robot, plan, _cfg(torso=False))
     assert not rec["ok"] and "torso" in rec["why"]
+
+
+def test_a_torso_gesture_turns_torso_streaming_on_for_its_play_only(rig):
+    """Robot 12-12: the talk session's RealG2 is made with torso off (table_live, ROPLAY_TORSO unset), so the bow was
+    refused although robot_play.yaml clears torso motion. The play turns it on for itself and back after."""
+    arm, _, _, robot = rig
+    assert robot.torso is False
+    body = list(robot.profile.groups["body"])
+    plan = _plan(robot, body[2:3], _swing(robot, body[2:3], 0.02, 200))
+    rec = GP.play(robot, plan, _cfg(torso=True))
+    assert rec["ok"], rec["why"]
+    assert [q for n, q in arm.sent if n == body[2:3]]  # the torso joint was streamed
+    assert robot.torso is False  # and the RealG2 is back as its maker set it
 
 
 # --- mid-play stops ---------------------------------------------------------------------------------------------------
