@@ -364,26 +364,77 @@ def link_step_fn(model, joint_names: Sequence[str], body_prefixes: Sequence[str]
     return step
 
 
+def arm_joint_sets(profile) -> Tuple[Tuple[str, ...], ...]:
+    """Each arm's own joints (the profile's arms), for LinkSpeed's measure of an arm carried by a moving torso."""
+    arms = getattr(profile, "arms", None) or {}
+    return tuple(tuple(a.joints) for a in arms.values())
+
+
 class LinkSpeed:
-    """Link-point displacement (m) between arm poses, by forward kinematics on a private MjData of the
+    """Link-point displacement (m) between poses, by forward kinematics on a private MjData of the
     robot's MuJoCo model (the twin's, or RealG2's mirror). The points: every body moved by the commanded
     joints (the bodies below them in the tree: links, flange, gripper and fingers), each body's origin,
     centre of mass and geom centres. Joints not in the command stand where `qpos` has them (a body above
     the commanded joints only turns the whole chain, which changes no distance).
 
-        ls = LinkSpeed(robot.m)
+    THE one measure of link-point speed (robot 12-12: the talk session's `thinking` was timed at 0.92 m/s and refused
+    by the player's check at 1.153 m/s, against 1.0): the timing (roplay.factory.gesture, roplay.motion.timing via
+    link_planner) and every check (the gesture player's check_plan, the robot's per-tick link_violation) use this
+    class, made by `link_speed_for` / `for_profile` with the robot's arms. A step's displacement is the larger of
+    - every commanded joint moving together, in the world (a torso that bends carries the hands with it: a bow);
+    - each arm's own joints alone, when a commanded joint carries that arm (a torso): the hand's motion relative to
+      the torso. The torso and the arms are separate drives that can lag each other; a torso that happens to move
+      the other way on the plan must not hide an arm that is fast on its own (thinking: 0.92 in the world, 1.153
+      relative to the torso, at the same tick).
+    With no arms given (`LinkSpeed(model)`) the first alone.
+
+        ls = LinkSpeed.for_profile(robot.m, robot.profile)
         ls.step(names, q0, q1, robot.d.qpos)        # m, the largest displacement of any point
         ls.path_steps(names, Q, robot.d.qpos)       # m per consecutive pair of rows of Q
     """
 
-    def __init__(self, model):
+    def __init__(self, model, arms: Sequence[Sequence[str]] = ()):
         import mujoco
 
         self._mj = mujoco
         self.m = model
         self.d = mujoco.MjData(model)
+        self.arms = tuple(tuple(a) for a in arms)
         self._sets: dict = {}
-        self._last: Optional[Tuple[tuple, np.ndarray, np.ndarray]] = None  # (names, q, points): reused by step()
+        self._parts: dict = {}
+        self._last: dict = {}  # {names: (q, points)}: the last step's end, reused by step()
+
+    @classmethod
+    def for_profile(cls, model, profile) -> "LinkSpeed":
+        """The measure with the profile's arms (the class doc)."""
+        return cls(model, arm_joint_sets(profile))
+
+    def parts(self, names: Sequence[str]) -> List[Tuple[Tuple[str, ...], np.ndarray]]:
+        """The (joints, their columns in `names`) the measure takes the larger of (class doc): all of `names`; then
+        each arm's own columns when another commanded joint lies above that arm in the tree (it carries it)."""
+        key = tuple(names)
+        if key not in self._parts:
+            m = self.m
+            out = [(key, np.arange(len(key)))]
+            for arm in self.arms:
+                cols = [k for k, n in enumerate(key) if n in arm]
+                if not cols or len(cols) == len(key):
+                    continue
+                root = min((int(m.jnt_bodyid[m.joint(key[k]).id]) for k in cols))
+
+                def above(b: int, root=root) -> bool:  # b is root or one of its ancestors
+                    x = root
+                    while True:
+                        if x == b:
+                            return True
+                        if x == 0:
+                            return False
+                        x = int(m.body_parentid[x])
+
+                if any(above(int(m.jnt_bodyid[m.joint(n).id])) for k, n in enumerate(key) if k not in cols):
+                    out.append((tuple(key[k] for k in cols), np.array(cols, int)))
+            self._parts[key] = out
+        return self._parts[key]
 
     def _set(self, names: Sequence[str]):
         key = tuple(names)
@@ -412,32 +463,42 @@ class LinkSpeed:
         return np.vstack([self.d.xpos[bodies], self.d.xipos[bodies], self.d.geom_xpos[geoms]])
 
     def step(self, names: Sequence[str], q0, q1, qpos=None) -> float:
-        """The largest displacement (m) of any moved point from pose q0 to q1 (the joints `names`)."""
-        adr, bodies, geoms = self._set(names)
+        """The largest displacement (m) of any moved point from pose q0 to q1 (the joints `names`; the class doc's
+        measure)."""
         if qpos is not None:
             self.d.qpos[:] = qpos
         q0, q1 = np.asarray(q0, float), np.asarray(q1, float)
-        key = tuple(names)
-        last = self._last
-        if qpos is None and last is not None and last[0] == key and np.array_equal(last[1], q0):
-            p0 = last[2]  # (the stream's previous step ended here: one FK per tick)
-        else:
-            p0 = self._points(adr, bodies, geoms, q0)
-        p1 = self._points(adr, bodies, geoms, q1)
-        self._last = (key, q1.copy(), p1)
-        return float(np.max(np.linalg.norm(p1 - p0, axis=1))) if len(p1) else 0.0
+        worst = 0.0
+        for key, cols in self.parts(names):
+            adr, bodies, geoms = self._set(key)
+            a, b = q0[cols], q1[cols]
+            last = self._last.get(key)
+            if qpos is None and last is not None and np.array_equal(last[0], a):
+                p0 = last[1]  # (the stream's previous step ended here: one FK per tick)
+            else:
+                p0 = self._points(adr, bodies, geoms, a)
+            p1 = self._points(adr, bodies, geoms, b)
+            self._last[key] = (b.copy(), p1)
+            if len(p1):
+                worst = max(worst, float(np.max(np.linalg.norm(p1 - p0, axis=1))))
+        return worst
 
     def path_steps(self, names: Sequence[str], Q, qpos=None) -> np.ndarray:
         """step() between each consecutive pair of rows of Q ((K, J)): (K-1,) metres."""
-        adr, bodies, geoms = self._set(names)
         if qpos is not None:
             self.d.qpos[:] = qpos
         Q = np.asarray(Q, float)
-        if len(Q) < 2 or not len(bodies):
-            return np.zeros(max(0, len(Q) - 1))
-        P = np.array([self._points(adr, bodies, geoms, q) for q in Q])
-        self._last = None
-        return np.max(np.linalg.norm(np.diff(P, axis=0), axis=2), axis=1)
+        self._last = {}
+        out = np.zeros(max(0, len(Q) - 1))
+        if len(Q) < 2:
+            return out
+        for key, cols in self.parts(names):
+            adr, bodies, geoms = self._set(key)
+            if not len(bodies):
+                continue
+            P = np.array([self._points(adr, bodies, geoms, q) for q in Q[:, cols]])
+            out = np.maximum(out, np.max(np.linalg.norm(np.diff(P, axis=0), axis=2), axis=1))
+        return out
 
 
 def link_speed_for(robot) -> Optional[LinkSpeed]:
@@ -448,7 +509,7 @@ def link_speed_for(robot) -> Optional[LinkSpeed]:
         return None
     ls = robot.__dict__.get("_link_speed")
     if ls is None or ls.m is not m:
-        ls = LinkSpeed(m)
+        ls = LinkSpeed.for_profile(m, getattr(robot, "profile", None))
         robot.__dict__["_link_speed"] = ls
     return ls
 

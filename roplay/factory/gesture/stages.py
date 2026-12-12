@@ -350,7 +350,7 @@ class GestureSkillStage(Stage):
         neutral = {**W.neutral_pose(), **{j: float(q) for j, q in zip(names, Q[0])}}
         twin = W.build(W.RETARGET_WORLD, W.REFERENCE)
         qpos = np.array(twin.d.qpos)
-        ls = LinkSpeed(twin.m)
+        ls = LinkSpeed.for_profile(twin.m, P)  # (the one measure the robot's checks use: speed_cap.LinkSpeed)
         klass = str(o.get("speed", speeds.NEAR))
         span = str(o.get("span", SPAN_MAIN))
         if span not in SPANS:

@@ -532,3 +532,111 @@ def test_the_console_player_plays_a_bench_record_and_prints_its_result(rig, tmp_
     n = len(_head_sent(arm))
     assert GP.main([str(d / "nod.yaml"), "nod", str(tmp_path / "rec.json")]) == 1
     assert "changed" in capsys.readouterr().out and len(_head_sent(arm)) == n
+
+
+# --- one measure of link-point speed for the timing and the player's check (robot 12-12) ----------------------------
+WAIST, R_ARM3 = "idx05_body_joint5", "idx63_arm_r_joint3"  # (turned together these partly cancel at the right hand)
+
+
+LOW_LINK_M_S = 0.3  # an operator link limit low enough that this short test gesture is timed by it (the link binds)
+
+
+def _operator_link(monkeypatch, robot, v: float):
+    """The operator-only link limit at `v` for this test: the robot's profile and every profile loaded meanwhile (the
+    bench's retiming loads its own); the profile file is never written."""
+    from roplay.embodiment import profile as prof
+
+    def low(p):
+        return p.model_copy(update={"speed_caps": p.speed_caps.model_copy(update={"operator_link_speed_m_s": v})})
+
+    real = prof.load_profile
+    monkeypatch.setattr(prof, "load_profile", lambda name: low(real(name)))
+    monkeypatch.setattr(robot, "profile", low(robot.profile))
+
+
+def test_a_torso_gesture_rehearsed_in_operator_mode_passes_the_players_link_check(rig, monkeypatch):
+    """Robot 12-12: `thinking` (torso and arms) was rehearsed at the envelope class and passed in the twin; the player
+    refused it on the robot: "a link point is asked 1.153 m/s; the robot allows 1 m/s now (operator)". Its tape was
+    timed with every joint moving together, in the world (0.92 m/s: the torso turned against the arm there); the check
+    measured the arm's own joints (the hand relative to the torso). Here a tape timed that old way, whose waist turns
+    against its arm: the session's rehearsal (real_gestures -> bench run_gesture at the envelope class) times it by the
+    one measure (speed_cap.LinkSpeed), and the plan passes check_plan's link check in operator mode."""
+    from tests.test_factory_bench import _twin_or_skip
+
+    _twin_or_skip()
+    from roplay.factory.gesture import speeds
+    from roplay.factory.gesture import timing as T
+    from roplay.factory.gesture import worlds as W
+    from roplay.factory.gesture.skill import gesture_manifest
+    from roplay.robot.speed_cap import LinkSpeed, link_speed_for
+    from roplay.runtime.g2.real_gestures import RealGestures
+
+    _, _, _, robot = rig
+    robot.operator_only = True
+    _operator_link(monkeypatch, robot, LOW_LINK_M_S)
+    P = robot.profile
+    use = GP.speed_in_use(robot)
+    assert use["mode"] == "operator" and use["link_m_s"] == LOW_LINK_M_S
+    names = [WAIST, R_ARM3]
+    now = dict(zip(P.joints, robot.joint_positions(list(P.joints))))
+    fps, dur = 30.0, 0.6  # (faster than the caps allow: the timing slows it, and the link limit binds)
+    t = np.arange(int(dur * fps) + 1) / fps
+    s = np.sin(np.pi * t / dur) ** 2
+    Q = np.array([[now[j] for j in names]] * len(t))
+    Q[:, 0] += 0.3 * s
+    Q[:, 1] += 2.2 * 0.3 * s
+    # the tape as the factory timed it before 12-12: link points measured with every joint moving together, in the world
+    world, qpos = LinkSpeed(robot.m), np.array(robot.d.qpos)
+    caps, _ = speeds.envelope_caps(P, names)
+    old = lambda rows: world.path_steps(names, rows, qpos)  # noqa: E731
+    tape = T.build_tape(names, Q, fps, caps, old)
+    chk = T.check_caps(T.servo_samples(tape.knots, tape.tape_hz, caps.dt), tape.knots[0], caps, old)
+    speed = {"class": speeds.ENVELOPE, "joint_speed_rad_s": round(chk["top_speed_rad_s"], 4),
+             "link_speed_m_s": round(chk["top_link_m_s"], 4)}
+    m = gesture_manifest("turn", tape, summary="turn (test).", parts=["torso", "r_arm"], neutral=now, job="test",
+                         core=[1, len(tape.knots) - 2], speed=speed)
+    res, plan = RealGestures.rehearse_in_twin(m, W.table_meas("open"), now, GP.class_for_mode(use["mode"]))
+    assert res["verdict"] == "pass" and plan, res.get("say")
+    pl = GP.Plan.of(plan, gesture="turn", rehearsed=GP.rehearsed_speed(P, speeds.ENVELOPE, None))
+    full = np.vstack([[pl.start[n] for n in pl.names], pl.q])
+    lim = float(use["link_m_s"])
+    # the bug's shape: the hand in the world goes well under what the arm alone asks
+    cols = [pl.names.index(n) for n in names]
+    in_world = float(np.max(world.path_steps(names, full[:, cols], qpos))) / pl.dt
+    arm_alone = float(np.max(world.path_steps([R_ARM3], full[:, [pl.names.index(R_ARM3)]], qpos))) / pl.dt
+    assert in_world < 0.8 * arm_alone
+    assert not [w for w in GP.check_plan(pl, robot, _cfg(torso=True), use) if "link point" in w]
+    # the one measure takes the larger of the two, and the plan was timed under it, the limit binding
+    top = float(np.max(link_speed_for(robot).path_steps(names, full[:, cols], qpos))) / pl.dt
+    assert top == pytest.approx(max(in_world, arm_alone), rel=1e-6)
+    assert 0.9 * lim < top <= lim * (1.0 + 1e-6)
+
+
+def test_the_players_link_check_measures_the_torso_too(rig):
+    """A torso-only plan (a bow) carries the hands: the player checks its link points too (before 12-12 it checked
+    the arm columns only and passed any torso motion). A plan whose waist turns against its arm is measured on the arm
+    alone as well, so the check is never less strict than before."""
+    from roplay.robot.speed_cap import LinkSpeed, link_speed_for
+
+    _, _, _, robot = rig
+    robot.operator_only = True
+    use = GP.speed_in_use(robot)
+    lim = float(use["link_m_s"])
+    ls, qpos = link_speed_for(robot), np.array(robot.d.qpos)
+    fast = _plan(robot, [WAIST], _swing(robot, [WAIST], 0.5, 40), cap=use["cap_rad_s"])
+    full = np.vstack([[fast.start[WAIST]], fast.q])
+    top = float(np.max(ls.path_steps([WAIST], full, qpos))) / fast.dt
+    assert top > lim  # (a 0.5 rad waist swing in 0.4 s carries the hands over the limit)
+    assert any("link point" in w for w in GP.check_plan(fast, robot, _cfg(torso=True), use))
+    # the waist against the arm: the arm's own joints alone are measured too
+    names = [WAIST, R_ARM3]
+    rows = _swing(robot, names, 0.0, 200)
+    s = np.sin(np.pi * np.linspace(0.0, 1.0, 200)) ** 2
+    rows[:, 0] += 0.05 * s
+    rows[:, 1] += 2.2 * 0.05 * s
+    world = LinkSpeed(robot.m)
+    alone = world.path_steps([R_ARM3], rows[:, 1:], qpos)
+    both = world.path_steps(names, rows, qpos)
+    one = ls.path_steps(names, rows, qpos)
+    assert float(np.max(both)) < float(np.max(alone))
+    assert np.all(one >= alone - 1e-12) and np.all(one >= both - 1e-12)
