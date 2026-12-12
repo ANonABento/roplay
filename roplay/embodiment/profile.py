@@ -46,6 +46,25 @@ def evidence_ceiling(profile) -> float:
     return out
 
 
+def vendor_joint_limits(profile) -> Dict[str, "EnvelopePart"]:
+    """{joint: its vendor limits} (user 12-12: "the vendor's numbers are way more valid than ours"): each joint of the
+    profile's gesture_envelope at the maker's own planning speed and acceleration (its motion-control model files),
+    an arm joint's speed also under the arm firmware's (speed_caps.arm_firmware_vel_limit_rad_s). What operator-mode
+    gestures run under when the vendor's contact detection is on (roplay.runtime.g2.gesture_player, `vendor_use`):
+    no HARD_CEILING_RAD_S, no operator joint cap, no link-point limit. Empty: the profile has no envelope."""
+    env = getattr(profile, "gesture_envelope", None)
+    if env is None:
+        return {}
+    fw = profile.speed_caps.arm_firmware_vel_limit_rad_s
+    out = {}
+    for j, lim in env.joints.items():
+        v = float(lim.vel_rad_s)
+        if fw and profile.envelope_part(j) == ENVELOPE_ARM:
+            v = min(v, float(fw))
+        out[j] = EnvelopePart(vel_rad_s=v, accel_rad_s2=float(lim.accel_rad_s2))
+    return out
+
+
 def speed_ceiling(profile) -> float:
     """The joint speed ceiling (rad/s) the shared checks (roplay.robot.safety / speed_cap / speed_policy) apply to
     `profile`: HARD_CEILING_RAD_S, lower when the profile's own evidence is (`evidence_ceiling`), or -- only on a

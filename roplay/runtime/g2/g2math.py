@@ -35,6 +35,47 @@ VENDOR_ARM_VEL = (3.9, 3.9, 3.6, 3.6, 4.7, 4.7, 4.7)
 VENDOR_ARM_ACC = (17.44, 17.44, 17.44, 20.0, 17.44, 17.44, 17.44)
 ARM_FIRMWARE_VEL = 7.33
 RAMP_CEILING = min(max(VENDOR_ARM_VEL), ARM_FIRMWARE_VEL)
+# The rest of the maker's model files (same folder: waist.yaml, head_{yaw,roll,pitch}.yaml; = the profile's
+# gesture_envelope torso / head rows, tests/test_vendor_safety.py pins them): rad/s
+VENDOR_WAIST_VEL = 1.21
+VENDOR_HEAD_VEL = 2.5
+# The vendor's contact (external collision) detection (GDK Robot.get/set_collision_detection_config; thresholds in
+# MC/wbc_observer/default.yaml): sensitivity 1 low, 2 medium, 3 high (mc_service_pb2 COLLISION_SENSITIVITY_*; the GDK
+# docs: "1-3, higher is more sensitive"). Operator-mode gestures run under the vendor's per-joint limits only while it
+# reads back ON at least at the sensitivity the vendor's own gestures run with: MEDIUM
+# (~/app/conf/task_manager/guangtie/safety_conf.json passive_safety.collision_detection, read 12-12)
+CONTACT_SENSITIVITY = {"low": 1, "medium": 2, "high": 3}
+VENDOR_CONTACT_SENSITIVITY_MIN = CONTACT_SENSITIVITY["medium"]
+VENDOR_CONTACT_CHECKOUT_MS = 10  # safety_conf.json passive_safety.collision_detection.checkout_time_out_ms
+
+
+def vendor_joint_vel(name: str):
+    """The maker's planning speed (rad/s) for joint `name` (an arm joint also under the firmware's), or None for a
+    joint its model files do not rate here."""
+    for arm in (ARM_L, ARM_R):
+        if name in arm:
+            return min(VENDOR_ARM_VEL[arm.index(name)], ARM_FIRMWARE_VEL)
+    if name in BODY:
+        return VENDOR_WAIST_VEL
+    if name in HEAD:
+        return VENDOR_HEAD_VEL
+    return None
+
+
+def contact_detection_ok(enabled, sensitivity, need: int = VENDOR_CONTACT_SENSITIVITY_MIN):
+    """Why the vendor's contact detection as read back does not allow the vendor's limits (None: it does): it must
+    be on, at `need` or more sensitive."""
+    if not enabled:
+        return "the vendor's contact detection is OFF"
+    try:
+        s = int(sensitivity)
+    except (TypeError, ValueError):
+        return f"the vendor's contact detection reads an unknown sensitivity {sensitivity!r}"
+    if s < int(need):
+        names = {v: k for k, v in CONTACT_SENSITIVITY.items()}
+        return (f"the vendor's contact detection is on at {names.get(s, s)} ({s}), less sensitive than "
+                f"{names.get(int(need), need)} ({need})")
+    return None
 
 
 def ramp_joint_cap(k: int) -> float:

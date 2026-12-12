@@ -25,8 +25,9 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    the skills' activity: parts taken -> the first cleared substitute whose parts are free (a nod instead of a wave
    while the arms work), else refused ("my arms are busy"). Nothing is layered or deferred on the robot (one mover).
 3. Rehearsed: the gesture skill runs in a fresh twin of `scene` at the robot's joints now, at the speed class of the
-   speed the robot runs at (gesture_player.class_for_mode: near -> near; the operator-only session -> the vendor
-   envelope, under the operator link limit; the ways in and out at the same class since 12-12), its
+   speed the play will run under (gesture_player.use_for_play, its interlock read now: near -> near; the operator-only
+   session -> envelope, under the operator link limit, or vendor_limits when the vendor's contact detection reads back
+   on; the ways in and out at the same class since 12-12), its
    commanded ticks recorded (roplay.factory.bench.run.run_gesture). A passing rehearsal from the same joints (within
    start_tol_rad), scene, speed and manifest is reused (session_cache). Right after another gesture moved the robot
    (one queued behind it), the joints are first let settle (`settle`, bounded: SETTLE_TIMEOUT_WINDOWS) so the
@@ -118,6 +119,7 @@ class RealGestures:
         self.events = None  # roplay.social.voice_events.VoiceEvents (SocialLive sets it): what a hold waits on
         self.log: List[Dict[str, Any]] = []
         self._moved_end: Optional[float] = None  # robot clock when the last play that moved ended (settle)
+        self.last_class: Optional[str] = None  # the class the last play rehearsed at (`class_now`)
         self.acts = RealGestureActs(skills, self)
         self._load()
 
@@ -203,6 +205,15 @@ class RealGestures:
         eid = self.r.profile.embodiment_id
         return [n for n, m in self._manifests.items() if (v := m.verified_on(eid)) is not None and v.real_ok]
 
+    def class_now(self) -> str:
+        """The speed class a play would rehearse at, without asking the vendor anything (for a pre-rehearsal from a
+        background thread: no GDK service call there, GDK_LOCK_NOTE): the last play's when the session's mode is the
+        operator mode, else the mode's."""
+        mode = GP.speed_in_use(self.r)["mode"]
+        if mode == "operator" and self.last_class is not None:
+            return self.last_class
+        return GP.class_for_mode(mode)
+
     # --- the scene ------------------------------------------------------------------------------------------------
     def scene_now(self):
         s = self.scene() if callable(self.scene) else self.scene
@@ -267,8 +278,11 @@ class RealGestures:
             return answer("refused", f"I can't {name} safely here: I have no look at the space around me yet to "
                                      f"rehearse it in.", why="no scene")
         P = self.r.profile
-        use = GP.speed_in_use(self.r)
-        klass = GP.class_for_mode(use["mode"])
+        use = GP.use_for_play(self.r, self.cfg)  # (the interlock, read now: the vendor's limits or the session's caps)
+        klass = GP.class_for_use(use)
+        self.last_class = klass
+        if (vn := use.get("vendor")) and vn.get("why"):
+            _log.info("[voice] gesture %s at the session's caps: the vendor's limits are not in use (%s)", name, vn["why"])
         every = list(P.joints)
         self._settle_after_last()
         for attempt in range(1 + START_RETRIES):
@@ -612,6 +626,60 @@ class RealGestureActs:
         setattr(self._sk, name, value)
 
 
+def main(argv=None) -> int:
+    """One cleared gesture, played once on the robot as a talk session's act would (robot day, ON the Thor):
+
+        ROPLAY_OPERATOR_ONLY=1 python -m roplay.runtime.g2.real_gestures <registry dir> <gesture> --open
+
+    Rehearsed from the robot's live joints in the twin's "open" world (nothing within the arms' reach: `--open` says
+    the operator has checked that the real space is open too), at the class the play runs under
+    (gesture_player.use_for_play: the vendor's limits when its interlock passes, else the session's caps, said), then
+    played by gesture_player.play with every check. Needs the console's dead-man and an open gate (START), no other
+    mover (END SESSION first), and the gesture cleared for the robot (real_ok). Prints one RESULT line."""
+    import argparse
+    import os
+    import sys
+
+    ap = argparse.ArgumentParser(description=main.__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("registry")
+    ap.add_argument("gesture")
+    ap.add_argument("--open", action="store_true", help="the operator checked: nothing within the arms' reach")
+    a = ap.parse_args(argv)
+    if not a.open:
+        print("refused: rehearsing in the open world needs --open (the real space checked open by the operator)")
+        return 2
+    here = os.path.dirname(os.path.abspath(__file__))
+    if here not in sys.path:
+        sys.path.insert(0, here)
+    from g2common import gdk  # noqa: E402  (the vendor GDK: only on the Thor)
+    from real_g2 import RealG2  # noqa: E402
+
+    from roplay.factory.gesture import worlds as W
+    from roplay.sim.tabletop import to_scene
+
+    cfg = GP.load_config()
+    meas = W.table_meas("open", 0)
+    with gdk() as g:
+        robot = RealG2(g.Robot(), to_scene(meas), torso=bool(cfg.get("torso")), log=print)
+        try:
+            rg = RealGestures(robot, None, Path(a.registry).expanduser(), scene=meas, cfg=cfg)
+            if a.gesture not in rg.gestures:
+                print(f"RESULT {json.dumps({'ok': False, 'why': f'no gesture {a.gesture} in {a.registry}'})}")
+                return 1
+            if a.gesture not in rg.cleared():
+                print(f"RESULT {json.dumps({'ok': False, 'why': f'{a.gesture} is not cleared for this robot (real_ok)'})}")
+                return 1
+
+            def answer(status: str, say: str, **data: Any) -> Dict[str, Any]:
+                return {"status": status, "say": say, **data}
+
+            rc = rg._play_one(a.gesture, answer)
+        finally:
+            robot.release()
+    print("RESULT " + json.dumps(rc, default=str))
+    return 0 if rc.get("status") == "done" else 1
+
+
 def attach_real_gestures(session_or_skills, robot, *, scene=None, head_owner=None, registry_dir=None,
                          cfg: Optional[Dict[str, Any]] = None, **kw: Any) -> RealGestures:
     """Attach the real robot's gesture player to a talk session (module doc). Returns the RealGestures (its `acts` is
@@ -632,3 +700,7 @@ def attach_real_gestures(session_or_skills, robot, *, scene=None, head_owner=Non
                          + (f" (not cleared for the robot yet: {', '.join(n for n in names if n not in cleared)})"
                             if len(cleared) < len(names) else "") + ".")
     return rg
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
