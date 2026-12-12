@@ -5,6 +5,7 @@ nothing on audio but speech-to-text and the end-of-turn model.
       -> Mvdr beam + RLS echo canceller            (linear: keeps the customer's words)
       -> DTLN-aec 128 on the beam output           (residual echo: the barge-in detector hears it)
       -> Silero VAD x3 (mic mix / beam / residual) -> segment.Segmenter
+      -> agc.TurnGain on the turn audio only     (STT level; --agc off = as recorded)
       -> events to the Thor (front_link.BoardFront): barge / begin / audio / end + log lines
 
 The Thor answers end-of-turn questions (Smart Turn on its GPU) and says when a reply is paused
@@ -32,6 +33,7 @@ from typing import Optional
 
 import numpy as np
 
+from roplay.runtime.g2.voice.agc import add_agc_arg
 from roplay.runtime.g2.voice.wire import EV_PORT, pack_event, read_event, recv_exact_fn
 
 log = logging.getLogger("roplay.voice")
@@ -204,6 +206,7 @@ def make_sink(link: Link, seg_ref: list, beam, save_every_s: float = 60.0):
 
 
 def build(args, link: Link):
+    from roplay.runtime.g2.voice.agc import maybe_agc
     from roplay.runtime.g2.voice.segment import Mvdr, Segmenter, silero_prob
 
     beam = Mvdr(state_path=args.state)
@@ -214,7 +217,9 @@ def build(args, link: Link):
         residual, res_prob = DtlnAec(args.dtln), silero_prob(args.silero)
     endpoint = RemoteEndpoint(link)
     seg_ref: list = [None]
-    seg = Segmenter(make_sink(link, seg_ref, beam), prob=silero_prob(args.silero), beam=beam, endpoint=endpoint,
+    # the gain goes on the turn audio only, after the segmenter's decisions (agc.py)
+    sink = maybe_agc(make_sink(link, seg_ref, beam), getattr(args, "agc", "on"))
+    seg = Segmenter(sink, prob=silero_prob(args.silero), beam=beam, endpoint=endpoint,
                     residual=residual, res_prob=res_prob)
     seg.learn_prob = silero_prob(args.silero)
     seg_ref[0] = endpoint.seg = seg
@@ -232,6 +237,7 @@ def main(argv=None):
     ap.add_argument("--log", default=f"{HERE}/front.log")
     ap.add_argument("--replay", default=None, help="6-ch S16 file instead of the HAL (offline test)")
     ap.add_argument("--speed", type=float, default=0.0, help="replay pace (1 = real time, 0 = flat out)")
+    add_agc_arg(ap)
     args = ap.parse_args(argv)
 
     handlers = [logging.StreamHandler()]
@@ -281,8 +287,8 @@ def main(argv=None):
         heartbeat()
 
     node.create_subscription(AudioCapture, "/aima/hal/audio/capture", cb, qos)
-    log.info("[voice] front   on the voice board: beam + echo%s, Thor %s:%d", " + DTLN" if args.dtln else "",
-             args.host, args.port)
+    log.info("[voice] front   on the voice board: beam + echo%s%s, Thor %s:%d", " + DTLN" if args.dtln else "",
+             " + AGC" if args.agc == "on" else "", args.host, args.port)
     try:
         rclpy.spin(node)
     finally:
