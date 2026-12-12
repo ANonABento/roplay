@@ -5,11 +5,14 @@ answers in those numbers, so every answer is an object with a measured place and
 pixel guess. Two questions:
 
     vlm = MlxVlm()                               # Mac: Gemma 4 26B-A4B QAT 4-bit, with its vision tower
-    choose(ov, vlm, "the thing left of the cup") # -> [Hit]: which number(s) the person means
+    choose(ov, vlm, "the thing left of the cup") # -> [Hit]: which number(s) the person means; [] = it isn't there
     describe(ov, vlm)                            # one call: a name + physical guesses per number
 
+`choose` names the objects first without the phrase (once per look), then matches the phrase against
+those names, so a thing that isn't on the table gets no lookalike (docs/research/vlm_none_1211.md).
+
 Engines: `MlxVlm` (Mac, mlx-vlm) and `ChatVlm` (any OpenAI-style /v1/chat/completions: Edge-LLM on
-the Thor). One method: `ask(image, prompt) -> str`. An endpoint that won't take images
+the Thor). Methods: `ask(image, prompt) -> str`, `ask_text(prompt) -> str`. An endpoint that won't take images
 (`ChatVlm.check()` -> "text") still answers `choose` in words: `choose_text` lists the numbered
 objects by what the eyes measured (name if any, colour, shape, size, where) instead of a picture. Calls go as their own
 requests, never into the brain's conversation (its cached prefix stays warm).
@@ -22,7 +25,7 @@ import io
 import json
 import re
 import time
-from typing import Dict, List, Optional, Protocol, Sequence
+from typing import Dict, List, Optional, Protocol, Sequence, Tuple
 
 import numpy as np
 
@@ -60,6 +63,17 @@ class MlxVlm:
             p = apply_chat_template(self.proc, self.model.config, prompt, num_images=1)
             t0 = time.perf_counter()
             r = generate(self.model, self.proc, p, image=[f.name], max_tokens=max_tokens, temperature=0.0)
+        self.last = dict(s=time.perf_counter() - t0, prompt_tokens=r.prompt_tokens, gen_tokens=r.generation_tokens,
+                         peak_gb=r.peak_memory)
+        return r.text
+
+    def ask_text(self, prompt: str, max_tokens: int = 300) -> str:
+        """Words only (choose_text's path, to check it on the Mac as an imageless endpoint would answer)."""
+        from mlx_vlm import apply_chat_template, generate
+
+        p = apply_chat_template(self.proc, self.model.config, prompt, num_images=0)
+        t0 = time.perf_counter()
+        r = generate(self.model, self.proc, p, max_tokens=max_tokens, temperature=0.0)
         self.last = dict(s=time.perf_counter() - t0, prompt_tokens=r.prompt_tokens, gen_tokens=r.generation_tokens,
                          peak_gb=r.peak_memory)
         return r.text
@@ -211,6 +225,11 @@ def _json(text: str) -> Optional[dict]:
         return None
 
 
+# How `choose` asks (docs/research/vlm_none_1211.md; CHOOSE_MODE "named"): NAMES once per look (what each numbered
+# object is, without the phrase: asked together with it, "the can" made a black sock "a metal can"), DECIDE per
+# phrase (one word per object; the code picks), and only when nothing matched: HARD (words only: is the named
+# thing soft or very thin?) -> LOOSE (a plausible one among the objects it couldn't name) or nothing.
+# CHOOSE is the single-call ask (CHOOSE_MODE "one"), kept for comparison.
 CHOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
 objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object). \
 "Left" and "right" are as seen in this image; "in front" means nearer the robot (lower in the image), \
@@ -218,17 +237,81 @@ objects on it are outlined in cyan and numbered 1 to {n} (each number is written
 
 The person said: "{phrase}"
 
-First look at each numbered object and say in a few words what it really is. Then answer which \
-number(s) the person means. Rules:
+What they named may not be on the table at all. First look at each numbered object and say in a few \
+words what it really is. Then say whether what the person named is one of them ("present": true or \
+false) and, if it is, which number(s). Rules:
 - Only numbers written in the image.
+- An object counts only if it is the kind of thing the person named: what a person seeing it would \
+call it. From the robot's camera a small or soft thing can look like a plain blob or rod; it still \
+counts if nothing in the picture says it is something else.
+- An object of another kind that only shares a shape, size or colour with what they named does not \
+count. If no object is what they named, "present" is false and "ids" is empty: the robot then says \
+it doesn't see it, which is far better than handing over the wrong thing.
 - If two or more objects fit equally well, list them all (the robot will ask which).
-- The person knows these objects better than the camera shows them: a toy, a rolled-up pair of \
-socks, a part from a car can look like a plain blob or rod from here. Pick an object if it could \
-plausibly be what they named (shape, size and colour fit).
-- Only if no object could plausibly be it is the answer an empty list (they asked for a banana \
-and there's nothing banana-like).
 
-Reply with JSON only: {{"seen": {{"1": {seen_eg}, "2": {seen_eg}}}, "ids": [<numbers>], "why": "<a few words>"}}{seen_how}"""
+Reply with JSON only: {{"seen": {{"1": {seen_eg}, "2": {seen_eg}}}, "present": <true|false>, "ids": [<numbers>], \
+"why": "<a few words>"}}{seen_how}"""
+NAMES = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
+objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object).
+
+For each number, say what the object is, as a person seeing it would name it (a few words, with its \
+colour). Name what you actually see. If you can't tell for sure what it is, describe how it looks \
+(colour, shape) instead, and under "might_be" give up to three things it could be.
+
+Reply with JSON only: {{"seen": {{"1": {seen_eg}, "2": {seen_eg}}}, "might_be": {{"<number>": ["...", "..."]}}}}{seen_how}"""
+
+DECIDE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
+objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object). \
+"Left" and "right" are as seen in this image; "in front" means nearer the robot (lower in the image), \
+"behind" means further away (higher in the image).
+
+Before anyone asked for anything, you looked at each object and said what it is (and, where you \
+weren't sure, what it might be):
+{names}
+
+The person said: "{phrase}"
+
+What they named may not be on the table at all. For each object, compare what the person named with \
+what you said it is:
+- "same": it is the kind of thing they named, or another word for it (a synonym, a brand);
+- "broader": the person used a more general word that covers what you said it is;
+- "narrower": the person named a more particular kind than what you said it is (you can't tell it \
+is that particular kind);
+- "guess": you weren't sure what it is, and what they named is one of the things you said it might \
+be (or another word for one of them);
+- "similar": a related kind of thing that people call by its own word (they would correct you if \
+you handed them one for the other), or one with the same shape, size or colour;
+- "different": another kind of thing.
+If they also said where it is (left of, behind, next to something), an object in the wrong place is \
+"different".
+
+Reply with JSON only: {{"match": {{"1": "<same|broader|narrower|guess|similar|different>", "2": "..."}}, \
+"why": "<a few words>"}}"""
+HARD = """A person asked a robot for: "{phrase}". Think of a typical one.
+- Is it soft and without a shape of its own (made of cloth or the like), so that it can lie in any shape?
+- How wide is it across, in cm, lying on a table seen from above (its second-longest side)?
+
+Reply with JSON only: {{"soft": <true|false>, "across_cm": <number>}}"""
+HARD_ACROSS_M = 0.03  # narrower than this is under ~10 px in the head camera (f ~305 px, the table 0.7-1.0 m
+#                      away): too few to recognise it by its shape. Soft things have no shape of their own either.
+
+LOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
+objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object).
+
+Before anyone asked for anything, you looked at each object and said what it is (and the robot \
+measured its size):
+{names}
+
+The person said: "{phrase}". None of the objects is clearly that, but it is a kind of thing that is \
+hard to recognise from this camera: from here it can look like a plain blob, cylinder or rod, and \
+the person knows their things better than the camera shows them. Could one of the objects you \
+couldn't name for sure plausibly be it (its shape, measured size and colour fit)? An object you named as a \
+definite, different kind of thing is not it. If none could, "present" is false and "ids" is empty.
+
+Reply with JSON only: {{"present": <true|false>, "ids": [<numbers>], "why": "<a few words>"}}"""
+MATCH_PICK = ("same", "broader")  # picked; "guess" only when no object is one of these; never narrower / similar /
+#                                     different (12-11: the mug the VLM said was a paper cup's synonym got "same")
+DECIDE_WITH_IMAGE = True  # the decision call sees the numbered image too (relations: left of, behind ...)
 SEEN_PLAIN = '"..."'
 SEEN_PHYS = '["<what it is>", "<material>", <mass in kg>, "<solid|hollow|liquid>"]'
 SEEN_PHYS_HOW = """
@@ -282,8 +365,33 @@ def _keep_seen(js: dict, objs: Sequence[SeenObject]) -> None:
                 objs[i - 1].about = {**(objs[i - 1].about or {}), **e}
 
 
+def said_absent(js: dict) -> bool:
+    """The VLM said what the person named isn't among the objects ("present": false / "no"): no pick,
+    whatever ids it also wrote. No "present" key (an older or cut-off answer): the ids decide."""
+    p = js.get("present")
+    if isinstance(p, bool):
+        return not p
+    if isinstance(p, (int, float)):
+        return p == 0
+    if isinstance(p, str):
+        return p.strip().lower() in ("false", "no", "none", "0", "absent", "not present")
+    return False
+
+
+def _ids(js: dict, n: int) -> List[int]:
+    if said_absent(js):
+        return []
+    ids = js.get("ids", [])
+    if not isinstance(ids, list):
+        ids = [ids]
+    return [int(i) for i in ids if str(i).strip().isdigit() and 1 <= int(i) <= n]
+
+
 def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenObject]] = None) -> List[Hit]:
-    """Which object(s) the phrase means, by the VLM over the numbered image."""
+    """Which object(s) the phrase means, by the VLM over the numbered image ([] when the named thing isn't
+    there: find() then returns nothing and the robot says so, rather than pick a lookalike). Calls: NAMES
+    (first phrase of a look), DECIDE; when nothing matched, HARD (words, once per phrase) and, for a soft or
+    very thin thing, LOOSE. Hit scores: 0.8 a match, 0.6 a "might be" guess, 0.5 the loose look."""
     objs = list(objs) if objs is not None else candidates(ov)
     if not objs:
         return []
@@ -291,14 +399,152 @@ def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenOb
         return choose_text(ov, vlm, phrase, objs)
     img, objs = marked(ov, objs)
     phys = _physics_on()
-    prompt = CHOOSE.format(n=len(objs), phrase=phrase, seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
-                           seen_how=SEEN_PHYS_HOW if phys else "")
-    raw = vlm.ask(img, prompt, max_tokens=100 + (40 if phys else 20) * len(objs))
-    js = _json(raw) or {}
-    _keep_seen(js, objs)
-    ids = [int(i) for i in js.get("ids", []) if str(i).isdigit() and 1 <= int(i) <= len(objs)]
+    if CHOOSE_MODE == "named":
+        names = seen_names(ov, vlm, objs, img)
+        names_txt = "\n".join(f"{i}. {names.get(i) or '(not said)'}" for i in range(1, len(objs) + 1))
+        prompt = DECIDE.format(n=len(objs), phrase=phrase, names=names_txt)
+        if DECIDE_WITH_IMAGE or not hasattr(vlm, "ask_text"):
+            raw = vlm.ask(img, prompt, max_tokens=60 + 8 * len(objs))
+        else:
+            raw = vlm.ask_text(prompt, max_tokens=60 + 8 * len(objs))
+        js = _json(raw) or {}
+        if "match" in js:  # one word per object: the code, not the VLM, turns them into a pick
+            ids, how = _matched(js["match"], len(objs))
+            why = str(js.get("why", raw[:80]))
+            if ids:
+                return [Hit(objs[i - 1].oid, 0.8 if how != "guess" else 0.6, f"VLM ({how}): {why}") for i in ids]
+            if recognisable(vlm, phrase):  # a thing it would have named on sight: it isn't there
+                return []
+            # a thing that hides in plain sight from this camera: the objects it couldn't name, loosely
+            sized = "\n".join(f"{i}. {names.get(i) or '(not said)'}, measured {_size_words(o)}"
+                              for i, o in enumerate(objs, 1))
+            raw = vlm.ask(img, LOOSE.format(n=len(objs), phrase=phrase, names=sized), max_tokens=90)
+            js = _json(raw) or {}
+            ids = _ids(js, len(objs))
+            why = str(js.get("why", raw[:80]))
+            return [Hit(objs[i - 1].oid, 0.5, f"VLM (hard to recognise, plausible): {why}") for i in dict.fromkeys(ids)]
+    else:
+        prompt = CHOOSE.format(n=len(objs), phrase=phrase, seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
+                               seen_how=SEEN_PHYS_HOW if phys else "")
+        raw = vlm.ask(img, prompt, max_tokens=110 + (40 if phys else 20) * len(objs))
+        js = _json(raw) or {}
+        _keep_seen(js, objs)
+    ids = _ids(js, len(objs))
     why = str(js.get("why", raw[:80]))
     return [Hit(objs[i - 1].oid, 0.8, f"VLM: {why}") for i in dict.fromkeys(ids)]
+
+
+CHOOSE_MODE = "named"  # "named": what each object is, asked once per look without the phrase, then the phrase
+#                        decided against those words; "one": a single call with the phrase (CHOOSE: it primed the
+#                        names, "the can" made a black sock "a metal can"; docs/research/vlm_none_1211.md)
+
+
+_RECOGNISABLE: Dict[str, bool] = {}  # phrase -> recognisable (facts about the words, not the look)
+
+
+def recognisable(vlm, phrase: str) -> bool:
+    """Would the VLM have named this thing on sight from the head camera? Facts about the words, not the
+    look (words only, once per phrase): a typical one is soft (no shape of its own) or narrower than
+    HARD_ACROSS_M -> False: worth a loose look among the objects it couldn't name; otherwise True: no
+    object was named as it, so it isn't there. (Asked straight, "would you recognise it", the VLM said no
+    to nearly everything, the can included.) No usable answer: True (say "not there" rather than guess)."""
+    key = phrase.strip().lower()
+    if key in _RECOGNISABLE:
+        return _RECOGNISABLE[key]
+    prompt = HARD.format(phrase=phrase)
+    try:
+        raw = vlm.ask_text(prompt, max_tokens=60) if hasattr(vlm, "ask_text") else vlm.ask(_blank(), prompt, max_tokens=60)
+    except Exception:  # noqa: BLE001 -- no answer: the safe side
+        return True
+    js = _json(raw) or {}
+    soft = js.get("soft") is True or str(js.get("soft", "")).strip().lower() in ("true", "yes")
+    try:
+        thin = float(js.get("across_cm")) / 100 < HARD_ACROSS_M
+    except (TypeError, ValueError):
+        thin = False
+    out = not (soft or thin)
+    _RECOGNISABLE[key] = out
+    return out
+
+
+def _size_words(o: SeenObject) -> str:
+    e = sorted((float(x) * 100 for x in o.extents[:2]), reverse=True)
+    return f"{e[0]:.0f} x {e[1]:.0f} cm, {float(o.extents[2]) * 100:.0f} cm tall"
+
+
+def _blank():
+    from PIL import Image
+
+    return Image.new("RGB", (64, 64), (128, 128, 128))
+
+
+def _matched(match, n: int) -> Tuple[List[int], str]:
+    """(numbers picked, how) from DECIDE's per-object words: "same" / "broader" ones; only when there is
+    none, the "guess" ones (a thing the VLM couldn't name that may be it); never "similar" or "narrower" (the person
+    named a more particular kind than was seen: a cup is no proof of a mug) or "different"."""
+    if isinstance(match, list):
+        match = {str(e.get("id", k)) if isinstance(e, dict) else str(k): (e.get("match") if isinstance(e, dict) else e)
+                 for k, e in enumerate(match, 1)}
+    word: Dict[int, str] = {}
+    for k, v in (match.items() if isinstance(match, dict) else []):
+        try:
+            i = int(str(k).strip())
+        except ValueError:
+            continue
+        if 1 <= i <= n:
+            word[i] = str(v).strip().lower()
+    for how in (MATCH_PICK, ("guess",)):
+        ids = [i for i in sorted(word) if word[i] in how]
+        if ids:
+            return ids, "/".join(dict.fromkeys(word[i] for i in ids))
+    return [], "none"
+
+
+def seen_names(ov: ObjectView, vlm: Vlm, objs: Sequence[SeenObject], img=None) -> Dict[int, str]:
+    """{number: what the VLM says it is} for the numbered objects, asked without any phrase (nothing to
+    prime it), once per look and set of objects (kept on `ov`; every later phrase reuses it). The
+    physics words go on each object's `about`, as choose's "seen" did."""
+    key = tuple(o.oid for o in objs)
+    kept = getattr(ov, "_vlm_seen", None)
+    if kept is None:
+        kept = {}
+        try:
+            ov._vlm_seen = kept
+        except AttributeError:
+            pass
+    if key in kept:
+        return kept[key]
+    if img is None:
+        img, _ = marked(ov, objs)
+    phys = _physics_on()
+    raw = vlm.ask(img, NAMES.format(n=len(objs), seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
+                                    seen_how=SEEN_PHYS_HOW if phys else ""),
+                  max_tokens=60 + (55 if phys else 35) * len(objs))
+    js = _json(raw) or {}
+    _keep_seen(js, objs)
+    seen = js.get("seen")
+    if isinstance(seen, list):
+        seen = {str(e.get("id", n)) if isinstance(e, dict) else str(n): e for n, e in enumerate(seen, 1)}
+    out: Dict[int, str] = {}
+    for k, v in (seen.items() if isinstance(seen, dict) else []):
+        try:
+            i = int(str(k).strip())
+        except ValueError:
+            continue
+        name = _seen_entry(v).get("name")
+        if 1 <= i <= len(objs) and name:
+            out[i] = str(name)
+    might = js.get("might_be")
+    for k, v in (might.items() if isinstance(might, dict) else []):
+        try:
+            i = int(str(k).strip())
+        except ValueError:
+            continue
+        v = [str(x) for x in (v if isinstance(v, list) else [v]) if str(x).strip()][:3]
+        if 1 <= i <= len(objs) and v:
+            out[i] = f"{out.get(i) or 'not sure'} (might be: {', '.join(v)})"
+    kept[key] = out
+    return out
 
 
 CHOOSE_TEXT = """You help a robot arm at a table pick the object a person means. The robot cannot show \
@@ -309,12 +555,15 @@ measured average, names come from a detector and may be missing or rough):
 
 The person said: "{phrase}"
 
-Which number(s) does the person mean? Rules:
+What they named may not be among these at all. Is it ("present": true or false), and if so which \
+number(s)? Rules:
 - Only numbers from the list.
+- An object counts only if what was measured fits the kind of thing the person named. If no object \
+fits, "present" is false and "ids" is empty: the robot then says it doesn't see it, which is far \
+better than handing over the wrong thing.
 - If two or more objects fit equally well, list them all (the robot will ask which).
-- If nothing could plausibly be it, the answer is an empty list.
 
-Reply with JSON only: {{"ids": [<numbers>], "why": "<a few words>"}}"""
+Reply with JSON only: {{"present": <true|false>, "ids": [<numbers>], "why": "<a few words>"}}"""
 
 
 def _colour_word(rgb) -> str:
@@ -352,9 +601,9 @@ def choose_text(ov: ObjectView, llm, phrase: str, objs: Optional[Sequence[SeenOb
     if not objs:
         return []
     raw = llm.ask_text(CHOOSE_TEXT.format(objects=describe_objects_text(objs), phrase=phrase),
-                       max_tokens=60 + 10 * len(objs))
+                       max_tokens=70 + 10 * len(objs))
     js = _json(raw) or {}
-    ids = [int(i) for i in js.get("ids", []) if str(i).isdigit() and 1 <= int(i) <= len(objs)]
+    ids = _ids(js, len(objs))
     why = str(js.get("why", raw[:80]))
     return [Hit(objs[i - 1].oid, 0.6, f"LLM (text only): {why}") for i in dict.fromkeys(ids)]
 

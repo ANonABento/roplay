@@ -344,6 +344,11 @@ answers absent things with the nearest lookalike (the "can" that isn't there -> 
 answer only for a thing it names as that kind and say "none" otherwise; re-score on the same 24 frames
 (`stage_sweep.py eyes --vlm mlx --frames ...`, ~35 min). The 90 % bar looks reachable on this set.
 
+**P6 done (12-11, `vlm_none_1211.md`):** the VLM names the objects without the phrase, then matches the phrase per
+object; nothing matches -> none, unless the thing is soft or thin. Same 24 frames (the VLM's phrases re-asked on
+the saved looks): naming 149 -> 153 of 168 (91 %), absent things answered 8 -> 5 of 30 ("the can" 3 -> 0; "the mug"
+-> the paper cup stays at 4). On the 11-30 set it costs names of odd rigid things (a toy, a car part): 68 -> 65 %.
+
 **Anything that looked wrong in the data:** L01's can is on C3, not C2 (keyed on C3); L06's cluster pushed the cube
 4 cm off B3 (left out); the printed top row of the sheets is the far row (labels fine); the yaw -0.6 looks see sheet
 D's corner out of the image (the per-sheet fit flips; the whole-mat fit is fine); the phone's corner-based layout
