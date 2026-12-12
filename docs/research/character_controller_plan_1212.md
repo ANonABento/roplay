@@ -112,6 +112,28 @@ Twin first for each milestone, then one robot session at the end of each (batche
 - The apology is now "Sorry, I couldn't do that just now." It is never said for a gesture the person stopped.
 - `act(rest)` rehearses a way from the current pose to the console start pose and plays it through the same checks. From a wave stopped half-way it takes 1.57 s (envelope) or 4.18 s (near) in the open scene. At the demo table it is refused (nothing moves): the crouch puts the wrist 11.5 mm from `can_0`, inside the 23 mm planners' gap. Only a walk that starts there is exempt.
 
+**M1 done (12-12, branch `charctl-m1`; twin only, robot session pending).**
+- **Clip format.** `GestureParams.phases` holds `{ready, stroke_peak, relax}` (in, stroke, hold at relax, out). With no phases written, a hand-picked cut in `configs/gestures/character.yaml` `cuts` applies. Failing that, a vendor clip is cut in its motion (`roplay/factory/gesture/clip_phases.py`) at speed minima reaching 80 % of its excursion. Factory clips stay one stroke and play as in M0.
+- **Vendor cuts** (`registry_vendor_full`, knots at 20 Hz): wave 30/41 of 84, thinking 33/84 of 132, bow_v2 37/52 of 104. The nod is all stroke.
+- **Library.** `character.yaml` `library` maps wave, nod, thinking and bow to vendor clips. A vendor clip replaces the factory one only when it is cleared itself (`real_ok`). There is no vendor head shake.
+- **Pieces and chain** (`roplay/runtime/g2/chain.py`). The pieces are a way in from the live pose, the stroke, a hold and a way out to the rest pose. Each is rehearsed from its join pose and passes `check_rehearsal`. `chain` refuses any piece more than `start_tol` from where the chain is, on every arm, torso and head joint.
+  - A hold is the cleared still row repeated up to `max_hold_s`, marked in `Plan.holds`. `check_plan` refuses a span that moves. `play(hold=)` may leave it early.
+  - The tube is the same set of poses with repeats dropped. `rehearsed.py` and `motion_gate.py` are untouched.
+- **Events** (`roplay/social/voice_events.py`). These are read-only flags from the voice loop's own state: thinking, speaking, listening and next_act. `thinking` holds while the robot thinks or speaks, for at most 20 s.
+- **Speed.** `person_floor` is dropped for recorded clips. Each piece is retimed uniformly, and only as much as the class needs.
+- **Twin, open scene, from the demo crouch** (way in / stroke / hold / out, s; `results/charctl/m1_durations.json`):
+
+  | | envelope | M0 | near | M0 |
+  |---|---|---|---|---|
+  | nod | 0.39 / 4.80 / – / 0.39 = 5.58 | 4.38 | 18.61 | 21.11 |
+  | wave | 1.88 / 1.05 / – / 1.76 = 4.69 | 4.67 | 17.38 | 19.26 |
+  | thinking | 1.69 / 3.71 / 0–20 / 1.78 = 7.18 + hold | 8.70 | 28.74 + hold | 33.20 |
+  | bow | 1.48 / 1.23 / – / 1.61 = 4.32 | 7.80 | 13.24 | 27.12 |
+  | shake_head (factory) | 1.97 | 1.97 | 8.57 | 8.57 |
+
+  The vendor wave (3.84 s) is out of reach under the operator caps (1.425 rad/s, 0.98 m/s). The wave's stroke is retimed ×1.89 by the wrist's acceleration at the eased cut.
+- **Demo table.** The nod and shake_head pass. The wave and thinking are refused at the way out: the crouch's wrist is 11.5 mm from `can_0`, as with M0's `rest`. The bow is refused at the way in: its torso dip takes the right arm into the table.
+
 ## 4. Decisions (user, 12-12)
 
 1. **Rest pose = the start pose set in the console.** It is not the vendor's stance. Clips join through the rest pose, or through each other's join poses. A vendor clip's own raise and lower get replaced by a dynamic transition from wherever the arm is to the clip's first stroke pose.
