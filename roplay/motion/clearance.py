@@ -107,6 +107,30 @@ def _split_pad(part: GhostPart, pad_len: float) -> List[GhostPart]:
     return out or [part]
 
 
+def ghost_lowest(parts: Sequence[GhostPart], R: np.ndarray) -> float:
+    """How far below the TCP (m, along the frame's z: up) the ghost gripper's lowest point is with the gripper
+    turned by R (TCP frame -> base_link / world). Exact for the convex meshes (a hull's lowest point is a vertex) and
+    the spheres; a box / capsule / cylinder / ellipsoid by its bounding box (a hair low: the safe side). Negative =
+    below the TCP."""
+    low = np.inf
+    for p in parts:
+        if p.vert is not None:
+            v = p.vert @ p.rot.T + p.pos
+            low = min(low, float((v @ R[2]).min()))
+            continue
+        c = float(R[2] @ p.pos)
+        if p.type == int(mujoco.mjtGeom.mjGEOM_SPHERE):
+            low = min(low, c - float(p.size[0]))
+            continue
+        s = np.asarray(p.size, float)
+        if p.type in (int(mujoco.mjtGeom.mjGEOM_CYLINDER), int(mujoco.mjtGeom.mjGEOM_CAPSULE)):
+            h = np.array([s[0], s[0], s[1] + (s[0] if p.type == int(mujoco.mjtGeom.mjGEOM_CAPSULE) else 0.0)])
+        else:
+            h = s[:3]
+        low = min(low, c - float(np.abs(R[2] @ p.rot) @ h))
+    return float(low)
+
+
 def _quat(R: np.ndarray) -> np.ndarray:
     q = np.zeros(4)
     mujoco.mju_mat2Quat(q, np.ascontiguousarray(R).reshape(-1))

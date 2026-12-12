@@ -450,20 +450,25 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
 
 def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Optional[float] = None,
              back_max: float = BACK_MAX, centre_off: float = 0.0,
-             bands: Optional[Dict] = None) -> Tuple[Optional[Fit], str]:
+             bands: Optional[Dict] = None, back_min: float = 0.0) -> Tuple[Optional[Fit], str]:
     """The smallest opening + least backing-out for an item (surface points in the TCP frame at the
     planned grasp) such that every finger face clears it by `side` at every depth it reaches into
     the hand, and the pads (not the finger roots) meet it first when closing, with at least
     pad_min_engage of pad on it. (None, why) if no depth up to back_max works.
     bands: a dict to keep the item's bands in between calls on the same `pts_tcp` and `centre_off`
-    (only `side` / `max_open` differ: the fit for each side clearance tried reuses them)."""
+    (only `side` / `max_open` differ: the fit for each side clearance tried reuses them).
+    back_min: back out at least this far (GrabPlanner: so the gripper keeps the planner's gap from what the item
+    stands on -- deeper, the ghost check refuses the grip anyway); rounded up to the BACK_STEP grid."""
     if max_open is None:  # the widest the gripper can really be commanded to (shared.spec_max_opening: 0.1178 m on the G2)
         from roplay.motion.shared import spec_max_opening
 
         max_open = spec_max_opening(fp.spec)
     why = ""
     bands = {} if bands is None else bands
-    for back in np.arange(0.0, back_max + 1e-9, BACK_STEP):
+    b0 = BACK_STEP * math.ceil(max(0.0, back_min) / BACK_STEP - 1e-9)
+    if b0 > back_max + 1e-9:
+        return None, f"it would have to back out {b0 * 1e3:.0f} mm (more than {back_max * 1e3:.0f})"
+    for back in np.arange(b0, back_max + 1e-9, BACK_STEP):
         # TCP moved back along the approach: the item is less deep
         b = bands.get(float(back))
         if b is None:
