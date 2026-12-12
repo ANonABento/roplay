@@ -27,3 +27,9 @@ def test_operator_above_ceiling_is_vendor_class():
 def test_under_ceiling_or_near_unchanged():
     assert bench("operator").vendor_spec({**SPEC, "speed_rad_s": 1.5}) == {**SPEC, "speed_rad_s": 1.5}
     assert bench("near").vendor_spec(SPEC) == SPEC  # near never sends it; RunSpec still refuses it there
+
+
+def test_vendor_class_run_fits_in_operator_only():
+    run = types.SimpleNamespace(spec={"speed_class": VENDOR_LIMITS, "speed_rad_s": None})
+    assert bench("operator").speed_fits(run, {"mode": "operator", "cap_rad_s": 1.5, "link_m_s": 1.0}) is None
+    assert bench("near").speed_fits(run, {"mode": "near", "cap_rad_s": 0.3, "link_m_s": 0.25}) is not None

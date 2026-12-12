@@ -318,6 +318,20 @@ class Bench:
         m = (getattr(self.c, "settings", None) or {}).get("speed") or NEAR
         return m if m in ("operator", NEAR) else NEAR
 
+    def speed_fits(self, run: Optional[Run], use: Dict[str, Any]) -> Optional[str]:
+        """Why `run` was rehearsed too fast for the robot now (gesture_player.speed_fits), else None. A rehearsal in
+        the class vendor_limits fits in operator mode while robot_play.yaml allows the vendor's limits: the player
+        reads the interlock (the vendor's contact detection) at play and, when it is off, plays under the operator
+        caps, which refuse a plan this fast before it moves. The console can't read the detection (no GDK here)."""
+        from roplay.factory.gesture.speeds import VENDOR_LIMITS
+        from roplay.runtime.g2.gesture_player import load_config, speed_fits
+
+        rs = (run.spec or {}) if run is not None else {}
+        if rs.get("speed_class") == VENDOR_LIMITS and use.get("mode") == "operator" \
+                and load_config().get("vendor_limits"):
+            return None
+        return speed_fits(self.run_speed(run, as_tuple=True), use)
+
     def vendor_spec(self, spec: Dict[str, Any]) -> Dict[str, Any]:
         """A Library run asked above the evidence ceiling in operator mode is a run at the vendor's per-joint limits.
         The slider's "robot" mark is the operator top speed, which is the vendor's top (4.7 rad/s) since the
@@ -464,9 +478,7 @@ class Bench:
         if res.get("kind") == "action":  # the planner times its own path under the robot's NEAR caps
             fits = None if timing.get("robot_caps") else "the planner's run was not timed under the robot's caps"
         else:
-            from roplay.runtime.g2.gesture_player import speed_fits
-
-            fits = speed_fits(self.run_speed(run, as_tuple=True), use)
+            fits = self.speed_fits(run, use)
         check("robot caps", done and not timing.get("over") and fits is None,
               f"over the robot's caps: {', '.join(timing['over'])}" if timing.get("over") else str(fits))
         gesture = res.get("kind", "gesture") == "gesture"
@@ -588,9 +600,7 @@ class Bench:
                 return await c.refuse(ws, CLEAR, "only a gesture whose twin run passed whole can be cleared")
             if file_digest(run.file) != run.digest:
                 return await c.refuse(ws, CLEAR, "the manifest changed since that twin run: watch it again")
-            from roplay.runtime.g2.gesture_player import speed_fits
-
-            if why := speed_fits(self.run_speed(run, as_tuple=True), speed_now(self.mode())):
+            if why := self.speed_fits(run, speed_now(self.mode())):
                 return await c.refuse(ws, CLEAR, why)
         try:
             entry = await asyncio.get_running_loop().run_in_executor(None, self.clear, run, who, ok,
