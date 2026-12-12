@@ -308,7 +308,7 @@ def test_rest_is_offered_in_the_enum_and_the_speech_rule_takes_act_rest():
     offer_gestures(b, ["nod", "rest"], CFG)
     tools = b.tb.schemas(exclude=("say",))
     assert "rest" in tools[0]["function"]["parameters"]["properties"]["clip"]["enum"]
-    assert CFG["rest_line"] in b.system
+    assert CFG["rest_rule"] in tools[0]["function"]["parameters"]["properties"]["clip"]["description"]  # (fix1 C)
     text, calls = written_calls("Okay, settling back. act:rest", tools)
     assert calls == [("act", {"clip": "rest"})] and "act" not in text
 

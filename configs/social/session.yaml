@@ -69,8 +69,11 @@ gesture_dropped_receipt: "{clip} not played: {why}."
 gesture_not_done_line: "Sorry, I couldn't do that just now."
 # `act` with `rest` (roplay.runtime.g2.real_gestures: a rehearsed way from wherever the robot is to the console's start
 # pose): offered with the gestures, said in the prompt with this line (plan 12-12, decision 4: after a stop the robot
-# holds; the LLM may take it home)
-rest_line: "`act` with `rest` takes you back to your start pose: after you were stopped mid-gesture, or whenever you want to settle."
+# holds; the LLM may take it home). This rule goes on `act`'s clip argument (session_live.act_spec), next to the enum
+# the model picks from. Robot 12-12: the old prompt line ("... or whenever you want to settle") had the brain play
+# `rest` as a filler ("Can you bow?" -> rest while saying it can't; "So." -> rest; "Soft." -> rest). Kept a tool
+# argument, not a tool of its own: same schema cost, and tools.py / the dialects' act speech rule stay as they are.
+rest_rule: "rest = go back to your start pose; only when the person asks you to go back, reset or relax."
 
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait

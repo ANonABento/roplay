@@ -700,13 +700,105 @@ def names_item(text: str, items, open_end: bool = False) -> Optional[str]:
     return None
 
 
+# -- a misheard stop word while a job runs (robot 12-12, 2 m: "Stop." came back as "Soft." and "Soph.") ----------------
+# A turn this short (words, fillers left out) whose word sounds like a stop word counts as one, only while a job runs
+# (job_interrupt). Tradeoff: a false stop holds the gesture / task (the person can ask again; nothing is unsafe, no
+# latency: a rule, no model); a missed stop keeps the robot moving after "stop". So the match leans to stopping, kept
+# tight by three anchors near-field ASR keeps intact even when it drops the rest (the 12-12 mishears kept all three):
+# the first consonant (sound class), the vowel, and the first consonant after it. One consonant more or less in the
+# onset and in the coda each is allowed ("stop" -> "soft": the onset's t dropped, a t added after the f).
+# Checked against the repo's short turns (data/social/utterances.yaml, the tests' 1-2 word lines): no false stop;
+# "Stuff?", "Soup.", "Sure." differ in the vowel, "So." has no coda, "Top." no s. A two-word turn: either word.
+NEAR_STOP_MAX_WORDS = 2  # the brief of 12-12: a SHORT turn; a 3+ word sentence is judged by its words, as before
+# The stop words that stop alone (STOP_CORE less "hang": a stop only in "hang on", and "hand" sounds like it).
+NEAR_STOP_WORDS = STOP_CORE - {"hang"}
+NEAR_STOP_CLUSTER_SLACK = 1  # consonants more or fewer allowed in the onset, and in the coda (above)
+
+# sound classes (rough, English spelling): voiced / unvoiced pairs share one (an STT confuses them at a distance)
+_CONS_CLASS = {"p": "P", "b": "P", "f": "P", "v": "P", "t": "T", "d": "T", "s": "S", "z": "S", "k": "K", "g": "K",
+               "q": "K", "c": "K", "x": "K", "m": "N", "n": "N", "l": "L", "r": "R", "w": "W", "y": "Y", "h": "H",
+               "j": "J"}
+_DIGRAPHS = (("tch", "J"), ("ph", "P"), ("sh", "X"), ("ch", "J"), ("th", "D"), ("ck", "K"), ("gh", ""), ("wh", "W"),
+             ("ng", "N"), ("qu", "KW"))
+_LONG_VOWELS = (("igh", "IE"), ("ai", "AI"), ("ay", "AI"), ("ei", "AI"), ("ey", "AI"), ("ee", "EE"), ("ea", "EE"),
+                ("oa", "OA"), ("oe", "OA"), ("ow", "OA"), ("oo", "UU"), ("ou", "UU"), ("ew", "UU"),
+                ("ui", "UU"), ("au", "AU"), ("aw", "AU"), ("oi", "OI"), ("oy", "OI"))
+_SHORT_VOWEL = {"a": "A", "e": "E", "i": "I", "o": "O", "u": "U", "y": "I"}
+_MAGIC_E = {"A": "AI", "E": "EE", "I": "IE", "O": "OA", "U": "UU"}  # "wade", "hole", "pose": the vowel is long
+
+
+def _syllable(word: str) -> Optional[Tuple[Tuple[str, ...], str, Tuple[str, ...]]]:
+    """(onset consonant classes, vowel class, coda consonant classes) of a one-syllable word, else None. Inflections
+    come off first ("stopped", "stops" -> "stop")."""
+    w = _re.sub(r"[^a-z]", "", word.lower())
+    for suf in ("ing", "ed", "s"):
+        if w.endswith(suf) and len(w) - len(suf) >= 3:
+            w = w[:-len(suf)]
+            if len(w) >= 2 and w[-1] == w[-2]:
+                w = w[:-1]  # "stopp" -> "stop"
+            break
+    magic = False  # a silent final e ("pause", "hole"); after one vowel letter it makes that vowel long ("hole")
+    if len(w) >= 3 and w.endswith("e") and w[-2] not in "aeiouy" and any(c in "aeiouy" for c in w[:-2]):
+        magic = w[-3] in "aeiou" and (len(w) < 4 or w[-4] not in "aeiou")
+        w = w[:-1]
+    toks: List[Tuple[str, bool]] = []  # (class, is_vowel)
+    i = 0
+    while i < len(w):
+        for g, c in _LONG_VOWELS:
+            if w.startswith(g, i) and not (g[-1] in "wy" and i + len(g) < len(w) and w[i + len(g)] in "aeiou"):
+                toks.append((c, True))
+                i += len(g)
+                break
+        else:
+            for g, c in _DIGRAPHS:
+                if w.startswith(g, i):
+                    toks += [(ch, False) for ch in c]
+                    i += len(g)
+                    break
+            else:
+                ch = w[i]
+                is_v = ch in "aeiou" or (ch == "y" and i > 0)
+                toks.append(((_SHORT_VOWEL if is_v else _CONS_CLASS).get(ch, ch.upper()), is_v))
+                i += 1
+    vowels = [k for k, (_, v) in enumerate(toks) if v]
+    if len(vowels) != 1:
+        return None
+    k = vowels[0]
+    dedup = lambda cs: tuple(c for n, c in enumerate(cs) if n == 0 or c != cs[n - 1])  # noqa: E731
+    vowel = toks[k][0]
+    if magic:
+        vowel = _MAGIC_E.get(vowel, vowel)
+    return dedup([c for c, _ in toks[:k]]), vowel, dedup([c for c, _ in toks[k + 1:]])
+
+
+def _sounds_like(word: str, target: str) -> bool:
+    a, b = _syllable(word), _syllable(target)
+    if a is None or b is None:
+        return False
+    (on_a, v_a, co_a), (on_b, v_b, co_b) = a, b
+    if v_a != v_b or on_a[:1] != on_b[:1] or co_a[:1] != co_b[:1]:
+        return False
+    return abs(len(on_a) - len(on_b)) <= NEAR_STOP_CLUSTER_SLACK and abs(len(co_a) - len(co_b)) <= \
+        NEAR_STOP_CLUSTER_SLACK
+
+
+def sounds_like_stop(text: str) -> Optional[str]:
+    """The stop word a short turn sounds like ("Soft." -> "stop"), else None. For a running job only (job_interrupt);
+    in plain conversation a short word is never a stop."""
+    w = [x for x in _words(text) if x not in _FILLERS]
+    if not 0 < len(w) <= NEAR_STOP_MAX_WORDS:
+        return None
+    return next((t for x in w for t in sorted(NEAR_STOP_WORDS) if _sounds_like(x, t)), None)
+
+
 def job_interrupt(text: str, items=(), final: bool = True) -> Optional[str]:
     """Why these words, heard while a job runs, stop it ("stop word", "no", "correction", "names the can");
-    None: they don't (heard, and answered after the job). ``final`` False: a partial transcript."""
+    None: they don't (heard, and answered after the job). ``final`` False: a partial transcript. A short turn that
+    sounds like a stop word ("Soft.", sounds_like_stop) is a stop word here."""
     w = _words(text)
     if not w:
         return None
-    if is_stop(text) or any(x in STOP_CORE for x in w):
+    if is_stop(text) or any(x in STOP_CORE for x in w) or (final and sounds_like_stop(text)):
         return "stop word"
     if w[0] in NO_WORDS:
         return "no"

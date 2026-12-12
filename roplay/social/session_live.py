@@ -246,9 +246,7 @@ def social_system_prompt(role, persona, gestures: List[str], cfg: Dict) -> str:
     if c.mood and c.mood != "neutral":
         lines.append(f"Your mood: {c.mood}.")
     lines += ["", cfg["gestures_line"].format(gestures=", ".join(gestures)) if gestures else cfg["no_gestures_line"]]
-    if REST in gestures and cfg.get("rest_line"):
-        lines.append(cfg["rest_line"])
-    lines += ["", cfg["rules"].strip()]
+    lines +=["", cfg["rules"].strip()]
     if role.rules.strip():
         lines.append(role.rules.strip())
     return "\n".join(lines)
@@ -274,12 +272,25 @@ def social_brain(persona, skills, decider, ears, cfg: Optional[Dict] = None, sce
     return b
 
 
+def act_spec(spec, clips: List[str], cfg: Dict):
+    """The `act` ToolSpec offered: with `rest` among the clips, its clip argument says what `rest` is for (session.yaml
+    `rest_rule`; robot 12-12: the brain played `rest` as a filler on "Can you bow?", "So.", "Soft."). The rule sits on
+    the enum the model picks from, not in a persona."""
+    import dataclasses
+
+    rule = cfg.get("rest_rule") if REST in clips else None
+    if not rule:
+        return spec
+    args = tuple(dataclasses.replace(a, desc=f"{a.desc}. {rule}") if a.kind == "clip" else a for a in spec.args)
+    return dataclasses.replace(spec, args=args)
+
+
 def offer_gestures(brain: SocialBrain, names: List[str], cfg: Dict) -> None:
     """`act` plays exactly these (none: `act` is not offered at all), and the system prompt says so."""
     tb = brain.tb
     tb.clips = list(dict.fromkeys(names))
     if names and "act" in tb.offered:
-        tb.specs["act"] = tb.offered["act"]
+        tb.specs["act"] = act_spec(tb.offered["act"], tb.clips, cfg)
     else:
         tb.specs.pop("act", None)
     brain.system = social_system_prompt(brain.role, brain.persona, list(tb.clips), cfg)
