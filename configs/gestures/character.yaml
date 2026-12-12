@@ -1,0 +1,49 @@
+# Character controller M1 (docs/research/character_controller_plan_1212.md §3): phased clips, rehearsed pieces, a
+# run-time chainer and holds until a voice event. Code: roplay/factory/gesture/clip_phases.py (the cut),
+# roplay/runtime/g2/chain.py (pieces and chain), roplay/runtime/g2/real_gestures.py (play), roplay/social/voice_events.py
+# (the events). Every number with where it comes from.
+
+# --- the library (plan 12-12, decision 3: the vendor clips are the base library) ------------------------------------
+# A session gesture name -> the vendor clip played under it, from `vendor_registry` ($ROPLAY_VENDOR_REGISTRY wins). The
+# vendor clip replaces the factory clip of that name only when it is CLEARED for this robot (real_ok in its manifest,
+# the console's Library): a clip is never played on clearance it does not have. Not cleared, or not there: the factory
+# clip of that name plays, as before. The vendor files stay out of git (~/roplay_data, on the robot ~/app/conf/...).
+# There is no vendor head shake (handShake is a handshake): shake_head stays the factory clip.
+vendor_registry: ~/roplay_data/gestures/registry_vendor_full   # the vendor clips at their own timing (time_scale 1.0-1.09)
+library:
+  wave: vendor_wave_one_hand    # waveOneHand: 3.84 s source (vendor_vs_ours_motion_1212.md)
+  nod: vendor_nod               # nod: 4.8 s, 0.23 rad pitch
+  thinking: vendor_thinking     # thinking: 6.58 s, the hand at the chin
+  bow: vendor_bow_v2            # bow_v2: 5.17 s, one dip (bow_v1 dips twice, 5.79 s)
+
+# --- the cut (roplay.factory.gesture.clip_phases) ----------------------------------------------------------------------
+# A robot's own recorded clip (a vendor clip) is cut in its motion; a factory clip is one stroke unless listed here.
+phased: []
+# Hand-picked cuts by manifest name, knots of the stored tape: {ready, stroke_peak, relax}. They win over the motion's
+# own. None needed 12-12: the found cuts below (registry_vendor_full, knots at 20 Hz on the robot's clock) are used.
+#   vendor_wave_one_hand  ready 30, stroke_peak 30, relax 41, last 84   (in 1.50 s, stroke 0.55 s, out 2.15 s)
+#   vendor_nod            one stroke: 0 .. 96                           (the dips return to the stance: no transport)
+#   vendor_thinking       ready 33, stroke_peak 68, relax 84, last 132  (in 1.65 s, stroke 2.55 s at the chin, out 2.40 s)
+#   vendor_bow_v2         ready 37, stroke_peak 45, relax 52, last 104  (in 1.85 s, stroke 0.75 s, out 2.60 s)
+#   vendor_bow_v1         ready 27, stroke_peak 69, relax 74, last 125
+#   vendor_wave_two_hand  ready 38, stroke_peak 39, relax 82, last 122
+cuts: {}
+
+# --- holds until an event (plan §2.3; roplay.social.voice_events) ------------------------------------------------------
+# Per gesture (the session name): hold its `hold` pose while any `hold_while` event is on, and none of `release_on`;
+# at most `max_hold_s`. Events: thinking (a turn is being written, no words yet), speaking (the reply is being written
+# or played), listening (the person talks over the robot), next_act (another gesture waits). A gesture not listed
+# does not hold (in, stroke, out).
+# max_hold_s 20: a proposal from the session's own numbers -- the LLM's first words came 5.7 s late on the robot 12-12
+# (plan §1) and a chatty persona's reply is up to three sentences (persona_live.VERBOSITY_STYLE), ~36 words at the
+# conversational 2.5 words/s (voice/recheck.py) = 14.4 s: 5.7 + 14.4 = ~20 s. Past it the hand goes down anyway.
+holds:
+  thinking:
+    hold_while: [thinking, speaking]
+    release_on: [next_act]
+    max_hold_s: 20.0
+
+# --- the piece cache (roplay.runtime.g2.real_gestures: rehearsed pieces kept per session, like session_cache) ---------
+# 5 session gestures x up to 4 pieces (way in, stroke, hold, way out) x 2 speed classes = 40, + a few ways in from other
+# poses. A piece is still re-rehearsed once older than robot_play.yaml rehearsal_max_age_s.
+piece_cache: 48

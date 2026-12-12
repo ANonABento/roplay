@@ -138,6 +138,10 @@ class GestureParams(BaseModel):
     # where a tape that is not a person's motion came from (a joint trajectory's file, robot type, dt, sha256,
     # licence: roplay.factory.gesture.vendor.VendorTrajectory.provenance). Empty: a person's (`source`)
     origin: Dict[str, Any] = Field(default_factory=dict)
+    # the clip's phases (character controller M1, roplay.factory.gesture.clip_phases): {"ready", "stroke_peak",
+    # "relax"} as knots of `knots` (in = [0, ready], stroke = [ready, relax], hold = the pose at relax, out = [relax,
+    # last]). Empty: none written (the config's hand-picked cut, the motion's own, or one stroke: clip_phases.phases_of)
+    phases: Dict[str, int] = Field(default_factory=dict)
 
 
 def motion_record(Q: np.ndarray, fps: float, phases, holds: Sequence[int],
@@ -610,20 +614,59 @@ def rest_joints(profile) -> List[str]:
 def rest_manifest(pose: Dict[str, float], profile: str = PROFILE) -> SkillManifest:
     """The `rest` skill for a start pose ({joint: rad}; the joints of `rest_joints` it names): a gesture manifest whose
     tape is the pose held (RestSkill plays it with a way in from wherever the robot is and no way out)."""
+    return pose_manifest(REST, pose, summary="Back to the start pose set in the console.", parts=list(REST_PARTS),
+                         kind=REST, profile=profile,
+                         note="rest: the console's start pose held; the way there from wherever the robot is is the run")
+
+
+def pose_manifest(name: str, pose: Dict[str, float], *, summary: str, parts: Sequence[str], kind: str,
+                  profile: str = PROFILE, note: str = "", speed: Optional[Dict[str, Any]] = None) -> SkillManifest:
+    """A RestSkill manifest that goes to `pose` ({joint: rad}; the arm, torso and head joints it names) from wherever
+    the robot is and stays there: `rest`, and a phased gesture's way in / way out / hold (character controller M1,
+    roplay.runtime.g2.chain). speed: the speed record of the clip it joins (its twin's track limits stay in force)."""
     from roplay.embodiment.profile import load_profile
     from roplay.factory.gesture.timing import TAPE_HZ
 
     P = load_profile(profile)
     names = [j for j in rest_joints(P) if j in pose]
     if not names:
-        raise ValueError("the start pose names none of the arm, torso or head joints")
+        raise ValueError("the pose names none of the arm, torso or head joints")
     knots = np.repeat(np.array([[float(pose[j]) for j in names]]), REST_KNOTS, axis=0)
     tape = Tape(names, knots, TAPE_HZ, 1.0, "none", (REST_KNOTS - 1) / TAPE_HZ)
-    m = gesture_manifest(REST, tape, summary="Back to the start pose set in the console.", parts=list(REST_PARTS),
-                         neutral={j: float(pose[j]) for j in names}, job="rest", min_scale=1.0, profile=profile,
-                         core=[0, REST_KNOTS - 1], span=SPAN_CLIP, origin={"kind": REST},
-                         note="rest: the console's start pose held; the way there from wherever the robot is is the run")
+    m = gesture_manifest(name, tape, summary=summary, parts=list(parts), neutral={j: float(pose[j]) for j in names},
+                         job=kind, min_scale=1.0, profile=profile, core=[0, REST_KNOTS - 1], span=SPAN_CLIP,
+                         origin={"kind": kind}, note=note or f"{kind}: a pose held; the way there is the run",
+                         speed=_track_only(speed))
     return m.model_copy(update={"entry": REST_ENTRY})
+
+
+def _track_only(speed: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Of a clip's speed record, what a piece made from it keeps: the twin's per-joint ceilings it was timed under
+    (`track_limit_rad_s`, speeds.with_track_limits); the class's own numbers are measured again when it is timed."""
+    t = (speed or {}).get("track_limit_rad_s")
+    return {"track_limit_rad_s": dict(t)} if t else {}
+
+
+# --- a phased clip's pieces (character controller M1) -----------------------------------------------------------
+PIECE_ENTRY = "roplay.factory.gesture.skill:PieceSkill"
+PIECE_SEP = "__"  # a piece's manifest name: <gesture>__<phase> (a manifest name is [a-z0-9_]: roplay.skills.manifest)
+
+
+def piece_manifest(parent: SkillManifest, phase: str, knots: np.ndarray, profile: str = PROFILE) -> SkillManifest:
+    """One phase of a gesture (roplay.factory.gesture.clip_phases.piece_knots: rest to rest, the torso and head
+    anchored at the rest pose) as its own manifest: the parent's joints, tape rate, time scale and origin (a robot's
+    recorded clip keeps its own timing as the reference: bench.run.retimed), played whole, at full size, from its
+    first knot, with no way out (PieceSkill). It is rehearsed from its join pose like any gesture."""
+    p = GestureParams.model_validate(parent.params)
+    knots = np.asarray(knots, float)
+    dur = (len(knots) - 1) / p.tape_hz
+    tape = Tape(list(p.joints), knots, p.tape_hz, p.time_scale, p.binding, max(dur / p.time_scale, 1.0 / p.tape_hz))
+    m = gesture_manifest(f"{parent.name}{PIECE_SEP}{phase}", tape, summary=f"{phase} of {parent.name}",
+                         parts=list(p.parts), neutral={j: float(v) for j, v in zip(p.joints, knots[0])},
+                         job=f"piece:{parent.name}", min_scale=1.0, profile=profile, core=[0, len(knots) - 1],
+                         span=SPAN_CLIP, origin=dict(p.origin), source=p.source, licence=p.licence,
+                         speed=_track_only(p.speed), note=f"the {phase} phase of {parent.name}, rehearsed as a piece")
+    return m.model_copy(update={"entry": PIECE_ENTRY})
 
 
 class RestSkill(GestureSkill):
@@ -639,6 +682,19 @@ class RestSkill(GestureSkill):
 
     def back_pose(self, ctx: SkillContext, cur: np.ndarray) -> Optional[np.ndarray]:
         return None
+
+
+class PieceSkill(RestSkill):
+    """One phase of a gesture (`piece_manifest`): the gesture skill's run with one form, the tape as it is (its torso
+    and head already anchored at the rest pose: nothing shifted "from here"), at full size (a smaller piece would not
+    meet the next one's join pose), and no way out (the next piece starts where it ends). Rehearsed from its first
+    knot, the way in is none."""
+
+    def clips(self, profile, cur: np.ndarray, knots: Optional[np.ndarray] = None,
+              core: Optional[Tuple[int, int]] = None) -> List[Tuple[str, np.ndarray, float, np.ndarray]]:
+        knots = self.knots if knots is None else knots
+        whole, t0 = ease_part(knots, self.params.tape_hz, 0, len(knots) - 1)
+        return [("piece", whole, t0, knots[0].copy())] if self._in_range(profile, whole) else []
 
 
 def sequence(registry, robot, names: Sequence[str], scene, **kw: Any) -> List[Receipt]:

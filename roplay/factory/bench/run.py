@@ -199,6 +199,11 @@ def scene_line(r, movable_bodies, start: Dict[str, Any]) -> Dict[str, Any]:
 
 
 # --- gestures ---------------------------------------------------------------------------------------------------
+def _recorded(params: Mapping[str, Any]) -> bool:
+    """A robot's own recorded joint trajectory (clip_phases.is_recorded on the raw params)."""
+    return bool((params.get("origin") or {}).get("robot_type"))
+
+
 def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Optional[float] = None,
             start: Optional[Dict[str, float]] = None):
     """(the manifest with its tape played at `time_scale` under speed class `klass`, or at the one joint speed
@@ -237,8 +242,11 @@ def retimed(manifest, klass: str, time_scale: Optional[float], speed_rad_s: Opti
     peaks = catalog.tape_peaks(p, caps.dt, start)
     # (as fast as the caps allow, but no moment faster than the person did it -- a tape's own floor, its tempo 1 --
     # and the whole tape not shorter than the person's clip: a manifest's time_scale is at least 1)
+    # (a robot's own recorded clip -- a vendor clip -- has no person to stay under: its own timing is the reference,
+    # character controller plan 12-12 decision 2; it is still never played faster than it was recorded, 1 / s0)
     s0 = float(p["time_scale"])
-    f_min = max(catalog.min_factor(peaks, cls)[0], catalog.person_floor(p), 1.0 / s0)
+    floor = 1.0 / s0 if _recorded(p) else catalog.person_floor(p)
+    f_min = max(catalog.min_factor(peaks, cls)[0], floor, 1.0 / s0)
     s = float(time_scale) if time_scale is not None else s0 * f_min
     f = s / s0
     duration = float(p["duration_s"]) * f
