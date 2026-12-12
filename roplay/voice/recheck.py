@@ -35,6 +35,18 @@ HALLUCINATIONS = {"thank you", "thanks", "thank you very much", "thanks for watc
 # The most words a person says in a second. Conversational English runs about 2.5-3 words/s and fast speech about 5;
 # a re-check of near-silence that reads faster than this was made up (robot 12-12: 6 words in 0.67 s of echo, 9/s).
 MAX_WORDS_PER_S = 6.0
+# Too FEW words for the speech: Nemotron dropped some. On the 12-12 set (60 turns, 1 m + 2 m, speech = audio less
+# the end-of-turn silence) right turns of 2+ words ran 2.5-5.2 words/s ("Can you dance" 3.75), the dropped ones
+# under it: "Can you" for "Can you bow?" 2.50, "What the human." for "Put the cube in the bin." 1.95, "Yes,
+# please." 1.84-2.08 is the only right line below. Off by default (`reason(slow_wps=...)`): it fixed 1 word in
+# 60 turns for 5 more re-checks (~240 ms each); at 2 m Whisper missed the same lines.
+MIN_WORDS_PER_S = 2.6
+# A one-word turn has no speaking rate: "No." / "Stop." / "Wait." ran 1.6-2.0 words/s and were right.
+SLOW_MIN_WORDS = 2
+# quantities look like common words but change an order ("Make that too." vs "two"): never a function-only change
+NUMBERS = {"one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"}
+FUNCTION = COMMON - NUMBERS
+SLOW = "slow"
 
 
 def filler(text: str) -> bool:
@@ -51,19 +63,48 @@ def too_fast(text: str, audio_s: Optional[float]) -> bool:
     return bool(audio_s) and len(words(text)) > MAX_WORDS_PER_S * float(audio_s)
 
 
-def keep_streamed(streamed: str, final: str, stop=None, audio_s: Optional[float] = None) -> bool:
+def keep_streamed(streamed: str, final: str, stop=None, audio_s: Optional[float] = None,
+                  why: Optional[str] = None) -> bool:
     """Keep the streaming text over the re-check: a stop word Nemotron heard ("Stop." became
     "Thank you." live, and the robot said "You're welcome") or a Whisper filler phrase. Also when
     Nemotron heard nothing and Whisper only made up a filler (live 04:07: '' -> "Thank you.", and
     the robot answered it) or more words than the audio could hold (`too_fast`): the turn stays empty
-    and is dropped."""
+    and is dropped. A stop only Whisper heard is always taken (a false stop is the safe mistake).
+    ``why``: the turn's `reason`; a re-check for dropped words (SLOW) may only add words."""
     if not words(streamed):
         return filler(final) or too_fast(final, audio_s)
-    if stop is not None and stop(streamed) and not stop(final):
-        return True
+    if stop is not None and stop(streamed) != stop(final):
+        return stop(streamed)
     if len(words(final)) > 2 * len(words(streamed)) + 3:
         return True  # Whisper reciting its prompt over a pause: "I want uh" -> "...a little, a few, a bigger, no fries."
-    return filler(final)
+    if why == SLOW and not extends(streamed, final):
+        return True  # 12-12 2 m: "What the human." -> "I like that, a human, a bit" (a guess, not the gap filled)
+    return filler(final) or respelled(streamed, final) or function_only(streamed, final)
+
+
+def extends(streamed: str, final: str) -> bool:
+    """`final` has every streamed word, in order, and more: it filled a gap ("Can you" -> "Can you bow?")."""
+    s, f = words(streamed), iter(words(final))
+    return len(words(final)) > len(s) and all(w in f for w in s)
+
+
+def respelled(streamed: str, final: str) -> bool:
+    """The same letters, split differently ("never mind" / "nevermind"): nothing to gain, the streamed spelling stays."""
+    return "".join(words(streamed)) == "".join(words(final))
+
+
+def function_only(streamed: str, final: str) -> bool:
+    """Whisper changed only function words: its prompt pulls those ("am I holding up" -> "are they holding out",
+    "What color" -> "and what color", 12-12 at 1 m; 2 lines broken, none fixed). Content words decide a re-check."""
+    s, f = words(streamed), words(final)
+    ops = difflib.SequenceMatcher(None, s, f, autojunk=False).get_opcodes()
+    changed = [w for op, i1, i2, j1, j2 in ops if op != "equal" for w in s[i1:i2] + f[j1:j2]]
+    return bool(changed) and all(w in FUNCTION for w in changed)
+
+
+def speech_seconds(audio_s: float, silence_ms: float = 0.0) -> float:
+    """A turn's speech: its audio less the silence waited before the end was called."""
+    return max(0.0, audio_s - silence_ms / 1e3)
 
 
 def words(text: str) -> list:
@@ -87,13 +128,26 @@ def near_miss(text: str, hot: set, ratio: float = 0.55) -> Optional[str]:
     return None
 
 
-def reason(text: str, hot: set, barge: bool = False, short_words: int = 0) -> Optional[str]:
+def slow(text: str, speech_s: Optional[float], min_wps: float = MIN_WORDS_PER_S) -> Optional[float]:
+    """Words per second of speech when under ``min_wps`` (too few words for the audio: some were dropped), else None."""
+    n = len(words(text))
+    if not speech_s or n < SLOW_MIN_WORDS:
+        return None
+    wps = n / speech_s
+    return wps if wps < min_wps else None
+
+
+def reason(text: str, hot: set, barge: bool = False, short_words: int = 0,
+           speech_s: Optional[float] = None, slow_wps: float = 0.0) -> Optional[str]:
     """Why this turn should be re-checked, or None. ``short_words``: also re-check turns of at most
     this many words -- off by default: on 28 labelled turns, with Nemotron boosted, re-checking
     the short ones fixed 3 and broke 2 ("Coca-Cola" -> "Coke-Cola", "Two." -> "That's two.").
     ``barge`` (said over the robot) is no longer a reason on its own: live 11-30, 11 such re-checks
     fixed nothing (punctuation only), broke 3 ("Okay." -> "for here.", "Bye." -> "back up.",
-    "Uh." -> Russian subtitles credit) and took 0.6-1.5 s each while the TTS shared the GPU."""
+    "Uh." -> Russian subtitles credit) and took 0.6-1.5 s each while the TTS shared the GPU.
+    ``slow_wps`` (0 = off; MIN_WORDS_PER_S is the measured floor) with ``speech_s``: also re-check a
+    turn with fewer words per second of speech than that (`slow`); returns SLOW, which
+    `keep_streamed` reads."""
     w = words(text)
     if not w:
         # Nemotron dropped "No." and "Make that two." entirely -- but over the robot, nothing heard
@@ -106,4 +160,8 @@ def reason(text: str, hot: set, barge: bool = False, short_words: int = 0) -> Op
     if w[-1] in DANGLING:  # with or without a full stop ("Tell me a bit more about.")
         return f"cut off after {w[-1]!r}"
     m = near_miss(text, hot)
-    return f"near miss {m}" if m else None
+    if m:
+        return f"near miss {m}"
+    if slow_wps and not barge and slow(text, speech_s, slow_wps) is not None:
+        return SLOW
+    return None

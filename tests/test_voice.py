@@ -1272,6 +1272,42 @@ def test_recheck_cut_off_and_keep_streamed():
     assert not keep_streamed("", "Make that two.", is_stop, 0.9)  # a real short line still goes through
 
 
+def test_recheck_slow_turn():
+    """12-12 set: too few words for the speech = dropped words. Off unless asked; one-word turns have no rate."""
+    from roplay.voice.recheck import MIN_WORDS_PER_S, SLOW, reason, speech_seconds
+
+    hot = {"coke", "burger"}
+    sp = speech_seconds(1.02, 224)  # 1 m: "Can you" for "Can you bow?" (2.5 words/s)
+    assert reason("Can you", hot, speech_s=sp) is None  # off by default
+    assert reason("Can you", hot, speech_s=sp, slow_wps=MIN_WORDS_PER_S) == SLOW
+    assert reason("What the human.", hot, speech_s=speech_seconds(1.76, 224), slow_wps=MIN_WORDS_PER_S) == SLOW
+    assert reason("Can you dance", hot, speech_s=speech_seconds(1.02, 224), slow_wps=MIN_WORDS_PER_S) is None
+    assert reason("Stop.", hot, speech_s=speech_seconds(0.74, 224), slow_wps=MIN_WORDS_PER_S) is None  # one word
+    assert reason("Can you", hot, barge=True, speech_s=sp, slow_wps=MIN_WORDS_PER_S) is None  # over the robot
+
+
+def test_recheck_keep_rules_1212():
+    """12-12 set: what a re-check may change on a turn Nemotron heard words in."""
+    from roplay.voice.loop import is_stop
+    from roplay.voice.recheck import SLOW, keep_streamed
+
+    # Whisper (prompted) changed only function words, and was wrong both times at 1 m
+    assert keep_streamed("How many fingers am I holding up?", "How many fingers are they holding out?", is_stop)
+    assert keep_streamed("What color is my shirt", "and what color is my shirt?", is_stop)
+    assert keep_streamed("Wait never mind.", "wait, nevermind", is_stop)  # same letters
+    assert not keep_streamed("Make that too.", "Make that two.", is_stop)  # quantities are not function words
+    # content changes still go through
+    assert not keep_streamed("How many feet is in that hotel?", "How many fingers am I holding up?", is_stop)
+    assert not keep_streamed("Tell me that you're dinking.", "Show me that you're dating.", is_stop)
+    # a slow-turn re-check may only fill the gap
+    assert not keep_streamed("Can you", "can you bow?", is_stop, why=SLOW)
+    assert keep_streamed("What the human.", "I like that, a human, a bit", is_stop, why=SLOW)
+    assert keep_streamed("Where you come.", "Why don't you come?", is_stop, why=SLOW)
+    # stop: one either side wins
+    assert keep_streamed("Stop.", "What's up?", is_stop)
+    assert not keep_streamed("Soph.", "Stop.", is_stop)
+
+
 def test_vocab_layers(tmp_path):
     """Boosted words stack: core, the role's lists + inline words, the persona's, the task's;
     a task swap re-runs the hooks, a typo changes nothing."""

@@ -72,6 +72,9 @@ def build_parser() -> argparse.ArgumentParser:
                          "hotword (roplay.voice.recheck); '' = keep the streaming text")
     ap.add_argument("--recheck", choices=["selective", "all"], default="selective",
                     help="which turns --final-stt re-checks")
+    ap.add_argument("--recheck-slow", action="store_true",
+                    help="also re-check turns with too few words for their speech (recheck.MIN_WORDS_PER_S; "
+                         "12-12: 1 word fixed in 60 turns for 5 more re-checks)")
     ap.add_argument("--beam", choices=["mvdr", "mean"], default="mvdr",
                     help="how the 4 head mics become one: adaptive MVDR (default) or plain average")
     ap.add_argument("--front", choices=["thor", "board"], default="thor",
@@ -382,7 +385,10 @@ def main(argv=None):
             listener = StreamingListener(
                 main_stt, fb, args.language, final=final, on_end=save_beam,
                 final_when=None if args.recheck == "all" else
-                (lambda utt, text: recheck.reason(text, hot_now["set"], barge=judge.is_barge(utt.stream_id))),
+                (lambda utt, text: recheck.reason(
+                    text, hot_now["set"], barge=judge.is_barge(utt.stream_id),
+                    speech_s=recheck.speech_seconds(utt.audio.seconds, utt.silence_ms),
+                    slow_wps=recheck.MIN_WORDS_PER_S if args.recheck_slow else 0.0)),
                 final_prompt=lambda: (", ".join(hot_now["words"]) + ". " + interrupt.speaking[-300:]).strip(" ."),
                 recites=lambda text, _prompt: recited(text, interrupt.speaking[-300:]))
         else:  # utterance STT: wrap it so the same sink/turns interface works
