@@ -42,6 +42,19 @@ every servo tick the skill commanded (its `plan`: the way in from the start, the
 
 A talk session's `act(clip)` uses the same `play` on the session's own RealG2 (roplay/runtime/g2/real_gestures.py).
 
+**The vendor's limits (user 12-12: "the vendor's numbers are way more valid than ours").** In operator mode a gesture
+plays under the robot maker's per-joint limits only (profile.vendor_joint_limits; rehearsed at speed class
+vendor_limits) -- no operator link-point limit, no operator joint cap, no HARD_CEILING -- with the maker's own safety
+layer as the guard: its contact (collision) detection. The interlock (`vendor_use`, `use_for_play`), checked by a getter
+at the start of EACH play: the session is operator mode AND the vendor's contact detection reads back ON at MEDIUM or
+more (roplay.runtime.g2.vendor_safety.read_contact; robot_play.yaml vendor_limits). Otherwise the play is held to the
+session's own caps (operator: the envelope class) and the record says why (`speed.in_use.vendor.why`). Under the
+vendor's limits: check 2 is per joint against its vendor limit; RealG2.use_vendor_limits streams the arms the same
+way (no link-point check) and the head stream steps per joint; and every tick the vendor motion control's state is
+read (vendor_safety.TripWatch): a contact trip (or any motion-control error, mode switch or STOP) latches the gate to
+STOP, ends the play with abort kind "contact" (fatal: a person looks; the vendor's error is cleared with
+`python -m roplay.runtime.g2.vendor_safety clear`, then RESET), and nothing restarts by itself. NEAR is never affected.
+
 Numbers: configs/gestures/robot_play.yaml (each with its source). No speed is a constant here.
 """
 
@@ -76,6 +89,15 @@ class PlayRefused(RuntimeError):
     """The play was refused before anything moved; `why` says what to do."""
 
 
+class ContactTrip(RuntimeError):
+    """The vendor's contact detection (or its motion control) stopped the arm during a play under the vendor's limits
+    (vendor_safety.TripWatch): the gate is latched to STOP; `trip` says what was read."""
+
+    def __init__(self, trip: Dict[str, Any]):
+        super().__init__(str(trip.get("why")))
+        self.trip = trip
+
+
 class HeadNotThere(RuntimeError):
     """A vendor head move did not reach its waypoint in its time, or the streamed head left its commanded path: the
     head's real pose is not what was planned."""
@@ -89,7 +111,7 @@ def rehearsed_speed(profile, speed_class: Optional[str], speed_rad_s: Optional[f
     mode gestures) -> its top joint speed (speeds.envelope_top) and the operator-only link limit; anything else
     (vendor) -> (None, None): unlimited, never played."""
     from roplay.embodiment.profile import SPEED_CLASSES
-    from roplay.factory.gesture.speeds import ENVELOPE, envelope_top
+    from roplay.factory.gesture.speeds import ENVELOPE, VENDOR_LIMITS, envelope_top, vendor_limits_top
     from roplay.robot.speed_policy import near_cap
 
     if speed_rad_s is not None:
@@ -102,6 +124,8 @@ def rehearsed_speed(profile, speed_class: Optional[str], speed_rad_s: Optional[f
         return float(profile.speed_classes.get(speed_class).vel_rad_s), profile.speed_caps.operator_link_speed_m_s
     if speed_class == ENVELOPE and profile.gesture_envelope is not None:
         return float(envelope_top(profile)), profile.speed_caps.operator_link_speed_m_s
+    if speed_class == VENDOR_LIMITS and profile.gesture_envelope is not None:  # (per joint; no link-point limit)
+        return float(vendor_limits_top(profile)), None
     return None, None
 
 
@@ -131,6 +155,55 @@ def class_for_mode(mode: str) -> str:
     from roplay.factory.gesture.speeds import ENVELOPE, NEAR
 
     return ENVELOPE if mode == "operator" else NEAR
+
+
+def vendor_use(robot, cfg: Dict[str, Any]) -> Tuple[Optional[Dict[str, Any]], str, Dict[str, Any]]:
+    """The interlock (module doc): (the speed in use under the vendor's limits, "", what was read) when this play may
+    use them, else (None, why not, what was read). Read now, by getters: the session's mode and the vendor's contact
+    detection (vendor_safety.read_contact)."""
+    from roplay.embodiment.profile import vendor_joint_limits
+    from roplay.runtime.g2 import vendor_safety as VS
+
+    if not cfg.get("vendor_limits"):
+        return None, "the vendor's limits are switched off (robot_play.yaml vendor_limits: false)", {}
+    base = speed_in_use(robot)
+    if base["mode"] != "operator":
+        return None, f"the session runs {base['mode']} mode, not operator", {}
+    lim = vendor_joint_limits(robot.profile)
+    if not lim:
+        return None, "the profile has no vendor limits (gesture_envelope)", {}
+    g = getattr(robot, "robot", None)
+    if g is None or not hasattr(g, "get_collision_detection_config") or not hasattr(robot, "use_vendor_limits"):
+        return None, "this robot cannot read the vendor's contact detection or stream under its limits", {}
+    try:
+        cd = VS.read_contact(g)
+    except Exception as e:  # noqa: BLE001 -- unread is not on
+        return None, f"the vendor's contact detection could not be read ({type(e).__name__}: {e})"[:200], {}
+    if why := VS.contact_ok(cd):
+        return None, why, {"contact_detection": cd}
+    caps = {j: float(x.vel_rad_s) for j, x in lim.items()}
+    return ({"mode": "operator", "limits": "vendor", "cap_rad_s": max(caps.values()), "joint_caps": caps,
+             "link_m_s": None, "contact_detection": cd}, "", {"contact_detection": cd})
+
+
+def use_for_play(robot, cfg: Dict[str, Any]) -> Dict[str, Any]:
+    """The speed a play runs under (module doc): the vendor's limits when the interlock passes (`vendor_use`), else
+    the speed the robot runs at now (`speed_in_use`), in operator mode with `vendor` saying why not."""
+    use, why, info = vendor_use(robot, cfg)
+    if use is not None:
+        return use
+    base = speed_in_use(robot)
+    if base["mode"] == "operator":  # (NEAR: unchanged, nothing added)
+        base["vendor"] = {"on": False, "why": why, **info}
+    return base
+
+
+def class_for_use(use: Dict[str, Any]) -> str:
+    """The speed class to rehearse at for a play under `use` (`use_for_play`): vendor_limits under the vendor's
+    limits, else `class_for_mode`."""
+    from roplay.factory.gesture.speeds import VENDOR_LIMITS
+
+    return VENDOR_LIMITS if use.get("limits") == "vendor" else class_for_mode(use["mode"])
 
 
 def speed_fits(rehearsed: Tuple[Optional[float], Optional[float]], use: Dict[str, Any]) -> Optional[str]:
@@ -231,6 +304,8 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
     use = use or speed_in_use(robot)
     out: List[str] = []
     if why := speed_fits(plan.rehearsed, use):
+        if (vn := use.get("vendor")) and vn.get("why"):
+            why += f"; the vendor's limits are not in use: {vn['why']}"
         out.append(why)
     parts = _parts(P, plan.names)
     if parts["other"]:
@@ -250,7 +325,14 @@ def check_plan(plan: Plan, robot, cfg: Dict[str, Any], use: Optional[Dict[str, A
     full = np.vstack([[plan.start.get(n, plan.q[0][i]) for i, n in enumerate(plan.names)], plan.q])
     step = np.abs(np.diff(full, axis=0)).max(axis=0) / plan.dt
     cap = float(use["cap_rad_s"])
-    if float(step.max()) > cap * (1.0 + 1e-6) + 1e-9:
+    if (jc := use.get("joint_caps")) is not None:  # (the vendor's limits: each joint against its own)
+        caps = np.array([float(jc.get(n, 0.0)) for n in plan.names])
+        over = step - caps * (1.0 + 1e-6) - 1e-9
+        if float(over.max()) > 0.0:
+            j = int(np.argmax(over))
+            out.append(f"{plan.names[j]} is asked {float(step[j]):.3f} rad/s; its vendor limit is {float(caps[j]):g} "
+                       f"rad/s")
+    elif float(step.max()) > cap * (1.0 + 1e-6) + 1e-9:
         j = int(np.argmax(step))
         out.append(f"{plan.names[j]} is asked {float(step[j]):.3f} rad/s; the robot runs at most {cap:g} rad/s now "
                    f"({use['mode']})")
@@ -389,10 +471,11 @@ class HeadStream:
     speed in use; then the measured head must lie within head_track_stop_rad of a command sent in the last
     head_track_window_s (it trails its command), else HeadNotThere."""
 
-    def __init__(self, robot, plan: "Plan", cols: Sequence[int], cap_rad_s: float, cfg: Dict[str, Any]):
+    def __init__(self, robot, plan: "Plan", cols: Sequence[int], cap_rad_s, cfg: Dict[str, Any]):
+        """`cap_rad_s`: one speed for every head joint, or one per head joint (the vendor's limits)."""
         self.r, self.plan, self.cols = robot, plan, list(cols)
         self.names = [plan.names[c] for c in self.cols]
-        self.step_max = float(cap_rad_s) * plan.dt * (1.0 + float(cfg["head_step_tol"]))
+        self.step_max = np.asarray(cap_rad_s, float) * plan.dt * (1.0 + float(cfg["head_step_tol"]))
         self.track_stop = float(cfg["head_track_stop_rad"])
         self.window = max(1, int(round(float(cfg["head_track_window_s"]) / plan.dt)))
         self.prev = np.asarray(robot.joint_positions(self.names), float)
@@ -402,9 +485,11 @@ class HeadStream:
 
     def send(self, k: int) -> None:
         q = np.asarray(self.plan.q[k, self.cols], float)
-        if (step := float(np.abs(q - self.prev).max())) > self.step_max:
-            raise HeadNotThere(f"head step {step * 1e3:.1f} mrad at tick {k} is over the speed in use "
-                               f"({self.step_max * 1e3:.1f} mrad a tick)")
+        d = np.abs(q - self.prev)
+        if bool(np.any(d > self.step_max)):
+            j = int(np.argmax(d - self.step_max))
+            raise HeadNotThere(f"head step {float(d[j]) * 1e3:.1f} mrad at tick {k} is over the speed in use "
+                               f"({float(np.broadcast_to(self.step_max, d.shape)[j]) * 1e3:.1f} mrad a tick)")
         t0 = time.monotonic()
         rc = self.r.robot.move_head_joint_servo([float(x) for x in q], float(self.plan.dt))
         self.call_s.append(time.monotonic() - t0)
@@ -569,10 +654,14 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
             rec["head"] = hs.summary()
         if not ok:
             rec["abort"] = {"kind": kind or "refused", "why": why, "at_tick": prog.k if prog else None}
+        if watch is not None:
+            rec["vendor_safety"] = watch.summary()
         return rec
 
     prog: Optional[Progress] = None
     hs: Optional[HeadStream] = None
+    watch = None  # vendor_safety.TripWatch: only under the vendor's limits
+    vendor = use.get("limits") == "vendor"
     problems = check_plan(plan, robot, cfg, use)
     if problems:
         rec["checks"] = problems
@@ -585,6 +674,20 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
         return done(False, "refused before moving: " + dm, kind="deadman")
     if (s := gate.state()) is not None:
         return done(False, f"refused before moving: the gate is closed ({s[0]}: {s[1]})", kind="gate")
+    if vendor:  # (module doc: the vendor's limits, its motion control watched every tick)
+        from roplay.runtime.g2 import vendor_safety as VS
+
+        try:
+            watch = VS.TripWatch(robot.robot)
+        except Exception as e:  # noqa: BLE001 -- unwatched is not played
+            return done(False, f"refused before moving: the vendor's motion control could not be read "
+                               f"({type(e).__name__}: {e})"[:300], kind="vendor")
+        if why := watch.refused():
+            return done(False, "refused before moving: " + why, kind="vendor")
+        try:
+            robot.use_vendor_limits(dict(use["joint_caps"]))
+        except (ValueError, AttributeError) as e:
+            return done(False, f"refused before moving: the vendor's limits: {e}"[:300], kind="vendor")
 
     parts = _parts(robot.profile, plan.names)
     torso_on = bool(cfg.get("torso")) and getattr(robot, "torso", False)
@@ -595,8 +698,11 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
 
     ratio = float(profile_extra.section(robot.profile, "head_motion")[0]["command_peak_ratio"])
     streamed = cfg.get("head_mode") == "stream"
-    moves = head_moves(plan, head_cols, float(use["cap_rad_s"]), ratio, cfg) if head_cols and not streamed else []
-    hs = HeadStream(robot, plan, head_cols, float(use["cap_rad_s"]), cfg) if head_cols and streamed else None
+    jc = use.get("joint_caps")  # (the vendor's limits: the head's per joint)
+    head_cap = [float(jc.get(plan.names[k], 0.0)) for k in head_cols] if jc is not None else float(use["cap_rad_s"])
+    one_cap = min(head_cap) if isinstance(head_cap, list) and head_cap else float(use["cap_rad_s"])
+    moves = head_moves(plan, head_cols, one_cap, ratio, cfg) if head_cols and not streamed else []
+    hs = HeadStream(robot, plan, head_cols, head_cap, cfg) if head_cols and streamed else None
     rec["head"] = ({"mode": "stream"} if hs else
                    {"mode": "oneshot", "moves": len(moves), "command_peak_ratio": ratio,
                     "peaks_rad_s": sorted({round(m.peak, 3) for m in moves})[-3:]})
@@ -610,6 +716,12 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
     who = f"{WHO} {plan.gesture}"
     if not gate.owns_motion():
         gate.own_motion(who)
+
+    def tripped() -> None:
+        """Under the vendor's limits: the vendor's motion control read once (a cached topic), ContactTrip if it
+        stopped the arm (vendor_safety.TripWatch). Call with the GDK lock held."""
+        if watch is not None and (t := watch.check()) is not None:
+            raise ContactTrip(t)
 
     def head_run(sync: bool) -> None:
         """The head's moves in order; `sync`: each starts when the arm stream reaches its segment's first tick."""
@@ -626,6 +738,9 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                     prog.tell()
                 head.move(mv.target, mv.peak, mv.est_s)
                 rec["moved"] = True
+                if watch is not None:
+                    with gdk_lock:
+                        tripped()
                 if not sync:
                     prog.k = mv.k1
                     recorder.sample(mv.k1, force=True)
@@ -633,82 +748,113 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
             head_err.append(e)
 
     try:
-        if moves or hs:
-            gate.head_moving(who, time.time() + head_bound + plan.duration_s)
-        prog.state = "moving"
-        prog.tell(force=True)
-        if arm_moves and stream:
-            names = [plan.names[k] for k in stream]
-            rows = plan.q[:, stream]
-            if hasattr(robot, "set_tube"):
-                tube = {"names": names, "q": rows.tolist(), "const": {}}
-                robot.set_tube(tube, **({"rad": float(cfg["tube_rad"])} if cfg.get("tube_rad") else {}))
-            th = threading.Thread(target=head_run, args=(True,), daemon=True, name="gesture-head") if moves else None
-            if th is not None:
-                th.start()
-            try:
-                for k, row in enumerate(rows):
+        try:  # (under the vendor's limits: whatever ends the stream, a trip read after it is the reason: ContactTrip)
+            if moves or hs:
+                gate.head_moving(who, time.time() + head_bound + plan.duration_s)
+            prog.state = "moving"
+            prog.tell(force=True)
+            if arm_moves and stream:
+                names = [plan.names[k] for k in stream]
+                rows = plan.q[:, stream]
+                if hasattr(robot, "set_tube"):
+                    tube = {"names": names, "q": rows.tolist(), "const": {}}
+                    robot.set_tube(tube, **({"rad": float(cfg["tube_rad"])} if cfg.get("tube_rad") else {}))
+                th = threading.Thread(target=head_run, args=(True,), daemon=True, name="gesture-head") if moves else None
+                if th is not None:
+                    th.start()
+                try:
+                    for k, row in enumerate(rows):
+                        if head_err:
+                            raise head_err[0]
+                        with gdk_lock:  # GDK_LOCK_NOTE
+                            robot.servo(names, row.tolist())
+                            if hs is not None:  # the head's row of the same tick, from this same thread
+                                hs.send(k)
+                            tripped()
+                        rec["moved"] = True
+                        prog.k = k
+                        prog.state = "moving"
+                        recorder.sample(k)
+                        prog.tell()
+                    with gdk_lock:
+                        robot.end_servo()
+                    if th is not None:  # the head's last moves (it may trail the arm: its vendor moves are slower)
+                        th.join(timeout=head_bound + float(cfg["head_move_lead_s"]))
+                        if th.is_alive():
+                            raise HeadNotThere("the head's moves did not end in their time")
                     if head_err:
                         raise head_err[0]
-                    with gdk_lock:  # GDK_LOCK_NOTE
-                        robot.servo(names, row.tolist())
-                        if hs is not None:  # the head's row of the same tick, from this same thread
-                            hs.send(k)
+                finally:
+                    stop.set()
+                    if hasattr(robot, "set_tube"):
+                        robot.set_tube(None)
+            elif hs is not None:  # the head alone, streamed on the plan's clock: the gate and the dead-man every tick
+                nxt = time.monotonic()
+                for k in range(len(plan.q)):
+                    _wait_open(gate, prog, stop)
+                    if dm := gate.deadman():
+                        raise gate.MotionStopped(dm)
+                    now = time.monotonic()
+                    if now < nxt:
+                        time.sleep(nxt - now)
+                    nxt = max(nxt + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: on from now, no catching up
+                    hs.send(k)
+                    tripped()
                     rec["moved"] = True
                     prog.k = k
                     prog.state = "moving"
                     recorder.sample(k)
                     prog.tell()
-                with gdk_lock:
-                    robot.end_servo()
-                if th is not None:  # the head's last moves (it may trail the arm: its vendor moves are slower)
-                    th.join(timeout=head_bound + float(cfg["head_move_lead_s"]))
-                    if th.is_alive():
-                        raise HeadNotThere("the head's moves did not end in their time")
+            elif moves:  # the head alone: its moves in this thread, a sampler beside them
+                alive = threading.Event()
+
+                def sampler() -> None:
+                    while not alive.is_set():
+                        recorder.sample(prog.k)
+                        time.sleep(recorder.every)
+
+                st = threading.Thread(target=sampler, daemon=True, name="gesture-sampler")
+                st.start()
+                try:
+                    head_run(False)
+                finally:
+                    alive.set()
+                    st.join(timeout=1.0)
                 if head_err:
                     raise head_err[0]
-            finally:
-                stop.set()
-                if hasattr(robot, "set_tube"):
-                    robot.set_tube(None)
-        elif hs is not None:  # the head alone, streamed on the plan's clock: the gate and the dead-man every tick
-            nxt = time.monotonic()
-            for k in range(len(plan.q)):
-                _wait_open(gate, prog, stop)
-                if dm := gate.deadman():
-                    raise gate.MotionStopped(dm)
-                now = time.monotonic()
-                if now < nxt:
-                    time.sleep(nxt - now)
-                nxt = max(nxt + plan.dt, time.monotonic() - plan.dt)  # after a PAUSE: on from now, no catching up
-                hs.send(k)
-                rec["moved"] = True
-                prog.k = k
-                prog.state = "moving"
-                recorder.sample(k)
-                prog.tell()
-        elif moves:  # the head alone: its moves in this thread, a sampler beside them
-            alive = threading.Event()
-
-            def sampler() -> None:
-                while not alive.is_set():
-                    recorder.sample(prog.k)
-                    time.sleep(recorder.every)
-
-            st = threading.Thread(target=sampler, daemon=True, name="gesture-sampler")
-            st.start()
-            try:
-                head_run(False)
-            finally:
-                alive.set()
-                st.join(timeout=1.0)
-            if head_err:
-                raise head_err[0]
+        except ContactTrip:
+            raise
+        except BaseException as e:
+            if watch is not None:
+                try:
+                    tripped()
+                except ContactTrip as ct:
+                    raise ct from e
+                except Exception:  # noqa: BLE001 -- unread: the original reason stands
+                    pass
+            raise
         prog.k = len(plan.q) - 1
         recorder.sample(prog.k, force=True)
         prog.state = "done"
         prog.tell(force=True)
         out = done(True, f"played {plan.gesture} ({plan.duration_s:.1f} s planned, {time.time() - t_start:.1f} s)")
+    except ContactTrip as e:  # the vendor's contact detection stopped the arm: our gate to STOP (latched), a person looks
+        try:
+            gate.stop(f"contact: {e}"[:200])
+        except Exception:  # noqa: BLE001 -- the record still says it
+            pass
+        rec["contact"] = e.trip
+        prog.state = "stopped"
+        prog.tell(force=True)
+        out = done(False, str(e), fatal=True, kind="contact")
+        try:
+            with gdk_lock:
+                if hasattr(robot, "release"):
+                    robot.release()  # (as RealG2 on a STOP: the stream ends, the mover lock goes; nothing restarts)
+                else:
+                    robot.end_servo()
+        except Exception:  # noqa: BLE001
+            pass
     except gate.MotionStopped as e:  # STOP, a lost dead-man (the gate latches STOP), another mover
         prog.state = "stopped"
         prog.tell(force=True)
@@ -739,6 +885,11 @@ def play(robot, plan: Plan, cfg: Dict[str, Any], *, on_progress: Optional[Callab
                 robot.end_servo()
         except Exception:  # noqa: BLE001
             pass
+        if vendor:
+            try:
+                robot.use_vendor_limits(None)  # (the session's own caps again for whatever moves next)
+            except Exception:  # noqa: BLE001
+                pass
     out["tracking"] = recorder.summary(parts)
     out["frames"] = recorder.frames()
     if hasattr(robot, "receipt_now"):
@@ -832,7 +983,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             result(ok=False, why=f"the robot could not be readied: {type(e).__name__}: {e}"[:300], fatal=False)
             return 1
         try:
-            out = play(robot, plan, cfg, on_progress=_write_progress)
+            out = play(robot, plan, cfg, on_progress=_write_progress, use=use_for_play(robot, cfg))
             try:
                 out["receipt"] = robot.receipt()
             except Exception as e:  # noqa: BLE001

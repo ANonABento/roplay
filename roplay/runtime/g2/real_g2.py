@@ -42,6 +42,11 @@ direction, measured start, gate check on every tick, dead-man + one-mover checks
   planned stream (timing.stream, a rehearsed replay) is sent ahead of its plan by the arm's fitted lag, so the
   arm itself follows the plan. servo(..., plan=) then checks the command as always (speed, link, range, tube)
   AND the plan pose against the tube; pauses / STOP hold where the arm is, exactly as without it.
+- opt-in, default off (`use_vendor_limits`, user 12-12): an operator-mode gesture's play under the vendor's own
+  per-joint limits (profile.vendor_joint_limits) with the vendor's contact detection on -- the speed rule per joint
+  against its vendor limit instead of the one cap (no HARD_CEILING_RAD_S, no operator joint cap), no link-point limit
+  (speed_cap.current_link_limit is None meanwhile), the Servo's ceiling per joint (Servo.allow_vendor_caps, which reads
+  the contact detection itself). Only roplay.runtime.g2.gesture_player turns it on, after its interlock, and off again;
 - a contact watch (contact_watch.ContactWatch, LOGGING ONLY) compares the measured joints with a lag
   model of the commands and the measured effort with the twin's torque in each tick's slack, and
   says per move whether a contact check *would have* stopped the arm (receipt `contact`).
@@ -70,6 +75,7 @@ from roplay.robot.safety import SafetyViolation, position_violations, step_viola
 from roplay.runtime.g2 import arm_lookahead, arm_status, contact_watch, lead_adapt, profile_extra, servo_rt
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, current_link_limit, link_move_ticks, link_speed_for, link_violation
+from roplay.robot.speed_cap import vendor_step_violations
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # --- safety constants (class A: code, never config; each pinned by tests/test_b4_runtime_audit.py) ---------------
@@ -230,6 +236,8 @@ class RealG2:
         # speed rule uses its cap for this tick and the Servo's step cap follows it (still never above
         # g2common.Servo.ceiling(): MAX_VEL, or the operator-only session's, never HARD_CEILING); updated once per tick
         self.speed_cap: Optional[Any] = None
+        # None (default): off. {joint: rad/s} while a gesture plays under the vendor's own limits (use_vendor_limits)
+        self.vendor_caps: Optional[Dict[str, float]] = None
         self.cap_top = current_cap(self)  # the highest cap any tick was allowed
         self.rt = servo_rt.SegmentGuard()  # GC off / short GIL switch while a segment streams (servo_rt)
         self.moves: List[Dict[str, Any]] = []  # one per servo segment: its command gaps (servo_rt.gap_summary)
@@ -626,7 +634,12 @@ class RealG2:
         # (the governor's this tick, the operator-only session's, else the NEAR cap), at the bare code ceiling whatever
         # the profile says (profile.speed_ceiling's twin lift never reaches the real robot)
         lim = min(current_cap(self), HARD_CEILING_RAD_S)
-        if bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate, lim):
+        vc = self.vendor_caps
+        if vc is not None:  # (use_vendor_limits: each joint under its own vendor limit, no one cap, no hard ceiling)
+            lim = max(float(vc.get(n, 0.0)) for n in names)
+            if bad := vendor_step_violations(vc, prev, target, (1.0 + SPEED_TOL) / rate):
+                self._refuse("requested faster than the vendor's per-joint limits: " + "; ".join(bad))
+        elif bad := step_violations(self.profile, prev, target, (1.0 + SPEED_TOL) / rate, lim):
             self._refuse(f"requested faster than the {lim:g} rad/s rule: " + "; ".join(bad))
         # the link-point speed at NEAR (speed_caps.near_link_speed_m_s): FK of the step on the mirror's model,
         # an extra check (the joint rule above stays as it is); refused, never slowed down
@@ -670,7 +683,12 @@ class RealG2:
             sv = self._servo
             if not self.rt.depth:  # (rt_idle() between tools let go of it; the same stream goes on)
                 self._seg_rt = self.rt.enter()
-            if self.operator_only and gov is None and getattr(sv, "_session_set", None) != lim:
+            if vc is not None:
+                want = tuple(float(vc[n]) for n in sv.names)
+                if getattr(sv, "_vendor_set", None) != want:
+                    sv.allow_vendor_caps(list(want))  # (it reads the vendor's contact detection itself)
+                    sv._vendor_set = want
+            elif self.operator_only and gov is None and getattr(sv, "_session_set", None) != lim:
                 sv.allow_session_cap(lim)  # (the session's top class speed; the Servo keeps its HARD_CEILING)
                 sv._session_set = lim
             if gov is not None or self.operator_only:  # the Servo's step cap follows the tick's (never above its ceiling)
@@ -934,6 +952,31 @@ class RealG2:
                 self.lead.save()
             except OSError as e:
                 self.say_log(f"[lead] not saved: {e}")
+
+    def use_vendor_limits(self, caps: Optional[Dict[str, float]]) -> None:
+        """Opt-in (module doc; roplay.runtime.g2.gesture_player after its interlock): stream under the vendor's own
+        per-joint limits `caps` ({joint: rad/s}), None to go back to the session's caps. Refused (ValueError) outside
+        the operator-only session, or for a cap above the profile's vendor limit for that joint. The stream in progress
+        ends (the next tick starts a fresh Servo, which takes the vendor ceiling only if the vendor's contact detection
+        reads back on). Loud."""
+        from roplay.embodiment.profile import vendor_joint_limits
+
+        if caps is None:
+            if self.vendor_caps is not None:
+                self.end_servo()
+                self.vendor_caps = None
+                self.say_log("[real] vendor limits OFF: the session's caps again")
+            return
+        if not self.operator_only:
+            raise ValueError("the vendor's limits are for the operator-only session only")
+        rated = vendor_joint_limits(self.profile)
+        bad = [n for n, c in caps.items() if n not in rated or not 0.0 < float(c) <= rated[n].vel_rad_s + 1e-9]
+        if bad:
+            raise ValueError(f"vendor caps outside the profile's vendor limits: {', '.join(bad)}")
+        self.end_servo()
+        self.vendor_caps = {n: float(c) for n, c in caps.items()}
+        self.say_log(f"[real] VENDOR LIMITS ON for {len(caps)} joints (top {max(caps.values()):g} rad/s; no link-point "
+                     f"limit, no {HARD_CEILING_RAD_S:g} rad/s ceiling): the vendor's contact detection is the guard")
 
     def _refuse(self, why: str) -> None:
         self.violations.append(why)

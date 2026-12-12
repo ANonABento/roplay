@@ -20,8 +20,8 @@ from motion_gate import MotionStopped  # noqa: F401  (re-exported for the tools)
 
 from g2math import (  # noqa: F401  (re-exported for the tools)
     ARM_L, ARM_R, BODY, ELBOW_J4_MAX, GRIPPER, GRIPPER_CLOSED, GRIPPER_M_PER_RAD, GRIPPER_OPEN, HARD_CEILING,
-    HEAD, LIMIT_MARGIN, NEAR_VEL, RAMP_CEILING, WRIST_DIAMOND, check_wrist_diamond, gripper_angle_for_width,
-    gripper_width_for_angle, pct, quat_to_mat,
+    HEAD, LIMIT_MARGIN, NEAR_VEL, RAMP_CEILING, VENDOR_CONTACT_SENSITIVITY_MIN, WRIST_DIAMOND, check_wrist_diamond,
+    contact_detection_ok, gripper_angle_for_width, gripper_width_for_angle, pct, quat_to_mat, vendor_joint_vel,
 )
 
 
@@ -123,6 +123,11 @@ class Servo:
     - the operator-only session (`allow_session_cap`, RealG2 under ROPLAY_OPERATOR_ONLY=1 with the profile's
       class speeds; roplay.robot.speed_policy): this Servo's ceiling becomes the session's top class speed, under
       HARD_CEILING (2.0 rad/s, code, never config: the fastest passing stop test recorded);
+    - operator-mode gestures under the vendor's own limits (`allow_vendor_caps`, user 12-12: RealG2 when
+      roplay.runtime.g2.gesture_player's interlock passed): each joint's own ceiling, at most the maker's rating for it
+      (g2math.vendor_joint_vel, never above the arm firmware's), and only in the operator-only session AND while the
+      vendor's contact detection reads back ON at MEDIUM or more (read here, from the robot, when it is asked): a step
+      is then clamped per joint (the whole step scaled by one factor: it keeps its direction);
     - the robot-day speed ramp's stop
     test (`allow_ramp`): only `stop_test.py` (the script next to this file, run as the main program), with
     its --ramp flag and the confirmation typed at the console, may raise one Servo's ceiling, up to
@@ -177,6 +182,7 @@ class Servo:
         self.max_step = min(max_vel, self.MAX_VEL) / rate
         self.__ramp = None  # rad/s: the stop test's ramp ceiling (allow_ramp), else None
         self.__session = None  # rad/s: the operator-only session's ceiling (allow_session_cap), else None
+        self.__vendor = None  # [rad/s per joint]: the vendor's limits (allow_vendor_caps), else None
         self.opened_t = None  # perf_counter() of the last RESUME (the ramp's dead-man grace)
         lim = safe_limits(robot)
         self.lim = [lim[n] for n in self.names]
@@ -214,6 +220,8 @@ class Servo:
         r = self.__ramp
         if r is not None and self._ramp_process() and r <= self.RAMP_MAX_VEL:
             return min(r, self.RAMP_MAX_VEL)
+        if (vc := self.vendor_caps()) is not None:
+            return max(vc)
         v = self.__session
         if v is not None and self._session_flag():
             return min(v, self.HARD_CEILING)
@@ -234,6 +242,40 @@ class Servo:
         self.__session = float(vel)
         print(f"[servo] OPERATOR-ONLY: this stream's step cap is {vel:.2f} rad/s (rule at NEAR {self.MAX_VEL}, "
               f"ceiling {self.HARD_CEILING})", flush=True)
+
+    def vendor_caps(self):
+        """The per-joint ceilings (rad/s, one per joint of this stream) under the vendor's limits while its session flag
+        is still set, else None."""
+        v = self.__vendor
+        return list(v) if v is not None and self._session_flag() else None
+
+    def allow_vendor_caps(self, caps) -> None:
+        """Operator-mode gestures under the vendor's own limits (class doc; RealG2.use_vendor_limits): this Servo's
+        ceiling becomes `caps` (rad/s, one per joint of the stream), None takes it away. Refused (ValueError) without
+        the operator-only flag in this process, for a joint the maker's files do not rate, for a cap above its rating,
+        or unless the vendor's contact detection reads back ON at MEDIUM or more right now
+        (Robot.get_collision_detection_config). Loud: printed every time."""
+        if caps is None:
+            self.__vendor = None
+            return
+        if not self._session_flag():
+            raise ValueError(f"the vendor's limits need {self.SESSION_ENV}=1 in this process")
+        caps = [float(c) for c in caps]
+        if len(caps) != len(self.names):
+            raise ValueError(f"{len(caps)} vendor caps for {len(self.names)} joints")
+        for n, c in zip(self.names, caps, strict=True):
+            rated = vendor_joint_vel(n)
+            if rated is None:
+                raise ValueError(f"{n}: the maker's model files rate no speed for it")
+            if not 0.0 < c <= rated + 1e-9:
+                raise ValueError(f"{n}: vendor cap {c} rad/s outside (0, {rated}] (its rating)")
+        cfg = self.robot.get_collision_detection_config()
+        if (why := contact_detection_ok(getattr(cfg, "is_enabled", False), getattr(cfg, "sensitivity", None))):
+            raise ValueError(f"the vendor's limits need its contact detection: {why}")
+        self.__vendor = caps
+        print(f"[servo] VENDOR LIMITS: per-joint step caps {', '.join(f'{c:g}' for c in caps)} rad/s (operator-only, "
+              f"contact detection on at {int(cfg.sensitivity)}; HARD_CEILING {self.HARD_CEILING} not applied)",
+              flush=True)
 
     def allow_ramp(self, vel: float, typed: str) -> None:
         """The robot-day ramp (stop_test.py --ramp --cap <vel>): this Servo's ceiling becomes `vel`. Refused
@@ -378,6 +420,9 @@ class Servo:
         d = [min(max(t, lo), hi) - c for c, t, (lo, hi) in zip(self.cmd, target, self.lim, strict=False)]
         big = max((abs(x) for x in d), default=0.0)
         k = 1.0 if big <= step else step / big  # one factor for every joint: the step keeps its direction
+        if (vc := self.vendor_caps()) is not None:  # (the vendor's limits: each joint under its own, same one factor)
+            f = step / (self.ceiling() / self.rate)  # (the ease-in after a RESUME and max_step, as a share)
+            k = min([k] + [f * v / self.rate / abs(x) for x, v in zip(d, vc, strict=False) if abs(x) > 1e-12])
         if k < 1.0 and not gate:
             self.clipped += 1
         out = [c + x * k for c, x in zip(self.cmd, d, strict=False)]

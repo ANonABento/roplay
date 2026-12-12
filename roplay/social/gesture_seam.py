@@ -133,7 +133,8 @@ class PreRehearse:
                 break
             every = list(self.robot.profile.joints)
             joints = {j: float(v) for j, v in zip(every, self.robot.joint_positions(every))}
-            klass = GP.class_for_mode(GP.speed_in_use(self.robot)["mode"])
+            cn = getattr(self.rg, "class_now", None)  # (the class the next play rehearses at; no vendor call here)
+            klass = cn() if callable(cn) else GP.class_for_mode(GP.speed_in_use(self.robot)["mode"])
             t0 = self.clock()
             res, _ = self.rg._cached(name, meas, joints, klass)
             rec = {"t": round(t0, 2), "gesture": name, "s": round(self.clock() - t0, 2), "verdict": res.get("verdict")}
