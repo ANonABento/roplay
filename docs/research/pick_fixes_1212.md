@@ -243,3 +243,63 @@ On base 43becaa, test_stance fails 3: the far-item lean plus the same two IndexE
 5. **Rigidity caps on a paper cup and a sock roll.** No dent and no crush at 2.5 mm / 1 mm.
 6. **A low drop.** Check that the real hand clears the bin's walls going down (the tube and the gate's 20 mm hold in
    the twin).
+
+## 8. Scorecard follow-up (12-12): what cost the ball and the bottle, and the fix
+
+`results/scorecard/diff_base_43becaa_vs_pickfix_9915daa.md` flagged the yellow ball (L2 11/18 -> 5/18, worse beyond
+noise) and the clear bottle (22 -> 18, all L07). The 10 flipped cases were rehearsed alone (the scorecard's own eyes
+output, `stage_sweep._rehearse_one`'s call, under the sweep lock) on the pick-fix code with one piece off at a time:
+
+| variant | ball (6 lost) | bottle L07 (4 lost) |
+|---|---|---|
+| all fixes | 0/6 | 0/4 |
+| hold line off (`hold_depth_m` 0) | **6/6** | **4/4** |
+| holding term off (`W_HOLD` 0) | 0/6 | 0/4 |
+
+**Both losses come from the hold line** (d48cb2d, the 12-11 port), not the squeeze, the holding term, the low drop
+or the miss check.
+- **Ball.** For a 40-46 mm item on the table the gripper's gap to the table (`stance._floor_back`, 23 mm) backs
+  every grasp 18-34 mm out of the hand. No depth can then put its widest 25 mm behind the tips. The hold line only
+  pushes deeper when nothing holds it back (`back_min` 0), so it refused every side and top grip ("none of the 32
+  grips fits", or only `topd`, out of reach by 70 mm).
+- **Bottle.** The hold line takes `l:side20@-50^17` 17 mm deeper; at its (tipped) drop at the bin's opening a finger
+  link touches the bottle as it leaves the hand, and the gate stops the run. Not the low drop: it was at the
+  opening either way. That stop came out of `rehearse` as a bare "stopped" with no grip, so `rehearse_grips` took
+  it for "no grip planned" and tried neither the opening drop nor a third grip.
+
+**Fix (d6e2c1d), general, no item or layout rules:**
+1. `fingers.fit_grip`: a grasp the floor holds back is no longer refused for missing the hold line. It is kept at
+   the deepest the floor allows, with its shortfall (`Fit.out_front_m`, on `GripOption.out_front_m`), and
+   `grasp_search` ranks the shortfall like backing out (`W_BACK` per `BACK_REF`), so grips that meet the line come
+   first. With no floor in the way the hold line is unchanged (push deeper, else refuse). The rehearsal judges the
+   hold.
+2. `rehearse.rehearse`: a gate stop outside a skill's handling keeps the grip it ran with (`sk.planned_grip`), as the
+   safety-check path already did, so `rehearse_grips` goes on to the opening drop / the next grip.
+
+Tried and dropped: releasing at least as wide as the approach opening (the bottle was already at the full 117.5 mm).
+
+Rehearsing the 10 cases: ball 6/6, bottle 1/4 (L07_sweep passes on its third grip; L07_01-03's third grip misses the
+bin's reach).
+
+**Full scorecard** `pickfix2_d6e2c1d` (25.7 min, `results/scorecard/diff_base_43becaa_vs_pickfix2_d6e2c1d.md`), vs
+`base_43becaa`:
+
+| kind | base | pick fixes (9915daa) | + fix (d6e2c1d) | flips won / lost | flag |
+|---|---|---|---|---|---|
+| yellow ball | 11/18 | 5/18 (WORSE) | **15/18** | 4 / 0 | within noise (better, p 0.125) |
+| clear bottle | 22/24 | 18/24 | 19/24 | 0 / 3 (L07_01-03) | within noise (p 0.25) |
+| coke can | 19/40 | 19/40 | 20/40 | 4 / 3 | |
+| rubiks cube | 18/38 | 16/38 | 18/38 | 0 / 0 | |
+| paper cup | 4/32 | 6/32 | 6/32 | 3 / 1 | |
+| black sock | 4/18 | 6/18 | 6/18 | 2 / 0 | |
+| grid can / cube | 10 / 11 | 8 / 13 | 8 / 13 | can 1 / 3, cube 2 / 0 | |
+
+L1 identical (94/94 rows); agree as before (`as_run` 4/14, `current` can 1/8 -> 3/8). **Merge rule: passes** (no
+kind worse beyond noise). Left to watch: the bottle's 3 L07 losses (the hold line's deeper grasp, a finger link at
+the opening drop) and the grid can's B6 / C1 / C6 (the hold line, unchanged from section 5). Both are the hold
+line's known cost; `hold_depth_m` 0 removes them and the 12-11 can fix with them.
+
+Tests: `test_fingers.py::test_a_grasp_the_floor_holds_back_keeps_its_hold_line_shortfall`,
+`test_pick_fixes_1212.py::test_a_stop_during_the_drop_still_names_the_grip_so_the_next_try_runs`. Run: fingers,
+grasp_search, pick_fixes, rehearsed_grip, slip_risk, grab_gates, closer_look 63 passed; sim_skills,
+rehearsal_gate, drop_check, tub_bin, stance 51 passed, 1 xfailed, test_stance's two IndexErrors (as before).
