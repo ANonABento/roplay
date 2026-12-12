@@ -1458,9 +1458,17 @@ class GraspSearch:
         if len(miss) and RESTARTS:
             rng = np.random.default_rng(RESTART_SEED)
             best_nat = np.full(len(miss), np.inf)
-            for _ in range(RESTARTS):
-                Q0 = ch.project(rng.uniform(ch.lo, ch.hi, (len(miss), 7)))
-                Qr, per, rer = ch.ik(P[miss], R[miss], Q0, T[miss], q_pref=None)
+            # the restarts' solves don't depend on each other (only which answer is kept does): drawn as before,
+            # then solved as one batch (each row of ArmChain.ik is its own solve; one call instead of RESTARTS saves
+            # the per-iteration overhead, the larger part for these few rows), then kept in the same order (12-12)
+            nm = len(miss)
+            Q0s = [ch.project(rng.uniform(ch.lo, ch.hi, (nm, 7))) for _ in range(RESTARTS)]
+            Ta = np.asarray(T)
+            T_all = np.concatenate([Ta[miss]] * RESTARTS) if Ta.ndim == 2 else T
+            Q_all, pe_all, re_all = ch.ik(np.concatenate([P[miss]] * RESTARTS), np.concatenate([R[miss]] * RESTARTS),
+                                          np.concatenate(Q0s), T_all, q_pref=None)
+            for k_ in range(RESTARTS):
+                Qr, per, rer = (x[k_ * nm:(k_ + 1) * nm] for x in (Q_all, pe_all, re_all))
                 er_ = self._err(per, rer)
                 nat = (np.abs(Qr - qa_now) * np.array([3.0] + [1.0] * 6)).sum(1)  # (ik.shape_change)
                 take = ((er_ <= 1.0) & ((e[miss] > 1.0) | (nat < best_nat))) | ((e[miss] > 1.0) & (er_ < e[miss]))
