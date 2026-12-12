@@ -28,10 +28,14 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    speed the robot runs at (gesture_player.class_for_mode: near -> near; the operator-only session -> the vendor
    envelope, under the operator link limit; the ways in and out at the same class since 12-12), its
    commanded ticks recorded (roplay.factory.bench.run.run_gesture). A passing rehearsal from the same joints (within
-   start_tol_rad), scene, speed and manifest is reused (session_cache).
+   start_tol_rad), scene, speed and manifest is reused (session_cache). Right after another gesture moved the robot
+   (one queued behind it), the joints are first let settle (`settle`, bounded: SETTLE_TIMEOUT_WINDOWS) so the
+   rehearsal does not start from a head still trailing its last command (12-12 17:10).
 4. Played: gesture_player.play on the session's RealG2 -- every check of a console play (the plan against the limits
    and the speed in use, the start, the gate / PAUSE / STOP / dead-man, the tube); the skills' activity says
    "gesture:<name>" meanwhile. The record goes to $ROPLAY_DATA/gesture_play/ and the receipt says what happened.
+   Refused at the start check (the robot not where the rehearsal began): rehearsed again from the live pose and
+   played, once (START_RETRIES); every check still runs on the second plan.
 5. `rest` (robot_play.yaml `rest`, a start pose saved): the same rehearse -> check -> play with a manifest made for
    the console's start pose (roplay.runtime.g2.start_pose; roplay.factory.gesture.skill.rest_manifest / RestSkill):
    a way from wherever the robot is -- a gesture held mid-way by a stop too -- to that pose at the gesture speed class,
@@ -57,6 +61,23 @@ _log = logging.getLogger("roplay.voice")
 ACT = "act"
 SESSION_SOURCE = "session"  # the RunSpec's skill / scene label for a session's rehearsal (its scene is handed in)
 
+# --- a gesture right after another (fix 12-12 17:10: `rest` queued behind a nod was rehearsed from a pose read the
+# moment the nod ended, while the streamed head still trailed its command; at play the head was 26 mrad off) ---------
+# How long to wait at most for the joints to settle, in head tracking windows (robot_play.yaml head_track_window_s,
+# 0.25 s = ~2x the head's measured ~110 ms trail): 4 -> 1.0 s. Robot 12-12: the head was still 26 mrad off ~0.6 s
+# after the nod's end (rehearsal time included), so the bound must exceed 0.6 s; past it the pose is read anyway and
+# the play's own start check (plus the one retry below) decides. The gesture is off the turn: no reply waits for this.
+# (A joint counts as settled when it moves slower than start_tol_rad per head_track_window_s, 0.01 / 0.25 = 0.04 rad/s:
+# slower than that it cannot leave the start tolerance within one tracking window. Sampled every profile
+# lookahead.lead_s, the arm's measured lag, 78 ms, 12-08 fit: a joint still catching up moves within one lag.
+# Velocity, not "at the last command": the streamed head's commands are not kept by RealG2 (commanded_positions
+# falls back to the measured head, which would always look settled).)
+SETTLE_TIMEOUT_WINDOWS = 4.0
+# The start check refuses a play that does not start where its rehearsal did: re-rehearse from the live pose and play
+# this many times more (one; the brief of 12-12: a second miss means something else moves the robot -- refuse).
+START_RETRIES = 1
+START_ABORT = "start"  # gesture_player.play's abort kind when check_start refused before moving
+
 
 class RealGestures:
     """The session's gesture player (module doc). `play(clip)` -> a Receipt for the brain."""
@@ -80,6 +101,7 @@ class RealGestures:
         self._files: Dict[str, Path] = {}
         self.cache: "OrderedDict[Tuple, Tuple[Dict[str, Any], Dict[str, Any]]]" = OrderedDict()
         self.log: List[Dict[str, Any]] = []
+        self._moved_end: Optional[float] = None  # robot clock when the last play that moved ended (settle)
         self.acts = RealGestureActs(skills, self)
         self._load()
 
@@ -209,34 +231,30 @@ class RealGestures:
         use = GP.speed_in_use(self.r)
         klass = GP.class_for_mode(use["mode"])
         every = list(P.joints)
-        joints = {j: float(v) for j, v in zip(every, self.r.joint_positions(every))}
-        if name == REST and (there := self._at_rest(joints)) is not None:
-            return answer("done", there, why="already there")
-        try:
-            res, plan_msg = self._cached(name, meas, joints, klass)
-        except Exception as e:  # noqa: BLE001 -- no rehearsal: nothing moves
-            return answer("failed", f"I couldn't rehearse {name}: {type(e).__name__}: {e}"[:300], stage="rehearse")
-        plan = GP.Plan.of(plan_msg, gesture=name, rehearsed=GP.rehearsed_speed(P, klass, None),
-                          source={"skill": f"{SESSION_SOURCE}/{name}", "file": str(self._files.get(name))}) \
-            if plan_msg else None
-        if bad := GP.check_rehearsal(res, res.get("_at"), plan, self.cfg):
-            return answer("refused", f"I won't {name} here: {bad[0]}.", why=bad[0], stage="rehearse",
-                          rehearsal={k: res.get(k) for k in ("verdict", "say", "scale", "unsafe", "contacts")})
-        prev = getattr(self.sk, "activity", "")
-        if not beside:
+        self._settle_after_last()
+        for attempt in range(1 + START_RETRIES):
+            joints = {j: float(v) for j, v in zip(every, self.r.joint_positions(every))}
+            if name == REST and (there := self._at_rest(joints)) is not None:
+                return answer("done", there, why="already there")
             try:
-                self.sk.activity = f"gesture:{name}"
-            except AttributeError:
-                pass
-        try:
-            rec = GP.play(self.r, plan, self.cfg, use=use, log=lambda s: _log.info("[voice] arm     %s", s),
-                          start_names=plan.names if beside else None)
-        finally:
-            if not beside:
-                try:
-                    self.sk.activity = prev or ""
-                except AttributeError:
-                    pass
+                res, plan_msg = self._cached(name, meas, joints, klass, reuse=attempt == 0)
+            except Exception as e:  # noqa: BLE001 -- no rehearsal: nothing moves
+                return answer("failed", f"I couldn't rehearse {name}: {type(e).__name__}: {e}"[:300],
+                              stage="rehearse")
+            plan = GP.Plan.of(plan_msg, gesture=name, rehearsed=GP.rehearsed_speed(P, klass, None),
+                              source={"skill": f"{SESSION_SOURCE}/{name}", "file": str(self._files.get(name))}) \
+                if plan_msg else None
+            if bad := GP.check_rehearsal(res, res.get("_at"), plan, self.cfg):
+                return answer("refused", f"I won't {name} here: {bad[0]}.", why=bad[0], stage="rehearse",
+                              rehearsal={k: res.get(k) for k in ("verdict", "say", "scale", "unsafe", "contacts")})
+            rec = self._stream(name, plan, use, beside)
+            if rec.get("moved") or (rec.get("abort") or {}).get("kind") != START_ABORT or attempt == START_RETRIES:
+                break
+            _log.info("[voice] gesture %s: the robot was not at the rehearsal's start (%s): rehearsing again from "
+                      "where it is (retry %d of %d)", name, rec.get("why"), attempt + 1, START_RETRIES)
+            self.log.append({"t": round(self.r.now(), 3), "asked": name, "status": "retry", "say": str(rec.get("why"))})
+        if rec.get("moved"):
+            self._moved_end = self.r.now()
         path = GP.write_record({**rec, "skill": f"{SESSION_SOURCE}/{name}", "rehearsal": {
             k: res.get(k) for k in ("verdict", "scale", "form", "times", "clearance")}}, self.cfg)
         small = {"record": path, "speed": rec.get("speed"), "tracking": rec.get("tracking"), "abort": rec.get("abort"),
@@ -250,6 +268,43 @@ class RealGestures:
             return answer("refused", f"I didn't {name}: {rec.get('why')}", **small)
         return answer("stopped" if kind in ("stop", "deadman", "interrupted") else "failed",
                       f"{name} was cut short: {rec.get('why')}", stage=kind, **small)
+
+    def _stream(self, name: str, plan, use: Dict[str, Any], beside: bool) -> Dict[str, Any]:
+        """GP.play `plan` on the robot, the skills' activity saying "gesture:<name>" meanwhile (unless `beside`)."""
+        prev = getattr(self.sk, "activity", "")
+        if not beside:
+            try:
+                self.sk.activity = f"gesture:{name}"
+            except AttributeError:
+                pass
+        try:
+            return GP.play(self.r, plan, self.cfg, use=use, log=lambda s: _log.info("[voice] arm     %s", s),
+                           start_names=plan.names if beside else None)
+        finally:
+            if not beside:
+                try:
+                    self.sk.activity = prev or ""
+                except AttributeError:
+                    pass
+
+    # --- settling after the last gesture (SETTLE_TIMEOUT_WINDOWS) -------------------------------------------------
+    def settle_timeout_s(self) -> float:
+        return SETTLE_TIMEOUT_WINDOWS * float(self.cfg["head_track_window_s"])
+
+    def settle_speed_rad_s(self) -> float:
+        return float(self.cfg["start_tol_rad"]) / float(self.cfg["head_track_window_s"])
+
+    def _settle_after_last(self) -> Optional[Dict[str, Any]]:
+        """When a gesture moved the robot less than the settle timeout ago (one queued behind another): wait until
+        the arm, torso and head joints (those check_start compares) settle, or the timeout. None: nothing waited."""
+        if self._moved_end is None or self.r.now() - self._moved_end >= self.settle_timeout_s():
+            return None
+        P = self.r.profile
+        names = [j for a in P.arms.values() for j in a.joints] + list(P.groups.get("body", [])) \
+            + list(P.groups.get("head", []))
+        got = settle(self.r, names, self.settle_speed_rad_s(), float(P.lookahead.lead_s), self.settle_timeout_s())
+        _log.info("[voice] gesture settle after the last gesture: %s", got)
+        return got
 
     # --- the rehearsal --------------------------------------------------------------------------------------------
     def _at_rest(self, joints: Dict[str, float]) -> Optional[str]:
@@ -268,10 +323,12 @@ class RealGestures:
         return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made,
                 json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str))
 
-    def _cached(self, name: str, meas, joints: Dict[str, float], klass: str):
+    def _cached(self, name: str, meas, joints: Dict[str, float], klass: str, reuse: bool = True):
+        """A passing rehearsal of `name` from `joints` (the cache's within start_tol_rad, unless not `reuse`: the
+        retry after a start miss rehearses from the live pose afresh)."""
         key = self._key(name, meas, joints, klass)
         tol = float(self.cfg["start_tol_rad"])
-        hit = self.cache.get(key)
+        hit = self.cache.get(key) if reuse else None
         if hit is not None:
             res, plan = hit
             start = (plan or {}).get("start") or {}
@@ -304,6 +361,22 @@ class RealGestures:
         if plan is not None:
             plan = {k: v for k, v in plan.items() if k != "t"}
         return res, plan
+
+
+def settle(robot, names: List[str], speed_rad_s: float, sample_s: float, timeout_s: float) -> Dict[str, Any]:
+    """Wait until every joint in `names` moves slower than `speed_rad_s` (measured over `sample_s` on the robot's
+    own clock) or `timeout_s` has passed. {"settled": bool, "waited_s", "joint": the fastest, "speed_rad_s"}."""
+    t0 = robot.now()
+    q = robot.joint_positions(names)
+    while True:
+        robot.wait(sample_s)
+        q2 = robot.joint_positions(names)
+        j, v = max(((n, abs(float(b) - float(a)) / sample_s) for n, a, b in zip(names, q, q2)), key=lambda x: x[1],
+                   default=("", 0.0))
+        waited = robot.now() - t0
+        if v < speed_rad_s or waited >= timeout_s:
+            return {"settled": v < speed_rad_s, "waited_s": round(waited, 3), "joint": j, "speed_rad_s": round(v, 4)}
+        q = q2
 
 
 class RealGestureActs:
