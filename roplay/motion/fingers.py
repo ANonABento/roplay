@@ -155,16 +155,21 @@ def _section(V: np.ndarray, z: np.ndarray, sign: float) -> np.ndarray:
     ya, yb = sign * V[i, 1], sign * V[j, 1]
     lo, hi = np.minimum(za, zb), np.maximum(za, zb)
     out = np.full(len(z), np.inf)
-    for k, zk in enumerate(z):
+    # every height at once (12-12; it was one height at a time): the same numbers per edge and height, each edge
+    # that doesn't reach a height counted as inf there, so each height's smallest is the one the loop found
+    dz = zb - za
+    flat = np.abs(dz) <= 1e-12
+    den = np.where(flat, 1.0, dz)
+    dy = yb - ya
+    ends = np.where(flat, np.minimum(ya, yb), np.inf)  # a flat (constant-z) edge in the slice: both its ends count
+    z = np.asarray(z, float)
+    step = max(1, 2_000_000 // max(1, len(za)))  # heights per block (memory)
+    for k0 in range(0, len(z), step):
+        zk = z[k0:k0 + step, None]
         m = (lo <= zk) & (hi >= zk)
-        if not m.any():
-            continue
-        dz = zb[m] - za[m]
-        t = np.where(np.abs(dz) > 1e-12, (zk - za[m]) / np.where(np.abs(dz) > 1e-12, dz, 1.0), 0.0)
-        y = ya[m] + t * (yb[m] - ya[m])
-        # a flat (constant-z) edge in the slice: both its ends count
-        y = np.minimum(y, np.where(np.abs(dz) <= 1e-12, np.minimum(ya[m], yb[m]), np.inf))
-        out[k] = float(y.min())
+        t = np.where(flat, 0.0, (zk - za) / den)
+        y = np.minimum(ya + t * dy, ends)
+        out[k0:k0 + step] = np.where(m, y, np.inf).min(1, initial=np.inf)
     return out
 
 

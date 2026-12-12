@@ -296,7 +296,7 @@ def joint_reach_clear(iks: Mapping[str, ArmIK], q_from: Mapping[str, float], q_t
             q = {j: q_from[j] + f * (q_to[j] - q_from[j]) for j in q_to}
             for ik in iks.values():
                 ik.set_joints(q)
-                if ik.min_gap(tuple(ignore)) < REACH_GAP:
+                if ik.min_gap(tuple(ignore), below=REACH_GAP) < REACH_GAP:  # (below: the same yes / no, sooner)
                     return False
             if trunk and body_gap(next(iter(iks.values()))) < BODY_GAP:
                 return False  # the torso moves too: the chest and head must clear the table

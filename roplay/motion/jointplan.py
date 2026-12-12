@@ -14,8 +14,10 @@ Deterministic for a given seed. Nothing moves while planning.
 
 from __future__ import annotations
 
+import collections
+import functools
 import math
-from typing import Dict, List, Mapping, Optional, Sequence
+from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -140,6 +142,41 @@ def _gap(iks, q: Mapping[str, float], ignore: Sequence[str] = ()) -> float:
     return best
 
 
+def _clear(iks, q: Mapping[str, float], ignore: Sequence[str], need: float) -> bool:
+    """_gap(iks, q, ignore) >= need, the very same answer for less work (12-12): it stops at the first arm part found
+    closer than `need` (ArmIK.min_gap's `below`), and the trunk is measured only when the arms are clear. Every
+    pose check sets all the arms' joints itself first, so skipping the rest after an early no leaves nothing stale."""
+    ig = tuple(ignore)
+    for ik in iks.values():
+        ik.set_joints(dict(q))
+        if ik.min_gap(ig, below=need) < need:
+            return False
+    arm_joints = {j for ik in iks.values() for j in ik.joints}
+    if any(j not in arm_joints for j in q):  # torso joints in the path: the trunk must clear too
+        from roplay.motion.grab import BODY_GAP, body_gap
+
+        if body_gap(next(iter(iks.values()))) - (BODY_GAP - GAP) < need:
+            return False
+    return True
+
+
+@functools.lru_cache(maxsize=256)
+def _edge_order(n: int) -> Tuple[int, ...]:
+    """1..n, each once, the middle first, then the middles of the halves (breadth first): a leg that passes too
+    near something is usually found out a few poses in, not after walking up to it. The poses checked and the
+    answer (all of them clear) are the same as in order 1..n."""
+    out, todo = [], collections.deque([(1, n)])
+    while todo:
+        lo, hi = todo.popleft()
+        if lo > hi:
+            continue
+        mid = (lo + hi) // 2
+        out.append(mid)
+        todo.append((lo, mid - 1))
+        todo.append((mid + 1, hi))
+    return tuple(out)
+
+
 def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_to: Mapping[str, float],  # noqa: F821
                     sync_qpos=None, profile=None, gap: float = GAP, iters: int = ITERS,
                     seed: int = 0, valid=None, ignore: Sequence[str] = ()) -> Optional[List[Dict[str, float]]]:
@@ -185,11 +222,11 @@ def plan_joint_path(iks: Mapping[str, "ArmIK"], q_from: Mapping[str, float], q_t
             if not inside(x):
                 return False
             q = as_q(x)
-            return _gap(iks, q, ignore) >= need and (valid is None or valid(q))
+            return _clear(iks, q, ignore, need) and (valid is None or valid(q))
 
-        def edge(x, y) -> bool:
+        def edge(x, y) -> bool:  # (every pose k/n of the way clear: checked middle first, _edge_order)
             n = max(1, math.ceil(float(np.abs(y - x).max()) / EDGE_STEP))
-            return all(free(x + (k / n) * (y - x)) for k in range(1, n + 1))
+            return all(free(x + (k / n) * (y - x)) for k in _edge_order(n))
 
         if edge(a, b):
             return [as_q(a), as_q(b)]
@@ -273,7 +310,9 @@ def _shortcut(path: List[np.ndarray], edge, rng, low=None) -> List[np.ndarray]:
         if len(path) <= 2:
             break
         i, j = sorted(rng.choice(len(path), 2, replace=False))
-        if j - i > 1 and edge(path[i], path[j]) and (low is None or low(path[i], path[j])):
+        # (the elbow rule first: three poses' forward kinematics against a whole leg's clearance checks; both are
+        # plain yes / no on the same two poses, so the order doesn't change the answer)
+        if j - i > 1 and (low is None or low(path[i], path[j])) and edge(path[i], path[j]):
             path = path[:i + 1] + path[j:]
     return path
 

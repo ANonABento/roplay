@@ -638,7 +638,8 @@ class ArmIK:
                     best = min(best, mujoco.mj_geomDistance(self.m, self.cfg.data, a, b, COLLISION_LOOK, ft))
         return float(best)
 
-    def min_gap(self, ignore: Sequence[str] = (), scaled: bool = True, only: Optional[Sequence[int]] = None) -> float:
+    def min_gap(self, ignore: Sequence[str] = (), scaled: bool = True, only: Optional[Sequence[int]] = None,
+                below: Optional[float] = None) -> float:
         """Smallest distance from this arm to anything it must not touch (current state), up to
         COLLISION_LOOK, in world-gap units: a distance to the robot's own body / other arm counts
         SELF_SCALE times (it needs only SELF_GAP where the world needs COLLISION_GAP), so every
@@ -648,7 +649,11 @@ class ArmIK:
         e.g. the carry pose's CARRY_SELF_GAP, mustn't loosen when SELF_GAP does). Pairs whose
         bounding spheres are further apart than that are skipped (the exact distance is only
         computed for the few that could be close: the checks along a path call this hundreds of
-        times). `only`: geom ids of this arm's to measure from (e.g. the fingers alone); None: all of them."""
+        times). `only`: geom ids of this arm's to measure from (e.g. the fingers alone); None: all of them.
+        `below`: for a caller that only asks "is it closer than `below`?" (jointplan's pose check): the first
+        distance found under it is returned at once (a value < below; not the smallest). The answer to that
+        question is the same: the pairs are measured in the same order as without it, and the smallest is
+        under `below` exactly when one of them is."""
         key = (tuple(ignore), tuple(self.held))
         cache = getattr(self, "_gap_pairs", None)
         if cache is None or cache[0] != key:
@@ -667,6 +672,8 @@ class ArmIK:
                 - m.geom_rbound[others][None, :]
             for i, j in zip(*np.nonzero(far * scale < best)):
                 best = min(best, scale * mujoco.mj_geomDistance(m, d, int(mine[i]), int(others[j]), COLLISION_LOOK, ft))
+                if below is not None and best < below:
+                    return float(best)
         return float(best)
 
     # --- solving ------------------------------------------------------------------
