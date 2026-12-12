@@ -589,6 +589,58 @@ class GestureSkill:
                            params=values, timed=timed)
 
 
+# --- rest: back to the start pose -------------------------------------------------------------------------------
+# Character controller plan 12-12, decision 4: after a stop the robot holds where it is; `rest` takes it to the start
+# pose the operator set in the console, by the same rehearse -> check -> play path as every gesture.
+REST = "rest"
+REST_ENTRY = "roplay.factory.gesture.skill:RestSkill"
+# its "clip" is the start pose itself, held for one knot interval (1 / TAPE_HZ = 0.05 s): the skill's run is a way in,
+# a clip and a way out, and rest is all way in
+REST_KNOTS = 2
+REST_PARTS = ("torso", "head", "l_arm", "r_arm")  # what a rest pose may move: every part a gesture moves
+
+
+def rest_joints(profile) -> List[str]:
+    """The joints a rest pose sets: every arm joint, the torso (the profile's `body` group) and the head, as RESET
+    brings them back (roplay.runtime.g2.home: arms, torso, head; never the base nor the grippers)."""
+    return ([j for a in profile.arms.values() for j in a.joints] + list(profile.groups.get("body", []))
+            + list(profile.groups.get("head", [])))
+
+
+def rest_manifest(pose: Dict[str, float], profile: str = PROFILE) -> SkillManifest:
+    """The `rest` skill for a start pose ({joint: rad}; the joints of `rest_joints` it names): a gesture manifest whose
+    tape is the pose held (RestSkill plays it with a way in from wherever the robot is and no way out)."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.gesture.timing import TAPE_HZ
+
+    P = load_profile(profile)
+    names = [j for j in rest_joints(P) if j in pose]
+    if not names:
+        raise ValueError("the start pose names none of the arm, torso or head joints")
+    knots = np.repeat(np.array([[float(pose[j]) for j in names]]), REST_KNOTS, axis=0)
+    tape = Tape(names, knots, TAPE_HZ, 1.0, "none", (REST_KNOTS - 1) / TAPE_HZ)
+    m = gesture_manifest(REST, tape, summary="Back to the start pose set in the console.", parts=list(REST_PARTS),
+                         neutral={j: float(pose[j]) for j in names}, job="rest", min_scale=1.0, profile=profile,
+                         core=[0, REST_KNOTS - 1], span=SPAN_CLIP, origin={"kind": REST},
+                         note="rest: the console's start pose held; the way there from wherever the robot is is the run")
+    return m.model_copy(update={"entry": REST_ENTRY})
+
+
+class RestSkill(GestureSkill):
+    """`rest` (above): the gesture skill's run -- a private twin at the robot's joints, the fit, the guard, the tape
+    player -- with one form, the pose as it is (no part of it a change from here: the torso and the head go to the
+    pose too), at full size (a pose is not made smaller), and no way out (it ends there)."""
+
+    def clips(self, profile, cur: np.ndarray, knots: Optional[np.ndarray] = None,
+              core: Optional[Tuple[int, int]] = None) -> List[Tuple[str, np.ndarray, float, np.ndarray]]:
+        knots = self.knots if knots is None else knots
+        whole, t0 = ease_part(knots, self.params.tape_hz, 0, len(knots) - 1)
+        return [("to the start pose", whole, t0, knots[0].copy())] if self._in_range(profile, whole) else []
+
+    def back_pose(self, ctx: SkillContext, cur: np.ndarray) -> Optional[np.ndarray]:
+        return None
+
+
 def sequence(registry, robot, names: Sequence[str], scene, **kw: Any) -> List[Receipt]:
     """Gestures one after the other without a rest pose between them: each ends where the next one's joints are
     about to be taken over (those stay where its clip ends; its other joints go back to where they were before

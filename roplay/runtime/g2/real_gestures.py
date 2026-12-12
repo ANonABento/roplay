@@ -25,12 +25,17 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    the skills' activity: parts taken -> the first cleared substitute whose parts are free (a nod instead of a wave
    while the arms work), else refused ("my arms are busy"). Nothing is layered or deferred on the robot (one mover).
 3. Rehearsed: the gesture skill runs in a fresh twin of `scene` at the robot's joints now, at the speed class of the
-   speed the robot runs at (near -> near; the operator-only session -> transit, under the operator link limit), its
+   speed the robot runs at (gesture_player.class_for_mode: near -> near; the operator-only session -> the vendor
+   envelope, under the operator link limit; the ways in and out at the same class since 12-12), its
    commanded ticks recorded (roplay.factory.bench.run.run_gesture). A passing rehearsal from the same joints (within
    start_tol_rad), scene, speed and manifest is reused (session_cache).
 4. Played: gesture_player.play on the session's RealG2 -- every check of a console play (the plan against the limits
    and the speed in use, the start, the gate / PAUSE / STOP / dead-man, the tube); the skills' activity says
    "gesture:<name>" meanwhile. The record goes to $ROPLAY_DATA/gesture_play/ and the receipt says what happened.
+5. `rest` (robot_play.yaml `rest`, a start pose saved): the same rehearse -> check -> play with a manifest made for
+   the console's start pose (roplay.runtime.g2.start_pose; roplay.factory.gesture.skill.rest_manifest / RestSkill):
+   a way from wherever the robot is -- a gesture held mid-way by a stop too -- to that pose at the gesture speed class,
+   and no way out. No Library clearance: it is no clip (RESET drives there unrehearsed). Already there: nothing moves.
 
 Numbers: configs/gestures/robot_play.yaml.
 """
@@ -44,6 +49,7 @@ from collections import OrderedDict
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from roplay.factory.gesture.skill import REST, REST_PARTS
 from roplay.runtime.g2 import gesture_player as GP
 from roplay.storage.schemas import Receipt
 
@@ -57,10 +63,14 @@ class RealGestures:
 
     def __init__(self, robot, skills, registry_dir: Path, *, scene=None, head_owner=None,
                  cfg: Optional[Dict[str, Any]] = None, policy=None,
-                 rehearse: Optional[Callable[..., Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]] = None):
+                 rehearse: Optional[Callable[..., Tuple[Dict[str, Any], Optional[Dict[str, Any]]]]] = None,
+                 rest_pose: Optional[Callable[[], Optional[Dict[str, float]]]] = None):
         from roplay.orchestrator.next.body_lane import load_body_policy
+        from roplay.runtime.g2.start_pose import start_pose_joints
 
         self.r, self.sk, self.dir = robot, skills, Path(registry_dir)
+        # `rest` (module doc, 5): where it goes -- the console's start pose (start_pose.py) -- or None: not offered
+        self.rest_pose = rest_pose or start_pose_joints
         self.scene, self.head_owner = scene, head_owner
         self.cfg = cfg or GP.load_config()
         self.policy = policy or load_body_policy()
@@ -97,9 +107,34 @@ class RealGestures:
 
     @property
     def gestures(self) -> Dict[str, Tuple[str, ...]]:
-        """{name: its body parts} of every registered gesture."""
+        """{name: its body parts} of every registered gesture, and `rest` when it is on (rest_on)."""
         self._load()
-        return {n: tuple(m.params.get("parts") or ()) for n, m in self._manifests.items()}
+        out = {n: tuple(m.params.get("parts") or ()) for n, m in self._manifests.items()}
+        if self.rest_on():
+            out[REST] = REST_PARTS
+        return out
+
+    def rest_on(self) -> bool:
+        """`rest` is offered: robot_play.yaml `rest` on and the console's start pose saved (else, like RESET, it
+        never drives to a guessed pose)."""
+        if not self.cfg.get("rest", False) or REST in self._manifests:  # (a registry clip of that name: its own)
+            return False
+        try:
+            return self.rest_pose() is not None
+        except Exception:  # noqa: BLE001 -- an unreadable pose file: no rest, never no session
+            _log.exception("[voice] gesture the start pose could not be read")
+            return False
+
+    def manifest_of(self, name: str, joints: Optional[Dict[str, float]] = None):
+        """The manifest `name` rehearses: the registry's, or for `rest` one made for the start pose now."""
+        if name == REST and name not in self._manifests:
+            from roplay.factory.gesture.skill import rest_manifest
+
+            pose = self.rest_pose()
+            if pose is None:
+                raise ValueError("no start pose saved")
+            return rest_manifest(pose)
+        return self._manifests[name]
 
     def cleared(self) -> List[str]:
         """The gestures cleared for this robot (real_ok for its embodiment)."""
@@ -130,7 +165,9 @@ class RealGestures:
         gestures = self.gestures
         if clip not in gestures:
             return self.sk.act(clip)
-        ok = set(self.cleared())
+        # (`rest` needs no clearance in the Library: it is no clip but the way to the console's start pose, rehearsed
+        # and checked like every gesture before it moves -- RESET drives there with no rehearsal at all)
+        ok = set(self.cleared()) | ({REST} if REST in gestures else set())
         if clip not in ok:
             return answer("refused", f"I can't {clip} on this robot yet: that gesture hasn't been cleared for the real "
                                      f"robot (a person clears it in the console after watching it in the twin).",
@@ -173,6 +210,8 @@ class RealGestures:
         klass = GP.class_for_mode(use["mode"])
         every = list(P.joints)
         joints = {j: float(v) for j, v in zip(every, self.r.joint_positions(every))}
+        if name == REST and (there := self._at_rest(joints)) is not None:
+            return answer("done", there, why="already there")
         try:
             res, plan_msg = self._cached(name, meas, joints, klass)
         except Exception as e:  # noqa: BLE001 -- no rehearsal: nothing moves
@@ -213,10 +252,20 @@ class RealGestures:
                       f"{name} was cut short: {rec.get('why')}", stage=kind, **small)
 
     # --- the rehearsal --------------------------------------------------------------------------------------------
+    def _at_rest(self, joints: Dict[str, float]) -> Optional[str]:
+        """`rest` with every joint of the start pose within start_tol_rad already: what to say (nothing moves)."""
+        pose = self.rest_pose() or {}
+        tol = float(self.cfg["start_tol_rad"])
+        if pose and all(abs(float(joints.get(j, v)) - float(v)) <= tol for j, v in pose.items()):
+            return "Already at the start pose."
+        return None
+
     def _key(self, name: str, meas, joints: Dict[str, float], klass: str) -> Tuple:
         f = self._files.get(name)
         st = f.stat() if f is not None and f.exists() else None
-        return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size),
+        # (`rest` has no file: its start pose is its manifest)
+        made = json.dumps(self.rest_pose(), sort_keys=True) if name == REST and f is None else None
+        return (name, klass, None if st is None else (st.st_mtime_ns, st.st_size), made,
                 json.dumps(meas.model_dump(mode="json"), sort_keys=True, default=str))
 
     def _cached(self, name: str, meas, joints: Dict[str, float], klass: str):
@@ -231,7 +280,7 @@ class RealGestures:
             if near and fresh:
                 self.cache.move_to_end(key)
                 return hit
-        res, plan = self._rehearse(self._manifests[name], meas, joints, klass)
+        res, plan = self._rehearse(self.manifest_of(name), meas, joints, klass)
         res["_at"] = time.time()
         if res.get("verdict") == "pass":
             self.cache[key] = (res, plan)

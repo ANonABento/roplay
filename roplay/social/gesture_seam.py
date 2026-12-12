@@ -36,6 +36,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Callable, Dict, List, Optional
 
+from roplay.factory.gesture.skill import REST
+
 log = logging.getLogger("roplay.voice")
 GESTURE_ACTIVITY = "gesture:"  # real_gestures: the skills' activity while a gesture plays ("gesture:<name>")
 
@@ -128,7 +130,8 @@ class PreRehearse:
         meas = self.rg.scene_now()
         if meas is None:
             return out
-        for name in self.rg.cleared():
+        rest = [REST] if callable(getattr(self.rg, "rest_on", None)) and self.rg.rest_on() else []
+        for name in list(self.rg.cleared()) + rest:  # (rest too: after a stop it is the likely next move)
             if self._stop.is_set() or self.busy():
                 break
             every = list(self.robot.profile.joints)
@@ -162,6 +165,8 @@ def attach(brain, robot, skills, scene, cfg: Dict, *, real: bool, player: Option
         try:
             rg = fn(SimpleNamespace(brain=brain), robot, scene=scene, head_owner=head_owner, registry_dir=reg)
             cleared = list(rg.cleared())
+            # (`rest`, back to the console's start pose, goes with the cleared gestures: real_gestures.rest_on)
+            rest = [REST] if cleared and callable(getattr(rg, "rest_on", None)) and rg.rest_on() else []
         except Exception as e:  # noqa: BLE001
             log.exception("[voice] gesture the player failed to attach")
             return Gestures(why=f"the gesture player failed to attach: {type(e).__name__}: {e}")
@@ -169,7 +174,7 @@ def attach(brain, robot, skills, scene, cfg: Dict, *, real: bool, player: Option
 
         def playing() -> bool:
             return (getattr(acts, "activity", "") or "").startswith(GESTURE_ACTIVITY)
-        out = Gestures(cleared, "real", why="" if cleared else "no gesture is cleared for this robot (console Library)",
+        out = Gestures(cleared + rest, "real", why="" if cleared else "no gesture is cleared for this robot (console Library)",
                        handle=rg, playing=playing)
         pc = cfg.get("prerehearse") or {}
         if cleared and pc.get("on", True):
