@@ -73,3 +73,12 @@ progress_every_s: 0.25
 # Rehearsals kept per session, by (gesture, parameters, start joints within start_tol_rad, scene, speed, manifest):
 # a gesture asked again from the same pose is not rehearsed again.
 session_cache: 8
+
+# --- `act(rest)`: back to the console's start pose (roplay/runtime/g2/real_gestures.py; roplay.factory.gesture.skill
+# RestSkill; character controller plan 12-12, decision 4) ---------------------------------------------------------------
+# On: `rest` is offered with the gestures while a start pose is saved ($ROPLAY_DATA/poses.json, the name the console's
+# Setup picked: roplay/runtime/g2/start_pose.py). A way from wherever the robot is (a gesture held mid-way by a stop
+# included) to that pose, at the gesture speed class, rehearsed in the twin and checked by this player like every
+# gesture before anything moves. It needs no Library clearance (it is no clip: RESET drives to the same pose with no
+# rehearsal at all). Off: not offered.
+rest: true

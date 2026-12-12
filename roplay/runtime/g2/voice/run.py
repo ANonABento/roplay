@@ -462,6 +462,10 @@ def main(argv=None):
             if line and tts_ is not None and out is not None:
                 logging.getLogger("roplay.voice").info("[voice] resume  %r", line)
                 speak(line, tts_, out, voice, wait=False, memory=interrupt.memory)
+        if tts_ is not None and out is not None:  # a line with no reply being spoken (a gesture's apology after
+            from roplay.voice.brain_link import set_off_turn_speaker  # the turn: roplay.social.gesture_runner)
+
+            set_off_turn_speaker(lambda line: speak(line, tts_, out, voice, wait=False, memory=interrupt.memory))
 
         deaf = [False]  # this utterance is dropped (heard while the process was parked)
 

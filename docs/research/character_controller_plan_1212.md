@@ -92,6 +92,26 @@ These numbers come from the vendor clips and are enforced by the factory and the
 
 Twin first for each milestone, then one robot session at the end of each (batched).
 
+**M0 done (12-12, branch `charctl-m0`; twin only, robot session pending).**
+- Ways in/out are timed under the clip's own class (`GestureSkill.class_caps` → `timing.way_samples`: per-joint caps, time-optimal then jerk-ramped, bell-shaped). NEAR is unchanged.
+- Twin, envelope (operator) class, demo crouch, way in / clip / way out (`scripts/analysis/charctl_m0_durations.py`, `results/charctl/m0_durations_{before,after}.json`):
+
+  | | before | after |
+  |---|---|---|
+  | nod | 2.51 / 2.75 / 2.75 = 8.01 s | 0.78 / 2.75 / 0.85 = 4.38 s |
+  | wave | 3.03 / 2.53 / 2.38 = 7.94 s | 1.14 / 2.53 / 1.00 = 4.67 s |
+  | thinking | 0.76 / 5.70 / 6.51 = 12.97 s | 0.61 / 5.70 / 2.39 = 8.70 s |
+  | bow | 1.21 / 6.10 / 1.24 = 8.55 s | 0.84 / 6.10 / 0.86 = 7.80 s |
+  | shake_head | 0.96 / 1.22 / 1.00 = 3.18 s | 0.37 / 1.22 / 0.38 = 1.97 s |
+
+  All pass `check_rehearsal` at envelope and near. The clips themselves are untouched; making them faster (`person_floor`, the 1.5 rad/s operator cap) is M1 work.
+- `act` is now a barge-in job, and gestures play off the turn (`roplay/social/gesture_runner.py`).
+  - A stop word, "no" or a correction holds the gesture. That includes head-only gestures (`gesture_player.reflex_hold`) and a gesture still being rehearsed.
+  - Other speech is answered while the gesture plays.
+  - The next turn never waits for a gesture. A second `act` is queued (`defer_max_s`).
+- The apology is now "Sorry, I couldn't do that just now." It is never said for a gesture the person stopped.
+- `act(rest)` rehearses a way from the current pose to the console start pose and plays it through the same checks. From a wave stopped half-way it takes 1.57 s (envelope) or 4.18 s (near) in the open scene. At the demo table it is refused (nothing moves): the crouch puts the wrist 11.5 mm from `can_0`, inside the 23 mm planners' gap. Only a walk that starts there is exempt.
+
 ## 4. Decisions (user, 12-12)
 
 1. **Rest pose = the start pose set in the console.** It is not the vendor's stance. Clips join through the rest pose, or through each other's join poses. A vendor clip's own raise and lower get replaced by a dynamic transition from wherever the arm is to the clip's first stroke pose.

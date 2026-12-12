@@ -26,8 +26,9 @@ In either span:
 One run:
 1. Build a private twin of the scene the caller believes in (`ctx.scene`, manifest `needs.scene`) at the robot's
    joints. Nothing has moved.
-2. A way in: from the commanded joints to the clip's first pose, rest to rest under the caps the robot enforces
-   (roplay.motion.timing.time_path, the link-point limit included): all its joints in a straight joint line when
+2. A way in: from the commanded joints to the clip's first pose, rest to rest under the caps of the speed class the
+   clip is timed under (`class_caps`; timing.way_samples: bell-shaped, the link-point limit the robot enforces
+   included; before 12-12 the planners' `approach` class whatever the clip's): all its joints in a straight joint line when
    that is clear in the twin, else one group of joints after the other (each arm, the torso, the head) in the
    first order that is clear.
 3. The clip, and a way out made the same way: back to the pose the joints came from (default), to the pose given
@@ -62,7 +63,7 @@ from typing import Any, Dict, List, Literal, Optional, Sequence, Tuple
 import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 
-from roplay.factory.gesture.timing import Tape, decode, ease_part, encode, scaled, servo_samples
+from roplay.factory.gesture.timing import Tape, decode, ease_part, encode, scaled, servo_samples, way_samples
 from roplay.factory.planner.skill import PROFILE
 from roplay.factory.planner.tape import END_SERVO, SERVO, TapeEvent, play
 from roplay.skills.manifest import SkillContext, SkillManifest, parse_manifest
@@ -269,7 +270,6 @@ class GestureSkill:
         it recorded), exactly as the factory timed the stored one. The stored values give the stored tape itself
         (what the gate checked)."""
         from roplay.factory.gesture import modular as M
-        from roplay.factory.gesture import speeds
         from roplay.factory.gesture.phases import Phases
         from roplay.factory.gesture.timing import check_caps
         from roplay.robot.speed_cap import LinkSpeed
@@ -279,10 +279,7 @@ class GestureSkill:
             return self.knots, self.core, {"stored": True, **dict(p.speed)}
         mo = p.motion
         Q, fps = decode(mo["track"]), float(mo["fps"])
-        klass = str(p.speed.get("class", speeds.NEAR))
-        at = p.speed.get(speeds.SPEED_KEY)  # a tape re-timed at one joint speed (the console's bench)
-        caps, _ = speeds.caps_at(profile, float(at), self.names) if at else speeds.caps(profile, klass, self.names)
-        caps = speeds.with_track_limits(caps, self.names, dict(p.speed.get("track_limit_rad_s") or {}))
+        caps, klass = self.class_caps(profile)
         ls, qpos = LinkSpeed.for_profile(twin.m, profile), np.array(twin.d.qpos)  # (the one measure: speed_cap.LinkSpeed)
         link = lambda rows: ls.path_steps(self.names, rows, qpos)  # noqa: E731
         holds = (int(mo["holds"][0]), int(mo["holds"][1]))
@@ -294,6 +291,20 @@ class GestureSkill:
                    "link_speed_m_s": round(chk.get("top_link_m_s", 0.0), 4), "tempo_reached": M.reached_tempo(tape),
                    "phase_s": M.phase_times(tape), "duration_s": round(tape.duration_s, 2)}
         return tape.knots, ((core[0], core[1]) if core else (0, k)), reached
+
+    def class_caps(self, profile):
+        """(the caps of the speed class the tape was timed under, the class's name): `params.speed` -- a class
+        (roplay.factory.gesture.speeds.caps; none recorded: NEAR) or one joint speed (`speeds.caps_at`, the console's
+        bench) -- with the twin's own per-joint ceilings it recorded (`track_limit_rad_s`). The clip and its ways in
+        and out are timed under these (`retime`, `way`)."""
+        from roplay.factory.gesture import speeds
+
+        p = getattr(self, "params", None)
+        sp = dict(p.speed) if p is not None else {}  # (a skill made without a manifest: no class recorded)
+        klass = str(sp.get("class", speeds.NEAR))
+        at = sp.get(speeds.SPEED_KEY)  # a tape re-timed at one joint speed (the console's bench)
+        caps, _ = speeds.caps_at(profile, float(at), self.names) if at else speeds.caps(profile, klass, self.names)
+        return speeds.with_track_limits(caps, self.names, dict(sp.get("track_limit_rad_s") or {})), klass
 
     # --- the pieces ---------------------------------------------------------------------------------------------
     def _groups(self, profile) -> Dict[str, List[int]]:
@@ -338,11 +349,14 @@ class GestureSkill:
                 rows.append(b.copy())
             ways.append(("one group after the other: " + ", ".join(self.names[groups[k][0]] for k in order), np.array(rows)))
         last = None
+        caps, klass = self.class_caps(twin.profile)
+        base = mt.limits_for(twin)  # (the planners' default class: only for a class that rates no acceleration)
         for label, path in ways[:MAX_WAYS]:
             rep = clearance_walk(twin, self.names, path, gap=COLLISION_GAP, self_gap=SELF_GAP)
             if rep["ok"]:
-                Q = mt.time_path(path, mt.limits_for(twin), link=mt.link_for(twin, self.names))
-                return Q, {"way": label, "s": round(len(Q) / twin.profile.control.joint_servo_rate_hz, 2)}
+                # at the clip's own speed class (plan 12-12, decision 2), bell-shaped (way_samples)
+                Q = way_samples(path, caps, base.jerk_time, link=mt.link_for(twin, self.names), fallback_acc=base.acc)
+                return Q, {"way": label, "class": klass, "s": round(len(Q) / twin.profile.control.joint_servo_rate_hz, 2)}
             last = rep["violations"][0]
         return None, {"way": None, "tried": min(len(ways), MAX_WAYS), "pair": last["pair"],
                       "dist_mm": round(last["dist_m"] * 1e3, 1), "need_mm": round(last["need_m"] * 1e3, 1)}
@@ -573,6 +587,58 @@ class GestureSkill:
                            way_in=run["way_in"], way_out=run["way_out"],
                            time_scale=round(p.time_scale, 2), parts=list(p.parts), fit=found,
                            params=values, timed=timed)
+
+
+# --- rest: back to the start pose -------------------------------------------------------------------------------
+# Character controller plan 12-12, decision 4: after a stop the robot holds where it is; `rest` takes it to the start
+# pose the operator set in the console, by the same rehearse -> check -> play path as every gesture.
+REST = "rest"
+REST_ENTRY = "roplay.factory.gesture.skill:RestSkill"
+# its "clip" is the start pose itself, held for one knot interval (1 / TAPE_HZ = 0.05 s): the skill's run is a way in,
+# a clip and a way out, and rest is all way in
+REST_KNOTS = 2
+REST_PARTS = ("torso", "head", "l_arm", "r_arm")  # what a rest pose may move: every part a gesture moves
+
+
+def rest_joints(profile) -> List[str]:
+    """The joints a rest pose sets: every arm joint, the torso (the profile's `body` group) and the head, as RESET
+    brings them back (roplay.runtime.g2.home: arms, torso, head; never the base nor the grippers)."""
+    return ([j for a in profile.arms.values() for j in a.joints] + list(profile.groups.get("body", []))
+            + list(profile.groups.get("head", [])))
+
+
+def rest_manifest(pose: Dict[str, float], profile: str = PROFILE) -> SkillManifest:
+    """The `rest` skill for a start pose ({joint: rad}; the joints of `rest_joints` it names): a gesture manifest whose
+    tape is the pose held (RestSkill plays it with a way in from wherever the robot is and no way out)."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.factory.gesture.timing import TAPE_HZ
+
+    P = load_profile(profile)
+    names = [j for j in rest_joints(P) if j in pose]
+    if not names:
+        raise ValueError("the start pose names none of the arm, torso or head joints")
+    knots = np.repeat(np.array([[float(pose[j]) for j in names]]), REST_KNOTS, axis=0)
+    tape = Tape(names, knots, TAPE_HZ, 1.0, "none", (REST_KNOTS - 1) / TAPE_HZ)
+    m = gesture_manifest(REST, tape, summary="Back to the start pose set in the console.", parts=list(REST_PARTS),
+                         neutral={j: float(pose[j]) for j in names}, job="rest", min_scale=1.0, profile=profile,
+                         core=[0, REST_KNOTS - 1], span=SPAN_CLIP, origin={"kind": REST},
+                         note="rest: the console's start pose held; the way there from wherever the robot is is the run")
+    return m.model_copy(update={"entry": REST_ENTRY})
+
+
+class RestSkill(GestureSkill):
+    """`rest` (above): the gesture skill's run -- a private twin at the robot's joints, the fit, the guard, the tape
+    player -- with one form, the pose as it is (no part of it a change from here: the torso and the head go to the
+    pose too), at full size (a pose is not made smaller), and no way out (it ends there)."""
+
+    def clips(self, profile, cur: np.ndarray, knots: Optional[np.ndarray] = None,
+              core: Optional[Tuple[int, int]] = None) -> List[Tuple[str, np.ndarray, float, np.ndarray]]:
+        knots = self.knots if knots is None else knots
+        whole, t0 = ease_part(knots, self.params.tape_hz, 0, len(knots) - 1)
+        return [("to the start pose", whole, t0, knots[0].copy())] if self._in_range(profile, whole) else []
+
+    def back_pose(self, ctx: SkillContext, cur: np.ndarray) -> Optional[np.ndarray]:
+        return None
 
 
 def sequence(registry, robot, names: Sequence[str], scene, **kw: Any) -> List[Receipt]:

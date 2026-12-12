@@ -10,7 +10,9 @@ a mode of the table session: no table, no eyes' looks, no picks, no read-back.
         the brain answers with a line and/or act(<gesture>) -- the only tool it has (configs/social/session.yaml tools)
     something changes near the robot -> the sight lane (roplay.voice.sight_live, near gate, head feed) -> a sight turn
         (Brain.see): a line and/or a gesture, or nothing. ON in this mode only (session.yaml sight_default)
-    act(<gesture>) -> who plays it (roplay.social.gesture_seam): the real robot's gesture player (branch
+    act(<gesture>) -> the gesture lane (roplay.social.gesture_runner: off the turn, the reply and the next turn never
+        wait for it; a stop word / "no" / a correction holds it, other speech doesn't) -> who plays it
+        (roplay.social.gesture_seam): the real robot's gesture player (branch
         roplay.runtime.g2.real_gestures.attach_real_gestures: the cleared gestures, pre-rehearsed from the current
         pose), the twin's body lane, or none:
         then no gesture is offered and the brain is told it cannot move (it says so when asked to dance)
@@ -32,6 +34,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
+from roplay.factory.gesture.skill import REST
 from roplay.orchestrator.brain import Brain
 from roplay.orchestrator.tools import ToolBox
 from roplay.social.speech_sight import FrameTap, load_session_config
@@ -66,8 +69,10 @@ class SocialBrain(Brain):
     in_turn = False
     deferred: List[str] = []
     play_deferred: Callable[[str], Any] = staticmethod(lambda clip: None)
+    runner = None  # roplay.social.gesture_runner.GestureRunner: gestures off the turn (defer_gestures), else None
 
     def hear(self, text: str):
+        self._flush_late_lines()
         self.in_turn, self.deferred = True, []
         try:
             return super().hear(text)
@@ -79,16 +84,50 @@ class SocialBrain(Brain):
                     _log_skip(clip, "the turn was cut")
                     break
                 r = self.play_deferred(clip)
-                if r is not None and getattr(r, "status", "done") != "done":
+                if self.runner is None and r is not None and owes_an_apology(r):  # (off the turn: gesture_ended)
                     self._own_up(clip)
+            self._flush_late_lines()
+
+    # --- a gesture that did not happen ------------------------------------------------------------------------------
+    def gesture_job(self) -> Optional[str]:
+        """The gesture under way or waiting ("act:<clip>"), else None: the barge-in treats it as a job
+        (BrainVoice.tool_running): a stop word, "no" or a correction holds it, other speech is answered beside it."""
+        g = self.runner.busy() if self.runner is not None else None
+        return f"act:{g}" if g else None
+
+    def gesture_ended(self, clip: str, r, halted: bool) -> None:
+        """The runner's end hook (its own thread): own up to a gesture that genuinely did not happen; never to one the
+        person stopped (they know: they stopped it)."""
+        if halted or not owes_an_apology(r):
+            if halted:
+                log.info("[voice] social  %s held by the person: no apology", clip)
+            return
+        self._own_up(clip)
 
     def _own_up(self, clip: str) -> None:
-        """A gesture that went with the words did not happen (refused, stopped): the words may already have claimed it
-        (robot 12-12: "Can you bow?" -> "I just did!", the bow refused). Say so at once, and keep it in the history."""
-        line = self.cfg["gesture_not_done_line"].format(clip=clip.replace("_", " "))
-        (self.speech or self.tb.skills.say)((" " if self.speech is not None else "") + line)
-        self.msgs.append({"role": "assistant", "content": line})
+        """A gesture that went with the words did not happen (refused, failed): the words may already have claimed it
+        (robot 12-12: "Can you bow?" -> "I just did!", the bow refused). Say so at once, and keep it in the history.
+        The line (session.yaml gesture_not_done_line) names no clip: "couldn't {clip}" read "couldn't thinking"."""
+        line = self.cfg["gesture_not_done_line"]
+        say_now = getattr(self, "progress", None)  # BrainVoice.say_now: in the turn being spoken, or on its own
+        if callable(say_now):
+            say_now(line)
+        else:
+            (self.speech or self.tb.skills.say)((" " if self.speech is not None else "") + line)
+        if self.in_turn or self.runner is not None:  # (another thread, or mid-turn: into the history between turns)
+            with _LATE_LOCK:
+                self._late = getattr(self, "_late", []) + [line]
+        else:
+            self.msgs.append({"role": "assistant", "content": line})
         log.info("[voice] social  %s did not happen: said %r", clip, line)
+
+    def _flush_late_lines(self) -> None:
+        """Lines said off the turn (an apology from the gesture thread) into the history, on the brain's own thread
+        between turns: never in the middle of a turn's tool call and its result."""
+        with _LATE_LOCK:
+            late, self._late = getattr(self, "_late", []), []
+        for line in late:
+            self.msgs.append({"role": "assistant", "content": line})
 
     def said_this_turn(self) -> bool:
         return bool(getattr(self, "_said_turn", None))
@@ -101,6 +140,23 @@ class SocialBrain(Brain):
         return out + (f"\n{seen}" if seen else "")
 
 
+_LATE_LOCK = threading.Lock()  # SocialBrain._late: lines said off the turn, waiting for the history
+# a gesture's receipt statuses that mean the person (or the console) stopped it: never apologised for
+STOPPED = ("stopped",)
+STOP_KINDS = ("stop", "deadman", "interrupted")  # gesture_player abort kinds that are a stop, not a failure
+
+
+def owes_an_apology(r) -> bool:
+    """Did this gesture genuinely not happen (refused, not cleared, failed) -- not stopped by a person or the
+    console's STOP? A stop that came before the first tick still reads "refused" from the player (nothing moved):
+    its abort kind says it was a stop."""
+    status = getattr(r, "status", "done")
+    if status == "done" or status in STOPPED:
+        return False
+    kind = ((getattr(r, "data", None) or {}).get("abort") or {}).get("kind")
+    return kind not in STOP_KINDS
+
+
 def _log_skip(clip: str, why: str) -> None:
     log.info("[voice] social  deferred %s not played: %s", clip, why)
 
@@ -110,22 +166,27 @@ class DeferredActs:
     turn (Gemma 4 often answers a line after a gesture turn with the gesture call alone, then the words in a second
     decision: 3 of 3 on the Mac, 12-11 dry run and repro; played at once, the gesture ran its whole length before the
     words, 12 s of silence in the twin). Held back, the receipt says so, the brain writes its words, and the gesture
-    plays as the turn ends (with the words, which the voice is speaking by then). Anything else: the wrapped skills'."""
+    plays as the turn ends (with the words, which the voice is speaking by then). With the gesture runner (session.yaml
+    gesture_off_the_turn) every gesture goes to it and the receipt says it is under way. Anything else: the wrapped
+    skills'."""
 
-    def __init__(self, skills, brain, cfg: Dict):
+    def __init__(self, skills, brain, cfg: Dict, defer: bool = True):
         object.__setattr__(self, "_sk", skills)
         object.__setattr__(self, "_brain", brain)
         object.__setattr__(self, "_cfg", cfg)
+        object.__setattr__(self, "_defer", defer)  # session.yaml gesture_with_words
 
     def act(self, clip: str):
         b = self._brain
-        if clip in b.tb.clips and b.in_turn and not b.said_this_turn():
+        if self._defer and clip in b.tb.clips and b.in_turn and not b.said_this_turn():
             from roplay.storage.schemas import Receipt
 
             b.deferred.append(clip)
             log.info("[voice] social  %s asked before any words: it plays with them", clip)
             return Receipt(tool="act", args={"clip": clip}, status="done",
                            say=self._cfg["deferred_receipt"].format(clip=clip))
+        if b.runner is not None and clip in b.tb.clips:
+            return off_the_turn(b.runner, clip, self._cfg)
         return self._sk.act(clip)
 
     def __getattr__(self, name: str):
@@ -135,15 +196,35 @@ class DeferredActs:
         setattr(self._sk, name, value)
 
 
+def off_the_turn(runner, clip: str, cfg: Dict):
+    """Hand `clip` to the gesture runner and answer the brain at once (session.yaml gesture_*_receipt)."""
+    from roplay.social.gesture_runner import DROPPED, QUEUED
+    from roplay.storage.schemas import Receipt
+
+    verdict, why = runner.submit(clip)
+    key = {QUEUED: "gesture_queued_receipt", DROPPED: "gesture_dropped_receipt"}.get(verdict, "gesture_started_receipt")
+    return Receipt(tool="act", args={"clip": clip}, status="refused" if verdict == DROPPED else "done",
+                   say=cfg[key].format(clip=clip, why=why), data={"lane": verdict, "why": why})
+
+
 def defer_gestures(brain: SocialBrain, cfg: Dict) -> None:
-    """Install DeferredActs over the session's skills (after the gesture player wrapped them); session.yaml
-    `gesture_with_words` off: nothing changes."""
-    if not cfg.get("gesture_with_words", True):
+    """Install DeferredActs over the session's skills (after the gesture player wrapped them), and with session.yaml
+    `gesture_off_the_turn` the gesture runner (roplay.social.gesture_runner) under it: every gesture plays on its own
+    thread, the turn goes on at once. Both off: nothing changes."""
+    off = bool(cfg.get("gesture_off_the_turn", True))
+    if not cfg.get("gesture_with_words", True) and not off:
         return
     inner = brain.tb.skills
-    brain.tb.skills = DeferredActs(inner, brain, cfg)
+    if off:
+        from roplay.orchestrator.next.body_lane import load_body_policy
+        from roplay.social.gesture_runner import GestureRunner
+
+        brain.runner = GestureRunner(inner.act, load_body_policy(), on_end=brain.gesture_ended)
+    brain.tb.skills = DeferredActs(inner, brain, cfg, defer=bool(cfg.get("gesture_with_words", True)))
 
     def play(clip: str):
+        if brain.runner is not None:
+            return off_the_turn(brain.runner, clip, cfg)
         r = inner.act(clip)
         log.info("[voice] social  %s played with the words: %s (%s)", clip, getattr(r, "status", "?"),
                  str(getattr(r, "say", ""))[:120])
@@ -164,8 +245,10 @@ def social_system_prompt(role, persona, gestures: List[str], cfg: Dict) -> str:
         lines.append(style)
     if c.mood and c.mood != "neutral":
         lines.append(f"Your mood: {c.mood}.")
-    lines += ["", cfg["gestures_line"].format(gestures=", ".join(gestures)) if gestures else cfg["no_gestures_line"],
-              "", cfg["rules"].strip()]
+    lines += ["", cfg["gestures_line"].format(gestures=", ".join(gestures)) if gestures else cfg["no_gestures_line"]]
+    if REST in gestures and cfg.get("rest_line"):
+        lines.append(cfg["rest_line"])
+    lines += ["", cfg["rules"].strip()]
     if role.rules.strip():
         lines.append(role.rules.strip())
     return "\n".join(lines)
@@ -284,6 +367,14 @@ class SocialLive:
         defer_gestures(brain, cfg)  # a gesture asked before any words plays with them, not before (DeferredActs)
         brain.body_moving = playing
         reflex.moving = lambda: bool(getattr(sk, "activity", "")) or playing()
+        runner = brain.runner
+        if runner is not None:  # gestures off the turn (gesture_runner): a person's stop holds the one under way
+            cut = reflex.cancelled
+            # (halted: from the stop until that gesture ends -- also while it is still being rehearsed, when no
+            # tick has read a trip yet; a trip older than STALE_S is dropped)
+            reflex.cancelled = lambda: cut() or runner.halted() is not None
+            reflex.moving = lambda: bool(getattr(sk, "activity", "")) or playing() or runner.playing() is not None
+            brain.stop_gesture = runner.stop  # BrainVoice: a stop word, "no" or a correction with no reply attached
         log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,
                  ", ".join(t.gestures.names) or f"none ({t.gestures.why})")
         t.out["gestures"] = {"kind": t.gestures.kind, "names": t.gestures.names, "why": t.gestures.why}
@@ -324,6 +415,10 @@ class SocialLive:
         w = getattr(respond, "_worker", None)
         if isinstance(w, threading.Thread) and w.is_alive():
             w.join(join_s)
+        runner = getattr(self.brain, "runner", None)
+        if runner is not None:  # nothing new starts; the gesture under way ends where it was rehearsed to
+            runner.close(join_s)
+            self.out["gesture_lane"] = runner.log
         pre = getattr(self.gestures, "pre", None)
         if pre is not None:
             pre.stop()  # no rehearsal after the session

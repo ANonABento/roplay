@@ -187,6 +187,7 @@ def test_live_social_session_on_the_twin(monkeypatch, tmp_path):
                 break
             time.sleep(0.05)
         t = s.brain.hear("hi")
+        assert s.brain.runner.wait_idle(5.0)  # (the gesture plays off the turn: gesture_runner)
         assert t.calls == ["act(clip=wave)"] and played == ["wave"]
         assert has_image(asked[0][-1]) and all(isinstance(m["content"], str) for m in s.brain.msgs)
         assert s.item_words() == []
@@ -205,7 +206,7 @@ def test_bench_scoring():
 
 def test_a_gesture_that_went_with_the_words_and_did_not_happen_is_owned_up_to():
     """Robot 12-12: "Can you bow?" -> "I just did!" while the bow was refused. The robot says so at once and the history
-    keeps it, so the next turn knows."""
+    keeps it, so the next turn knows. (Gestures in the turn: session.yaml gesture_off_the_turn off.)"""
     from roplay.social.session_live import defer_gestures
     from roplay.storage.schemas import Receipt
 
@@ -216,9 +217,9 @@ def test_a_gesture_that_went_with_the_words_and_did_not_happen_is_owned_up_to():
     sk.act = lambda clip: order.append(f"play {clip}") or Receipt(tool="act", args={"clip": clip}, status="refused",
                                                                     say="I didn't bow: refused before moving")
     b.speech = lambda piece: order.append(f"say {piece.strip()}")
-    defer_gestures(b, CFG)
+    defer_gestures(b, {**CFG, "gesture_off_the_turn": False})
     b.hear("Can you bow?")
-    line = CFG["gesture_not_done_line"].format(clip="bow")
+    line = CFG["gesture_not_done_line"]
     assert order[-2:] == ["play bow", f"say {line}"]
     assert b.msgs[-1] == {"role": "assistant", "content": line}
 
@@ -237,10 +238,12 @@ def test_a_gesture_asked_before_any_words_plays_with_them():
     b.speech = lambda piece: order.append(f"say {piece.strip()}")
     defer_gestures(b, CFG)
     t = b.hear("How's your day going?")
+    assert b.runner.wait_idle(5.0)
     said = " ".join(x[4:] for x in order if x.startswith("say ")).split()
     assert order[-1] == "play nod" and order.count("play nod") == 1 and said == "Going well, thanks!".split()
     assert t.said == ["Going well, thanks!"]
     assert any(CFG["deferred_receipt"].format(clip="nod") in str(m.get("content")) for m in b.msgs)
     order.clear()
     b.hear("hello")
+    assert b.runner.wait_idle(5.0)
     assert order[-1] == "play wave" and order[0] == "say Hi!"
