@@ -923,6 +923,103 @@ def test_board_front_link_roundtrip():
         assert not any(t.is_alive() for t in front._threads + [link._thread])
 
 
+# A simulated voice board for the clock-mapping tests. Its numbers come from the robot log of 12-12.
+BOARD_RATE = 0.92  # board seconds per true second: wall_s / audio_s was ~0.92 on every turn
+BOARD_STEP_S = 3.3  # how far its time sync steps the clock forward...
+BOARD_STEP_EVERY_S = 37.0  # ...and about how often
+BOARD_CHUNK_S = 512 / 16000  # one segmenter window (WIN samples at 16 kHz) per audio event
+BOARD_PRE_S = 0.3  # pre-roll a turn's start is backdated by (counted in samples, so true seconds)
+BOARD_PROC_S = 0.005  # stamp -> send on the board (the segmenter and the link's queue)
+BOARD_NET_S = 0.002  # send -> arrival on the Thor (wired LAN)
+CLOCK_TOL_S = 0.02  # mapped times must land this close to the truth (well under a felt-lag reading)
+
+
+class _SimBoard:
+    """The board's events for turns at given true times, as (message, arrival time on our clock)."""
+
+    def __init__(self, offset=0.0, rate=1.0, step_s=0.0, step_every_s=BOARD_STEP_EVERY_S, tw=True):
+        self.offset, self.rate, self.step_s, self.step_every_s, self.tw = offset, rate, step_s, step_every_s, tw
+
+    def clock(self, T):
+        return self.offset + self.rate * T + self.step_s * (T // self.step_every_s)
+
+    def _ev(self, T, **m):
+        if self.tw:
+            m["tw"] = self.clock(T + BOARD_PROC_S)
+        return m, T + BOARD_PROC_S + BOARD_NET_S
+
+    def turn(self, sid, t_start, t_end):
+        """A turn whose speech truly spans [t_start, t_end]; the segmenter opens it a pre-roll in."""
+        t_open = t_start + BOARD_PRE_S
+        t0 = self.clock(t_open) - BOARD_PRE_S
+        yield self._ev(t_open, k="begin", sid=sid, t=t0)
+        T = t_open
+        while T < t_end:
+            yield self._ev(T, k="audio", sid=sid)
+            T += BOARD_CHUNK_S
+        yield self._ev(t_end, k="end", sid=sid, t0=t0, t1=self.clock(t_end))
+
+
+def _map_turns(board, turns):
+    """Feed the simulated turns through a BoardFront; returns [(true start, true end, Utterance)]."""
+    from roplay.runtime.g2.voice.front_link import BoardFront
+
+    got = []
+    front = BoardFront(lambda k, *a: got.append(a[0]) if k == "end" else None, bind="127.0.0.1", port=0)
+    pcm = np.zeros(512, "<f4").tobytes()
+    try:
+        for sid, (a, b) in enumerate(turns):
+            for m, rx in board.turn(sid, a, b):
+                front._heard(m, pcm if m["k"] != "begin" else b"", rx)
+    finally:
+        front.close()
+    return [(a, b, u) for (a, b), u in zip(turns, got, strict=True)]
+
+
+def _turns_over(span_s, length_s, gap_s):
+    t, out = 1.0, []
+    while t + length_s < span_s:
+        out.append((t, t + length_s))
+        t += length_s + gap_s
+    return out
+
+
+def test_board_clock_drift_and_steps_dont_skew_turn_times():
+    """The board's clock runs 8 % slow and is stepped 3.3 s forward every ~37 s (robot 12-12):
+    a turn's start and end still land on the true times, before, across and after a step."""
+    board = _SimBoard(offset=-5000.0, rate=BOARD_RATE, step_s=BOARD_STEP_S)
+    turns = _turns_over(5 * BOARD_STEP_EVERY_S, length_s=5.0, gap_s=2.3)
+    straddle = [(a, b) for a, b in turns if a // BOARD_STEP_EVERY_S != b // BOARD_STEP_EVERY_S]
+    assert straddle  # some turns have a clock step inside them
+    for a, b, u in _map_turns(board, turns):
+        assert abs(u.t_begin - a) < CLOCK_TOL_S, (a, u.t_begin - a)
+        assert abs(u.t_end - b) < CLOCK_TOL_S, (b, u.t_end - b)
+
+
+@pytest.mark.parametrize("offset", [0.0, 1234.5, -86400.0])
+def test_board_clock_plain_offset(offset):
+    """A board clock that keeps time but is set off from ours (or not at all) maps exactly."""
+    for a, b, u in _map_turns(_SimBoard(offset=offset), _turns_over(60.0, length_s=3.0, gap_s=1.0)):
+        assert abs(u.t_begin - a) < CLOCK_TOL_S and abs(u.t_end - b) < CLOCK_TOL_S
+
+
+def test_board_clock_events_without_send_stamp():
+    """An older board sends no ``tw``: its times are taken as ours (as before), and an event
+    without one after events with one keeps the last offset seen."""
+    for a, b, u in _map_turns(_SimBoard(tw=False), _turns_over(20.0, length_s=3.0, gap_s=1.0)):
+        assert abs(u.t_begin - a) < CLOCK_TOL_S and abs(u.t_end - b) < CLOCK_TOL_S
+    from roplay.runtime.g2.voice.front_link import BoardFront
+
+    got = []
+    front = BoardFront(lambda k, *a: got.append(a), bind="127.0.0.1", port=0)
+    try:
+        front._heard({"k": "barge", "sid": 1, "t": 100.0, "how": "speech", "tw": 100.0}, b"", 150.0)
+        front._heard({"k": "barge", "sid": 1, "t": 101.0, "how": "speech"}, b"", 151.0)
+    finally:
+        front.close()
+    assert [a[1] for a in got] == [150.0, 151.0]
+
+
 def test_sidecar_request_uses_a_locked_voice_only_when_its_reference_exists(tmp_path, monkeypatch):
     from roplay.voice import voice_lock
     from roplay.voice.backends.tts_sidecar import SidecarTTS
