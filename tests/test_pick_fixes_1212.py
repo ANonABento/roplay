@@ -163,3 +163,25 @@ def test_the_holding_term_prefers_the_centre_of_mass_for_a_heavy_item():
     assert heavy[0] == 0.0 and heavy[0] < heavy[1] < heavy[2]
     assert heavy[2] > 0.5 and light[2] < 0.05  # a full can held 40 mm up costs as much as a reach margin; empty: nothing
     assert 0 < info["slip_share"] < 1
+
+
+# --- the scorecard's follow-up (12-12): a gate stop in the drop names the grip ------------------------------------
+def test_a_stop_during_the_drop_still_names_the_grip_so_the_next_try_runs(monkeypatch):
+    """12-12 scorecard, clear bottle at L07: the gate stopped a drop at its release (a finger link on the bottle).
+    The stop came out of the run as a bare "stopped" with no grip, so rehearse_grips took it for "no grip was even
+    planned" and tried neither the drop at the bin's opening nor the next grip."""
+    import roplay.sim.skills as SK
+    from roplay.robot.interface import Interrupted
+    from roplay.sim.rehearse import rehearse
+
+    r, _, _ = _skills()
+
+    def stopped(self, obj, *a, **k):
+        raise Interrupted("rehearsal gate: touched: gripper_r_outer_link2|cube_0 -0 mm (needs 0) at discard:release", 0.0)
+
+    monkeypatch.setattr(SK.SimSkills, "discard", stopped)
+    j = json.loads(SNAP.read_text())["joints"]
+    out = rehearse(r.scene, "cube_0", {k: v for k, v in j.items() if "_arm_" in k or "_body_" in k or "_head_" in k},
+                   arms=["right"])
+    assert not out["ok"] and "discard:release" in out["why"]
+    assert out["pick"]["data"]["grip"], out.get("pick")  # the grip it ran with: the next try can avoid it

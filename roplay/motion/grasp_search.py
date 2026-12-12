@@ -1200,8 +1200,10 @@ class GraspSearch:
                 # the finger fit's back-out into the score: a grip it had to back far out of the hand holds the item at
                 # the fingertips (twin 12-08 can: 38 mm back, it squeezed out at every tilt); the planner checks those
                 # last too (GrabPlanner.plan_with: back_m > FIT_BACK_PREFER after the rest)
+                # A grip the floor kept short of the hold line (fingers.Fit.out_front_m) pays the same way for how much
+                # wider the item is in front of where the fingers hold: it, too, has the item toward the fingertips
                 for i, o in chunk:
-                    score[i] -= W_BACK * o.back_m / BACK_REF
+                    score[i] -= W_BACK * (o.back_m + o.out_front_m) / BACK_REF
             chunk.sort(key=lambda t: -score[t[0]])
             for i, o in chunk:
                 built.append((i, o, self._exact_one(o, i, C, Q, T, chains, qpos, item, base_pose, center_world, grip,

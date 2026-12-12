@@ -369,3 +369,28 @@ def test_the_hold_line_leaves_flat_faces_alone(fp):
             assert fit_grip(fp, pts, side) == a
     finally:
         fp.hold_depth = hold
+
+
+def test_a_grasp_the_floor_holds_back_keeps_its_hold_line_shortfall(fp):
+    """12-12 scorecard: a 40-46 mm ball on the table. The gripper's gap to the table backs every grasp 18-34 mm out
+    (back_min), so no depth puts the ball's widest 25 mm behind the tips; the hold line refused every side and top
+    grip and the ball (11/18 before) went to 5/18. Such a grasp is kept at the deepest the floor allows, with its
+    shortfall (out_front_m, ranked like backing out); with no floor in the way the hold line is as before."""
+    from roplay.motion.fingers import fit_grip, item_points
+
+    d = 0.046
+    pts = item_points(np.zeros(3), (d, d, d), 0.0, roundness=(1.0, 1.0)) @ TOP_DOWN  # a ball, top grip at its centre
+    hold = fp.hold_depth
+    assert hold > 0.0
+    f, why = fit_grip(fp, pts, 0.005, back_min=0.018)
+    assert f is not None, why
+    assert f.back_m >= 0.018 - 1e-9 and f.out_front_m > 0.001  # short of the line, and says by how much
+    fp.hold_depth = 0.0
+    try:
+        f0, _ = fit_grip(fp, pts, 0.005, back_min=0.018)
+    finally:
+        fp.hold_depth = hold
+    assert f0 is not None and f0.back_m == f.back_m and f0.out_front_m == 0.0  # the same depth as with no hold line
+    # no floor in the way: a grasp that misses the line is never kept short of it (pushed in, or refused)
+    g, _ = fit_grip(fp, pts, 0.005)
+    assert g is None or g.out_front_m == 0.0

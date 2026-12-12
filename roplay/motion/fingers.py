@@ -362,6 +362,10 @@ class Fit:
     engage_m: float  # how much of the pads' length overlaps the item at contact
     side_m: float  # the side clearance asked for (each finger, every depth)
     slack_m: float  # the smallest side clearance it got (>= side_m)
+    # how much wider (m) the item is in front of the hold line than on it, where that is kept (0: the line is met).
+    # Only a grasp the floor holds back (back_min > 0) keeps it: deeper is refused anyway, so no depth meets the line
+    # (fit_grip); the grasp search ranks it after the grips that meet it (grasp_search.W_BACK)
+    out_front_m: float = 0.0
 
 
 def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0):
@@ -518,14 +522,14 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
             f["out_front"] = bands[key]
         return b, (f, w)
 
-    def fit(f, b, back: float) -> Fit:
+    def fit(f, b, back: float, out_front: float = 0.0) -> Fit:
         p, n = fp.faces(f["open_m"])
         ip, ineg = b
         present = np.isfinite(ip) & np.isfinite(ineg)
         slack = float(min(np.where(present & np.isfinite(p), p - ip, np.inf).min(),
                           np.where(present & np.isfinite(n), n - ineg, np.inf).min()))
         return Fit(open_m=f["open_m"], back_m=float(back), stall_m=f["stall_m"], contact_z=f["contact_z"],
-                   engage_m=f["engage_m"], side_m=side, slack_m=slack)
+                   engage_m=f["engage_m"], side_m=side, slack_m=slack, out_front_m=float(out_front))
 
     shallow = ""  # set when a depth failed only because the item's widest stuck out in front of the hold line
     for back in np.arange(b0, back_max + 1e-9, BACK_STEP):
@@ -536,10 +540,17 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
         if f["narrow"]:
             why = "the fingers would close on a narrower part of it than its widest (it squeezes out)"
             continue
+        floor_bound = False
         if f["out_front"] > HOLD_WIDE_TOL:
             why = shallow = (f"its widest part sits in front of where the fingers hold ({f['out_front'] * 1e3:.0f} mm "
                              f"wider than {fp.hold_depth * 1e3:.0f} mm behind the tips): a squeeze pushes it out")
-            break  # backing out only moves it further out
+            if b0 <= 0:
+                break  # backing out only moves it further out (deeper is tried below)
+            # the gripper's gap to what the item stands on (back_min) holds it back here: no depth meets the line (a
+            # deeper grasp is refused by the ghost check / IK anyway; 12-12 scorecard: a 40 mm ball on the table had
+            # no side or top grip at all). Kept at the deepest the floor allows, with its shortfall (out_front_m),
+            # ranked after the grips that meet the line; the rehearsal judges the hold
+            floor_bound = True
         if not f["on_pad"] and f["edge"]:
             why = (f"closing, the finger roots meet it {-(f['contact_z'] - fp.tip_z(f['stall_m'])) * 1e3:.0f} mm "
                    f"in from the tips before the pads do")
@@ -547,7 +558,7 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
         if f["engage_m"] < fp.pad_min_engage - 1e-9:
             why = f"only {f['engage_m'] * 1e3:.0f} mm of pad on it"
             break  # backing out further only leaves less
-        return fit(f, b, back), ""
+        return fit(f, b, back, f["out_front"] if floor_bound else 0.0), ""
     if shallow and b0 <= 0:
         # the item goes deeper into the hand instead (the grasp point moved forward along the approach: a negative
         # back), as little as needed, while the open faces still clear it by `side` (not when back_min keeps the

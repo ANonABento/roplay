@@ -515,6 +515,10 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         out = run_pick_place(r, sk, item, home, merge_lift=merge_lift)
     except Interrupted as e:  # the early stop outside a skill's own handling (the look, the way home)
         out = {"item": item, "ok": False, "why": f"stopped: {e}"}
+        grip = getattr(sk, "planned_grip", None)
+        if grip:  # (the grip it ran with: rehearse_grips tries the drop at the opening / the next grip, 12-12 scorecard:
+            # a gate stop at a low drop's release named no grip, so neither was tried)
+            out["pick"] = {"status": "stopped", "say": f"stopped: {e}", "data": {"grip": grip}}
     except SafetyViolation as e:
         # the twin's own safety check refused a command this plan would send: a refusal of this grip (the
         # real arm never runs it), not a crash -- rehearse_grips plans again without it

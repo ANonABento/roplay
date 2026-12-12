@@ -74,6 +74,9 @@ class GripOption:
     # the side clearance the fit really planned with (m a side): 2 sigma, or less where 2 sigma didn't fit the
     # opening and the fit relaxed it toward side_min (MOT-05: logged with the pick, grasp_pose `side_m`)
     side_m: Optional[float] = None
+    # how far short of the hold line the fit had to stay (m; fingers.Fit.out_front_m): > 0 only where the floor gap
+    # kept the grasp from going deeper; the grasp search ranks it like backing out
+    out_front_m: float = 0.0
 
     def rotation(self) -> Optional[np.ndarray]:
         """Gripper rotation (base_link frame) held through the waypoints: z = approach, y =
@@ -1278,6 +1281,7 @@ class GrabPlanner:
                 o.waypoints = [Waypoint(p.copy(), None if a is None else a.copy(), c) for p, a, c in r[1]]
                 o.open_m, o.stall_m, o.back_m = r[2][:3]
                 o.side_m = r[2][3] if len(r[2]) > 3 else None
+                o.out_front_m = r[2][4] if len(r[2]) > 4 else 0.0  # (> 0: short of the hold line, the floor's doing)
                 o.width_std = wstd
                 kept.append(o)
         return kept, why
@@ -1367,7 +1371,7 @@ class GrabPlanner:
         a = Rb[:, 2]
         return ("fit", tuple((np.array(np.asarray(wp.pos, float) - f.back_m * a, float),
                               None if wp.approach is None else np.array(wp.approach, float), wp.cone_deg) for wp in wps),
-                (float(f.open_m), float(f.stall_m), float(f.back_m), float(used)))
+                (float(f.open_m), float(f.stall_m), float(f.back_m), float(used), float(f.out_front_m)))
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
