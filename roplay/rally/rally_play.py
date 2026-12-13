@@ -411,6 +411,7 @@ def _glide_fast(rally: Rally, lim: Limits, drive: Drive, target: Dict[str, float
 
 CORRECT_M = 0.02  # m: re-aim the contact when the prediction moves this much
 CORRECT_MIN_S = 0.06  # s before contact: no more corrections (too late to move smoothly)
+CORRECT_PARTIAL = None  # P2 twin option: shares of a refused re-aim to try, e.g. (0.6, 0.35) (None: all or nothing)
 
 
 class _Offset:
@@ -474,31 +475,48 @@ def _correct(rally: Rally, lim: Limits, plan: SwingPlan, off, ekf, now: float):
                                     iters=150, rounds=2)
     if not ok:
         return refuse("no IK")
-    target = {j: cur[j] + (q_new[j] - q_hit_now[j]) for j in rally.names}
     start = off.at(now) if off is not None else {j: 0.0 for j in rally.names}
-    new = _Offset(now, t_hit, start, target)
     # the corrected swing must pass the same checks: limits, gate -- and stay inside the arm's speed
     # and acceleration (a big change is fine early, not late)
-    dt, t, prev, prev_v = 0.01, now, None, None
     body = not getattr(rally, "_study_no_body_check", False) and hasattr(rally, "body_gap")
     need = body_need(rally, q_at(now)) if body else None
-    while t <= plan.t_end:
-        q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
-        if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
-            return refuse("gate / limits")
-        if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
-            return refuse("robot body")
-        if prev is not None:
-            v = {j: (q[j] - prev[j]) / dt for j in rally.names}
-            if max(abs(x) for x in v.values()) > lim.vel * 1.05:
-                return refuse("speed")
-            if prev_v is not None and max(abs(v[j] - prev_v[j]) / dt for j in rally.names) > lim.acc * 1.3:
-                return refuse("acceleration")
-            prev_v = v
-        prev = q
-        t += dt
+
+    def fails(new):
+        dt, t, prev, prev_v = 0.01, now, None, None
+        while t <= plan.t_end:
+            q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
+            if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
+                return "gate / limits"
+            if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
+                return "robot body"
+            if prev is not None:
+                v = {j: (q[j] - prev[j]) / dt for j in rally.names}
+                if max(abs(x) for x in v.values()) > lim.vel * 1.05:
+                    return "speed"
+                if prev_v is not None and max(abs(v[j] - prev_v[j]) / dt for j in rally.names) > lim.acc * 1.3:
+                    return "acceleration"
+                prev_v = v
+            prev = q
+            t += dt
+        return None
+
+    # P2 (12-13, twin option; CORRECT_PARTIAL None = today's): a re-aim refused whole is tried again at these
+    # shares of the move (largest first), each through the same checks -- part of the way is better than none
+    shares = (1.0,) + tuple(CORRECT_PARTIAL or ())
+    why0 = None
+    for share in shares:
+        target = {j: cur[j] + share * (q_new[j] - q_hit_now[j]) for j in rally.names}
+        new = _Offset(now, t_hit, start, target)
+        why = fails(new)
+        if why is None:
+            break
+        why0 = why0 or why
+    else:
+        return refuse(why0)
     rally.corrections = getattr(rally, "corrections", 0) + 1
     stats["accepted"] = stats.get("accepted", 0) + 1
+    if share < 1.0:
+        stats[f"accepted at {share:g} of the move"] = stats.get(f"accepted at {share:g} of the move", 0) + 1
     return new
 
 

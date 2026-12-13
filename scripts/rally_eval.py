@@ -325,6 +325,8 @@ def one_seed_lowcap(args):
         if a.get("off_centre"):  # P2 (12-13, twin): contact up to this far off the blade centre
             lc.off_centre = float(a["off_centre"])
             lc.off_mode = a.get("off_mode") or "fallback"
+        if a.get("correct_partial"):  # P2 (12-13, twin): a refused late re-aim tried again at these shares of the move
+            rp.CORRECT_PARTIAL = tuple(float(x) for x in a["correct_partial"])
         if a.get("replan_near"):  # P2 (12-13, twin): re-plans prefer contact poses near the current plan's
             lc.replan_near = float(a["replan_near"])
         if a.get("shape") == "human":  # run 3 stage 5: human-shaped backswing / follow-through
@@ -758,6 +760,7 @@ def main():
     ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
     ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
     ap.add_argument("--off-centre", type=float, default=None, help="lowcap mode (P2, twin): meet the ball up to this far (m) off the blade centre in the face plane (default: the centre)")
+    ap.add_argument("--correct-partial", type=float, nargs="+", default=None, help="lowcap mode (P2, twin): a late re-aim refused whole (speed / acceleration / gate) is tried again at these shares of the move, largest first, through the same checks (default: all or nothing)")
     ap.add_argument("--replan-near", type=float, default=None, help="lowcap mode (P2, twin): a re-plan ranks options by score + this x the contact pose's joint change from the current plan's (per 0.3 rad; default 0 = by score)")
     ap.add_argument("--off-mode", choices=["fallback", "always"], default=None, help="lowcap mode (P2): off-centre points only where the centre is out of reach (fallback, default) or always tried")
     ap.add_argument("--replan-until", type=float, default=None, help="lowcap mode (run 7, twin): no full re-plan closer to contact than this (s; default 0.15)")

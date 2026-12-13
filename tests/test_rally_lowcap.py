@@ -96,3 +96,39 @@ def test_off_centre_points_and_their_jacobian():
         b[j] -= eps
         fd = (point(a) - point(b)) / (2 * eps)
         assert float(fd @ n) == pytest.approx(float(J[:, i] @ n), abs=2e-3)
+
+
+@pytest.mark.slow
+def test_partial_re_aim_stays_inside_the_limits(monkeypatch):
+    """P2 twin option rally_play.CORRECT_PARTIAL: a late re-aim refused whole is retried at a share of the move
+    through the same checks; rallies with it take some partial re-aims, every command step stays under the cap,
+    no faults, the clearances hold. Off by default."""
+    assert rp.CORRECT_PARTIAL is None
+    monkeypatch.setattr(rp, "CORRECT_PARTIAL", (0.6, 0.35))
+    cap = 1.5
+    tw = RallyTwin(seed=7, vel_override=cap, stand_name="rally_stand", contact="published")
+    tw.rally_mode, tw.rally_spread = True, 0.15
+    r = tw.rally
+    r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
+    r.predictor, r.ball_prm = "spin", tw.scene.air
+    LowCapStroke(r).install()
+    steps = []
+    tick0 = r.on_tick
+    prev = {"q": None}
+
+    def tick(now):
+        tick0(now)
+        q = np.array(tw.robot.commanded_positions(r.names))
+        if prev["q"] is not None:
+            steps.append(float(np.abs(q - prev["q"]).max()) * r.rate)
+        prev["q"] = q
+
+    r.on_tick = tick
+    lim = Limits(0.93 * cap, 25.0, 600.0)
+    for _ in range(6):
+        rp.play_rally(r, lim, max_hits=3)
+    st = getattr(r, "correct_stats", {})
+    assert sum(v for k, v in st.items() if k.startswith("accepted at")) >= 1, st
+    assert max(steps) <= cap + 1e-6
+    assert tw.robot.health() == []
+    assert tw.min_table_clear >= r.cfg.table_clearance_m and tw.min_net_clear >= r.cfg.net_clearance_m
