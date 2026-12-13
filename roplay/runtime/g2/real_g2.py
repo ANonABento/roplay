@@ -934,6 +934,9 @@ class RealG2:
             pass
         self._record("arm_stopped", why=f"{type(e).__name__}: {e}", by=who)
         self.say_log(f"[real] arm STOPPED ({type(e).__name__}): {e}" + (f" -- gate closed by {who}" if who else ""))
+        guard = getattr(self, "guard", None)
+        if guard is not None:  # an abort (STOP, a lost dead-man, frozen joints, a trip): the payload back to 0 kg
+            guard.payload_zero(f"stopped: {type(e).__name__}")
 
     def _let_go(self) -> None:
         """A stop: the stream ends and another process (RESET's home.py) may move the arm now."""

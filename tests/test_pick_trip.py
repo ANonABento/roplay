@@ -219,6 +219,26 @@ def test_payload_back_to_zero_on_any_abort(exc):
     assert port.calls == [("right", 0.37), ("right", 0.0)] and g.payload_kg["right"] == 0.0
 
 
+def test_realg2_a_console_stop_mid_hold_sets_the_payload_back_to_zero(trig):
+    """A STOP is turned into a failed receipt inside the skills (no exception reaches the span): RealG2's own stop
+    handling resets the payload."""
+    _, gate, make = trig
+    arm, robot = make()
+    port = Port()
+    robot.guard.port = port
+    item = robot.scene.items[0].name
+    with pytest.raises(Exception, match="STOP"):
+        with robot.pick_span("pick"):
+            robot.on_activity(f"pick:close:{item}")
+            robot.command_end_effector("right_tool", [-0.785])
+            robot.command_end_effector("right_tool", [-0.2])
+            robot.on_activity(f"pick:lift:{item}")
+            gate.stop("console STOP")
+            _stream(robot)
+    assert port.calls[0][1] > 0 and port.calls[-1] == ("right", 0.0)
+    assert robot.guard.payload_log[1]["why"].startswith("stopped: ")
+
+
 def test_payload_on_a_trip_mid_carry_goes_to_zero_before_the_exception():
     port = Port()
     g, st, *_ = _guard(port=port)

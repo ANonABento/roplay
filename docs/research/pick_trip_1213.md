@@ -61,7 +61,8 @@ the pick path. `RealG2` owns a `pick_guard.PickGuard`:
 - **Back to 0 kg:**
   - on any gripper command that opens: the drop's release, a miss, a put-back;
   - on a trip, before the exception goes up;
-  - when a span ends by an exception: STOP, a safety refusal, a stop word, an error;
+  - on an abort: a span ending by an exception (a safety refusal, an error), and any stop RealG2 handles itself
+    (console STOP, a lost dead-man, frozen joint readings: `_stopped_by`);
   - at RealG2's start, whatever a previous process left;
   - on RESET (`home.py go`) and on `vendor_safety clear`.
 - **A failed set** is logged, and the pick goes on. 0 kg is the more sensitive side.
@@ -160,8 +161,11 @@ detection itself is `vendor_safety off`.
    - If the vendor auto-returns to the previous mode after the checkout window without an error, a trip between two
      servo segments of the same span is still seen (the baseline is the span's start). Between two spans, only the
      error / STOP check at the span's start is left.
-3. **Abort with the item in the hand.** The brief says 0 kg on any abort, and that is what it does. After a stop
-   word mid-carry the item is still held at 0 kg until the next lift sets it again. This is the more sensitive side,
-   but a held full can could then false-trip while it waits.
+3. **Abort with the item in the hand.** The brief says 0 kg on any abort, and that is what it does for STOP,
+   refusals, errors and trips, even when the item is still in the hand. This is the more sensitive side, but a held
+   full can could then false-trip while it waits.
+   A **stop word** ("wait!": the reflex hold) is not treated as an abort. The skills return "stopped" with the item in
+   the hand, and the session goes on (a put-back, or the drop), so the payload stays at the item's mass. Should a
+   stop word reset it too?
 4. **The estimate.** It is the eyes' scene mass, known before the lift. The pick's own weighing (`payload` record,
    after the lift probe) is usually better but comes later. Updating the payload to it mid-hold is not done.
