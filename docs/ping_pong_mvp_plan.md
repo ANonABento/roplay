@@ -184,9 +184,25 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   10 cm of error, 36 % over it. The lever is the last plan's age: re-plans the arm can still make.
 - H2's aborts are all the table watch's `too_close_to_table` (9-33 a cell). At cap 3.6 DM, seed 17, a paddle
   corner reached 11.2 cm over the table (limit 12); every other cell stays at 16 cm or more.
-- Running (base H2): K2 re-plan until 0.10 s, K3 0.08 s with a 1.5 cm threshold, L off-centre contact
-  (`--off-centre 0.04`, only where the centre is out of reach), M re-plans that prefer contact poses near the
-  current plan's (`--replan-near 1.0`).
+- **L, off-centre contact (`--off-centre 0.04`, only where the centre is out of reach): FAIL, stopped after the
+  1.5 cells** (gentle 55.7 % = -5.6, DM 41.7 % = -2.6). It was used in 92 of 1,106 plans, and misses rose 22 -> 30.
+  With 7-20 cm of prediction error, a contact 4 cm off the centre leaves only ~4 cm of blade on one side.
+- **K2, re-plans until 0.10 s before contact (was 0.15): no change.** The 1.5 / 2.0 cells were identical to H2. Every
+  extra re-plan in that window was refused (refusals 1,715 -> 1,999, re-plans 995 = 995): the arm can't make them.
+- The late across-the-face re-aim is refused whole far more often than it's accepted (H2 gentle c1.5: speed 616,
+  acceleration 407, gate 352 vs 361 accepted). New option `--correct-partial`: retry at shares of the move through the
+  same checks.
+- **M, re-plans ranked by nearness to the current contact pose (`--replan-near 1.0`): FAIL**, mean 47.2 % (+0.2).
+  DROPs at gentle 1.5 (-3.6), DM 3.6 (-3.0), gentle 3.6 (-5.7). Gains at DM 2.0 / 3.0 (+5.6 / +4.0).
+- **N, partial late re-aims (`--correct-partial 0.6 0.35`): FAIL**, mean 47.5 % (+0.6). Its one DROP is gentle 1.5
+  (-4.0); DM 2.0 / 3.0 are +4.3 / +4.7. The partial re-aims are taken (about 6-20 at each share per seed) and stay
+  inside the checks: 0 faults.
+- **K3, re-plans until 0.08 s with a 1.5 cm threshold: FAIL, stopped after 6 cells** (DM 1.5 -3.3, gentle 1.5 -7.0;
+  mean of 6 cells -0.3).
+- Every P2 variant scores gentle 1.5 below H2 (J2 59.0, M 57.7, N 57.3, L 55.7, K3 54.3 vs 61.3), and most score DM
+  2.0 / 3.0 above it. That looks like H2's own luck in those cells as much as the variants' effect: the gate compares
+  against one run of the base. A paired comparison (same seeds, the difference per seed) or a 2 SE rule would make
+  the gate fairer; that's your call. No P2 aim / re-plan variant has passed yet, so H2 stays the twin's best.
 
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
