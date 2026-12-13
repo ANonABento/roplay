@@ -192,7 +192,7 @@ class Drive:
             plain = self._link_clip(last, {j: last[j] + max(-step, min(step, q[j] - last[j])) for j in cmd})
             cmd = plain if not position_violations(self.rally.kin.profile, plain) else dict(last)
             self.held = getattr(self, "held", 0) + 1
-        self.last_cmd = cmd
+        self.prev_cmd, self.last_cmd = last, cmd
         self.rally._tick(cmd)
         self.prev, self.des = self.des, dict(q)
 
@@ -238,6 +238,15 @@ def smooth_stop(rally: Rally, lim: Limits, drive: Drive) -> float:
     rate (the measured one), the rate its cap envelope falls at, so the stop rides under it."""
     q, v = dict(drive.des), drive.vel()
     dt = 1.0 / rally.rate
+    lc, pc = getattr(drive, "last_cmd", None), getattr(drive, "prev_cmd", None)
+    if not drive.ff and lc is not None and pc is not None:
+        # brake from what the arm was last SENT, not the desired path: without a feedforward the command is the path,
+        # but go()'s cap / link-speed clip can hold it back, and `des` runs on ahead (12-13 twin R1 arm sweeps at
+        # NEAR: des 0.263 rad/s, sent 0.185). From `des` the stop's command chased that backlog at the clipped speed
+        # for ~100 ms after the stop word (blade 56-64 mm past it, P_BRAKE 50 mm). Same deceleration, from the state
+        # the arm is really following. (With a feedforward `des` is the path the shifted command leads by design.)
+        q = dict(lc)
+        v = {j: (lc[j] - pc[j]) * rally.rate for j in rally.names}
     t0 = rally.robot.now()
     gov = getattr(rally.robot, "speed_cap", None)
     acc = gov.decel if gov is not None else lim.acc
@@ -363,7 +372,10 @@ def _check_stop(rally: Rally, lim: Limits, drive: Drive) -> None:
 def _glide_fast(rally: Rally, lim: Limits, drive: Drive, target: Dict[str, float]) -> None:
     """Back to ready between balls: the swing limits, the stop checks every tick."""
     dist = max(abs(target[j] - drive.des[j]) for j in rally.names)
-    t0 = rally.robot.now()
+    # without a feedforward `follow` commands fn(t + LAG_S): start the path LAG_S ahead, as the swings do, or the
+    # first tick jumps LAG_S into it (12-12 twin dry run of R1 arm: a 0.315 rad/s step on a 0.28 glide, over the
+    # robot's 0.3 near cap -> the person_near check stopped it, "speed cap back to near")
+    t0 = rally.robot.now() + (0.0 if drive.ff else LAG_S)
     seg = Segment(t0, t0 + max(0.15, lim.min_time(dist)), [dict(drive.des), dict(target)])
     while rally.robot.now() < seg.t1 + 0.05:
         _check_stop(rally, lim, drive)
