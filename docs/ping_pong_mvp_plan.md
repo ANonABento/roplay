@@ -1,0 +1,208 @@
+# Ping pong: plan to a playable MVP (12-11)
+
+Replaces the ladder in `docs/research/ping_pong.md` section 5 and the "Recommended plan" in
+`docs/research/ping_pong_rally.md` section 6 as the plan of record. The research docs and run reports
+(`PINGPONG_REPORT_*.md`) stay as the evidence.
+
+## The MVP, defined
+
+**You stand across a real table and rally with the G2.** You feed easy forehand balls (gentle topspin / flat, to a
+called zone); the robot returns them over the net, onto your half; you play them back. Every point is recorded.
+
+| bar | twin (10 seeds x 30 balls) | robot (one session) |
+|---|---|---|
+| clean returns of a gentle aimed feed | >= 60 % | >= 50 % of 50 balls |
+| rallies of 3+ robot hits | >= 1 in 4 rallies | >= 5 in a session |
+| safety | 0 faults, 0 gate breaks, person rule held | same, every STOP holds within 0.4 s |
+| paddle kept in the hand | 0 lost of 10 seed-runs | 0 turns > 5 deg in a session |
+| data | n/a | every point logged and replayable in the twin |
+
+Out of the MVP: backhand, smashes, spin reading off the person's stroke, footwork / base motion, serves by
+the robot, personas talking mid-rally (between points only, as today).
+
+## Where we are (12-11)
+
+- **Twin.** Full stack exists in `roplay/rally/` (14k lines): stereo ball eye, spin-aware predictor, planner +
+  swing library, safety gate, natural stance, grip-slip model, GPU batch twin (`WarpRally`, ~15k points/s).
+  Best clean returns: **~45-65 % gentle / ~50 % DeepMind shots at 1.5-2.0 rad/s** (runs 4, 7, 8; run 8's
+  sleeved grip B ~30 % mean over caps 1.0-2.0). 
+- **What caps returns today, in order** (runs 4-8 + the Warp learning study):
+  1. **Contact prediction**: 7 cm median miss, 22 cm on missed balls; 19 % of last plans come from < 6 frames.
+     Strokes with < 10 cm error return ~85 %, the rest ~29 %.
+  2. **The arm refuses late re-plans** ("run-up: not enough time") -- a speed + acceleration problem.
+  3. **Holding the paddle**: every friction-only grip loses it; the V-matched TPU sleeve holds (spec ready).
+  4. One stance (24 % of a realistic mix out of reach) -- fine for an aimed MVP feed.
+- **The arm in the twin is not the robot.** One scalar cap for every joint, position actuators at a guessed
+  kp 2000 ("vendor gains not measured"), lag 77-178 mrad at 1.0-3.0 rad/s that nobody has checked on hardware.
+- **The arm on the robot.** NEAR cap 0.3; evidence ceiling **2.0 rad/s** (12-08 stop tests: 1.0 / 1.5 / 2.0 stop in
+  0.16 / 0.29 / 0.40 s). The maker's own numbers (vendor envelope 12-12): planning limits **3.6-4.7 rad/s,
+  17.4 rad/s^2 (j4 20)**, servo bound 1.2x that, factory gestures actually run at 3-4.8 rad/s / 20-25 rad/s^2,
+  firmware 7.33 rad/s. The stop-test ramp may now go to each joint's rating (j1-2 3.9, j3-4 3.6, j5-7 4.7).
+- **Robot ping pong so far:** none with a ball. Rung 0 (zone game) is scripted and twin-rehearsed; shadow swings at
+  1.0 / 1.5 / 2.0 are planned (run 8). TPU sleeve printed (12-11); table + net on hand, robot not yet moved to it.
+- **Human opponent in the twin:** hand-made capsules posed from keypoints (`roplay/rally/human.py`). To replace.
+
+## Phases
+
+Each phase ends on a measurable gate. Twin phases run on this 5090 desktop (32 GB); robot phases follow the
+existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, stop words) -- no change there.
+
+### P0. Baseline on this machine (0.5 day)
+- Venv `~/roplay_agents/.venv`, DeepMind shots file in `data/pingpong/`, `pytest tests/test_rally*.py` green.
+- **One scorecard**: `rally_eval` clean judge, gentle + DM, 10 seeds x 30, at 1.0 / 1.5 / 2.0, grip B + sleeve,
+  the run-8 configuration. Every later change is compared to this table (merge rule: no cell drops > 1 SE).
+
+### P1. Make the twin arm the real arm (2-3 days) -- *the arm-speed work*
+1. **Per-joint limits from the maker**: replace the scalar `vel_override` with per-joint velocity / acceleration
+   limits (vendor planning limits, `gesture_envelope` in the profile), capped by a session ceiling. Twin-only, as today.
+2. **System ID from real logs** (no new robot time): commanded vs measured joints from the 12-08 stop tests (1.0 / 1.5 /
+   2.0 rad/s, with and without lookahead), the 12-12 vendor-gesture plays (3-4.8 rad/s) and the A1 pick runs. Fit per
+   joint: kp / kv (or a first-order servo + dead time), torque limits, braking. Bar: twin replay of each log within
+   10 mrad RMS and 10 ms lag of the robot; braking distance within 15 %.
+3. **Re-run the speed sweep with the matched arm**: caps 1.0 / 1.5 / 2.0 / 2.5 / 3.0 / vendor (per joint), accel
+   5 / 10 / 17 / 20 rad/s^2. Output: returns, lag, stop distance, torque headroom, gate breaks per cell -> the cap
+   we ask the robot for. Run 4 found "3.0 buys nothing" -- but with a guessed arm and a planner tuned at 1.0; the
+   question now is whether speed + accel lets the planner **accept later re-plans** (lever 2), which is where the
+   prediction error is smallest.
+
+**P1 progress (12-11):**
+- Real arm vs twin arm at speed (`scripts/analysis/rally_arm_match.py`, the 12-08 stop-test traces, right j1 + j4):
+  the real arm trails its command 76-82 ms at 1.0 rad/s, 86-88 at 1.5, 92-100 at 2.0, and overshoots (peaks 2.1-2.7
+  rad/s on a 2.0 command). The twin as built trails 50-68 ms at every speed (RMS 8-12 / 21-25 / 34-46 mrad off).
+- Fit at speed (`roplay/rally/arm_dyn.py ARM_RESPONSE_FAST_1208`: j1 40 ms + kv 16, j4 70 ms + kv 4; j2 / j3 borrow
+  j1, wrists keep the slow fit): lag within 2-10 ms at every cap, RMS 4-7 / 10-12 / 13-28 mrad. Opt-in:
+  `rally_eval --arm-response fast`. Open: the 2.0 overshoot; j2 / j3 / j5-7 never recorded at speed (R3 records them).
+- The planner already assumes 25 rad/s^2, above the maker's planning limit (17.4; servo bound 20.9): the matched
+  sweep runs at 17.4.
+- With the matched arm, joint 3 touches its torque limit at cap 2.0 (1.37x URDF, 11 ticks in one seed): watch it.
+- Scorecard: `scripts/rally_scorecard.sh LABEL` (frozen protocol, 10 seeds) + `scripts/analysis/rally_scorecard.py`
+  (table, merge verdict vs `--base`). Baseline: `out/ping_pong/scorecard/baseline_1211/`.
+
+**P0 baseline + P1 sweep (12-11/12, 10 seeds x 30 balls per cell, clean returns, gentle / DM):**
+
+| arm, planner accel | 1.0 | 1.5 | 2.0 | 2.5 | 3.0 | 3.6 |
+|---|---|---|---|---|---|---|
+| as built, 25 (baseline) | 8.3 / 12.7 | **54.3 / 39.3** | 44.0 / 37.0 | | | |
+| real lag, 25 | | 40.3 / 27.0 | 31.7 / 27.7 | | | |
+| real lag, 17.4 (vendor) | 12.3 / 11.3 | **42.3 / 30.3** | 33.0 / 25.0 | 31.0 / 27.3 | 28.0 / 23.3 | 38.3 / 29.3 |
+
+- **The as-built twin was optimistic by ~12 points.** With the real arm's lag the best cell (gentle, 1.5) drops
+  54 -> 42 %; rallies of 3+ hits 12.5 -> 2.7 %. Misses go to net_or_wide and missed: strokes land late.
+- **More speed does not buy returns with today's planner.** 1.5 is the best cap; 2.0-3.0 are worse (more no-swings
+  and smooth stops near the table), 3.6 recovers to 38 % but not past 1.5. The vendor accel (17.4 vs 25) costs ~nothing.
+- **Why: the rally planner does not compensate the lag.** On the robot, RealG2 turns command lookahead on above
+  0.5 rad/s (`speed_classes.lookahead_above_rad_s`), so the twin with the real lag and no lead is pessimistic. Next:
+  the lead in the rally twin (as RealG2 does it), then the planner timing its contact against the lagged arm; re-run
+  this table. Until then the MVP speed target is **1.5 rad/s** (already stop-tested on the robot, no ceiling raise).
+- Open: "too_fast" holds (balls > 6.5 m/s) appear only with the real lag (~45 per cell): the person's replies to
+  the robot's lagged returns come back faster. Check before trusting rally-length numbers.
+
+**P1, why a higher cap did worse (12-12):**
+- Three confounds in the sweep above: (1) each cap had its own ready pose (1.5 and 3.6 share `stroke41`, and are
+  the two best); (2) the push-speed grid and its speed penalty scale with the cap (`lowcap.SCALES * vmax`, score
+  `/ vmax`); (3) **the in-swing table backstop (`rally_play._check_stop`) stops a fast swing for its lag**: it
+  stops when the measured paddle is > 3 cm under where the plan has it *this tick* and dropping. An arm 80-100 ms
+  behind its commands is always > 3 cm under a fast stroke that has turned back up, so it stops swings with the
+  paddle 16-50 cm over the table (limit 12, median 27). Proof: same cap 1.5, same ready pose, only a weaker speed
+  penalty (`--push-ref 1.5`, faster pushes) -> 8 -> 136 smooth stops, returns 42 -> 15 % (`p1_D_superset_ff`);
+  with RealG2-style lead it is worse (`des` is the command, 85 ms ahead: `p1_E_superset_lead`, 18 % mean).
+  The paddle never went under 15.6 cm in any of those runs.
+- A braking-distance rule doesn't work at speed: at 3.6 rad/s the paddle closes at ~3 m/s and needs ~0.5 m to stop
+  (0.1 s dead + 0.2 s braking at 17.4 rad/s^2). At speed the plan, not a stop, keeps the paddle off the table, so
+  the watch has to judge the arm against its plan.
+- Fix (twin opt-in, `rally_eval --table-watch window`, `rally_play.TABLE_WATCH`): the same 3 cm rule against the
+  plan's lowest clearance over the last 0.12 s (+ the lead without a feedforward), i.e. lag-compensated. The floor
+  (12 + 2 cm and closing) is unchanged. Smoke (cap 3.6, 2 seeds): 15 -> 3 stops, paddle min 16.2 cm, 0 faults.
+  **This touches the robot's table backstop: the default stays "lag" until you OK it for the robot.**
+
+**P1 sweep with the window watch (12-12 night; 10 seeds x 30 balls, clean returns gentle / DM, real-lag arm, accel
+17.4, one ready pose for every cap; base = `p1_fast_acc17`):**
+
+| config | 1.5 | 2.0 | 3.0 | 3.6 | mean | merge |
+|---|---|---|---|---|---|---|
+| G: window, twin feedforward | 46.7 / 34.0 | 39.7 / 34.3 | 33.7 / 30.7 | 34.7 / 27.0 | 35.1 | FAIL (3.6 gentle -3.6) |
+| **H: window, RealG2-style 85 ms lead** | 47.3 / 37.0 | **48.0 / 36.3** | 38.3 / 34.0 | 39.3 / 29.0 | **38.6** | **PASS (+7.5)** |
+| I: window, feedforward, push ref 1.5 | 47.0 / 36.0 | 39.7 / 34.7 | 38.7 / 32.0 | **46.7 / 35.0** | 38.7 | PASS (+7.5) |
+| F: H + 9 m/s ball-speed rule (twin what-if; base H) | 48.0 / 39.7 | **50.0 / 41.0** | 42.0 / 34.3 | 43.7 / 33.7 | **41.5** | PASS vs H (+2.9) |
+
+- 0 faults, 0 paddles lost; the measured paddle never under 13.8 cm over the table (limit 12) in any cell.
+- **The lag-blind table watch was the main thing a higher cap paid for.** With it fixed, 2.0 = 1.5 (H) and, with the
+  cap-independent push grid (I), 3.6 = 1.5 within one SE: a faster arm no longer does worse.
+- **Speed doesn't buy returns yet**: the misses left are aim (net_or_wide 50-90 a cell), no_swing (no contact point
+  reachable in time: 40-90) and plain misses -- P2's work (aim, prediction, later re-plans), not the arm's.
+- Not yet run: H + push ref (the two together).
+- **The 9 m/s ball-speed rule (F) is worth +2.9 on H** (every cell up, none down): letting the planner treat
+  faster balls as playable buys returns at every cap. Twin-only what-if: the robot's rule is unchanged; it moves
+  to the robot only with your OK, after R3's shadow swings.
+- H's aborts are all `too_close_to_table` and grow with the cap (gentle 11 / 22 / 31 / 26), median 17-29 cm
+  over the table, paddle never under 13.8 cm. Likely the 85 ms pure-time lead cutting the corner at a fast
+  stroke's bottom (the arm really is > 3 cm under every recent plan pose): the fix is a better follower, not a
+  looser watch. (G, with the feedforward, has fewer at 3.0 / 3.6: 19 / 14.)
+- Interim MVP speed target stays **1.5 rad/s** (stop-tested); 2.0 costs nothing in the twin and is the first
+  R2 step up.
+
+### P2. Twin stack to the MVP bar (4-6 days, parallel on the GPU)
+- **Late re-plans** at the P1 speed: commit the stroke from the newest prediction up to ~80-120 ms before contact.
+- **Prediction**: plan off the blade centre (run 7's next step); a bounce model fitted to the real table (R1 tosses);
+  test the 60 Hz what-if only if the Thor can deliver it.
+- **Stroke**: keep the planner; retrain the Warp residual (contact timing / point / face / push) at the new speed, CPU
+  twin judges.
+- **Rally loop**: the twin person plays the robot's return back (DM shot prior from the landing point), so "3+ hits"
+  is measured, not inferred.
+- Gate: the MVP twin bar above, 10 seeds.
+
+### P3. Human opponent (1-2 days, parallel with P1/P2)
+- Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
+  (procedural strokes, DM-aligned shots, video-lifted pose) by IK on its joints.
+- Used for: renders, synthetic stereo footage for the ball eye / person watch, the person rule (reach distance).
+  Gate: the ball eye and person watch scores on the new renders within 2 points of the old ones (or better), and
+  your OK on how it looks.
+
+### P4. Robot bring-up (2-3 robot sessions; each step needs your go)
+| step | what | pass |
+|---|---|---|
+| R0 sensors | `play_rally_robot.py check / sensors`: stereo calibration, ball eye on real frames, real latency camera -> plan | ball seen in >= 90 % of frames in flight; latency measured |
+| R1 table + ball | 20 tosses: bounce fit of the real table, rubber | twin bounce model refitted |
+| R2 speed | stop-test ramp to the P1 cap (`stop_test.py --ramp`, 2.5 / 3.0 / ...), evidence entered, ceiling raised in code with it | every stop <= 0.4 s |
+| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (run 8 list), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms |
+| R4 zone game | rung 0 with balls (20 points) | ball stopped >= 90 %, 0 faults |
+| R5 returns | gentle aimed feed, 50 balls | >= 50 % clean returns |
+| R6 rally | free gentle rally | MVP bar |
+
+Every robot point goes straight into the twin (P5) the same evening: the gaps found are the next P1 / P2 work.
+
+### P5. Data from every point (build during P2, used from R0)
+- Per point: stereo frames (or crops around the ball), ball track + predictions with timestamps, planned vs commanded
+  vs measured joints at 100 Hz, paddle pose, outcome label (auto from the tracker, operator can correct in the
+  console), the person's pose track. One episode format with the factory recorder (`roplay/factory/episodes/`).
+- A replay tool: real point -> twin (same ball, same commands) -> where the twin and the robot disagree.
+- This is the dataset for the next stage: learned strokes / a policy, better spin reading, backhand, longer rallies.
+
+## Decisions (user, 12-11)
+1. **Speed: the twin decides.** P1 matches the twin arm to the maker's limits and the robot logs, sweeps 2.0 -> 4.7
+   rad/s; the robot is asked only for the cap that buys returns, proven by the stop-test ramp (R2), the user across
+   the table (>= 2 m from the shoulder).
+2. **Human model: CMU humanoid + skin** (options below): CMU first, then a CC0 body mesh as its `<skin>`.
+3. **Priority: side track.** Twin phases P0-P3 and P5's tooling now; robot steps R0-R6 queue after demo 1.
+4. **Hardware:** TPU sleeve printed (record its bore; R3 checks the fit). Table + net on hand; the robot has to be
+   moved to it (a robot-day setup item before R0).
+
+## Human model options (researched 12-11)
+No official MuJoCo model looks like a real person: every MJCF human is capsules or a skeleton / muscle model. The
+only clean way to a realistic look is MuJoCo's `<skin>` (a skinned mesh bound to the body tree; visual only, drawn by
+the normal offscreen renderer, not by MJX).
+
+| # | option | licence | DoF | look | from our keypoints |
+|---|---|---|---|---|---|
+| 1 | **dm_control CMU humanoid** `humanoid_CMU_V2020.xml` (github.com/google-deepmind/dm_control, `locomotion/walkers/assets`) | Apache-2.0 | 56 + free joint, wrists + hands | capsules, tidy | mink IK on sites at the COCO joints; paddle welded to the right hand; an actuated version exists for later physics |
+| 2 | **#1 + a CC0 body mesh as `<skin>`** (Anny, github.com/naver/anny, Apache-2.0 / MakeHuman CC0 assets; or MPFB2) | Apache-2.0 + CC0 | same as #1 | realistic, textured, varied body shapes / ages | same qpos as #1; one-time Blender script for the mesh, UVs and bone weights onto the CMU bodies (no ready converter) |
+| 3 | Meta MHR (github.com/facebookresearch/MHR) skinned onto a skeleton | Apache-2.0 (SAM 3D Body checkpoints: SAM License, check) | parametric rig | realistic | no MJCF converter; plus: SAM 3D Body lifts video straight to MHR poses |
+| 4 | SMPLSim `smpl_humanoid` (PHC / ProtoMotions body) | code BSD-3, **SMPL model non-commercial** (Meshcapade licence to sell) | ~69 | capsules / rough hulls | best tooling (AMASS, physics tracking) |
+| 5 | MuJoCo `model/humanoid/humanoid.xml` | Apache-2.0 | 21, **no wrists** | capsules | can't hold a paddle properly |
+
+Rejected: MS-Human-700 (Menagerie; muscles + bones, heavy), MyoSkeleton (non-commercial), SMPL-X based models
+(licence), Menagerie / Playground humanoids (robots or the 21-DoF one).
+
+**Recommendation:** #1 now (a day: drop-in for `HumanMocap`, keeps every clip path), then #2 as the skin step (1-2
+days) for the realistic look and varied people in the detector's synthetic footage. Same skeleton either way, so #2
+never redoes #1's work.
