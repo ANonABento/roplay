@@ -1,0 +1,130 @@
+"""Follow-me's eyes: one person tracked on the head camera, the range confirmed by the LiDARs' leg points
+(docs/research/navigation_plan_1212.md §5, milestone N6). Pure and stepped like `follow.FollowController`, which
+it feeds: each head frame (10 Hz) gives the people the head camera sees (`table_eyes.people_seen`, map frame),
+each LiDAR sweep the torso clumps (`lidar_people`); `update` keeps the enrolled person and returns
+where they are, and the head yaw that keeps them centred.
+
+- **One person.** Enrolled on the one who asked (nearest to `start`'s point). A detection is theirs only if it lies
+  within the gate of the track's prediction; the gate grows with how long they were unseen, at a walking person's
+  top speed (GATE0 + WALK_MAX * unseen s, capped by the vendor tracker's TRACK_GATE): a person crossing in front
+  while ours is hidden for a moment is not taken for ours. (Appearance re-id -- OSNet x0.25, plan §5 -- is the
+  later fix for two people who swap places within the gate; not here.)
+- **Range from the LiDARs.** The head camera sees a person's front from above (pushed back to their middle,
+  table_eyes.BODY_HALF_DEPTH); the chassis LiDARs (Mid-360, -7..52 deg up, pitched ~9 deg down: they reach a standing
+  person's torso from ~0.5 m out) read the torso band at ~2 cm range noise. A torso clump within LIDAR_MATCH of the
+  head's detection replaces its position (pushed back the same way); none: the head's alone. The torso, not the
+  legs: mid-stride the near leg hides the far one (twin: legs read 6 cm short on average, 17 cm at p95, walking).
+- **The head** turns toward the track (yaw clamped to the vendor's limit); the base never moves here (N6: base still).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import List, Optional, Sequence, Tuple
+
+import numpy as np
+from scipy import ndimage
+
+from roplay.runtime.navigation.base_limits import TRACK_GATE
+from roplay.runtime.navigation.follow import HEAD_YAW_MAX, PersonTrack
+from roplay.runtime.navigation.places import Pose, wrap
+
+GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus the head's detection scatter (twin:
+#              people_seen's spread on a still person is ~2-4 cm; a walk at WALK_MAX covers 0.15 m per frame)
+WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
+TORSO_BAND = (0.80, 1.40)  # m over the floor: hips to chest (twin_walker FRAC hip 0.53 .. shoulder 0.82 x 1.75 m)
+LIDAR_CELL = 0.05  # m, floor grid for torso clumps
+LIDAR_MIN_PTS = 6  # points in a torso clump (a Mid-360 sweep puts ~30-100 on a torso at 2 m in the twin)
+LIDAR_MAX_WIDE = 0.8  # m: a torso with its arms is ~0.5 m across (shoulder width 0.26 x 1.75 x 2 + the arms)
+LIDAR_MIN_WIDE = 0.06  # m: thinner is a pole
+LIDAR_MATCH = 0.45  # m: a torso clump this close to the head's detection is the same person
+LIDAR_RANGE = 5.0  # m: the vendor lidar person detector's +-5 m (vendor_assets_thor_1212 §9; twin_drive.SEE_RANGE)
+ROBOT_KEEP_OUT = 0.45  # m around base_link: the robot itself (table_eyes.ROBOT_KEEP_OUT)
+
+
+def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> List[Tuple[float, float, int]]:
+    """Torso clumps (map x, y, points: each pushed back to the person's middle) among base-frame LiDAR points
+    (`perception.lidar.scan_to_base`)."""
+    from roplay.runtime.navigation.table_eyes import BODY_HALF_DEPTH
+
+    p = np.asarray(points_base, float)
+    h = p[:, 2] + base_z
+    r = np.hypot(p[:, 0], p[:, 1])
+    keep = (h > TORSO_BAND[0]) & (h < TORSO_BAND[1]) & (r > ROBOT_KEEP_OUT) & (r < LIDAR_RANGE)
+    q = p[keep, :2]
+    if len(q) < LIDAR_MIN_PTS:
+        return []
+    lo = q.min(0)
+    ij = np.floor((q - lo) / LIDAR_CELL).astype(int)
+    g = np.zeros(ij.max(0) + 1, np.int32)
+    np.add.at(g, tuple(ij.T), 1)
+    lab, k = ndimage.label(ndimage.binary_dilation(g > 0, iterations=1), structure=np.ones((3, 3)))
+    pl = lab[tuple(ij.T)]
+    x, y, th = robot_pose
+    c, s = math.cos(th), math.sin(th)
+    out = []
+    for i in range(1, k + 1):
+        m = q[pl == i]
+        wide = float(np.max(np.ptp(m, axis=0))) if len(m) else 0.0
+        if len(m) < LIDAR_MIN_PTS or wide > LIDAR_MAX_WIDE or wide < LIDAR_MIN_WIDE:
+            continue
+        mx, my = np.median(m, axis=0)
+        n = math.hypot(mx, my)  # (from base_link: the LiDARs sit within ~0.3 m of it, the push's direction barely moves)
+        mx, my = mx + mx / n * BODY_HALF_DEPTH, my + my / n * BODY_HALF_DEPTH  # the surface the rays hit -> the middle
+        out.append((x + c * mx - s * my, y + s * mx + c * my, len(m)))
+    return out
+
+
+@dataclass
+class TrackOut:
+    xy: Optional[Tuple[float, float]]  # map frame, the track's estimate now (None: never enrolled)
+    seen: bool  # this frame had a detection of our person
+    source: str  # "head+lidar" / "head" / "predicted"
+    head_yaw: float  # rad, relative to the base: where the head should point
+    unseen_s: float
+
+
+class PersonTracker:
+    def __init__(self, use_lidar: bool = True):
+        self.track: Optional[PersonTrack] = None
+        self.use_lidar = use_lidar
+        self.log: List[Tuple[float, str]] = []
+        self.last_det: Optional[Tuple[float, float]] = None  # the detection folded in last (before the filter)
+
+    def start(self, t: float, people: Sequence[Tuple[float, float]], near: Tuple[float, float]) -> bool:
+        """Enrol the person nearest `near` (the one who asked) among those seen. False: nobody seen."""
+        if not people:
+            return False
+        self.track = PersonTrack(t, min(people, key=lambda p: math.dist(p, near)))
+        return True
+
+    def gate(self, t: float) -> float:
+        unseen = t - self.track.last_seen if self.track else 0.0
+        return min(TRACK_GATE, GATE0 + WALK_MAX * max(0.0, unseen))
+
+    def update(self, t: float, pose: Pose, people: Sequence[Tuple[float, float]],
+               lidar: Sequence[Tuple[float, float, int]] = ()) -> TrackOut:
+        tr = self.track
+        if tr is None:
+            return TrackOut(None, False, "none", 0.0, math.inf)
+        if t <= tr.t:  # the frame it was enrolled on (or an older one): nothing new to fold in
+            yaw = wrap(math.atan2(tr.y - pose[1], tr.x - pose[0]) - pose[2])
+            return TrackOut((tr.x, tr.y), True, "enrolled", max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), 0.0)
+        px, py = tr.predict(t)
+        g = self.gate(t)
+        cand = [p for p in people if math.dist(p, (px, py)) <= g]
+        det, src = None, "predicted"
+        if cand:
+            det, src = min(cand, key=lambda p: math.dist(p, (px, py))), "head"
+            if self.use_lidar and lidar:
+                body = min(lidar, key=lambda q: math.dist(q[:2], det))
+                if math.dist(body[:2], det) <= LIDAR_MATCH:
+                    det, src = (body[0], body[1]), "head+lidar"
+        seen = det is not None and tr.update(t, det)
+        self.last_det = det if seen else None
+        if not seen:
+            src = "predicted"
+        ex, ey = tr.predict(t) if not seen else (tr.x, tr.y)
+        yaw = wrap(math.atan2(ey - pose[1], ex - pose[0]) - pose[2])
+        return TrackOut((ex, ey), seen, src, max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), t - tr.last_seen)

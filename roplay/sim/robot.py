@@ -476,6 +476,10 @@ class SimRobot:
 
     # --- what trip.py needs beyond the Robot interface --------------------------------
     moves_arms_while_driving = True  # the twin can blend an arm move into a straight base roll
+    # the base's drive speed (m/s, rad/s): BASE_SPEED / BASE_TURN unless a caller sets the navigation speed setting
+    # (runtime.navigation.base_limits.Limits: our 0.3 m/s ceiling or the vendor's 0.7 m/s; checkpoint 2, N9)
+    base_speed = BASE_SPEED
+    base_turn = BASE_TURN
 
     def planning_state(self, pose: Tuple[float, float, float]):
         """(model, qpos) as now but with the base at `pose`: for clearance checks of arm moves
@@ -520,7 +524,8 @@ class SimRobot:
         c, s = math.cos(yaw), math.sin(yaw)
         ex, ey = st.stand.x - x, st.stand.y - y
         fallback = (c * ex + s * ey, -s * ex + c * ey, _wrap(st.stand.yaw - yaw))
-        res = scan_dock(self, self.base_z, self.venue.standoff, self.venue.tables[st.table].size[1], fallback)
+        res = scan_dock(self, self.base_z, self.venue.standoff, face_length(self.venue.tables[st.table], st.stand.yaw),
+                        fallback)
         self._record("dock", stand=(st.stand.x, st.stand.y, st.stand.yaw), stopped=self.base_pose(),
                      ok=res.ok, steps=res.steps, notes=res.notes)
         return res
@@ -634,7 +639,7 @@ class SimRobot:
         def run(x1, y1, yaw1):
             nonlocal cx, cy, cyaw
             dyaw = _wrap(yaw1 - cyaw)
-            t = max(math.hypot(x1 - cx, y1 - cy) / BASE_SPEED, abs(dyaw) / BASE_TURN)
+            t = max(math.hypot(x1 - cx, y1 - cy) / self.base_speed, abs(dyaw) / self.base_turn)
             n = max(1, math.ceil(t / dt))
             x0, y0, yaw0 = cx, cy, cyaw
             moving = math.hypot(x1 - x0, y1 - y0) > 1e-3
@@ -717,6 +722,12 @@ def _smooth(a: float) -> float:
 
 
 # ----------------------------------------------------------------------------- planning --
+
+def face_length(table, stand_yaw: float) -> float:
+    """The length of the table face a robot standing at `stand_yaw` works at: the table's length when it faces along
+    the table's yaw (its front or back: every venue station so far), its depth when it faces an end."""
+    return float(table.size[1] if abs(math.cos(stand_yaw - table.pose.yaw)) >= math.sqrt(0.5) else table.size[0])
+
 
 def plan_path(venue: Venue, start: Tuple[float, float], goal: Tuple[float, float],
               radius: float = ROBOT_RADIUS) -> Optional[List[Tuple[float, float]]]:
