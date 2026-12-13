@@ -27,6 +27,33 @@ import numpy as np
 URDF_VEL = (3.9, 3.9, 3.6, 3.6, 4.7, 4.7, 4.7)
 URDF_EFFORT = (108.0, 108.0, 35.0, 35.0, 18.0, 18.0, 18.0)
 DECELS = (5.0, 25.0)
+
+# P1 (docs/ping_pong_mvp_plan.md, 12-11): the arm's response AT SPEED, opt-in for the rally twin (rally_eval
+# --arm-response). scripts/analysis/rally_arm_match.py --fit replays the 12-08 stop-test traces (right joints 1 + 4
+# together, peaks 5/6 of caps 1.0 / 1.5 / 2.0) in the twin: as built the twin trails its command by 50-68 ms at every
+# speed, the real arm by 76-82 ms at 1.0 rising to 92-100 ms at 2.0 (RMS twin - real 8-12 / 21-25 / 34-46 mrad at
+# 1.0 / 1.5 / 2.0). ARM_RESPONSE_MEASURED (fitted <= 0.35 rad/s) still trails too little (64-74 ms). The fit at
+# speed (traces at cap >= 1.5): j1 40 ms + kv 16, j4 70 ms + kv 4 -> lag within 2-10 ms of the real arm at every cap,
+# RMS 4-7 / 10-12 / 13-28 mrad (results/ping_pong_p1/arm_match_fit.json). Left: the real arm's overshoot at 2.0
+# (peaks 2.1-2.7 rad/s on a 2.0 command). Only j1 and j4 were recorded at speed: j2 / j3 take j1's (shoulder,
+# similar slow-speed fits), j5-j7 keep the slow fit (ARM_RESPONSE_MEASURED) until R3's shadow swings record them.
+ARM_RESPONSE_FAST_1208 = {
+    "idx61_arm_r_joint1": (0.040, 16.0), "idx62_arm_r_joint2": (0.040, 16.0), "idx63_arm_r_joint3": (0.040, 16.0),
+    "idx64_arm_r_joint4": (0.070, 4.0), "idx65_arm_r_joint5": (0.050, 3.0), "idx66_arm_r_joint6": (0.055, 3.0),
+    "idx67_arm_r_joint7": (0.045, 3.0),
+}
+
+
+def apply_arm_response(robot, kind: str):
+    """Twin only: make SimRobot `robot`'s right arm answer as `kind` -- "built" (no change), "measured" (the slow fit,
+    g2_model.ARM_RESPONSE_MEASURED) or "fast" (ARM_RESPONSE_FAST_1208). Returns {joint: (dead s, kv)} applied."""
+    if kind in (None, "", "built"):
+        return {}
+    if kind == "measured":
+        return robot.use_measured_arm_response()
+    if kind == "fast":
+        return robot._use_response(ARM_RESPONSE_FAST_1208)
+    raise ValueError(f"unknown arm response {kind!r}")
 MOVING = 0.05  # rad/s: a tick counts for the braking table when some joint moves faster than this
 
 

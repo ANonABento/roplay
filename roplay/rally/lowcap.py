@@ -349,6 +349,12 @@ class LowCapStroke:
         """Every (item, direction, speed) whose return lands (spin-aware rubber, the blade's full velocity)."""
         r, lib, prm = self.rally, self.rally.swing_lib, self._prm()
         rows = []  # (cand index, face, q, dq, u, n)
+        ref = getattr(self, "push_ref", None)  # P1 (12-12), opt-in: a cap-independent push grid (None: today's)
+        if ref:  # the grid at min(cap, ref) always included, the cap's own grid added: a higher cap only adds pushes
+            speeds = np.unique(np.round(np.concatenate([SCALES * min(vmax, ref), SCALES * vmax]), 6))
+            norm = float(ref)
+        else:
+            speeds, norm = SCALES * vmax, vmax
         for ci, f, q in items:
             n = lib.normals[f]
             J = self._jac(q)
@@ -356,7 +362,7 @@ class LowCapStroke:
                 g = J @ d  # blade velocity per rad/s of the busiest joint
                 if float(g @ n) <= 0.05:
                     continue
-                for s in SCALES * vmax:
+                for s in speeds:
                     rows.append((ci, f, q, d * s, g * s, n))
         if not rows:
             return []
@@ -376,7 +382,7 @@ class LowCapStroke:
             ci, f, q, dq, u, n = rows[k]
             t_c, p, v, w = cands[ci]
             turn = math.acos(min(1.0, max(-1.0, float(n[0]))))
-            score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(vmax, 1e-9)
+            score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(norm, 1e-9)
             if self.unc_weight > 0:  # run 7: aim where the paddle covers the prediction's spread
                 sa = self._across(cands, ci, n)
                 if sa is not None:

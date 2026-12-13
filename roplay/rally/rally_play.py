@@ -320,6 +320,16 @@ WATCH_M = 0.02  # m above the clearance limits: the measured paddle this close a
 WATCH_LAG_M = 0.03  # ... or this much lower than its plan has it, and dropping: the plan clears every pose
 # with FAST_MARGIN (5 cm) to spare, so the arm trailing its plan is what eats the margin -- stop while
 # ~2 cm of it is left (a stop from swing speed carries on a little)
+TABLE_WATCH = "lag"  # "lag": the rule above (the default, robot and twin). "window" (P1 12-12, twin opt-in):
+# the same rule against where the plan had the paddle over the last WINDOW_S (its lowest clearance there), not
+# where it has it this tick: an arm ~80-100 ms behind its commands (the 12-08 fits) always sits > 3 cm under a
+# fast stroke that has turned back up, and the lag rule stopped those swings 16-50 cm over the table (limit 12;
+# scorecard p1_D gentle 1.5: 136 stops, the paddle never under 15.6 cm). An arm that leaves its plan (overshoot,
+# corner cutting, a saturated joint) still sits under every recent plan pose and stops. The floor (limit +
+# WATCH_M and closing) is unchanged. (A braking-distance rule was tried first: at 3.6 rad/s the paddle closes at
+# ~3 m/s and needs ~0.5 m to stop, so it stopped every fast stroke -- at speed the plan, not a stop, is what
+# keeps the paddle off the table, so the watch has to judge the arm against its plan.)
+WINDOW_S = 0.12  # s: the arm's lag at swing speed (77-100 ms) and some room
 
 
 def _clearance_at(rally: Rally, q: Dict[str, float]):
@@ -352,8 +362,25 @@ def _check_stop(rally: Rally, lim: Limits, drive: Drive) -> None:
         tc, nc = _measured_clearance(rally)
         dtc, dnc = _clearance_at(rally, drive.des)  # where the plan has the paddle
         prev = getattr(drive, "_clear", None)
-        drive._clear = (tc, nc, dtc, dnc)
-        if prev is not None:
+        now = rally.robot.now()
+        drive._clear = (tc, nc, dtc, dnc, now)
+        if TABLE_WATCH == "window":
+            hist = getattr(drive, "_plan_hist", [])
+            win = WINDOW_S + (0.0 if drive.ff else LAG_S)  # without a feedforward `des` is the command, LAG_S ahead
+            hist = [h for h in hist if now - h[0] <= win] + [(now, dtc, dnc)]
+            drive._plan_hist = hist
+            ref_t = min(h[1] for h in hist)
+            ref_n = min(h[2] for h in hist)
+        if prev is not None and TABLE_WATCH == "window":
+            def under(c, c_prev, ref, limit):
+                lag = ref - c if np.isfinite(c) and np.isfinite(ref) else 0.0
+                return c < c_prev and (c < limit + WATCH_M or lag > WATCH_LAG_M)
+
+            if under(tc, prev[0], ref_t, rally.cfg.table_clearance_m):
+                why, reason = f"paddle {tc * 100:.1f} cm over the table and dropping", "too_close_to_table"
+            elif under(nc, prev[1], ref_n, rally.cfg.net_clearance_m):
+                why, reason = f"paddle {nc * 100:.1f} cm from the net and closing", "too_close_to_net"
+        elif prev is not None:
             def heading_under(c, c_prev, d, limit):
                 # (inf = not over the table / near the net: no lag to read unless both are finite)
                 lag = d - c if np.isfinite(c) and np.isfinite(d) else 0.0

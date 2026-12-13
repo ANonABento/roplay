@@ -224,6 +224,25 @@ def one_seed_lowcap(args):
 
             prior = HumanPrior(iters=int(a["prior_iters"]))
         use_natural_kin(tw, prior)
+    if a.get("arm_response"):  # P1 (12-11), TWIN ONLY: the arm's command -> joint response (roplay.rally.arm_dyn)
+        from roplay.rally.arm_dyn import apply_arm_response
+
+        apply_arm_response(tw.robot, a["arm_response"])
+        from roplay.rally.feedforward import TwinFeedforward  # read the controller's D term as now set
+
+        tw.rally.feedforward = TwinFeedforward(tw.robot.m, tw.robot.d, tw.kin.joints)
+    if a.get("lag_comp") == "lead":  # P1 (12-12), TWIN ONLY: the robot's own compensation -- the command leads the
+        # plan by a fixed time (RealG2's lookahead), no model feedforward (the twin's is a perfect inverse dynamics
+        # of its own arm that the robot doesn't have)
+        import roplay.rally.rally_play as _rp
+
+        tw.rally.feedforward = None
+        _rp.LAG_S = float(a["lead_s"])
+    if a.get("table_watch") == "window":  # P1 (12-12), TWIN ONLY: the in-swing table / net backstop predicts the stop
+        # judges the measured paddle against the plan's last WINDOW_S (the arm's lag), not this tick's plan
+        import roplay.rally.rally_play as _rp
+
+        _rp.TABLE_WATCH = "window"
     tw.rally_mode, tw.rally_spread = True, a["spread"]
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
@@ -277,6 +296,11 @@ def one_seed_lowcap(args):
     lc = None
     if a["planner"] == "lowcap":
         lc = LowCapStroke(r, replan=not a["no_replan"], plan_use=a["push_use"]).install()
+        lc.push_ref = a.get("push_ref")  # P1 (12-12): None = today's grid
+        if a.get("ball_speed_rule") is not None:  # P1 (12-12), TWIN ONLY what-if: the fast-ball rule's threshold
+            # (profile rally.max_safe_ball_speed_ms, 6.5: faster balls get no stroke); the profile is untouched
+            r.cfg = r.cfg.model_copy(update={"max_safe_ball_speed_ms": float(a["ball_speed_rule"])})
+            tw.cfg = r.cfg
         lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
         lc.chain = bool(a.get("chain"))  # run 5: kinetic-chain timing (proximal joints lead, follow through longer)
         # run 7 (twin options): contact prediction -- uncertainty-aware contact choice, a first plan that waits for a
@@ -683,6 +707,20 @@ def main():
     ap.add_argument("--reach-margin", type=float, default=None, help="lowcap mode (run 6): reject plans whose paddle corners come within this of the person rule's radius (m from the shoulder)")
     ap.add_argument("--paddle-grip", default=None, choices=["handle", "in_hand", "sleeve", "tube"],
                     help="lowcap mode (run 7), twin: how the fingers hold the paddle (roplay.rally.mount; default today's handle)")
+    ap.add_argument("--arm-response", choices=["built", "measured", "fast"], default=None,
+                    help="lowcap mode, TWIN ONLY (P1): the arm's response -- built (default), measured (slow fit), fast "
+                         "(fitted on the 12-08 stop traces at speed; roplay.rally.arm_dyn.ARM_RESPONSE_FAST_1208)")
+    ap.add_argument("--lag-comp", choices=["ff", "lead"], default="ff",
+                    help="lowcap mode, TWIN ONLY (P1): ff = the twin's inverse-dynamics feedforward (today); lead = "
+                         "the command leads the plan by --lead-s (what the robot can do: RealG2 lookahead)")
+    ap.add_argument("--table-watch", choices=["lag", "window"], default="lag",
+                    help="TWIN ONLY (P1 12-12): the in-swing table/net backstop; window = vs the plan's last 0.12 s (lag-compensated)")
+    ap.add_argument("--lead-s", type=float, default=0.085, help="--lag-comp lead: the lead (s); the 12-08 fits: 76-100 ms")
+    ap.add_argument("--push-ref", type=float, default=None,
+                    help="lowcap mode, TWIN ONLY (P1): push grid always includes SCALES x min(cap, this) and scores push "
+                         "speed against this (not the cap): a higher cap only adds faster pushes")
+    ap.add_argument("--ball-speed-rule", type=float, default=None,
+                    help="lowcap mode, TWIN ONLY what-if (P1): the fast-ball rule's threshold, m/s (profile: 6.5)")
     ap.add_argument("--grip-slip", action="store_true", help="lowcap mode (run 7), TWIN ONLY: the paddle turns in the fingers when the grip load "
                     "exceeds the holding torque (roplay.rally.grip_slip; implies --grip-load); the planner is not told")
     ap.add_argument("--grip-mu-t", type=float, default=None, help="run 7, with --grip-slip: the pads' torsional friction length, m (default 0.003)")
