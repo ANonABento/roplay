@@ -292,6 +292,11 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             out = run_pick_place(robot, sk, args.item, home)
         except (MotionStopped, SafetyViolation) as e:  # the operator or a safety check stopped it: hold
             out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}", "held_for_operator": True}
+            if (trip := getattr(e, "trip", None)) is not None:  # the vendor's contact detection (pick_guard): where
+                out["trip"] = trip
+                print(f"[real] {e}", flush=True)
+                print("[real] stopped by the vendor's contact detection: the arm holds (the hand stays as it is); "
+                      "take the item out by hand if needed, `vendor_safety clear`, then RESET", flush=True)
             print("[real] stopped: the arm holds where it is; --recover brings it home", flush=True)
         except Exception as e:  # noqa: BLE001 -- a bug: retreat up, then home, if nothing says not to
             out = {"item": args.item, "ok": False, "why": f"{type(e).__name__}: {e}"}

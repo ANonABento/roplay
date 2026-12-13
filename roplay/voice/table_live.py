@@ -98,7 +98,12 @@ log = logging.getLogger("roplay.voice")
 
 DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
 STALE_S = 0.5  # a trip not taken by a moving robot within this is old news (nothing was moving)
-OPERATOR_STOPS = ("MotionStopped", "MotionOwned", "SafetyViolation")  # by name: their modules need the GDK
+# by name: their modules need the GDK
+OPERATOR_STOPS = ("MotionStopped", "MotionOwned", "SafetyViolation", "ContactTrip")
+# the vendor's contact detection stopped the arm mid-pick (roplay.runtime.g2.pick_guard, vendor_safety.ContactTrip,
+# 12-13): said as such, out of service, never a way home on its own -- a person clears the vendor's error and RESETs
+CONTACT_TRIP = "ContactTrip"
+BUMPED_SAY = "I bumped something and stopped."
 # the robot refused, or a person must look before anything moves: no automatic way home either
 NO_RECOVER = OPERATOR_STOPS + ("HalRefused", "OutOfRange")
 SCENE_REFUSED = "SceneRejected"  # RealG2.check_scene refused a look (a SafetyViolation by class; not out of service)
@@ -674,7 +679,18 @@ class TableLive:
         home only when nothing says not to and it rehearsed cleanly. The receipt the brain gets."""
         from roplay.storage.schemas import Receipt
 
-        if self.real and TUBE_TRIP in why and self.tube_trips < TUBE_TRIPS_RECOVER:
+        came_back = bool(said)  # (a receipt that came back was logged by the toolbox already)
+        if CONTACT_TRIP in kinds or (CONTACT_TRIP in why.split(":")[0]):
+            import re
+
+            m = re.search(r"tripped at (\w+)", why)
+            self.down = "it bumped something; a staff member clears it and resets"
+            self.out.update(why=why, held_for_operator=True,
+                            contact_trip={"phase": m.group(1) if m else None, "why": why[:300]})
+            log.error("[voice] arm     the vendor's contact detection stopped %s (%s): holding for the operator; "
+                      "vendor_safety clear, then RESET", name, why)
+            said = BUMPED_SAY
+        elif self.real and TUBE_TRIP in why and self.tube_trips < TUBE_TRIPS_RECOVER:
             self.tube_trips += 1
             self.out.setdefault("tube_trips", []).append({"tool": name, "why": why[:300], "t": round(time.time() - self.t0, 1)})
             log.error("[voice] arm     left the rehearsed path in %s (%s): the way home, rehearsed first", name, why)
@@ -712,7 +728,7 @@ class TableLive:
                         f" The arm is out of service ({self.down}): don't try again; tell the "
                         f"{self.brain.role.words.get('who', 'person')} a staff member has to reset you."
                         if self.down else ""))
-        if not said:  # (a receipt that came back was logged by the toolbox already)
+        if not came_back:  # (a receipt that came back was logged by the toolbox already)
             self.brain.tb.log.append(r)
         return r
 

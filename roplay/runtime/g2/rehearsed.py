@@ -90,6 +90,15 @@ def joint_swing(traj: Optional[Dict], profile) -> Dict:
     return out
 
 
+def _span(robot, what: str):
+    """The real robot's pick span (RealG2.pick_span, pick_guard: the vendor's contact detection watched on every tick,
+    the payload back to 0 on an abort); nothing on the twin."""
+    import contextlib
+
+    fn = getattr(robot, "pick_span", None)
+    return fn(what) if fn is not None else contextlib.nullcontext()
+
+
 def _starts_at_rest_of(seg, prefix: str) -> bool:
     """A rehearsed segment that begins in an earlier stage (`prefix`): its stage was blended into that motion (the
     reach ran on into the lines in), so the reach's own replay already covers it."""
@@ -525,7 +534,8 @@ class RehearsedSkills(SimSkills):
         if self.on_stage is not None:
             self.on_stage("moving")
         try:
-            r = super().pick(obj)
+            with _span(self.r, "pick"):
+                r = super().pick(obj)
         except BaseException:
             self._tube(None)
             self._arms_back()
@@ -598,7 +608,8 @@ class RehearsedSkills(SimSkills):
         self.replay_lower, self.next_lower = getattr(self, "next_lower", None), None
         weighed = self._weigh_at_rest(obj)  # (a pick weighed nowhere yet: the arm at rest, the item in the hand)
         try:
-            r = super().discard(obj)
+            with _span(self.r, "discard"):
+                r = super().discard(obj)
         finally:
             self._tube(None)  # the rehearsed run ends with the drop (and the hand back at rest)
             if self.held is None:
@@ -710,7 +721,8 @@ class RehearsedSkills(SimSkills):
     def place(self, obj, where, skill_id) -> Receipt:
         self._tube(None)  # a put-back isn't the rehearsed path (it goes only where the item came from)
         try:
-            return super().place(obj, where, skill_id)
+            with _span(self.r, "place"):
+                return super().place(obj, where, skill_id)
         finally:
             if self.held is None:
                 self._arms_back()
