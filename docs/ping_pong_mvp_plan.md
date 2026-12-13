@@ -203,6 +203,15 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   2.0 / 3.0 above it. That looks like H2's own luck in those cells as much as the variants' effect: the gate compares
   against one run of the base. A paired comparison (same seeds, the difference per seed) or a 2 SE rule would make
   the gate fairer; that's your call. No P2 aim / re-plan variant has passed yet, so H2 stays the twin's best.
+- Twin setup quirk (not fixed, twin only): with seed 73 the robot ends its walk-up with the torso off the stance
+  (body joints 0.60 / -0.26 instead of 0.72 / 0, base x +0.13 m). No ready zone solves from there and `rally_eval`
+  stops with `KeyError: 'middle'`.
+- **Fresh-seed check** (seeds 41, 43, 47, 53, 59, 61, 67, 71, 79, 83). H2 itself scores gentle 1.5 at **54.0 %**
+  (61.3 % on the scorecard seeds) and FAILs the gate against its own first run (mean 45.8 %, -1.2; DROPs at gentle
+  1.5 -7.3 and gentle 3.0 -4.0). So the gentle 1.5 drops above are mostly the base's luck. N against H2 on these
+  seeds: **PASS, mean 48.1 % (+2.3)**, no DROP (gentle 1.5 -1.7, DM 3.6 +5.7). Over both seed sets N is +1.5 points
+  and gentle 1.5 is -2.9. It passed one gate run and failed the other, so it stays opt-in (`--correct-partial`, default
+  off) until you choose the gate rule. Gentle 1.5 over 20 seeds: H2 57.7 %, just under the 60 % bar. The 21 other seeds checked (the 10 scorecard seeds and 41, 43, 47, 53, 59, 61, 67, 71, 79, 83, 89) set up the same. The fresh-seed check uses 83 instead.
 
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
