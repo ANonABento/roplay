@@ -1,0 +1,32 @@
+{
+ "ceiling": {
+  "runs": 10,
+  "stopped": 10,
+  "chat_kept_driving": true,
+  "transcript_to_brake_ms": {
+   "median": 0.145518482895568,
+   "max": 0.1960389781743288
+  },
+  "word_to_brake_s_max": 0.3001960389781743,
+  "v_at_stop": 0.2893588119362215,
+  "brake_s": 0.2893588119362215,
+  "roll_m": 0.03483970298405539,
+  "word_to_standstill_s": 0.589504330419117,
+  "pass": true
+ },
+ "vendor": {
+  "runs": 10,
+  "stopped": 10,
+  "chat_kept_driving": true,
+  "transcript_to_brake_ms": {
+   "median": 0.07340600132010877,
+   "max": 0.12853299267590046
+  },
+  "word_to_brake_s_max": 0.3001285329926759,
+  "v_at_stop": 0.6750000000000003,
+  "brake_s": 0.6750000000000003,
+  "roll_m": 0.21125000000000016,
+  "word_to_standstill_s": 0.9750734060013204,
+  "pass": true
+ }
+}

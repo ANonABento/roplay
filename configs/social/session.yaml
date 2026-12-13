@@ -85,6 +85,34 @@ idle_layer:
   default: true
   nice: 10                     # the idle thread's nice (Linux), = prerehearse.nice: the conversation and the arm first
 
+# --- the base: go_to / follow / remember_place (checkpoint 2, roplay.social.nav_lane; docs/research/
+# navigation_plan_1212.md §6, milestone N1) ------------------------------------------------------------------------------
+# Offered beside `act` only when a driver exists for this arm: the twin's kinematic base on `venue` (TwinDriver). The
+# real robot has none yet (g2base.navigate_to / velocity mode: robot-day N3, N7), so nothing is offered there (honest,
+# like gestures). The tools run off the turn (NavTools); a stop word / "no" / a correction stops the base (the gesture
+# runner's stop path), other speech is answered while it drives.
+nav:
+  env: ROPLAY_NAV              # 1 / 0 over `default`
+  default: false               # off until the user turns checkpoint 2 on (the twin tests turn it on)
+  # the base speed setting (base_limits.SPEEDS): `ceiling` = our 0.3 m/s / 0.5 rad/s until the robot-day stop tests
+  # (12-06 decision), `vendor` = normal_navi's own 0.7 m/s / 1.0 rad/s. Undecided (plan §10 q1): default ours
+  speed_env: ROPLAY_NAV_SPEED
+  speed: ceiling
+  venue: demo_booth_shelf      # the twin's floor (demo 2's booth with the wire shelf); its stations are places
+  # names people use for the venue's stations (places.PlaceMap aliases): names are matched loosely but never guessed,
+  # and "the drink shelf" names two stations' words (drinks, shelf) without an alias
+  place_aliases:
+    shelf: [drink shelf, soda shelf, wire shelf]
+    drinks: [drinks table, drink table]
+    burgers: [burger station, burger table]
+    fries: [fries station, fry station]
+    trash: [bin, trash can]
+  body_driving: "moving ({job}; it runs while you talk)"   # the state block's body line while the base is under way
+  speedup: 1.0                 # twin wall clock (1.0: a drive takes its real time, so a stop word lands mid-drive)
+  prompt_line: >-
+    You can also move your base with go_to (drive to a known place), follow (follow the person who asked) and
+    remember_place (name the spot you stand on). They run while you keep talking; a stop word stops the base.
+
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
 # ~6 s (Mac; more on the Thor) for its twin rehearsal. Uses the player's own reuse (RealGestures._cached).

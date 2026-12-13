@@ -58,6 +58,26 @@ class SocialToolBox(ToolBox):
     def todo(self) -> str:
         return "nothing"
 
+    # --- the base (checkpoint 2: roplay.social.nav_lane sets `nav` when session.yaml `nav` is on; None: unchanged) --
+    nav = None  # roplay.runtime.navigation.nav_tools.NavTools
+
+    def choices(self, kind: str):
+        """go_to's place: the nav's known places (an enum), not the world model's one station."""
+        if kind == "place" and self.nav is not None and "go_to" in self.specs:
+            return self.nav.places.names() or None
+        return super().choices(kind)
+
+    def _call(self, name: str, args):
+        """A nav tool goes to NavTools (names matched loosely there, never guessed); everything else as before."""
+        from roplay.runtime.navigation.nav_tools import NAV_TOOLS, nav_specs
+
+        if self.nav is None or name not in NAV_TOOLS or name not in self.specs:
+            return super()._call(name, args)
+        r = self.nav.call(name, args)
+        if name == "remember_place" and r.status == "done":  # a new name joins go_to's enum and description
+            self.specs.update({k: v for k, v in nav_specs(self.nav.places).items() if k in self.specs})
+        return r
+
 
 class SocialBrain(Brain):
     """The brain with the social state block (session.yaml `state`) instead of the table's order / hand / tray, and
@@ -93,7 +113,10 @@ class SocialBrain(Brain):
         """The gesture under way or waiting ("act:<clip>"), else None: the barge-in treats it as a job
         (BrainVoice.tool_running): a stop word, "no" or a correction holds it, other speech is answered beside it."""
         g = self.runner.busy() if self.runner is not None else None
-        return f"act:{g}" if g else None
+        if g:
+            return f"act:{g}"
+        nav = getattr(self, "nav", None)  # the base driving off the turn (nav_lane): the same job for the barge-in
+        return nav.job() if nav is not None else None
 
     def gesture_ended(self, clip: str, r, halted: bool) -> None:
         """The runner's end hook (its own thread): own up to a gesture that genuinely did not happen; never to one the
@@ -109,17 +132,25 @@ class SocialBrain(Brain):
         (robot 12-12: "Can you bow?" -> "I just did!", the bow refused). Say so at once, and keep it in the history.
         The line (session.yaml gesture_not_done_line) names no clip: "couldn't {clip}" read "couldn't thinking"."""
         line = self.cfg["gesture_not_done_line"]
+        self.say_aside(line)
+        log.info("[voice] social  %s did not happen: said %r", clip, line)
+
+    def say_aside(self, line: str) -> None:
+        """Say a line at once from off the turn (a gesture's apology, the base's "I'm at the shelf."), and keep it in
+        the history (between turns, never inside one)."""
+        if not line:
+            return
         say_now = getattr(self, "progress", None)  # BrainVoice.say_now: in the turn being spoken, or on its own
         if callable(say_now):
             say_now(line)
         else:
             (self.speech or self.tb.skills.say)((" " if self.speech is not None else "") + line)
-        if self.in_turn or self.runner is not None:  # (another thread, or mid-turn: into the history between turns)
+        off_turn = self.runner is not None or getattr(self, "nav", None) is not None
+        if self.in_turn or off_turn:  # (another thread, or mid-turn: into the history between turns)
             with _LATE_LOCK:
                 self._late = getattr(self, "_late", []) + [line]
         else:
             self.msgs.append({"role": "assistant", "content": line})
-        log.info("[voice] social  %s did not happen: said %r", clip, line)
 
     def _flush_late_lines(self) -> None:
         """Lines said off the turn (an apology from the gesture thread) into the history, on the brain's own thread
@@ -134,7 +165,12 @@ class SocialBrain(Brain):
 
     def _state(self, readback: bool = True) -> str:
         c = self.cfg
-        out = c["state"].format(body=c["body_moving"] if self.body_moving() else c["body_free"])
+        nav = getattr(self, "nav", None)
+        driving = nav.job() if nav is not None else None
+        body = c["body_moving"] if self.body_moving() else c["body_free"]
+        if driving and (c.get("nav") or {}).get("body_driving"):  # (nav_lane) the base under way
+            body = c["nav"]["body_driving"].format(job=driving)
+        out = c["state"].format(body=body)
         notes = getattr(self, "sight_notes", None)
         seen = notes.line() if notes is not None else ""
         return out + (f"\n{seen}" if seen else "")
@@ -310,6 +346,7 @@ class SocialLive:
         self.gestures = None  # roplay.social.gesture_seam.Gestures
         self._eyes_lock = None  # no eyes' looks in this session (sight_live reads it)
         self.idle = None  # roplay.social.idle_layer.IdleLayer (character controller M4), when its switch is on
+        self.nav = None  # roplay.runtime.navigation.nav_tools.NavTools (roplay.social.nav_lane), when session.yaml nav is on
         self.out: Dict[str, Any] = {}
         self.t0 = time.time()
         self._closed = False
@@ -405,6 +442,10 @@ class SocialLive:
         log.info("[voice] social  %s arm; gestures (%s): %s", arm, t.gestures.kind,
                  ", ".join(t.gestures.names) or f"none ({t.gestures.why})")
         t.out["gestures"] = {"kind": t.gestures.kind, "names": t.gestures.names, "why": t.gestures.why}
+        # (checkpoint 2: the base's go_to / follow / remember_place beside `act`, when session.yaml `nav` is on)
+        from roplay.social import nav_lane
+
+        t.nav = nav_lane.attach(t, cfg)
         # 3. speech turns see (after the prompt is final: it adds one line to it)
         if tap is not None:
             newest = tap.newest if t.sight is not None else tap  # no lane: the speech turn reads the camera itself
@@ -445,6 +486,10 @@ class SocialLive:
         w = getattr(respond, "_worker", None)
         if isinstance(w, threading.Thread) and w.is_alive():
             w.join(join_s)
+        if self.nav is not None:  # the base stops with the session
+            self.nav.stop("the session is over")
+            self.nav.wait(join_s)
+            self.out["nav_log"] = list(self.nav.log)
         runner = getattr(self.brain, "runner", None)
         if runner is not None:  # nothing new starts; the gesture under way ends where it was rehearsed to
             runner.close(join_s)

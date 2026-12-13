@@ -301,3 +301,59 @@ def test_the_rule_reads_the_registry_schemas_and_settles_any_decision():
     assert settle(keep, TOOLS) is keep and keep.say == "Sure."
     mixed = settle(Decision("Sure. `act(clip='bow')`", "fetch", {"item": "x"}, calls=[("fetch", {"item": "x"})]), TOOLS)
     assert (mixed.say, mixed.calls) == ("Sure.", [("fetch", {"item": "x"})])
+
+
+# --- the base's tools (checkpoint 2, N1: roplay.social.nav_lane): their calls written into the text run or leave the
+# speech like act's; their receipts and end lines (roplay.runtime.navigation.nav_tools) are said as they are ----------
+def _nav_tools():
+    from roplay.runtime.navigation.nav_tools import NavTools
+    from roplay.social import nav_lane
+    from roplay.social.speech_sight import load_session_config
+    from roplay.sim.venue import load_venue
+
+    cfg = load_session_config()
+    places = nav_lane.venue_places(load_venue(cfg["nav"]["venue"]), cfg["nav"]["place_aliases"])
+    return places, NavTools(places, driver=None)
+
+
+def _nav_schemas(places):
+    return [{"type": "function", "function": {"name": "go_to", "parameters": {"type": "object", "properties": {
+                "place": {"type": "string", "enum": places.names()}}, "required": ["place"]}}},
+            {"type": "function", "function": {"name": "follow", "parameters": {
+                "type": "object", "properties": {}, "required": []}}},
+            {"type": "function", "function": {"name": "remember_place", "parameters": {
+                "type": "object", "properties": {"name": {"type": "string"}}, "required": ["name"]}}}]
+
+
+NAV_LEAKED = [
+    ("On my way. `go_to(place='shelf')`", "On my way.", [("go_to", {"place": "shelf"})]),
+    ("Sure. go_to:fries", "Sure.", [("go_to", {"place": "fries"})]),  # a station's name as said, not 'frie'
+    ("Sure, go_to: drinks", "Sure,", [("go_to", {"place": "drinks"})]),
+    ("Sure. go_to:moon", "Sure.", []),  # no such place: dropped, never said
+    ("Following you.\nfollow()", "Following you.", [("follow", {})]),  # no parameters: a call all the same
+    ("Got it. `remember_place(name='corner')`", "Got it.", [("remember_place", {"name": "corner"})]),
+]
+
+
+@pytest.mark.parametrize("d", sorted(DIALECTS))
+@pytest.mark.parametrize("text,words,calls", NAV_LEAKED)
+def test_a_nav_call_written_into_the_text_runs_when_valid_and_is_never_spoken(d, text, words, calls):
+    places, _ = _nav_tools()
+    got = dialect(d).parse_message({"content": text}, offered(_nav_schemas(places)))
+    assert (got.say, got.calls) == (words, calls)
+
+
+def test_the_nav_receipts_and_end_lines_are_said_as_they_are():
+    from roplay.runtime.navigation.follow import LOST_LINE
+
+    places, tools = _nav_tools()
+    lines = [tools.go_to("the moon").say, "Got it: this is the corner.",  # (remember_place's, no driver needed)
+             "On my way to the shelf.", "I'm at the drink shelf.", "Following you.", LOST_LINE,
+             "I stopped on the way to the shelf: a person stayed in the way for 5 s.", "Go to: the shelf, then wait."]
+    assert lines[0] == "I don't know a place called 'moon'. I know: burgers, counter, drinks, fries, shelf, trash."
+    for text in lines:
+        for d in DIALECTS.values():
+            assert d.parse_message({"content": text}, offered(_nav_schemas(places))).say == text, (d.name, text)
+            for how in FULL:
+                said, dec = _streamed(text, how, tools=_nav_schemas(places), d=d.name)
+                assert said == text and dec.tool is None, (d.name, how, text)

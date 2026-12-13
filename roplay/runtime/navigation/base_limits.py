@@ -29,6 +29,10 @@ ARRIVE_POS = 0.05  # m, go_to arrival bar (navigation_plan_1211 test 4); the tab
 ARRIVE_YAW = math.radians(3.0)  # rad, same bar
 
 
+CEILING, VENDOR = "ceiling", "vendor"
+SPEEDS = (CEILING, VENDOR)  # the base speed settings (undecided, plan §10 q1): default ours
+
+
 @dataclass(frozen=True)
 class Limits:
     """One speed setting for the base. `vendor()` is the vendor's own (what normal_navi drives at today);
@@ -45,6 +49,14 @@ class Limits:
     @classmethod
     def vendor(cls) -> "Limits":
         return cls(vx=VENDOR_VX, wz=VENDOR_WZ)
+
+    @classmethod
+    def named(cls, name: str) -> "Limits":
+        """The speed setting by name (SPEEDS: `ceiling` / `vendor`), for configs and env vars."""
+        key = (name or CEILING).strip().lower()
+        if key not in SPEEDS:
+            raise ValueError(f"base speed {name!r}: one of {', '.join(SPEEDS)}")
+        return getattr(cls, key)()
 
     def stop_distance(self, v: float) -> float:
         """Distance to brake from v."""
