@@ -201,7 +201,8 @@ def shelf_session(seed: int, persona: str, script, decider=None, venue: str = "d
     from roplay.sim.venue import load_roles
 
     p, rl = load_persona(persona), load_role(role)
-    scene = generate(seed, venue, start, shelf=shelf)
+    # the drinks this scenario orders are on the shelf (a deck holds fewer cans than there are brands)
+    scene = generate(seed, venue, start, shelf={"must": [FIRST, SECOND], **(shelf or {})})
     r = SimRobot(seed, scene=scene)
     for n, st in r.venue.stations.items():
         if st.role == "shelf":

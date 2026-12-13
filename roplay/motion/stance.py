@@ -893,10 +893,28 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
     return out
 
 
+LIFT_CUT_STEPS = 6  # halvings when a blocked lift is lowered (~1.5 mm on a 9 cm range)
+
+
+def _straight_lift(opt: GripOption) -> Optional[float]:
+    """The rise (m) of a grip's third waypoint straight above its grasp (a pick's lift), else None."""
+    if len(opt.waypoints) != 3:
+        return None
+    g, up = np.asarray(opt.waypoints[1].pos, float), np.asarray(opt.waypoints[2].pos, float)
+    rise = float(up[2] - g[2])
+    return rise if rise > 1e-6 and np.linalg.norm(up[:2] - g[:2]) <= 1e-6 else None
+
+
 def clear_options(options: Sequence[GripOption], clearance, base_pose, base_z: float,
-                  item: Sequence[str] = (), ride: Sequence[str] = (), push: bool = False) -> Tuple[List[int], List[str]]:
+                  item: Sequence[str] = (), ride: Sequence[str] = (), push: bool = False,
+                  min_lift: Optional[float] = None) -> Tuple[List[int], List[str]]:
     """Which grips have a clear approach (ghost gripper sweep in the scene)? Returns the indices
-    kept and a reason per dropped grip. Grips without a full rotation are kept unchecked."""
+    kept and a reason per dropped grip. Grips without a full rotation are kept unchecked.
+    min_lift (a pick: PICK_LIFT_MIN, its item off what it stands on): a grip whose way in is clear
+    but whose straight lift runs into something overhead (the deck above a shelf's: 12-13, every can grip's wrist
+    camera came within 13-17 mm of the band above the 79 cm deck at the 12 cm lift, the gate's gap is 20) lifts
+    only as high as stays clear, never under min_lift -- as a person lifts a can off a shelf just enough to slide
+    it out. Sets that grip's lift waypoint. None: lifts as given (places, drops, pushes)."""
     keep, why = [], []
     c, s = math.cos(base_pose[2]), math.sin(base_pose[2])
     Rz = np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]])
@@ -905,13 +923,39 @@ def clear_options(options: Sequence[GripOption], clearance, base_pose, base_z: f
         if Rb is None:
             keep.append(i)
             continue
-        poses = [(p, Rz @ Rb) for p, _ in world_waypoints(opt.waypoints, base_pose, base_z)]
+        R = Rz @ Rb
+        poses = [(p, R) for p, _ in world_waypoints(opt.waypoints, base_pose, base_z)]
         v, what = clearance.sweep(poses, item, ride=ride, any_part=push)
+        rise = _straight_lift(opt) if (v < 0 and min_lift is not None and not push) else None
+        if rise is not None and rise > min_lift + 1e-4:
+            cut = _cut_lift(opt, clearance, poses, rise, min_lift, item, ride)
+            if cut is not None:
+                g = opt.waypoints[1].pos
+                wp = opt.waypoints[2]
+                opt.waypoints[2] = Waypoint(np.array([g[0], g[1], g[2] + cut]), wp.approach, wp.cone_deg)
+                v = 0.0
         if v >= 0:
             keep.append(i)
         else:
             why.append(f"{opt.name}: gripper {(-v) * 1e3:.0f} mm too close to {what}")
     return keep, why
+
+
+def _cut_lift(opt: GripOption, clearance, poses, rise: float, min_lift: float, item, ride) -> Optional[float]:
+    """The highest straight lift in [min_lift, rise) whose sweep is clear (the way in clear too), else None."""
+    z = np.array([0.0, 0.0, 1.0])
+
+    def clear(h: float) -> bool:
+        p = [poses[0], poses[1], (poses[1][0] + h * z, poses[1][1])]
+        return clearance.sweep(p, item, ride=ride)[0] >= 0
+
+    if not clear(min_lift):
+        return None
+    lo, hi = min_lift, rise
+    for _ in range(LIFT_CUT_STEPS):
+        mid = 0.5 * (lo + hi)
+        lo, hi = (mid, hi) if clear(mid) else (lo, mid)
+    return lo
 
 
 # --- the whole thing for one item ---------------------------------------------------------
@@ -931,6 +975,8 @@ PICK_LIFT = PICK_LIFT_M  # m: the pick's straight lift (shared.PICK_LIFT_M)
 PICK_LIFT_MAX = 0.25  # m: never more (a neighbour taller than that: the carry plans around it)
 LIFT_NEAR = 0.06  # m: things this close to the item count for the lift (a wall it stands by)
 LIFT_CLEAR = 0.03  # m: its bottom clears their top by this
+PICK_LIFT_MIN = LIFT_CLEAR  # m: the least straight lift when the usual one is blocked overhead (a shelf's deck above):
+#                            the item's bottom clears what it stands on by LIFT_CLEAR; the rehearsal judges the rest
 
 REFINE_STEPS = 3  # base nudges toward a just-out-of-reach waypoint
 REFINE_MAX = 0.10  # m: misses bigger than this aren't "just" out of reach (a 10 cm box held from above missed a bin by 6.2 cm)
@@ -1000,6 +1046,7 @@ class GrabPlanner:
         self._roundness: Optional[Tuple[float, float]] = None  # a superquadric item's (e1, e2): the finger fit's shape
         self._near: Tuple[str, ...] = ()  # the plan's `near` (things it may come close to): the fit then keeps no floor
         self._skill_grips = False  # the plan's grips come from a skill (their width: the skill's contact width)
+        self._min_lift: Optional[float] = None  # a pick's least lift (plan_with lowers a lift blocked overhead to it)
         self.keepout = None  # space the eyes didn't see (roplay.sim.keepout.KeepOut): the gate's rule, checked on the reach
         self._ko_pts: Dict[str, tuple] = {}
         self._tiks: Dict[str, "ArmIK"] = {}  # noqa: F821 -- whole-body (arm + torso) solvers, built on first use
@@ -1064,6 +1111,7 @@ class GrabPlanner:
             self._kind = self._shape = self._roundness = None
             self._near = ()
             self._skill_grips = False
+            self._min_lift = None
 
     def _plan(self, qpos, item, center_world, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
               arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std=None) -> GrabPlan:
@@ -1110,6 +1158,7 @@ class GrabPlanner:
             return kept
 
         lift = self.lift_clear(d, item, w, height)
+        self._min_lift = min(lift, PICK_LIFT_MIN)  # (a lift blocked overhead may be cut down to this, plan_with)
         if skill is None and self.search is not None:  # (hook) roplay.motion.grasp_search: two-stage search; the
             # hand-made families below only when its candidates all failed the checks (never worse than before)
             found = self.search.plan(qpos, item, w, height, width, item_yaw_world, base_pose, venue, torso_now, arm_q,
@@ -1417,7 +1466,8 @@ class GrabPlanner:
         for a, gw, fit in dict.fromkeys((o.arm, round(o.open_m or grip, 4), o.open_m is not None) for o in options):
             cl = Clearance(self.m, d, self.ghost(a, gw, pads_only=fit), w)
             opts = [o for o in options if o.arm == a and round(o.open_m or grip, 4) == gw and (o.open_m is not None) == fit]
-            keep, why = clear_options(opts, cl, base_pose, base_z, tuple(touch), tuple(ride), push)
+            keep, why = clear_options(opts, cl, base_pose, base_z, tuple(touch), tuple(ride), push,
+                                      min_lift=self._min_lift)
             kept += [opts[i] for i in keep]
             notes += why
         options = kept
