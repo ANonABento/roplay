@@ -169,3 +169,27 @@ def test_attach_on_a_session_pause_stops_the_base_and_the_real_arm_offers_nothin
     real = S()
     real.real, real.out = True, {}
     assert nav_lane.attach(real, cfg) is None and real.out["nav"]["offered"] is False
+
+
+def test_the_table_session_takes_a_place_as_said():
+    """N9: the table toolbox's go_to takes only its stations; "the drink shelf" reaches it as `shelf` (the venue's
+    places, session.yaml aliases), an unknown place still reaches it as said (its own refusal and list)."""
+    from roplay.runtime.navigation.n9_twin import place_words
+    from roplay.sim.venue import load_venue
+
+    calls = []
+
+    class TB:
+        def choices(self, kind):
+            return ["counter", "shelf", "drinks"] if kind == "place" else None
+
+        def call(self, name, args=None):
+            calls.append((name, dict(args or {})))
+    tb = TB()
+    place_words(tb, nav_lane.venue_places(load_venue(CFG["nav"]["venue"]), CFG["nav"]["place_aliases"]))
+    tb.call("go_to", {"place": "the drink shelf"})
+    tb.call("look", {"place": "Drinks"})
+    tb.call("go_to", {"place": "the moon"})
+    tb.call("fetch", {"item": "ginger ale"})
+    assert calls == [("go_to", {"place": "shelf"}), ("look", {"place": "drinks"}), ("go_to", {"place": "the moon"}),
+                     ("fetch", {"item": "ginger ale"})]
