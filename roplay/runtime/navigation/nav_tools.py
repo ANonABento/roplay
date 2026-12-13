@@ -22,6 +22,7 @@ from roplay.runtime.navigation.places import PlaceMap, tidy
 from roplay.storage.schemas import Receipt
 
 NAV_TOOLS = ("go_to", "follow", "remember_place")
+NO_FOLLOW_LINE = "I can't follow anyone yet: I have no way to keep track of you here."
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
 
 
@@ -101,6 +102,9 @@ class NavTools:
                        data={"running": True, "pose": list(p.pose)})
 
     def follow(self) -> Receipt:
+        can = getattr(self.driver, "can_follow", None)
+        if callable(can) and not can():  # no person source on this driver: refused, never a fault said aloud
+            return Receipt(tool="follow", status="refused", say=NO_FOLLOW_LINE)
         self._start("follow", lambda cancel: self.driver.follow(cancel),
                     lambda r: "" if r.status == "stopped" else r.why)
         return Receipt(tool="follow", status="done", say="Following you.", data={"running": True})
@@ -156,6 +160,10 @@ class TwinDriver:
 
     def pose(self):
         return self.base.pose
+
+    def can_follow(self) -> bool:
+        """Follow needs a person to follow: the twin's scripted walker."""
+        return self.walker is not None
 
     def _seen(self) -> None:
         v = abs(self.base.v)

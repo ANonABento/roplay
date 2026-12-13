@@ -86,6 +86,14 @@ def test_go_to_returns_at_once_drives_off_the_turn_and_says_its_end():
     assert any("I'm at the shelf." in s for s in said)
 
 
+def test_follow_with_no_person_source_is_refused_honestly():
+    from roplay.runtime.navigation.nav_tools import NO_FOLLOW_LINE
+
+    b, tools, driver = _brain(lambda t: Decision(""))
+    r = b.tb.call("follow", {})
+    assert r.status == "refused" and r.say == NO_FOLLOW_LINE and tools.job() is None
+
+
 def test_unknown_place_is_refused_with_the_list_and_remember_place_adds_one():
     b, tools, driver = _brain(lambda t: Decision(""))
     r = b.tb.call("go_to", {"place": "the moon"})
