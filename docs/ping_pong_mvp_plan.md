@@ -177,6 +177,11 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   balls with no swing, which pass the blade at the ready pose. That pose was already chosen for run-up time to
   the backswing (`lowcap_ready.py`). Matches run 7 and the GPU study: a missed ball's last plan is ~0.65 s old
   because its re-plans were refused.
+- **GPU twin re-checked after the fix** (`results/warp/stroke_check_fixed_1213.json`). Natural_chain bank, c2.0,
+  seeds 100-102, 188 balls, both twins fixed: same touches 188 / 188, same clean verdict 186 / 188.
+  **Prediction error on the fixed twin** (`results/warp/stroke_pred_error_fixed_1213.json`, 153 planned balls):
+  returned 7.3 cm median (last plan 0.41 s before contact), missed **21.7 cm** (0.64 s). Return rate 96-100 % under
+  10 cm of error, 36 % over it. The lever is the last plan's age: re-plans the arm can still make.
 - H2's aborts are all the table watch's `too_close_to_table` (9-33 a cell). At cap 3.6 DM, seed 17, a paddle
   corner reached 11.2 cm over the table (limit 12); every other cell stays at 16 cm or more.
 - Running (base H2): K2 re-plan until 0.10 s, K3 0.08 s with a 1.5 cm threshold, L off-centre contact
