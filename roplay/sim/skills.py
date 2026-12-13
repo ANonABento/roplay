@@ -196,6 +196,20 @@ class SimSkills:
         # the skills from a scene.yaml fills it; empty = positions as seen (the twin's truth)
         self.pose_std: Dict[str, Optional[float]] = {}
 
+    @property
+    def activity(self) -> str:
+        """What the robot is doing right now ("pick:lift:burger_box_0"; "" between stages)."""
+        return getattr(self, "_activity", "")
+
+    @activity.setter
+    def activity(self, what: str) -> None:
+        # the real robot hears every change (RealG2.on_activity, 12-13: the phase a vendor trip is said at, and the
+        # payload's start at a confirmed grasp's lift); the twin has no such hook and nothing changes there
+        self._activity = what
+        hook = getattr(self.r, "on_activity", None)
+        if hook is not None:
+            hook(what)
+
     def _avoid(self, obj: PerceivedObject) -> set:
         return set(self.missed.get(obj.object_id, ())) | self.grip_log.bad(obj.label)
 
@@ -1007,6 +1021,10 @@ class SimSkills:
                     if name == "carry":
                         came_up()  # (raises LiftSlip: the item stayed on the table, nothing to carry)
                     self._doing(f"{'pick' if name == 'lift' else tool}:{name}:{h.item}")
+
+                # it starts with the lift (the carry from its top, on_carry): said as the twin's merged lift says it
+                # (_transport), so a vendor trip on the way up is "at lift" (pick_guard, 12-13), not "at carry"
+                self._doing(f"pick:lift:{h.item}")
             done = self._replay(replay, h.arm, "carry_how", on_stage=on_carry) if tool == "discard" else None
             if done is not None:
                 self._lift_pending = None  # (the rehearsal's carry began with it when it was pending there too)

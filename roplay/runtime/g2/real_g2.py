@@ -50,6 +50,13 @@ direction, measured start, gate check on every tick, dead-man + one-mover checks
 - a contact watch (contact_watch.ContactWatch, LOGGING ONLY) compares the measured joints with a lag
   model of the commands and the measured effort with the twin's torque in each tick's slack, and
   says per move whether a contact check *would have* stopped the arm (receipt `contact`).
+- the vendor's contact detection guards every pick (pick_guard.PickGuard, `guard`; user 12-13; env ROPLAY_PICK_TRIP,
+  default on): inside a pick span (`pick_span`: RehearsedSkills' pick / discard / place, rehearse.run_pick_place and
+  recover) the vendor's motion control is read on every servo tick, before every gripper command and while a PAUSE
+  holds (vendor_safety.TripWatch, as a gesture play does). A trip latches the gate to STOP, lets go of the arm and
+  raises vendor_safety.ContactTrip ("tripped at <phase>"); every later command raises it again (nothing is sent)
+  until the vendor's error is cleared and the gate opened again (RESET, START). The vendor payload follows the hand
+  (the item's estimated mass from the lift to the drop, 0 kg otherwise) once its GDK call is bound (pick_guard doc).
 
     with gdk() as g:
         robot = RealG2(g.Robot(), scene)
@@ -73,6 +80,8 @@ from roplay.robot.fake import LogEntry
 from roplay.robot.interface import CameraFrame, EndEffectorState, Interrupted, LidarScan
 from roplay.robot.safety import SafetyViolation, position_violations, step_violations
 from roplay.runtime.g2 import arm_lookahead, arm_status, contact_watch, lead_adapt, profile_extra, servo_rt
+from roplay.runtime.g2 import pick_guard
+from roplay.runtime.g2.vendor_safety import ContactTrip
 from roplay.robot import speed_policy
 from roplay.robot.speed_cap import current_cap, current_link_limit, link_move_ticks, link_speed_for, link_violation
 from roplay.robot.speed_cap import vendor_step_violations
@@ -112,7 +121,7 @@ def tube_rad_from_env(env=None) -> float:
 
 TUBE_RAD = tube_rad_from_env()
 NO_RECOVER = ("HalRefused", "OutOfRange", "MotionOwned", "MotionStopped", "SafetyViolation", "StaleJoints",
-              "SceneRejected")
+              "SceneRejected", "ContactTrip")
 # --- timing / tolerances (not safety limits) --------------------------------------------------------------------
 SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
 SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
@@ -271,6 +280,7 @@ class RealG2:
         self.tube_now = self.plan_gap_now = self.speed_now = self.lead_now = 0.0
         self.arm_joints = [j for a in self.profile.arms.values() for j in a.joints]
         self.torso_joints = list(self.profile.groups.get("body", []))
+        self._setup_pick_guard(gdk_robot, log)
         self.health_before = self.health()
         if self.health_before:
             raise SafetyViolation("robot not healthy: " + "; ".join(self.health_before))
@@ -288,6 +298,61 @@ class RealG2:
         self.sync()
         self.base_z = float(self._d.body(self.profile.base_frame).xpos[2])
         self.publish_status()  # the speed mode this process runs, for the console from the start
+
+    def _setup_pick_guard(self, gdk_robot, log) -> None:
+        """The pick side of the vendor's contact detection (pick_guard; one setting, ROPLAY_PICK_TRIP, read here)."""
+        s = dict(pick_guard.setting())
+        if s.get("bad"):
+            log(f"[real] {s['bad']}")
+        port = None
+        if s["payload"]:
+            port, why = pick_guard.gdk_payload_port(gdk_robot)
+            if port is None:
+                s["payload_off"] = why
+                log(f"[real] payload asked ({pick_guard.ENV}=payload) but OFF: {why}")
+        motion = self.motion
+        self.pick_trip = s
+        open_dir = {n: (1.0 if e.open_command > e.closed_command else -1.0)
+                    for n, e in self.profile.end_effectors.items() if isinstance(e, ParallelGripperSpec)}
+        self.guard = pick_guard.PickGuard(gdk_robot, self.gate, log=log, record=self._record,
+                                          scene_mass=self._item_mass, watch=s["watch"] and motion,
+                                          port=port if motion else None, open_dir=open_dir, now=self.now)
+        if motion:
+            log(f"[real] picks: the vendor's trip watch {'ON' if s['watch'] else 'OFF'}, payload "
+                f"{'ON' if port is not None else 'OFF'} ({pick_guard.ENV}={s['raw'] or 'unset'})")
+        if port is not None:  # whatever a previous process left: 0 kg (the hand is taken as empty at the start)
+            for side in pick_guard.SIDES:
+                self.guard._set(side, 0.0, "start")
+
+    def _item_mass(self, item: str) -> Optional[float]:
+        """An item's estimated mass (kg) as the scene has it now (the eyes' estimate), or None."""
+        it = next((i for i in getattr(self.scene, "items", None) or [] if i.name == item), None)
+        m = getattr(it, "mass", None) if it is not None else None
+        return float(m) if m is not None else None
+
+    def pick_span(self, what: str):
+        """A pick span (context manager; pick_guard.PickGuard.span): the vendor's motion control watched from here on
+        every tick until the span ends; a span ending by an exception sets the payload back to 0."""
+        return self.guard.span(what)
+
+    def on_activity(self, what: str) -> None:
+        """The skills' activity changed (SimSkills.activity): names the phase a trip is said at, and starts the
+        payload at a confirmed grasp's lift (pick_guard)."""
+        self.guard.on_activity(what)
+
+    def _trip_tick(self) -> None:
+        """The vendor's motion control read once (pick_guard.PickGuard.tick: inside a pick span). A trip: the gate
+        latched to STOP (as a gesture's trip), the arm let go, ContactTrip."""
+        try:
+            self.guard.tick()
+        except ContactTrip as e:
+            try:
+                self.gate.stop(f"contact: {e}"[:200])
+            except Exception:  # noqa: BLE001 -- the log and the exception still say it
+                pass
+            self._stopped_by(e)
+            self._let_go()
+            raise
 
     # --- the mirror: the robot as it is now + the scene as last believed ---------------
     @property
@@ -594,6 +659,7 @@ class RealG2:
         """Stream one tick to `positions`. `plan` (lookahead on: timing.stream / a rehearsed replay): the planned
         pose for this tick when `positions` is sent ahead of it; every check below runs on `positions` (what is
         sent) as always, and the tube also checks `plan`."""
+        self.guard.before_command()  # (a latched vendor trip: refused before anything, the same ContactTrip)
         self._need_motion()
         plan_of = None if plan is None else dict(zip(names, plan, strict=True))
         names, positions = self._split(names, positions)
@@ -700,6 +766,7 @@ class RealG2:
             sv.send(q)
             self._after_send(sv, q)
             self._off_plan = sv.held is not None  # this tick held: the command is off the plan now
+            self._trip_tick()  # (inside a pick span: the vendor's motion control, every tick)
         except self.gate.MotionStopped as e:
             self._stopped_by(e)
             self._let_go()
@@ -726,6 +793,7 @@ class RealG2:
             held = True
             if self._servo is not None:
                 self._servo.send(self._servo.cmd)  # holds where the arm is; the trajectory waits
+                self._trip_tick()
             else:
                 time.sleep(0.01)
         return held
@@ -749,6 +817,7 @@ class RealG2:
                 self._hold_while_paused()
                 sv.send(want)
                 self._after_send(sv, want)
+                self._trip_tick()
             else:  # (audit RT-47: it used to move on silently)
                 off = max(abs(a - b) for a, b in zip(sv.cmd, want, strict=True))
                 self.say_log(f"[real] rejoin: a sample not reached in {REJOIN_MAX_S:.0f} s ({off * 1e3:.1f} mrad off); "
@@ -1028,12 +1097,16 @@ class RealG2:
             r["lookahead"] = {"mode": self.lookahead, "ticks": self.lead_ticks,
                               "lead_max_mrad": round(self.lead_max * 1e3, 1),
                               **({"lead": self.lead.summary()} if self.lead is not None else {})}
+        g = self.guard
+        r["contact_trip"] = g.trip or (g.trips[-1] if g.trips else None)  # (the vendor stopped a pick: pick_guard)
+        r["pick_guard"] = {k: v for k, v in g.summary().items() if k != "trip"}
         r["ok"] = (not self.violations and self.req_top_speed <= cap * (1 + SPEED_TOL) + 1e-9
-                   and self.top_speed <= cap + 1e-6 and not risky and not health)
+                   and self.top_speed <= cap + 1e-6 and not risky and not health and not g.trips)
         return r
 
     RECEIPT_KINDS = ("join", "reach_replay", "carry_how", "retreat_how", "safety_violation", "interrupted",
-                     "in_hand_check", "arm_stopped", "scene_check", "rejoin_bail")
+                     "in_hand_check", "arm_stopped", "scene_check", "rejoin_bail", "contact_trip", "trip_cleared",
+                     "pick_refused", "payload_set", "payload_skip")
 
     def receipt_now(self) -> Dict[str, Any]:
         """The safety receipt so far, read only (no end_servo, no health read: safe between tools and
@@ -1092,6 +1165,7 @@ class RealG2:
         c = float(command[0])
         if math.isnan(c) or not lo - 1e-9 <= c <= hi + 1e-9:
             raise SafetyViolation(f"{name}: command {c} outside [{lo}, {hi}]")
+        self.guard.before_command()  # (a latched vendor trip: the hand never opens or closes after it)
         self._need_motion()
         try:
             self._hold_while_paused()  # PAUSE: wait (the arm's stream, if any, held alive) for RESUME
@@ -1101,6 +1175,8 @@ class RealG2:
             self._stopped_by(e)
             self._let_go()
             raise
+        self._trip_tick()  # (inside a pick span: not sent after a trip)
+        self.guard.on_gripper(name, c)  # (an opening command: the payload back to 0 kg first)
         self.gate.active(self.who, force=True, until=time.time() + GRIPPER_MOVE_S)  # the fingers move
         self.robot.move_end_effector_joint([c], [0.0], name)  # GDK groups are named like the profile's
         self._record("end_effector", name=name, command=[c])

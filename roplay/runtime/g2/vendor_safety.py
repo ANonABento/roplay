@@ -34,6 +34,10 @@ What we do with it:
     python -m roplay.runtime.g2.vendor_safety off      # the undo: back to what `on` found (off), read back
     python -m roplay.runtime.g2.vendor_safety watch [secs]   # the push test: a trip latches our gate to STOP
     python -m roplay.runtime.g2.vendor_safety clear    # after a trip, nothing streaming: clear_motion_control_error
+    python -m roplay.runtime.g2.vendor_safety payload-doc   # read only: set_payload's doc + what get_payload reads
+
+Picks (12-13): the same TripWatch and ContactTrip guard every pick motion (roplay.runtime.g2.pick_guard, run by
+RealG2); `clear` also sets the vendor payload back to 0 kg when the payload half is on (pick_guard.reset_payload).
 
 Nothing here moves the robot. `on` / `off` change the vendor's detection config (until the next boot); `watch` reads
 the motion control at 100 Hz (TripWatch, as a play does) and on a trip latches our gate to STOP and prints what it
@@ -49,6 +53,7 @@ import sys
 import time
 from typing import Any, Dict, Optional
 
+from roplay.robot.safety import SafetyViolation
 from roplay.runtime.g2 import g2math  # (pure numbers, no GDK)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -58,6 +63,17 @@ EXTERNAL_COLLISION_CODES = (0x0103040000000002,)
 CONTACT_WORDS = ("collision", "碰撞", "external force", "外力")
 POSITION_CONTROL = 1  # control_mode the vendor switches the arm to on a trip (GDK docs)
 MC_STOP = 0  # MotionControlStatus.mode: 0 stop, 1 servo, 2 plan
+
+
+class ContactTrip(SafetyViolation):
+    """The vendor's contact detection (or its motion control) stopped the arm (TripWatch): the gate is latched to
+    STOP; `trip` says what was read. Raised by a gesture play under the vendor's limits (gesture_player) and by any
+    pick motion (pick_guard, RealG2). A SafetyViolation: nothing in the skills catches it, and no caller moves the arm
+    on its own after it (RealG2.NO_RECOVER)."""
+
+    def __init__(self, trip: Dict[str, Any]):
+        super().__init__(str(trip.get("why")))
+        self.trip = trip
 
 
 def read_contact(robot) -> Dict[str, Any]:
@@ -135,6 +151,35 @@ class TripWatch:
                 "peak_disturbance_nm": round(self.peak_disturbance, 2)}
 
 
+def payload_doc(robot) -> Dict[str, Any]:
+    """READ ONLY: what the GDK says about its payload calls -- set_payload's docstring / signature (pybind puts the
+    signature in the docstring) and get_payload's reading now. Never calls set_payload. For binding
+    pick_guard.gdk_payload_port (its arguments were never read before 12-13)."""
+    import inspect
+
+    out: Dict[str, Any] = {}
+    for name in ("set_payload", "get_payload"):
+        fn = getattr(robot, name, None)
+        if fn is None:
+            out[name] = {"exists": False}
+            continue
+        try:
+            sig = str(inspect.signature(fn))
+        except (TypeError, ValueError):
+            sig = None
+        out[name] = {"exists": True, "doc": inspect.getdoc(fn) or "", "signature": sig}
+    if getattr(robot, "get_payload", None) is not None:
+        try:
+            out["get_payload"] = repr(robot.get_payload())
+        except Exception as e:  # noqa: BLE001 -- a reading that fails is still worth printing
+            out["get_payload"] = f"{type(e).__name__}: {e}"
+    for mod in (type(robot).__module__,):  # the payload struct the setter may take, if the GDK module has one
+        m = sys.modules.get(mod)
+        if m is not None:
+            out["structs"] = {n: inspect.getdoc(getattr(m, n)) or "" for n in dir(m) if "payload" in n.lower()}
+    return out
+
+
 # --- robot-day commands (run on the Thor) -----------------------------------------------------------------------------
 def _before_file() -> str:
     d = os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "vendor_safety")
@@ -153,7 +198,8 @@ def _set(g, robot, enabled: bool, sensitivity: int, checkout_ms: int) -> Dict[st
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("show", "on", "off", "watch", "clear") or len(argv) > (2 if argv[0] == "watch" else 1):
+    if not argv or argv[0] not in ("show", "on", "off", "watch", "clear", "payload-doc") or \
+            len(argv) > (2 if argv[0] == "watch" else 1):
         print(__doc__)
         return 2
     what = argv[0]
@@ -166,6 +212,10 @@ def main(argv=None) -> int:
         robot = g.Robot()
         cd = read_contact(robot)
         print(json.dumps({"contact_detection": cd, "motion_control": mc_state(robot)}))
+        if what == "payload-doc":  # read only: nothing is set
+            print(json.dumps(payload_doc(robot), indent=1, default=str))
+            print("read only: nothing was set. Bind the call in roplay.runtime.g2.pick_guard.gdk_payload_port from this")
+            return 0
         if what == "show":
             why = contact_ok(cd)
             print("vendor limits allowed by the contact detection" if why is None else f"vendor limits NOT allowed: {why}")
@@ -228,6 +278,9 @@ def main(argv=None) -> int:
             return 0
         rc = robot.clear_motion_control_error()
         time.sleep(0.5)
+        from roplay.runtime.g2 import pick_guard  # (payload ON: back to 0 kg; off: nothing)
+
+        pick_guard.reset_payload(robot, log=print)
         print(json.dumps({"rc": rc, "motion_control": mc_state(robot)}))
         print("cleared; RESET in the console before anything else moves" if not mc_state(robot)["error_code"]
               else "NOT cleared: the error is still set (is the arm still touching something?)")

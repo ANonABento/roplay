@@ -90,13 +90,11 @@ class PlayRefused(RuntimeError):
     """The play was refused before anything moved; `why` says what to do."""
 
 
-class ContactTrip(RuntimeError):
-    """The vendor's contact detection (or its motion control) stopped the arm during a play under the vendor's limits
-    (vendor_safety.TripWatch): the gate is latched to STOP; `trip` says what was read."""
-
-    def __init__(self, trip: Dict[str, Any]):
-        super().__init__(str(trip.get("why")))
-        self.trip = trip
+# The vendor's contact detection (or its motion control) stopped the arm during a play under the vendor's limits
+# (vendor_safety.TripWatch): the gate is latched to STOP; `trip` says what was read. One class, shared with the picks
+# (vendor_safety.ContactTrip, roplay.runtime.g2.pick_guard; 12-13), a SafetyViolation since then -- caught below
+# before the SafetyViolation handler, so a play's record says "contact" as before.
+from roplay.runtime.g2.vendor_safety import ContactTrip  # noqa: E402
 
 
 class HeadNotThere(RuntimeError):

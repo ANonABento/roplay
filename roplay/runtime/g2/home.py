@@ -156,6 +156,13 @@ def main(argv) -> int:
             save(name, {**now, **{GRIPPER_NAMES[s]: p for s, (p, _) in grips.items()}})
             result(ok=True, why=f"saved '{name}' (arms, torso, head, grippers) to {POSES}")
             return 0
+        if cmd == "go":  # RESET: the vendor payload back to 0 kg (pick_guard, 12-13; nothing unless its payload is on)
+            try:
+                from roplay.runtime.g2 import pick_guard
+            except ImportError:  # (standalone without the package: the payload half can't be on either)
+                pick_guard = None
+            if pick_guard is not None:
+                pick_guard.reset_payload(robot, log=lambda m: print(m, flush=True))
         target, grip_target = full_pose(pose)
         j, err = worst(now, target)
         grips = read_grippers(robot)

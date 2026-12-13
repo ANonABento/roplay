@@ -26,14 +26,30 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
     fingers closed and the drop lifts, carries and lowers in one motion (SimSkills.lift_into_transport);
     the rehearsal and the real run must agree on it (both run this)."""
     out: Dict = {"item": item}
-    skills.lift_into_transport = merge_lift
-    try:
-        res = _run_pick_place(robot, skills, item, home, out)
-    finally:
-        skills.lift_into_transport = False  # (a stop or a crash: nothing more moves from here)
-    if getattr(skills, "_lift_pending", None) is not None and getattr(skills, "held", None) is not None:
-        skills._finish_lift()  # the drop never got to it: the item up off the table, as it always was
+    with _span(robot, "pick_place"):
+        skills.lift_into_transport = merge_lift
+        try:
+            res = _run_pick_place(robot, skills, item, home, out)
+        finally:
+            skills.lift_into_transport = False  # (a stop or a crash: nothing more moves from here)
+        if getattr(skills, "_lift_pending", None) is not None and getattr(skills, "held", None) is not None:
+            skills._finish_lift()  # the drop never got to it: the item up off the table, as it always was
     return res
+
+
+def _span(robot, what: str):
+    """The real robot's pick span (RealG2.pick_span, roplay.runtime.g2.pick_guard: the vendor's contact detection read
+    on every tick, a trip stops and latches); nothing on the twin (no pick_span)."""
+    import contextlib
+
+    fn = getattr(robot, "pick_span", None)
+    return fn(what) if fn is not None else contextlib.nullcontext()
+
+
+def _is_trip(e: BaseException) -> bool:
+    """The vendor's contact detection stopped the arm (roplay.runtime.g2.vendor_safety.ContactTrip, by name: this
+    module never imports the robot's)."""
+    return "ContactTrip" in {c.__name__ for c in type(e).__mro__}
 
 
 def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
@@ -145,20 +161,23 @@ def recover(robot, skills, home: Optional[Dict[str, float]], out: Dict) -> None:
 
     rec: Dict = {}
     try:
-        robot.end_servo()
-        for arm, ik in skills.gp.iks.items():
-            now = dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True))
-            if home and max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0) < AT_HOME_RAD:
-                continue
-            ik.sync(robot.d.qpos)
-            ik.set_joints(now)
-            p, q = ik.fk(frame="world")
-            up = [p[0], p[1], p[2] + RETREAT_UP_M]
-            rec[f"{arm}_up_err_m"] = round(float(move_tcp(robot, ik, up, q, frame="world", speed=0.05,
-                                                          sync_qpos=robot.d.qpos, start_q=now)), 4)
-        _home(robot, skills, home, rec)
+        with _span(robot, "recover"):  # (the real robot: the vendor's contact detection read on every tick)
+            robot.end_servo()
+            for arm, ik in skills.gp.iks.items():
+                now = dict(zip(ik.joints, robot.joint_positions(ik.joints), strict=True))
+                if home and max((abs(now[j] - home[j]) for j in ik.joints if j in home), default=0.0) < AT_HOME_RAD:
+                    continue
+                ik.sync(robot.d.qpos)
+                ik.set_joints(now)
+                p, q = ik.fk(frame="world")
+                up = [p[0], p[1], p[2] + RETREAT_UP_M]
+                rec[f"{arm}_up_err_m"] = round(float(move_tcp(robot, ik, up, q, frame="world", speed=0.05,
+                                                              sync_qpos=robot.d.qpos, start_q=now)), 4)
+            _home(robot, skills, home, rec)
     except Exception as e:  # noqa: BLE001 -- recovery must not crash; the arm holds where it is
         rec["error"] = f"{type(e).__name__}: {e}"
+        if _is_trip(e):  # the vendor stopped it on the way home: latched, a person looks (pick_guard)
+            rec["trip"] = getattr(e, "trip", None)
     out["recover"] = rec
 
 
