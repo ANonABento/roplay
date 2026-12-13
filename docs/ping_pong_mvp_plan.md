@@ -151,6 +151,38 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   is measured, not inferred.
 - Gate: the MVP twin bar above, 10 seeds.
 
+**P2 progress (12-13 night, twin only):**
+- **A twin bug made every earlier number pessimistic** (`9840ec1` CPU, `37825bf` GPU). The ball scene re-posed the
+  blade at each tick's new pose 2 ms after the last chunk had put it there. So for 2 ms of every 10 ms tick a
+  swinging blade met the ball at rest. On gentle c2.0, 4 seeds, 9 of the 17 returns that bounced on our half came
+  off a blade at zero velocity, 7 of them mid-swing. `rally_eval --legacy-paddle-step` reproduces the old twin.
+  The P1 tables above are on the old twin; **H2 (H on the fixed twin) is the P2 base.**
+
+| config (fixed twin; gentle / DM % clean, 10 seeds) | 1.5 | 2.0 | 3.0 | 3.6 | mean | merge |
+|---|---|---|---|---|---|---|
+| **H2: H** (base p1 H) | **61.3 / 44.3** | 53.3 / 39.7 | 49.0 / 37.3 | 50.7 / 39.7 | **46.9** | PASS (+8.3) |
+| J2: H2 + push ref 1.5 (base H2) | 59.0 / 45.7 | 53.7 / 39.7 | 52.0 / 39.3 | 53.0 / 39.7 | 47.8 | PASS (+0.9, noise) |
+
+- **H2 at 1.5 rad/s meets the gentle-feed bar** (61.3 % >= 60 %). Rallies of 3+ hits: 23.3 % (bar: 25 %).
+  0 faults, 0 paddles lost in every cell.
+- What H2 doesn't return (per cell, 300 balls): no_swing 50-77, net_or_wide 14-42, missed 22-46, too_fast
+  (the profile's 6.5 m/s rule: a robot safety rule, unchanged) 22-32.
+- Every no_swing ball ends with "no contact point in reach (ball path outside the window)". That is the *last*
+  attempt's reason, made once the ball is too close. The planner's own counts put "run-up: not enough time at
+  this cap" and "chain: no time to stage" far ahead, and re-plans are refused for run-up more often than they
+  succeed (gentle c2.0: 1,524 refused vs 987 re-planned).
+- **Aim bias isn't the lever** (H2 c2.0, 6 seeds; each missed ball's closest pass to the blade, in the blade
+  plane). Real swing-and-misses: mean offset y -5 / -10 cm and z +6 / -1 cm (gentle / DM), with a spread of 9-19 cm.
+  That is a spread, not a constant to correct. The big one-sided offset seen earlier (y -14, z +8 to +19) is from
+  balls with no swing, which pass the blade at the ready pose. That pose was already chosen for run-up time to
+  the backswing (`lowcap_ready.py`). Matches run 7 and the GPU study: a missed ball's last plan is ~0.65 s old
+  because its re-plans were refused.
+- H2's aborts are all the table watch's `too_close_to_table` (9-33 a cell). At cap 3.6 DM, seed 17, a paddle
+  corner reached 11.2 cm over the table (limit 12); every other cell stays at 16 cm or more.
+- Running (base H2): K2 re-plan until 0.10 s, K3 0.08 s with a 1.5 cm threshold, L off-centre contact
+  (`--off-centre 0.04`, only where the centre is out of reach), M re-plans that prefer contact poses near the
+  current plan's (`--replan-near 1.0`).
+
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
   (procedural strokes, DM-aligned shots, video-lifted pose) by IK on its joints.

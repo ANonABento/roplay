@@ -86,6 +86,21 @@ Skip in `robot_day_pingpong.py`: `eye_replay` / `eye_latency` load the neural ba
   was tried and reverted (the ball is lost ~0.4 m out, so there's no late prediction to trust). Head yaw -0.20 rad:
   18/20, PASS.
 
+## The twin's rally numbers after the 12-13 night (twin only; nothing changes on the robot)
+
+- A twin bug (the blade read as still for 2 ms of every tick, so some mid-swing hits used zero blade velocity) made
+  every earlier rally number pessimistic. It is fixed in the CPU and GPU twins (`9840ec1`, `37825bf`). It changes no
+  robot code.
+- On the fixed twin, the P1 config H (window table watch, 85 ms lead) returns **61.3 % of the gentle feed at
+  1.5 rad/s** (bar 60 %) and 44.3 % of the DM shots, 10 seeds, 0 faults. Rallies of 3+ robot hits: 23 % (bar 25 %).
+  Tables: `docs/ping_pong_mvp_plan.md` P2.
+- Returns on the robot still need R2 (speed ramp to 1.5), R3 (shadow swings with the sleeve) and a robot entry
+  point for `play_rally`. That entry point doesn't exist yet: `REAL_NOT_CLEARED` stays.
+- At the twin-only 3.6 rad/s cap (DM shots, seed 17), a paddle corner once got to 11.2 cm over the table, under
+  the 12 cm limit. That seed's only abort was the table watch's `too_close_to_table`; I haven't checked that it
+  fired at that instant. At caps up to 3.0 the paddle stays at 16 cm or more. This is one more
+  reason a cap above 3.0 waits on the evidence (`HARD_CEILING` stays 2.0).
+
 ## After tomorrow (each needs your go)
 
 1. R2 speed ramp: `stop_test.py --ramp --cap 2.0 --joints 1,4 --track --lookahead` (repeat 2.0 first), then 2.5 /

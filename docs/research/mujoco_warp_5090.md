@@ -311,6 +311,10 @@ the tick-end `set_paddle(blade)` is called at a new instant, so its velocity is 
 v = 0. In the block recordings, 4 of 35 hits fell in such a chunk, but the paddle was at rest each time (no effect).
 A moving stroke that meets the ball in that 2 ms would get the wrong blade velocity. `WarpRally` copies this behaviour, to stay
 the same as the reference.
+**Fixed 12-13** (`9840ec1` CPU twin, `37825bf` WarpRally): it did hit moving strokes. On gentle c2.0, 4 seeds,
+9 of the 17 returns that bounced on our half came off a blade at zero velocity, 7 of them mid-swing. The tick
+no longer re-poses the blade after its chunks, and the turn is interpolated with the position.
+`rally_eval --legacy-paddle-step` and `warp_rally.PADDLE_STEP_FIX = False` keep the old stepping.
 
 ## 7. Recommended next steps
 

@@ -63,6 +63,8 @@ STEP_I = 8  # candidate contacts every 8 predictor steps (16 ms)
 MAX_CANDIDATES = 14
 MAX_EXACT = 12  # screened options solved exactly and timed per plan (best scored first)
 BLADE_OFF = bl.BALL_R + 0.006  # the ball's centre meets the face this far out from the blade's mid-plane
+OFF_DIRS = 6  # P2 off-centre contact: directions tried around the blade centre (in the face plane)
+OFF_COST = 0.10  # P2: score added per off_centre of offset (prefer the centre: the same landing, less error)
 STOP_S_MIN = 0.10  # s: the quintic stop after the cruise, at least
 
 
@@ -218,6 +220,7 @@ class Choice:
     u: np.ndarray  # blade velocity at contact (m/s, table frame)
     land: np.ndarray
     score: float
+    off: Optional[np.ndarray] = None  # P2: the contact's offset from the blade centre in the face plane (m; None = centre)
 
 
 class LowCapStroke:
@@ -245,6 +248,15 @@ class LowCapStroke:
         self.defer_lead = 0.45  # ... while the contact is still more than this far off (s)
         self.defer_frames = None  # run 7: ... or while the track has fewer frames than this (same lead rule)
         self._cand_cov = None
+        # P2 (12-13, twin option; 0 = today's planner): meet the ball up to this far (m) off the blade centre, in
+        # the face plane (the blade is 15.5 cm across: run 7's next step). "fallback": only where the centre
+        # isn't in the library's reach; "always": every contact also tries the offsets (best score wins)
+        self.off_centre = 0.0
+        self.off_mode = "fallback"
+        # P2 (12-13, twin option; 0 = today's): a re-plan (the arm already moving) ranks its options by score +
+        # this x the contact pose's largest joint change from the current plan's (per 0.3 rad): the near ones
+        # are the ones a moving arm can still make (most re-plans are refused for run-up)
+        self.replan_near = 0.0
 
     def install(self) -> "LowCapStroke":
         self.rally.planner = self
@@ -265,6 +277,19 @@ class LowCapStroke:
         if key not in self._J:
             self._J[key] = task_jacobian(self.rally.kin, self.rally.table, q)[0]
         return self._J[key]
+
+    def _jac_at(self, q: Dict[str, float], o: np.ndarray) -> np.ndarray:
+        """P2: the Jacobian of a blade point o (face plane, table frame) off the centre: the centre's plus the
+        blade's turn across the face (w_perp = n x dn) crossed with o -- along the normal, the push's own axis."""
+        from roplay.rally.block import task_jacobian
+
+        key = ("full",) + tuple(np.round([q[j] for j in self.rally.names], 3))
+        if key not in self._J:
+            Jp, Jn, pn, _ = task_jacobian(self.rally.kin, self.rally.table, q)
+            self._J[key] = (Jp, Jn, pn[1])
+        Jp, Jn, n = self._J[key]
+        W = np.cross(n[:, None], Jn, axis=0)  # w_perp per joint (3, k)
+        return Jp + np.cross(W, np.asarray(o, float)[:, None], axis=0)
 
     def _dirs(self, J: np.ndarray, n: np.ndarray) -> List[Tuple[str, np.ndarray]]:
         """Joint-velocity directions (max |component| = 1) that push the blade along n."""
@@ -326,6 +351,20 @@ class LowCapStroke:
         C = cc[1][ci]
         return float(np.sqrt(max(0.0, np.trace(C) - float(n @ C @ n))))
 
+    def _offsets(self, n: np.ndarray) -> List[Optional[np.ndarray]]:
+        """The blade points tried for the contact: the centre, then (P2 off_centre > 0) OFF_DIRS points this far
+        from it in the face plane."""
+        out: List[Optional[np.ndarray]] = [None]
+        if self.off_centre > 0:
+            a = np.array([0.0, 0.0, 1.0]) if abs(n[2]) < 0.9 else np.array([1.0, 0.0, 0.0])
+            e1 = np.cross(n, a)
+            e1 /= np.linalg.norm(e1)
+            e2 = np.cross(n, e1)
+            for k in range(OFF_DIRS):
+                th = 2 * math.pi * k / OFF_DIRS
+                out.append(self.off_centre * (math.cos(th) * e1 + math.sin(th) * e2))
+        return out
+
     def _options(self, cands, lim: Limits) -> List[Choice]:
         """Screen: per (contact, face) the best (direction, speed) whose return lands, at the library's pose
         there (its Jacobian is close enough to rank); best first."""
@@ -335,9 +374,12 @@ class LowCapStroke:
             for f, n in enumerate(lib.normals):
                 if float(np.dot(v, n)) >= 0:  # the face must meet the ball
                     continue
-                q = lib.lookup(p - n * BLADE_OFF, n)
-                if q is not None:
-                    items.append((ci, f, q))
+                for o in self._offsets(n):
+                    q = lib.lookup(p - n * BLADE_OFF - (0.0 if o is None else o), n)
+                    if q is not None:
+                        items.append((ci, f, q) if o is None else (ci, f, q, o))
+                        if self.off_mode == "fallback":
+                            break
         best: Dict[tuple, Choice] = {}
         for ch in self._evaluate(items, cands, lim.vel * self.plan_use):
             key = (id(ch.p_ball), ch.face)
@@ -355,15 +397,18 @@ class LowCapStroke:
             norm = float(ref)
         else:
             speeds, norm = SCALES * vmax, vmax
-        for ci, f, q in items:
+        for it in items:
+            ci, f, q = it[:3]
+            o = it[3] if len(it) > 3 else None
             n = lib.normals[f]
             J = self._jac(q)
-            for _, d in self._dirs(J, n):
-                g = J @ d  # blade velocity per rad/s of the busiest joint
+            Jc = J if o is None else self._jac_at(q, o)  # the contact point's velocity (off the centre: + w x o)
+            for _, d in self._dirs(Jc, n):
+                g = Jc @ d  # blade velocity per rad/s of the busiest joint
                 if float(g @ n) <= 0.05:
                     continue
                 for s in speeds:
-                    rows.append((ci, f, q, d * s, g * s, n))
+                    rows.append((ci, f, q, d * s, g * s, n, o))
         if not rows:
             return []
         P = np.array([cands[c][1] for c, *_ in rows])
@@ -379,15 +424,17 @@ class LowCapStroke:
             & (np.abs(land[:, 1]) <= bl.TABLE_Y - LAND_MARGIN)
         out = []
         for k in np.flatnonzero(ok):
-            ci, f, q, dq, u, n = rows[k]
+            ci, f, q, dq, u, n, o = rows[k]
             t_c, p, v, w = cands[ci]
             turn = math.acos(min(1.0, max(-1.0, float(n[0]))))
             score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(norm, 1e-9)
+            if o is not None:
+                score += OFF_COST * float(np.linalg.norm(o)) / max(self.off_centre, 1e-9)
             if self.unc_weight > 0:  # run 7: aim where the paddle covers the prediction's spread
                 sa = self._across(cands, ci, n)
                 if sa is not None:
                     score += self.unc_weight * sa / 0.05
-            out.append(Choice(t_c, p, v, w, f, q, dq, u, land[k], score))
+            out.append(Choice(t_c, p, v, w, f, q, dq, u, land[k], score, o))
         out.sort(key=lambda c: c.score)
         return out
 
@@ -399,7 +446,8 @@ class LowCapStroke:
         r = self.rally
         n = r.swing_lib.normals[ch.face]
         solver = LibrarySolver(r.swing_lib, r.kin, r.table)
-        pb, nb = r.table.to_base(ch.p_ball - n * BLADE_OFF), r.table.dir_to_base(n)
+        o = getattr(ch, "off", None)
+        pb, nb = r.table.to_base(ch.p_ball - n * BLADE_OFF - (0.0 if o is None else o)), r.table.dir_to_base(n)
         ok, q, *_ = solver.solve(pb, nb, seed=posture)
         if not ok:  # the posture pull didn't converge: plain IK from the library pose
             ok, q, *_ = r.kin.solve(pb, nb, ch.q_hit, iters=30, rounds=2)
@@ -407,7 +455,7 @@ class LowCapStroke:
                 self._note("exact: no IK")
                 return None
         ci = next(i for i, c in enumerate(cands) if c[1] is ch.p_ball)
-        opts = self._evaluate([(ci, ch.face, q)], cands, lim.vel * self.plan_use)
+        opts = self._evaluate([(ci, ch.face, q) if o is None else (ci, ch.face, q, o)], cands, lim.vel * self.plan_use)
         if not opts:
             self._note("exact: push no longer lands")
         return opts[0] if opts else None
@@ -552,6 +600,11 @@ class LowCapStroke:
         if not opts:
             self._note("no face / push lands it")
             return None, "no face / push at this cap lands it"
+        last = getattr(self, "_last", None)
+        if pre is not None and self.replan_near > 0 and last is not None:
+            q_old = np.array([last.q_hit[j] for j in self.rally.names])
+            opts = sorted(opts, key=lambda c: c.score + self.replan_near * float(
+                np.abs(np.array([c.q_hit[j] for j in self.rally.names]) - q_old).max()) / 0.3)
         posture = dict(zip(self.rally.names, np.asarray(state[0], float).tolist()))
         why = "no plan"
         for ch in opts[:MAX_EXACT]:
@@ -612,6 +665,8 @@ class LowCapStroke:
                                    "joint_peak": round(float(np.abs(ex.dq).max()), 2),
                                    "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
                                    "shaped": bool(self.shape is not None and shaped), "chain": bool(chain)})
+            if getattr(ex, "off", None) is not None:  # P2 off-centre contact: how far off the blade centre
+                self.decisions[-1]["off_cm"] = round(float(np.linalg.norm(ex.off)) * 100, 1)
             if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
                 from roplay.rally.stroke_shape import blade_dirs
 
