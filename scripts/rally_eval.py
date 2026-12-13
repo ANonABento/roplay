@@ -243,6 +243,10 @@ def one_seed_lowcap(args):
         import roplay.rally.rally_play as _rp
 
         _rp.TABLE_WATCH = "window"
+    if a.get("legacy_paddle_step"):  # the twin's blade stepping before the 12-13 fix (twin.PADDLE_STEP_FIX)
+        import roplay.rally.twin as _tw
+
+        _tw.PADDLE_STEP_FIX = False
     tw.rally_mode, tw.rally_spread = True, a["spread"]
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
@@ -713,6 +717,8 @@ def main():
     ap.add_argument("--lag-comp", choices=["ff", "lead"], default="ff",
                     help="lowcap mode, TWIN ONLY (P1): ff = the twin's inverse-dynamics feedforward (today); lead = "
                          "the command leads the plan by --lead-s (what the robot can do: RealG2 lookahead)")
+    ap.add_argument("--legacy-paddle-step", action="store_true",
+                    help="the twin's blade between ticks as before 12-13 (a 2 ms 'at rest' blade every tick, the turn in one chunk): to reproduce older results")
     ap.add_argument("--table-watch", choices=["lag", "window"], default="lag",
                     help="TWIN ONLY (P1 12-12): the in-swing table/net backstop; window = vs the plan's last 0.12 s (lag-compensated)")
     ap.add_argument("--lead-s", type=float, default=0.085, help="--lag-comp lead: the lead (s); the 12-08 fits: 76-100 ms")
