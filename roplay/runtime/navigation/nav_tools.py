@@ -13,14 +13,16 @@ velocity_session). The specs are ToolSpecs in tools.py's own form (imported, not
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional
 
 from roplay.orchestrator.tools import Arg, ToolSpec
-from roplay.runtime.navigation.places import PlaceMap, normalise
+from roplay.runtime.navigation.places import PlaceMap, tidy
 from roplay.storage.schemas import Receipt
 
 NAV_TOOLS = ("go_to", "follow", "remember_place")
+NO_FOLLOW_LINE = "I can't follow anyone yet: I have no way to keep track of you here."
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
 
 
@@ -92,7 +94,7 @@ class NavTools:
             known = self.places.names()
             listed = ", ".join(known[:KNOWN_LIST_MAX]) + (" and more" if len(known) > KNOWN_LIST_MAX else "")
             return Receipt(tool="go_to", args={"place": place}, status="refused",
-                           say=f"I don't know a place called {normalise(place) or place!r}. "
+                           say=f"I don't know a place called {tidy(place) or place!r}. "
                                + (f"I know: {listed}." if known else "I don't know any places yet."))
         self._start(f"go_to:{p.name}", lambda cancel: self.driver.go_to(p.pose, cancel),
                     lambda r: f"I'm at the {p.name}." if r.status == "done" else f"I stopped on the way to the {p.name}: {r.why}.")
@@ -100,6 +102,9 @@ class NavTools:
                        data={"running": True, "pose": list(p.pose)})
 
     def follow(self) -> Receipt:
+        can = getattr(self.driver, "can_follow", None)
+        if callable(can) and not can():  # no person source on this driver: refused, never a fault said aloud
+            return Receipt(tool="follow", status="refused", say=NO_FOLLOW_LINE)
         self._start("follow", lambda cancel: self.driver.follow(cancel),
                     lambda r: "" if r.status == "stopped" else r.why)
         return Receipt(tool="follow", status="done", say="Following you.", data={"running": True})
@@ -149,16 +154,29 @@ class TwinDriver:
 
     def __init__(self, base, venue, walker=None, speedup: float = 1.0):
         self.base, self.venue, self.walker, self.speedup = base, venue, walker, speedup
+        # each cancel the drive loop took: {"seen": monotonic s when its tick read it, "v": m/s then,
+        # "brake_s": twin s to a standstill from there} (the stop-latency bench reads these)
+        self.stops: List[Dict[str, float]] = []
 
     def pose(self):
         return self.base.pose
 
-    def _cancel(self, ev: threading.Event):
-        import time
+    def can_follow(self) -> bool:
+        """Follow needs a person to follow: the twin's scripted walker."""
+        return self.walker is not None
 
+    def _seen(self) -> None:
+        v = abs(self.base.v)
+        self.stops.append({"seen": time.monotonic(), "v": v, "brake_s": v / self.base.lim.brake})
+
+    def _cancel(self, ev: threading.Event):
         def check():
-            time.sleep(0.05 / self.speedup)  # one drive tick of wall time
-            return ev.is_set()
+            # one drive tick of wall time, woken at once by a stop (the robot: cancel_task / a zero twist sent from the
+            # stop itself, not at the next poll)
+            if ev.wait(0.05 / self.speedup):
+                self._seen()
+                return True
+            return False
         return check
 
     def go_to(self, goal, ev: threading.Event):
@@ -167,16 +185,15 @@ class TwinDriver:
         return go_to(self.base, self.venue, goal, cancel=self._cancel(ev))
 
     def follow(self, ev: threading.Event):
-        import time
-
-        from roplay.runtime.navigation.follow import LOST, LOST_LINE, FollowController
+        from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
         from roplay.runtime.navigation.twin_drive import DT, sees
 
         ctl, t, head = FollowController(self.base.lim), 0.0, 0.0
         ctl.start(0.0, self.walker.at(0.0))
         while True:
-            time.sleep(DT / self.speedup)
-            if ev.is_set():
+            ev.wait(DT / self.speedup)  # one tick, woken at once by a stop
+            if ev.is_set() and ctl.state != STOPPED:
+                self._seen()
                 ctl.stop("cancelled")
             p = self.walker.at(t)
             cmd = ctl.step(t, DT, self.base.pose, p if self.walker.visible(t) and sees(self.base.pose, head, p) else None)

@@ -39,10 +39,15 @@ _ARTICLES = {"the", "a", "an", "that", "this", "my", "our"}
 _SLUG = re.compile(r"[^a-z0-9 ]+")
 
 
+def tidy(name: str) -> str:
+    """'The Fries!' -> 'fries': a place's name as stored and said back (lower case, punctuation and articles out)."""
+    return " ".join(w for w in _SLUG.sub(" ", (name or "").lower().replace("-", " ")).split() if w not in _ARTICLES)
+
+
 def normalise(name: str) -> str:
-    """'The Drink-Shelf!' -> 'drink shelf': lower case, punctuation out, articles out, simple plural off."""
-    words = [w for w in _SLUG.sub(" ", (name or "").lower().replace("-", " ")).split() if w not in _ARTICLES]
-    words = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in words]
+    """'The Drink-Shelf!' -> 'drink shelf': `tidy`, then a simple plural off -- the form names are matched in (never
+    said back: 'fries' would read 'frie')."""
+    words = [w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in tidy(name).split()]
     return " ".join(words)
 
 
@@ -136,11 +141,13 @@ class PlaceMap:
     def teach(self, name: str, pose: Pose, kind: str = "taught", aliases: Sequence[str] = (),
               anchor: Optional[Dict] = None) -> Place:
         """'Remember this spot as <name>': a new place, or the old one of that name moved here."""
-        key = normalise(name)
+        key = tidy(name)
         if not key:
             raise ValueError("a place needs a name")
+        for old in [k for k in self.places if normalise(k) == normalise(key)]:  # "the drinks shelf" = "drink shelf"
+            del self.places[old]
         p = Place(key, (float(pose[0]), float(pose[1]), wrap(float(pose[2]))), kind,
-                  sorted({normalise(a) for a in aliases} - {key, ""}), anchor, time.time())
+                  sorted({tidy(a) for a in aliases} - {key, ""}), anchor, time.time())
         self.places[key] = p
         self.save()
         return p
@@ -148,7 +155,7 @@ class PlaceMap:
     def add_table(self, name: str, t: TableBox, standoff: float = STANDOFF, aliases: Sequence[str] = ()) -> List[Place]:
         """A seen table's spots as places: '<name>' and '<name> edge' (the near face), '<name> left end', ...
         Each keeps the table as its anchor for re-anchoring on arrival."""
-        key = normalise(name)
+        key = tidy(name)
         out = []
         for spot, pose in table_spots(t, standoff).items():
             anchor = dict(asdict(t), spot=spot)
@@ -177,13 +184,14 @@ class PlaceMap:
         key = normalise(words)
         if not key:
             return None
-        if key in self.places:
-            return self.places[key]
         for p in self.places.values():
-            if key in p.aliases:
+            if normalise(p.name) == key:
+                return p
+        for p in self.places.values():
+            if key in {normalise(a) for a in p.aliases}:
                 return p
         want = set(key.split())
-        hits = [p for p in self.places.values() if want <= set(p.name.split())]
+        hits = [p for p in self.places.values() if want <= set(normalise(p.name).split())]
         if len(hits) > 1:  # several: prefer the plain name ('table' -> 'table', not 'table left end')
             plain = [p for p in hits if len(p.name.split()) == len(want)]
             hits = plain if len(plain) == 1 else hits

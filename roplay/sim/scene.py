@@ -251,7 +251,10 @@ def generate(seed: int, venue: str | Path | Venue | None = None, start: str | No
 
 
 SHELF_RGB = (0.80, 0.81, 0.84)  # chrome
-SHELF_POST_CLEAR = 0.03  # m: a can's side keeps this from a post (the posts stand in the deck's corners)
+# A can's side keeps from a post (its surface) what it keeps from a neighbouring can (the spec's least `gap`): a post
+# is as much in the fingers' way as a can. 12-13: 3 cm, measured from the post's centre (the posts stand inside the
+# deck's corners, centres at L/2 - r), left an end-of-row can 2-3 cm from the post, and no grip's finger fits there
+# with the gate's 20 mm (each end can's outer finger came 5-15 mm short).
 
 
 def stock_shelf(table: Table, station: str, spec: dict, rng, props: dict, name) -> list[Item]:
@@ -259,7 +262,8 @@ def stock_shelf(table: Table, station: str, spec: dict, rng, props: dict, name) 
     row behind it), side by side with a random gap, every brand at least once when there's room.
 
     spec (roles.yaml `shelf.cans`): levels (deck heights to stock, matched to the nearest deck),
-    per_level [lo, hi] cans in a front row, gap [lo, hi] m between cans, back_row (chance),
+    per_level [lo, hi] cans in a front row (fewer when they don't fit), gap [lo, hi] m between cans, post_gap m from
+    a row's end can to the post (default: the least gap), back_row (chance), must (brands always stocked),
     front [lo, hi] m from the deck's front edge to the cans, brands (default: all in props)."""
     can = props.get("drink_can") or {}
     brands = dict(can.get("brands") or {"soda": {"body": [0.8, 0.1, 0.1], "band": [0.95, 0.95, 0.95]}})
@@ -287,7 +291,8 @@ def stock_shelf(table: Table, station: str, spec: dict, rng, props: dict, name) 
     order = [names[i] for i in rng.permutation(len(names))][:total]  # every brand once (front rows first) ...
     order += [names[int(rng.integers(len(names)))] for _ in range(total - len(order))]  # ... then any
     out, k = [], 0
-    half = L / 2 - SHELF_POST_CLEAR - table_post_r(table)
+    post_gap = float(spec.get("post_gap", g_lo))
+    half = L / 2 - 2 * table_post_r(table) - post_gap  # (the row's ends; post centres at L/2 - r)
     for h, u, n in rows:
         r = r0 * float(rng.uniform(1 - dr, 1 + dr))
         gaps = rng.uniform(g_lo, g_hi, max(n - 1, 0))
@@ -311,6 +316,27 @@ def stock_shelf(table: Table, station: str, spec: dict, rng, props: dict, name) 
                             yaw=round(float(rng.uniform(-math.pi, math.pi)), 4),
                             rgba=[*col["body"], 1.0], band_rgba=[*col["band"], 1.0], graspable=True,
                             mesh=can.get("mesh")))
+    return _stock_must(out, [b for b in spec.get("must") or () if b in brands], brands, rng, name)
+
+
+def _stock_must(out: list[Item], must: list[str], brands: dict, rng, name) -> list[Item]:
+    """Brands a scenario asks for (`must`) are on the shelf even when the decks hold fewer cans than there are brands:
+    a missing one relabels a can of a brand not asked for, picked at random from a copy of the stream (the seed's own
+    draws stay as they were)."""
+    kinds = {b.replace(" ", "_") for b in must}
+    missing = [b for b in must if b.replace(" ", "_") not in {i.kind for i in out}]
+    if not missing:
+        return out
+    pick = np.random.Generator(type(rng.bit_generator)())
+    pick.bit_generator.state = rng.bit_generator.state
+    for b in missing:
+        others = [j for j, i in enumerate(out) if i.kind not in kinds]
+        if not others:
+            break
+        j = others[int(pick.integers(len(others)))]
+        col = brands[b]
+        out[j] = out[j].model_copy(update={"name": name(b.replace(" ", "_")), "kind": b.replace(" ", "_"),
+                                           "rgba": [*col["body"], 1.0], "band_rgba": [*col["band"], 1.0]})
     return out
 
 

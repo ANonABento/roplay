@@ -149,3 +149,28 @@ def test_lidar_dock_with_cans_on_the_44cm_deck_never_crashes():
     dock_tucked(r, "shelf")
     r.go_to_station("shelf")
     assert r.entries("dock") and not r.health()
+
+
+def test_end_cans_keep_the_can_gap_from_the_posts_and_the_ordered_drinks_are_on_the_shelf():
+    """12-13: an end-of-row can stood 2-3 cm from a corner post (the 3 cm was measured from the post's centre), too
+    close for a finger at the gate's 20 mm. A can keeps from a post's surface the least gap it keeps from a neighbour;
+    a deck then holds fewer cans than there are brands, so a scenario's ordered drinks are stocked on purpose (`must`),
+    without re-drawing anything else."""
+    from roplay.sim.scene import table_post_r
+    from roplay.sim.venue import load_roles
+
+    g_lo = load_roles()["shelf"]["cans"]["gap"][0]
+    must = ["ginger ale", "sparkling water"]
+    for seed in range(10):
+        sc = generate(seed, "demo_booth_shelf", shelf={"must": must})
+        plain = generate(seed, "demo_booth_shelf")
+        t = sc.venue.tables["shelf"]
+        c, s = math.cos(t.pose.yaw), math.sin(t.pose.yaw)
+        post_face = t.size[1] / 2 - 2 * table_post_r(t)  # (post centres at L/2 - r)
+        cans = [i for i in sc.items if i.station == "shelf"]
+        for i in cans:
+            v = -s * (i.pos[0] - t.pose.x) + c * (i.pos[1] - t.pose.y)
+            assert post_face - (abs(v) + i.dims[0]) >= g_lo - 1e-3, (seed, i.name)
+        assert {"ginger_ale", "sparkling_water"} <= {i.kind for i in cans}, seed
+        # the same cans in the same places: only labels may differ
+        assert [(i.pos, i.dims) for i in cans] == [(i.pos, i.dims) for i in plain.items if i.station == "shelf"]

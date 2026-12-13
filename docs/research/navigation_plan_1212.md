@@ -183,15 +183,15 @@ Limits of the kinematic twin: no wheel slip, no 4-6 cm overshoot (11-28), no cos
 | # | milestone | where | pass bar |
 |---|---|---|---|
 | N0 | places, follow controller, voice tools (this branch) | twin | done: 16 tests |
-| N1 | wire the nav tools into the social session (additive), barge-in stop on `NavTools.job()`, receipts in the dialects test | twin | "go to the shelf" ... "stop": stopped < 0.35 s after the stop word in the twin session |
+| N1 | wire the nav tools into the social session (additive), barge-in stop on `NavTools.job()`, receipts in the dialects test | twin | "go to the shelf" ... "stop": stopped < 0.35 s after the stop word in the twin session -- **done 12-13 (twin), §11** |
 | N2 | robot: read-only checks, map the room from a taped home, relocalise 5/5 | **robot** | `loc_state` 0, pose within 3 cm / 1 deg |
 | N3 | robot: `navigate_to` (normal_navi under g2base) 1 m, PAUSE/RESUME/STOP; teach 3 places by voice, reboot, go to each | **robot** | 3/3 within 5 cm / 3 deg, places survive the reboot |
 | N4 | robot: braking and the person rule: box and person stepping in at 0.3 then 0.7 m/s | **robot** | never touches; braking distance logged (replaces watch.DECEL's guess) |
-| N5 | eyes -> table places: "the edge of the table", "that end of the ping pong table" (point / speaker) | twin (MuJoCo head camera + `twin_person`), then robot | right spot 9/10; dock to 5 mm |
-| N6 | person tracker on the head camera + LiDAR legs, base still | twin (`twin_person` walking), then **robot** | keeps the user 2 min with one crossing, range +-10 cm |
+| N5 | eyes -> table places: "the edge of the table", "that end of the ping pong table" (point / speaker) | twin (MuJoCo head camera + `twin_person`), then robot | right spot 9/10; dock to 5 mm -- **twin 12-13: spots 20/20, dock 16/20 (twin LiDAR mount error), §11** |
+| N6 | person tracker on the head camera + LiDAR legs, base still | twin (`twin_person` walking), then **robot** | keeps the user 2 min with one crossing, range +-10 cm -- **twin 12-13: 6/6, §11** |
 | N7 | robot: smart velocity mode check (mode 2 collision check; kill our process: wheels stop in 200 ms) | **robot** | as stated, or fall back to goal re-sending |
 | N8 | follow me on the robot, open space, then a crossing person | **robot** | 1.2-1.5 m kept, stops when the user stops, "stop" ends it |
-| N9 | demo 2 first action: "a ginger ale from the drink shelf" = go_to shelf + dock + shelf drink | twin (`sim/shelf_drink.py` exists), then robot | twin grader as demo 2; robot 3/3 |
+| N9 | demo 2 first action: "a ginger ale from the drink shelf" = go_to shelf + dock + shelf drink | twin (`sim/shelf_drink.py` exists), then robot | twin grader as demo 2; robot 3/3 -- **twin 12-13: blocked by the shelf pick (demo 2's own grader 0/10 on this branch), §11; after the shelf fix (025e8fa) 3/10 at each speed, still under the bar** |
 
 Robot-day order: N2 -> N3 -> N4 -> N7 -> N8 (N5/N6 twin parts can run before). All with the user at the e-stop, charger
 out, battery >= 40 %, arms in carry.
@@ -205,3 +205,20 @@ out, battery >= 40 %, arms in carry.
    checkpoint 2?
 4. **AgiBot** (with 12-11's list): call `guarded_navigation` / `target_track_id` from outside the Pad; a speed limit
    for `normal_navi`; the `request_chassis_control` mode numbers; start the lidar person detector.
+
+## 11. Twin milestones, 12-13 (branch `nav-twin`)
+
+| # | built | twin result vs the bar |
+|---|---|---|
+| N1 | `social/nav_lane.py` (session.yaml `nav`, `$ROPLAY_NAV`, default off): go_to / follow / remember_place beside `act`, places = the venue's stations + spoken aliases ("the drink shelf"); the barge-in's job is the drive (`SocialBrain.gesture_job`), a stop word stops base and gesture; reflex trip and console PAUSE stop the base; `follow` refused with no person source; real arm: not offered (no driver). Speed setting `nav.speed` / `$ROPLAY_NAV_SPEED`: `ceiling` (default) / `vendor` | "Stop." at top speed: transcript -> brake 0.2 ms (the drive tick wakes on the cancel), + the ASR's ~0.30 s (§6 estimate) = **0.30 s < 0.35**, 10/10 per speed; chat mid-drive answered, drive kept. To a standstill 0.59 s / 0.98 s, rolled 3.5 / 21 cm (0.3 / 0.7 m/s). `nav_stop_bench.py` |
+| N5 | `navigation/table_eyes.py` (eyes' table -> map box; ping pong snapped to ITTF; people on head depth), `n5_twin.py` (random tables / ping pong + a speaker, look -> words -> trip on the eyes' table -> LiDAR dock, graded on truth) | right spot **10/10 tables, 10/10 "that end"** (speaker found by the head, 7/10 after a head turn), spots 0-3 cm off; docked within 5 mm along the face 8/10 + 8/10 (max 7.1 mm): the misses are the twin's LiDAR mount error (sigma 5 mm / 0.005 rad); exact mounts: 1-3 mm |
+| N6 | `navigation/person_tracker.py` (head people + LiDAR torso band, gate grows with unseen time, coasts 0.5 s), `n6_twin.py` | **6/6 seeds kept the user 120 s** with one crossing (5 in front, 1 behind); range within 10 cm on 99.0-99.7 % of frames, p95 6-7 cm, max 12-23 cm |
+| N9 | `navigation/n9_twin.py` (shelf drink + the place as said + the speed setting) | go_to "the drink shelf" + dock: 10/10 (0.7 m/s), 9/10 (0.3); words -> docked 19 s vs 25 s. Grader 0/10 / 1/10: **blocked by the shelf pick** ("no grip has a clear approach"), not navigation: `grade_twin.py --scenario shelf` scores 0/10 on this branch with no nav at all (0/4 on d3e4735) <br>**Shelf fix 12-13 (025e8fa):** the pick's 12 cm straight lift ran the wrist camera into the deck above under the gate's 20 mm (since f09d383, 12-03), and end-of-row cans stood 2-3 cm from a post: lift cut to what clears (>= 3 cm), cans keep the can gap from the posts. N9 now 3/10 (0.3 m/s) and 3/10 (0.7 m/s); grader 3/30 (rookie 2/10). Left: the tray slide tips a can, shallow can grips 1 mm short of the palm gap (then 25 deg grips miss), the link-speed check at exactly 0.250 m/s. `results/shelf_fix/`, ~/roplay_agents/shelf_fix_REPORT.md |
+
+Changes found on the way (general): place names kept as said ("fries", not "frie"; the plural strip only for
+matching); `SimRobot.dock_at` docks on the face it faces (an end: the table's depth); `SimRobot.base_speed /
+base_turn` settings; the twin person is procedural (`social/twin_walker.py`): the CMU clips are not on the desktop.
+LiDAR legs were tried for range and dropped for the torso band (mid-stride the near leg hides the far one).
+Robot-day items these leave: LiDAR extrinsic calibration before the 5 mm dock is believed; the ASR stop-word time
+(estimated 0.30 s, never measured on the Thor); the head's tracking speed (the twin caps it at NEAR 0.3 rad/s: a
+person crossing at 1.1 m outran it for 1.2 s); the body-depth push (0.10-0.20 m) on real people.
