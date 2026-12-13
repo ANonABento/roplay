@@ -375,3 +375,31 @@ def test_real_grip_outcomes_rank_the_family_that_held_first():
                            {"grip": "r:side25@f1^12~", "result": "slipped", "shape": "box", "kind": "white cube"}])
     _, ranked, plan = _first_grips("scene.yaml", "obj_2", "right", look="cube_right_1641", prior=prior)
     assert ranked[0].startswith("r:top") and plan.ok and plan.option.name.startswith("r:top")
+
+
+def test_a_pick_lift_blocked_overhead_is_cut_to_what_clears_never_under_the_floor():
+    """12-13 shelf drink: the 12 cm straight lift put the wrist camera within 13-17 mm of the deck above (the gate's
+    gap: 20). A pick grip whose way in is clear lifts only as high as stays clear (clear_options(min_lift=)), never
+    under min_lift; without min_lift (places, drops, pushes) or with no room even for min_lift it is dropped."""
+    from roplay.motion.stance import PICK_LIFT_MIN, clear_options, pick_options
+
+    class Ceiling:  # a stand-in ghost world: anything at or above z_top is too close
+        def __init__(self, z_top):
+            self.z_top = z_top
+
+        def sweep(self, poses, item=(), ride=(), any_part=False, **_):
+            worst = min(self.z_top - float(p[2]) for p, _ in poses)
+            return (1.0, None) if worst > 0 else (worst, "deck above")
+
+    def opts():
+        return [o for o in pick_options(np.array([0.45, 0.0, 0.0]), 0.12, top_down=False) if o.rotation() is not None]
+
+    grasp_z = opts()[0].waypoints[1].pos[2]
+    o = opts()
+    keep, why = clear_options(o, Ceiling(grasp_z + 0.07), (0.0, 0.0, 0.0), 0.0, min_lift=PICK_LIFT_MIN)
+    assert keep == list(range(len(o))) and not why
+    for opt in o:
+        g, up = opt.waypoints[1].pos, opt.waypoints[2].pos
+        assert np.allclose(up[:2], g[:2]) and PICK_LIFT_MIN <= up[2] - g[2] < 0.07
+    assert clear_options(opts(), Ceiling(grasp_z + 0.07), (0.0, 0.0, 0.0), 0.0)[0] == []  # no min_lift: as before
+    assert clear_options(opts(), Ceiling(grasp_z + 0.02), (0.0, 0.0, 0.0), 0.0, min_lift=PICK_LIFT_MIN)[0] == []
