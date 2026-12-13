@@ -28,6 +28,12 @@ the pick path. `RealG2` owns a `pick_guard.PickGuard`:
   - The robot log records `contact_trip`, and the receipt carries `contact_trip` (its `ok` is false).
   - The line says `[real] TRIPPED at <phase>`. The exception says `tripped at <phase> (<activity>): <vendor reading>`.
   - The phase comes from the skills' activity (`SimSkills.activity`, e.g. `discard:carry:can_0` → carry).
+    `SimSkills.activity` is now a property that tells the robot (`RealG2.on_activity`). The twin has no such hook,
+    so nothing changes there.
+  - One label was fixed. The real run's replayed carry starts with the rehearsed lift (the lift probe is off by
+    default), but it was labelled `discard:carry` from its first tick, so the item coming up read as "carry".
+    It is now `pick:lift` until the top of the lift (`on_carry("carry")`), as the twin's own merged lift labels it.
+    Only the real path replays a carry, so rehearsals and their recorded stages are unchanged.
 - **Latched.** After a trip, every later servo tick or gripper command raises the same `ContactTrip` and sends
   nothing. A `finally`, a recovery or the next step of the plan cannot move the arm, and the hand is never opened.
   The latch clears only on the explicit path, checked at the next command:
@@ -78,6 +84,67 @@ the pick path. `RealG2` owns a `pick_guard.PickGuard`:
 | `off` | OFF | OFF (picks as before 12-13) |
 
 No speed limit, tube, gate rule or other safety check changed.
+
+## Tests (rlwrld-8 desktop, shared with other agents' jobs)
+
+**New: `tests/test_pick_trip.py`, 35 tests (7 marked slow), all pass.**
+- **PickGuard alone:**
+  - a trip at each phase stops, says where, and stays latched until the explicit clear;
+  - payload sequences: lift to drop, a miss, a put-back, aborts by trip / safety refusal / Ctrl-C / error;
+  - no estimate, or two hands closed: nothing set; a failing set is logged and never stops the pick;
+  - the setting, and the unbound GDK call (not guessed);
+  - `payload-doc` reads and never sets.
+- **RealG2 on the stubbed GDK:**
+  - a trip mid-stream latches the gate and lets go of the arm, then refuses every later servo tick and gripper
+    command (nothing is sent), until clear + RESET / START;
+  - outside a span, or with `off`, nothing changes;
+  - the payload is asked for but unbound;
+  - a console STOP resets the payload.
+- **The whole real pick path** (`run_pick_place`: SimSkills on RealG2, the twin as the hardware, the live4 can), with
+  a vendor that trips mid-phase. For each of reach, grasp, lift, carry, drop and return:
+  - `ContactTrip "tripped at <phase>"`;
+  - the gate at STOP;
+  - **0 arm commands and 0 gripper commands after the trip**;
+  - payload 0.
+
+  Without a trip: the watch is read on every tick, every phase streams, the payload is set once to the can's
+  estimate at the lift and back to 0 at the release, and the receipt is `ok`.
+- **Voice:** "I bumped something and stopped.", out of service, no automatic way home.
+
+**Full suite, before (d3e4735) vs after (88ef198):**
+
+| run | failed | passed | skipped | xfailed | errors |
+|---|---|---|---|---|---|
+| before | 23 | 2718 | 70 | 2 | 41 |
+| after | 22 | 2754 | 70 | 1 | 47 |
+
+- **No test that passed before fails now.** The one before-failure that now passes is charctl_m4's
+  idle hand-back, a timing test.
+- **The errors are the same three kinds in both runs:**
+  - 1 collection error (no `aiohttp` here);
+  - 4 setup errors (lerobot21: no ffmpeg writer / pyarrow);
+  - the rest is this machine's known GC / switch-interval teardown error (36 before, 42 after). It hits different
+    tests each run and comes after the test body has passed. It also shows on d3e4735 itself (checked with
+    `git stash`).
+- **The 2 → 1 xfailed** is the same single xfail test (the burger box). In the before-run its teardown hit that flake
+  too, and pytest counts that as a second xfail.
+- **The 22 failures** are all environment ones (lerobot / teleop / factory assets without their packages, render
+  guard, models, stance, twin eyes coverage) and were in the before-run too.
+- The brief's "5 known failures" are the Mac's; this desktop lacks several optional packages.
+- One earlier after-run hung in `test_table_live::test_speech_mid_lift...`: a brain thread blocked inside
+  `os.fork()` (`rehearse_par`, fork from a threaded process, under heavy load). It passed in isolation and in the
+  clean full re-run. It is unrelated to this change, but the fork-with-threads hang can recur.
+
+**Scorecard.** It can't run as designed here: L1 / L2-capture need `data/robot/capture_1211` and SAM 3, and `agree`
+needs the Thor logs, and none of these are on this desktop. Its L2 **grid** (48 twin cases: 24 mat spots × can /
+cube, 1 try from the tucked start) was run on both codes, with the same jobs script:
+- before: can 8/24, cube 13/24;
+- after: can 8/24, cube 13/24;
+- **0 flips**, and the same grip and the same failure reason in all 48 cases. These are exactly the Mac's scored
+  merged_b580877 grid numbers (can 8/24, cube 13/24).
+
+The twin path has nothing new: `pick_span` and `on_activity` are no-ops without RealG2. The bit-identical rehearsal
+tests (`test_rehearsal_speed` golden looks, `test_split_rehearsal`) pass.
 
 ## Robot check protocol (tomorrow; user present at the e-stop)
 
