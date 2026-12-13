@@ -35,6 +35,9 @@ from roplay.sim import ping_pong_scene as pps
 from roplay.sim.warp_pingpong import WarpPingPong
 
 CHUNK = 0.002
+# 12-13 (as roplay.rally.twin.PADDLE_STEP_FIX): no re-pose after the chunks (it read as a blade at rest for the
+# next tick's first chunk), the rotation interpolated with the position. False = the old stepping.
+PADDLE_STEP_FIX = True
 
 
 def _axis_quat(axis, ang) -> np.ndarray:
@@ -141,6 +144,26 @@ def _interp(prev_p: wp.array[wp.vec3], new_p: wp.array[wp.vec3], a: float, out: 
 
 
 @wp.kernel
+def _interp_q(prev_q: wp.array[wp.quat], new_q: wp.array[wp.quat], a: float, out: wp.array[wp.quat]):
+    """Normalised lerp prev -> new by share a (the shorter way round); a tick's turn is small."""
+    w = wp.tid()
+    q0 = prev_q[w]
+    q1 = new_q[w]
+    s = float(1.0)
+    if q0[0] * q1[0] + q0[1] * q1[1] + q0[2] * q1[2] + q0[3] * q1[3] < 0.0:
+        s = -1.0
+    x0 = q0[0] + a * (s * q1[0] - q0[0])
+    x1 = q0[1] + a * (s * q1[1] - q0[1])
+    x2 = q0[2] + a * (s * q1[2] - q0[2])
+    x3 = q0[3] + a * (s * q1[3] - q0[3])
+    nn = wp.sqrt(x0 * x0 + x1 * x1 + x2 * x2 + x3 * x3)
+    if nn < 1.0e-12:
+        out[w] = q1
+    else:
+        out[w] = wp.quat(x0 / nn, x1 / nn, x2 / nn, x3 / nn)
+
+
+@wp.kernel
 def _cmd(q_in: wp.array2d[float], lo: wp.array[float], hi: wp.array[float], step_max: float, act: wp.array[int],
          ctrl: wp.array2d[float], clipped: wp.array[int]):
     """Servo target: inside the safe range and within step_max of the last target (else clipped, counted)."""
@@ -191,6 +214,7 @@ class WarpRally:
         z3 = lambda: wp.zeros(n, dtype=wp.vec3)  # noqa: E731
         self.blade_p, self.prev_p, self.interp_p = z3(), z3(), z3()
         self.blade_q, self.prev_q = wp.zeros(n, dtype=wp.quat), wp.zeros(n, dtype=wp.quat)
+        self.interp_q = wp.zeros(n, dtype=wp.quat)
         self.use = wp.ones(n, dtype=int)
         self.q_cmd = wp.zeros((n, len(self.joints)), dtype=float)
         self.clipped = wp.zeros(n, dtype=int)
@@ -262,10 +286,13 @@ class WarpRally:
         for k in range(self.chunks):
             a = min(1.0, (k + 1) * CHUNK * self.rate)
             wp.launch(_interp, n, inputs=[self.prev_p, self.blade_p, a, self.interp_p])
-            self.ball._launch_set_paddle(self.interp_p, self.blade_q, self.use)
+            if PADDLE_STEP_FIX:
+                wp.launch(_interp_q, n, inputs=[self.prev_q, self.blade_q, a, self.interp_q])
+            self.ball._launch_set_paddle(self.interp_p, self.interp_q if PADDLE_STEP_FIX else self.blade_q, self.use)
             for _ in range(round(CHUNK / pps.DT)):
                 self.ball._substep()
-        self.ball._launch_set_paddle(self.blade_p, self.blade_q, self.use)
+        if not (PADDLE_STEP_FIX and self.chunks > 0):  # (the last chunk put the blade there already)
+            self.ball._launch_set_paddle(self.blade_p, self.blade_q, self.use)
 
     def _warm(self):
         self._tick_body()
