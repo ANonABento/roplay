@@ -17,13 +17,13 @@ returns stage -- see "After tomorrow".
 
 ## Before anything (decisions, ~10 min)
 
-1. **Overnight code to deploy?** All uncommitted on this machine (`git status`); the Thor only gets what is
-   committed and pulled (runbook step 0). For tomorrow:
-   | change | file | needed tomorrow? |
+1. **Overnight code to deploy?** Committed on `pingpong` 12-13 (not pushed); the Thor only gets what is pulled
+   (runbook step 0). For tomorrow:
+   | change | commit | needed tomorrow? |
    |---|---|---|
-   | governor overflow after > ~42 s idle (the next glide raised) | `roplay/robot/speed_cap.py` (+ test) | **yes**: a zone point waited on for > 42 s would end the stage |
-   | glide-back segment starts at now + LAG_S (no first-tick jump) | `roplay/rally/rally_play.py` | for `r1_arm` only |
-   | twin-only P1 options (arm response, lead, table watch window, push ref, ball-speed rule) | `rally_eval.py`, `lowcap.py`, `arm_dyn.py`, `rally_play.py` | no (twin; defaults unchanged) |
+   | governor overflow after > ~42 s idle (the next glide raised) | `dc53acd` `speed_cap.py` (+ test) | **yes**: a zone point waited on for > 42 s would end the stage |
+   | glide-back segment starts at now + LAG_S (no first-tick jump); the smooth stop brakes from the last command sent | `9ce05b8` `rally_play.py` (+ test) | for `r1_arm`: **needs your OK** (it changes how the arm stops: shorter, same deceleration) |
+   | twin-only P1 options (arm response, lead, table watch window, push ref, ball-speed rule) | `07203a9` | no (twin; defaults unchanged) |
 2. **Paddle geometry = grip B in the TPU sleeve?** The profile's `rally:` block still describes the bare handle at
    twist 0; run 8 chose grip B (fingers on the handle's flat faces = twist 90) in the sleeve. The blade centre is
    the same, so the tape check (1a) passes either way, but **the gate's paddle corners and the zone poses' face
@@ -61,6 +61,7 @@ returns stage -- see "After tomorrow".
 | 8 | 2 zone game | `python scripts/play_rally_robot.py zone --points 20` | 0.3 rad/s | 20 min | calls agree >= 90 %; 0 faults |
 | 9 | (data) R1 table bounce | `python scripts/rally_r1_kit.py table` (~20 tosses on the robot's half) | none | 5 min | e / mu fit |
 | 10 | (data) R1 eyes | `python scripts/rally_r1_kit.py eyes` (ball on a stand at 1-4 m) | none | 15 min | noise by range |
+| 11 | (data, optional) R1 arm | `python scripts/rally_r1_kit.py arm --ball-on-blade` (pushes, sweeps, 6 stop-word brakes per zone, no ball in play) | 0.3 rad/s | 15 min | no stop / refusal; brake <= 50 mm and <= 0.5 s; paddle >= 12 cm. Needs commit `9ce05b8` (decision 1) |
 
 Then play more zone game, as long as you like. Every point is logged (`/data/roplay/ping_pong/<time>_zone/`).
 
@@ -75,6 +76,11 @@ Skip in `robot_day_pingpong.py`: `eye_replay` / `eye_latency` load the neural ba
 - **`r1_arm` stopped itself** ("speed cap back to near"): `_glide_fast` started its segment at `now` while the
   drive (no feedforward on the robot) commands 70 ms ahead, so its first tick jumped 3 mrad (read as 0.315 rad/s
   > the 0.3 cap). Same at HEAD. Fix: start at `now + LAG_S` without a feedforward (as the rally's strokes do).
+- **With that fixed, `r1_arm`'s braking check failed** (blade 56-64 mm past the stop word, limit 50): at NEAR the
+  drive's link-speed clip holds the command back (0.185 rad/s sent vs 0.263 on the path), and the smooth stop
+  braked from the path, so its command chased that backlog ~100 ms past the stop word. The robot runs the same
+  Drive, so it would have done the same. Fix: brake from the last command sent (same deceleration). `r1_arm` twin:
+  **ALL PASS** (brake 26-30 mm, still in <= 170 ms, paddle >= 17.7 cm over the table).
 - **Zone calls 14/20 in the twin** (default and sleeve geometry alike); the paddle stopped 20/20. Not occlusion:
   the forehand zone is outside the head cameras' view (see decision 3). A "lost at the blade = blocked" call rule
   was tried and reverted (the ball is lost ~0.4 m out, so there's no late prediction to trust). Head yaw -0.20 rad:
