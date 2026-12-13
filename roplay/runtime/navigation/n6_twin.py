@@ -4,8 +4,8 @@ Pass bar: keeps the user the whole 2 min (one crossing), range within +-10 cm.
 
 The scene: an empty room, the robot at its middle. The user (twin_walker on twin_person's capsule body) walks
 between random spots 1.6-3.2 m ahead within +-55 deg, at 0.6-1.0 m/s, standing 2-6 s at each. At CROSS_AT s a second
-person walks straight across in front of the robot at CROSS_X, between it and the user (they hide the user for a
-moment and pass within ~1-2 m of them). Each 0.1 s (the head feed's 10 Hz): a head frame -> people
+person walks straight across, CROSS_GAP in front of the user (between them and the robot: they hide the user for a
+moment), or behind when the user is too near the robot for that. Each 0.1 s (the head feed's 10 Hz): a head frame -> people
 (table_eyes.people_seen) and a LiDAR sweep -> torso clumps (person_tracker.lidar_people) -> the tracker -> the head turns
 toward the track (at HEAD_TRACK_VEL). Graded every frame on the twin's truth (the user's hip middle):
 kept = the track within KEEP_M of the user, every frame; range = |track range - true range| on frames the user was
@@ -33,7 +33,9 @@ KEEP_M = 0.5  # m: the track is "on the user" this close to their hip middle (a 
 RANGE_BAR = 0.10  # m, the bar
 USER_RANGE, USER_BEARING = (1.6, 3.2), math.radians(55.0)  # where the user walks (head yaw 1.22 + half the FOV: 92 deg)
 USER_SPEED, USER_PAUSE = (0.6, 1.0), (2.0, 6.0)  # m/s, s
-CROSS_AT, CROSS_X, CROSS_Y, CROSS_SPEED = 60.0, 1.2, 4.0, 1.2  # s, m ahead, from +-y m, m/s
+CROSS_AT, CROSS_Y, CROSS_SPEED = 60.0, 4.0, 1.2  # s, from +y m to the room's -y side, m/s
+CROSS_GAP = 0.7  # m between the crosser's line and the user (people pass each other, they don't walk through)
+CROSS_MIN_X = 0.9  # m ahead of the robot at least (its front is at 0.40 m; the crosser keeps a step clear of it)
 START_S = 1.0  # s: the user stands still this long at the start (enrolled on the first frame)
 HEAD_TRACK_VEL = 1.0  # rad/s: the head follows at this at most (a person crossing at 1 m/s 1.5 m away needs ~0.7
 #                       rad/s; the vendor head's own limit is 2.5 rad/s: profile gesture_envelope head), and never above
@@ -59,6 +61,18 @@ def user_path(rng: np.random.Generator, seconds: float) -> Tuple[List[Tuple[floa
         pauses.append((len(pts) - 1, hold))
         t += hold
     return pts, pauses, speed
+
+
+def crossing_line(user) -> Tuple[float, str]:
+    """The crosser's line (x ahead of the robot) and which side of the user it passes: in front (between the robot and
+    the user: they hide the user for a moment) when there is room, else behind; CROSS_GAP from the user either way,
+    over the whole time the crosser is within reach of them."""
+    from roplay.social import twin_walker
+
+    span = (CROSS_Y + ROOM[1] / 2) / CROSS_SPEED
+    xs = [twin_walker.hip_xy(user.at(CROSS_AT + k * 0.1))[0] for k in range(int(span * 10) + 1)]
+    front = min(xs) - CROSS_GAP
+    return (front, "front") if front >= CROSS_MIN_X else (max(xs) + CROSS_GAP, "behind")
 
 
 def _scene(seed: int):
@@ -88,9 +102,11 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
     user = Choreography(absent_before=False)
     user.add("walk", 0.0, twin_walker.walk_frames(pts, speed, pauses=pauses), twin_walker.FPS)
     people = [TwinPerson(user)]
+    cross_x, cross_side = None, None
     if cross:
+        cross_x, cross_side = crossing_line(user)
         cr = Choreography()
-        cr.add("cross", CROSS_AT, twin_walker.walk_frames([(CROSS_X, CROSS_Y), (CROSS_X, -ROOM[1] / 2 + 0.5)],
+        cr.add("cross", CROSS_AT, twin_walker.walk_frames([(cross_x, CROSS_Y), (cross_x, -ROOM[1] / 2 + 0.5)],
                                                           CROSS_SPEED), twin_walker.FPS)
         people.append(TwinPerson(cr, prefix="crosser_"))
     start = {**look_pose(), HEAD_PITCH: GAZE_PITCH, HEAD_YAW: 0.0}
@@ -139,7 +155,8 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
         if abs(step) > 1e-4:
             r.move_joints([HEAD_YAW], [q + step], head_vel)
         r.wait(max(0.0, dt - (r.now() - t_tick)))
-    return {"seed": seed, "seconds": seconds, "cross": cross, "head_vel": head_vel, "rows": rows, "wall_s": time.perf_counter() - wall,
+    return {"seed": seed, "seconds": seconds, "cross": cross, "cross_x": cross_x, "cross_side": cross_side,
+            "head_vel": head_vel, "rows": rows, "wall_s": time.perf_counter() - wall,
             "summary": summary(rows)}
 
 
@@ -178,7 +195,8 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     res = [run(int(s), a.seconds) for s in a.seeds.split(",")]
     for r in res:
-        print(f"seed {r['seed']}: {r['seconds']:.0f} s twin in {r['wall_s']:.0f} s wall")
+        print(f"seed {r['seed']}: {r['seconds']:.0f} s twin in {r['wall_s']:.0f} s wall; crossing {r['cross_side']} at "
+              f"x {r['cross_x']:.2f} m")
         for k, v in r["summary"].items():
             print(f"  {k:10s} kept {v['kept']} (first off {v['first_off_s']}), seen {v['seen_frames']}/{v['frames']}, "
                   f"longest unseen {v['longest_unseen_s']:.1f} s, pos p50/p95/max {v['pos_err_m']['p50'] * 100:.1f}/"

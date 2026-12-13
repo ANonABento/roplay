@@ -7,7 +7,8 @@ where they are, and the head yaw that keeps them centred.
 - **One person.** Enrolled on the one who asked (nearest to `start`'s point). A detection is theirs only if it lies
   within the gate of the track's prediction; the gate grows with how long they were unseen, at a walking person's
   top speed (GATE0 + WALK_MAX * unseen s, capped by the vendor tracker's TRACK_GATE): a person crossing in front
-  while ours is hidden for a moment is not taken for ours. (Appearance re-id -- OSNet x0.25, plan §5 -- is the
+  while ours is hidden for a moment is not taken for ours. Unseen past COAST_S the track holds its last spot instead of
+  running on at its last speed. (Appearance re-id -- OSNet x0.25, plan §5 -- is the
   later fix for two people who swap places within the gate; not here.)
 - **Range from the LiDARs.** The head camera sees a person's front from above (pushed back to their middle,
   table_eyes.BODY_HALF_DEPTH); the chassis LiDARs (Mid-360, -7..52 deg up, pitched ~9 deg down: they reach a standing
@@ -30,6 +31,8 @@ from roplay.runtime.navigation.base_limits import TRACK_GATE
 from roplay.runtime.navigation.follow import HEAD_YAW_MAX, PersonTrack
 from roplay.runtime.navigation.places import Pose, wrap
 
+COAST_S = 0.5  # s: unseen this long, the track stops moving on its last speed and holds where it got to (a person
+#                hidden by someone crossing is ~0.4 s behind them at 1.2 m/s; past that the speed is a guess)
 GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus the head's detection scatter (twin:
 #              people_seen's spread on a still person is ~2-4 cm; a walk at WALK_MAX covers 0.15 m per frame)
 WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
@@ -46,7 +49,7 @@ ROBOT_KEEP_OUT = 0.45  # m around base_link: the robot itself (table_eyes.ROBOT_
 def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> List[Tuple[float, float, int]]:
     """Torso clumps (map x, y, points: each pushed back to the person's middle) among base-frame LiDAR points
     (`perception.lidar.scan_to_base`)."""
-    from roplay.runtime.navigation.table_eyes import BODY_HALF_DEPTH
+    from roplay.runtime.navigation.table_eyes import body_middle
 
     p = np.asarray(points_base, float)
     h = p[:, 2] + base_z
@@ -69,9 +72,7 @@ def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> Li
         wide = float(np.max(np.ptp(m, axis=0))) if len(m) else 0.0
         if len(m) < LIDAR_MIN_PTS or wide > LIDAR_MAX_WIDE or wide < LIDAR_MIN_WIDE:
             continue
-        mx, my = np.median(m, axis=0)
-        n = math.hypot(mx, my)  # (from base_link: the LiDARs sit within ~0.3 m of it, the push's direction barely moves)
-        mx, my = mx + mx / n * BODY_HALF_DEPTH, my + my / n * BODY_HALF_DEPTH  # the surface the rays hit -> the middle
+        mx, my = body_middle(m, (0.0, 0.0))  # (pushed away from base_link: the LiDARs sit within ~0.3 m of it)
         out.append((x + c * mx - s * my, y + s * mx + c * my, len(m)))
     return out
 
@@ -108,6 +109,9 @@ class PersonTracker:
         tr = self.track
         if tr is None:
             return TrackOut(None, False, "none", 0.0, math.inf)
+        if t - tr.last_seen > COAST_S and (tr.vx or tr.vy):  # hidden too long to trust the speed: hold the spot
+            tr.x, tr.y = tr.predict(tr.last_seen + COAST_S)
+            tr.t, tr.vx, tr.vy = tr.last_seen + COAST_S, 0.0, 0.0
         if t <= tr.t:  # the frame it was enrolled on (or an older one): nothing new to fold in
             yaw = wrap(math.atan2(tr.y - pose[1], tr.x - pose[0]) - pose[2])
             return TrackOut((tr.x, tr.y), True, "enrolled", max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), 0.0)

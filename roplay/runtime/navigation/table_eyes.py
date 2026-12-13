@@ -40,12 +40,18 @@ BODY_LOW, BODY_HIGH = 0.30, 2.10  # m over the floor: a person's body between (u
 #                                   rug; the tallest of people)
 PERSON_CELL = 0.10  # m, floor grid for person clumps (a leg is ~0.11 m across: twin_walker / rally.human SEG_R)
 PERSON_MIN_PTS = 40  # points (head depth at stride PEOPLE_STRIDE) in a person clump: a person at 4 m is ~300
-PERSON_MIN_TALL = 0.8  # m, a clump's vertical extent to be a person (a chair back or a bin isn't)
+PERSON_MIN_TALL = 0.6  # m, a clump's vertical extent to be a person: hip to head is ~0.75 m of a 1.75 m adult; a person
+#                        1.1 m from the head at the gaze pitch shows only ~0.77 m of themselves (the image's bottom cuts
+#                        the legs: twin N6, seed 5 lost its user there at 0.8). A chair or a bin fails PERSON_MIN_TOP
 PERSON_MIN_TOP = 1.1  # m, its top over the floor (a person, not a table leg or a box)
 PERSON_MAX_WIDE = 1.2  # m, its footprint's longest side (two people side by side split at the gap between them)
-BODY_HALF_DEPTH = 0.15  # m, from what a sensor sees of a person to their middle: ~0.10 seen front-on (half an adult's
-#                         chest depth, 0.20-0.25 m: Winter fig. 4.1), ~0.20 side-on (the shoulder and arm: half the
-#                         shoulder width); the middle of the two. Twin, N6 bench: 0.10 read 6-10 cm short on average
+BODY_HALF_DEPTH = 0.15  # m, from what a sensor sees of a person to their middle when their width can't be read:
+#                         between the front-on and side-on pushes below (twin, N6 bench: 0.10 read 6-10 cm short)
+FRONT_PUSH, SIDE_PUSH = 0.10, 0.20  # m, seen front-on: half an adult's chest depth (0.20-0.25 m, Winter fig. 4.1);
+#                                     side-on: half the shoulder width (biacromial ~0.39 m) and the arm
+FRONT_W, SIDE_W = 0.45, 0.25  # m, how wide a person looks across the line of sight front-on (shoulders and arms)
+#                               and side-on (chest depth and an arm); between the two the push is interpolated
+WIDTH_Q = 0.05  # quantile for that width (a stray point at the edge doesn't widen a person)
 ROBOT_KEEP_OUT = 0.45  # m around base_link: the robot's own arms and chassis (the G2's front is 0.40 m: venue.yaml)
 TABLE_MARGIN = 0.08  # m around a table's footprint: its edge, apron and legs (head_depth.TABLE_MARGIN 0.06 + noise)
 PEOPLE_STRIDE = 2  # depth pixels per point each way for people (640 x 400 -> ~64k points)
@@ -178,13 +184,26 @@ def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Po
         if z1 - z0 < PERSON_MIN_TALL or z1 < PERSON_MIN_TOP or float(np.max(np.ptp(q[:, :2], axis=0))) > PERSON_MAX_WIDE:
             continue
         torso = q[(q[:, 2] > 0.8) & (q[:, 2] < 1.5)]  # hips to chest: the middle a tracker follows, not the legs
-        m = np.median(torso[:, :2] if len(torso) >= 10 else q[:, :2], axis=0)
-        ray = m - cam
-        n = float(np.linalg.norm(ray))
-        if n > 1e-6:
-            m = m + ray / n * BODY_HALF_DEPTH
-        out.append((float(m[0]), float(m[1])))
+        out.append(body_middle(torso[:, :2] if len(torso) >= 10 else q[:, :2], cam))
     return sorted(out, key=lambda p: math.dist(p, (x, y)))
+
+
+def body_middle(xy: np.ndarray, origin: Sequence[float]) -> Tuple[float, float]:
+    """A person's floor middle from the points a sensor at `origin` sees of their body (x, y): the points' median,
+    pushed away from the sensor by how deep the body is behind what was seen -- FRONT_PUSH seen front-on (wide across
+    the line of sight), SIDE_PUSH seen side-on (narrow), interpolated on the width between."""
+    xy = np.asarray(xy, float)
+    m = np.median(xy, axis=0)
+    ray = m - np.asarray(origin, float)[:2]
+    n = float(np.linalg.norm(ray))
+    if n < 1e-6:
+        return float(m[0]), float(m[1])
+    u = ray / n
+    across = (xy - m) @ np.array([-u[1], u[0]])
+    w = float(np.quantile(across, 1 - WIDTH_Q) - np.quantile(across, WIDTH_Q)) if len(xy) >= 10 else None
+    f = 0.5 if w is None else float(np.clip((w - SIDE_W) / (FRONT_W - SIDE_W), 0.0, 1.0))
+    m = m + u * (SIDE_PUSH + f * (FRONT_PUSH - SIDE_PUSH))
+    return float(m[0]), float(m[1])
 
 
 def camera_floor_xy(frames) -> Tuple[float, float]:

@@ -29,7 +29,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 6.872292810992803
+    "seconds": 9.149109924037475
    },
    {
     "family": "table",
@@ -52,7 +52,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 8.389251809974667
+    "seconds": 10.808232104987837
    },
    {
     "family": "table",
@@ -75,7 +75,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 10.873030009970535
+    "seconds": 9.96593035699334
    },
    {
     "family": "table",
@@ -98,7 +98,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 11.933952650986612
+    "seconds": 12.926747797988355
    },
    {
     "family": "table",
@@ -121,7 +121,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 5.688162120000925
+    "seconds": 5.659478298970498
    },
    {
     "family": "table",
@@ -144,7 +144,7 @@
     "docked": false,
     "dock_ok": true,
     "notes": [],
-    "seconds": 9.081421017996036
+    "seconds": 11.008458792988677
    },
    {
     "family": "table",
@@ -167,7 +167,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 7.871253531018738
+    "seconds": 9.62905500998022
    },
    {
     "family": "table",
@@ -190,7 +190,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 11.409001546970103
+    "seconds": 13.248894395015668
    },
    {
     "family": "table",
@@ -213,7 +213,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 4.974230124033056
+    "seconds": 6.96303485496901
    },
    {
     "family": "table",
@@ -236,7 +236,7 @@
     "docked": false,
     "dock_ok": true,
     "notes": [],
-    "seconds": 8.504076387966052
+    "seconds": 10.54058102198178
    }
   ]
  },
@@ -261,8 +261,8 @@
     ],
     "right": true,
     "person_seen": [
-     2.421130305934599,
-     2.092154448729173
+     2.493689662311402,
+     2.160966800833894
     ],
     "person_true": [
      2.2462769957884654,
@@ -276,7 +276,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 11.133833244966809
+    "seconds": 18.35102432902204
    },
    {
     "family": "pingpong",
@@ -290,8 +290,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.6224076388882496,
-     -2.442710901406743
+     1.6425420564051267,
+     -2.4780095985002863
     ],
     "person_true": [
      1.6857626196493023,
@@ -307,7 +307,7 @@
     "notes": [
      "speaker found by a head turn (3 looks)"
     ],
-    "seconds": 11.055273107020184
+    "seconds": 15.200769985967781
    },
    {
     "family": "pingpong",
@@ -321,8 +321,8 @@
     ],
     "right": true,
     "person_seen": [
-     2.002986460683396,
-     2.2369384634948353
+     2.041228812807729,
+     2.283123137545508
     ],
     "person_true": [
      2.0623352390705505,
@@ -338,7 +338,7 @@
     "notes": [
      "speaker found by a head turn (2 looks)"
     ],
-    "seconds": 11.55669160198886
+    "seconds": 20.167089077993296
    },
    {
     "family": "pingpong",
@@ -352,8 +352,8 @@
     ],
     "right": true,
     "person_seen": [
-     2.2602247365776584,
-     -2.0226665106818427
+     2.288553557149939,
+     -2.0515014656401
     ],
     "person_true": [
      2.295164036301499,
@@ -367,7 +367,7 @@
     "docked": true,
     "dock_ok": true,
     "notes": [],
-    "seconds": 11.17631995701231
+    "seconds": 18.447517979016993
    },
    {
     "family": "pingpong",
@@ -381,8 +381,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.571799997498747,
-     2.0187216386928117
+     1.6106256590386554,
+     2.0742548671098295
     ],
     "person_true": [
      1.6551781961586862,
@@ -398,7 +398,7 @@
     "notes": [
      "speaker found by a head turn (2 looks)"
     ],
-    "seconds": 10.95293477899395
+    "seconds": 17.101929748023394
    },
    {
     "family": "pingpong",
@@ -412,8 +412,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.5237888844228662,
-     -2.23646172774023
+     1.5504741174611718,
+     -2.282548861314509
     ],
     "person_true": [
      1.5942118866302137,
@@ -429,7 +429,7 @@
     "notes": [
      "speaker found by a head turn (3 looks)"
     ],
-    "seconds": 11.975049524975475
+    "seconds": 17.123705492005683
    },
    {
     "family": "pingpong",
@@ -443,8 +443,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.7823093272777393,
-     2.037321572453401
+     1.8260803006167965,
+     2.092048806258759
     ],
     "person_true": [
      1.85469740472497,
@@ -460,7 +460,7 @@
     "notes": [
      "speaker found by a head turn (2 looks)"
     ],
-    "seconds": 12.34621717396658
+    "seconds": 12.338086078991182
    },
    {
     "family": "pingpong",
@@ -474,8 +474,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.4575163627889192,
-     -2.1176475125735217
+     1.4908114747525512,
+     -2.175030672334103
     ],
     "person_true": [
      1.5269278963173498,
@@ -491,7 +491,7 @@
     "notes": [
      "speaker found by a head turn (3 looks)"
     ],
-    "seconds": 11.590005982958246
+    "seconds": 11.860341887979303
    },
    {
     "family": "pingpong",
@@ -505,8 +505,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.4509472068414073,
-     1.9355373505421796
+     1.499773736905923,
+     2.0089119568993246
     ],
     "person_true": [
      1.5310956178966768,
@@ -522,7 +522,7 @@
     "notes": [
      "speaker found by a head turn (2 looks)"
     ],
-    "seconds": 11.73703982605366
+    "seconds": 12.696667010022793
    },
    {
     "family": "pingpong",
@@ -536,8 +536,8 @@
     ],
     "right": true,
     "person_seen": [
-     1.9972197836061443,
-     -1.9661324747983022
+     2.063216298080895,
+     -2.0412620966340604
     ],
     "person_true": [
      1.7947253122359765,
@@ -551,7 +551,7 @@
     "docked": false,
     "dock_ok": true,
     "notes": [],
-    "seconds": 12.12292575702304
+    "seconds": 11.279806679987814
    }
   ]
  }
