@@ -50,7 +50,8 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
 ### P0. Baseline on this machine (0.5 day)
 - Venv `~/roplay_agents/.venv`, DeepMind shots file in `data/pingpong/`, `pytest tests/test_rally*.py` green.
 - **One scorecard**: `rally_eval` clean judge, gentle + DM, 10 seeds x 30, at 1.0 / 1.5 / 2.0, grip B + sleeve,
-  the run-8 configuration. Every later change is compared to this table (merge rule: no cell drops > 1 SE).
+  the run-8 configuration. Every later change is compared to this table (merge rule until 12-13: no cell drops > 1 SE;
+  since 12-13 the paired rule, see P2).
 
 ### P1. Make the twin arm the real arm (2-3 days) -- *the arm-speed work*
 1. **Per-joint limits from the maker**: replace the scalar `vel_override` with per-joint velocity / acceleration
@@ -202,7 +203,7 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
 - Every P2 variant scores gentle 1.5 below H2 (J2 59.0, M 57.7, N 57.3, L 55.7, K3 54.3 vs 61.3), and most score DM
   2.0 / 3.0 above it. That looks like H2's own luck in those cells as much as the variants' effect: the gate compares
   against one run of the base. A paired comparison (same seeds, the difference per seed) or a 2 SE rule would make
-  the gate fairer; that's your call. No P2 aim / re-plan variant has passed yet, so H2 stays the twin's best.
+  the gate fairer; that's your call. Re-gated below under the paired rule.
 - Twin setup quirk (not fixed, twin only): with seed 73 the robot ends its walk-up with the torso off the stance
   (body joints 0.60 / -0.26 instead of 0.72 / 0, base x +0.13 m). No ready zone solves from there and `rally_eval`
   stops with `KeyError: 'middle'`. The 21 other seeds checked (the 10 scorecard seeds and 41, 43, 47, 53, 59, 61, 67,
@@ -211,8 +212,26 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   (61.3 % on the scorecard seeds) and FAILs the gate against its own first run (mean 45.8 %, -1.2; DROPs at gentle
   1.5 -7.3 and gentle 3.0 -4.0). So the gentle 1.5 drops above are mostly the base's luck. N against H2 on these
   seeds: **PASS, mean 48.1 % (+2.3)**, no DROP (gentle 1.5 -1.7, DM 3.6 +5.7). Over both seed sets N is +1.5 points
-  and gentle 1.5 is -2.9. It passed one gate run and failed the other, so it stays opt-in (`--correct-partial`, default
-  off) until you choose the gate rule. Gentle 1.5 over 20 seeds: H2 57.7 %, just under the 60 % bar.
+  and gentle 1.5 is -2.9. Under the cell rule it passed one run and failed the other (re-gated below). Gentle 1.5 over 20 seeds: H2 57.7 %, just under the 60 % bar.
+- **Gate rule since 12-13 (your decision): paired, per seed.** On the seeds both runs share, each seed's change is the
+  mean over the cells of (candidate - base). A candidate fails only if the mean of those changes drops by more than
+  2 SE, or a cell has more faults or more paddles lost than the base. `rally_scorecard.py --gate paired` is the default
+  now and prints each cell's paired change (SE); `--gate cell` keeps the old rule. Tests:
+  `tests/test_rally_scorecard.py`. Re-gated against H2, scorecard seeds:
+
+  | variant | paired change (SE) | verdict |
+  |---|---|---|
+  | J2 push reference | +0.8 (0.8) | PASS |
+  | K2 re-plans to 0.10 s | +0.0 (0.0) | PASS (identical) |
+  | K3 re-plans to 0.08 s | -0.3 (1.0) | PASS, 6 of 8 cells |
+  | L off-centre 4 cm | -4.2 (1.4) | **FAIL** (-3.0 SE), 2 of 8 cells |
+  | M re-plans near the current pose | +0.2 (1.0) | PASS |
+  | N partial re-aims | +0.6 (0.9) | PASS |
+  | N, fresh seeds (vs H2 on those seeds) | +2.3 (0.9) | PASS |
+
+- **Adopted for the twin: N.** It passes on both seed sets and gains on both (+0.6, +2.3). The P2 twin base is now
+  **H3 = H2 + `--correct-partial 0.6 0.35`**. J2, K2, K3 and M pass but gain nothing, so they stay off. `rally_play`'s
+  own default stays off (CORRECT_PARTIAL = None): turning it on for the robot is a decision for when you're at it.
 
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
