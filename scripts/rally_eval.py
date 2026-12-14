@@ -546,6 +546,8 @@ def one_seed_lowcap(args):
             grip.tick(now)
 
         r.on_tick = tick_grip
+    if a.get("_setup_only"):  # 12-14 (stroke learning, roplay.rally.stroke_rebuild): this run's twin + planner, unplayed
+        return {"tw": tw, "lc": lc, "lim": lim}
     rallies = []
     ends = {}  # truth index -> how the rally that ended on that ball ended
     t0 = time.time()

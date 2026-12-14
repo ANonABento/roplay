@@ -199,6 +199,9 @@ def install(lc, policy, log: Optional[List[dict]] = None):
 
 
 # --- recording (CPU twin -> the Warp trainer's stroke bank) -------------------------------------------
+# servo ticks of target history kept before each launch: covers the longest arm dead time (arm_dyn
+# ARM_RESPONSE_FAST_1208, 70 ms) plus the dead-time randomisation (warp_stroke_env, +-20 ms) at 10 ms ticks
+TGT_PRE = 10
 class Recorder:
     """Read-only hooks on a RallyTwin + LowCapStroke: every servo tick's arm state and command, every launch, and
     every accepted plan's builder arguments. `balls()` assembles one record per incoming ball."""
@@ -214,6 +217,9 @@ class Recorder:
         self.q: List[np.ndarray] = []
         self.qd: List[np.ndarray] = []
         self.ctrl: List[np.ndarray] = []
+        # 12-14: the servo targets as sent (before the twin's arm dead time, --arm-response): the GPU env replays these
+        # through its own per-joint dead time (warp_stroke_env DeadTime), so the dead time can be randomised
+        self.tgt: List[np.ndarray] = []
         self.launches: List[tuple] = []  # (tick index, truth index)
         self.plans: List[dict] = []
         self._pending = None
@@ -226,6 +232,7 @@ class Recorder:
             self.q.append(d.qpos[self.qadr].copy())
             self.qd.append(d.qvel[self.dadr].copy())
             self.ctrl.append(d.ctrl[self.acts].copy())
+            self.tgt.append(np.array(tw.robot.commanded_positions(self.joints), float))
             tick0(now)
 
         r.on_tick = on_tick
@@ -285,6 +292,8 @@ class Recorder:
                 t0=float(T[k - 1]), q0=self.q[k - 1], qd0=self.qd[k - 1], c0=self.ctrl[k - 1],
                 t=T[k:k + horizon].copy(), cmd=np.array(self.ctrl[k:k + horizon]),
                 q=np.array(self.q[k:k + horizon]),  # run 8: the measured joints too (shadow_swings' loads)
+                # 12-14: targets as sent, TGT_PRE ticks before the launch tick on (the dead time's history)
+                tgt=np.array(self.tgt[max(0, k - TGT_PRE):k + horizon]), tgt_pre=min(TGT_PRE, k),
                 plan=mine[-1] if mine else None, n_plans=len(mine),
                 cpu=dict(touched=bool(hit), returned=bool(ret), contact_t=float(tr.contact_t) if hit else None,
                          counted=s.kind not in ("net", "long"), land_t=None if land is None else float(land[0]),
