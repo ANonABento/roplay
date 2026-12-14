@@ -150,6 +150,11 @@ real failures are data (the twin doesn't veto on made-up worst cases); still pro
    grips: the speed gap.
 3. **Vision:** naming (67 % -> 90 %), the position spread from measured repeat (done 12-11: P1), the capture session at this table
    (answer key ready) with the gripper bench and 10-20 teleop picks (physics + grip priors).
+   **Naming 12-13 (desktop, Gemma 4 via ollama; `docs/research/eyes_naming_1213.md`):** the demo table's set
+   (capture_1211, 623 phrases) 94.5 -> 96.0 %, over the bar; items_1130 (the robot 16 cm back) 63 -> 62 %: left there
+   are odd things neither SAM 3 nor Gemma names at ~25 px and the key's calls about things out of reach. Changes: the
+   VLM's numbers beside the objects + close-ups, SAM 3 also on a zoomed crop, far matches, and the corner-on
+   superquadric veto (fit 185 -> 191 / 273; the far cube's "rounded 64-77 mm shape").
 4. **Try:** demo 1 on the robot, three items in a row.
 
 ## Plan 12-08: qualify each stage on real data, then the demo (read this first)
