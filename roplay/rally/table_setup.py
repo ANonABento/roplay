@@ -131,9 +131,9 @@ def robot_pose(table: TableFrame) -> Dict[str, float]:
 def advice(pose: Dict[str, float], target: Dict[str, float], shoulder_dx: float = 0.0,
            tol_m: float = PLACE_TOL_M, tol_deg: float = PLACE_TOL_DEG) -> Tuple[bool, str, Dict[str, float]]:
     """Where to roll the robot: (ok, the sentence, {"fwd", "left", "turn_left_deg"} it should move, in its own frame).
-    target x = -(end line) - standoff + shoulder_dx (the torso's crouch moves the shoulder along x: the base makes up
-    for it so the shoulder lands where the swing library expects it)."""
-    want_x = -TABLE_X - target["standoff"] + shoulder_dx
+    target x = -(end line) - standoff - shoulder_dx (the torso's crouch moves the shoulder shoulder_dx along the base's x:
+    the base moves the other way, so the shoulder lands where the swing library expects it)."""
+    want_x = -TABLE_X - target["standoff"] - shoulder_dx
     dx_t, dy_t = want_x - pose["x"], target["y"] - pose["y"]  # table frame
     c, s = math.cos(pose["yaw"]), math.sin(pose["yaw"])
     fwd, left = c * dx_t + s * dy_t, -s * dx_t + c * dy_t  # the robot's own frame

@@ -5,24 +5,24 @@
   "placed_ok": 10,
   "rounds_median": 2.0,
   "table_pos_err_m": {
-   "median": 0.0033,
-   "max": 0.0046
+   "median": 0.0029,
+   "max": 0.0049
   },
   "table_yaw_err_deg": {
-   "median": 0.135,
-   "max": 0.272
+   "median": 0.141,
+   "max": 0.254
   },
   "table_height_err_m": {
-   "median": 0.0022,
-   "max": 0.0024
+   "median": 0.0023,
+   "max": 0.0025
   },
   "corner_err_max_m": {
-   "median": 0.0078,
-   "max": 0.0146
+   "median": 0.0086,
+   "max": 0.0139
   },
   "net_h_err_m": {
-   "median": 0.001,
-   "max": 0.0011
+   "median": 0.0011,
+   "max": 0.0015
   },
   "first_look_pos_err_m": {
    "median": 0.0066,
@@ -33,25 +33,25 @@
    "max": 1.425
   },
   "stance_along_m": {
-   "median": 0.0079,
+   "median": 0.0095,
    "max": 0.0201
   },
   "stance_across_m": {
    "median": 0.011,
-   "max": 0.0308
+   "max": 0.0311
   },
   "stance_yaw_deg": {
    "median": 0.74,
    "max": 2.63
   },
   "height_match_err_m": {
-   "median": 0.002,
+   "median": 0.0023,
    "max": 0.0025
   },
   "reach_ok": 10,
   "setup_s_per_round": {
-   "median": 1.34,
-   "max": 1.48
+   "median": 1.42,
+   "max": 2.16
   }
  },
  "trials": [
@@ -73,14 +73,14 @@
       "yaw_deg": 5.85
      },
      "found": true,
-     "say": "Please roll me 36 centimetres left, 29 centimetres forward, turn 6 degrees right.",
+     "say": "Please roll me 37 centimetres left, 22 centimetres forward, turn 6 degrees right.",
      "timing": {
-      "looks_s": 0.33,
-      "fit_s": 0.24,
-      "stance_s": 0.1,
-      "head_s": 0.31,
-      "reach_s": 0.52,
-      "total_s": 1.53
+      "looks_s": 0.36,
+      "fit_s": 0.38,
+      "stance_s": 0.15,
+      "head_s": 0.23,
+      "reach_s": 0.55,
+      "total_s": 1.71
      },
      "looks": [
       169102,
@@ -98,63 +98,63 @@
       "net_h_err_m": -0.002
      },
      "move": {
-      "fwd": 0.289,
-      "left": 0.361,
+      "fwd": 0.221,
+      "left": 0.368,
       "turn_left_deg": -5.555
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.726,
+      "standoff": 0.795,
       "y": 0.269,
       "yaw_deg": 0.29
      },
      "found": true,
      "say": "The robot is in a good spot. I can't see our_left, contact_2 from here.",
      "timing": {
-      "looks_s": 0.31,
-      "fit_s": 0.47,
-      "stance_s": 0.11,
-      "head_s": 0.21,
-      "reach_s": 0.2,
-      "total_s": 1.33
+      "looks_s": 0.35,
+      "fit_s": 0.59,
+      "stance_s": 0.19,
+      "head_s": 0.44,
+      "reach_s": 0.33,
+      "total_s": 1.94
      },
      "looks": [
-      162073,
-      181440,
-      169354
+      162629,
+      181725,
+      169963
      ],
      "err": {
-      "pos_err_m": 0.0038,
-      "along_err_m": 0.0021,
-      "across_err_m": 0.0031,
-      "yaw_err_deg": -0.118,
-      "tilt_err_deg": 0.071,
-      "height_err_m": 0.0021,
-      "corner_err_max_m": 0.0068,
-      "net_h_err_m": -0.001
+      "pos_err_m": 0.003,
+      "along_err_m": 0.002,
+      "across_err_m": 0.0022,
+      "yaw_err_deg": -0.086,
+      "tilt_err_deg": 0.08,
+      "height_err_m": 0.0023,
+      "corner_err_max_m": 0.0064,
+      "net_h_err_m": -0.0012
      },
      "move": {
-      "fwd": -0.009,
-      "left": 0.028,
-      "turn_left_deg": -0.176
+      "fwd": -0.002,
+      "left": 0.029,
+      "turn_left_deg": -0.208
      }
     }
    ],
-   "wall_s": 3.6,
+   "wall_s": 4.6,
    "final": {
     "placement_ok": true,
     "reach": {
      "zones": {
       "forehand": [
        -1.42,
-       -0.7,
+       -0.65,
        0.3
       ],
       "middle": [
        -1.42,
-       0.0,
+       0.05,
        0.3
       ],
       "backhand": [
@@ -164,11 +164,11 @@
       ]
      },
      "n": 3,
-     "span_m": 1.4,
+     "span_m": 1.35,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": -0.4116999999999993,
+     "idx11_head_joint1": -0.36169999999999924,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
@@ -178,19 +178,19 @@
     "crouch_dz_m": 0.01,
     "height_match_err_m": 0.0019,
     "stance_err": {
-     "along_m": -0.0068,
-     "across_m": -0.0308,
+     "along_m": 0.0001,
+     "across_m": -0.0311,
      "yaw_deg": 0.29
     },
     "err": {
-     "pos_err_m": 0.0038,
-     "along_err_m": 0.0021,
-     "across_err_m": 0.0031,
-     "yaw_err_deg": -0.118,
-     "tilt_err_deg": 0.071,
-     "height_err_m": 0.0021,
-     "corner_err_max_m": 0.0068,
-     "net_h_err_m": -0.001
+     "pos_err_m": 0.003,
+     "along_err_m": 0.002,
+     "across_err_m": 0.0022,
+     "yaw_err_deg": -0.086,
+     "tilt_err_deg": 0.08,
+     "height_err_m": 0.0023,
+     "corner_err_max_m": 0.0064,
+     "net_h_err_m": -0.0012
     },
     "posture": {
      "idx01_body_joint1": -0.27,
@@ -218,14 +218,14 @@
       "yaw_deg": -2.83
      },
      "found": true,
-     "say": "Please roll me 20 centimetres right, 27 centimetres forward.",
+     "say": "Please roll me 20 centimetres right, 7 centimetres forward.",
      "timing": {
-      "looks_s": 0.31,
-      "fit_s": 0.35,
+      "looks_s": 0.36,
+      "fit_s": 0.49,
       "stance_s": 0.09,
-      "head_s": 0.21,
-      "reach_s": 0.23,
-      "total_s": 1.23
+      "head_s": 0.31,
+      "reach_s": 0.22,
+      "total_s": 1.49
      },
      "looks": [
       158762,
@@ -243,101 +243,101 @@
       "net_h_err_m": -0.0018
      },
      "move": {
-      "fwd": 0.266,
-      "left": -0.196,
+      "fwd": 0.07,
+      "left": -0.201,
       "turn_left_deg": 1.404
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.658,
-      "y": 0.365,
+      "standoff": 0.854,
+      "y": 0.37,
       "yaw_deg": -1.05
      },
      "found": true,
-     "say": "Please roll me 6 centimetres right.",
+     "say": "Please roll me 7 centimetres right.",
      "timing": {
-      "looks_s": 0.32,
-      "fit_s": 0.45,
-      "stance_s": 0.1,
-      "head_s": 0.2,
-      "reach_s": 0.24,
-      "total_s": 1.33
+      "looks_s": 0.3,
+      "fit_s": 0.4,
+      "stance_s": 0.12,
+      "head_s": 0.36,
+      "reach_s": 0.33,
+      "total_s": 1.55
      },
      "looks": [
-      160419,
-      181652,
-      170405
+      161784,
+      182462,
+      172394
      ],
      "err": {
-      "pos_err_m": 0.0021,
-      "along_err_m": 0.0012,
-      "across_err_m": -0.0018,
-      "yaw_err_deg": 0.157,
-      "tilt_err_deg": 0.064,
-      "height_err_m": 0.0019,
-      "corner_err_max_m": 0.0096,
-      "net_h_err_m": -0.0006
+      "pos_err_m": 0.0035,
+      "along_err_m": 0.0006,
+      "across_err_m": -0.0035,
+      "yaw_err_deg": 0.236,
+      "tilt_err_deg": 0.087,
+      "height_err_m": 0.0025,
+      "corner_err_max_m": 0.0137,
+      "net_h_err_m": -0.0017
      },
      "move": {
-      "fwd": -0.015,
-      "left": -0.064,
-      "turn_left_deg": 0.892
+      "fwd": -0.007,
+      "left": -0.067,
+      "turn_left_deg": 0.813
      }
     },
     {
      "round": 2,
      "true": {
-      "standoff": 0.67,
-      "y": 0.328,
-      "yaw_deg": -0.2
+      "standoff": 0.859,
+      "y": 0.329,
+      "yaw_deg": -0.28
      },
      "found": true,
-     "say": "The robot is in a good spot. I can't see far_left, our_left, contact_2 from here.",
+     "say": "The robot is in a good spot. I can't see our_left, contact_2 from here.",
      "timing": {
-      "looks_s": 0.32,
-      "fit_s": 0.44,
-      "stance_s": 0.09,
-      "head_s": 0.2,
-      "reach_s": 0.25,
-      "total_s": 1.32
+      "looks_s": 0.31,
+      "fit_s": 0.56,
+      "stance_s": 0.1,
+      "head_s": 0.21,
+      "reach_s": 0.17,
+      "total_s": 1.38
      },
      "looks": [
-      160816,
-      181771,
-      170147
+      162301,
+      182430,
+      172071
      ],
      "err": {
-      "pos_err_m": 0.0018,
-      "along_err_m": 0.0015,
-      "across_err_m": -0.001,
-      "yaw_err_deg": 0.067,
-      "tilt_err_deg": 0.064,
-      "height_err_m": 0.002,
-      "corner_err_max_m": 0.0059,
-      "net_h_err_m": -0.001
+      "pos_err_m": 0.0049,
+      "along_err_m": 0.0008,
+      "across_err_m": -0.0048,
+      "yaw_err_deg": 0.208,
+      "tilt_err_deg": 0.087,
+      "height_err_m": 0.0025,
+      "corner_err_max_m": 0.011,
+      "net_h_err_m": -0.0015
      },
      "move": {
       "fwd": -0.004,
-      "left": -0.027,
-      "turn_left_deg": 0.13
+      "left": -0.025,
+      "turn_left_deg": 0.069
      }
     }
    ],
-   "wall_s": 4.2,
+   "wall_s": 5.1,
    "final": {
     "placement_ok": true,
     "reach": {
      "zones": {
       "forehand": [
        -1.42,
-       -0.7,
+       -0.6,
        0.3
       ],
       "middle": [
        -1.42,
-       0.0,
+       0.05,
        0.3
       ],
       "backhand": [
@@ -347,38 +347,37 @@
       ]
      },
      "n": 3,
-     "span_m": 1.4,
+     "span_m": 1.3,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": -0.7116999999999996,
-     "idx13_head_joint3": -0.11120000000000008
+     "idx11_head_joint1": -0.36169999999999924,
+     "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
-     "far_left",
      "our_left",
      "contact_2"
     ],
-    "crouch_dz_m": 0.0213,
-    "height_match_err_m": 0.0019,
+    "crouch_dz_m": 0.0219,
+    "height_match_err_m": 0.0025,
     "stance_err": {
-     "along_m": -0.0029,
-     "across_m": 0.0277,
-     "yaw_deg": -0.2
+     "along_m": -0.0034,
+     "across_m": 0.0294,
+     "yaw_deg": -0.28
     },
     "err": {
-     "pos_err_m": 0.0018,
-     "along_err_m": 0.0015,
-     "across_err_m": -0.001,
-     "yaw_err_deg": 0.067,
-     "tilt_err_deg": 0.064,
-     "height_err_m": 0.002,
-     "corner_err_max_m": 0.0059,
-     "net_h_err_m": -0.001
+     "pos_err_m": 0.0049,
+     "along_err_m": 0.0008,
+     "across_err_m": -0.0048,
+     "yaw_err_deg": 0.208,
+     "tilt_err_deg": 0.087,
+     "height_err_m": 0.0025,
+     "corner_err_max_m": 0.011,
+     "net_h_err_m": -0.0015
     },
     "posture": {
-     "idx01_body_joint1": -0.10000000000000003,
-     "idx02_body_joint2": 0.46,
+     "idx01_body_joint1": -0.08000000000000002,
+     "idx02_body_joint2": 0.44,
      "idx03_body_joint3": 0.0,
      "idx13_head_joint3": -0.36
     }
@@ -402,14 +401,14 @@
       "yaw_deg": 1.81
      },
      "found": true,
-     "say": "Please roll me 22 centimetres left, 13 centimetres forward.",
+     "say": "Please roll me 22 centimetres left, 12 centimetres forward.",
      "timing": {
-      "looks_s": 0.31,
-      "fit_s": 0.42,
-      "stance_s": 0.11,
+      "looks_s": 0.26,
+      "fit_s": 0.47,
+      "stance_s": 0.09,
       "head_s": 0.31,
-      "reach_s": 0.32,
-      "total_s": 1.48
+      "reach_s": 0.3,
+      "total_s": 1.46
      },
      "looks": [
       166757,
@@ -427,7 +426,7 @@
       "net_h_err_m": -0.0013
      },
      "move": {
-      "fwd": 0.132,
+      "fwd": 0.119,
       "left": 0.218,
       "turn_left_deg": -1.482
      }
@@ -435,43 +434,43 @@
     {
      "round": 1,
      "true": {
-      "standoff": 0.746,
+      "standoff": 0.759,
       "y": 0.284,
       "yaw_deg": -0.34
      },
      "found": true,
      "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
      "timing": {
-      "looks_s": 0.26,
-      "fit_s": 0.3,
-      "stance_s": 0.11,
-      "head_s": 0.2,
-      "reach_s": 0.19,
-      "total_s": 1.08
+      "looks_s": 0.35,
+      "fit_s": 0.78,
+      "stance_s": 0.31,
+      "head_s": 0.4,
+      "reach_s": 0.29,
+      "total_s": 2.16
      },
      "looks": [
-      162092,
-      181233,
-      169144
+      162199,
+      181234,
+      169243
      ],
      "err": {
-      "pos_err_m": 0.0022,
-      "along_err_m": 0.0013,
-      "across_err_m": -0.0018,
-      "yaw_err_deg": 0.099,
-      "tilt_err_deg": 0.074,
+      "pos_err_m": 0.0019,
+      "along_err_m": 0.0016,
+      "across_err_m": 0.0011,
+      "yaw_err_deg": 0.023,
+      "tilt_err_deg": 0.076,
       "height_err_m": 0.0022,
-      "corner_err_max_m": 0.0071,
-      "net_h_err_m": -0.001
+      "corner_err_max_m": 0.0057,
+      "net_h_err_m": -0.0011
      },
      "move": {
       "fwd": -0.013,
-      "left": 0.017,
-      "turn_left_deg": 0.24
+      "left": 0.015,
+      "turn_left_deg": 0.316
      }
     }
    ],
-   "wall_s": 2.8,
+   "wall_s": 3.9,
    "final": {
     "placement_ok": true,
     "reach": {
@@ -508,18 +507,18 @@
     "height_match_err_m": 0.0025,
     "stance_err": {
      "along_m": -0.0113,
-     "across_m": -0.0156,
+     "across_m": -0.0157,
      "yaw_deg": -0.34
     },
     "err": {
-     "pos_err_m": 0.0022,
-     "along_err_m": 0.0013,
-     "across_err_m": -0.0018,
-     "yaw_err_deg": 0.099,
-     "tilt_err_deg": 0.074,
+     "pos_err_m": 0.0019,
+     "along_err_m": 0.0016,
+     "across_err_m": 0.0011,
+     "yaw_err_deg": 0.023,
+     "tilt_err_deg": 0.076,
      "height_err_m": 0.0022,
-     "corner_err_max_m": 0.0071,
-     "net_h_err_m": -0.001
+     "corner_err_max_m": 0.0057,
+     "net_h_err_m": -0.0011
     },
     "posture": {
      "idx01_body_joint1": -0.33999999999999997,
@@ -547,14 +546,14 @@
       "yaw_deg": -5.29
      },
      "found": true,
-     "say": "Please roll me 4 centimetres left, 26 centimetres forward, turn 5 degrees left.",
+     "say": "Please roll me 4 centimetres left, 27 centimetres forward, turn 5 degrees left.",
      "timing": {
-      "looks_s": 0.2,
-      "fit_s": 0.43,
-      "stance_s": 0.08,
-      "head_s": 0.36,
-      "reach_s": 0.6,
-      "total_s": 1.71
+      "looks_s": 0.4,
+      "fit_s": 0.55,
+      "stance_s": 0.1,
+      "head_s": 0.22,
+      "reach_s": 0.61,
+      "total_s": 1.92
      },
      "looks": [
       166813,
@@ -572,51 +571,51 @@
       "net_h_err_m": -0.0021
      },
      "move": {
-      "fwd": 0.261,
-      "left": 0.042,
+      "fwd": 0.268,
+      "left": 0.043,
       "turn_left_deg": 4.647
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.752,
+      "standoff": 0.746,
       "y": 0.311,
       "yaw_deg": -1.27
      },
      "found": true,
      "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
      "timing": {
-      "looks_s": 0.21,
-      "fit_s": 0.51,
-      "stance_s": 0.15,
-      "head_s": 0.22,
-      "reach_s": 0.21,
+      "looks_s": 0.23,
+      "fit_s": 0.57,
+      "stance_s": 0.1,
+      "head_s": 0.21,
+      "reach_s": 0.18,
       "total_s": 1.33
      },
      "looks": [
-      162085,
-      181235,
-      169202
+      162044,
+      181234,
+      169154
      ],
      "err": {
-      "pos_err_m": 0.0035,
+      "pos_err_m": 0.0037,
       "along_err_m": 0.0007,
-      "across_err_m": -0.0035,
-      "yaw_err_deg": 0.234,
-      "tilt_err_deg": 0.074,
-      "height_err_m": 0.0022,
-      "corner_err_max_m": 0.0129,
+      "across_err_m": -0.0036,
+      "yaw_err_deg": 0.254,
+      "tilt_err_deg": 0.072,
+      "height_err_m": 0.0021,
+      "corner_err_max_m": 0.0139,
       "net_h_err_m": -0.0009
      },
      "move": {
       "fwd": -0.016,
       "left": -0.008,
-      "turn_left_deg": 1.04
+      "turn_left_deg": 1.02
      }
     }
    ],
-   "wall_s": 3.3,
+   "wall_s": 3.5,
    "final": {
     "placement_ok": true,
     "reach": {
@@ -653,17 +652,17 @@
     "height_match_err_m": 0.0021,
     "stance_err": {
      "along_m": -0.0151,
-     "across_m": 0.0111,
+     "across_m": 0.011,
      "yaw_deg": -1.27
     },
     "err": {
-     "pos_err_m": 0.0035,
+     "pos_err_m": 0.0037,
      "along_err_m": 0.0007,
-     "across_err_m": -0.0035,
-     "yaw_err_deg": 0.234,
-     "tilt_err_deg": 0.074,
-     "height_err_m": 0.0022,
-     "corner_err_max_m": 0.0129,
+     "across_err_m": -0.0036,
+     "yaw_err_deg": 0.254,
+     "tilt_err_deg": 0.072,
+     "height_err_m": 0.0021,
+     "corner_err_max_m": 0.0139,
      "net_h_err_m": -0.0009
     },
     "posture": {
@@ -692,14 +691,14 @@
       "yaw_deg": -7.25
      },
      "found": true,
-     "say": "Please roll me 18 centimetres left, 26 centimetres forward, turn 7 degrees left.",
+     "say": "Please roll me 17 centimetres left, 20 centimetres forward, turn 7 degrees left.",
      "timing": {
-      "looks_s": 0.25,
-      "fit_s": 1.34,
-      "stance_s": 0.07,
-      "head_s": 0.31,
-      "reach_s": 0.67,
-      "total_s": 2.67
+      "looks_s": 0.45,
+      "fit_s": 1.98,
+      "stance_s": 0.12,
+      "head_s": 0.22,
+      "reach_s": 0.93,
+      "total_s": 3.76
      },
      "looks": [
       170730,
@@ -717,58 +716,58 @@
       "net_h_err_m": -0.0026
      },
      "move": {
-      "fwd": 0.257,
-      "left": 0.177,
+      "fwd": 0.202,
+      "left": 0.171,
       "turn_left_deg": 6.961
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.741,
+      "standoff": 0.795,
       "y": 0.29,
       "yaw_deg": -0.83
      },
      "found": true,
      "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
      "timing": {
-      "looks_s": 0.26,
-      "fit_s": 0.54,
-      "stance_s": 0.09,
-      "head_s": 0.3,
-      "reach_s": 0.17,
+      "looks_s": 0.28,
+      "fit_s": 0.43,
+      "stance_s": 0.14,
+      "head_s": 0.23,
+      "reach_s": 0.25,
       "total_s": 1.39
      },
      "looks": [
-      162545,
-      181646,
-      169463
+      162963,
+      181768,
+      169922
      ],
      "err": {
-      "pos_err_m": 0.0031,
-      "along_err_m": 0.001,
-      "across_err_m": -0.003,
-      "yaw_err_deg": 0.213,
-      "tilt_err_deg": 0.075,
-      "height_err_m": 0.0022,
-      "corner_err_max_m": 0.0121,
-      "net_h_err_m": -0.0009
+      "pos_err_m": 0.0022,
+      "along_err_m": 0.0012,
+      "across_err_m": -0.0019,
+      "yaw_err_deg": 0.146,
+      "tilt_err_deg": 0.082,
+      "height_err_m": 0.0023,
+      "corner_err_max_m": 0.0096,
+      "net_h_err_m": -0.0013
      },
      "move": {
-      "fwd": -0.0,
-      "left": 0.013,
-      "turn_left_deg": 0.617
+      "fwd": 0.006,
+      "left": 0.011,
+      "turn_left_deg": 0.684
      }
     }
    ],
-   "wall_s": 4.3,
+   "wall_s": 5.4,
    "final": {
     "placement_ok": true,
     "reach": {
      "zones": {
       "forehand": [
        -1.42,
-       -0.65,
+       -0.6,
        0.3
       ],
       "middle": [
@@ -783,11 +782,11 @@
       ]
      },
      "n": 3,
-     "span_m": 1.35,
+     "span_m": 1.3,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": 0.08830000000000116,
+     "idx11_head_joint1": 0.03830000000000111,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
@@ -797,19 +796,19 @@
     "crouch_dz_m": 0.008,
     "height_match_err_m": 0.002,
     "stance_err": {
-     "along_m": 0.0007,
-     "across_m": -0.0098,
+     "along_m": 0.0076,
+     "across_m": -0.0096,
      "yaw_deg": -0.83
     },
     "err": {
-     "pos_err_m": 0.0031,
-     "along_err_m": 0.001,
-     "across_err_m": -0.003,
-     "yaw_err_deg": 0.213,
-     "tilt_err_deg": 0.075,
-     "height_err_m": 0.0022,
-     "corner_err_max_m": 0.0121,
-     "net_h_err_m": -0.0009
+     "pos_err_m": 0.0022,
+     "along_err_m": 0.0012,
+     "across_err_m": -0.0019,
+     "yaw_err_deg": 0.146,
+     "tilt_err_deg": 0.082,
+     "height_err_m": 0.0023,
+     "corner_err_max_m": 0.0096,
+     "net_h_err_m": -0.0013
     },
     "posture": {
      "idx01_body_joint1": -0.29000000000000004,
@@ -837,14 +836,14 @@
       "yaw_deg": 10.76
      },
      "found": true,
-     "say": "Please roll me 26 centimetres left, 19 centimetres forward, turn 11 degrees right.",
+     "say": "Please roll me 28 centimetres left, 11 centimetres forward, turn 11 degrees right.",
      "timing": {
-      "looks_s": 0.36,
+      "looks_s": 0.27,
       "fit_s": 0.39,
-      "stance_s": 0.08,
-      "head_s": 0.3,
-      "reach_s": 0.23,
-      "total_s": 1.39
+      "stance_s": 0.09,
+      "head_s": 0.31,
+      "reach_s": 0.25,
+      "total_s": 1.33
      },
      "looks": [
       161618,
@@ -862,47 +861,47 @@
       "net_h_err_m": -0.0012
      },
      "move": {
-      "fwd": 0.189,
-      "left": 0.263,
+      "fwd": 0.108,
+      "left": 0.278,
       "turn_left_deg": -10.52
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.718,
+      "standoff": 0.801,
       "y": 0.305,
       "yaw_deg": 0.27
      },
      "found": true,
      "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
      "timing": {
-      "looks_s": 0.26,
-      "fit_s": 0.5,
-      "stance_s": 0.12,
+      "looks_s": 0.24,
+      "fit_s": 0.67,
+      "stance_s": 0.08,
       "head_s": 0.3,
-      "reach_s": 0.22,
-      "total_s": 1.43
+      "reach_s": 0.17,
+      "total_s": 1.53
      },
      "looks": [
-      161118,
-      181407,
-      169821
+      161767,
+      181720,
+      170612
      ],
      "err": {
-      "pos_err_m": 0.0019,
+      "pos_err_m": 0.0021,
       "along_err_m": 0.0019,
-      "across_err_m": 0.0,
-      "yaw_err_deg": -0.015,
-      "tilt_err_deg": 0.068,
-      "height_err_m": 0.0021,
-      "corner_err_max_m": 0.0047,
-      "net_h_err_m": -0.0011
+      "across_err_m": 0.0009,
+      "yaw_err_deg": -0.037,
+      "tilt_err_deg": 0.081,
+      "height_err_m": 0.0023,
+      "corner_err_max_m": 0.0055,
+      "net_h_err_m": -0.0015
      },
      "move": {
-      "fwd": -0.01,
+      "fwd": -0.006,
       "left": -0.005,
-      "turn_left_deg": -0.251
+      "turn_left_deg": -0.23
      }
     }
    ],
@@ -913,12 +912,12 @@
      "zones": {
       "forehand": [
        -1.42,
-       -0.7,
+       -0.6,
        0.3
       ],
       "middle": [
        -1.42,
-       0.0,
+       0.05,
        0.3
       ],
       "backhand": [
@@ -928,37 +927,37 @@
       ]
      },
      "n": 3,
-     "span_m": 1.4,
+     "span_m": 1.3,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": 0.08830000000000116,
+     "idx11_head_joint1": 0.03830000000000111,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
      "our_right",
      "contact_0"
     ],
-    "crouch_dz_m": 0.0119,
-    "height_match_err_m": 0.0016,
+    "crouch_dz_m": 0.0128,
+    "height_match_err_m": 0.0025,
     "stance_err": {
-     "along_m": -0.0078,
-     "across_m": 0.0049,
+     "along_m": -0.0043,
+     "across_m": 0.0046,
      "yaw_deg": 0.27
     },
     "err": {
-     "pos_err_m": 0.0019,
+     "pos_err_m": 0.0021,
      "along_err_m": 0.0019,
-     "across_err_m": 0.0,
-     "yaw_err_deg": -0.015,
-     "tilt_err_deg": 0.068,
-     "height_err_m": 0.0021,
-     "corner_err_max_m": 0.0047,
-     "net_h_err_m": -0.0011
+     "across_err_m": 0.0009,
+     "yaw_err_deg": -0.037,
+     "tilt_err_deg": 0.081,
+     "height_err_m": 0.0023,
+     "corner_err_max_m": 0.0055,
+     "net_h_err_m": -0.0015
     },
     "posture": {
-     "idx01_body_joint1": -0.25,
-     "idx02_body_joint2": 0.61,
+     "idx01_body_joint1": -0.24,
+     "idx02_body_joint2": 0.6,
      "idx03_body_joint3": 0.0,
      "idx13_head_joint3": -0.36
     }
@@ -982,14 +981,14 @@
       "yaw_deg": 7.37
      },
      "found": true,
-     "say": "Please roll me 30 centimetres right, 30 centimetres forward, turn 7 degrees right.",
+     "say": "Please roll me 29 centimetres right, 23 centimetres forward, turn 7 degrees right.",
      "timing": {
-      "looks_s": 0.28,
-      "fit_s": 0.33,
+      "looks_s": 0.35,
+      "fit_s": 0.32,
       "stance_s": 0.1,
       "head_s": 0.21,
-      "reach_s": 0.52,
-      "total_s": 1.46
+      "reach_s": 0.51,
+      "total_s": 1.53
      },
      "looks": [
       148045,
@@ -1007,58 +1006,58 @@
       "net_h_err_m": -0.0019
      },
      "move": {
-      "fwd": 0.301,
-      "left": -0.297,
+      "fwd": 0.226,
+      "left": -0.288,
       "turn_left_deg": -6.81
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.744,
-      "y": 0.311,
+      "standoff": 0.819,
+      "y": 0.31,
       "yaw_deg": 2.63
      },
      "found": true,
-     "say": "The robot is in a good spot. I can't see our_left, contact_2 from here.",
+     "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
      "timing": {
-      "looks_s": 0.21,
-      "fit_s": 0.41,
-      "stance_s": 0.12,
-      "head_s": 0.2,
+      "looks_s": 0.25,
+      "fit_s": 0.48,
+      "stance_s": 0.09,
+      "head_s": 0.21,
       "reach_s": 0.18,
-      "total_s": 1.14
+      "total_s": 1.22
      },
      "looks": [
-      158865,
-      180969,
-      170513
+      159406,
+      181260,
+      171413
      ],
      "err": {
-      "pos_err_m": 0.0046,
-      "along_err_m": 0.0026,
-      "across_err_m": 0.0038,
-      "yaw_err_deg": -0.272,
-      "tilt_err_deg": 0.076,
-      "height_err_m": 0.0022,
-      "corner_err_max_m": 0.0146,
-      "net_h_err_m": -0.0011
+      "pos_err_m": 0.0027,
+      "along_err_m": 0.0023,
+      "across_err_m": 0.0013,
+      "yaw_err_deg": -0.182,
+      "tilt_err_deg": 0.082,
+      "height_err_m": 0.0024,
+      "corner_err_max_m": 0.0119,
+      "net_h_err_m": -0.0014
      },
      "move": {
       "fwd": 0.014,
-      "left": -0.015,
-      "turn_left_deg": -2.36
+      "left": -0.012,
+      "turn_left_deg": -2.45
      }
     }
    ],
-   "wall_s": 2.9,
+   "wall_s": 3.0,
    "final": {
     "placement_ok": true,
     "reach": {
      "zones": {
       "forehand": [
        -1.42,
-       -0.65,
+       -0.6,
        0.3
       ],
       "middle": [
@@ -1073,33 +1072,33 @@
       ]
      },
      "n": 3,
-     "span_m": 1.35,
+     "span_m": 1.3,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": -0.46169999999999933,
+     "idx11_head_joint1": -0.06169999999999898,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
-     "our_left",
-     "contact_2"
+     "our_right",
+     "contact_0"
     ],
     "crouch_dz_m": 0.0119,
     "height_match_err_m": 0.0023,
     "stance_err": {
      "along_m": 0.0173,
-     "across_m": 0.0106,
+     "across_m": 0.0099,
      "yaw_deg": 2.63
     },
     "err": {
-     "pos_err_m": 0.0046,
-     "along_err_m": 0.0026,
-     "across_err_m": 0.0038,
-     "yaw_err_deg": -0.272,
-     "tilt_err_deg": 0.076,
-     "height_err_m": 0.0022,
-     "corner_err_max_m": 0.0146,
-     "net_h_err_m": -0.0011
+     "pos_err_m": 0.0027,
+     "along_err_m": 0.0023,
+     "across_err_m": 0.0013,
+     "yaw_err_deg": -0.182,
+     "tilt_err_deg": 0.082,
+     "height_err_m": 0.0024,
+     "corner_err_max_m": 0.0119,
+     "net_h_err_m": -0.0014
     },
     "posture": {
      "idx01_body_joint1": -0.25,
@@ -1127,14 +1126,14 @@
       "yaw_deg": 15.8
      },
      "found": true,
-     "say": "Please roll me 10 centimetres right, turn 16 degrees right.",
+     "say": "Please roll me 12 centimetres right, 11 centimetres forward, turn 16 degrees right.",
      "timing": {
-      "looks_s": 0.21,
-      "fit_s": 0.43,
+      "looks_s": 0.35,
+      "fit_s": 0.39,
       "stance_s": 0.11,
       "head_s": 0.2,
-      "reach_s": 0.23,
-      "total_s": 1.21
+      "reach_s": 0.24,
+      "total_s": 1.31
      },
      "looks": [
       144326,
@@ -1152,77 +1151,77 @@
       "net_h_err_m": -0.0008
      },
      "move": {
-      "fwd": 0.014,
-      "left": -0.096,
+      "fwd": 0.114,
+      "left": -0.125,
       "turn_left_deg": -15.724
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.796,
+      "standoff": 0.692,
       "y": 0.311,
       "yaw_deg": 0.71
      },
      "found": true,
      "say": "The robot is in a good spot. I can't see our_left, contact_2 from here.",
      "timing": {
-      "looks_s": 0.25,
-      "fit_s": 0.57,
-      "stance_s": 0.09,
-      "head_s": 0.21,
-      "reach_s": 0.2,
-      "total_s": 1.35
+      "looks_s": 0.32,
+      "fit_s": 0.56,
+      "stance_s": 0.11,
+      "head_s": 0.3,
+      "reach_s": 0.17,
+      "total_s": 1.48
      },
      "looks": [
-      159776,
-      179979,
-      168520
+      158933,
+      179495,
+      167760
      ],
      "err": {
-      "pos_err_m": 0.004,
-      "along_err_m": 0.0022,
-      "across_err_m": 0.0034,
-      "yaw_err_deg": -0.152,
-      "tilt_err_deg": 0.077,
-      "height_err_m": 0.0023,
-      "corner_err_max_m": 0.0085,
-      "net_h_err_m": -0.0009
+      "pos_err_m": 0.0031,
+      "along_err_m": 0.002,
+      "across_err_m": 0.0024,
+      "yaw_err_deg": -0.136,
+      "tilt_err_deg": 0.058,
+      "height_err_m": 0.0019,
+      "corner_err_max_m": 0.0076,
+      "net_h_err_m": -0.0003
      },
      "move": {
       "fwd": -0.022,
-      "left": -0.014,
-      "turn_left_deg": -0.557
+      "left": -0.013,
+      "turn_left_deg": -0.573
      }
     }
    ],
-   "wall_s": 2.8,
+   "wall_s": 3.0,
    "final": {
     "placement_ok": true,
     "reach": {
      "zones": {
       "forehand": [
        -1.42,
-       -0.5,
+       -0.6,
        0.3
       ],
       "middle": [
        -1.42,
-       -0.1,
+       0.05,
        0.3
       ],
       "backhand": [
        -1.42,
-       0.65,
+       0.7,
        0.3
       ]
      },
      "n": 3,
-     "span_m": 1.15,
+     "span_m": 1.3,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": -0.36169999999999924,
+     "idx11_head_joint1": -0.46169999999999933,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
@@ -1233,18 +1232,18 @@
     "height_match_err_m": 0.0024,
     "stance_err": {
      "along_m": -0.0201,
-     "across_m": 0.0108,
+     "across_m": 0.011,
      "yaw_deg": 0.71
     },
     "err": {
-     "pos_err_m": 0.004,
-     "along_err_m": 0.0022,
-     "across_err_m": 0.0034,
-     "yaw_err_deg": -0.152,
-     "tilt_err_deg": 0.077,
-     "height_err_m": 0.0023,
-     "corner_err_max_m": 0.0085,
-     "net_h_err_m": -0.0009
+     "pos_err_m": 0.0031,
+     "along_err_m": 0.002,
+     "across_err_m": 0.0024,
+     "yaw_err_deg": -0.136,
+     "tilt_err_deg": 0.058,
+     "height_err_m": 0.0019,
+     "corner_err_max_m": 0.0076,
+     "net_h_err_m": -0.0003
     },
     "posture": {
      "idx01_body_joint1": -0.52,
@@ -1272,14 +1271,14 @@
       "yaw_deg": 0.44
      },
      "found": true,
-     "say": "Please roll me 13 centimetres right, 29 centimetres forward.",
+     "say": "Please roll me 13 centimetres right, 40 centimetres forward.",
      "timing": {
-      "looks_s": 0.3,
-      "fit_s": 0.37,
-      "stance_s": 0.11,
+      "looks_s": 0.21,
+      "fit_s": 0.26,
+      "stance_s": 0.1,
       "head_s": 0.22,
       "reach_s": 0.92,
-      "total_s": 1.96
+      "total_s": 1.75
      },
      "looks": [
       158363,
@@ -1297,99 +1296,99 @@
       "net_h_err_m": -0.0019
      },
      "move": {
-      "fwd": 0.295,
-      "left": -0.13,
+      "fwd": 0.405,
+      "left": -0.131,
       "turn_left_deg": -0.784
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.83,
-      "y": 0.292,
+      "standoff": 0.72,
+      "y": 0.291,
       "yaw_deg": -0.87
      },
      "found": true,
-     "say": "The robot is in a good spot. I can't see our_left, contact_2 from here.",
+     "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
      "timing": {
-      "looks_s": 0.31,
-      "fit_s": 0.53,
-      "stance_s": 0.11,
+      "looks_s": 0.25,
+      "fit_s": 0.43,
+      "stance_s": 0.1,
       "head_s": 0.21,
-      "reach_s": 0.28,
-      "total_s": 1.48
+      "reach_s": 0.16,
+      "total_s": 1.17
      },
      "looks": [
-      161831,
-      180306,
-      168220
+      161001,
+      179924,
+      167430
      ],
      "err": {
-      "pos_err_m": 0.0016,
-      "along_err_m": 0.0014,
-      "across_err_m": 0.0006,
-      "yaw_err_deg": 0.059,
-      "tilt_err_deg": 0.081,
-      "height_err_m": 0.0024,
-      "corner_err_max_m": 0.007,
-      "net_h_err_m": -0.001
+      "pos_err_m": 0.0013,
+      "along_err_m": 0.0012,
+      "across_err_m": -0.0005,
+      "yaw_err_deg": 0.088,
+      "tilt_err_deg": 0.062,
+      "height_err_m": 0.002,
+      "corner_err_max_m": 0.0069,
+      "net_h_err_m": -0.0007
      },
      "move": {
-      "fwd": 0.006,
-      "left": 0.008,
-      "turn_left_deg": 0.808
+      "fwd": 0.013,
+      "left": 0.01,
+      "turn_left_deg": 0.779
      }
     }
    ],
-   "wall_s": 3.7,
+   "wall_s": 3.1,
    "final": {
     "placement_ok": true,
     "reach": {
      "zones": {
       "forehand": [
        -1.42,
-       -0.4,
+       -0.6,
        0.3
       ],
       "middle": [
        -1.42,
-       -0.3,
+       0.05,
        0.3
       ],
       "backhand": [
        -1.42,
-       0.5,
+       0.7,
        0.3
       ]
      },
      "n": 3,
-     "span_m": 0.9,
+     "span_m": 1.3,
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": -0.3116999999999992,
+     "idx11_head_joint1": 0.08830000000000116,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
-     "our_left",
-     "contact_2"
+     "our_right",
+     "contact_0"
     ],
     "crouch_dz_m": -0.0281,
     "height_match_err_m": 0.0015,
     "stance_err": {
-     "along_m": 0.008,
-     "across_m": -0.0083,
+     "along_m": 0.0142,
+     "across_m": -0.009,
      "yaw_deg": -0.87
     },
     "err": {
-     "pos_err_m": 0.0016,
-     "along_err_m": 0.0014,
-     "across_err_m": 0.0006,
-     "yaw_err_deg": 0.059,
-     "tilt_err_deg": 0.081,
-     "height_err_m": 0.0024,
-     "corner_err_max_m": 0.007,
-     "net_h_err_m": -0.001
+     "pos_err_m": 0.0013,
+     "along_err_m": 0.0012,
+     "across_err_m": -0.0005,
+     "yaw_err_deg": 0.088,
+     "tilt_err_deg": 0.062,
+     "height_err_m": 0.002,
+     "corner_err_max_m": 0.0069,
+     "net_h_err_m": -0.0007
     },
     "posture": {
      "idx01_body_joint1": -0.54,
@@ -1417,14 +1416,14 @@
       "yaw_deg": 12.23
      },
      "found": true,
-     "say": "Please roll me 45 centimetres right, 25 centimetres forward, turn 12 degrees right.",
+     "say": "Please roll me 45 centimetres right, 23 centimetres forward, turn 12 degrees right.",
      "timing": {
-      "looks_s": 0.27,
+      "looks_s": 0.33,
       "fit_s": 0.11,
       "stance_s": 0.09,
-      "head_s": 0.29,
-      "reach_s": 0.91,
-      "total_s": 1.69
+      "head_s": 0.3,
+      "reach_s": 0.92,
+      "total_s": 1.78
      },
      "looks": [
       137439,
@@ -1442,51 +1441,51 @@
       "net_h_err_m": -0.0021
      },
      "move": {
-      "fwd": 0.253,
-      "left": -0.449,
+      "fwd": 0.233,
+      "left": -0.445,
       "turn_left_deg": -11.991
      }
     },
     {
      "round": 1,
      "true": {
-      "standoff": 0.751,
+      "standoff": 0.771,
       "y": 0.28,
       "yaw_deg": -0.77
      },
      "found": true,
-     "say": "The robot is in a good spot. I can't see our_right, contact_0 from here.",
+     "say": "The robot is in a good spot. I can't see our_left, contact_2 from here.",
      "timing": {
-      "looks_s": 0.3,
-      "fit_s": 0.5,
-      "stance_s": 0.09,
+      "looks_s": 0.27,
+      "fit_s": 0.57,
+      "stance_s": 0.08,
       "head_s": 0.3,
-      "reach_s": 0.17,
-      "total_s": 1.38
+      "reach_s": 0.16,
+      "total_s": 1.45
      },
      "looks": [
-      162602,
-      181315,
-      169087
+      162749,
+      181522,
+      169250
      ],
      "err": {
-      "pos_err_m": 0.0036,
+      "pos_err_m": 0.0038,
       "along_err_m": 0.001,
-      "across_err_m": -0.0034,
-      "yaw_err_deg": 0.227,
-      "tilt_err_deg": 0.074,
+      "across_err_m": -0.0037,
+      "yaw_err_deg": 0.215,
+      "tilt_err_deg": 0.077,
       "height_err_m": 0.0022,
-      "corner_err_max_m": 0.0126,
+      "corner_err_max_m": 0.0119,
       "net_h_err_m": -0.0009
      },
      "move": {
-      "fwd": -0.007,
-      "left": 0.023,
-      "turn_left_deg": 0.548
+      "fwd": -0.001,
+      "left": 0.024,
+      "turn_left_deg": 0.559
      }
     }
    ],
-   "wall_s": 3.4,
+   "wall_s": 3.5,
    "final": {
     "placement_ok": true,
     "reach": {
@@ -1512,28 +1511,28 @@
      "ok": true
     },
     "head": {
-     "idx11_head_joint1": 0.08830000000000116,
+     "idx11_head_joint1": -0.36169999999999924,
      "idx13_head_joint3": 0.08879999999999982
     },
     "view_blind": [
-     "our_right",
-     "contact_0"
+     "our_left",
+     "contact_2"
     ],
     "crouch_dz_m": 0.0025,
     "height_match_err_m": 0.0022,
     "stance_err": {
-     "along_m": -0.0063,
-     "across_m": -0.0199,
+     "along_m": 0.0005,
+     "across_m": -0.02,
      "yaw_deg": -0.77
     },
     "err": {
-     "pos_err_m": 0.0036,
+     "pos_err_m": 0.0038,
      "along_err_m": 0.001,
-     "across_err_m": -0.0034,
-     "yaw_err_deg": 0.227,
-     "tilt_err_deg": 0.074,
+     "across_err_m": -0.0037,
+     "yaw_err_deg": 0.215,
+     "tilt_err_deg": 0.077,
      "height_err_m": 0.0022,
-     "corner_err_max_m": 0.0126,
+     "corner_err_max_m": 0.0119,
      "net_h_err_m": -0.0009
     },
     "posture": {

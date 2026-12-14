@@ -30,7 +30,7 @@ def test_advice_says_where_to_roll_in_the_robots_own_frame():
     ok, say, _ = ts.advice({"x": -1.37 - 0.78, "y": 0.32, "yaw": math.radians(1)}, tgt)
     assert ok
     # the torso's shoulder shift moves the target: a crouch that puts the shoulder 6 cm forward wants the base back
-    ok, _, mv = ts.advice({"x": -1.37 - 0.764, "y": 0.30, "yaw": 0.0}, tgt, shoulder_dx=-0.06)
+    ok, _, mv = ts.advice({"x": -1.37 - 0.764, "y": 0.30, "yaw": 0.0}, tgt, shoulder_dx=0.06)
     assert not ok and mv["fwd"] == pytest.approx(-0.06)
 
 

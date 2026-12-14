@@ -148,7 +148,7 @@ def trial(seed, tw, a):
         out["final"] = {"placement_ok": res.placement_ok, "reach": res.reach, "head": res.head,
                         "view_blind": [k_ for k_, m in res.view.items() if m < 0],
                         "crouch_dz_m": round(res.crouch_dz, 4), "height_match_err_m": round(res.crouch_dz - (h - TABLE_H), 4),
-                        "stance_err": {"along_m": round(standoff - (tgt["standoff"] - want_x_shift), 4),
+                        "stance_err": {"along_m": round(standoff - (tgt["standoff"] + want_x_shift), 4),
                                        "across_m": round(y - tgt["y"], 4), "yaw_deg": round(math.degrees(yaw), 2)},
                         "err": rounds[-1]["err"], "posture": res.posture}
         if a.session_dir:
