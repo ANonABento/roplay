@@ -9,7 +9,7 @@ import { useShallow } from 'zustand/react/shallow'
 import { get, go, goTo, useStore, type State } from '../lib/store'
 import { send } from '../lib/link'
 import { press, stateLine } from '../lib/safety'
-import { pauseOn, stopLabel } from '../lib/rules'
+import { pauseOn, secondaryActions, stopLabel, type Primary } from '../lib/rules'
 import { chromeState, primaryDown, primaryNow, primaryUp, robotFault, toggleDrawer } from '../lib/chrome'
 import { statusItems, worst, type Item } from '../lib/status'
 import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toasts, type Ev, type EventKind, type Fix } from '../lib/events'
@@ -53,11 +53,19 @@ export function PauseButton() {
 /** The one primary action for this state (rules.ts primaryAction). When it is PAUSE, the PAUSE button is it. */
 export function PrimaryButton() {
   useSafety()
-  const p = primaryNow(), holding = useStore(s => p.slot ? s.holding[p.slot] : false)
+  const p = primaryNow(), holding = useStore(s => s.holding)
   if (p.id === 'pause') return <span className="cx-pri cx-pri-none" title={p.hint}>↑ PAUSE is the action now</span>
   if (p.id === 'none') return <span className="cx-pri cx-pri-none" title={p.hint}>{p.label}</span>
-  return <button className={'cx-pri hit' + (p.hold ? ' hold' : '') + (holding ? ' holding' : '') + (p.id === 'clear_fault' ? ' fault' : '')}
-    data-primary={p.id} title={(p.hold ? 'Hold 1 s: ' : '') + p.hint + (p.key ? ` (${p.hold ? 'hold ' : ''}${p.key})` : '')}
+  const sec = secondaryActions(chromeState())  // (the plain gate START beside Start session: same slot A hold as Space)
+  return <>
+    <ActionButton p={p} holding={!!(p.slot && holding[p.slot])} cls={'cx-pri' + (p.id === 'clear_fault' ? ' fault' : '')} data={{ 'data-primary': p.id }} />
+    {sec.map(q => <ActionButton key={q.id} p={q} holding={!!(q.slot && holding[q.slot])} cls="cx-pri cx-sec" data={{ 'data-secondary': q.id }} />)}
+  </>
+}
+
+function ActionButton({ p, holding, cls, data }: { p: Primary; holding: boolean; cls: string; data: Record<string, string> }) {
+  return <button className={cls + ' hit' + (p.hold ? ' hold' : '') + (holding ? ' holding' : '')}
+    {...data} title={(p.hold ? 'Hold 1 s: ' : '') + p.hint + (p.key ? ` (${p.hold ? 'hold ' : ''}${p.key})` : '')}
     onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); primaryDown(p) }}
     onPointerUp={() => primaryUp(p)} onPointerCancel={() => primaryUp(p)} onContextMenu={e => e.preventDefault()}
     onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}>

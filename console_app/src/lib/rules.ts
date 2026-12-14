@@ -124,6 +124,14 @@ export function primaryAction(s: ChromeState): Primary {
   return { id: 'start_session', label: 'Start session', key: 'G', hint: 'start the session picked on the Session page' }
 }
 
+/** Secondary actions shown beside the primary (styled as secondary). Today one: at START with no session, the plain gate
+ *  START (slot A, the Space hold) beside Start session, for a script run (grip_trials, pick_place --real) that needs the
+ *  gate open and no voice session (operators couldn't find it, 12-14). Same slot as the key, so the same makeHolds. */
+export function secondaryActions(s: ChromeState): Primary[] {
+  if (primaryAction(s).id !== 'start_session' || slotMode(s, 'A') !== 'start') return []
+  return [{ id: 'start', label: 'START', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: open the gate for a script run, no voice session (the arms must be at the start pose)' }]
+}
+
 /** A failed step's label, short enough for the primary button ("Robot connection (GDK)" -> "robot connection"). */
 export const RETRY_WORDS = 3
 export function retryWord(label: string): string {

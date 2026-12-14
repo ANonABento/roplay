@@ -123,7 +123,7 @@ describe('driving the base', () => {
   })
 })
 
-import { escStops, HOLD, pauseOn, primaryAction, stopLabel } from './rules'
+import { escStops, HOLD, pauseOn, primaryAction, secondaryActions, stopLabel, type ChromeState } from './rules'
 
 describe('v2 chrome: one primary action per state (plan e3)', () => {
   const P = (gate: Gate, extra: Partial<SafetyState['session']> = {}, lost = false, fault = false) => primaryAction({ ...S(gate, extra, lost), fault })
@@ -158,7 +158,21 @@ describe('v2 chrome: one primary action per state (plan e3)', () => {
       expect(!!p.hold).toBe(!!HOLD[MODE[p.id]])
     }
   })
-  it('never two primaries: no state offers PAUSE as primary while the gate is closed', () => {
+  it('the plain gate START shows beside Start session (a script run), same slot / hold as Space, and nowhere else', () => {
+    const s = S(['start', 'x'])
+    const [q, ...rest] = secondaryActions(s)
+    expect(rest).toEqual([])
+    expect(q).toMatchObject({ id: 'start', label: 'START', key: 'Space', slot: 'A', hold: true })
+    expect(slotMode(s, q.slot!)).toBe('start')
+    expect(HOLD.start).toBe(true)
+    expect(secondaryActions(S(['start', 'x'], { state: 'ended' })).map(x => x.id)).toEqual(['start'])
+    const not: ChromeState[] = [S(undefined), S(['start', 'x'], {}, true), S(null), S(['stop', 'x']), S(['pause', 'x']),
+      S(['start', 'x'], { homing: 'driving to the start pose' }), S(['start', 'x'], { live: true, state: 'live' }),
+      S(['start', 'x'], { live: true, state: 'ready' }), S(['start', 'x'], { state: 'starting' }), S(['start', 'x'], { state: 'error' }),
+      S(['start', 'x'], { busy: 'ending' }), { ...S(['start', 'x']), fault: true }]
+    for (const t of not) expect(secondaryActions(t)).toEqual([])
+  })
+  it('never two primaries:no state offers PAUSE as primary while the gate is closed', () => {
     for (const k of ['start', 'pause', 'stop']) expect(primaryAction(S([k, 'x'], { live: true })).id).not.toBe('pause')
   })
   it('PAUSE only when something can move; STOP always, its words follow the state', () => {

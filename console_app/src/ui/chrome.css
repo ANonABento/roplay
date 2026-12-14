@@ -22,6 +22,8 @@
 .cx-pause.live{background:var(--cx-pause);border-color:var(--cx-pause);color:#1c1a16;cursor:pointer}
 .cx-pause.on{background:var(--cx-pauseBg);border-color:var(--cx-pause);color:var(--cx-pause)}
 .cx-pri{background:var(--cx-ink);color:#16181b;border:2px solid var(--cx-ink);min-width:176px;justify-content:center}
+.cx-pri.cx-sec{background:var(--cx-panel);color:var(--cx-ink);border-color:var(--cx-line);min-width:116px}
+.cx-pri.cx-sec .cx-fill{background:rgba(255,255,255,.14)}
 .cx-pri.fault{background:var(--cx-stopBg);border-color:var(--cx-stop);color:#fff}
 .cx-pri .cx-t,.cx-pri kbd{position:relative}
 .cx-fill{position:absolute;inset:0;background:rgba(0,0,0,.22);transform:scaleX(0);transform-origin:left}
