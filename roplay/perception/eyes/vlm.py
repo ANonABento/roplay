@@ -351,7 +351,9 @@ def _json(text: str) -> Optional[dict]:
 # phrase (one word per object; the code picks), and only when nothing matched: HARD (words only: is the named
 # thing soft or very thin?) -> LOOSE (a plausible one among the objects it couldn't name) or nothing.
 # CHOOSE is the single-call ask (CHOOSE_MODE "one"), kept for comparison.
-CHOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; {view} \
+CHOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
+objects on it are outlined in cyan and numbered 1 to {n} (each number is written next to its object; a strip under \
+the view may show each numbered object again close up). \
 "Left" and "right" are as seen in this image; "in front" means nearer the robot (lower in the image), \
 "behind" means further away (higher in the image).
 
@@ -542,7 +544,7 @@ def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenOb
             why = str(js.get("why", raw[:80]))
             return [Hit(objs[i - 1].oid, 0.5, f"VLM (hard to recognise, plausible): {why}") for i in dict.fromkeys(ids)]
     else:
-        prompt = CHOOSE.format(view=view, n=len(objs), phrase=phrase, seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
+        prompt = CHOOSE.format(n=len(objs), phrase=phrase, seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
                                seen_how=SEEN_PHYS_HOW if phys else "")
         raw = vlm.ask(img, prompt, max_tokens=110 + (40 if phys else 20) * len(objs))
         js = _json(raw) or {}
