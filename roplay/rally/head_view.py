@@ -415,7 +415,7 @@ def head_limits(profile, arm_cap: float) -> Tuple[float, float]:
 
 
 def install_view(tw, mode: str, sync_s: float = 0.0, lead: Optional[float] = None, cap: float = 1.5,
-                 vmax: Optional[float] = None) -> dict:
+                 vmax: Optional[float] = None, body_lag: Optional[bool] = None) -> dict:
     """rally_eval's hook: the FOV tracker (always), the contact probe, and with mode "lead" the head tracker, which
     starts from (and returns to) the head's pose now. Returns {"fov", "probe", "tracker"}. Install after the planner
     (the probe wraps it)."""
@@ -423,11 +423,12 @@ def install_view(tw, mode: str, sync_s: float = 0.0, lead: Optional[float] = Non
     fov = FovTracker(tw, tw.tracker, fk, sync_s=sync_s)
     tw.tracker = tw.rally.tracker = fov
     out = {"fov": fov, "probe": ContactProbe(tw, fov).install(), "tracker": None}
+    if body_lag if body_lag is not None else mode == "lead":  # the head's 0.105 s / the torso's 0.15 s dead time
+        tw.robot.use_measured_body_response()
     if mode == "lead":
         from roplay.rally import rally_play as rp
         from roplay.sim.g2_model import HEAD_DELAY_PROBE_S
 
-        tw.robot.use_measured_body_response()  # the head's 0.105 s dead time (and the torso's: it holds still here)
         q_r = rp.ready_pose(tw.rally)
         contact_x = float(tw.table.to_table(tw.kin.fk(q_r)[0])[0])  # the ready blade's x: contacts are near it
         home = dict(zip(HEAD_JOINTS, tw.robot.joint_positions(list(HEAD_JOINTS))))
