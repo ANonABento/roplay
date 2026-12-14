@@ -5,7 +5,7 @@
 export type Gate = [kind: string, why: string] | null | undefined  // undefined: not heard yet; null: open
 export type Slot = 'A' | 'B' | 'C'
 export type Mode = 'off' | 'start' | 'go' | 'pause' | 'resume' | 'reset' | 'end' | 'stop'
-export interface SafetyState { gate: Gate; lost: boolean; session: { live: boolean; busy: string | null; homing?: string | null; state?: string } }
+export interface SafetyState { gate: Gate; lost: boolean; session: { live: boolean; busy: string | null; homing?: string | null; state?: string; error?: { step?: string; label?: string } | null } }
 
 /* Three buttons. Taps only make things safer; releasing motion or ending the demo needs a 1 s hold:
                   [Space]               [R]                         [E]
@@ -94,4 +94,56 @@ export function stationBlock(st: Station | undefined, p: Pose2 | null, boot: str
   if (c && dist >= 0.01 && c[side] < dist + MARGIN) return `${side}: ${c[side].toFixed(2)} m clear, the station is ${dist.toFixed(2)} m away`
   if (c && Math.abs(wrapA(st.yaw - p.yaw)) > 0.035 && Math.min(c.front, c.back, c.left, c.right) < TURN_CLEAR) return 'too close to turn there'
   return null
+}
+
+/* ---- the v2 chrome (plan console_redesign_1213 e3, user 12-13): two always-there buttons, PAUSE (amber, Space) and
+   STOP (red, latched, Esc), plus ONE primary action per state beside them. A primary that is a hold uses the same slot
+   (and so the same makeHolds) as its key: what the button does is always what the key does (tested). Everything else
+   (RESET while paused, END SESSION) stays on its key and in the palette. The robot still decides. */
+export type PrimaryId = 'none' | 'clear_fault' | 'reset' | 'start_session' | 'retry' | 'go' | 'start' | 'pause' | 'resume'
+export interface Primary { id: PrimaryId; label: string; hint: string; key?: string; slot?: Slot; hold?: boolean }
+export interface ChromeState extends SafetyState { fault?: boolean }
+
+const none = (label: string, hint: string): Primary => ({ id: 'none', label, hint })
+
+export function primaryAction(s: ChromeState): Primary {
+  const kind = s.gate ? s.gate[0] : null, st = s.session.state, homing = s.session.homing
+  if (s.lost || s.gate === undefined) return none(s.gate === undefined ? 'Connecting…' : 'Reconnecting…', 'no link to the robot: it stopped itself (dead-man)')
+  if (st === 'starting') return none('Starting…', 'the start steps run (the state line shows them); STOP ends the start')
+  if (kind === null) return { id: 'pause', label: 'Pause', key: 'Space', slot: 'A', hint: 'the arms hold their pose; hold Space to resume' }
+  if (s.fault) return { id: 'clear_fault', label: 'Clear fault', hint: 'the robot reports a fault: open the fault list (nothing moves)' }
+  if (kind === 'stop') return homing ? none('Busy…', homing) : { id: 'reset', label: 'Reset to start pose', key: 'R', slot: 'B', hold: true, hint: 'hold 1 s: drive the arms to the start pose, then wait' }
+  if (kind === 'pause') return { id: 'resume', label: 'Resume', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: the task carries on' }
+  if (homing) return none('Busy…', homing)
+  if (st === 'ready') return { id: 'go', label: 'GO', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: open the gate and unmute the voice (it greets)' }
+  if (s.session.busy) return none('Busy…', 'session ' + s.session.busy)
+  if (s.session.live) return { id: 'start', label: 'START', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: carry on (the arms must be at the start pose)' }
+  // the failed start again from its failed step (M5: the server keeps what still holds, e.g. a RESET at START)
+  if (st === 'error') return { id: 'retry', label: s.session.error?.label ? `Retry from ${retryWord(s.session.error.label)}` : 'Retry the start', key: 'G',
+    hint: 'the last start failed (the Session page shows where and why): fix that, then retry from that step; the steps that still hold are kept' }
+  return { id: 'start_session', label: 'Start session', key: 'G', hint: 'start the session picked on the Session page' }
+}
+
+/** A failed step's label, short enough for the primary button ("Robot connection (GDK)" -> "robot connection"). */
+export const RETRY_WORDS = 3
+export function retryWord(label: string): string {
+  return label.replace(/\s*\(.*?\)\s*/g, ' ').trim().split(/\s+/).slice(0, RETRY_WORDS).join(' ').toLowerCase()
+}
+
+/** May PAUSE be pressed (something can move)? Otherwise it shows, inert, with why. */
+export const pauseOn = (s: SafetyState) => slotMode(s, 'A') === 'pause'
+
+/** STOP is never disabled; its words follow the state. */
+export function stopLabel(s: SafetyState): string {
+  if (s.lost) return 'LINK LOST'
+  if (s.session.state === 'starting') return 'STOP START'
+  return s.gate && s.gate[0] === 'stop' ? 'STOPPED' : 'STOP'
+}
+
+/** Does Esc send STOP now? Whenever something moves or may move (gate open, paused task, a RESET or a start running).
+ *  At START with nothing running (and when already stopped) Esc only closes what is open: a STOP there would only
+ *  latch a robot that is still, and cost a RESET. */
+export function escStops(s: SafetyState): boolean {
+  const kind = s.gate ? s.gate[0] : null
+  return s.gate === null || kind === 'pause' || s.session.state === 'starting' || !!s.session.homing
 }

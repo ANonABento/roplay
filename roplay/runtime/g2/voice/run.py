@@ -99,6 +99,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--voices", default="configs/voices.yaml")
     ap.add_argument("--persona-prompt", default=None,
                     help="a file with the persona's prompt, in place of its profile's (older consoles)")
+    ap.add_argument("--skill-set", default=None,
+                    help="the persona x scenario skill set the console computed at Start session (JSON, roplay.skillsets); "
+                         "without it the session reads the configs and $ROPLAY_DATA's edits itself")
     ap.add_argument("--persona-file", default=None,
                     help="the persona with the console's edits (personas_live/<id>.yaml); default: "
                          "configs/personas/<persona>.yaml")
@@ -656,7 +659,10 @@ def _build_brain(args, prof, face, ending=None):
             try:
                 if args.speed == "operator":  # the console's speed setting, as the table session (speed_policy D1)
                     os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
-                table = SocialLive.open(prof or args.persona, dec, arm=args.arm, scene_path=args.table_scene)
+                from roplay import skillsets
+
+                ss = skillsets.for_session(args.persona, "social", os.environ.get("ROPLAY_DATA", "/data/roplay"), args.skill_set)
+                table = SocialLive.open(prof or args.persona, dec, arm=args.arm, scene_path=args.table_scene, skill_set=ss)
             except Exception as e:  # noqa: BLE001 -- no GDK, gate closed: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 step("arm", f"{type(e).__name__}: {e}")

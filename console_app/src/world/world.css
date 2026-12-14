@@ -1,6 +1,6 @@
 /* The dark work area under the light top bar: the pipeline strip, the 3D world and what is drawn over it, the cameras. One accent
    per meaning: green ok / held, sky running / live, red failed / chosen, amber warn, slate pending. */
-.v3main{--b0:#0d0f13;--b1:#14171c;--b2:#1b1f26;--b3:#252a33;--l1:#2b313b;--t0:#e6e8ec;--t1:#a3aab6;--t2:#6b7380;
+.v3main{--b0:#1b1e22;--b1:#222529;--b2:#2a2e33;--b3:#343940;--l1:#3d434a;--t0:#e6e8eb;--t1:#a3a9b1;--t2:#767d86;  /* = base.css's greys (one theme) */
   --ok:#22c55e;--run:#38bdf8;--bad:#ef4444;--warn:#f59e0b;--pend:#3f4652;
   flex:1;min-height:0;display:flex;flex-direction:column;background:var(--b0);color:var(--t0);font-size:12px}
 .v3main .hint{color:var(--t2)}

@@ -122,3 +122,60 @@ describe('driving the base', () => {
     expect(stationBlock(undefined, here, 'b1', wide)).toBe('no such station')
   })
 })
+
+import { escStops, HOLD, pauseOn, primaryAction, stopLabel } from './rules'
+
+describe('v2 chrome: one primary action per state (plan e3)', () => {
+  const P = (gate: Gate, extra: Partial<SafetyState['session']> = {}, lost = false, fault = false) => primaryAction({ ...S(gate, extra, lost), fault })
+  it('the table', () => {
+    expect(P(undefined).label).toBe('Connecting…')
+    expect(P(null, {}, true).id).toBe('none')
+    expect(P(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }).id).toBe('none')
+    expect(P(null, { live: true, state: 'live' }).id).toBe('pause')
+    expect(P(['stop', 'x']).id).toBe('reset')
+    expect(P(['stop', 'x'], {}, false, true).id).toBe('clear_fault')
+    expect(P(null, {}, false, true).id).toBe('pause')  // a fault while moving: pause first
+    expect(P(['pause', 'x'], { live: true }).id).toBe('resume')
+    expect(P(['start', 'x'], { live: true, state: 'ready' }).id).toBe('go')
+    expect(P(['start', 'x'], { live: true, state: 'live' }).id).toBe('start')
+    expect(P(['start', 'x']).id).toBe('start_session')
+    expect(P(['start', 'x'], { state: 'error' }).id).toBe('retry')
+    expect(P(['start', 'x'], { state: 'error', error: { step: 'arm', label: 'Robot connection (GDK)' } }).label).toBe('Retry from robot connection')
+    expect(P(['start', 'x'], { state: 'error', error: null }).label).toBe('Retry the start')
+    expect(P(['stop', 'x'], { state: 'error', error: { step: 'reset', label: 'Arms at the start pose (RESET)' } }).id).toBe('reset')  // STOPPED: RESET first, then retry
+    expect(P(['start', 'x'], { state: 'ended' }).id).toBe('start_session')
+    expect(P(['start', 'x'], { homing: 'driving to the start pose' }).id).toBe('none')
+    expect(P(['start', 'x'], { live: true, busy: 'ending' }).id).toBe('none')
+  })
+  it('a primary on a key does exactly what that key does (same slot, same mode, same hold)', () => {
+    const states: SafetyState[] = [S(null, { live: true }), S(['stop', 'x']), S(['pause', 'x'], { live: true }), S(['start', 'x'], { live: true, state: 'ready' }),
+      S(['start', 'x'], { live: true, state: 'live' }), S(['stop', 'x'], { live: true })]
+    const MODE: Record<string, Mode> = { pause: 'pause', reset: 'reset', resume: 'resume', go: 'go', start: 'start' }
+    for (const s of states) {
+      const p = primaryAction(s)
+      expect(p.slot, p.id).toBeTruthy()
+      expect(slotMode(s, p.slot!)).toBe(MODE[p.id])
+      expect(!!p.hold).toBe(!!HOLD[MODE[p.id]])
+    }
+  })
+  it('never two primaries: no state offers PAUSE as primary while the gate is closed', () => {
+    for (const k of ['start', 'pause', 'stop']) expect(primaryAction(S([k, 'x'], { live: true })).id).not.toBe('pause')
+  })
+  it('PAUSE only when something can move; STOP always, its words follow the state', () => {
+    expect(pauseOn(S(null))).toBe(true)
+    expect(pauseOn(S(['start', 'x']))).toBe(false)
+    expect(pauseOn(S(null, {}, true))).toBe(false)
+    expect(stopLabel(S(['stop', 'x']))).toBe('STOPPED')
+    expect(stopLabel(S(['start', 'x'], { state: 'starting' }))).toBe('STOP START')
+    expect(stopLabel(S(null, {}, true))).toBe('LINK LOST')
+    expect(stopLabel(S(null))).toBe('STOP')
+  })
+  it('Esc stops whenever something moves or may move, not a still robot at START', () => {
+    expect(escStops(S(null))).toBe(true)
+    expect(escStops(S(['pause', 'x']))).toBe(true)
+    expect(escStops(S(['start', 'x'], { state: 'starting' }))).toBe(true)
+    expect(escStops(S(['start', 'x'], { homing: 'checking the pose' }))).toBe(true)
+    expect(escStops(S(['start', 'x']))).toBe(false)
+    expect(escStops(S(['stop', 'x']))).toBe(false)
+  })
+})

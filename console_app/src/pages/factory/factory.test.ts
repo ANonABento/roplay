@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { refUrl, type Card, type Collection, type Plan } from './api'
 import { bytes, clock, duration, words } from '../../lib/format'
-import { cardLine, collectionScale, corners, findIn, firstStage, matches, phaseKeys, planBounds, sideView, timeShares, tone, unionBounds } from './format'
+import { cardLine, collectionScale, corners, findIn, firstStage, jobActions, matches, phaseKeys, planBounds, sideView, timeShares, tone, unionBounds, type FactoryRuns } from './format'
 import { RENDERERS } from './Blocks'
 
 const card = (id: string, over: Partial<Card> = {}): Card => ({ id, title: id, subtitle: '', tags: [], shape: null, mem: null, blocks: [], refs: [], ...over })
@@ -100,5 +100,24 @@ describe('cardLine', () => {
     expect(cardLine({ subtitle: 'configs/skill_drafts/coarse/pick_mug_video_what.json', tags: ['manipulation', 'coarse'] })).toBe('manipulation · coarse')
     expect(cardLine({ subtitle: '', tags: [] })).toBe('')
     expect(cardLine({ subtitle: 'cylinder, 200 g', tags: ['cylinder'] })).toBe('cylinder, 200 g')
+  })
+})
+
+describe('run / retry / cancel (M11, Q40): one primary per job, greyed with why', () => {
+  const st = (state: string) => ({ stage: 'gate', state, reason: '', stub: true, impl: '', finished_at: '', duration_s: null })
+  const job = (state: string, stopped: string | null = null, running = false) => ({ job_id: 'j1', state, stopped_at: stopped, running, stages: [st(state === 'new' ? 'pending' : 'pass')] })
+  const runs = (x: Partial<FactoryRuns> = {}): FactoryRuns => ({ allowed: true, why: null, max: 1, runs: [], ...x })
+  it('run, retry from the failed stage, nothing when done, re-run the picked stage', () => {
+    expect(jobActions(job('new'), runs(), null).primary).toEqual({ label: 'Run', blocked: null })
+    expect(jobActions(job('failed', 'gate'), runs(), null).primary!.label).toBe('Retry from gate')
+    expect(jobActions(job('done'), runs(), 'gate')).toMatchObject({ primary: null, rerun: { label: 'Re-run gate only', stage: 'gate', blocked: null } })
+    expect(jobActions(job('needs_human_demos', 'teacher'), runs(), null).primary!.blocked).toMatch(/human demos/)
+  })
+  it('the Thor, another run, a foreign lock: greyed with why; this console\'s own run: Cancel', () => {
+    expect(jobActions(job('failed', 'gate'), runs({ allowed: false, why: 'the Thor never runs factory jobs' }), null).primary!.blocked).toMatch(/Thor/)
+    expect(jobActions(job('failed', 'gate'), runs({ runs: [{ job: 'j2', stage: null, since: 1, pid: 9, cancelling: false }] }), 'gate').rerun!.blocked).toMatch(/j2 is running/)
+    expect(jobActions(job('failed', 'gate', true), runs(), null).primary!.blocked).toMatch(/another process/)
+    expect(jobActions(job('failed', 'gate', true), runs({ runs: [{ job: 'j1', stage: null, since: 1, pid: 9, cancelling: false }] }), null)).toEqual({ primary: null, rerun: null, cancel: true })
+    expect(jobActions(job('new'), null, null).primary!.blocked).toMatch(/not heard/)
   })
 })

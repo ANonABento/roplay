@@ -53,6 +53,49 @@ export function defaults(skill: SkillDetail, scale: SpeedScale): Settings {
     params: Object.fromEntries(Object.entries(skill.params || {}).map(([k, d]) => [k, d.default])), obstacles: [], start: 'made', joints: null }
 }
 
+/** What the robot uses now (plan M6, user Q24): the settings a skill starts with on the Skills page. The space the robot
+ *  rehearses in (its latest look, else the empty space: the bench has no measured counter), the speed it runs at in the
+ *  console's speed setting now (`scale.robot`), from where it stands (its live joints, taken once; until the feed has
+ *  them, taken when they arrive), the declared defaults, no boxes. */
+export function robotDefaults(skill: SkillDetail, scale: SpeedScale, sc: Scenes, live: Record<string, number> | null): Settings {
+  const g = skill.kind === 'gesture'
+  return { space: latestLook(sc) ? 'around' : 'empty', speed: g ? scale.robot : null,
+    params: Object.fromEntries(Object.entries(skill.params || {}).map(([k, d]) => [k, d.default])), obstacles: [],
+    start: g ? 'robot' : 'made', joints: g ? live : null }
+}
+/** How these settings differ from what the robot uses now ([] = they are what it uses): each a few words. The joints'
+ *  own values are not compared (a new reading is the same choice). */
+export function customOf(s: Settings, robot: Settings): string[] {
+  const out: string[] = []
+  if (s.space !== robot.space) out.push(`space: ${s.space === 'around' ? 'around the robot' : 'empty'}`)
+  if (robot.speed != null && (s.speed == null || Math.abs(s.speed - robot.speed) > SPEED_SAME)) out.push(`speed ${fmt(s.speed, 2)} (robot ${fmt(robot.speed, 2)})`)
+  if ((s.start || 'made') !== (robot.start || 'made')) out.push(s.start === 'robot' ? 'start: where the robot is' : 'start: as made')
+  if (Object.entries(robot.params).some(([k, v]) => Math.abs((s.params[k] ?? v) - v) > PARAM_SAME)) out.push('parameters')
+  if (s.obstacles.length) out.push(`${s.obstacles.length} box${s.obstacles.length > 1 ? 'es' : ''}`)
+  return out
+}
+
+/* ---- the status matrix (plan M6): per skill x use, from the server's /bench/status -------------------------------- */
+export interface RehearsalRow { id: string; verdict: string | null; ran: boolean; ended: number | null; name?: string | null; speed_rad_s: number | null
+  speed_class?: string | null; from_here: boolean; scene?: string; manifest_same: boolean }
+export interface PlayRow { ok: boolean; why: string; at: number; speed_mode?: string; key?: string }
+export interface BenchStatus { skills: Record<string, { rehearsal?: RehearsalRow }>; plays: Record<string, PlayRow>; now: number; max_age_s: number }
+export type Cell = { level: 'ok' | 'warn' | 'bad' | 'none'; text: string; title: string }
+const ago = (s: number) => s < 90 ? `${Math.round(s)} s ago` : s < 5400 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`
+/** The robot column: the newest finished rehearsal of this skill, its verdict apart from its freshness. */
+export function robotCell(r: RehearsalRow | undefined, now: number, maxAge: number): Cell {
+  if (!r) return { level: 'none', text: '—', title: 'not rehearsed (since the console\'s data folder began)' }
+  const age = now - (r.ended || 0), pass = r.verdict === 'pass' && r.ran
+  const fresh = age <= maxAge && r.manifest_same && r.from_here
+  const why = !r.manifest_same ? 'its manifest changed since' : !r.from_here ? 'from a made-up start pose, not where the robot stood' : age > maxAge ? `older than ${Math.round(maxAge / 60)} min: Play rehearses again` : 'fresh'
+  return { level: !pass ? 'bad' : fresh ? 'ok' : 'warn', text: `${pass ? 'passed' : r.verdict || 'failed'} · ${ago(age)}`,
+    title: `${pass ? 'Passed' : 'Did not pass'} at ${fmt(r.speed_rad_s, 2)} rad/s, ${ago(age)}; ${why}` }
+}
+export function playCell(p: PlayRow | undefined, now: number): Cell {
+  if (!p) return { level: 'none', text: '—', title: 'never played on the robot from this console' }
+  return { level: p.ok ? 'ok' : 'warn', text: `${p.ok ? 'played' : 'not played'} · ${ago(now - p.at)}`, title: `${p.why}${p.speed_mode ? ` (at ${p.speed_mode} speed)` : ''}` }
+}
+
 /** The run spec of these settings (roplay/factory/bench/spec.py RunSpec), with the server's defaults filled in. */
 export function specOf(skill: SkillDetail, sc: Scenes, s: Settings): RunSpec | null {
   const g = skill.kind === 'gesture', look = latestLook(sc)

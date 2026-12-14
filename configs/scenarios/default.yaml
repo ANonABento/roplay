@@ -17,6 +17,9 @@ job:
   rules: ""
   vocab: []
   hotwords: []
+# Skill set (plan console_redesign_1213 f8, M6b): chat only -- no tool, no gesture, no place.
+skills:
+  allow: []
 options:
   brain: llm          # the chat brain, no tools
   greet: off

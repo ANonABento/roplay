@@ -550,6 +550,124 @@ Every milestone also runs `npm test` and `npm run build` in `console_app/` and `
 
 All of this is twin and fake-data work. The robot checks (dead-man from the new page, a real fault and clear, a real drive) go into the batched robot day (`robot-testing-batched`).
 
+**Done 12-13 (chain step m0, branch `console-v2`; report `~/roplay_agents/console_m0_REPORT.md`):**
+- **M0** `11c4958`: event spine (`console/events.py`): refusal / command / state / owner / lease events to every page,
+  the last 200 in the hello, `$ROPLAY_DATA/events/YYYYMMDD.jsonl` on one writer thread. `refuse()`, START / GO, base
+  DRIVE, bench PLAY / CLEAR and a failed play are on it. Lease with force-take (STOP / PAUSE / END from any page).
+- **M1** `9c1102b`: chrome v2 (`ui/Chrome.tsx`, `ui/chrome.css`, `lib/chrome.ts`, `rules.ts` primaryAction /
+  escStops / pauseOn): STOP (Esc) + PAUSE (Space) + one primary, state line, health / owner / control chips, REAL in
+  violet (remembered), toasts with the fix, Activity drawer (`). System is labelled Robot.
+- **M2** `adbb72c`: Robot → Settings (speed mode, ready_plans, nav_speed, contact read-back, start pose, brain,
+  voice; Setup → Advanced removed) and the Running-with strip; `nav_speed` reaches the session as `$ROPLAY_NAV_SPEED`.
+- Not yet: the other g1 refusal sources (voice tools, arm `last_refused`, rehearsal explain, nav, rally), `seq` on
+  motion commands (g6), the pressed button's inline reason, contact on/off (Q20, needs the robot).
+
+**Done 12-13 (chain step m3, branch `console-v2`; report `~/roplay_agents/console_m3_REPORT.md`):**
+- **M3** `baf5677`: FaultWatch (`console/faults.py`, `faultdesk.py`): the robot's faults (`g2/vendor_faults.py`, one
+  structured reader shared by the feed, the console and the clear) as ISA-18.2 alarms (new / acked / gone-not-seen /
+  normal), ack and shelve (15/60/240 min) from any page, NoData after 3 s; pushed as each feed report arrives (no
+  polling); the vendor's glog tail (fault_manager, mc_hal_app, hal_lowerlimb) read when the first page opens after a
+  gap (Q16). Faults chip (flashing while new, louder after 2 min), WebAudio chime (Q6), fault toasts, the fault drawer
+  and the list on Robot → Health. Fake-fault injection: `feed.py --fake --fake-fault` / `$ROPLAY_FAKE_FAULT`.
+- **M4** `21fe83b`: the guided Clear fault (`g2/fault_clear.py`: clear_hal_error → read back → clear_motion_control_error
+  → read back, its own interlocks, the motion lock held for the clear) behind the console's interlocks (gate at STOP,
+  nothing holds the arm, fresh report, no e-stop pressed, page has control), its steps live on every page; contact
+  detection ON / OFF from Robot → Settings (Q20: `vendor_safety on | off`, read back, logged, only at START / STOPPED).
+- Not yet: the robot-day checks of both (the vendor log's names and line shapes, a real trip cleared from the
+  console), a debounce for a chattering fault, the fault list kept across a console restart (the day file has it).
+
+**Done 12-14 (chain step m5, branch `console-v2`; report `~/roplay_agents/console_m5_REPORT.md`):**
+- **M5** `3055f2a`: the Session stepper (`pages/setup/Setup.tsx`, `lib/session.ts`): ① Robot ready ② What & who ③ Runs
+  with ④ Start, a fix per row (a command that moves nothing / a held safety key / a page / the fault list / a side
+  sheet), "Fix all safe items" (only fixes that move nothing), scenario and persona as side sheets; GoBar and Preflight
+  gone (Start is the chrome's one primary). Retry from the failed step (`flow.py`, `golive {retry}`): the failed
+  attempt's own picks, RESET kept when the gate stayed at START (GO checks the pose again), the failed attempts kept
+  beside it; the primary reads "Retry from <step>". Pages load on a plain state update (React.lazy's Suspense never
+  committed on a page opened straight from its link). `server.py --fake-voice` + `console_ui_check --session`.
+- **M6** `09fdb93`: Skills v2: a skill opens at what the robot uses now (its speed setting, from where it stands, its
+  latest look; a change reads "custom: not what the session uses"); rehearsals persist (`$ROPLAY_DATA/bench/runs/`,
+  read back at start; Play's checks unchanged: same spec, same manifest bytes, at most 15 min); the status matrix
+  (`GET /bench/status`: newest rehearsal with its age apart from pass/fail, last play); Play on robot is a 1 s hold;
+  the ClearBox and the "space is clear" tick are gone. `console_ui_check --skills` (incl. a console restart).
+- **M6b** `e0fbc33`: skill sets (`roplay/skillsets.py`, `console/skillview.py`, `pages/setup/SkillSets.tsx`): ids
+  `<kind>:<name>`, scenario allow ∩ persona allowlist (default nod, wave, thinking, bow, rest) ∩ what can run now; the
+  social session offers ONLY that set (act enum, nav tools, places) and refuses a call outside it as a refusal event
+  (source brain, fix "add X to the … skill set"); the set is handed to the voice process at Start (`--skill-set`);
+  Session drawer with cards, inline tape preview, Add / Remove, "not watched"; reverse link on Skills.
+  `console_ui_check --skillsets`.
+- **Prefill measured** (`scripts/brain_prefill_bench.py`, the social brain's real prompt and tools, Qwen3-4B-Instruct
+  bf16 on this desk's RTX 5090, median of 30): 4 / 12 / 25 clips with `act` = 349 / 438 / 567 tokens, 22.8 / 26.0 /
+  32.3 ms; +3 nav tools = +216 tokens, +9.5 ms. **Per extra gesture: 10.4 tokens, 0.45-0.49 ms here, ~2.7 ms on the
+  Thor; per extra tool: 72 tokens, 3.2-3.4 ms here, ~18.7 ms on the Thor** (Thor = tokens × 0.26 ms, its measured
+  Edge-LLM rate; paid when the prefix is not cached: the session's first turn and after the list changes).
+
+**Done 12-14 (chain step m7, branch `console-v2`; report `~/roplay_agents/console_m7_REPORT.md`):**
+- **M7** `3fc2b5b`: the Cmd-K / Ctrl-K palette (`cmdk` 1.1.1, `ui/Palette.tsx`, its own chunk loaded on first open; not a
+  modal: the chrome stays clickable, Esc is still STOP whenever something moves) from a pure action registry
+  (`lib/actions.ts`): pages, settings (each opens its one control), views, safe robot actions (STOP never blocked, PAUSE,
+  LOOK NOW, Clear fault, control) and a danger zone of motion holds (the safety keys' own slots, Start session / Retry,
+  Play a rehearsed skill as a held `skill_play` the bench checks). One keymap table (`lib/keymap.ts`) draws the `?`
+  sheet and is tested for clashes: L = Live (O kept), K = Skills, Robot's log level moved L → V.
+  `console_ui_check --palette` drives it with real key presses.
+- **M8** `3d490df`: task-driven Live (`lib/task.ts`, `lib/layouts.ts`, `pages/operate/Operate.tsx`, `TaskCard.tsx`): talk /
+  pick / gesture layouts set by the task (a voice tool, a skill play, the session's scenario; idle = the next
+  session's), a pushed layout held 6 s, pinnable (shown as pinned, with what the task would show); the task card with a
+  sticky refusal card (until this page's next command or Dismiss); refused / failed voice tools are refusal events
+  (`console/taskdesk.py`, source `tool`); the camera strip asks only for the layout's cameras; Live is `#live`.
+  `console_ui_check --live` with `fake_live`.
+- Not yet: arm `last_refused` and the rehearsal explain as spine events (they show on the pick card only), the gesture
+  card's way in / clip / way out (no phase data in `skill_progress`), nav and rally layouts (M10, M11).
+- Not yet: skill sets enforced in the table / counter / rally sessions (only the social session reads them), places in
+  the drawer (the session knows its map only once it runs), the twin-run preview at the session's speed in the drawer
+  (it plays the saved tape), the robot-day checks.
+
+**Done 12-14 (chain step m10, branch `console-v2`; report `~/roplay_agents/console_m10_REPORT.md`):**
+- **M10** `49d0cf1`: Places (P) + the Nav Live layout. The twin nav lane and the console talk through a status file and a
+  command inbox on tmpfs (`navigation/nav_link.py`: 5 Hz while driving, 1 Hz idle; a closed gate stops the base below the
+  tools; a command from before the lane or older than 2 s never runs); `console/navdesk.py` (`GET /nav/map` = the twin
+  venue until relocalisation is checked, Q34; `nav_go` / `nav_follow` leased, `nav_stop` from any page, `place_teach` /
+  `place_forget`; refused with why and fix: real arm has no driver, no lane, busy, gate, unknown place; the lane's own no
+  and a blocked drive are refusals too; owner chip `nav: …`); places taught by clicking the map (drag to aim) or by voice,
+  kept per map in `$ROPLAY_DATA/places/`; hold-to-go, Follow me, Stop base, the step pad kept (Q35-37); Robot → Settings →
+  Navigation on / off. A base job pushes the Nav layout (the map over the world). `console_ui_check --places` (real twin lane).
+- **M11a** `f9b4d27`: the Rally Live layout (stages started by script, Q39): from above and the side, the ball's flight,
+  its prediction, the planned stroke, the paddle; the person watch, the clearances, the pass lines live then the newest
+  runs (`summary.json`, read only); `g2/rally_status.py` is the publisher contract (the stage-script hook is a proposal in
+  the report: rally code not edited); NOT PASSED / a rally-gate refusal is a refusal event. `--rally` with `fake_rally`.
+- **M11b** `687d409`: Factory Run / Retry from the failed stage / Re-run a stage / Cancel (Q40;
+  `console/factorydesk.py`: the factory's own CLI at nice 10, one at a time, SIGTERM then SIGKILL, refused on the Thor).
+  `--factory`.
+- **M11c** `065db74`: one calm dark-grey theme on every page (Q43, ISA-101); Navigation's control on Robot → Settings.
+- Not yet: the vendor map / relocalisation / dock (robot), Follow in sessions (no person source), the rally hook in the
+  stage scripts and console-started stages, factory new-job / intake / teleop / episodes, `seq` on motion commands, M9 Runs.
+
+**Done 12-14 (chain step m9, the last; branch `console-v2`; reports `~/roplay_agents/console_m9_REPORT.md` and
+`~/roplay_agents/console_FINAL_REPORT.md`):**
+- **M9** `fef18ba`: Runs (U), minimal (Q30-33). Every saved run of the last N days by the console's day: sessions
+  (`sessions/*.log`, a4 table records), picks (a1, a4/picks + `.traj.json`), plays on the robot (`bench/plays.jsonl`), rally
+  stages (`ping_pong/*/summary.json`), faults (the event day files) and other run logs; listed stat-only. One run on one
+  time cursor: our three.js replay (the measured arm, else the rehearsal; the flange's path, the plan's beside a real run;
+  the scene), the timeline's marks (events, warning lines, notes), drag / play / ← → mark to mark, what was said and done
+  around the cursor, the run's own record. Notes at the cursor in `$ROPLAY_DATA/review/notes.jsonl` (no lease: they move
+  nothing). `console/runsdesk.py`: `GET /review/list`, `GET /review/run`, `POST /review/note`; read only, nothing polls.
+  `console_ui_check --runs`.
+- Not yet: the 1 Hz health record per session (Q33 b: nothing records it), the episode view on the cursor (Q42: no
+  episodes yet), plots (joint speed against the cap), several timelines (wall clock vs the arm's own clock: a pick's events
+  are placed by wall clock from the log's start, the arm by its own), a link to a time (`?t=`).
+
+**Done 12-14 (chain step polish: the Mac's dogfood findings; report `~/roplay_agents/console_polish_REPORT.md`):**
+- `090c7b3` items 1-8: chips never cut a word (whole-word forms per chip + a priority, `lib/fit.ts` / `ui/useFit.tsx`;
+  Running-with on its own row; the UI check fails on a cut chip at every size); "Setup" / "Go live" wording; a stale fault
+  report is NO DATA (the last report rides the 1 Hz health message as `faults_at`); one refusal in one place (no toast
+  for what Live's sticky card shows); toasts docked where no control is (the world's top-left on Live, bottom-left
+  elsewhere; a refusal toast closes on this page's next command or after 8 s); plain labels with units, "—" for unknown;
+  skill cards unavailable in context grey with their real reason (`rest` needs a saved start pose; the catalog follows
+  the console's Navigation setting); Rally counts (this rally's hits, best today, returns / balls today, last miss) from
+  summary.json `points`, a live `score` proposed in the publisher contract; no stage named by the console.
+- `d48a44e` item 9, dogfood: NOT READY on a robot fault at START; MOVING while the base drives; a live session's Session
+  page not "to fix"; the session tag whole; persona names; "cap now"; a link to one setting scrolls to it; the chrome is
+  checked in every journey screenshot of every UI check mode.
+
 ---
 
 ## (j) Questions for the user

@@ -100,6 +100,12 @@ def event(src: str, msg: str) -> Optional[Dict[str, Any]]:
             return out
     if stage == "lag":
         return {"k": "lag", "msg": rest.strip()}
+    if stage == "skillset" and rest.lstrip().startswith("{"):  # offered / refused (roplay.social.session_live, M6b)
+        try:
+            d = json.loads(rest)
+        except ValueError:
+            return None
+        return {"k": "skillset", **d} if isinstance(d, dict) else None
     if stage == "sight" and rest.lstrip().startswith("{"):  # a glance / a skipped one / a note (roplay.orchestrator.sight)
         try:
             d = json.loads(rest)

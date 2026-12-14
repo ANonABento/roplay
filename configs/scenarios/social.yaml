@@ -19,6 +19,11 @@ job:
   rules: ""
   vocab: []
   hotwords: []
+# Skill set (plan console_redesign_1213 f8, M6b): what this situation allows the brain -- the scenario's side. The
+# persona narrows it to its style (its allowlist; a persona with none gets the five calm gestures, roplay.skillsets).
+# Every registry gesture is allowed here (gesture:*: the persona picks), plus `act` and the nav lane's tools and places.
+skills:
+  allow: ["tool:act", "tool:go_to", "tool:follow", "tool:remember_place", "place:*", "gesture:*"]
 options:
   brain: tools
   arm: twin                    # Go live's default; Setup picks twin / real

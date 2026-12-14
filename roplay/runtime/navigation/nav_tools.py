@@ -60,6 +60,10 @@ class NavTools:
         j = self._job
         return j.name if j is not None and j.thread.is_alive() else None
 
+    def current(self) -> Optional[NavJob]:
+        """The newest job, running or ended (its `result` once ended): the console link reads how it ended."""
+        return self._job
+
     def stop(self, why: str) -> bool:
         """Stop the running base job now (the base brakes). True: there was one."""
         with self._lock:

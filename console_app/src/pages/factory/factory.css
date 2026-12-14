@@ -248,12 +248,24 @@
 .bz-bench-tools{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .bz-bench-play{height:28px;padding:0 14px;border-radius:var(--r);font:600 12px Inter,sans-serif;cursor:pointer;background:none;border:1px solid var(--bad);color:#fca5a5}
 .bz-bench-play:not(:disabled):hover{background:var(--bad);color:#fff}
-.bz-bench-play:disabled{opacity:.4;cursor:default}
+.bz-bench-play:disabled,.bz-bench-play[aria-disabled=true]{opacity:.4;cursor:default}
+.bz-bench-play[aria-disabled=true]:hover{background:none;color:#fca5a5}
 .bz-bench-checks{list-style:none;margin:0;padding:4px 0 0;display:flex;flex-direction:column;gap:2px;font-size:12px}
 .bz-files .bz-bench-checks li{display:block}
 .bz-bench-checks li.ok b{color:var(--ok)}.bz-bench-checks li.bad b{color:var(--bad)}
-.bz-bench-clear{border-top:1px solid var(--line,#2a2f38);margin-top:8px;padding-top:8px;display:flex;flex-direction:column;gap:6px}
-.bz-bench-clear .bz-search{width:140px;margin:0}
 .bz-bench-live{position:absolute;left:10px;bottom:10px;padding:4px 8px;border-radius:var(--r);font:600 12px Inter,sans-serif;background:rgba(220,38,38,.85);color:#fff}
 @media (max-width:1280px){.bz{--bz-side:240px;--bz-detail:340px;--bz-words-min:200px}.bz-root{display:none}.bz-ep{grid-template-columns:180px 1fr}.bz-seg-time{display:none}
   .bz-bench{--bz-bench-panel:340px}}
+/* the status matrix (M6): a cell per use; colour only for what needs something (ISA-101) */
+.bz-bench-cell{font:12px var(--mono,monospace)}.bz-bench-cell.warn{color:#fbbf24}.bz-bench-cell.bad{color:#fca5a5}.bz-bench-cell.none{opacity:.6}
+.bz-bench-status{display:flex;gap:8px;font:11px var(--mono,monospace);opacity:.9}
+.bz-bench-status .warn{color:#fbbf24}.bz-bench-status .bad{color:#fca5a5}.bz-bench-status .none{opacity:.55}
+.bz-bench-adv>summary{cursor:pointer;padding:6px 0;font-size:12px}
+.bz-bench-custom{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+
+/* run / retry / cancel (M11): one primary per job; grey with its why when it can't run here */
+.bz-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.bz-act{height:28px;padding:0 12px;border:1px solid var(--l1);border-radius:4px;background:var(--b3);color:var(--t0);font:500 12px Inter,system-ui,sans-serif;cursor:pointer}
+.bz-act:disabled{opacity:.45;cursor:not-allowed}
+.bz-pri{background:var(--t0);color:var(--b1);border-color:var(--t0);font-weight:700}
+.bz-running{font:600 11px var(--mono);color:var(--t0);border:1px dashed var(--t2);border-radius:4px;padding:3px 8px}

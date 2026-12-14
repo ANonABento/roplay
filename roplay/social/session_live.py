@@ -60,17 +60,34 @@ class SocialToolBox(ToolBox):
 
     # --- the base (checkpoint 2: roplay.social.nav_lane sets `nav` when session.yaml `nav` is on; None: unchanged) --
     nav = None  # roplay.runtime.navigation.nav_tools.NavTools
+    # --- the persona x scenario skill set (roplay.skillsets, console plan M6b): None = everything offered, as before --
+    skill_set = None  # roplay.skillsets.SessionSet
 
     def choices(self, kind: str):
-        """go_to's place: the nav's known places (an enum), not the world model's one station."""
+        """go_to's place: the nav's known places (an enum), not the world model's one station; only the skill set's."""
         if kind == "place" and self.nav is not None and "go_to" in self.specs:
-            return self.nav.places.names() or None
+            known = self.nav.places.names()
+            if self.skill_set is not None:
+                known = self.skill_set.places(known)
+            return known or None
         return super().choices(kind)
 
     def _call(self, name: str, args):
-        """A nav tool goes to NavTools (names matched loosely there, never guessed); everything else as before."""
+        """A call outside the skill set is refused, said to the brain and logged as a refusal the console shows
+        (`[voice] skillset {...}`); a nav tool goes to NavTools (names matched loosely there, never guessed); everything
+        else as before."""
         from roplay.runtime.navigation.nav_tools import NAV_TOOLS, nav_specs
 
+        if self.skill_set is not None and name in self.offered:
+            r = self.skill_set.refuses(name, args)
+            if r is not None:
+                choose = ", ".join(self.clips) if name == "act" else ", ".join(self.choices("place") or []) \
+                    if name == "go_to" and r["id"].startswith("place:") else ", ".join(n for n in self.specs if n != "say")
+                log.warning("[voice] skillset %s", json.dumps({"refused": r["id"], "side": r["side"], "tool": name,
+                                                               "args": dict(args), "why": r["why"],
+                                                               "persona": self.skill_set.persona,
+                                                               "scenario": self.skill_set.scenario}))
+                return self._refuse(name, args, f"{r['why']}." + (f" Choose: {choose}." if choose else ""))
         if self.nav is None or name not in NAV_TOOLS or name not in self.specs:
             return super()._call(name, args)
         r = self.nav.call(name, args)
@@ -323,6 +340,24 @@ def act_spec(spec, clips: List[str], cfg: Dict):
     return dataclasses.replace(spec, args=args)
 
 
+def apply_skill_set(brain: SocialBrain, ss, gestures: Optional[List[str]] = None) -> Dict[str, Any]:
+    """Offer only the persona x scenario skill set (roplay.skillsets, console plan M6b): its tools (the rest leave the
+    brain's specs; they stay known, so a call to one is refused with why), its gestures (when `gestures` is given: the
+    player's names, narrowed and offered with offer_gestures) and its places (SocialToolBox.choices). Returns what is
+    offered, also logged as `[voice] skillset {"offered": ...}` for the console."""
+    tb = brain.tb
+    tb.skill_set = ss
+    if gestures is not None:
+        offer_gestures(brain, ss.gestures(gestures) if ss.ok("tool:act") else [], brain.cfg or {})
+    for n in list(tb.specs):
+        if n != "say" and not ss.ok(f"tool:{n}"):
+            tb.specs.pop(n)
+    out = {"tools": [n for n in tb.specs if n != "say"], "gestures": list(tb.clips) if "act" in tb.specs else [],
+           "places": tb.choices("place") if "go_to" in tb.specs else []}
+    log.info("[voice] skillset %s", json.dumps({"offered": out, "persona": ss.persona, "scenario": ss.scenario}))
+    return out
+
+
 def offer_gestures(brain: SocialBrain, names: List[str], cfg: Dict) -> None:
     """`act` plays exactly these (none: `act` is not offered at all), and the system prompt says so."""
     tb = brain.tb
@@ -366,11 +401,12 @@ class SocialLive:
     @classmethod
     def open(cls, persona, decider, arm: str = "twin", scene_path: str = "data/robot/a4/demo_table.yaml",
              player: Optional[Callable] = None, frames: Optional[Callable] = None, depth: Optional[Callable] = None,
-             cfg: Optional[Dict] = None) -> "SocialLive":
+             cfg: Optional[Dict] = None, skill_set=None) -> "SocialLive":
         """`arm`: "twin" (a simulated robot; anywhere) or "real" (the Thor's GDK; the motion gate as the console set
         it). `scene_path`: the real robot's mirror (gestures are rehearsed against it). `player`: a fake gesture
         player (tests). `frames` / `depth`: the head camera's (default: the head feed on the real arm, the twin's
-        camera on the twin)."""
+        camera on the twin). `skill_set`: the persona x scenario set (roplay.skillsets.SessionSet): the brain is offered
+        only it (None: every gesture the player has, as before)."""
         from roplay.orchestrator.reflex import Ears
         from roplay.sim.tabletop import load, to_scene
         from roplay.social import gesture_seam, speech_sight
@@ -414,7 +450,8 @@ class SocialLive:
         # 2. who plays act(<gesture>) (gesture_seam), and the prompt that says what the body can do
         t.gestures = gesture_seam.attach(brain, robot, sk, meas, cfg, real=arm == "real", player=player,
                                          head_owner=getattr(t, "head_owner", None))
-        offer_gestures(brain, t.gestures.names, cfg)
+        offer_gestures(brain, t.gestures.names if skill_set is None else
+                       (skill_set.gestures(t.gestures.names) if skill_set.ok("tool:act") else []), cfg)
         defer_gestures(brain, cfg)  # a gesture asked before any words plays with them, not before (DeferredActs)
         brain.body_moving = playing
         reflex.moving = lambda: bool(getattr(sk, "activity", "")) or playing()
@@ -446,6 +483,8 @@ class SocialLive:
         from roplay.social import nav_lane
 
         t.nav = nav_lane.attach(t, cfg)
+        if skill_set is not None:  # (after the nav lane: its tools and places are narrowed too; the gestures already are)
+            t.out["skill_set"] = apply_skill_set(brain, skill_set)
         # 3. speech turns see (after the prompt is final: it adds one line to it)
         if tap is not None:
             newest = tap.newest if t.sight is not None else tap  # no lane: the speech turn reads the camera itself

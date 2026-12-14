@@ -8,7 +8,7 @@ import { model } from '../../lib/conv'
 import { Prose } from '../../ui/util'
 
 const USE: Record<string, [string, string]> = {
-  live: ['live', 'Acts in the live voice loop and face'], brain: ['tools brain', 'Acts through the tool brain (its prompt and tools): live when Go live runs the tool brain'],
+  live: ['live', 'Acts in the live voice loop and face'], brain: ['tools brain', 'Acts through the tool brain (its prompt and tools): live when the session runs the tool brain'],
   motion: ['motion · not yet', 'For the motion lane: nothing on the robot reads it yet'], twin: ['sim only', 'Read by the sim / bench, not on the robot yet'], off: ['off', 'Not used (see help)'],
 }
 const getp = (o: any, p: string) => p.split('.').reduce((a, k) => a == null ? undefined : a[k], o)
@@ -103,7 +103,7 @@ function Detail({ p }: { p: Persona & Record<string, any> }) {
           <button className="btn pri hit" onClick={makeCopy}>Create</button><button className="btn hit" onClick={() => setCopy(false)}>Cancel</button></div></div>}
         {edit && <div className="hform"><span className="lbl">Accent colour (this laptop)</span>
           <div className="sw">{SWATCH.map(c => <button key={c} className={'hit' + (a === c ? ' on' : '')} style={{ background: c }} aria-label={'accent ' + c} onClick={() => picks.accent(p.id, c)} />)}</div>
-          <span className="hint">Saved on the robot ($ROPLAY_DATA), used from the next Go live. ↺ puts one setting back to the config's.</span></div>}
+          <span className="hint">Saved on the robot ($ROPLAY_DATA), used from the next session. ↺ puts one setting back to the config's.</span></div>}
         <div className="legend">No badge: acts live (voice, face). <span className="use brain">tools brain</span>with the tool brain
           {mode !== 'tools' && <span style={{ color: 'var(--amberInk)' }}>(not the picked scenario)</span>} <span className="use">motion · not yet</span><span className="use">sim only</span><span className="use">off</span></div>
         <div className="hcols">{s.pfields.groups.map(g => {

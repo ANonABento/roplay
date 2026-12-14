@@ -44,14 +44,18 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
-from roplay.runtime.g2 import motion_gate
+from roplay.runtime.g2 import g2math, motion_gate
+from roplay.runtime.g2.console import events, faultdesk
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
-from roplay.runtime.g2.console import run_history, voicelog
-from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
+from roplay.runtime.g2.console import run_history, skillview, taskdesk, voicelog
+from roplay.runtime.g2.console.flow import ERROR, READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
+from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS, Limits as NavLimits
+from roplay.runtime.navigation import nav_link
+from roplay.runtime.g2.console import factorydesk, navdesk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -126,10 +130,37 @@ LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~
 # supervised default until a live obstacle watch sets the speed from separation; "near" = the old NEAR caps
 SPEEDS = ("operator", "near")
 READY_PLANS = ("off", "on")  # ready plans (roplay.runtime.g2.ready_plans): off until the robot's eyes can name a kept frame
-SETTINGS = {"speed": "operator", "ready_plans": "off", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+NAV_SPEED_ENV = "ROPLAY_NAV_SPEED"  # the base speed a session's nav lane drives at (roplay.social.nav_lane.nav_limits)
+NAV_MODES = ("off", "on")  # the social session's base tools (go_to / follow / remember_place; session.yaml nav, $ROPLAY_NAV)
+SETTINGS = {"speed": "operator", "ready_plans": "off", "nav": "off", "nav_speed": NAV_DEFAULT, "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
+# Robot -> Settings (plan M2): every setting the robot runs with, what it is and WHEN it applies, so the page never
+# guesses. "choices" come from the same tuples the server checks against.
+NEXT_SESSION, NEXT_PLAY, NOW = "next session", "next skill play", "now"
+SETTING_INFO = {
+    "speed": {"label": "Arm speed mode", "applies": [NEXT_SESSION, NEXT_PLAY], "choices": list(SPEEDS),
+              "help": "operator: the class speeds (reaching up to 1.5 rad/s) with only the operator near the robot, at the "
+                      "console with the e-stop; near: the slow NEAR caps"},
+    "ready_plans": {"label": "Ready plans", "applies": [NEXT_SESSION], "choices": list(READY_PLANS),
+                    "help": "pre-planned picks (cleanup, real arm): off until the eyes can name a kept frame"},
+    "nav": {"label": "Navigation (base tools in the session)", "applies": [NEXT_SESSION], "choices": list(NAV_MODES),
+            "help": "on: a social session offers go_to / follow / remember_place and Places can send the base "
+                    "(twin base; the real robot has no base driver yet: robot-day N3 / N7)"},
+    "nav_speed": {"label": "Base speed (navigation)", "applies": [NEXT_SESSION], "choices": list(NAV_SPEEDS),
+                  "help": f"ceiling: our base ceiling; vendor: the vendor's navigation speed (${NAV_SPEED_ENV})",
+                  # each setting's top speed in plain units, so the page never shows a bare name (polish 12-14 #6)
+                  "values": {n: f"{NavLimits.named(n).vx:g} m/s" for n in NAV_SPEEDS}},
+    "start_pose": {"label": "Start pose", "applies": [NOW], "help": "START checks the arms are there; RESET drives them there"},
+    "brain": {"label": "Chat brain", "applies": [NEXT_SESSION], "choices": list(BRAIN_NAMES)},
+    "volume": {"label": "Speaker volume", "applies": [NEXT_SESSION], "help": "0-100"},
+    "endpoint": {"label": "End of turn", "applies": [NEXT_SESSION], "choices": list(ENDPOINTS)},
+    "local_model": {"label": "Local LLM model", "applies": [NEXT_SESSION]},
+    "edge_model": {"label": "Edge-LLM model", "applies": [NEXT_SESSION]},
+}
+CONTACT_INFO = {"need": g2math.VENDOR_CONTACT_SENSITIVITY_MIN, "checkout_ms": g2math.VENDOR_CONTACT_CHECKOUT_MS,
+                "names": {v: k for k, v in g2math.CONTACT_SENSITIVITY.items()}}  # the read-back's judge (Robot -> Settings)
 ID = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
 
 
@@ -422,6 +453,7 @@ class Console:
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
         self.busy: Optional[str] = None  # "starting" (the whole Starting state) / "ending" while live.sh runs
         self.flow = Flow()  # the one session state the page shows (flow.py)
+        self.last_start: Optional[Dict[str, Any]] = None  # the last Start session's picks (a retry starts them again)
         self.spawned: Optional[float] = None  # when this console started the voice process (Starting / Ready / Live)
         self.pre_spawn = False  # the Starting steps before the voice process (LLM, RESET) are running
         # the warm hold (voice/warm.py): END SESSION lets the voice process park with its models loaded
@@ -430,6 +462,7 @@ class Console:
         self.warm_s = warm.WARM_S
         self.parked: Optional[Dict[str, Any]] = None  # the parked voice process (health_tick), when there is one
         self.reused = False  # this session runs on a parked voice process
+        self.spawn_env: Optional[Dict[str, str]] = None  # session_env() the voice process last started with
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
@@ -451,6 +484,19 @@ class Console:
         self.arm = rampmod.ArmStatus()
         self.speed = rampmod.Speed(data, arm=self.arm)
         self.ramp = rampmod.Ramp(data)  # the Ramp screen: the robot-day checklist from the logs
+        # the event spine (events.py, plan M0): refusals, commands, state and owner changes to every page + a day file
+        self.spine = events.Spine(data)
+        self.lease = events.Lease()  # which page may command (STOP / PAUSE / END from any page)
+        self.page_ids: Dict[Any, str] = {}  # page socket -> its id ("p3"), given on connect
+        self.page_n = 0
+        self.beats: Dict[str, float] = {}  # page id -> monotonic time of its last heartbeat (the dead-man chip)
+        self.owner: Dict[str, str] = events.owner_of(None, None, False, False)
+        self.watched: Optional[Tuple[Any, ...]] = None  # (gate, session state) last seen by watch()
+        # the robot's own faults as alarms (faultdesk.py / faults.py, plan M3): fed by the feed's health as it arrives
+        self.faults = faultdesk.FaultDesk(self)
+        self.navdesk: Optional[navdesk.NavDesk] = None  # Places and the nav task (navdesk.py, M10): installed with the app
+        self.rallydesk: Any = None  # the Rally layout's data (rallydesk.py, M11): installed with the app
+        self.factorydesk = factorydesk.FactoryDesk(self)  # factory start / retry / cancel (M11; never on the Thor)
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
@@ -495,6 +541,73 @@ class Console:
         return {"t": "log", "line": {"at": t, "ts": time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t % 1 * 1e3):03d}",
                                      "src": "console", "lvl": lvl, "msg": text, "ev": None}}
 
+    async def emit(self, kind: str, **fields: Any) -> Dict[str, Any]:
+        """One event (events.py) to every page and to the day file."""
+        ev = self.spine.make(kind, **fields)
+        await self.send_all(ev)
+        return ev
+
+    def background(self, coro) -> None:
+        """Run `coro` beside the caller (kept referenced until done; its failure is logged, never raised)."""
+        t = asyncio.ensure_future(coro)
+        self.tasks.add(t)
+        t.add_done_callback(self.tasks.discard)
+        t.add_done_callback(lambda f: f.cancelled() or not f.exception() or log.warning("background send: %r", f.exception()))
+
+    def page_of(self, ws) -> str:
+        pid = self.page_ids.get(ws)
+        if pid is None:
+            self.page_n += 1
+            pid = self.page_ids[ws] = f"p{self.page_n}"
+        return pid
+
+    def pages(self) -> List[Dict[str, Any]]:
+        """Every open page: its id, how long since its last heartbeat (ms; None: none yet), whether it has control."""
+        now = time.monotonic()
+        out = []
+        for ws in list(self.clients):
+            pid = self.page_of(ws)
+            t = self.beats.get(pid)
+            out.append({"id": pid, "hb_ms": None if t is None else round(1e3 * (now - t)),
+                        "holder": pid == self.lease.holder})
+        return out
+
+    def lease_msg(self) -> Dict[str, Any]:
+        return {"t": "lease", "holder": self.lease.holder, "pages": self.pages()}
+
+    async def lease_to(self, ws, forced: bool) -> None:
+        pid = self.page_of(ws)
+        was = self.lease.holder
+        if was == pid:
+            return
+        self.lease.take(pid)
+        await self.emit("lease", holder=pid, was=was, by_page=pid, forced=bool(forced and was))
+        if forced and was:
+            await self.send_all(self.note(f"control taken by page {pid} from page {was}", "warn"))
+        await self.send_all(self.lease_msg())
+
+    async def watch(self, gate: Dict[str, Any]) -> None:
+        """State and owner changes as events (from the gate loop: within 100 ms with a page open)."""
+        st = tuple(gate["state"]) if gate["state"] else None
+        key = (st, self.flow.state)
+        if self.watched is None or key != self.watched:
+            was = self.watched
+            self.watched = key
+            if was is None or st != was[0]:
+                await self.emit("state", what="gate", was=list(was[0]) if was and was[0] else None,
+                                now=list(st) if st else None, why=st[1] if st else "open")
+            if was is not None and self.flow.state != was[1]:
+                err = getattr(self.flow, "error", None)
+                await self.emit("state", what="session", was=was[1], now=self.flow.state,
+                                why=(err or {}).get("why") if isinstance(err, dict) else None)
+        lock = motion_gate.owner() if not (self.homing or gate["active"]) else None
+        nav = self.navdesk.job() if self.navdesk is not None else None
+        own = events.owner_of(self.homing, gate["active"], self.session is not None, st is None, self.looking_now, lock,
+                              nav_job=nav)
+        if own != self.owner:
+            was_o, self.owner = self.owner, own
+            await self.emit("owner", owner=own, was=was_o)
+
     async def gate_loop(self) -> None:
         last, sent = None, 0.0
         while True:  # polling also latches a lost heartbeat when no motion loop is running
@@ -508,6 +621,7 @@ class Console:
                     await self.send_all(self.note(f"motion {m['active'] + ' running' if m['active'] else 'idle'}"))
                 last, sent = key, time.time()
                 await self.send_all(m)
+            await self.watch(m)
             # 10 Hz for open pages; 2 Hz with none (motion loops check the gate every tick themselves,
             # and a lost heartbeat still latches within a second)
             await asyncio.sleep(0.1 if self.clients else 0.5)
@@ -546,7 +660,13 @@ class Console:
                 self.last_health["speed"] = await loop.run_in_executor(None, self.speed.status)
             except Exception as e:  # noqa: BLE001 -- a status read is never a reason to stop the health loop
                 self.last_health["speed"] = {"error": f"{type(e).__name__}: {e}"}
+        # the fault list is pushed only on a change: its last robot report rides here, once a second, so the page can tell
+        # a fresh "no fault" from a stale one (NoData after faults.NODATA_S; polish 12-14 #3)
+        self.last_health["faults_at"] = self.faults.watch.data_at
         await self.send_all({"t": "health", **self.last_health})
+        await self.faults.tick()
+        if self.clients:  # the dead-man chip: every page's heartbeat age and who has control, once a second
+            await self.send_all(self.lease_msg())
         voice = self.last_health["procs"]["voice"]
         self.parked = self.voice_parked() if voice else None
         if self.parked is not None:  # (its session is over: muted, deaf, released from the robot)
@@ -643,6 +763,10 @@ class Console:
                 out["speed"] = d["speed"]
             if d.get("ready_plans") in READY_PLANS:
                 out["ready_plans"] = d["ready_plans"]
+            if d.get("nav_speed") in NAV_SPEEDS:
+                out["nav_speed"] = d["nav_speed"]
+            if d.get("nav") in NAV_MODES:
+                out["nav"] = d["nav"]
             for k in ("local_model", "edge_model"):
                 if isinstance(d.get(k), str) and len(d[k]) < 200:
                     out[k] = d[k]
@@ -692,6 +816,7 @@ class Console:
                           if isinstance(p, dict)},
                 "start_joints": self.start_pose_joints(), "words": self.word_edits(),
                 "stations": self.stations(), "boot": self.boot_id(), "endpoints": ENDPOINTS,
+                "info": SETTING_INFO, "contact": CONTACT_INFO,
                 "models": self.models(), "llm_job": {k: v for k, v in self.llm_job.items() if k != "proc"} if self.llm_job else None}
 
     def models(self) -> Dict[str, Any]:
@@ -727,11 +852,16 @@ class Console:
                 out += ["--voices", vpath] + (["--persona-file", ppath] if ppath else [])
             except Exception as e:  # noqa: BLE001 -- the configs still work
                 log.warning("persona edits not written: %r", e)
+            if sc:  # the persona x scenario skill set, as shown on the Session page: the brain gets exactly it (M6b)
+                try:
+                    out += ["--skill-set", skillview.session_file(self, persona, sc["id"])]
+                except Exception as e:  # noqa: BLE001 -- the session computes the same set from the configs itself
+                    log.warning("skill set not written: %r", e)
         i = 0
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans") \
+                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans", "--skill-set") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -809,6 +939,12 @@ class Console:
             elif k == "ready_plans":
                 if v not in READY_PLANS:
                     return await self.refuse(ws, cmd, f"ready_plans is one of {', '.join(READY_PLANS)}")
+            elif k == "nav":
+                if v not in NAV_MODES:
+                    return await self.refuse(ws, cmd, f"nav is one of {', '.join(NAV_MODES)}")
+            elif k == "nav_speed":
+                if v not in NAV_SPEEDS:
+                    return await self.refuse(ws, cmd, f"nav_speed is one of {', '.join(NAV_SPEEDS)}")
             elif k in ("local_model", "edge_model"):
                 if v not in {m["id"] for m in self.models().get(k[:-6], [])}:
                     return await self.refuse(ws, cmd, f"no model {v!r} on the robot")
@@ -819,8 +955,8 @@ class Console:
                 self.save_json("console.json", {**self.settings, "start_pose": self.start_pose})
             except OSError as e:
                 await self.send_all(self.note(f"setting not saved: {e!r}", "warn"))
-            await self.send_all(self.note(f"Setup: {k} = {v}" + (" (from the next Go live)" if k != "start_pose" else
-                                                                     " (START checks it, RESET drives to it)")))
+            await self.send_all(self.note(f"Settings: {k} = {v} (applies: {', '.join(SETTING_INFO[k]['applies'])})"))
+            await self.send_all(self.setup_msg())  # every page's Settings and "Running with" strip, at once
             if k == "start_pose":
                 await self.send_all(self.session_msg())
         elif cmd == "pose_save":
@@ -881,7 +1017,7 @@ class Console:
                 return await self.refuse(ws, cmd, str(e))
             self.personas = await loop.run_in_executor(None, personas, self.scenario_ids(), self.data)
             await self.send_all({"t": "personas", "personas": self.personas})
-            await self.send_all(self.note(f"persona {m.get('id')}: {why} (from the next Go live)"))
+            await self.send_all(self.note(f"persona {m.get('id')}: {why} (from the next session)"))
         elif cmd == "llm":
             brain, action = m.get("brain"), m.get("action")
             if brain not in ("local", "edge") or action not in ("start", "stop"):
@@ -960,7 +1096,7 @@ class Console:
             self.personas = await loop.run_in_executor(None, personas, self.scenario_ids(), self.data)
             await self.send_all({"t": "personas", "personas": self.personas})
             await self.send_all(self.note(f"words for {sid}: " + ", ".join([f"+{w}" for w in add] + [f"-{w}" for w in rm])
-                                          + " (from the next Go live)"))
+                                          + " (from the next session)"))
         await self.send_all(self.setup_msg())
 
     def system_prompt(self, persona: str, scenario: str) -> str:
@@ -1026,7 +1162,9 @@ class Console:
             ev = p["ev"] or {}
             if ev.get("k") == "system" and ev.get("mode") == "over":
                 return f"session over ({ev.get('why') or '-'})"
-            if err is None and p["lvl"] == "error":
+            if err is None and ev.get("k") == "step" and not ev.get("ok"):  # its own failed step: the why, as ingest shows it
+                err = ev.get("detail") or "failed"
+            elif err is None and p["lvl"] == "error":
                 err = p["msg"].replace("[voice] ", "", 1)
         return err
 
@@ -1092,11 +1230,26 @@ class Console:
             return False, f"the gate is {g[0] if g else 'open'} ({g[1] if g else '-'}), not waiting at START"
         return ok, why
 
+    def kept_steps(self) -> Dict[str, str]:
+        """What a retry keeps of the failed attempt (flow.py KEEPABLE), each with why it still holds. RESET: the gate
+        is still at START with nothing running or holding the robot (GO's own pose check runs again before the gate
+        opens, so keeping it skips no check: it only saves driving arms that are already home)."""
+        kept: Dict[str, str] = {}
+        g = motion_gate.state()
+        if self.flow.keepable("reset") and g is not None and g[0] == "start" and not self.homing \
+                and not motion_gate.activity() and not motion_gate.owner():
+            kept["reset"] = (f"kept from attempt {self.flow.attempt}: the gate stayed at START ({g[1]}) and nothing "
+                             "moved; GO checks the pose again")
+        return kept
+
     async def start_session(self, persona: str, sc: Dict[str, Any], arm: Optional[str], tts: str,
-                            table_scene: Optional[str]) -> None:
+                            table_scene: Optional[str], retry: bool = False) -> None:
         """Start session: Starting's steps in order (flow.py). The console's own steps run here; the
-        voice process's are ticked by its log lines (ingest) and watched by health_tick."""
+        voice process's are ticked by its log lines (ingest) and watched by health_tick. `retry`: the failed
+        attempt's picks again, from its failed step (kept_steps)."""
         loop = asyncio.get_running_loop()
+        self.last_start = {"persona": persona, "scenario": sc["id"], "arm": arm, "tts": tts, "table_scene": table_scene}
+        kept = self.kept_steps() if retry else {}
         opts = sc.get("options") or {}
         mode = opts.get("brain", "llm")
         b = self.settings["brain"]
@@ -1110,7 +1263,7 @@ class Console:
         host = urlsplit(url).netloc if url else ""
         self.flow.begin(ids, {"llm": f"Brain LLM reachable ({host})" if url else "Brain LLM",
                               "arm": "Robot connection (GDK)" if real else "Arm (twin)",
-                              "models": "Speech models and brain loaded (STT / TTS / brain)"})
+                              "models": "Speech models and brain loaded (STT / TTS / brain)"}, kept=kept, retry=retry)
         self.busy, self.ended, self.spawned, self.pre_spawn = "starting", None, None, True
         self.session = {"persona": persona, "since": time.time(), "ready": False, "tts": tts,
                         "brain": b, "scenario": sc["id"], "scenario_name": sc["name"], "mode": mode,
@@ -1129,19 +1282,20 @@ class Console:
                 self.flow.ok("llm", url)
             if self.flow.aborted:
                 return await self.abort_start()
-            self.flow.run("reset", f"start pose '{self.start_pose}'")
-            await self.send_all(self.session_msg())
-            g = motion_gate.state()
-            if g is None:  # open: only when nothing moves (then closing it first is only safer)
-                if (who := motion_gate.activity()):
-                    return await self.fail_start("reset", f"{who} is running: PAUSE or STOP it first")
-                motion_gate.start("session starting")
-            ok, why = await self.drive_home()
-            if self.flow.aborted:
-                return await self.abort_start()
-            if not ok:
-                return await self.fail_start("reset", why)
-            self.flow.ok("reset", why)
+            if "reset" not in kept:
+                self.flow.run("reset", f"start pose '{self.start_pose}'")
+                await self.send_all(self.session_msg())
+                g = motion_gate.state()
+                if g is None:  # open: only when nothing moves (then closing it first is only safer)
+                    if (who := motion_gate.activity()):
+                        return await self.fail_start("reset", f"{who} is running: PAUSE or STOP it first")
+                    motion_gate.start("session starting")
+                ok, why = await self.drive_home()
+                if self.flow.aborted:
+                    return await self.abort_start()
+                if not ok:
+                    return await self.fail_start("reset", why)
+                self.flow.ok("reset", why)
             self.flow.run("voice")
             await self.send_all(self.session_msg())
             try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
@@ -1153,7 +1307,10 @@ class Console:
             vargs = ("loop", "--persona", persona, *args, "--save-dir", os.path.join(self.data, "turns"),
                      "--hold-file", hold_path())
             self.reused = False
-            if self.warm_s > 0 and await loop.run_in_executor(None, self.voice_parked) is not None:
+            env_same = self.spawn_env in (None, self.session_env())  # (a parked process keeps the env it started with)
+            if not env_same:
+                await self.send_all(self.note("warm voice process not reused: the base speed setting changed"))
+            if env_same and self.warm_s > 0 and await loop.run_in_executor(None, self.voice_parked) is not None:
                 # the parked process takes the session when its settings are these (else: a fresh start)
                 rc, out = await loop.run_in_executor(None, self.live_sh, "reuse", *vargs)
                 self.reused = rc == 0
@@ -1161,6 +1318,7 @@ class Console:
                     await self.send_all(self.note(f"warm voice process not reused: {(out.splitlines() or ['-'])[-1][:200]}"))
             if not self.reused:
                 rc, out = await loop.run_in_executor(None, self.live_sh, "start", *vargs)
+                self.spawn_env = self.session_env()
             self.health.scan_t = 0.0
             if rc != 0:
                 return await self.fail_start("voice", f"live.sh start failed: {out}")
@@ -1234,10 +1392,10 @@ class Console:
         finally:
             self.homing = None
         if not ok:
-            await self.send_all(self.note(f"GO refused: {why}", "warn"))
+            await self.refuse(ws, "go", why)
             return await self.send_all(self.session_msg())
         if motion_gate.state() != s or self.flow.state != READY:  # STOP / END ... while checking
-            return await self.send_all(self.note("GO dropped: the gate or the session changed while checking", "warn"))
+            return await self.refuse(ws, "go", "dropped: the gate or the session changed while checking")
         motion_gate.rearm()
         motion_gate.heartbeat()
         self.unhold()  # the voice hears it within 50 ms: unmuted, it greets
@@ -1255,11 +1413,18 @@ class Console:
             s = ""
         return s if s in ("1.7b", "0.6b") else "1.7b"
 
+    def session_env(self) -> Dict[str, str]:
+        """What a session reads from its environment rather than its arguments: the nav lane on / off, its base speed,
+        and its link to this console (navdesk.py: the status / inbox files, the taught places' root)."""
+        on = self.settings.get("nav") == "on"
+        return {NAV_SPEED_ENV: self.settings.get("nav_speed") or NAV_DEFAULT, "ROPLAY_NAV": "1" if on else "0",
+                nav_link.LINK_ENV: "1", nav_link.PLACES_ENV: os.path.join(self.data, navdesk.PLACES_DIR)}
+
     def live_sh(self, *args: str):
         # 180 s: switching the voice model restarts the TTS sidecar (its start waits up to 120 s)
         try:
             r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, errors="replace",
-                               timeout=180)
+                               timeout=180, env={**os.environ, **self.session_env()})
         except (OSError, subprocess.SubprocessError) as e:  # an answer, not a raise: `busy` must clear
             return 1, f"live.sh {' '.join(args[:1])} failed: {e!r}"[-400:]
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]
@@ -1342,6 +1507,9 @@ class Console:
                 motion_gate.start("after a base move" + ("" if res.get("ok") else ": " + str(res.get("why"))))
         self.last_drive = {**res, "what": what, "at": time.time()}
         await self.send_all(self.note(f"DRIVE {what}: {res.get('why')}", "info" if res.get("ok") else "error" if res.get("fatal") else "warn"))
+        if not res.get("ok"):  # the base said no (readiness, clearance): a refusal every page sees, with its fix
+            await self.emit("refusal", cmd="drive", why=str(res.get("why")), fix=events.fix_for(str(res.get("why")), "base"),
+                            source="base", by_page=self.page_of(ws))
         await self.send_all({"t": "drive", **self.last_drive})
         await self.send_all(gate_msg())
         await self.send_all(self.session_msg())
@@ -1509,6 +1677,10 @@ class Console:
             else:
                 await self.send_all(self.note("voice loop listening"))
             await self.send_all(self.session_msg())
+        if ev and ev["k"] == "skillset":  # what the brain was offered, or a call outside the skill set (skillview.py)
+            await skillview.on_voice(self, ev)
+        if ev and ev["k"] == "tool":  # a tool refused or failed: a refusal every page sees (taskdesk.py, M8)
+            await taskdesk.on_tool(self, ev)
         if ev and ev["k"] == "system" and self.session is not None:
             # the voice follows the motion gate (roplay.voice.system_state): show its side of the one state
             voice = {"pause": "paused", "run": "live", "stop": "ending", "over": "ending",
@@ -1819,18 +1991,33 @@ class Console:
         await self.post(ws, json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
-                                      "model": model_name()}))
+                                      "model": model_name(), "page": self.page_of(ws), "events": self.spine.recent(),
+                                      "owner": self.owner}))
         await self.post(ws, json.dumps(self.setup_msg()))
         if self.last_health:
             await self.post(ws, json.dumps({"t": "health", **self.last_health}))
         await self.post(ws, json.dumps(self.session_msg()))
+        await self.post(ws, json.dumps(self.faults.msg(), default=str))
         try:
             await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
+        for view in (self.navdesk and self.navdesk.view, self.rallydesk and self.rallydesk.view, self.factorydesk.msg):
+            if view is None:  # (each desk's own loop sends it again)
+                continue
+            try:
+                await self.post(ws, json.dumps(view()))
+            except Exception:  # noqa: BLE001 -- (the desk's own loop sends it again)
+                pass
+        first = not self.clients
         self.clients.add(ws)
         self.feed.pages = len(self.clients)
+        await self.faults.page_opened(first)  # no page watched until now: what the vendor's log saw meanwhile
         await self.send_all(self.note(f"console connected ({len(self.clients)} open)"))
+        if self.lease.holder is None:  # the first page has control (until it closes or another takes it)
+            await self.lease_to(ws, forced=False)
+        else:
+            await self.post(ws, json.dumps(self.lease_msg()))
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -1844,8 +2031,8 @@ class Console:
                 # look_now: a whole eyes look (8-40 s); awaited here it held this page's heartbeats -- and its STOP --
                 # unread until the look ended (12-11 profiling pass)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "skill_clear",
-                                    "look_now") \
+                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "skill_clear", "skillset_edit",
+                                    "look_now", "fault_clear", "contact_set") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
@@ -1858,7 +2045,12 @@ class Console:
             if box is not None:
                 box.close()
             self.feed.pages = len(self.clients)
+            pid = self.page_ids.pop(ws, None)
+            self.beats.pop(pid, None)
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
+            if pid is not None and self.lease.drop(pid):  # released on disconnect: the next page to command takes it
+                await self.emit("lease", holder=None, was=pid, by_page=pid, forced=False)
+                await self.send_all(self.lease_msg())
         return ws
 
     async def feed_ws(self, request: web.Request) -> web.StreamResponse:
@@ -1914,11 +2106,16 @@ class Console:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
-    async def refuse(self, ws, cmd: str, why: str) -> None:
+    async def refuse(self, ws, cmd: str, why: str, fix: Optional[Dict[str, Any]] = None, source: str = "console") -> None:
+        """A refused command, seen by every page (an event with the reason and the fix, and a log line) and in the
+        day file; the asking page also gets the gate and session as they are (events.py, plan g1)."""
         log.warning("[console] %s refused: %s", cmd.upper(), why)  # (in the log too: 12-12 a CLEAR refusal showed only on the page)
-        await self.post(ws, json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
-        await self.post(ws, json.dumps(gate_msg()))
-        await self.post(ws, json.dumps(self.session_msg()))
+        await self.send_all(self.note(f"{cmd.upper()} refused: {why}", "warn"))
+        await self.emit("refusal", cmd=cmd, why=why, fix=fix or events.fix_for(why, source), source=source,
+                        by_page=self.page_of(ws) if ws is not None else None)
+        if ws is not None:
+            await self.post(ws, json.dumps(gate_msg()))
+            await self.post(ws, json.dumps(self.session_msg()))
 
     async def command(self, ws, m: Dict[str, Any]) -> None:
         """golive {persona, scenario, arm, tts} = Start session (Off / Ended / Error -> Starting -> Ready) /
@@ -1933,12 +2130,35 @@ class Console:
             if (warn := self.hb_stats.beat()):  # (several pages: their beats interleave, the gaps only shrink)
                 await self.send_all(self.note(warn, "warn"))
             await self.post(ws, json.dumps({"t": "pong", "ts": m.get("ts")}))
+            self.beats[self.page_of(ws)] = time.monotonic()
             return
+        pid = self.page_of(ws)
+        # sent beside the command, never before it: a STOP must not wait on a broadcast (pages order events by seq)
+        self.background(self.send_all(self.spine.make("command", cmd=cmd, args=events.command_args(m), by_page=pid)))
+        if cmd == "lease_take":  # this page takes control (from another page: a force-take, logged)
+            return await self.lease_to(ws, forced=True)
+        if cmd == "lease_release":
+            if self.lease.drop(pid):
+                await self.emit("lease", holder=None, was=pid, by_page=pid, forced=False)
+                await self.send_all(self.lease_msg())
+            return
+        if (why := self.lease.check(pid, cmd)) is not None:
+            return await self.refuse(ws, cmd, why, fix=dict(events.TAKE))
+        if cmd in events.LEASED_CMDS and self.lease.holder is None:  # a free lease: the page that commands takes it
+            await self.lease_to(ws, forced=False)
+        if cmd in ("fault_ack", "fault_shelve", "fault_unshelve", "fault_clear", "contact_set"):  # faultdesk.py
+            return await self.faults.command(ws, m)
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
             return await self.setup_cmd(ws, m)
+        if cmd == "skillset_edit":  # a persona's or a scenario's skill set (skillview.py): moves nothing
+            return await skillview.edit_cmd(self, ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
+        if cmd in ("nav_go", "nav_follow", "nav_stop", "place_teach", "place_forget") and self.navdesk is not None:
+            return await self.navdesk.command(ws, m)  # Places / the nav task (navdesk.py): the base via the nav lane
+        if cmd in ("factory_run", "factory_cancel"):  # factory jobs on this machine (factorydesk.py): never the robot, never the Thor
+            return await self.factorydesk.command(ws, m)
         if cmd == "look_now":
             return await self.look_now(ws, m)
         if cmd == "skill_play":  # the bench's Play on robot: a rehearsed skill run, the way DRIVE runs (console/bench.py)
@@ -1983,10 +2203,10 @@ class Console:
             finally:
                 self.homing = None
             if not ok:
-                await self.send_all(self.note(f"START refused: {why}", "warn"))
+                await self.refuse(ws, "start", why)
                 return await self.send_all(self.session_msg())
             if motion_gate.state() != s:  # pressed STOP / RESET... while checking
-                return await self.send_all(self.note("START dropped: the gate changed while checking", "warn"))
+                return await self.refuse(ws, "start", "dropped: the gate changed while checking")
             motion_gate.rearm()
             motion_gate.heartbeat()
         elif cmd == "reset":
@@ -2021,6 +2241,12 @@ class Console:
                 self.health.scan_t = 0.0
                 await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
+            retry = bool(m.get("retry"))
+            if retry:  # Retry from the failed step (flow.py): the failed attempt's own picks, never the page's
+                if self.flow.state != ERROR or not self.last_start:
+                    return await self.refuse(ws, cmd, "nothing to retry (no failed start since the console started): "
+                                                      "Start session")
+                m = {**m, **self.last_start}
             persona = str(m.get("persona", ""))
             if persona not in {p["id"] for p in self.personas} or not ID.match(persona):
                 return await self.refuse(ws, cmd, f"unknown persona {persona!r}")
@@ -2067,8 +2293,8 @@ class Console:
                 if self.settings.get("speed", "operator") == "operator":  # loud: the supervised fast default (D1)
                     await self.send_all(self.note(
                         "FAST SPEED (operator only): reaching up to 1.5 rad/s, arm points under 1.0 m/s. Only you, at the "
-                        "console with the e-stop, near the robot. Setup: speed = near for the slow caps.", "warn"))
-            return await self.start_session(persona, sc, arm, tts, table_scene)
+                        "console with the e-stop, near the robot. Robot → Settings: speed = near for the slow caps.", "warn"))
+            return await self.start_session(persona, sc, arm, tts, table_scene, retry=retry)
         await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())
         await self.send_all(self.session_msg())
@@ -2111,15 +2337,26 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     from roplay.runtime.g2.console import bench  # the skill bench: twin runs as subprocesses, Play on robot
 
     bench.install(app, c, origin_ok)
+    skillview.install(app)  # the persona x scenario skill sets (GET; edits are the skillset_edit command)
+    navdesk.install(app, c)  # Places and the nav task: /nav/map, the lane's status to every page (M10)
+    from roplay.runtime.g2.console import rallydesk  # the Rally layout: a stage's live status, its runs (M11, read only)
+
+    rallydesk.install(app, c)
+    from roplay.runtime.g2.console import runsdesk  # Runs: every saved run by day, one run's window + notes (M9, GET only)
+
+    runsdesk.install(app, c, origin_ok)
 
     async def start(app):
         c.boot_gate()
-        app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop, c.arm_loop)]
+        app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop, c.arm_loop,
+                                                          c.navdesk.loop, c.rallydesk.loop)]
 
     async def stop(app):
         for t in app["tasks"]:
             t.cancel()
+        c.factorydesk.close()  # (a factory run this console started stops with it)
         await c.feed.stop("console stopping")
+        c.spine.close()
 
     async def close_clients(app):  # don't hold a restart for open pages (they reconnect)
         for ws in list(c.clients) + [x.ws for x in c.feed.clients]:
@@ -2143,14 +2380,25 @@ def main(argv=None) -> None:
                     help="the home.py pose START needs and RESET drives to")
     ap.add_argument("--fake-feed", action="store_true", help="robot data from feed.py --fake (no GDK: the Mac)")
     ap.add_argument("--data", default=os.environ.get("ROPLAY_DATA", "/data/roplay"))
+    ap.add_argument("--fake-voice", action="store_true",
+                    help="with --fake-feed: a fake voice process walks Start session's steps (fake_voice.py; UI checks)")
     a = ap.parse_args(argv)
+    if a.fake_voice and not a.fake_feed:
+        ap.error("--fake-voice only with --fake-feed (never on a robot)")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [console] %(message)s")
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
     from roplay.runtime.g2.console.feedlink import fake_cmd
 
-    web.run_app(make_app(a.log, a.llm, a.voice_args, a.start_pose, fake_cmd() if a.fake_feed else FEED_CMD, a.data),
-                host="127.0.0.1", port=a.port, print=None, access_log=None,
+    if a.fake_feed:  # the guided clear and contact on / off against the fake robot too (vendor_faults.FakeVendor)
+        faultdesk.fake_cmds()
+
+    app = make_app(a.log, a.llm, a.voice_args, a.start_pose, fake_cmd() if a.fake_feed else FEED_CMD, a.data)
+    if a.fake_voice:
+        from roplay.runtime.g2.console import fake_voice
+
+        fake_voice.install(app["console"], a.log)
+    web.run_app(app, host="127.0.0.1", port=a.port, print=None, access_log=None,
                 shutdown_timeout=2.0)
 
 

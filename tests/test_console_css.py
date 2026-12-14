@@ -54,3 +54,57 @@ def test_the_factory_tabs_own_classes_are_prefixed():
     assert not {c for c in bare if c != "bz" and not c.startswith("bz-")}
     assert not bare & (_used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css")))
 
+
+
+def test_the_chromes_own_classes_are_prefixed():
+    """ui/chrome.css (the v2 chrome, plan console_redesign_1213 M1) loads into the same page: every class it defines on
+    its own is cx-* (or its root, .cx), and no other sheet styles them."""
+    bare = _bare(_read("ui/chrome.css"))
+    assert bare and not {c for c in bare if c != "cx" and not c.startswith("cx-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others
+
+
+def test_the_session_pages_own_classes_are_prefixed():
+    """pages/setup/session.css (the Session stepper, plan console_redesign_1213 M5) loads into the same page: every
+    class it defines on its own is ss-*, and no other sheet styles them."""
+    bare = _bare(_read("pages/setup/session.css"))
+    assert bare and not {c for c in bare if not c.startswith("ss-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others
+
+
+def test_the_palettes_own_classes_are_prefixed():
+    """ui/palette.css (the command palette, plan console_redesign_1213 M7) loads into the same page: every class it
+    defines on its own is pk-* (or its root, .pk), and no other sheet styles them."""
+    bare = _bare(_read("ui/palette.css"))
+    assert bare and not {c for c in bare if c != "pk" and not c.startswith("pk-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others
+
+
+def test_the_live_pages_own_classes_are_prefixed():
+    """pages/operate/live.css (Live's layout bar and task card, plan console_redesign_1213 M8) loads into the same page:
+    every class it defines on its own is lv-* (or its root, .lv), and no other sheet styles them."""
+    bare = _bare(_read("pages/operate/live.css"))
+    assert bare and not {c for c in bare if c != "lv" and not c.startswith("lv-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others
+
+
+def test_the_places_pages_own_classes_are_prefixed():
+    """pages/places/places.css (Places and the nav map, plan console_redesign_1213 M10) loads into the same page: every
+    class it defines on its own is pl-* (or the page root, .pl), and no other sheet styles them."""
+    bare = _bare(_read("pages/places/places.css"))
+    assert bare and not {c for c in bare if c != "pl" and not c.startswith("pl-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others
+
+
+def test_the_runs_pages_own_classes_are_prefixed():
+    """pages/runs/runs.css (Runs, plan console_redesign_1213 M9) loads into the same page: every class it defines on its
+    own is rn-* (or the page root, .rn), and no other sheet styles them."""
+    bare = _bare(_read("pages/runs/runs.css"))
+    assert bare and not {c for c in bare if c != "rn" and not c.startswith("rn-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others

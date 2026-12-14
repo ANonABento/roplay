@@ -18,13 +18,13 @@ export function Llm() {
   }
   const r = s.llmTest
   return (
-    <section className="pane">
-      <div className="ph"><h2>LLM</h2><div className="tools"><span className="hint">The brain for the next Go live · servers run on the robot's GPU</span></div></div>
+    <section className="pane" id="set-brain">
+      <div className="ph"><h2>LLM</h2><div className="tools"><span className="hint">The brain for the next session · servers run on the robot's GPU</span></div></div>
       <div className="stbody" role="radiogroup" aria-label="Brain">{(s.setup.brains || []).map((b: any) => {
         const l = L[b.id], on = b.id === S.brain, ms = M[b.id] || [], cur = S[b.id + '_model']
         const st = b.id === 'echo' ? 'no LLM' : job && job.brain === b.id ? `${job.action}ing ${job.model || ''}…` : l ? (l.ok ? `up · ${run[b.id] || l.model || '?'} · ${l.ms} ms` : 'not running') : '…'
         const how = ({
-          local: 'llama.cpp on ' + (b.url || '').replace(/^https?:\/\//, '') + '. Go live starts it if it is down.',
+          local: 'llama.cpp on ' + (b.url || '').replace(/^https?:\/\//, '') + '. Start session starts it if it is down.',
           edge: 'TensorRT Edge-LLM on ' + (b.url || '').replace(/^https?:\/\//, '') + '. A model the robot has not built yet builds its engines first (can take long; ~60 GB GPU memory for a 27B).',
           echo: 'Repeats what it heard: tests the voice path without an LLM.',
         } as Record<string, string>)[b.id] || ''

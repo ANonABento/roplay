@@ -477,6 +477,12 @@ const hatchHotMat = (): THREE.MeshBasicMaterial => _hatchHot || (_hatchHot = new
 
 /** The unseen space's outer surface: the grid's cells (from its boxes), each face between an unseen cell and
  *  a seen one (or the grid's edge), merged into rectangles per layer (greedy meshing), hatched. One mesh. */
+/** A run's scene (table, bin, items) as its own group, in base_link like setScene's: for a page that draws it in its
+ *  own layer (Runs' replay, where solo leaves setScene's group out). */
+export function sceneLayer(sc: RunScene): THREE.Group {
+  const g = buildScene(sc).group; g.position.z = -FLOOR_TO_BASE_LINK; return g
+}
+
 export function unseenShell(k: KeepoutView, hot = false): THREE.Mesh {
   const geo = shellGeometry(k)
   const m = new THREE.Mesh(geo, hot ? hatchHotMat() : hatchMat()); m.renderOrder = 0

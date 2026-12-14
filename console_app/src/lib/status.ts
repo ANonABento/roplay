@@ -75,7 +75,9 @@ export function preflight(s: State, mode?: string): Item[] {
   const H = s.health, gate = s.gate
   const it = statusItems(s).filter(x => !['Console cost', 'Thor CPU 11–13', 'Motion gate'].includes(x[0]) && (s.session.live || !['Voice loop', 'Voice board'].includes(x[0])))
   const S = s.setup.settings || {}, sp = S.start_pose, pz = (s.setup.poses || {})[sp]
-  it.splice(1, 0, ['Motion gate', !gate ? 'warn' : gate[0] === 'stop' ? 'warn' : 'ok', !gate ? 'open (a task is running)' : gate[0] === 'start' ? 'START: ready' : gate[0] + ' · ' + gate[1]])
+  // (open is the normal state of a live session: not a thing to fix; dogfood 12-14)
+  it.splice(1, 0, ['Motion gate', !gate ? (s.session.live ? 'ok' : 'warn') : gate[0] === 'stop' ? 'warn' : 'ok',
+    !gate ? (s.session.live ? 'open: the session runs' : 'open (a task is running)') : gate[0] === 'start' ? 'START: ready' : gate[0] + ' · ' + gate[1]])
   it.push(['Start pose', pz ? 'ok' : 'bad', pz ? `'${sp}' · saved ${pz.saved || '?'}` : `'${sp}' not saved`])
   if (pz) {
     const w = poseOff(pz.joints)
@@ -86,7 +88,7 @@ export function preflight(s: State, mode?: string): Item[] {
   const b = (s.setup.brains || []).find((x: any) => x.id === bid), bl = (H.llms || {})[bid]
   if (b) it.push(['Brain', b.id === 'echo' ? 'warn' : bl && bl.ok ? 'ok' : b.id === 'local' ? 'warn' : 'bad',
     `${mode === 'tools' ? 'Tool brain: ' : ''}${b.name} · ` + (b.id === 'echo' ? 'no LLM: repeats what it hears' : bl && bl.ok ? `${(H.running || {})[b.id] || bl.model || 'up'} · ${bl.ms} ms`
-      : b.id === 'local' ? 'down · Go live starts it' : "not running · it starts at boot (a few minutes); if it stays down: systemctl --user start roplay-edgellm")])
+      : b.id === 'local' ? 'down · Start session starts it' : "not running · it starts at boot (a few minutes); if it stays down: systemctl --user start roplay-edgellm")])
   if (H.disk) it.push(['Disk', H.disk.free_gb < 1 ? 'bad' : H.disk.free_gb < 5 ? 'warn' : 'ok', `${H.disk.free_gb} GB free · ${H.disk.pct}% used`])
   if (H.gpu) it.push(['GPU temperature', H.gpu.temp > 85 ? 'warn' : 'ok', `${H.gpu.temp}°C`])
   return it.filter(x => x[0] !== 'LLM' && x[0] !== 'Thor GPU')
@@ -96,6 +98,6 @@ export const FIX: Record<string, string> = {
   'Link': 'Check the ssh tunnel (scripts/console.sh).', 'Motion gate': 'STOPPED: RESET drives the arms to the start pose; then START.',
   'Robot data': 'The console restarts the feed by itself; see $ROPLAY_DATA/feed/feed.err.', 'Robot': 'Release the e-stop / clear the error on the robot before START.',
   'Battery': 'Charge before a long session.', 'Base': 'Charger in: unplug it to drive. Task not idle: let the remote / old task end (never loop retries); stuck in 6 (cancelling) or a chassis error / rail off: power-cycle (main switch off ~30 s), see docs/research/base_motion_debug_1208.md.', 'E-stop pedal': 'Pressed: release it (and the arm e-stops) before START. A fault: check the pedal and its cable; until it reads 0 do not rely on it to stop the robot.', 'Start pose': 'Put the arms where they should start and save the pose.', 'Arms at start pose': 'RESET drives them there; START refuses until they are.',
-  'Brain': 'Edge-LLM: systemctl --user start roplay-edgellm on the Thor (log /data/roplay/edgellm/serve.log); else pick another brain.', 'TTS': 'Go live starts it; until then the fallback voice speaks.', 'Disk': 'Free space in $ROPLAY_DATA (sessions/, turns/, logs/).',
-  'GPU temperature': 'Let it cool; check the fan.', 'Voice loop': 'Go live starts it.', 'Voice board': 'Check the voice board link.',
+  'Brain': 'Edge-LLM: systemctl --user start roplay-edgellm on the Thor (log /data/roplay/edgellm/serve.log); else pick another brain.', 'TTS': 'Start session starts it; until then the fallback voice speaks.', 'Disk': 'Free space in $ROPLAY_DATA (sessions/, turns/, logs/).',
+  'GPU temperature': 'Let it cool; check the fan.', 'Voice loop': 'Start session starts it.', 'Voice board': 'Check the voice board link.',
 }

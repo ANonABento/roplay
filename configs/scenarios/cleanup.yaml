@@ -37,6 +37,10 @@ job:
   # added from the scene and the job (roplay.voice.vocab.job_words).
   vocab: []
   hotwords: [put, put it in the bin, clear the table]
+# Skill set (plan console_redesign_1213 f8, M6b): this job's own tools and places; no gesture until one is added here
+# (roplay.skillsets). Enforced in the social session today; the table / counter / rally sessions take it later.
+skills:
+  allow: ["tool:*", "place:*"]
 options:
   brain: tools
   arm: twin                                  # Go live's default; Setup picks twin / real

@@ -1,6 +1,7 @@
 /* The Factory tab's data: the factory's jobs and the library, as the server's read models give them
-   (roplay/factory/view.py, roplay/library/view.py through roplay/runtime/g2/console/browse.py). GET only (lib/http.ts): these pages
-   never send a command, on the safety socket or anywhere else. */
+   (roplay/factory/view.py, roplay/library/view.py through roplay/runtime/g2/console/browse.py). GET only (lib/http.ts); the
+   one exception is Jobs' Run / Retry / Cancel (M11): factory_run / factory_cancel on the console socket, refused on the
+   Thor (console/factorydesk.py), never a robot command. */
 import type { ItemMemory } from '../../world/types'
 
 export const ROUTES = {

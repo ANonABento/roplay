@@ -1,10 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { model } from '../../lib/conv'
-import { useStore } from '../../lib/store'
+import { go, useStore } from '../../lib/store'
 import { onKey } from '../../lib/safety'
 import { statusItems, type Item } from '../../lib/status'
 import { Seg, useTick } from '../../ui/util'
 import { Ramp } from './Ramp'
+import { Settings } from './Settings'
+import { FaultList } from '../../ui/Faults'
 
 const CARDS = ['Link', 'Motion gate', 'Robot data', 'Robot', 'Battery', 'Voice loop', 'LLM', 'Thor GPU', 'Thor CPU 11–13', 'Console cost']
 const hist: Record<string, (number | null)[]> = {}
@@ -45,7 +47,16 @@ function Cards() {
   })}</div>
 }
 
+/** Robot: Settings (every setting the robot runs with) | Health & logs (cards, logs, the speed ramp). */
 export function System() {
+  const tab = useStore(s => s.robotTab)
+  return <div className="screen"><div className="sysmain">
+    <Seg value={tab} onChange={t => go('System', t)} title="Robot" options={[['settings', 'Settings'], ['health', 'Health & logs']]} />
+    {tab === 'settings' ? <Settings /> : <HealthLogs />}
+  </div></div>
+}
+
+function HealthLogs() {
   useStore(s => s.logVersion)
   const logPath = useStore(s => s.logPath)
   const [lvl, setLvl] = useState<'all' | 'warn' | 'error'>('all')
@@ -60,18 +71,20 @@ export function System() {
   useEffect(() => onKey(k => {
     if (k === 'f') { setFollow(f => !f); return true }
     if (k === 'x') { exportLog(); return true }
-    if (k === 'l') { setLvl(v => v === 'all' ? 'warn' : v === 'warn' ? 'error' : 'all'); return true }
+    if (k === 'v') { setLvl(v => v === 'all' ? 'warn' : v === 'warn' ? 'error' : 'all'); return true }
     return false
   }), [])
   const rows = model.log.filter(l => lvl === 'all' || l.lvl === 'error' || (lvl === 'warn' && l.lvl === 'warn')).slice(-1500)
   return (
-    <div className="screen"><div className="sysmain">
+    <>
+      <section className="pane sysfaults" id="faults" data-content-height><div className="ph"><h2>Robot faults</h2><div className="tools"><span className="hint">ISA-18.2: new · acknowledged · gone but not seen · shelved</span></div></div>
+        <div className="cx-fl-dark"><FaultList /></div></section>
       <Cards />
       <div className="sysrow">
       <section className="pane">
         <div className="ph"><h2>Logs</h2><div className="tools">
           <span className="hint mono" title={logPath}>{logPath.split('/').pop()}</span>
-          <Seg value={lvl} onChange={setLvl} title="Level (L)" options={[['all', 'All'], ['warn', 'Warn+'], ['error', 'Errors']]} />
+          <Seg value={lvl} onChange={setLvl} title="Level (V)" options={[['all', 'All'], ['warn', 'Warn+'], ['error', 'Errors']]} />
           <button className="ghost hit" onClick={exportLog}>Export<kbd>X</kbd></button>
           <button className="ghost hit" onClick={() => setFollow(!follow)}>{follow ? 'Following' : 'Paused'}<kbd>F</kbd></button>
         </div></div>
@@ -80,6 +93,6 @@ export function System() {
       </section>
       <Ramp />
       </div>
-    </div></div>
+    </>
   )
 }

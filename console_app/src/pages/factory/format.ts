@@ -1,6 +1,7 @@
 /* The Factory tab's pure helpers: a state's tone, what a card says, and the geometry the drawings need (words and
    numbers: lib/format.ts). Tested in factory.test.ts. */
 import type { Card, Collection, Footprint, JobSummary, Phase, Plan, StageRow } from './api'
+import { words } from '../../lib/format'
 
 /** How a state reads at a glance. A state the page has not met reads as `quiet`, never as good. */
 export type Tone = 'ok' | 'bad' | 'warn' | 'run' | 'quiet'
@@ -82,4 +83,24 @@ const PATH = /^[\w.-]+(\/[\w.*-]+)+$/
  *  card's tags; the path is still in the detail. */
 export function cardLine(card: Pick<Card, 'subtitle' | 'tags'>): string {
   return card.subtitle && !PATH.test(card.subtitle) ? card.subtitle : card.tags.join(' · ')
+}
+
+/* ---- start / retry / cancel (M11; user Q40: twin and GPU jobs, never on the Thor). The server decides
+   (console/factorydesk.py); this is the page's one primary per job and why it is greyed. */
+export interface FactoryRuns { allowed: boolean; why: string | null; max: number; runs: { job: string; stage: string | null; since: number; pid: number; cancelling: boolean }[] }
+export interface JobAct { label: string; stage?: string; blocked: string | null }
+/** The job's primary (Run / Retry from <stage> / none when done), a re-run of the stage on screen, and Cancel. */
+export function jobActions(job: Pick<JobSummary, 'job_id' | 'state' | 'stopped_at' | 'running' | 'stages'>, runs: FactoryRuns | null, picked: string | null):
+  { primary: JobAct | null; rerun: JobAct | null; cancel: boolean } {
+  const mine = runs?.runs.find(r => r.job === job.job_id)
+  if (mine) return { primary: null, rerun: null, cancel: !mine.cancelling }
+  const other = runs?.runs.find(r => r.job !== job.job_id)
+  const block = !runs ? 'not heard from the console yet' : !runs.allowed ? runs.why || 'runs are off here'
+    : job.running ? 'another process is running this job' : other && runs.runs.length >= runs.max ? `${other.job} is running (one at a time): wait or cancel it` : null
+  const allPending = job.stages.every(s => s.state === 'pending')
+  const primary: JobAct | null = job.state === 'done' ? null
+    : job.state === 'needs_human_demos' ? { label: 'Retry', blocked: 'it needs human demos first (teleop recording): a retry stops at the same place' }
+      : { label: allPending ? 'Run' : job.stopped_at ? `Retry from ${words(job.stopped_at)}` : 'Run the rest', blocked: block }
+  const rerun = picked ? { label: `Re-run ${words(picked)} only`, stage: picked, blocked: block } : null
+  return { primary, rerun, cancel: false }
 }

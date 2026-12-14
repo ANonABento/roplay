@@ -1,0 +1,85 @@
+import { describe, expect, it } from 'vitest'
+import { aimYaw, fit, goBlock, inBounds, jobLabel, laneState, nameBlock, normalise, progress, pushTrail, rectCorners, toMap, toPx, TRAIL_MAX, yawPx, type NavMsg } from './navmap'
+
+const B: [number, number, number, number] = [-1.5, -1.5, 1.5, 1.5]
+const live = (x: Partial<NavMsg> = {}): NavMsg => ({ live: true, age_s: 0.1, places: [{ name: 'shelf', pose: [-0.5, 0.9, 1.57], kind: 'station' }], can_follow: false, ...x })
+
+describe('the map maths', () => {
+  it('fits the venue and round-trips a point; +x is up, +y is left', () => {
+    const v = fit(B, 400, 300)
+    const [px, py] = toPx(v, 1, 0.5)
+    expect(px).toBeLessThan(200)  // +y left
+    expect(py).toBeLessThan(150)  // +x up
+    const [x, y] = toMap(v, px, py)
+    expect(x).toBeCloseTo(1); expect(y).toBeCloseTo(0.5)
+    expect(toPx(v, 0, 0)).toEqual([200, 150])  // the venue's centre in the canvas' centre
+  })
+  it('yaw 0 points up the screen, +90 deg to the left', () => {
+    const up = yawPx(0), left = yawPx(Math.PI / 2)
+    expect(up[0]).toBeCloseTo(0); expect(up[1]).toBeCloseTo(-1)
+    expect(left[0]).toBeCloseTo(-1); expect(left[1]).toBeCloseTo(0)
+  })
+  it('a click sets no heading, a drag does', () => {
+    expect(aimYaw([0, 0], [0.01, 0.01])).toBeNull()
+    expect(aimYaw([0, 0], [0, 1])).toBeCloseTo(Math.PI / 2)
+  })
+  it('table corners and bounds', () => {
+    const c = rectCorners([0, 0, 0], 0.6, 1.0)
+    expect(c.map(p => p.map(v => +v.toFixed(2)))).toEqual([[0.3, 0.5], [0.3, -0.5], [-0.3, -0.5], [-0.3, 0.5]])
+    expect(inBounds(B, 1.4, -1.4)).toBe(true); expect(inBounds(B, 1.6, 0)).toBe(false)
+  })
+})
+
+describe('the job', () => {
+  it('labels and progress', () => {
+    expect(jobLabel('go_to:drink shelf')).toBe('go to drink shelf'); expect(jobLabel(null)).toBe('none')
+    const n = live({ job: 'go_to:shelf', since: 100, pose: [0, 0, 0], target: { name: 'shelf', pose: [0, 2, 0] }, start_dist: 4, speed: 0.3 })
+    const p = progress(n, 103)!
+    expect(p.dist).toBeCloseTo(2); expect(p.frac).toBeCloseTo(0.5); expect(p.secs).toBe(3)
+    expect(progress({ ...n, live: false }, 103)).toBeNull()
+    expect(progress({ ...n, job: 'follow', target: null }, 103)!.dist).toBeNull()
+  })
+  it('the lane state never shows a silent lane as OK', () => {
+    expect(laneState(live()).level).toBe('ok')
+    expect(laneState({ ...live(), live: false, age_s: 5 }).word).toBe('no data')
+    expect(laneState({ live: false, age_s: null, places: [], setting: 'off' }).word).toBe('off')
+    expect(laneState({ live: false, age_s: null, places: [], setting: 'on' }).word).toBe('no session')
+    expect(laneState(null).level).toBe('off')
+  })
+})
+
+describe('why a hold-to-go is greyed (mirrors navdesk.go_block)', () => {
+  const ok = { nav: live(), gate: null, homing: null, linkLost: false, place: 'shelf' } as const
+  it('goes only with a live lane, an open gate and a known place', () => {
+    expect(goBlock(ok)).toBeNull()
+    expect(goBlock({ ...ok, linkLost: true })).toMatch(/link/)
+    expect(goBlock({ ...ok, nav: { ...live(), session_arm: 'real' } })).toMatch(/step pad/)
+    expect(goBlock({ ...ok, nav: { ...live(), live: false, age_s: null, setting: 'off' } })).toMatch(/Navigation is off/)
+    expect(goBlock({ ...ok, gate: ['pause', 'x'] })).toMatch(/^PAUSED/)
+    expect(goBlock({ ...ok, gate: ['start', 'x'] })).toMatch(/GO first/)
+    expect(goBlock({ ...ok, gate: undefined })).toMatch(/not known/)
+    expect(goBlock({ ...ok, homing: 'driving the base' })).toMatch(/busy/)
+    expect(goBlock({ ...ok, place: 'moon' })).toMatch(/no place called/)
+    expect(goBlock({ ...ok, place: null })).toMatch(/pick a place/)
+    expect(goBlock({ ...ok, place: null, follow: true })).toMatch(/person tracker/)
+    expect(goBlock({ ...ok, place: null, follow: true, nav: live({ can_follow: true }) })).toBeNull()
+  })
+})
+
+describe('place names', () => {
+  it('matches the server: articles and plurals out, stations are the venue\'s', () => {
+    expect(normalise('The Drink-Shelves!')).toBe('drink shelve')
+    const places = live().places
+    expect(nameBlock('  ', places)).toMatch(/type a name/)
+    expect(nameBlock('the Shelf', places)).toMatch(/venue station/)
+    expect(nameBlock('window', places)).toBeNull()
+    expect(nameBlock('x'.repeat(41), places)).toMatch(/at most/)
+  })
+  it('the trail keeps a step and a cap', () => {
+    const tr: [number, number][] = []
+    pushTrail(tr, [0, 0, 0]); pushTrail(tr, [0.001, 0, 0]); pushTrail(tr, [0.1, 0, 0])
+    expect(tr.length).toBe(2)
+    for (let i = 0; i < TRAIL_MAX + 10; i++) pushTrail(tr, [i, 0, 0])
+    expect(tr.length).toBe(TRAIL_MAX)
+  })
+})

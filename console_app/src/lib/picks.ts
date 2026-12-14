@@ -1,7 +1,8 @@
 /* What the next Go live runs: two choices, the scenario (what the robot does) and the persona (who it
    is), plus the arm (twin / real, for the scenarios that move one) and the voice model, plus Setup's open
-   tab. Kept per laptop (localStorage keys from the retired classic page, so old picks carry over); the
-   arm is not kept: every page load starts on the twin. */
+   tab. Kept per laptop (localStorage keys from the retired classic page, so old picks carry over). The arm is kept
+   too (user 12-13: remembered across reloads; the chrome shows REAL in violet, never red); picking another scenario
+   puts it back to the twin. */
 import { create } from 'zustand'
 import { type Scenario, type State } from './store'
 
@@ -12,7 +13,7 @@ export const shared = {
 
 export type Go = { scenario: string }
 export type Arm = 'twin' | 'real'
-export type Tab = 'sc' | 'per' | 'pre' | 'pose' | 'llm' | 'audio'
+export type Tab = 'sc' | 'per' | 'pre' | 'skills'  // the Session page's side sheet ('pre': none); 'skills': the skill-set drawer (M6b)
 interface Picks { persona: string | null; go: Go; arm: Arm; tts: string; tab: Tab; accentN: number; copyN: number }
 
 /** The scenarios that move an arm: Go live asks twin or real. */
@@ -24,10 +25,10 @@ const OLD_ROLE: Record<string, string> = { default: 'default', fast_food_counter
 export const scenarioOf = (scenario?: string | null, role?: string | null): string | null =>
   scenario && scenario !== 'live' ? OLD_SCENARIO[scenario] || scenario : role ? OLD_ROLE[role] || role : null
 const keptGo = (g: any): Go => ({ scenario: scenarioOf(g?.scenario, g?.role) || 'fast_food' })
-const keptTab = (t: any): Tab => t === 'role' ? 'sc' : t
+const keptTab = (t: any): Tab => t === 'role' ? 'sc' : t === 'sc' || t === 'per' || t === 'skills' ? t : 'pre'
 
 export const usePicks = create<Picks>(() => ({
-  persona: shared.get('persona', null), go: keptGo(shared.get('go', null)), arm: 'twin',
+  persona: shared.get('persona', null), go: keptGo(shared.get('go', null)), arm: shared.get<Arm>('arm', 'twin') === 'real' ? 'real' : 'twin',
   tts: '1.7b', tab: keptTab(shared.get('setuptab', 'pre')), accentN: 0, copyN: 0,
 }))
 export const picks = {
@@ -39,9 +40,9 @@ export const picks = {
   /** Use a scenario for Go live (the persona stays as picked; the arm goes back to the twin). */
   use(id: string) {
     const go: Go = { scenario: id }
-    usePicks.setState({ go, arm: 'twin' }); shared.set('go', go)
+    usePicks.setState({ go, arm: 'twin' }); shared.set('go', go); shared.set('arm', 'twin')
   },
-  arm(a: Arm) { usePicks.setState({ arm: a }) },
+  arm(a: Arm) { usePicks.setState({ arm: a }); shared.set('arm', a) },
   accent(id: string, c: string) { shared.set('accent:' + id, c); usePicks.setState(s => ({ accentN: s.accentN + 1 })) },
 }
 

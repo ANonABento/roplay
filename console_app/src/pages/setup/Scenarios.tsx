@@ -22,11 +22,11 @@ function Detail({ sc }: { sc: Scenario }) {
   return (
     <aside className="hero" style={{ ['--a' as any]: 'var(--ink)' }}>
       <div className="hhead"><div className="av sq">{(sc.name || '?')[0]}</div>
-        <div style={{ minWidth: 0 }}><h3>{sc.name}</h3><div className="tags"><span className="tagp">{sc.id}</span>{picked && <span className="tagp live">picked for Go live</span>}</div></div></div>
+        <div style={{ minWidth: 0 }}><h3>{sc.name}</h3><div className="tags"><span className="tagp">{sc.id}</span>{picked && <span className="tagp live">picked for the next session</span>}</div></div></div>
       <div className="hbody">
         {sc.error && <div className="note warn">{sc.error}</div>}
         {!!sc.summary && <div>{String(sc.summary)}</div>}
-        <div className="hacts"><button className="btn pri hit" disabled={picked || busy || !!sc.error} onClick={() => picks.use(sc.id)}>{picked ? 'Picked' : 'Use for Go live'}</button>
+        <div className="hacts"><button className="btn pri hit" disabled={picked || busy || !!sc.error} onClick={() => picks.use(sc.id)}>{picked ? 'Picked' : 'Use for the next session'}</button>
           <span className="hint">with {p ? short(p.name) : 'the picked persona'} (Persona tab){arm ? ', the arm picked on the bar below' : ''}</span></div>
         {!sc.error && <div className="hcols">
           <div className="hsec"><h4>The job<small>what the brain gets</small></h4><div className="dkv">
@@ -40,7 +40,7 @@ function Detail({ sc }: { sc: Scenario }) {
             {menu.length ? <table className="tbl"><tbody><tr><th>Word</th><th>What the camera calls it</th><th>Kept at</th></tr>
               {menu.map(([k, v]) => <tr key={k}><td className="m">{k}</td><td>{v}</td>
                 <td className="m">{Object.entries(j.stations || {}).filter(([, l]) => l === v).map(([st]) => st).join(', ') || '—'}</td></tr>)}</tbody></table>
-              : <span className="hint">{sc.id === 'cleanup' ? "What's on the table: filled from the table scene at Go live." : 'None: talk only.'}</span>}</div>
+              : <span className="hint">{sc.id === 'cleanup' ? "What's on the table: filled from the table scene at Start session." : 'None: talk only.'}</span>}</div>
           {Object.keys(j.actions || {}).length > 0 && <div className="hsec"><h4>Its own actions</h4><div className="dkv">
             {Object.entries(j.actions || {}).map(([k, v]) => <Fragment key={k}><span className="mono">{k}</span><b>{v}</b></Fragment>)}</div></div>}
           {j.rules && <div className="hsec"><h4>Working rules<small>for the tool brain</small></h4><Prose text={j.rules} /></div>}
@@ -67,7 +67,7 @@ function Detail({ sc }: { sc: Scenario }) {
                 onKeyDown={e => { e.stopPropagation(); const t = e.currentTarget; if (e.key === 'Enter' && t.value.trim()) { send({ cmd: 'words', scenario: sc.id, add: [t.value.trim()] }); t.value = '' } }} />
             </div>
             <span className="hint">Biases speech-to-text toward these words; they light up in chat when heard. Edits apply to this scenario, every persona. Dashed: added here. The rest is the file (configs/scenarios/{sc.id}.yaml).</span></div>
-          {(sc.tests || []).length > 0 && <div className="hsec"><h4>Scripted tests<small>sim and bench only, not Go live</small></h4>
+          {(sc.tests || []).length > 0 && <div className="hsec"><h4>Scripted tests<small>sim and bench only, not in a session</small></h4>
             {(sc.tests || []).map(t => <div key={t.test_id} style={{ marginBottom: 8 }}>
               <div><b className="m">{t.test_id}</b>{t.persona ? <span className="hint"> · written for {t.persona}</span> : null}{t.summary ? <span> · {t.summary}</span> : null}</div>
               {Object.keys(t.scene || {}).length > 0 && <div className="hint">{sceneText(t.scene)}</div>}
