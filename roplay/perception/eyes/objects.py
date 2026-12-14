@@ -171,6 +171,8 @@ class ObjectView:
     scenery: List[Tuple[SeenObject, str]] = field(default_factory=list)  # seen, not items (eyes/tidy.py): why
     tidy_note: Dict[str, Any] = field(default_factory=dict)  # what tidy merged and set aside
     checks: List[Dict[str, Any]] = field(default_factory=list)  # the look's self-checks (eyes/checks.py)
+    zoom: Any = None  # (encoding, (u0, v0, u1, v1)) of the zoomed crop find's text head also reads (_zoom), once made
+    zoom_tried: bool = False
 
     def get(self, oid: str) -> SeenObject:
         return next(o for o in self.objects if o.oid == oid)
@@ -1226,6 +1228,14 @@ RELATIONS = re.compile(r"\b(left of|right of|next to|behind|in front of|beside|n
 TIE = 0.15  # two candidates closer than this in score: ask, don't guess
 
 
+# SAM 3's text head also reads a zoomed crop around the objects (12-13, docs/research/eyes_naming_1213.md). It sees
+# the 640 x 400 head image resized to 1008 x 1008, where an item is ~25 px: on the crop (the VLM's crop, grown to the
+# frame's shape so nothing is stretched more than the frame) the same model found the toy mushroom in 9 of 16 phrases
+# instead of 1, the flashlight 12 of 32 instead of 0, and no more things that aren't there (both keyed sets).
+ZOOM_TEXT = True
+ZOOM_GAIN = 1.4  # zoom only when the crop's sides are at most 1 / this of the frame's (else the frame is the crop)
+
+
 LINKS = {"on", "at", "to", "in", "of", "side", "hand", "most"}  # 'the can on the right', 'on the left-hand side': no noun
 
 
@@ -1262,7 +1272,7 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
     far: Dict[str, float] = {}  # what the words name among the things set aside as out of reach: oid -> score
     if noun:
         H, W = ov.scene.frames.color.shape[:2]
-        for m in seg.text(ov.enc, noun):
+        for m in _text_masks(ov, seg, noun):
             best, biou = None, 0.0
             for o in pool:
                 j = max(_iou(o.mask, m.mask), _contains(m.mask, o.mask) * 0.9)
@@ -1338,6 +1348,54 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
         return hits
     hits = sorted((Hit(k, v[0], v[1]) for k, v in scored.items()), key=lambda h: -h.score)
     return [h for h in hits if h.score >= hits[0].score - TIE]
+
+
+def _zoom(ov: ObjectView, seg: Segmenter):
+    """(encoding, (u0, v0, u1, v1)) of a crop around the look's objects (within reach and out of it) for the text head,
+    or None (off, a stand-in segmenter, no objects, or the crop is most of the frame). Made once per look, on the first
+    phrase (kept on `ov`): one more image encoding per look."""
+    if ov.zoom_tried:
+        return ov.zoom
+    ov.zoom_tried = True
+    if not (ZOOM_TEXT and getattr(seg, "zoom_text", False) and ov.scene is not None):
+        return None
+    objs = [o for o in ov.objects if o.label != "bin" and o.mask is not None and o.mask.any()]
+    objs += [o for o, why in ov.scenery if why == "out of reach" and o.mask is not None and o.mask.any()]
+    if not objs:
+        return None
+    from roplay.perception.eyes.vlm import _crop_box
+
+    color = ov.scene.frames.color
+    H, W = color.shape[:2]
+    u0, v0, u1, v1 = _crop_box(ov, objs)
+    w, h = u1 - u0, v1 - v0
+    if w * H > h * W:  # no more stretched than the frame (the model squares both): grow the shorter side
+        h = min(H, int(math.ceil(w * H / W)))
+    else:
+        w = min(W, int(math.ceil(h * W / H)))
+    cu, cv = (u0 + u1) / 2, (v0 + v1) / 2
+    u0 = int(min(max(round(cu - w / 2), 0), W - w))
+    v0 = int(min(max(round(cv - h / 2), 0), H - h))
+    if w * ZOOM_GAIN > W or h * ZOOM_GAIN > H:
+        return None
+    ov.zoom = (seg.encode(np.ascontiguousarray(color[v0:v0 + h, u0:u0 + w])), (u0, v0, u0 + w, v0 + h))
+    return ov.zoom
+
+
+def _text_masks(ov: ObjectView, seg: Segmenter, noun: str) -> List[Mask]:
+    """The text head's masks for `noun`, best first: on the whole frame and on the zoomed crop (_zoom), its masks put
+    back in the frame. The same thing found in both comes back twice: find keeps the better score per object."""
+    out = list(seg.text(ov.enc, noun))
+    z = _zoom(ov, seg)
+    if z is not None:
+        enc, (u0, v0, u1, v1) = z
+        H, W = ov.scene.frames.color.shape[:2]
+        for m in seg.text(enc, noun):
+            big = np.zeros((H, W), bool)
+            big[v0:v1, u0:u1] = m.mask
+            b = m.box
+            out.append(Mask(big, m.score, (b[0] + u0, b[1] + v0, b[2] + u0, b[3] + v0), m.label))
+    return sorted(out, key=lambda m: -m.score)
 
 
 def _far_named(ov: ObjectView, m) -> Optional[Tuple[str, float]]:

@@ -66,6 +66,8 @@ class MlxSam3:
     """SAM 3 on Apple Silicon (mlx-vlm, `mlx-community/sam3-8bit`). For development on saved looks;
     the robot runs the TensorRT engine behind the same calls."""
 
+    zoom_text = True  # an image model: its text head may run on a crop of the frame too (objects.find, 12-13)
+
     def __init__(self, repo: Optional[str] = None):  # default: configs/models.yaml (mlx-community/sam3-8bit)
         from mlx_vlm.models.sam3.generate import Sam3Predictor
         from mlx_vlm.models.sam3.processing_sam3 import Sam3Processor
@@ -183,6 +185,7 @@ class TorchSam3:
 
     SIDE = 1008
     TEXT_LEN = 32
+    zoom_text = True  # an image model: its text head may run on a crop of the frame too (objects.find, 12-13)
 
     def __init__(self, path: Optional[str] = None, device: Optional[str] = None, dtype=None, head_dtype=None):
         import torch

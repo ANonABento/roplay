@@ -125,3 +125,53 @@ def test_the_asking_words_are_not_the_things_name():
     assert _noun(_words("grab the red can")) == (None, "red can")
     assert _noun(_words("bring me the cup please")) == (None, "cup")
     assert _noun(_words("the can")) == (None, "can")  # a can is a thing, not a verb here
+
+
+def test_the_text_head_also_reads_a_zoomed_crop_and_its_mask_comes_back_in_the_frame():
+    """A model that finds the item only on the zoomed crop (as SAM 3 with the toy mushroom): find maps the crop's
+    mask back into the frame and picks that object. One crop encoding per look, whatever the phrases."""
+    from roplay.perception.eyes.objects import find
+    from roplay.perception.eyes.segment import Mask
+
+    ov, _ = replay_look(LOOK)
+    ov.scenery = []  # (this look's clutter out of reach spans most of the frame: no zoom with it, ZOOM_GAIN)
+    near = next(o for o in ov.objects if o.label != "bin")
+    H, W = ov.scene.frames.color.shape[:2]
+
+    class Zoomed:
+        zoom_text = True
+        encoded = []
+
+        def encode(self, rgb):
+            self.encoded.append(rgb.shape[:2])
+            return {"shape": rgb.shape[:2]}
+
+        def text(self, enc, phrase, threshold=0.3):
+            if enc is ov.enc or enc["shape"] == (H, W):
+                return []  # the whole frame: nothing
+            (u0, v0, u1, v1) = ov.zoom[1]
+            return [Mask(near.mask[v0:v1, u0:u1].copy(), 0.7, (0, 0, 0, 0), phrase)]
+
+    seg = Zoomed()
+    (h,) = find(ov, seg, "the toy")
+    assert h.oid == near.oid
+    (u0, v0, u1, v1) = ov.zoom[1]
+    assert (u1 - u0) < W and (v1 - v0) < H
+    assert abs((u1 - u0) / (v1 - v0) - W / H) < 0.05  # no more stretched than the frame
+    find(ov, seg, "the other toy")
+    assert len(seg.encoded) == 1
+
+
+def test_a_stand_in_segmenter_is_never_asked_for_a_crop():
+    from roplay.perception.eyes.objects import find
+
+    ov, _ = replay_look(LOOK)
+
+    class Plain:
+        def encode(self, rgb):
+            raise AssertionError("no crop for a stand-in")
+
+        def text(self, enc, phrase, threshold=0.3):
+            return []
+
+    assert find(ov, Plain(), "the toy") == [] and ov.zoom is None

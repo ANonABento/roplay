@@ -205,7 +205,9 @@ def test_a_superquadric_longer_than_the_box_footprint_is_the_corner_on_box(monke
     import roplay.perception.eyes.superquadric as SQ
 
     cx, cy = 0.88, -0.2
+    state = RNG.bit_generator.state  # the module's points generator: the other tests' points stay what they were
     p = _box_seen(cx, cy, 0.056, 0.056, 0.2)
+    RNG.bit_generator.state = state
     monkeypatch.setattr(SQ, "fit_superquadric", _sq_stub((0.057, 0.072, 0.055)))
     f = fit_shape(p, TABLE, EYE, edge_px=O.EDGE_PX, depth_fx=FX, box_edge_px=0.0, superquadric=True,
                   rim_edge_px=O.RIM_EDGE_PX)
