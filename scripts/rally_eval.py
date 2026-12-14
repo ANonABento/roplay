@@ -264,6 +264,11 @@ def one_seed_lowcap(args):
         import roplay.rally.twin as _tw
 
         _tw.PADDLE_STEP_FIX = False
+    if a.get("link_limit") is not None:  # 12-14 (twin): the robot's link-point limit as RealG2 enforces it for an
+        # operator-only play (its mirror's measure, no paddle body; the rally Drive clips each tick to 0.98 of it)
+        from roplay.rally.robot_play import use_robot_link_limit
+
+        use_robot_link_limit(tw.robot, float(a["link_limit"]))
     tw.rally_mode, tw.rally_spread = True, a["spread"]
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
@@ -870,6 +875,9 @@ def main():
     ap.add_argument("--params", default=None, help="BallParams JSON for the spin predictor")
     ap.add_argument("--lever", type=float, default=None, help="planner push pre-screen, m/s per rad/s (swing.LEVER, default 0.6)")
     ap.add_argument("--max-hits", type=int, default=8)
+    ap.add_argument("--link-limit", type=float, default=None, help="lowcap mode, twin (12-14): the robot's link-point "
+                    "limit (m/s) as RealG2 enforces it in an operator-only play (profile operator_link_speed_m_s, 1.0); "
+                    "default: none (the twin's raised-cap runs drop it)")
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: <= 3)")
     ap.add_argument("--out", default="out/ping_pong/rally_eval.json")
     a = vars(ap.parse_args())
