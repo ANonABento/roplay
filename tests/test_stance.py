@@ -381,6 +381,7 @@ def test_a_pick_lift_blocked_overhead_is_cut_to_what_clears_never_under_the_floo
     """12-13 shelf drink: the 12 cm straight lift put the wrist camera within 13-17 mm of the deck above (the gate's
     gap: 20). A pick grip whose way in is clear lifts only as high as stays clear (clear_options(min_lift=)), never
     under min_lift; without min_lift (places, drops, pushes) or with no room even for min_lift it is dropped."""
+    from roplay.motion.ik import PLAN_SLACK
     from roplay.motion.stance import PICK_LIFT_MIN, clear_options, pick_options
 
     class Ceiling:  # a stand-in ghost world: anything at or above z_top is too close
@@ -401,5 +402,8 @@ def test_a_pick_lift_blocked_overhead_is_cut_to_what_clears_never_under_the_floo
     for opt in o:
         g, up = opt.waypoints[1].pos, opt.waypoints[2].pos
         assert np.allclose(up[:2], g[:2]) and PICK_LIFT_MIN <= up[2] - g[2] < 0.07
+        # ... and keeps the planners' slack over the ghost's gap under what is overhead (the arm check's COLLISION_GAP:
+        # cut to the ghost's gap exactly, the wrist camera sat 21 mm from the deck above and the arm check refused it)
+        assert up[2] - g[2] <= 0.07 - PLAN_SLACK + 1e-9
     assert clear_options(opts(), Ceiling(grasp_z + 0.07), (0.0, 0.0, 0.0), 0.0)[0] == []  # no min_lift: as before
     assert clear_options(opts(), Ceiling(grasp_z + 0.02), (0.0, 0.0, 0.0), 0.0, min_lift=PICK_LIFT_MIN)[0] == []

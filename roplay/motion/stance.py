@@ -972,7 +972,12 @@ def _tip_back(opt: GripOption, clearance, base_pose, base_z: float, R, item, rid
 
 
 def _cut_lift(opt: GripOption, clearance, poses, rise: float, min_lift: float, item, ride) -> Optional[float]:
-    """The highest straight lift in [min_lift, rise) whose sweep is clear (the way in clear too), else None."""
+    """The highest straight lift in [min_lift, rise) whose sweep is clear (the way in clear too), less the planners'
+    slack over the gate's gap (ik.PLAN_SLACK: the arm's own check keeps COLLISION_GAP), never under min_lift; else
+    None. (A lift cut to exactly the ghost's gap put the wrist camera 21 mm from the deck above, and the arm check's
+    23 mm refused the grip; straight down from under a deck, each mm lower is a mm more gap.)"""
+    from roplay.motion.ik import PLAN_SLACK
+
     z = np.array([0.0, 0.0, 1.0])
 
     def clear(h: float) -> bool:
@@ -985,7 +990,7 @@ def _cut_lift(opt: GripOption, clearance, poses, rise: float, min_lift: float, i
     for _ in range(LIFT_CUT_STEPS):
         mid = 0.5 * (lo + hi)
         lo, hi = (mid, hi) if clear(mid) else (lo, mid)
-    return lo
+    return max(min_lift, lo - PLAN_SLACK)
 
 
 # --- the whole thing for one item ---------------------------------------------------------
