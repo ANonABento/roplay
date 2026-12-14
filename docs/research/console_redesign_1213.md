@@ -621,6 +621,26 @@ All of this is twin and fake-data work. The robot checks (dead-man from the new 
   the drawer (the session knows its map only once it runs), the twin-run preview at the session's speed in the drawer
   (it plays the saved tape), the robot-day checks.
 
+**Done 12-14 (chain step m10, branch `console-v2`; report `~/roplay_agents/console_m10_REPORT.md`):**
+- **M10** `49d0cf1`: Places (P) + the Nav Live layout. The twin nav lane and the console talk through a status file and a
+  command inbox on tmpfs (`navigation/nav_link.py`: 5 Hz while driving, 1 Hz idle; a closed gate stops the base below the
+  tools; a command from before the lane or older than 2 s never runs); `console/navdesk.py` (`GET /nav/map` = the twin
+  venue until relocalisation is checked, Q34; `nav_go` / `nav_follow` leased, `nav_stop` from any page, `place_teach` /
+  `place_forget`; refused with why and fix: real arm has no driver, no lane, busy, gate, unknown place; the lane's own no
+  and a blocked drive are refusals too; owner chip `nav: …`); places taught by clicking the map (drag to aim) or by voice,
+  kept per map in `$ROPLAY_DATA/places/`; hold-to-go, Follow me, Stop base, the step pad kept (Q35-37); Robot → Settings →
+  Navigation on / off. A base job pushes the Nav layout (the map over the world). `console_ui_check --places` (real twin lane).
+- **M11a** `f9b4d27`: the Rally Live layout (stages started by script, Q39): from above and the side, the ball's flight,
+  its prediction, the planned stroke, the paddle; the person watch, the clearances, the pass lines live then the newest
+  runs (`summary.json`, read only); `g2/rally_status.py` is the publisher contract (the stage-script hook is a proposal in
+  the report: rally code not edited); NOT PASSED / a rally-gate refusal is a refusal event. `--rally` with `fake_rally`.
+- **M11b** `687d409`: Factory Run / Retry from the failed stage / Re-run a stage / Cancel (Q40;
+  `console/factorydesk.py`: the factory's own CLI at nice 10, one at a time, SIGTERM then SIGKILL, refused on the Thor).
+  `--factory`.
+- **M11c** `065db74`: one calm dark-grey theme on every page (Q43, ISA-101); Navigation's control on Robot → Settings.
+- Not yet: the vendor map / relocalisation / dock (robot), Follow in sessions (no person source), the rally hook in the
+  stage scripts and console-started stages, factory new-job / intake / teleop / episodes, `seq` on motion commands, M9 Runs.
+
 ---
 
 ## (j) Questions for the user
