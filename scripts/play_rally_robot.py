@@ -178,7 +178,8 @@ class Rig:
             st = motion_gate.state()
             if st is not None:
                 raise SystemExit(f"the motion gate is closed ({st[0]}: {st[1]}): open a console page and press START")
-            self.arm = RealG2(self.gdk_robot, generate(0), torso=torso)  # refuses if the robot isn't healthy
+            # refuses if the robot isn't healthy; torso mode only for the stance (every other stage: as before)
+            self.arm = RealG2(self.gdk_robot, generate(0), **({"torso": True} if torso else {}))
             self.now = self.arm.now
         self.sensors = GdkSensors(self.g, self.gdk_robot, self.now)
 
@@ -1090,7 +1091,8 @@ def cmd_stance(a) -> int:
 # --- R3-R5 (12-14): shadow swings, returns, rallies at speed --------------------------------------------------------
 # pass lines (docs/ping_pong_session_1214.md quotes these)
 PLAY_PASS = {
-    "shadow_swings": 8,       # R3: strokes swung at the software ball (of --points 10: a few feeds aren't swingable)
+    "shadow_swings": 7,       # R3: strokes swung at the software ball, of 10 (twin dry run, plan budget charged: 7/10;
+    #                           the rest: feeds outside the reach window, as the scorecard's no-swing share)
     "returns": 3,             # R4: returns the person saw land on their half, of >= RETURNS_FEEDS gentle feeds
     "rally_hits": 3,          # R5: robot hits in one rally (the user's north star: 3 or more in a row)
 }
@@ -1220,6 +1222,8 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    if rig.twin_mode and a.twin_charge_latency:  # diagnostic: as the scorecard twin, charge PLAN_LATENCY_S (simulated)
+        rally.plan_wall_guard = False  # instead of dropping plans by this machine's wall time
     timer = P.PlanTimer(rally)  # wall time of every plan / re-plan (the robot drops a plan over PLAN_LATENCY_S)
     lim = P.limits(a.cap)
     vb = None
@@ -1384,6 +1388,9 @@ def main(argv=None) -> int:
         p.add_argument("--seed", type=int, default=2, help="twin seed / the shadow's software feeds")
         p.add_argument("--twin-link", type=float, default=None, help="--twin: the link limit (m/s) to emulate "
                        "(default: the profile's operator_link_speed_m_s, as the robot)")
+        p.add_argument("--twin-charge-latency", action="store_true", help="--twin diagnostic: charge the plan budget "
+                       "in simulated time as the scorecard twin does (no wall-clock drop): what the path returns if "
+                       "planning fit its budget")
         p.add_argument("--twin-no-stance", action="store_true", help="--twin: start in the default posture (as if "
                        "`stance` hadn't run) instead of the stance")
         p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")

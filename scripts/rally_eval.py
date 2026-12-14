@@ -264,6 +264,11 @@ def one_seed_lowcap(args):
         import roplay.rally.twin as _tw
 
         _tw.PADDLE_STEP_FIX = False
+    if a.get("plan_latency") is not None:  # 12-14 (twin): the plan budget the twin charges (rally_play.PLAN_LATENCY_S,
+        # 0.05): a planner running beside the control loop that takes this long (the robot path's measured compute)
+        import roplay.rally.rally_play as _rp
+
+        _rp.PLAN_LATENCY_S = float(a["plan_latency"])
     if a.get("link_limit") is not None:  # 12-14 (twin): the robot's link-point limit as RealG2 enforces it for an
         # operator-only play (its mirror's measure, no paddle body; the rally Drive clips each tick to 0.98 of it)
         from roplay.rally.robot_play import use_robot_link_limit
@@ -875,6 +880,8 @@ def main():
     ap.add_argument("--params", default=None, help="BallParams JSON for the spin predictor")
     ap.add_argument("--lever", type=float, default=None, help="planner push pre-screen, m/s per rad/s (swing.LEVER, default 0.6)")
     ap.add_argument("--max-hits", type=int, default=8)
+    ap.add_argument("--plan-latency", type=float, default=None, help="lowcap mode, twin (12-14): the plan budget (s) "
+                    "the twin charges in simulated time (default rally_play.PLAN_LATENCY_S 0.05)")
     ap.add_argument("--link-limit", type=float, default=None, help="lowcap mode, twin (12-14): the robot's link-point "
                     "limit (m/s) as RealG2 enforces it in an operator-only play (profile operator_link_speed_m_s, 1.0); "
                     "default: none (the twin's raised-cap runs drop it)")

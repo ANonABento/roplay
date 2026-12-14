@@ -1,0 +1,527 @@
+{
+ "date": "2026-12-14",
+ "step": "robot (2 of 4)",
+ "base": "scripts/rally_scorecard_base.sh = s1_base_H3, 10 seeds x 30, cap 1.5",
+ "cells": {
+  "s1_base_H3": {
+   "what": "base: no link limit (twin)",
+   "gentle": 0.573,
+   "dm": 0.46
+  },
+  "s2_link1.0": {
+   "what": "robot link limit 1.0 m/s (today's operator_link_speed_m_s)",
+   "gentle": 0.237,
+   "dm": 0.253
+  },
+  "s2_link1.5": {
+   "what": "link 1.5 m/s",
+   "gentle": 0.56,
+   "dm": 0.483
+  },
+  "s2_link2.0": {
+   "what": "link 2.0 m/s",
+   "gentle": 0.573,
+   "dm": 0.46
+  },
+  "s2_link1.5_lat0.26": {
+   "what": "link 1.5 + plan budget 0.26 s (async planning at today's compute)",
+   "gentle": 0.377,
+   "dm": 0.267
+  }
+ },
+ "paired_vs_base": {
+  "s2_link1.0": {
+   "gentle": "-33.7 (3.1)",
+   "dm": "-20.7 (3.0)"
+  },
+  "s2_link1.5": {
+   "gentle": "-1.3 (2.1)",
+   "dm": "+2.3 (3.7)"
+  },
+  "s2_link2.0": {
+   "gentle": "+0.0 (0.0)",
+   "dm": "+0.0 (0.0)"
+  },
+  "s2_link1.5_lat0.26": {
+   "gentle": "-19.7 (3.4)",
+   "dm": "-19.3 (2.8)"
+  }
+ },
+ "link_probe": {
+  "workers": 3,
+  "ticks": 20000,
+  "limit_m_s": 1.0,
+  "max_m_s": 2.0019704232754365,
+  "p99_m_s_worst": 1.6366649520304546,
+  "ticks_over": 1334,
+  "strokes": 102,
+  "strokes_over": 74,
+  "share_strokes_over": 0.725
+ },
+ "twin_dry_run": {
+  "20261214_025036_sensors": {
+   "pass": true,
+   "lines": {
+    "table_found": {
+     "ok": true,
+     "value": "sides seen (True, True), end line rms 0.6 mm"
+    },
+    "table_repeat": {
+     "ok": true,
+     "value": "5/5 single looks fit; worst 0.2 cm / 0.08 deg"
+    },
+    "pairs_per_s": {
+     "ok": true,
+     "value": 30.1
+    },
+    "unpaired_frac": {
+     "ok": true,
+     "value": 0.0
+    },
+    "track_ms_p90": {
+     "ok": true,
+     "value": 8.7
+    },
+    "found_in_flight": {
+     "ok": true,
+     "value": {
+      "frac": 0.942,
+      "flights": 15
+     }
+    },
+    "false_person_frac": {
+     "ok": true,
+     "value": 0.0
+    },
+    "person_seen": {
+     "ok": true,
+     "value": "nearest 0.93 m"
+    },
+    "table_drift": {
+     "ok": true,
+     "value": "0.2 cm / 0.07 deg"
+    },
+    "watch_ms_p90": {
+     "ok": true,
+     "value": 3.0
+    }
+   }
+  },
+  "20261214_025036_setup": {
+   "pass": false,
+   "lines": {
+    "table_found": {
+     "ok": true,
+     "value": "end line from 68 points; sides seen right True left True; net moved it -0.2 cm"
+    },
+    "placement": {
+     "ok": false,
+     "value": "pose {'x': -2.319, 'y': 0.033, 'yaw': -0.129}, move {'fwd': 0.146, 'left': 0.288, 'turn_left_deg': 7.412}"
+    },
+    "table_height": {
+     "ok": true,
+     "value": "0.761 m (crouch +0.1 cm), net 0.15290493865891222"
+    },
+    "reach": {
+     "ok": false,
+     "value": {
+      "zones": {},
+      "n": 0,
+      "span_m": 0.0,
+      "ok": false
+     }
+    },
+    "view": {
+     "ok": true,
+     "value": "head {'idx11_head_joint1': 0.138, 'idx13_head_joint3': 0.139}; can't see nothing"
+    },
+    "time": {
+     "ok": true,
+     "value": {
+      "looks_s": 1.09,
+      "fit_s": 0.21,
+      "stance_s": 0.12,
+      "head_s": 0.23,
+      "reach_s": 0.63,
+      "total_s": 2.3
+     }
+    }
+   }
+  },
+  "20261214_025036_stance": {
+   "pass": true,
+   "lines": {
+    "table_found": {
+     "ok": true,
+     "value": "sides seen (True, True), end line rms 0.6 mm"
+    },
+    "table_repeat": {
+     "ok": true,
+     "value": "5/5 single looks fit; worst 0.2 cm / 0.08 deg"
+    },
+    "paddle_vs_table": {
+     "ok": true,
+     "value": 0.394
+    },
+    "stance_reached": {
+     "ok": true,
+     "value": 0.0006
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_025039_returns": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "returns": {
+     "ok": false,
+     "value": "0/10 landed on the person's half"
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 204,
+      "plans": 204,
+      "p50": 168.8,
+      "p90": 279.4,
+      "max": 340.8
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "never over the table (3461 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.197
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_025039_shadow": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "shadow_swings": {
+     "ok": false,
+     "value": "0/10"
+    },
+    "stop: word mid-swing": {
+     "ok": true,
+     "value": {
+      "outcome": "aborted",
+      "abort": "voice_stop_word",
+      "settle_s": 0.0
+     }
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 310,
+      "plans": 310,
+      "p50": 57.2,
+      "p90": 295.9,
+      "max": 473.9
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "never over the table (3511 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.197
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_025040_rally": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "rally_hits": {
+     "ok": false,
+     "value": "best rally 0 robot hits"
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 133,
+      "plans": 133,
+      "p50": 180.8,
+      "p90": 292.4,
+      "max": 339.5
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "never over the table (2451 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.197
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_030254_shadow": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "shadow_swings": {
+     "ok": false,
+     "value": "0/5"
+    },
+    "stop: word mid-swing": {
+     "ok": true,
+     "value": {
+      "outcome": "aborted",
+      "abort": "voice_stop_word",
+      "settle_s": 0.0
+     }
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 134,
+      "plans": 134,
+      "p50": 144.4,
+      "p90": 260.1,
+      "max": 298.1
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "never over the table (1828 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.197
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_030327_rally": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "rally_hits": {
+     "ok": true,
+     "value": "best rally 4 robot hits"
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 257,
+      "plans": 109,
+      "p50": 163.9,
+      "p90": 333.0,
+      "max": 1043.0
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "0.194 (3947 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.124
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_030327_returns": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "returns": {
+     "ok": true,
+     "value": "5/10 landed on the person's half"
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 148,
+      "plans": 32,
+      "p50": 48.4,
+      "p90": 318.6,
+      "max": 562.0
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "0.231 (5479 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.143
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  },
+  "20261214_030327_shadow": {
+   "pass": false,
+   "lines": {
+    "speed": {
+     "ok": true,
+     "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)"
+    },
+    "table": {
+     "ok": true,
+     "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)"
+    },
+    "no_faults": {
+     "ok": true,
+     "value": 0
+    },
+    "shadow_swings": {
+     "ok": false,
+     "value": "7/10"
+    },
+    "stop: word mid-swing": {
+     "ok": true,
+     "value": {
+      "outcome": "aborted",
+      "abort": "voice_stop_word",
+      "settle_s": 0.040000000000048885
+     }
+    },
+    "plan_ms_p90": {
+     "ok": false,
+     "value": {
+      "n": 256,
+      "plans": 94,
+      "p50": 139.2,
+      "p90": 400.3,
+      "max": 670.7
+     }
+    },
+    "min_table_clear_m": {
+     "ok": true,
+     "value": "0.174 (4193 ticks sampled)"
+    },
+    "min_table_distance_m": {
+     "ok": true,
+     "value": 0.117
+    },
+    "robot_receipt": {
+     "ok": true,
+     "value": {
+      "health_after": [],
+      "top_speed": "twin"
+     }
+    }
+   }
+  }
+ },
+ "twin_dry_run_note": "025036-025040: the robot path as the robot runs it (plan wall-clock guard on). 0302-0303: the same with --twin-charge-latency (the plan budget charged in simulated time, as the scorecard twin): what the path does if planning fit its budget. 030254_shadow: shadow alone, single-threaded BLAS (the clean plan-time number)."
+}

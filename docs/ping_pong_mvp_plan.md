@@ -275,6 +275,36 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   - Both flags stay off (defaults unchanged). The fixed head at -0.20 stays; the setup's head pick lands on -0.21.
 - Zone game: out of the plan (user 12-13); its code stays.
 
+**Robot step (12-14, step 2 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_robot_REPORT.md`,
+numbers `results/pingpong/robot_1214.json`, runbook `docs/ping_pong_session_1214.md`):**
+- **The real path exists.** `play_rally_robot.py stance / shadow / returns / rally / points` (roplay/rally/robot_play.py,
+  point_log.py). It refuses before anything moves at a cap above a passing stop test (`speed_caps.measured_stops`; 1.5
+  is covered), above 0.3 without `ROPLAY_OPERATOR_ONLY=1`, or without the vendor's contact detection on at MEDIUM+. It
+  plays without the two-cap governor (its clear radius at 1.5 rad/s is 6.8 m, past the 3 m watch), under the rally
+  gate's person rule (1.1 m), with the stop words, the dead-man and the vendor trip watch (RealG2's pick span: a trip
+  latches STOP and ends the stage). The table comes from the setup, calibrated before the stance: in the stance the head
+  can't see the near edge (twin: the fit failed or locked 0.44 m off). Every point is logged (P5) and `points` fits the
+  arm lag and the ball pipeline.
+- **Blocker 1: planner compute.** On the robot code path the planner takes **p50 144 / p90 260 ms** per plan (desktop,
+  alone). The robot drops plans over 50 ms and the plan runs inside the 100 Hz command loop (15 ms HAL watchdog): twin
+  dry run, 0 of 26 feeds returned (22 no swing). With the budget charged in simulated time (as the scorecard twin), the
+  same path returned 5/10, made a 4-hit rally, swung at 7/10 software balls. Async planning at today's compute (twin, 0.26 s budget, link 1.5): gentle **37.7 %**
+  (-19.7, SE 3.4), DM 26.7 % (-19.3, SE 2.8): async alone isn't enough; the planner must also get faster. **Next step's
+  first job.**
+- **Blocker 2: the link-point limit.** Operator-only caps every link point at `operator_link_speed_m_s` (1.0 m/s); the
+  twin never applied it at raised caps. On RealG2's own mirror measure 73 % of the base's strokes exceed it (peak 2.0).
+  Twin (`rally_eval --link-limit`), paired vs base, cap 1.5: 1.0 -> gentle 23.7 % (-33.7, SE 3.1), DM 25.3 % (-20.7);
+  **1.5 -> 56.0 / 48.3 % (-1.3 / +2.3, within noise)**; 2.0 -> identical. The user's call: raise it to 1.5.
+- Twin dry run of the runbook on the robot code path: sensors, stance pass; shadow / returns / rally 0 faults, every
+  clearance (paddle >= 18 cm from the table), stop word mid-swing passes; the returns lines fail on blocker 1 (as above).
+- Speed target stays **1.5 rad/s** (the base's best cell, inside the 12-08 stops). Higher caps return less in the twin
+  today (57.3 / 53.3 / 49.7 / 49.0 % at 1.5 / 2.0 / 3.0 / 3.6): the R2 ramp above 2.0 is an optional later block (the
+  ramp already reaches 4.7 rad/s; evidence -> `measured_stops` + the code ceiling in the same change).
+- Vendor contact detection at MEDIUM during strokes: not measurable in the twin (the vendor's observer and its model
+  are not ours). Estimate from the twin's grip load (0.195 kg paddle, up to 5.3 N at the grip): up to ~3 N m at J1-J3
+  from the undeclared paddle, against MEDIUM's 4.2 (J1-2) / 1.7 (J3-7) N m on >= 3 joints -> a false trip is possible.
+  R3 measures it (the trip watch's `peak_disturbance_nm`); declaring the paddle as the vendor payload is the fix if so.
+
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
   (procedural strokes, DM-aligned shots, video-lifted pose) by IK on its joints.
@@ -289,7 +319,7 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
 | R0 sensors | `play_rally_robot.py check / sensors`: stereo calibration, ball eye on real frames, real latency camera -> plan | ball seen in >= 90 % of frames in flight; latency measured |
 | R1 table + ball | 20 tosses: bounce fit of the real table, rubber | twin bounce model refitted |
 | R2 speed | stop-test ramp to the P1 cap (`stop_test.py --ramp`, 2.5 / 3.0 / ...), evidence entered, ceiling raised in code with it | every stop <= 0.4 s |
-| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (run 8 list), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms |
+| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (12-14: `play_rally_robot.py shadow`, a software ball, detection on), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms; plan p90 <= 50 ms; 0 vendor trips |
 | R5 returns | gentle aimed feed, 50 balls | >= 50 % clean returns |
 | R6 rally | free gentle rally | MVP bar |
 
