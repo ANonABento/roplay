@@ -55,7 +55,7 @@ from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
 from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS
 from roplay.runtime.navigation import nav_link
-from roplay.runtime.g2.console import navdesk
+from roplay.runtime.g2.console import factorydesk, navdesk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -494,6 +494,7 @@ class Console:
         self.faults = faultdesk.FaultDesk(self)
         self.navdesk: Optional[navdesk.NavDesk] = None  # Places and the nav task (navdesk.py, M10): installed with the app
         self.rallydesk: Any = None  # the Rally layout's data (rallydesk.py, M11): installed with the app
+        self.factorydesk = factorydesk.FactoryDesk(self)  # factory start / retry / cancel (M11; never on the Thor)
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
@@ -1996,11 +1997,11 @@ class Console:
             await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
-        for desk in (self.navdesk, self.rallydesk):  # (their loops send it again within a second)
-            if desk is None:
+        for view in (self.navdesk and self.navdesk.view, self.rallydesk and self.rallydesk.view, self.factorydesk.msg):
+            if view is None:  # (each desk's own loop sends it again)
                 continue
             try:
-                await self.post(ws, json.dumps(desk.view()))
+                await self.post(ws, json.dumps(view()))
             except Exception:  # noqa: BLE001 -- (the desk's own loop sends it again)
                 pass
         first = not self.clients
@@ -2151,6 +2152,8 @@ class Console:
             return await self.drive(ws, m)
         if cmd in ("nav_go", "nav_follow", "nav_stop", "place_teach", "place_forget") and self.navdesk is not None:
             return await self.navdesk.command(ws, m)  # Places / the nav task (navdesk.py): the base via the nav lane
+        if cmd in ("factory_run", "factory_cancel"):  # factory jobs on this machine (factorydesk.py): never the robot, never the Thor
+            return await self.factorydesk.command(ws, m)
         if cmd == "look_now":
             return await self.look_now(ws, m)
         if cmd == "skill_play":  # the bench's Play on robot: a rehearsed skill run, the way DRIVE runs (console/bench.py)
@@ -2343,6 +2346,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     async def stop(app):
         for t in app["tasks"]:
             t.cancel()
+        c.factorydesk.close()  # (a factory run this console started stops with it)
         await c.feed.stop("console stopping")
         c.spine.close()
 

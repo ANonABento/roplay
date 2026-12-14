@@ -1183,6 +1183,42 @@ async def check_rally(port: int, cdp: int, out: str, start_rally) -> list:
     return problems
 
 
+FACTORY_STATE = r"""(() => ({
+  pill: document.querySelector('.bz-jobhead .bz-pill')?.textContent || null,
+  run: document.querySelector('[data-act=factory-run]')?.textContent || null,
+  runOff: document.querySelector('[data-act=factory-run]')?.disabled ?? null,
+  rerun: document.querySelector('[data-act=factory-rerun]')?.textContent || null,
+  running: document.querySelector('.bz-running')?.textContent || null,
+}))()"""
+
+
+async def check_factory(port: int, cdp: int, out: str) -> list:
+    """M11 (Q40): a factory job (the stub stack_cups spec, made with the factory's own CLI) run from the Jobs page: Run ->
+    running here -> done (the stages pass), then only Re-run <stage> is offered."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#factory")
+            v, _ = await c.until(FACTORY_STATE, lambda v: v and v.get("run"), 10, 0.2)
+            want(v and v["run"] == "Run" and v["runOff"] is False, "a new job: the one primary is Run (this machine may run it)", v)
+            await c.shot(f"factory_new_{w}x{h}")
+            await c.click("document.querySelector('[data-act=factory-run]')")
+            v, dt = await c.until(FACTORY_STATE, lambda v: v.get("pill") == "done" or (v.get("pill") or "").startswith("done"), 20, 0.3)
+            want(dt is not None and not v.get("run") and (v.get("rerun") or "").startswith("Re-run"), "Run -> done: no primary, a re-run of the stage on screen", v)
+            await c.shot(f"factory_done_{w}x{h}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -1197,6 +1233,7 @@ def main() -> int:
     ap.add_argument("--skillsets", action="store_true", help="skill sets: Session drawer, add, not watched, refusal toast (M6b)")
     ap.add_argument("--palette", action="store_true", help="the Cmd-K palette and the keymap, with real key presses (M7)")
     ap.add_argument("--live", action="store_true", help="task-driven Live layouts, the sticky refusal card, cameras (M8, fake_live)")
+    ap.add_argument("--factory", action="store_true", help="Factory: run a stub job from the Jobs page to done (M11)")
     ap.add_argument("--rally", action="store_true", help="the Rally layout: a fake stage's flight, stroke, person stop, NOT PASSED (M11, fake_rally)")
     ap.add_argument("--places", action="store_true", help="Places + the Nav layout: teach on the map, hold to go, stop, PAUSE (M10, twin nav lane)")
     a = ap.parse_args()
@@ -1219,6 +1256,10 @@ def main() -> int:
     if a.session:  # a fake voice process walks Start session's steps, failing once at the arm (a retry passes)
         cmd.append("--fake-voice")
         env["ROPLAY_FAKE_VOICE_FAIL"] = "arm:1"
+    if a.factory:  # one stub job in the console's own factory root (the factory's CLI makes it)
+        env["ROPLAY_FACTORY_ROOT"] = os.path.join(tmp, "factory")
+        subprocess.run([sys.executable, "scripts/factory/job.py", "--root", env["ROPLAY_FACTORY_ROOT"], "new",
+                        "scripts/factory/example_stack_cups.json", "--id", "ui_check_job"], check=True, capture_output=True)
     if a.places:  # Navigation on: the fake voice runs the real twin nav lane (its clock 2x: a drive takes seconds)
         cmd.append("--fake-voice")
         env["ROPLAY_FAKE_NAV_SPEEDUP"] = "2"
@@ -1248,7 +1289,8 @@ def main() -> int:
         def start_rally() -> None:  # a fake ping-pong stage (fake_rally: the zone game's shape, one line fails)
             fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_rally", "--data", tmp, "--points", "3",
                                            "--secs-per-point", "3", "--fail"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        problems = asyncio.run(check_rally(port, cdp, a.out, start_rally) if a.rally else
+        problems = asyncio.run(check_factory(port, cdp, a.out) if a.factory else
+                               check_rally(port, cdp, a.out, start_rally) if a.rally else
                                check_places(port, cdp, a.out) if a.places else
                                check_live(port, cdp, a.out, os.path.join(tmp, "live.log"), start_fake) if a.live else
                                check_palette(port, cdp, a.out) if a.palette else check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else

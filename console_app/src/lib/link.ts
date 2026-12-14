@@ -51,6 +51,7 @@ worker.onmessage = e => {
     case 'skillsets': set({ skillsetsN: get().skillsetsN + 1 }); break  // a skill set changed (skills.ts): read it again
     case 'nav': set({ nav: m }); break  // the session's nav lane (navmap.ts, M10)
     case 'rally': set({ rally: m }); break  // a ping-pong stage's status (rally.ts, M11)
+    case 'factory_runs': set({ factoryRuns: m }); break  // this console's factory runs (factory/format.ts, M11)
   }
   tickLost()
 }

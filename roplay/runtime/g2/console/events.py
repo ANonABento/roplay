@@ -40,7 +40,7 @@ log = logging.getLogger("roplay.console")
 KINDS = ("refusal", "command", "state", "owner", "lease", "fault")
 RECENT_N = 200  # events a page is handed when it connects (its Activity drawer's first screen)
 DAY_DIR = "events"  # $ROPLAY_DATA/events/YYYYMMDD.jsonl
-ARG_KEYS = ("key", "value", "persona", "scenario", "arm", "name", "station", "id", "run", "force", "place", "job")  # command args kept
+ARG_KEYS = ("key", "value", "persona", "scenario", "arm", "name", "station", "id", "run", "force", "place", "job", "stage")  # command args kept
 ARG_MAX = 80  # characters of one kept argument
 
 

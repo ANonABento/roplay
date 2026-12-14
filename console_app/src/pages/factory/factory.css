@@ -262,3 +262,10 @@
 .bz-bench-status .warn{color:#fbbf24}.bz-bench-status .bad{color:#fca5a5}.bz-bench-status .none{opacity:.55}
 .bz-bench-adv>summary{cursor:pointer;padding:6px 0;font-size:12px}
 .bz-bench-custom{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}
+
+/* run / retry / cancel (M11): one primary per job; grey with its why when it can't run here */
+.bz-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:6px}
+.bz-act{height:28px;padding:0 12px;border:1px solid var(--l1);border-radius:4px;background:var(--b3);color:var(--t0);font:500 12px Inter,system-ui,sans-serif;cursor:pointer}
+.bz-act:disabled{opacity:.45;cursor:not-allowed}
+.bz-pri{background:var(--t0);color:var(--b1);border-color:var(--t0);font-weight:700}
+.bz-running{font:600 11px var(--mono);color:var(--t0);border:1px dashed var(--t2);border-radius:4px;padding:3px 8px}

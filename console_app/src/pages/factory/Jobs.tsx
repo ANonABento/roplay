@@ -1,7 +1,9 @@
 /* Factory: every skill-factory job (Track E), and for the job picked every stage -- its state, the reason in plain
    words, whether it is a stub, its timings, and what it made (pictures, previews, tables), found from the stage's
    folder by the server's read model. Beside the jobs, the work in progress that is not a skill yet (drafts from
-   video, skill packages, the video verbs: Cards.tsx). Read-only: nothing here starts, changes or deletes a job. */
+   video, skill packages, the video verbs: Cards.tsx). M11 (user Q40): a job can be run, retried from its failed stage,
+   one stage re-run, or this console's run cancelled -- on the desktop or the Mac only (the Thor refuses: factorydesk.py);
+   nothing here deletes a job or touches the robot. */
 import { useEffect, useState } from 'react'
 import { CardsPage, type Pick } from './Cards'
 import { useJson } from '../../lib/http'
@@ -9,7 +11,9 @@ import { bytes, clock, duration, words } from '../../lib/format'
 import { BlockList } from './Blocks'
 import { FactoryBar } from './Bar'
 import { JOBS_POLL_MS, ROUTES, RUNNING_POLL_MS, refUrl, type JobDetail, type JobList, type JobSummary, type Links, type StageRow, type Wip } from './api'
-import { firstStage, timeShares, tone } from './format'
+import { firstStage, jobActions, timeShares, tone } from './format'
+import { send } from '../../lib/link'
+import { useStore } from '../../lib/store'
 
 const StatePill = ({ state, running }: { state: string; running?: boolean }) =>
   <span className={'bz-pill ' + tone(running ? 'running' : state)}>{running ? 'running' : words(state)}</span>
@@ -76,6 +80,8 @@ function JobView({ id, again }: { id: string; again: number }) {
   useEffect(() => { setPicked(null) }, [id])
   useEffect(() => { setPoll(job?.running ? RUNNING_POLL_MS : 0) }, [job?.running])
   useEffect(() => { if (again) reload() }, [again, reload])
+  const mine = useStore(s => !!s.factoryRuns?.runs.some(r => r.job === id))
+  useEffect(() => { reload() }, [mine, reload])  // this console's run began or ended (a short run never shows its lock)
   if (!job) return <div className="bz-main"><div className="wmsg">{err || 'Loading…'}</div></div>
   const stage = job.stages.find(s => s.stage === (picked || firstStage(job)))
   return <div className="bz-main">
@@ -95,6 +101,7 @@ function JobView({ id, again }: { id: string; again: number }) {
         {job.stubs.length > 0 && `${job.stubs.length} of ${job.stages.length} stages are stubs: they passed without doing any real work.`}
         {job.status_source === 'recorded' && ' States are the recorded results, not re-checked.'}</p>}
       {err && <p className="bz-reason bad">Could not read it again: {err}</p>}
+      <JobActs job={job} picked={stage?.stage ?? null} />
     </header>
     <StageRail stages={job.stages} picked={stage?.stage ?? null} pick={setPicked} />
     {stage && <StagePanel s={stage} links={job.links} />}
@@ -106,6 +113,21 @@ function JobView({ id, again }: { id: string; again: number }) {
   </div>
 }
 
+/** Run / Retry from the failed stage / Re-run the stage on screen / Cancel (M11): one command each, the server decides. */
+function JobActs({ job, picked }: { job: JobDetail; picked: string | null }) {
+  const runs = useStore(s => s.factoryRuns)
+  const a = jobActions(job, runs, picked), mine = runs?.runs.find(r => r.job === job.job_id)
+  return <div className="bz-acts" aria-label="Run this job">
+    {mine && <span className="bz-running">running here{mine.stage ? ` (${words(mine.stage)} only)` : ''} · pid {mine.pid}{mine.cancelling ? ' · cancelling…' : ''}</span>}
+    {a.cancel && <button className="bz-act" data-act="factory-cancel" onClick={() => send({ cmd: 'factory_cancel', job: job.job_id })} title="Stop this console's run (SIGTERM, then SIGKILL after 10 s)">Cancel</button>}
+    {a.primary && <button className="bz-act bz-pri" data-act="factory-run" disabled={!!a.primary.blocked} title={a.primary.blocked || 'Run the job on this machine (the factory\'s own CLI, nice 10); its stages that passed are kept'}
+      onClick={() => send({ cmd: 'factory_run', job: job.job_id, state: job.state })}>{a.primary.label}</button>}
+    {a.rerun && <button className="bz-act" data-act="factory-rerun" disabled={!!a.rerun.blocked} title={a.rerun.blocked || 'Run only this stage again (its needs must have passed)'}
+      onClick={() => send({ cmd: 'factory_run', job: job.job_id, stage: a.rerun!.stage })}>{a.rerun.label}</button>}
+    {(a.primary?.blocked || a.rerun?.blocked) && !mine && <span className="hint">{a.primary?.blocked || a.rerun?.blocked}</span>}
+  </div>
+}
+
 /** No job to show: say where jobs are read from and how one is made (nothing on this page makes one). */
 function NoJobs({ list }: { list: JobList }) {
   return <div className="bz-none">
@@ -113,7 +135,7 @@ function NoJobs({ list }: { list: JobList }) {
     <p>A job takes one task request through the skill factory's stages: {list.stage_order.map(words).join(' → ')}. This page shows each stage's result as it is written.</p>
     <p>{list.exists ? 'Jobs are read from' : 'Jobs would be read from this folder, which does not exist yet:'}</p>
     <code>{list.root}</code>
-    <p>Make and run one from a terminal (this page is read-only):</p>
+    <p>Make one from a terminal (this page runs, retries and cancels jobs; it doesn't make them):</p>
     <code>python scripts/factory/job.py new scripts/factory/example_stack_cups.json{'\n'}python scripts/factory/job.py run &lt;job id&gt;</code>
   </div>
 }
@@ -130,6 +152,9 @@ function WipView({ again }: { again: number }) {
 
 export function Jobs({ tabs }: { tabs: React.ReactNode }) {
   const { data, err, loading, reload } = useJson<JobList>(ROUTES.jobs, JOBS_POLL_MS)
+  const runsKey = useStore(s => (s.factoryRuns?.runs || []).map(r => r.job).join(','))
+  const runsAllowed = useStore(s => s.factoryRuns?.allowed ?? false), runsWhy = useStore(s => s.factoryRuns?.why)
+  useEffect(() => { reload() }, [runsKey, reload])  // a run of this console began or ended: the list's states now
   const [picked, setPicked] = useState<string | null>(null)
   const [again, setAgain] = useState(0)
   const [view, setView] = useState<JobsView>('jobs')
@@ -137,7 +162,8 @@ export function Jobs({ tabs }: { tabs: React.ReactNode }) {
   const tab = (v: JobsView, title: string, hint: string, n?: number) => <button role="tab" aria-selected={view === v} className={'pst' + (view === v ? ' sel' : '')}
     title={hint} onClick={() => setView(v)}><span className="pn">{title}</span>{n != null && <span className="pt">{n}</span>}</button>
   return <div className="v3main bz">
-    <FactoryBar tabs={tabs} loading={loading} reload={() => { reload(); setAgain(n => n + 1) }}>
+    <FactoryBar tabs={tabs} loading={loading} reload={() => { reload(); setAgain(n => n + 1) }}
+      note={view === 'wip' ? 'read-only' : !runsAllowed ? `runs: ${runsWhy || 'not here'}` : 'runs on this machine · one at a time · never on the Thor'}>
       <div className="bz-sections" role="tablist" aria-label="Factory pages">
         {tab('jobs', 'Jobs', 'The factory\'s jobs, stage by stage', data ? jobs.length : undefined)}
         {tab('wip', 'Work in progress', 'Not skills yet: drafts from video, skill packages, the video verbs')}
