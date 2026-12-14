@@ -53,7 +53,7 @@ from roplay.runtime.g2.console import run_history, skillview, taskdesk, voicelog
 from roplay.runtime.g2.console.flow import ERROR, READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
-from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS
+from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS, Limits as NavLimits
 from roplay.runtime.navigation import nav_link
 from roplay.runtime.g2.console import factorydesk, navdesk
 
@@ -149,7 +149,9 @@ SETTING_INFO = {
             "help": "on: a social session offers go_to / follow / remember_place and Places can send the base "
                     "(twin base; the real robot has no base driver yet: robot-day N3 / N7)"},
     "nav_speed": {"label": "Base speed (navigation)", "applies": [NEXT_SESSION], "choices": list(NAV_SPEEDS),
-                  "help": f"ceiling: our base ceiling; vendor: the vendor's navigation speed (${NAV_SPEED_ENV})"},
+                  "help": f"ceiling: our base ceiling; vendor: the vendor's navigation speed (${NAV_SPEED_ENV})",
+                  # each setting's top speed in plain units, so the page never shows a bare name (polish 12-14 #6)
+                  "values": {n: f"{NavLimits.named(n).vx:g} m/s" for n in NAV_SPEEDS}},
     "start_pose": {"label": "Start pose", "applies": [NOW], "help": "START checks the arms are there; RESET drives them there"},
     "brain": {"label": "Chat brain", "applies": [NEXT_SESSION], "choices": list(BRAIN_NAMES)},
     "volume": {"label": "Speaker volume", "applies": [NEXT_SESSION], "help": "0-100"},
@@ -658,6 +660,9 @@ class Console:
                 self.last_health["speed"] = await loop.run_in_executor(None, self.speed.status)
             except Exception as e:  # noqa: BLE001 -- a status read is never a reason to stop the health loop
                 self.last_health["speed"] = {"error": f"{type(e).__name__}: {e}"}
+        # the fault list is pushed only on a change: its last robot report rides here, once a second, so the page can tell
+        # a fresh "no fault" from a stale one (NoData after faults.NODATA_S; polish 12-14 #3)
+        self.last_health["faults_at"] = self.faults.watch.data_at
         await self.send_all({"t": "health", **self.last_health})
         await self.faults.tick()
         if self.clients:  # the dead-man chip: every page's heartbeat age and who has control, once a second
@@ -1012,7 +1017,7 @@ class Console:
                 return await self.refuse(ws, cmd, str(e))
             self.personas = await loop.run_in_executor(None, personas, self.scenario_ids(), self.data)
             await self.send_all({"t": "personas", "personas": self.personas})
-            await self.send_all(self.note(f"persona {m.get('id')}: {why} (from the next Go live)"))
+            await self.send_all(self.note(f"persona {m.get('id')}: {why} (from the next session)"))
         elif cmd == "llm":
             brain, action = m.get("brain"), m.get("action")
             if brain not in ("local", "edge") or action not in ("start", "stop"):
@@ -1091,7 +1096,7 @@ class Console:
             self.personas = await loop.run_in_executor(None, personas, self.scenario_ids(), self.data)
             await self.send_all({"t": "personas", "personas": self.personas})
             await self.send_all(self.note(f"words for {sid}: " + ", ".join([f"+{w}" for w in add] + [f"-{w}" for w in rm])
-                                          + " (from the next Go live)"))
+                                          + " (from the next session)"))
         await self.send_all(self.setup_msg())
 
     def system_prompt(self, persona: str, scenario: str) -> str:
@@ -2288,7 +2293,7 @@ class Console:
                 if self.settings.get("speed", "operator") == "operator":  # loud: the supervised fast default (D1)
                     await self.send_all(self.note(
                         "FAST SPEED (operator only): reaching up to 1.5 rad/s, arm points under 1.0 m/s. Only you, at the "
-                        "console with the e-stop, near the robot. Setup: speed = near for the slow caps.", "warn"))
+                        "console with the e-stop, near the robot. Robot → Settings: speed = near for the slow caps.", "warn"))
             return await self.start_session(persona, sc, arm, tts, table_scene, retry=retry)
         await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())

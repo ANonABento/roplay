@@ -91,3 +91,35 @@ def test_the_get_routes(app):  # noqa: F811
             assert "social" in idx["gesture:*"]["scenario"]
 
     asyncio.run(go())
+
+
+def test_unavailable_cards_say_their_real_reason_and_follow_the_nav_setting(console):
+    """Polish 12-14 #7: `rest` without a saved start pose says so (not "not in the registry": the session never drives to
+    a guessed pose); the nav tools follow the console's Navigation setting (the session's $ROPLAY_NAV), not this
+    process's environment."""
+    from roplay.runtime.g2.console import skillview
+
+    c, ws, gate, run = console
+    c.personas = [{"id": "mateo"}]
+    c.settings["nav"] = "off"
+    v = skillview.view(c, "mateo", "social")
+    why = {r["id"]: r["why"] for r in v["effective"]["rows"]}
+    if v["catalog"]["gesture"] is not None and not (c.poses() or {}).get(c.start_pose):
+        assert why.get("gesture:rest") == skillview.REST_WHY
+    assert "go_to" not in v["catalog"]["tool"]
+    for r in v["effective"]["rows"]:
+        if r["id"] == "tool:go_to" and r["state"] == "unavailable":
+            assert r["why"] == skillview.NAV_OFF_WHY
+    c.settings["nav"] = "on"
+    v = skillview.view(c, "mateo", "social")
+    assert "go_to" in v["catalog"]["tool"]
+    assert not [r for r in v["effective"]["rows"] if r["id"] == "tool:go_to" and r["state"] == "unavailable"]
+
+
+def test_effective_takes_the_catalogs_own_reason():
+    eff = S.effective(["gesture:*"], ["gesture:*"], {"gesture": ["wave"]}, {"gesture:rest": "no start pose saved"})
+    assert eff["unavailable"] == []  # (rest is in no list here: nothing to explain)
+    eff = S.effective(["gesture:rest"], ["gesture:rest"], {"gesture": ["wave"]}, {"gesture:rest": "no start pose saved"})
+    assert eff["unavailable"] == [{"id": "gesture:rest", "why": "no start pose saved"}]
+    eff = S.effective(["gesture:bow"], ["gesture:bow"], {"gesture": ["wave"]})
+    assert eff["unavailable"][0]["why"] == S.UNAVAILABLE["gesture"]

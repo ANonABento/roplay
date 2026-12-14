@@ -84,12 +84,12 @@ export function whoStep(c: WhoCtx): Step {
 }
 
 /** Runs with: every setting the session will run with (settings.ts runningWith's chips), each linking to its control. */
-export function runsStep(chips: { key: string; label: string; value: string; level: Level; title: string; to: string }[]): Step {
+export function runsStep(chips: { key: string; label: string; value: string; level: Level; title: string; to: string; unknown?: boolean }[]): Step {
   const rows: Row[] = chips.filter(c => c.key !== 'who').map(c => ({ id: c.key, label: c.label, level: c.level, text: c.value, help: c.title.replace(/\.? ?Click: .*$/, '.'),
     fix: { label: 'Change', kind: 'page', to: c.to, safe: false } }))
   const off = rows.filter(r => r.level !== 'ok')
   return { id: 'runs', n: 3, title: 'Runs with', level: worstLevel(rows.map(r => r.level)), rows,
-    summary: off.length ? off.map(r => `${r.label} ${r.text}`).join(' · ') : rows.map(r => `${r.label} ${r.text}`).slice(0, 3).join(' · ') }
+    summary: off.length ? off.map(r => `${r.label}: ${r.text}`).join(' · ') : rows.map(r => `${r.label}: ${r.text}`).slice(0, 3).join(' · ') }
 }
 
 export interface FlowStep { id: string; label: string; state: string; detail: string; kept?: boolean }

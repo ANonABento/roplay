@@ -17,7 +17,7 @@ export const appliesText = (inf?: SettingInfo) => inf ? 'applies: ' + inf.applie
  *  No read-back is NoData (amber, never OK): the feed only runs while a page is open, the getter can fail. */
 export function contactView(c: Contact | null | undefined, info: ContactInfo | null | undefined): { text: string; level: Level; title: string } {
   const name = (n?: number) => n == null ? '?' : (info?.names || {})[String(n)] || String(n)
-  if (!c) return { text: 'no read-back', level: 'warn', title: 'Contact detection: no read-back (no robot data: the feed runs only while a page is open)' }
+  if (!c) return { text: UNKNOWN, level: 'warn', title: 'Contact detection: no read-back yet (no robot data yet: the feed runs only while a page is open)' }
   if (c.err) return { text: 'read failed', level: 'warn', title: 'Contact detection: the getter failed: ' + c.err }
   const what = `${name(c.sensitivity)} · ${c.checkout_timeout_ms ?? '?'} ms`
   if (!c.enabled) return { text: 'OFF', level: 'warn', title: `Contact detection is OFF (read back; ${what} when on). Vendor-limit plays need it on at ${name(info?.need)} or higher: turn it on in Robot → Settings → Motion & safety` }
@@ -36,30 +36,50 @@ export function contactBlock(s: { gate: [string, string] | null | undefined; los
   return null
 }
 
-export interface Chip { key: string; label: string; value: string; level: Level; title: string; to: string }
+/** Unknown is a dash with its reason in the tooltip, never a bare "?" and never a default (polish 12-14 #6). */
+export const UNKNOWN = '—'
+export const NO_SETTINGS = 'no robot data yet: the console has not sent its settings'
+
+/** A Running-with chip. `forms` are its texts, longest first, each whole words (the chrome shows the longest that fits,
+ *  lib/fit.ts); `label` / `value` are the plain words the Session page's rows use ("Base speed" / "0.3 m/s (ceiling)"). */
+export interface Chip { key: string; label: string; value: string; level: Level; title: string; to: string; prio: number; forms: string[]; unknown?: boolean }
 
 export interface StripInput {
-  settings: Record<string, any>; info: Record<string, SettingInfo> | null | undefined
+  settings: Record<string, any>; info: Record<string, SettingInfo & { values?: Record<string, string> }> | null | undefined
   speedText: string | null  // the cap the arm runs under now (speed.ts speedView), when known
   contact: Contact | null | undefined; contactInfo: ContactInfo | null | undefined
-  who: string | null  // "social / mateo": the live session's, else the next one's
+  who: { scenario?: string | null; persona?: string | null; offered?: string } | null  // the live session's, else the next one's
 }
+/* The strip's order is its priority when the laptop is narrow (1 = keeps its long words longest). */
+const PRIO: Record<string, number> = { speed: 1, contact: 2, who: 3, nav: 4, ready_plans: 5, nav_speed: 6, start_pose: 7, brain: 8 }
+
 /** Every setting the current or next session uses, one chip each, each pointing at its control. */
 export function runningWith(x: StripInput): Chip[] {
   const S = x.settings || {}, inf = (k: string) => (x.info || {})[k]
-  const set = (key: string, label: string, value: string, extra = ''): Chip => ({
-    key, label, value, level: 'ok', to: 'robot/settings/' + key,
-    title: `${inf(key)?.label || label}: ${value}${extra}. ${appliesText(inf(key))}${inf(key)?.help ? '. ' + inf(key)!.help : ''}. Click: Robot → Settings`,
-  })
+  const set = (key: string, label: string, short: string, raw: unknown, value?: (v: string) => [string, string]): Chip => {
+    const v = raw == null || raw === '' ? null : String(raw)
+    const [long, brief] = v == null ? [UNKNOWN, UNKNOWN] : value ? value(v) : [v, v]
+    const why = v == null ? ` (${NO_SETTINGS})` : ''
+    return {
+      key, label, value: long, level: 'ok', to: 'robot/settings/' + key, prio: PRIO[key], unknown: v == null,
+      forms: [`${label}: ${long}`, `${short}: ${brief}`],
+      title: `${inf(key)?.label || label}: ${long}${why}. ${appliesText(inf(key))}${inf(key)?.help ? '. ' + inf(key)!.help : ''}. Click: Robot → Settings`,
+    }
+  }
   const cv = contactView(x.contact, x.contactInfo)
+  const cShort = cv.text.split(' · ')[0]
+  const w = x.who, who = w && (w.scenario || w.persona) ? `${w.scenario || UNKNOWN} / ${w.persona || UNKNOWN}` : null
   return [
-    set('speed', 'speed', (S.speed || '?') + (x.speedText ? ' ' + x.speedText : ''), x.speedText ? ' rad/s (the cap the arm runs under now)' : ''),
-    { key: 'contact', label: 'contact', value: cv.text, level: cv.level, title: cv.title + '. Click: Robot → Settings', to: 'robot/settings/contact' },
-    set('ready_plans', 'ready', S.ready_plans || '?'),
-    set('nav', 'nav', S.nav || '?'),
-    set('nav_speed', 'base', S.nav_speed || '?'),
-    set('start_pose', 'pose', S.start_pose || '?'),
-    set('brain', 'brain', S.brain || '?'),
-    { key: 'who', label: 'session', value: x.who || 'none picked', level: 'ok', title: 'Scenario / persona: the live session\'s, else what Start session will use. Click: Session', to: 'setup' },
+    set('speed', 'Arm speed', 'Speed', S.speed, v => x.speedText ? [`${v} · cap ${x.speedText} rad/s`, `${v} ${x.speedText} rad/s`] : [v, v]),
+    { key: 'contact', label: 'Contact detection', value: cv.text, level: cv.level, title: cv.title + '. Click: Robot → Settings', to: 'robot/settings/contact',
+      prio: PRIO.contact, unknown: cv.text === UNKNOWN, forms: [`Contact detection: ${cv.text}`, `Contact: ${cShort}`] },
+    set('ready_plans', 'Ready plans', 'Ready', S.ready_plans),
+    set('nav', 'Navigation', 'Nav', S.nav),
+    set('nav_speed', 'Base speed', 'Base', S.nav_speed, v => { const u = inf('nav_speed')?.values?.[v]; return u ? [`${u} (${v})`, u] : [v, v] }),
+    set('start_pose', 'Start pose', 'Pose', S.start_pose),
+    set('brain', 'Brain', 'Brain', S.brain),
+    { key: 'who', label: 'Session', value: who || 'none picked', level: 'ok', to: 'setup', prio: PRIO.who,
+      title: `Scenario / persona${w?.offered ? ' / what its brain was offered' : ''}: ${who || 'none picked'}${w?.offered || ''}. The live session's, else what Start session will use. Click: Session`,
+      forms: who ? [`Session: ${who}${w?.offered || ''}`, `Session: ${who}`, `Session: ${w?.persona || w?.scenario}`] : ['Session: none picked', 'Session: none'] },
   ]
 }

@@ -7,8 +7,8 @@
    With no stage publishing it says how a stage starts (by script on the Thor, Q39: the console only shows) and the
    newest run's verdict; the task card lists the pass lines. */
 import { useEffect, useRef, useState } from 'react'
-import { useStore } from '../../lib/store'
-import { fitSide, fitTop, lastFlight, NET_H, rallyState, sidePx, TABLE_HALF_X, TABLE_HALF_Y, topPx, type Pt3, type RallyMsg } from '../../lib/rally'
+import { now, useStore } from '../../lib/store'
+import { fitSide, fitTop, lastFlight, NET_H, rallyScore, rallyState, stageTitle, sidePx, TABLE_HALF_X, TABLE_HALF_Y, topPx, type Pt3, type RallyMsg } from '../../lib/rally'
 
 const PAD_PX = 14
 const BALL_PX = 3.2
@@ -26,9 +26,10 @@ export function RallyView() {
   }, [])
   useEffect(() => { if (top.current) drawTop(top.current, r); if (side.current) drawSide(side.current, r) }, [r, size])
   const st = rallyState(r)
-  const title = r?.stage ? (r.stages?.[r.stage] || r.stage) : 'no stage'
+  const { title, hint } = stageTitle(r)  // (the stage's own title, else its id: nothing here names a stage)
   return <div className="lv-rally" data-rally={st.word}>
-    <div className="lv-rhead"><b>{title}</b><span className={'lv-rst l-' + st.level}>{st.word}</span><span className="lv-rstep" title={st.why}>{st.why}</span></div>
+    <div className="lv-rhead"><b title={hint}>{title}</b><span className={'lv-rst l-' + st.level}>{st.word}</span><span className="lv-rstep" title={st.why}>{st.why}</span></div>
+    <Score r={r} />
     <div className="lv-rviews">
       <div className="lv-rtop"><canvas ref={top} aria-label="The table from above: the ball, its prediction, the stroke" /><span className="lv-rcap">from above · the robot's end at the bottom</span></div>
       <div className="lv-rside"><canvas ref={side} aria-label="The table from the robot's right side" /><span className="lv-rcap">from the side · the person to the right</span></div>
@@ -90,4 +91,16 @@ function draw3(g: CanvasRenderingContext2D, c: NonNullable<ReturnType<typeof set
     g.globalAlpha = 0.35 + 0.65 * (i + 1) / fl.length; g.fillStyle = c.ink; g.beginPath(); g.arc(a, b, BALL_PX * dpr, 0, 7); g.fill()
   })
   g.globalAlpha = 1
+}
+
+/** The counts a player cares about (polish 12-14 #8), over the views: this rally's robot hits, the best rally today,
+ *  returns / balls today, the last miss and why. A dash is "not reported", with why in the tooltip; never a made-up 0. */
+function Score({ r }: { r: RallyMsg | null }) {
+  const sc = rallyScore(r, now()), n = (v: number | null) => v == null ? '—' : String(v)
+  return <div className="lv-score" aria-label="Score" title={`From ${sc.source}.`}>
+    <div data-score="rally" title={'This rally: ' + sc.rallyWhy}><b>{n(sc.rally)}</b><span>{r?.live ? 'this rally' : 'last rally'} · robot hits</span></div>
+    <div data-score="best"><b>{n(sc.best)}</b><span>best rally today</span></div>
+    <div data-score="returns"><b>{sc.returns == null ? '—' : `${sc.returns} / ${sc.balls}`}</b><span>returns / balls today</span></div>
+    <div data-score="miss" className="lv-miss"><b>{sc.lastMiss || '—'}</b><span>last miss</span></div>
+  </div>
 }

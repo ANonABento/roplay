@@ -40,7 +40,7 @@ export function WorldPane({ hud, corner }: { hud?: React.ReactNode; corner?: Rea
   useTick(500)
   const badge = worldBadge({ robotLive: !!feed.armsNow(), wantsDepth: on('depth'), depthFresh: feed.fresh('depth', 2500), look: LL, headMovedRad: LIVE.headMoved,
     showsLook: on('lookpts') || on('fitted') || on('std') || (on('depth') && col === 'items') })
-  return <div className="world3" ref={host} onDoubleClick={() => world3.home()} title="">
+  return <div className="world3" ref={host} onDoubleClick={() => world3.home()} title="" data-toast-dock>
     {!ready && <div className="wmsg">{model ? 'Loading the robot model…' : 'Waiting for the console…'}</div>}
     <div className="wtools" onPointerDown={e => e.stopPropagation()} onDoubleClick={e => e.stopPropagation()}><LayersMenu forced={view} /></div>
     {hud}

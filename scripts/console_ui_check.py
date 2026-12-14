@@ -58,12 +58,31 @@ MEASURE = r"""(() => {
     if (cs.display === 'none' || cs.visibility === 'hidden' || !r.width) continue;
     if (r.right > W + 0.5 || r.left < -0.5) bad.push('top bar: ' + (el.textContent.trim().slice(0, 24) || el.className) + ' ends at ' + Math.round(r.right) + 'px of ' + W);
   }
+  // no chip text is cut (polish 12-14): a chip shows its longest whole-word form that fits (ui/useFit.tsx); an
+  // ellipsis, a chip whose words run past it, or a chip past the row's end fails
+  for (const el of top.querySelectorAll('.cx-chip, .cx-rc, .cx-arm, .cx-state, [data-fit], [data-fitbox], .cx-tx b, .cx-tx small')) {
+    const cs = getComputedStyle(el);
+    if (!el.offsetParent || cs.display === 'none') continue;
+    const cut = el.scrollWidth > el.clientWidth + 1 && (cs.overflow !== 'visible' || cs.textOverflow === 'ellipsis' || el.hasAttribute('data-fitbox'));
+    if (cut) bad.push('chip text cut: "' + el.textContent.trim().slice(0, 40) + '" (' + el.scrollWidth + ' > ' + el.clientWidth + 'px)');
+  }
+  for (const row of top.querySelectorAll('.cx-r1, .cx-r2, .cx-r3')) {
+    if (row.scrollWidth > row.clientWidth + 1) bad.push('top bar row ' + row.className + ' overflows (' + row.scrollWidth + ' > ' + row.clientWidth + 'px)');
+    const rr = row.getBoundingClientRect();
+    for (const c of row.querySelectorAll('.cx-chip, .cx-rc, .cx-arm')) {
+      const q = c.getBoundingClientRect();
+      if (c.offsetParent && q.width && q.right > rr.right + 0.5) bad.push('chip past the row: "' + c.textContent.trim().slice(0, 30) + '"');
+    }
+  }
   const go = document.querySelector('.golive, #golive');
   if (go && go.offsetParent) { const r = go.getBoundingClientRect(); if (r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('Go live off screen at ' + Math.round(r.right) + ',' + Math.round(r.bottom)); }
   for (const p of document.querySelectorAll('.pane')) {
     if (!p.offsetParent) continue;
     const r = p.getBoundingClientRect();
-    if (r.width < 120 || r.height < 120) bad.push('pane ' + (p.id || p.querySelector('h2')?.textContent) + ' is ' + Math.round(r.width) + 'x' + Math.round(r.height));
+    // a pane sized by its content (data-content-height: the fault list, short when the robot reports no fault) may be
+    // short; it must still show its header and one line (polish 12-14 #3)
+    const minH = p.hasAttribute('data-content-height') ? 64 : 120;
+    if (r.width < 120 || r.height < minH) bad.push('pane ' + (p.id || p.querySelector('h2')?.textContent) + ' is ' + Math.round(r.width) + 'x' + Math.round(r.height));
     if (r.right > W + 0.5) bad.push('pane ' + (p.id || '') + ' runs past the edge');
     for (const b of p.querySelectorAll('.ph button')) {  // a header control clipped by its own pane
       const q = b.getBoundingClientRect();
@@ -250,11 +269,23 @@ async def check_gates(port: int, cdp: int, out: str) -> list:
             other = await s.ws_connect(f"http://127.0.0.1:{port}/ws")  # a second page: its refusal must reach this one
             await other.send_str(json.dumps({"cmd": "pause"}))
             await asyncio.sleep(1.0)
-            v = await look(f"refusal_toast_{w}x{h}")
-            ok = any("PAUSE refused" in t for t in v.get("toasts") or [])
-            print(f"{'ok  ' if ok else 'FAIL'} a second page's refusal shows here as a toast: {v.get('toasts')}")
+            v = await look(f"refusal_sticky_{w}x{h}")  # Live: the sticky card shows it, so no toast too (polish #4)
+            card = (await call("Runtime.evaluate", expression="document.querySelector('.lv-ref b')?.textContent || ''", returnByValue=True))["result"]["result"].get("value")
+            ok = "PAUSE refused" in (card or "") and not any("PAUSE refused" in t for t in v.get("toasts") or [])
+            print(f"{'ok  ' if ok else 'FAIL'} Live: a second page's refusal is on the sticky card, not also a toast: card {card!r}, toasts {v.get('toasts')}")
             if not ok:
-                problems.append(("toast", "no toast for the second page's refusal"))
+                problems.append(("sticky", "the second page's refusal is not on the sticky card, or toasted twice"))
+            for scr in ("robot", "setup"):  # any other page: a toast, bottom-left, over no control (polish #5)
+                await call("Page.navigate", url=f"http://127.0.0.1:{port}/#{scr}")
+                await asyncio.sleep(3)
+                await other.send_str(json.dumps({"cmd": "pause"}))
+                await asyncio.sleep(1.0)
+                v = await look(f"refusal_toast_{scr}_{w}x{h}")
+                tv = (await call("Runtime.evaluate", expression=TOASTS_VS_PAGE, returnByValue=True))["result"]["result"].get("value") or {}
+                ok = any("PAUSE refused" in t for t in v.get("toasts") or []) and not tv.get("covers")
+                print(f"{'ok  ' if ok else 'FAIL'} {scr}: a second page's refusal shows here as a toast over no control: {v.get('toasts')} covers {tv.get('covers')}")
+                if not ok:
+                    problems.append(("toast", f"{scr}: no toast for the second page's refusal, or it covers {tv.get('covers')}"))
             await call("Runtime.evaluate", expression="dispatchEvent(new KeyboardEvent('keydown',{key:'`',bubbles:true}))")
             await asyncio.sleep(0.8)
             v = await look(f"activity_{w}x{h}")
@@ -937,6 +968,25 @@ def voice_line(log_path: str, msg: str) -> None:
         f.write(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f",{int(t % 1 * 1e3):03d} {msg}\n")
 
 
+# polish 12-14 #4 / #5: a refusal shown on the sticky card is not toasted too; no toast covers a control
+TOASTS_VS_PAGE = r"""(() => {
+  const ts = [...document.querySelectorAll('.cx-toast')].filter(t => t.offsetParent);
+  const card = document.querySelector('.lv-ref b')?.textContent || null;
+  const dup = !!card && ts.some(t => t.querySelector('b')?.textContent === card);
+  const hit = (a, b) => a.left < b.right - 1 && b.left < a.right - 1 && a.top < b.bottom - 1 && b.top < a.bottom - 1;
+  const covers = [];
+  for (const el of document.querySelectorAll('button, input, select, textarea, a[href], [role=button], .dpad, .mmap')) {
+    if (!el.offsetParent || el.closest('.cx-toasts')) continue;
+    const r = el.getBoundingClientRect();
+    if (!r.width || !r.height) continue;
+    for (const t of ts) if (hit(r, t.getBoundingClientRect())) covers.push((el.className + '').split(' ')[0] + ' "' + el.textContent.trim().slice(0, 20) + '"');
+  }
+  const w = document.querySelector('[data-toast-dock]')?.getBoundingClientRect();
+  const inWorld = !!w && ts.every(t => { const r = t.getBoundingClientRect(); return r.left >= w.left && r.right <= w.right && r.top >= w.top && r.bottom <= w.bottom; });
+  return { toasts: ts.length, card, dup, covers, inWorld };
+})()"""
+
+
 async def check_live(port: int, cdp: int, out: str, log_path: str, start_fake) -> list:
     """M8 with fake_live: no session and nothing running -> the next session's layout (Talk for fast food); fake_live's
     refused and failed voice tools -> a sticky refusal card with its fix (and a toast); its fetch -> the Pick layout
@@ -974,6 +1024,10 @@ async def check_live(port: int, cdp: int, out: str, log_path: str, start_fake) -
                  "fake_live's fetch: the Pick layout, the pipeline strip, all three cameras", {k: v.get(k) for k in ("layout", "task", "cams", "pipeline", "why")})
             want(await c.ev("document.querySelector('.world3')?.dataset.mark") == "same", "the world pane was not remounted", "")
             await c.shot(f"live_pick_{w}x{h}")
+            tv = await c.ev(TOASTS_VS_PAGE)
+            want(not tv["dup"], "the sticky card's refusal is not also a toast (polish #4)", tv)
+            want(not tv["covers"], "no toast covers a control (polish #5)", tv["covers"])
+            want(tv["toasts"] == 0 or tv["inWorld"], "toasts sit inside the world pane", tv)
             voice_line(log_path, "[voice] tool    act(clip=wave) started")
             v, dt = await c.until(LIVE_STATE, lambda v: v and v.get("layout") == "gesture", 3, 0.1)
             want(dt is not None and v["task"] == "gesture" and v["cams"] == "head", "an act tool: the Gesture layout", {k: v.get(k) for k in ("layout", "task", "cams", "why")})
@@ -1134,6 +1188,8 @@ RALLY_STATE = r"""(() => ({
   cams: [...document.querySelectorAll('.strip3 .tile3')].filter(t => !t.querySelector('.lv-camoff')).length,
   refusal: document.querySelector('.lv-ref b')?.textContent || null,
   refusalFix: document.querySelector('.lv-ref .lv-refa button')?.textContent || null,
+  score: Object.fromEntries([...document.querySelectorAll('.lv-score [data-score]')].map(e => [e.dataset.score, e.querySelector('b').textContent])),
+  title: document.querySelector('.lv-rhead b')?.textContent || null,
 }))()"""
 
 
@@ -1181,6 +1237,11 @@ async def check_rally(port: int, cdp: int, out: str, start_rally) -> list:
             v, dt = await c.until(RALLY_STATE, lambda v: any(r.startswith("FAIL zone") for r in v.get("runs") or []), 8, 0.2)
             want(dt is not None and any(l.startswith("stop: person:FAIL") for l in v.get("lines") or []), "the run listed FAIL, its lines with the failed one", (v.get("runs"), v.get("lines")))
             await c.shot(f"rally_done_{w}x{h}")
+            v, dt = await c.until(RALLY_STATE, lambda v: v and (v.get("score") or {}).get("returns", "—") != "—", 8, 0.2)
+            sc = (v or {}).get("score") or {}
+            want(dt is not None and sc.get("returns") == "1 / 2" and sc.get("best") == "1" and "wide" in (sc.get("miss") or ""),
+                 "the counts a player cares about: returns / balls, the best rally, the last miss (polish #8)", sc)
+            want((v or {}).get("title") == "zone", "the stage's title is its own id, not a description the console keeps", (v or {}).get("title"))
     return problems
 
 

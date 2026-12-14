@@ -86,6 +86,21 @@ export function stickyRefusal(events: Ev[], myPage: string | null, dismissed: Re
   return null
 }
 
+/** Has this page acted (sent a command) since `ev`? Then its refusal toast closes (polish 12-14 #5): the operator moved on. */
+export function actedSince(events: Ev[], myPage: string | null, ev: Ev): boolean {
+  if (!myPage) return false
+  return events.some(e => e.kind === 'command' && e.by_page === myPage && (e.boot > ev.boot || e.boot === ev.boot && e.seq > ev.seq))
+}
+
+/** A page that shows the sticky refusal card (Live's task card) registers here while it is on screen; a refusal that
+ *  card shows is not toasted too (polish 12-14 #4: once on screen, kept in Activity). */
+export const stickyHost = { n: 0 }
+export const shownAsSticky = (ev: Ev, events: Ev[], myPage: string | null, hostOn: boolean): boolean => {
+  if (!hostOn || ev.kind !== 'refusal') return false
+  const s = stickyRefusal(events, myPage, new Set())
+  return !!s && s.boot === ev.boot && s.seq === ev.seq
+}
+
 /* ---- the talk card: the last turn's latency (from the conversation's chips) */
 export interface TurnTimes { stt: number | null; llm: number | null; llm1st: number | null; tts1st: number | null; firstAudio: number | null }
 const ms = (chips: string[], rx: RegExp) => { for (const c of chips) { const m = rx.exec(c); if (m) return parseFloat(m[1]) } return null }

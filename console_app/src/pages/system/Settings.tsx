@@ -19,6 +19,7 @@ const SECTION_OF: Record<string, Sec> = { speed: 'motion', ready_plans: 'motion'
   start_pose: 'pose', brain: 'brain', local_model: 'brain', edge_model: 'brain', volume: 'voice', endpoint: 'voice' }
 const SECTIONS: [Sec, string, () => JSX.Element][] = [['motion', 'Motion & safety', Motion], ['pose', 'Start pose', Pose], ['brain', 'Brain', Llm], ['voice', 'Voice & audio', Audio]]
 const FOCUS_MS = 2500  // how long a setting a chip pointed at stays marked
+const FOCUS_SCROLL_MS = [50, 400, 1000]  // when it is scrolled into view
 const POSE_HZ = 15  // the arms against the start pose (its 3D ghost) while that section shows
 const IDLE_HZ = 2
 
@@ -28,9 +29,10 @@ export function Settings() {
   useEffect(() => { if (focus && SECTION_OF[focus]) setSec(SECTION_OF[focus]) }, [focus])
   useEffect(() => {  // scroll to the setting a chip pointed at, mark it a moment, then forget it
     if (!focus) return
-    const t0 = setTimeout(() => document.getElementById('set-' + focus)?.scrollIntoView({ block: 'center' }), 50)
+    const to = () => document.getElementById('set-' + focus)?.scrollIntoView({ block: 'center' })
+    const ts = FOCUS_SCROLL_MS.map(ms => setTimeout(to, ms))  // (again once the page's chunk and its data have laid out)
     const t1 = setTimeout(() => set({ settingFocus: null }), FOCUS_MS)
-    return () => { clearTimeout(t0); clearTimeout(t1) }
+    return () => { ts.forEach(clearTimeout); clearTimeout(t1) }
   }, [focus, sec])
   useWant(() => ({ hz: sec === 'pose' ? POSE_HZ : IDLE_HZ }), [sec])
   const Body = (SECTIONS.find(x => x[0] === sec) || SECTIONS[0])[2]

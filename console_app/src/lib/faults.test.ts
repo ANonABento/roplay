@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alarmIds, chimeDue, clearChecks, clearReady, codeText, CHIME_EVERY_S, CHIME_LOUD_S, clearable, ESCALATE_S, faultActive, faultChip, type FaultRec, type FaultsMsg } from './faults'
+import { alarmIds, chimeDue, clearChecks, clearReady, codeText, CHIME_EVERY_S, CHIME_LOUD_S, clearable, ESCALATE_S, faultActive, faultChip, freshFaults, NODATA_S, type FaultRec, type FaultsMsg } from './faults'
 
 const T = 1000
 const rec = (o: Partial<FaultRec> = {}): FaultRec => ({
@@ -79,5 +79,27 @@ describe('codes', () => {
     expect(codeText({ code: 72906417014571010, hex: '0x103040000000002' })).toBe('0x103040000000002')
     expect(codeText({ code: 0xFF57 })).toBe('0xFF57')
     expect(codeText({ code: 3 })).toBe('3')
+  })
+})
+
+describe('a stale report is NO DATA, never "no fault" (polish 12-14 #3)', () => {
+  const m = (data_at: number | null, nodata = false) => ({ t: 'faults' as const, list: [], history: [], nodata, data_at, shelve_min: [15], log_scan: null })
+  it('the list pushed 38.8 s ago with no fresher stamp: NO DATA, and the chip says so', () => {
+    const f = freshFaults(m(1000), null, 1038.8)!
+    expect(f.nodata).toBe(true)
+    expect(faultChip(f, 1038.8).level).toBe('nodata')
+    expect(clearChecks({ gate: ['stop', ''], lost: false, mine: true, faults: f }).find(c => c.id === 'data')!.ok).toBe(false)
+  })
+  it('the health message\'s 1 Hz stamp keeps a list pushed long ago fresh', () => {
+    const f = freshFaults(m(1000), 1038.5, 1038.8)!
+    expect([f.nodata, f.data_at]).toEqual([false, 1038.5])
+    expect(faultChip(f, 1038.8).level).toBe('none')
+  })
+  it('the threshold is the server\'s own when it sends one; never reported is NO DATA; the server\'s NO DATA wins', () => {
+    expect(freshFaults({ ...m(1000), nodata_s: 10 }, null, 1008)!.nodata).toBe(false)
+    expect(freshFaults(m(1000), null, 1000 + NODATA_S + 0.1)!.nodata).toBe(true)
+    expect(freshFaults(m(null), null, 5)!.nodata).toBe(true)
+    expect(freshFaults(m(1000, true), 1001, 1001)!.nodata).toBe(true)
+    expect(freshFaults(null, 1, 1)).toBeNull()
   })
 })

@@ -242,3 +242,14 @@ def test_first_page_reads_the_vendor_log_for_the_unwatched_time(console, tmp_pat
     assert [m["what"] for m in ws.sent if m.get("kind") == "fault"] == ["logged"]
     asyncio.run(c.faults.page_opened(False))  # a second page: no second read
     assert os.path.isdir(d)
+
+
+def test_the_health_message_stamps_the_last_robot_report(console):
+    """The list is pushed only on a change; the last report's time rides the 1 Hz health message, so a page can tell a
+    fresh "no fault" from a stale one (polish 12-14 #3: "live · 38.8 s old" next to "no fault")."""
+    c, ws, gate, run = console
+    _settle()(lambda: c.feed.on_health({"faults": [], "errors": [], "estop": {}}))
+    assert last(ws, "faults")["nodata_s"] == F.NODATA_S
+    asyncio.run(c.health_tick())
+    h = last(ws, "health")
+    assert h["faults_at"] == c.faults.watch.data_at and h["faults_at"] is not None

@@ -891,8 +891,8 @@ class Bench:
         if use["mode"] == "operator":  # loud, as a session at the operator speed (server.py, 12-10 safety review D1)
             await c.send_all(c.note(
                 f"FAST SPEED (operator only): joints up to {use['cap_rad_s']:g} rad/s, arm points under "
-                f"{use['link_m_s']:g} m/s. Only you, at the console with the e-stop, near the robot. Setup: speed = "
-                f"near for the slow caps.", "warn"))
+                f"{use['link_m_s']:g} m/s. Only you, at the console with the e-stop, near the robot. Robot → Settings: "
+                f"speed = near for the slow caps.", "warn"))
         await c.send_all(gate_msg())
         await c.send_all(c.session_msg())
         stop = asyncio.Event()

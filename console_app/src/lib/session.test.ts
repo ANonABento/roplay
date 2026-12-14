@@ -42,12 +42,12 @@ describe('Session stepper (M5)', () => {
     expect(blockers([s, t])).toBe('1 to fix first: Scenario')
   })
   it('runs with: the strip\'s chips minus the session chip, the amber ones in the summary', () => {
-    const s = runsStep([{ key: 'speed', label: 'speed', value: 'operator', level: 'ok', title: '', to: 'robot/settings/speed' },
-      { key: 'contact', label: 'contact', value: 'OFF', level: 'warn', title: '', to: 'robot/settings/contact' },
+    const s = runsStep([{ key: 'speed', label: 'Arm speed', value: 'operator', level: 'ok', title: '', to: 'robot/settings/speed' },
+      { key: 'contact', label: 'Contact detection', value: 'OFF', level: 'warn', title: '', to: 'robot/settings/contact' },
       { key: 'who', label: 'session', value: 'x', level: 'ok', title: '', to: 'setup' }])
     expect(s.rows.map(r => r.id)).toEqual(['speed', 'contact'])
     expect(s.level).toBe('warn')
-    expect(s.summary).toBe('contact OFF')
+    expect(s.summary).toBe('Contact detection: OFF')
   })
   it('start: each flow state in words; a kept step is marked; a retry counts its attempt', () => {
     expect(startStep({ state: 'off' }).level).toBe('todo')

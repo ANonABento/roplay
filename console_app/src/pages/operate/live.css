@@ -30,6 +30,11 @@
 .lv-prog i{display:block;height:100%;background:var(--t0)}
 
 /* the rally card's pass lines (M11): PASS grey, FAIL red */
+.lv-score{display:grid;grid-template-columns:repeat(3,auto) minmax(0,1fr);gap:4px 22px;padding:6px 2px 8px;align-items:end;flex:none}  /* the counts a player cares about (polish #8) */
+.lv-score>div{display:flex;flex-direction:column;min-width:0}
+.lv-score b{font:600 22px var(--mono);color:var(--t2);line-height:1.1}
+.lv-score span{font:10px var(--mono);color:var(--t1);white-space:nowrap}
+.lv-score .lv-miss b{font:500 12px Inter,system-ui,sans-serif;white-space:normal;overflow-wrap:anywhere}
 .lv-lines{display:flex;flex-direction:column;gap:1px;margin-top:2px}
 .lv-line{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:6px;font:11px var(--mono);color:var(--t1)}
 .lv-line b{font-weight:600;color:var(--t2)}

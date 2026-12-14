@@ -27,6 +27,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[4]
 STEREO_HZ = 30.0  # the head stereo pairs a second (play_rally_robot.PASS pairs_per_s: 25 needed of 30)
 PUBLISH_HZ = 10.0
+MISS_POINT = 2  # the third ball passes the paddle: a miss with its reason (the Rally card's counts)
 PRED_STRIDE = 25  # the prediction sent: every 25th of the flight model's 2 ms steps (50 ms apart)
 ZONES = {"forehand": -0.45, "middle": -0.15, "backhand": 0.15}  # y of the blade centre (the robot's right arm; twin-like)
 READY = np.array([-1.62, -0.25, 0.22])  # the blade's ready point, just behind the end line (table frame)
@@ -74,6 +75,8 @@ def main(argv=None) -> int:
     zones = list(ZONES)
     agree, judged = 0, 0
     lines: dict = {}
+    rows: list = []  # one per ball, as the zone stage's summary.json `points` (rally_status.tally reads them)
+    score = None
     for k in range(a.points):
         zone = zones[k % len(zones)]
         plan = stroke_plan(zone)
@@ -101,8 +104,15 @@ def main(argv=None) -> int:
                               "net_clear_m": round(1.5, 3)},
                       ball={"pred": np.asarray(pred).round(3).tolist(), "seen_age_s": 0.03 if in_flight else None},
                       person={"near_m": near, "stop": stop, "sources": {"head": 0.03, "lidar_f": 0.05, "lidar_b": 0.06}, "silent_s": SILENT_S},
-                      lines=dict(lines))
+                      lines=dict(lines), **({"score": score} if score else {}))
             time.sleep(1 / PUBLISH_HZ)
+        # the ball's row: the person's point is called off (no fair shot); the third ball passes the paddle (a miss)
+        rows.append({"zone": zone, "outcome": "aborted", "abort": "person", "notes": "a person within reach", "hit": None} if person_near
+                    else {"zone": zone, "outcome": "passed", "abort": None, "notes": "the ball passed wide of the paddle", "hit": False} if k == MISS_POINT
+                    else {"zone": zone, "outcome": "blocked", "abort": None, "notes": "", "hit": True})
+        t = rally_status.tally(rows)
+        # the live score as the contract proposes it (rally_status doc: asked of the rally side; the real stage has none yet)
+        score = t and {"rally_hits": t["streak"], "best_rally": t["best"], "returns": t["returns"], "balls": t["balls"], "last_miss": t["last_miss"]}
         if not person_near:
             judged += 1
             agree += 1
@@ -118,7 +128,8 @@ def main(argv=None) -> int:
         "robot_receipt": stage.line("fake: no robot", "RealG2: no violations, top speed <= 0.315 rad/s", True),
     }
     pub.offer(force=True, lines=lines, state="done", step="the stage ended: see the pass lines")
-    stage.report(d, lines, {"fake": True, "points": a.points})
+    pub.offer(force=True, **({"score": score} if score else {}))
+    stage.report(d, lines, {"fake": True, "points": rows, "blocked": sum(r["outcome"] == "blocked" for r in rows)})
     pub.writer.wait_idle() if pub.writer else None
     return 0
 

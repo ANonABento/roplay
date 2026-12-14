@@ -110,12 +110,13 @@ def diff(allow: Sequence[str], config: Sequence[str]) -> Dict[str, List[str]]:
 
 # ---- what can run now ----------------------------------------------------------------------------------------------
 def effective(scenario_allow: Sequence[str], persona_allow: Sequence[str],
-              catalog: Mapping[str, Optional[Sequence[str]]]) -> Dict[str, Any]:
+              catalog: Mapping[str, Optional[Sequence[str]]], why: Optional[Mapping[str, str]] = None) -> Dict[str, Any]:
     """The effective set and why each other skill is not in it.
 
     `catalog`: per kind, the names that can run now (None: unknown -- that kind is not filtered by availability, e.g.
     places before the session knows its map). Returns {in, removed_by_persona, not_in_scenario, unavailable: [{id, why}],
-    rows: [{id, kind, name, state, why}]} over every id the catalog or either list names (wildcards expanded)."""
+    rows: [{id, kind, name, state, why}]} over every id the catalog or either list names (wildcards expanded). `why`: the
+    catalog's own reason per id it leaves out (`gesture:rest` with no start pose saved), over the kind's generic one."""
     universe: List[str] = []
     for k in KINDS:
         for n in catalog.get(k) or []:
@@ -124,6 +125,7 @@ def effective(scenario_allow: Sequence[str], persona_allow: Sequence[str],
         if not sid.endswith(":" + ANY) and sid not in universe:
             universe.append(sid)
     rows, out = [], {"in": [], "removed_by_persona": [], "not_in_scenario": [], "unavailable": []}
+    why_out = why
     for sid in universe:
         k, n = kind_of(sid), name_of(sid)
         known = catalog.get(k)
@@ -133,7 +135,7 @@ def effective(scenario_allow: Sequence[str], persona_allow: Sequence[str],
         elif not pe:
             state, why = "removed_by_persona", "not in the persona's style"
         elif known is not None and n not in known:
-            state, why = "unavailable", UNAVAILABLE.get(k, "not available now")
+            state, why = "unavailable", (why_out or {}).get(sid) or UNAVAILABLE.get(k, "not available now")
         else:
             state, why = "in", ""
         rows.append({"id": sid, "kind": k, "name": n, "state": state, "why": why})

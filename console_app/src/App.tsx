@@ -1,7 +1,7 @@
 /* The console: one app, one store, one robot-data socket, one safety link. The chrome (ui/Chrome.tsx, plan e1): STOP,
    PAUSE and the one primary action, the state line and its chips; then the page tabs and Activity. The pages are a list
    (PAGES): add a row to add a tab. */
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
 import { get, go, goSkills, set, useStore, type Screen } from './lib/store'
 import { onKey } from './lib/safety'
 import './lib/chrome'  // the chrome's keys: Esc = STOP, ` = Activity, G = Start session
@@ -10,6 +10,7 @@ import { SessionTag, useBodyState } from './ui/TopBar'
 import { Activity, ActivityButton, ArmBadge, ControlChip, HealthChip, OwnerChip, PauseButton, PrimaryButton, RunningWith, StateLine, StopButton, Toasts } from './ui/Chrome'
 import { FaultDrawer, FaultsChip } from './ui/Faults'
 import './ui/chrome.css'
+import { useFit } from './ui/useFit'
 import { KeySheet } from './ui/KeySheet'
 import { PAGE_KEYS, pageOfKey, paletteLabel, sheetGroups } from './lib/keymap'
 import { connectWorld, loadRig } from './world/store3'
@@ -51,11 +52,29 @@ export const PAGES: Page[] = [
 const KEYS = sheetGroups()
 const keyOf = (id: Screen) => PAGE_KEYS[id].key.toUpperCase()
 
+/** The chrome's height as --cx-h (the drawers open under it, whatever its rows). */
+function useHeaderHeight(ref: RefObject<HTMLElement>) {
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return
+    const put = () => document.documentElement.style.setProperty('--cx-h', el.offsetHeight + 'px')
+    put()
+    const ro = new ResizeObserver(put)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [ref])
+}
+
 function Top({ onKeys }: { onKeys: () => void }) {
   useBodyState()
   const screen = useStore(s => s.screen)
-  return <header className="cx">
-    <div className="cx-r1">
+  const r1 = useRef<HTMLDivElement>(null), r3 = useRef<HTMLDivElement>(null)
+  useFit(r1)
+  useFit(r3)
+  const hd = useRef<HTMLElement>(null)
+  useHeaderHeight(hd)
+  return <header className="cx" ref={hd}>
+    <div className="cx-r1" ref={r1}>
       <StopButton /><PauseButton /><PrimaryButton />
       <span className="cx-sep" />
       <StateLine />
@@ -64,11 +83,11 @@ function Top({ onKeys }: { onKeys: () => void }) {
     <div className="cx-r2">
       <nav style={{ display: 'contents' }}>{PAGES.map(p => <button key={p.id} className={'cx-tab hit' + (screen === p.id ? ' on' : '')} title={`${p.hint} (${keyOf(p.id)})`} onClick={() => go(p.id)}>{p.label}{p.extra && <p.extra />}</button>)}</nav>
       <span className="cx-fill2" />
-      <RunningWith />
       <ActivityButton />
       <button className="cx-tab hit" onClick={() => togglePalette()} title="Command palette: every page, setting and robot action" data-chip="palette"><kbd>{PALETTE_LABEL}</kbd></button>
       <button className="cx-tab hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
     </div>
+    <div className="cx-r3 cx-run" aria-label="Running with" ref={r3}><RunningWith /></div>
   </header>
 }
 

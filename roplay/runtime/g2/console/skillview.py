@@ -32,7 +32,36 @@ from roplay import skillsets as S
 REST = "rest"
 
 
-def catalog(start_pose_saved: bool) -> Dict[str, Optional[List[str]]]:
+# why `rest` is not offered: the session never drives to a guessed pose (real_gestures.rest_on, as RESET)
+REST_WHY = "no start pose saved: rest goes back to the start pose (save it: Robot → Settings → Start pose)"
+
+
+NAV_OFF_WHY = "Navigation is off (Robot → Settings → Navigation)"
+
+
+def left_out(cat: Dict[str, Optional[List[str]]], start_pose_saved: bool, nav: Optional[bool] = None) -> Dict[str, str]:
+    """The catalog's own reason for what it leaves out (the cards show it), over the kind's generic one."""
+    out: Dict[str, str] = {}
+    if not start_pose_saved and cat.get("gesture") is not None:
+        out[f"gesture:{REST}"] = REST_WHY
+    if nav is False:
+        try:
+            from roplay.runtime.navigation.nav_tools import NAV_TOOLS
+        except Exception:  # noqa: BLE001 -- no nav package: no nav tools to explain
+            NAV_TOOLS = ()
+        out.update({f"tool:{t}": NAV_OFF_WHY for t in NAV_TOOLS})
+    return out
+
+
+def console_nav(console: Any) -> Optional[bool]:
+    """The console's Navigation setting (what the session gets as $ROPLAY_NAV, server.session_env); None: not known."""
+    st = getattr(console, "settings", None)
+    return st.get("nav") == "on" if isinstance(st, dict) and st.get("nav") in ("on", "off") else None
+
+
+def catalog(start_pose_saved: bool, nav: Optional[bool] = None) -> Dict[str, Optional[List[str]]]:
+    """What can run now. `nav`: the console's Navigation setting (the session's $ROPLAY_NAV comes from it); None: the
+    session config's own default / this process's env."""
     from roplay.social.speech_sight import load_session_config
 
     cfg = load_session_config()
@@ -45,7 +74,7 @@ def catalog(start_pose_saved: bool) -> Dict[str, Optional[List[str]]]:
         from roplay.runtime.navigation.nav_tools import NAV_TOOLS
         from roplay.social.nav_lane import nav_on
 
-        if nav_on(cfg):
+        if nav if nav is not None else nav_on(cfg):
             tools += [t for t in NAV_TOOLS if t not in tools]
     except Exception:  # noqa: BLE001 -- no nav package: its tools are simply not there
         pass
@@ -62,8 +91,10 @@ def view(console: Any, persona: str, scenario: str) -> Dict[str, Any]:
     edits = S.read_edits(data)
     p = S.persona_side(persona, data, persona_base(console, persona), edits=edits)
     s = S.scenario_side(scenario, data, edits=edits)
-    cat = catalog(bool((console.poses() or {}).get(console.start_pose)) if hasattr(console, "poses") else False)
-    eff = S.effective(s["allow"], p["allow"], cat)
+    saved = bool((console.poses() or {}).get(console.start_pose)) if hasattr(console, "poses") else False
+    nav = console_nav(console)
+    cat = catalog(saved, nav)
+    eff = S.effective(s["allow"], p["allow"], cat, left_out(cat, saved, nav))
     return {"persona": {"id": persona, **p, "diff": S.diff(p["allow"], p["config"])},
             "scenario": {"id": scenario, **s, "diff": S.diff(s["allow"], s["config"])},
             "effective": eff, "catalog": cat, "safe_default": list(S.SAFE_DEFAULT)}

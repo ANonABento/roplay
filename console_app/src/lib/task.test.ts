@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { HOLD_MS, layoutOfTask, nextLayout, stickyRefusal, taskOf, turnTimes, type TaskInput } from './task'
+import { HOLD_MS, layoutOfTask, nextLayout, actedSince, shownAsSticky, stickyRefusal, taskOf, turnTimes, type TaskInput } from './task'
 import { validPin, LAYOUTS, LAYOUT_IDS } from './layouts'
 import type { Ev } from './events'
 
@@ -103,5 +103,22 @@ describe('the rally task (M11)', () => {
     expect(layoutOfTask(t, false)).toBe('rally')
     expect(LAYOUTS.rally.main).toBe('rally')
     expect(taskOf(I({ skill: 'wave', rally: 'glide' })).kind).toBe('gesture')  // the console's own play first
+  })
+})
+
+describe('one refusal, one place (polish 12-14 #4, #5)', () => {
+  const r = ev(5, 'refusal', { cmd: 'fetch', why: 'system PAUSE' })
+  it('a refusal the sticky card shows is not toasted too; without the card (another page) it is', () => {
+    expect(shownAsSticky(r, [r], 'p1', true)).toBe(true)
+    expect(shownAsSticky(r, [r], 'p1', false)).toBe(false)
+    const newer = ev(6, 'refusal', { cmd: 'go', why: 'x' })
+    expect(shownAsSticky(r, [r, newer], 'p1', true)).toBe(false)  // (the card shows the newer one)
+    expect(shownAsSticky(ev(5, 'state'), [ev(5, 'state')], 'p1', true)).toBe(false)
+  })
+  it('a refusal toast closes on this page\'s next action, not another page\'s', () => {
+    expect(actedSince([r, ev(7, 'command', { by_page: 'p1' })], 'p1', r)).toBe(true)
+    expect(actedSince([r, ev(7, 'command', { by_page: 'p2' })], 'p1', r)).toBe(false)
+    expect(actedSince([ev(4, 'command', { by_page: 'p1' }), r], 'p1', r)).toBe(false)  // (the refused command's own event)
+    expect(actedSince([r], null, r)).toBe(false)
   })
 })

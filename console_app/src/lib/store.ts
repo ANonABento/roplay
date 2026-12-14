@@ -91,7 +91,7 @@ export const useStore = create<State>(() => ({
   pfields: { groups: [], fields: [] }, ttsSize: null,
   llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
   skillProgress: null, skillPlay: null, skillClear: null,
-  page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
+  page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: focusFromHash(),
   faults: null, faultsOpen: false, skillsetsN: 0, sheetFocus: null,
   palette: false, keysOpen: false, pageGen: 0, nav: null, rally: null, factoryRuns: null, layoutPin: prefs.get<string | null>('layoutPin', null),  // (layoutpin.ts reads it through validPin)
 }))
@@ -101,6 +101,11 @@ export const set = useStore.setState
 function screenFromHash(): Screen {
   const h = location.hash.slice(1).split('/')[0]
   return h === 'setup' ? 'Setup' : h === 'places' || h === 'navigation' ? 'Places' : h === 'runs' ? 'Runs' : h === 'robot' || h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' || h === 'skills' || h === 'objects' || h === 'safety' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Places)
+}
+/** A link to one setting (#robot/settings/contact, typed, bookmarked or reloaded) opens it marked, as a chip's click
+ *  does (goTo). */
+function focusFromHash(): string | null {
+  return /^#(?:robot|system)\/settings\/([\w-]+)/.exec(location.hash)?.[1] ?? null
 }
 function robotTabFromHash(): RobotTab {
   return /^#(robot|system)\/settings/.test(location.hash) ? 'settings' : 'health'
@@ -127,7 +132,7 @@ export function goTo(where: string) {
   if (s === 'Setup' && t) set({ sheetFocus: t })  // a Session side sheet ("setup/skills")
   go(s, s === 'System' && (t === 'settings' || t === 'health') ? t : undefined)
 }
-addEventListener('hashchange', () => set({ screen: screenFromHash(), robotTab: robotTabFromHash() }))
+addEventListener('hashchange', () => set({ screen: screenFromHash(), robotTab: robotTabFromHash(), ...(focusFromHash() ? { settingFocus: focusFromHash() } : {}) }))
 
 /* Robot clock - laptop clock. A message that arrived late reads too low, so take the highest of the
    last 30 s. now() is the robot's clock (its log timestamps). */

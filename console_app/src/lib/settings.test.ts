@@ -18,25 +18,46 @@ describe('contact detection read-back', () => {
 })
 
 describe('the Running-with strip', () => {
-  const info = { speed: { label: 'Arm speed mode', applies: ['next session', 'next skill play'] }, nav_speed: { label: 'Base speed', applies: ['next session'] } }
+  const info = { speed: { label: 'Arm speed mode', applies: ['next session', 'next skill play'] },
+    nav_speed: { label: 'Base speed', applies: ['next session'], values: { ceiling: '0.3 m/s', vendor: '0.7 m/s' } } }
   const chips = runningWith({
-    settings: { speed: 'operator', ready_plans: 'off', nav_speed: 'ceiling', start_pose: 'default', brain: 'edge' }, info,
-    speedText: '1.50', contact: { enabled: true, sensitivity: 2, checkout_timeout_ms: 10 }, contactInfo: INFO, who: 'social / mateo',
+    settings: { speed: 'operator', ready_plans: 'off', nav: 'off', nav_speed: 'ceiling', start_pose: 'default', brain: 'edge' }, info,
+    speedText: '1.50', contact: { enabled: true, sensitivity: 2, checkout_timeout_ms: 10 }, contactInfo: INFO,
+    who: { scenario: 'Fast food', persona: 'Mateo', offered: ' · 5 gestures, 2 tools' },
   })
+  const by = (k: string) => chips.find(c => c.key === k)!
   it('always shows every setting the session runs with, each pointing at its control', () => {
     expect(chips.map(c => c.key)).toEqual(['speed', 'contact', 'ready_plans', 'nav', 'nav_speed', 'start_pose', 'brain', 'who'])
     for (const c of chips.filter(c => c.key !== 'who')) expect(c.to).toBe('robot/settings/' + c.key)
-    expect(chips.find(c => c.key === 'who')!.to).toBe('setup')
+    expect(by('who').to).toBe('setup')
   })
-  it('says the value, the live cap and when it applies', () => {
-    const sp = chips[0]
-    expect(sp.value).toBe('operator 1.50')
-    expect(sp.title).toContain('applies: next session · next skill play')
+  it('says the value in plain words with units, the live cap and when it applies (polish 12-14 #6)', () => {
+    expect(by('speed').forms[0]).toBe('Arm speed: operator · cap 1.50 rad/s')
+    expect(by('speed').title).toContain('applies: next session · next skill play')
+    expect(by('ready_plans').forms[0]).toBe('Ready plans: off')
+    expect(by('nav').forms[0]).toBe('Navigation: off')
+    expect(by('nav_speed').forms[0]).toBe('Base speed: 0.3 m/s (ceiling)')
+    expect([by('nav_speed').label, by('nav_speed').value]).toEqual(['Base speed', '0.3 m/s (ceiling)'])
+    expect(by('start_pose').forms[0]).toBe('Start pose: default')
+    expect(by('who').forms).toEqual(['Session: Fast food / Mateo · 5 gestures, 2 tools', 'Session: Fast food / Mateo', 'Session: Mateo'])
     expect(appliesText(undefined)).toBe('')
   })
-  it('an unknown value shows as ?, not as a default', () => {
-    expect(runningWith({ settings: {}, info: null, speedText: null, contact: null, contactInfo: null, who: null }).map(c => c.value))
-      .toEqual(['?', 'no read-back', '?', '?', '?', '?', '?', 'none picked'])
+  it('each chip has a shorter form, in whole words (the chrome never cuts one)', () => {
+    for (const c of chips) {
+      expect(c.forms.length).toBeGreaterThan(1)
+      for (const f of c.forms) expect(f.length).toBeLessThanOrEqual(c.forms[0].length)
+    }
+    expect(by('ready_plans').forms[1]).toBe('Ready: off')
+    expect(by('nav_speed').forms[1]).toBe('Base: 0.3 m/s')
+  })
+  it('an unknown value is a dash with why in the tooltip: never "?", never a default', () => {
+    const u = runningWith({ settings: {}, info: null, speedText: null, contact: null, contactInfo: null, who: null })
+    expect(u.map(c => c.value)).toEqual(['—', '—', '—', '—', '—', '—', '—', 'none picked'])
+    for (const c of u.filter(c => c.key !== 'who')) {
+      expect(c.unknown).toBe(true)
+      expect(c.forms.join(' ')).not.toContain('?')
+      expect(c.title).toMatch(/no robot data yet/)
+    }
   })
 })
 

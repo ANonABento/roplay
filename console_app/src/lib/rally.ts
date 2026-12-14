@@ -16,7 +16,11 @@ export const PERSON_STOP_M = 1.1  // the person stop: a point within this of the
 
 export type Pt3 = [number, number, number]
 export interface Line { value: unknown; need: string; ok: boolean }
-export interface RallyRun { name: string; stage: string; at: number; pass: boolean; n: number; failed: string[] }
+/** A run's balls as a player counts them (rally_status.tally, from the run's summary.json `points`). */
+export interface Tally { balls: number; returns: number; best: number; streak: number; last_miss: string | null }
+export interface RallyRun { name: string; stage: string; at: number; pass: boolean; n: number; failed: string[]; title?: string | null; tally?: Tally | null }
+/** The live count, when the stage publishes it (rally_status doc: asked of the rally side, polish 12-14 #8). */
+export interface Score { rally_hits?: number; best_rally?: number; returns?: number; balls?: number; last_miss?: string | null }
 /** The {"t": "rally"} message: the stage's status (when one publishes) + the newest runs. */
 export interface RallyMsg {
   live: boolean; age_s: number | null; runs: RallyRun[]; stages: Record<string, string>
@@ -28,6 +32,41 @@ export interface RallyMsg {
   person?: { near_m?: number | null; stop?: boolean; sources?: Record<string, number | null>; silent_s?: number }
   lines?: Record<string, Line>
   refused?: { at: number; why: string }[]
+  title?: string; score?: Score
+}
+
+/** The stage's name on the page: its own title when it sends one, else its id as is. Nothing here knows a stage by
+ *  name (the runbook's descriptions are a tooltip only): a new stage shows as itself. */
+export function stageTitle(r: Pick<RallyMsg, 'stage' | 'title' | 'stages'> | null): { title: string; hint: string } {
+  if (!r?.stage) return { title: 'no stage', hint: '' }
+  return { title: r.title || r.stage, hint: r.stages?.[r.stage] || '' }
+}
+
+/* ---- the counts a player cares about (polish 12-14 #8): this rally's robot hits, the best rally, returns / balls this
+   session, the last miss and why. From the live stage's `score` when it publishes one, else the runs' summaries. A
+   count nobody reports is null with why (the page shows "—"), never 0. */
+export const SCORE_SOURCE_WHY = 'the stage does not publish a live score yet (asked of the rally side): from the finished runs'
+export interface RallyScore {
+  rally: number | null; rallyWhy: string; best: number | null; returns: number | null; balls: number | null
+  lastMiss: string | null; source: string; runs: number
+}
+const sameDay = (a: number, b: number) => new Date(a * 1000).toDateString() === new Date(b * 1000).toDateString()
+export function rallyScore(r: RallyMsg | null, now: number): RallyScore {
+  const today = (r?.runs || []).filter(x => sameDay(x.at, now) && x.tally)
+  const newest = today[0]?.tally || null
+  const sc = r?.live && r.score && r.score.rally_hits != null ? r.score : null
+  const add = sc && !today.some(x => x.name === r!.run) ? sc : null  // (a finished run is in the list: not counted twice)
+  const total = (f: (t: Tally) => number, live?: number) => !today.length && live == null ? null : today.reduce((n, x) => n + f(x.tally!), 0) + (live ?? 0)
+  const bests = today.map(x => x.tally!.best).concat(sc?.best_rally != null ? [sc.best_rally] : [])
+  return {
+    rally: sc ? sc.rally_hits! : r?.live ? null : newest ? newest.streak : null,
+    rallyWhy: sc ? 'live, from the stage' : r?.live ? SCORE_SOURCE_WHY : newest ? "the last run's last rally" : 'no run with balls today',
+    best: bests.length ? Math.max(...bests) : null,
+    returns: total(t => t.returns, add?.returns), balls: total(t => t.balls, add?.balls),
+    lastMiss: sc?.last_miss ?? newest?.last_miss ?? null,
+    source: (sc ? 'the live stage' + (today.length ? ' + ' : '') : '') + (today.length ? `today's runs (${today.length})` : sc ? '' : 'no run with balls today'),
+    runs: today.length,
+  }
 }
 
 /** The stage in one word, with its level (ISA-101: grey normal, amber holding / old data, red a failure). */

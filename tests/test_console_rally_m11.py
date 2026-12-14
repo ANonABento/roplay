@@ -108,3 +108,22 @@ def test_the_fake_stage_publishes_and_writes_a_real_summary(tmp_path, monkeypatc
     assert r["stage"] == "zone" and not r["pass"] and "stop: person" in r["failed"]
     s = json.loads((tmp_path / RS.RUNS_DIR / r["name"] / "summary.json").read_text())
     assert s["fake"] is True
+
+
+def test_tally_counts_what_a_player_cares_about(tmp_path):
+    """Polish 12-14 #8: from a run's summary.json `points` (the zone stage's rows): returns / balls (fair shots only), the
+    rallies (consecutive returns, or a row's own `rally`), the best and the last, the last miss and why."""
+    from roplay.runtime.g2 import rally_status as RS
+
+    rows = [{"outcome": "blocked", "hit": True}, {"outcome": "blocked", "hit": True},
+            {"outcome": "aborted", "abort": "person", "hit": None},  # no fair shot: not a ball
+            {"outcome": "passed", "notes": "the ball passed wide", "hit": False}, {"outcome": "blocked", "hit": True}]
+    assert RS.tally(rows) == {"balls": 4, "returns": 3, "best": 2, "streak": 1, "last_miss": "the ball passed wide"}
+    assert RS.tally([{"returned": False, "hit": True, "outcome": "aborted", "abort": "net"}])["last_miss"] == "aborted: net"
+    assert RS.tally([{"rally": 1, "returned": True}, {"rally": 1, "returned": True}, {"rally": 2, "returned": True}])["best"] == 2
+    assert RS.tally(4) is None and RS.tally([]) is None and RS.tally([{"ended": "boom"}]) is None
+    d = tmp_path / "ping_pong" / "20261214_101500_zone"
+    d.mkdir(parents=True)
+    (d / "summary.json").write_text(json.dumps({"pass": True, "lines": {}, "points": rows}))
+    run = RS.runs(str(tmp_path))[0]
+    assert run["tally"]["returns"] == 3 and run["title"] is None

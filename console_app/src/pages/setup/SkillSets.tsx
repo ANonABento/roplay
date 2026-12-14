@@ -77,7 +77,7 @@ export function SkillSets({ persona, scenario, personaName }: { persona: string;
     </div>
     <div className="ss-sk-body">
       <div className="ss-cards">{list.map(r => <button key={r.id} className={'ss-card s-' + r.state + (pick?.id === r.id ? ' on' : '')} data-skill={r.id} onClick={() => setPick(r.id)} title={r.why || STATE_WORDS[r.state]}>
-        <b>{r.name}</b><small>{r.kind}</small><span className="ss-state">{STATE_WORDS[r.state]}</span>
+        <b>{r.name}</b><small>{r.kind}</small><span className="ss-state">{STATE_WORDS[r.state]}</span>{r.state === 'unavailable' && r.why && <span className="ss-why">{r.why}</span>}
         {unw.has(r.id) && <span className="ss-unw" title="Added before its preview was watched (optional: every play is still rehearsed and checked)">not watched</span>}
       </button>)}{!list.length && <p className="hint">No skill matches.</p>}</div>
       {pick && <div className="ss-pick" data-picked={pick.id}>

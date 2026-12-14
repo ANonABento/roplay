@@ -19,7 +19,18 @@ export interface LogScan { at: number; since: number; read: string[]; partial: b
 /** One step of the guided clear (fault_clear.py STEP lines), as it ran. */
 export interface ClearStep { id: string; label: string; state: 'running' | 'ok' | 'fail' | 'skip' | string; detail: string; at: number; read?: { id: string; text: string; kind: string }[] }
 export interface ClearRun { state: 'running' | 'done' | 'failed' | 'refused'; by: string; at: number; ended?: number; steps: ClearStep[]; result: { ok: boolean; why: string; left?: { text: string }[] } | null }
-export interface FaultsMsg { t: 'faults'; list: FaultRec[]; history: FaultRec[]; nodata: boolean; data_at: number | null; shelve_min: number[]; log_scan: LogScan | null; clear?: ClearRun | null }
+export interface FaultsMsg { t: 'faults'; list: FaultRec[]; history: FaultRec[]; nodata: boolean; data_at: number | null; nodata_s?: number; shelve_min: number[]; log_scan: LogScan | null; clear?: ClearRun | null }
+
+export const NODATA_S = 3  // s: the server's faults.NODATA_S (its message carries its own, nodata_s)
+/** The fault list as fresh as the page can tell (polish 12-14 #3). The server pushes the list only on a change; its last
+ *  robot report also rides the 1 Hz health message (`faults_at`). A report older than NoData's threshold is NO DATA --
+ *  never "no fault", never "live". */
+export function freshFaults(m: FaultsMsg | null | undefined, healthAt: number | null | undefined, now: number): FaultsMsg | null {
+  if (!m) return null
+  const at = Math.max(m.data_at ?? -Infinity, healthAt ?? -Infinity), known = Number.isFinite(at)
+  const stale = !known || now - at > (m.nodata_s ?? NODATA_S)
+  return { ...m, data_at: known ? at : null, nodata: m.nodata || stale }
+}
 
 export const CHIME_EVERY_S = 30  // an unacknowledged fault chimes again this often
 export const ESCALATE_S = 120  // unacknowledged this long: louder (Q19): the chip pulses, the chime comes every CHIME_LOUD_S

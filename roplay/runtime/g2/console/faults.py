@@ -167,7 +167,7 @@ class FaultWatch:
         order = {UNACK: 0, ACKED: 1, RTN_UNACK: 2}
         rows = sorted(self.recs.values(), key=lambda r: (order.get(r["state"], 3), -r["raised_at"]))
         return {"t": "faults", "list": rows, "history": self.history[-HISTORY_N:][::-1], "nodata": self.nodata,
-                "data_at": self.data_at, "shelve_min": list(SHELVE_MIN)}
+                "data_at": self.data_at, "nodata_s": NODATA_S, "shelve_min": list(SHELVE_MIN)}
 
 
 # ---------------------------------------------------------------- the vendor's logs (read on page open)

@@ -77,7 +77,7 @@ function HealthLogs() {
   const rows = model.log.filter(l => lvl === 'all' || l.lvl === 'error' || (lvl === 'warn' && l.lvl === 'warn')).slice(-1500)
   return (
     <>
-      <section className="pane sysfaults" id="faults"><div className="ph"><h2>Robot faults</h2><div className="tools"><span className="hint">ISA-18.2: new · acknowledged · gone but not seen · shelved</span></div></div>
+      <section className="pane sysfaults" id="faults" data-content-height><div className="ph"><h2>Robot faults</h2><div className="tools"><span className="hint">ISA-18.2: new · acknowledged · gone but not seen · shelved</span></div></div>
         <div className="cx-fl-dark"><FaultList /></div></section>
       <Cards />
       <div className="sysrow">

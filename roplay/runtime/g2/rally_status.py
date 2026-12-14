@@ -21,7 +21,14 @@ the robot's left, +z up; metres, robot-clock seconds):
      "person": {"near_m": m | None, "stop": bool, "sources": {"head": age_s, "lidar_f": age_s, "lidar_b": age_s},
                 "silent_s": s (a source silent this long is a stop)},
      "lines":  {name: {"value", "need", "ok"}}     (the stage's pass lines so far, as summary.json has them),
-     "refused": [{"at": t, "why": "..."}]          (the rally gate's refusals, newest REFUSED_KEEP)}
+     "refused": [{"at": t, "why": "..."}],         (the rally gate's refusals, newest REFUSED_KEEP)
+     -- optional, asked of the rally side (console polish 12-14 #8; the console shows "—" and why until they come) --
+     "title": "..."                                (the stage's own name for the page; else the stage id is shown)
+     "score": {"rally_hits": n, "best_rally": n, "returns": n, "balls": n, "last_miss": "..."}}  (this run so far)
+
+What a player cares about (console polish 12-14 #8) is also read from a finished run's summary.json `points` (one row per
+ball, as the zone stage writes: {"zone", "outcome", "abort", "notes", "hit"}; a twin run's rows may carry
+roplay.rally.metrics' "returned"): `tally` turns them into returns / balls, the best and the last rally, the last miss.
 
 Cost on the robot: `offer` swaps one reference; the thread does json + one tmpfs write at most 10 times a second
 (~3 KB with the track). The console reads it only while a page is open, only when it changed.
@@ -129,6 +136,54 @@ def stage_of(name: str) -> str:
     return "_".join(parts) or name
 
 
+POINTS_KEEP = 200  # ball rows kept from one summary (a stage plays tens)
+
+
+def returned(row: Dict[str, Any]) -> Optional[bool]:
+    """Was this ball returned? The twin's clean rule when the row has it (roplay.rally.metrics `returned`), else the
+    paddle touch the stage asked about (`hit`: None = no fair shot, not counted)."""
+    if isinstance(row.get("returned"), bool):
+        return row["returned"]
+    return row["hit"] if isinstance(row.get("hit"), bool) else None
+
+
+def miss_why(row: Dict[str, Any]) -> str:
+    """A missed ball in plain words: the abort reason, the stage's note, else its outcome."""
+    if row.get("outcome") == "aborted" and row.get("abort"):
+        return f"aborted: {row['abort']}"
+    notes = row.get("notes")
+    if isinstance(notes, (list, tuple)):
+        notes = "; ".join(str(n) for n in notes if n)
+    return str(notes or row.get("outcome") or "not returned")
+
+
+def tally(points: Any) -> Optional[Dict[str, Any]]:
+    """A run's balls as a player counts them: returns / balls (fair shots only), the rallies (consecutive returns; a
+    row's own `rally` id when it has one), the best and the last (still going at the end: `streak`), the last miss and
+    why. None: the run has no ball rows (a stage without balls)."""
+    rows = [r for r in points if isinstance(r, dict)] if isinstance(points, list) else []
+    fair = [(r, returned(r)) for r in rows]
+    fair = [(r, ok) for r, ok in fair if ok is not None]
+    if not fair:
+        return None
+    rallies: List[int] = []
+    cur, cur_id = 0, None
+    for r, ok in fair:
+        rid = r.get("rally")
+        if rid is not None and rid != cur_id and cur:
+            rallies.append(cur)
+            cur = 0
+        cur_id = rid
+        if ok:
+            cur += 1
+        else:
+            rallies.append(cur)
+            cur = 0
+    misses = [r for r, ok in fair if not ok]
+    return {"balls": len(fair), "returns": sum(1 for _, ok in fair if ok), "best": max(rallies + [cur]), "streak": cur,
+            "last_miss": miss_why(misses[-1]) if misses else None}
+
+
 def summary(run_dir: Path) -> Optional[Dict[str, Any]]:
     """One run's summary.json, as the console shows it: pass, its lines in order (failed first is the page's job)."""
     f = Path(run_dir) / "summary.json"
@@ -142,7 +197,10 @@ def summary(run_dir: Path) -> Optional[Dict[str, Any]]:
     return {"name": Path(run_dir).name, "stage": stage_of(Path(run_dir).name), "pass": bool(d.get("pass")),
             "at": f.stat().st_mtime, "lines": {k: {"value": v.get("value"), "need": v.get("need"), "ok": bool(v.get("ok"))}
                                                for k, v in lines.items() if isinstance(v, dict)},
-            "extra": {k: v for k, v in d.items() if k not in ("pass", "lines") and isinstance(v, (str, int, float, bool))}}
+            "extra": {k: v for k, v in d.items() if k not in ("pass", "lines") and isinstance(v, (str, int, float, bool))},
+            "title": d.get("title") if isinstance(d.get("title"), str) else None,
+            "points": [r for r in d["points"] if isinstance(r, dict)][-POINTS_KEEP:] if isinstance(d.get("points"), list) else [],
+            "tally": tally(d.get("points"))}
 
 
 def runs(data: str, limit: int = RUNS_MAX) -> List[Dict[str, Any]]:
@@ -159,5 +217,5 @@ def runs(data: str, limit: int = RUNS_MAX) -> List[Dict[str, Any]]:
             continue
         failed = [k for k, v in s["lines"].items() if not v["ok"]]
         out.append({"name": s["name"], "stage": s["stage"], "at": s["at"], "pass": s["pass"], "n": len(s["lines"]),
-                    "failed": failed})
+                    "failed": failed, "title": s["title"], "tally": s["tally"]})
     return out

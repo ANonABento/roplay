@@ -3,7 +3,7 @@
    then the page tabs and Activity. Calm dark grey (ISA-101): red only for stopped / fault, amber only for paused /
    warn; REAL is violet, a colour no state uses (user: red mixes up with stop). Text panels redraw at most 10 Hz
    (TEXT_HZ); the safety buttons redraw on the store change that moves them. */
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import * as Popover from '@radix-ui/react-popover'
 import { useShallow } from 'zustand/react/shallow'
 import { get, go, goTo, useStore, type State } from '../lib/store'
@@ -13,10 +13,17 @@ import { pauseOn, stopLabel } from '../lib/rules'
 import { chromeState, primaryDown, primaryNow, primaryUp, toggleDrawer } from '../lib/chrome'
 import { statusItems, worst, type Item } from '../lib/status'
 import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toasts, type Ev, type EventKind, type Fix } from '../lib/events'
+import { actedSince, shownAsSticky, stickyHost } from '../lib/task'
 import { hasArm, goScenario, pickedPersona, short, usePicks } from '../lib/picks'
 import { runningWith } from '../lib/settings'
 import type { Speed } from '../lib/speed'
 import { useTick } from './util'
+import { Forms } from './useFit'
+import { controlForms, healthForms, ownerForms, reasonForms } from '../lib/chipforms'
+
+/* Which chip keeps its long words longest when the laptop is narrow (1 first; lib/fit.ts). The faults chip is short
+   and never shortens; the dead-man / control chip always keeps who has control. */
+export const PRIO = { control: 1, owner: 2, reason: 3, health: 4, arm: 5 } as const
 
 export const TEXT_HZ = 10  // the most a text read-out redraws (g5)
 const TICK_MS = 1000 / TEXT_HZ
@@ -64,8 +71,8 @@ export function StateLine() {
   const { shape, text, title } = stateLine()
   const i = text.indexOf(' · '), head = i < 0 ? text : text.slice(0, i), why = i < 0 ? '' : text.slice(i + 3)
   const g = get().gate, k = get().lost ? 'stop' : g ? g[0] : 'open'
-  return <div className={'cx-state k-' + k} title={title || text}><span className="cx-shape">{shape}</span>
-    <span className="cx-tx"><b>{head}</b>{why && <small>{why}</small>}</span></div>
+  return <div className={'cx-state k-' + k} title={title || text} data-fit data-prio={PRIO.reason}><span className="cx-shape">{shape}</span>
+    <span className="cx-tx" data-fitbox><b>{head}</b>{why && <small><Forms forms={reasonForms(why)} /></small>}</span></div>
 }
 
 /** Health apart from the gate: the worst status row and a count; the list on click. NoData is never OK. */
@@ -84,7 +91,7 @@ export function HealthChip() {
   return <Popover.Root open={open} onOpenChange={setOpen}>
     <Popover.Trigger asChild>
       <button className={'cx-chip cx-health hit ' + (w ? 'l-' + w[1] : '')} title={'Health: every status row (H)' + (w ? ` · ${w[0]}: ${w[2]}` : '')} data-chip="health">
-        <i className={'cx-dot ' + (w ? w[1] : 'ok')} />{w ? `${bad.length > 1 ? bad.length + ' · ' : ''}${w[0]}: ${w[2]}` : 'Health OK'}</button>
+        <i className={'cx-dot ' + (w ? w[1] : 'ok')} /><span className="cx-ft" data-fit data-prio={PRIO.health}><Forms forms={healthForms(bad.length, w ? w[0] : null, w ? String(w[2]) : '')} /></span></button>
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="cx-pop" align="start" sideOffset={6}>
       {it.map(([n, l, v]) => <div className="cx-row" key={n}><i className={'cx-dot ' + l} /><span>{n}</span><b>{v}</b></div>)}
@@ -97,8 +104,10 @@ export function HealthChip() {
 export function OwnerChip() {
   const o = useStore(s => s.owner)
   const moving = !!o && o.kind !== 'none'
-  return <span className={'cx-chip cx-owner' + (moving ? ' on' : '')} data-chip="owner" title="Who moves the robot now (the robot's own view: console jobs, the session, scripts holding the arm)">
-    <span className="cx-k">Moving</span>{o ? o.label : '…'}</span>
+  const f = ownerForms(o?.label)
+  return <span className={'cx-chip cx-owner' + (moving ? ' on' : '')} data-chip="owner" data-fit data-prio={PRIO.owner}
+    title={`Who moves the robot now: ${o ? o.label : 'not known yet'} (the robot's own view: console jobs, the session, scripts holding the arm; changes are in Activity)`}>
+    <Forms forms={[<><span className="cx-k">Moving</span>{f[0]}</>, ...f]} /></span>
 }
 
 /** The dead-man and the lease: round trip, how many pages keep the robot alive, which page has control. */
@@ -110,8 +119,7 @@ export function ControlChip() {
   return <Popover.Root>
     <Popover.Trigger asChild>
       <button className={'cx-chip cx-ctl hit l-' + lvl} data-chip="control" title={`Dead-man: this page beats every 100 ms; 0.5 s of silence stops the robot. ${live} page(s) beating. Control: ${mine ? 'this page' : holder || 'no page'} may start or move the robot`}>
-        <span className="cx-hb">♥</span>{lost ? 'LINK LOST' : `${rtt ?? '–'} ms`} · {live}p ·{' '}
-        <b>{mine ? 'control: you' : holder ? `control: ${holder}` : 'control: free'}</b></button>
+        <span className="cx-hb">♥</span><span className="cx-ft" data-fit data-prio={PRIO.control}><Forms forms={controlForms(lost, rtt, live, mine ? 'control: you' : holder ? `control: ${holder}` : 'control: free')} /></span></button>
     </Popover.Trigger>
     <Popover.Portal><Popover.Content className="cx-pop" align="end" sideOffset={6}>
       <div className="cx-row"><span>This page</span><b>{me || '…'}</b></div>
@@ -135,7 +143,7 @@ export function ArmBadge() {
   const real = arm === 'real'
   return <span className={'cx-arm' + (real ? ' real' : '')} data-chip="arm"
     title={(live ? 'This session drives ' : 'The next session will drive ') + (real ? 'the REAL robot arm' : 'the twin: nothing moves') + ' (picked on the Session page; remembered on this laptop)'}>
-    {real ? '◆ REAL ROBOT' : '◇ TWIN'}{!live && <small>next</small>}</span>
+    {real ? '◆ REAL ROBOT' : '◇ TWIN'}{!live && <small data-fit data-prio={PRIO.arm}><Forms forms={['next', '']} /></small>}</span>
 }
 
 /* ---- toasts: a refusal (or losing control) with its reason and its fix, bottom right, linked to Activity */
@@ -151,22 +159,49 @@ export function FixButton({ fix }: { fix?: Fix }) {
     : <span className="cx-fix still">{fix.key && <kbd>{fix.key}</kbd>}{fix.label}</span>
 }
 
+/* Where toasts go (polish 12-14 #5): never over a control. On a page with the 3-D world (Live), inside the world's
+   top-left, under its top line (the Layers menu, the read-outs); elsewhere bottom-left (this console puts a row's
+   actions on its right). They stack downward / upward from there. */
+export const TOAST_DOCK_TOP_PX = 48  // under the world's top line (Layers menu, read-out chips)
+export const TOAST_EDGE_PX = 12
+export const TOAST_W_PX = 380
+const MMAP_ROOM_PX = 200  // the minimap's column at the world's right (world.css .wfoot right:196px)
+const TOAST_MIN_W_PX = 240
+function dockStyle(): React.CSSProperties {
+  const d = document.querySelector<HTMLElement>('[data-toast-dock]')
+  const r = d && d.offsetParent ? d.getBoundingClientRect() : null
+  if (r && r.width > 2 * TOAST_EDGE_PX && r.height > TOAST_DOCK_TOP_PX) {
+    return { left: r.left + TOAST_EDGE_PX, top: r.top + TOAST_DOCK_TOP_PX, right: 'auto', bottom: 'auto', flexDirection: 'column',
+      width: Math.min(TOAST_W_PX, Math.max(TOAST_MIN_W_PX, r.width - MMAP_ROOM_PX)), maxHeight: r.height - TOAST_DOCK_TOP_PX - TOAST_EDGE_PX }
+  }
+  return { left: TOAST_EDGE_PX, bottom: TOAST_EDGE_PX, right: 'auto', top: 'auto', flexDirection: 'column-reverse', width: TOAST_W_PX }
+}
+
+/** Toasts: a refusal, a new fault, losing control. A refusal toast closes on this page's next action (a command) or
+ *  after TOAST_MS; one the page already shows in a sticky card (Live's task card) is not toasted at all. All stay in
+ *  Activity. The pointer on a toast keeps it. */
 export function Toasts() {
   const events = useStore(s => s.events), me = useStore(s => s.page), faultsOpen = useStore(s => s.faultsOpen)
+  useStore(s => s.screen)  // (a page change moves the dock)
   const seen = useRef<number | null>(null)
+  const box = useRef<HTMLDivElement>(null)
   const [shown, setShown] = useState<{ ev: Ev; until: number }[]>([])
   const [hover, setHover] = useState(false)
   useEffect(() => {
     if (seen.current === null) { seen.current = events.length; return }  // what the hello brought is history, not news
-    const fresh = events.slice(seen.current).filter(e => toasts(e, me))
+    const fresh = events.slice(seen.current).filter(e => toasts(e, me) && !shownAsSticky(e, events, me, stickyHost.n > 0))
     seen.current = events.length
-    if (fresh.length) setShown(v => v.concat(fresh.map(ev => ({ ev, until: Date.now() + TOAST_MS }))).slice(-TOASTS_MAX))
+    setShown(v => {
+      const kept = v.filter(x => !(x.ev.kind === 'refusal' && actedSince(events, me, x.ev)))  // the operator moved on
+      return fresh.length ? kept.concat(fresh.map(ev => ({ ev, until: Date.now() + TOAST_MS }))).slice(-TOASTS_MAX) : kept.length === v.length ? v : kept
+    })
   }, [events, me])
   useTick(TICK_MS * 5)
   useEffect(() => { if (!hover) setShown(v => v.filter(x => x.until > Date.now())) })
+  useLayoutEffect(() => { if (box.current) Object.assign(box.current.style, Object.fromEntries(Object.entries(dockStyle()).map(([k, v]) => [k, typeof v === 'number' ? v + 'px' : v]))) })
   const vis = faultsOpen ? shown.filter(x => x.ev.kind !== 'fault') : shown  // (the open fault list shows them already)
   if (!vis.length) return null
-  return <div className="cx-toasts" onPointerEnter={() => setHover(true)} onPointerLeave={() => { setHover(false); setShown(v => v.map(x => ({ ...x, until: Date.now() + TOAST_MS / 2 }))) }}>
+  return <div className="cx-toasts" ref={box} onPointerEnter={() => setHover(true)} onPointerLeave={() => { setHover(false); setShown(v => v.map(x => ({ ...x, until: Date.now() + TOAST_MS / 2 }))) }}>
     {vis.map(({ ev }) => <div key={ev.boot + ':' + ev.seq} className={'cx-toast k-' + ev.kind} role="status">
       <div className="cx-tt"><b>{describe(ev, me)}</b><button className="cx-x" aria-label="Dismiss" onClick={() => setShown(v => v.filter(x => x.ev !== ev))}>×</button></div>
       <div className="cx-tm">{ev.source ? ev.source + ' · ' : ''}{ev.by_page ? (ev.by_page === me ? 'this page' : 'page ' + ev.by_page) : ''}</div>
@@ -214,6 +249,7 @@ const offeredCount = (sess: Record<string, unknown>) => {
   const o = sess.skills_offered as { gestures?: string[]; tools?: string[] } | undefined
   return o ? ` · ${(o.gestures || []).length} gestures, ${(o.tools || []).length} tools` : ''
 }
+/** The strip's own row, under the tabs: it may shorten a chip's words (lib/fit.ts), never cut one. */
 export function RunningWith() {
   useTick(1000)
   const s = get(), pk = usePicks.getState()
@@ -224,11 +260,11 @@ export function RunningWith() {
   const chips = runningWith({
     settings: { ...(s.setup.settings || {}) }, info: s.setup.info as any, speedText: sp?.cap_rad_s != null ? sp.cap_rad_s.toFixed(2) : null,
     contact: ((s.health.robot || {}) as any).power?.contact, contactInfo: s.setup.contact as any,
-    who: sc || per ? `${sc || '?'} / ${short(per || '?')}${offeredCount(sess)}` : null,
+    who: sc || per ? { scenario: sc ? String(sc) : null, persona: per ? short(String(per)) : null, offered: offeredCount(sess) } : null,
   })
-  return <div className="cx-run" aria-label="Running with">
-    <span className="cx-k">{live ? 'Running with' : 'Next session'}</span>
-    {chips.map(c => <button key={c.key} className={'cx-rc hit' + (c.level !== 'ok' ? ' l-' + c.level : '')} data-chip={'run-' + c.key} title={c.title} onClick={() => goTo(c.to)}>
-      <span className="cx-k">{c.label}</span>{c.value}</button>)}
-  </div>
+  return <>
+    <span className="cx-k cx-runk">{live ? 'Running with' : 'Next session'}</span>
+    {chips.map(c => <button key={c.key} className={'cx-rc hit' + (c.level !== 'ok' ? ' l-' + c.level : '') + (c.unknown ? ' unknown' : '')} data-chip={'run-' + c.key}
+      data-fit data-prio={c.prio} title={c.title} onClick={() => goTo(c.to)}><Forms forms={c.forms} /></button>)}
+  </>
 }

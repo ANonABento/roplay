@@ -1,22 +1,22 @@
 /* The task card, at the top of Live's side column (plan console_redesign_1213 f1, M8): what the robot is doing now and
    why it said no.
    - The sticky refusal (user Q9): the newest refusal, any source (the console, the bench, the brain, a voice tool, the
-     player), amber, with its fix, until this page's next action or Dismiss (task.ts stickyRefusal). The toast still
-     comes too; this one stays.
+     player), amber, with its fix, until this page's next action or Dismiss (task.ts stickyRefusal). While this card is
+     on screen, the refusal it shows is not also a toast (polish 12-14 #4); it is in Activity as always.
    - Then the task's own card: talk (phase, the last turn's latency, the gestures the brain was offered), pick (the item,
      the arm's step, the rehearsal's verdict, the last failure in the tool's own words, commands the arm refused),
      gesture (the play's progress), nav (the base's job, how far, Stop base; M10), rally (the stage, the person watch,
      the paddle's clearances, the pass lines live, then the newest runs' verdicts; M11), or idle (what to do next).
    Redrawn at most TASK_HZ (the conversation model is read, not subscribed); reads only what the page already has. */
-import { useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { describe } from '../../lib/events'
 import { model, type Item } from '../../lib/conv'
-import { stickyRefusal, turnTimes, type Task } from '../../lib/task'
+import { stickyHost, stickyRefusal, turnTimes, type Task } from '../../lib/task'
 import { armState } from '../../lib/arm'
 import { get, goTo, set, useStore } from '../../lib/store'
 import { send } from '../../lib/link'
 import { jobLabel, laneState, progress } from '../../lib/navmap'
-import { lineRows, personView, rallyState, PERSON_STOP_M, type Line as RLine } from '../../lib/rally'
+import { lineRows, personView, rallyState, stageTitle, PERSON_STOP_M, type Line as RLine } from '../../lib/rally'
 import { useJson } from '../../lib/http'
 import { LAYOUTS, type LayoutId } from '../../lib/layouts'
 import { FixButton } from '../../ui/Chrome'
@@ -36,6 +36,7 @@ export function TaskCard({ task, layout }: { task: Task; layout: LayoutId }) {
 }
 
 function Refusal() {
+  useLayoutEffect(() => { stickyHost.n++; return () => { stickyHost.n-- } }, [])
   const events = useStore(s => s.events), me = useStore(s => s.page)
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
   const ev = stickyRefusal(events, me, dismissed)
@@ -131,7 +132,7 @@ function Rally() {
   const rows = lineRows(r?.live ? r.lines : done.data?.lines)
   const m = (v: number | null | undefined) => v == null ? 'never over the table' : `${v.toFixed(2)} m`
   return <>
-    <h3 className="lv-h">Rally<small>{r?.stage ? `${r.stage} · ${st.word}` : st.why}</small></h3>
+    <h3 className="lv-h">Rally<small>{r?.stage ? `${stageTitle(r).title} · ${st.word}` : st.why}</small></h3>
     {r?.live && <>
       <Row k="step"><span className={st.level === 'warn' ? 'lv-twarn' : st.level === 'bad' ? 'lv-tbad' : ''}>{r.step || '—'}</span></Row>
       <Row k="person" title={`The person stop: a point within ${PERSON_STOP_M} m of the shoulder; a source silent ${r.person?.silent_s ?? 0.5} s stops the arm too`}>
