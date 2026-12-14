@@ -1,0 +1,187 @@
+"""Grip trials on the real robot: look -> pick -> lift and hold -> put it back where it was -> home, again and again.
+
+Runs ON the Thor (brain venv, GDK env). Each try is an ordinary `pick_place --real` run (fresh eyes look,
+rehearsal in the twin, the real run inside the rehearsed tube, every gate and the dead-man as always) with two
+switches set for the child process only:
+
+    ROPLAY_PICK_THEN=put_back   the item goes back down where it was picked from (roplay.sim.rehearse.pick_then),
+                                so the table resets itself and the next try needs no one
+    ROPLAY_STALL_MISS=log       a stall narrower than the model's expected reading is logged, not let go
+                                (roplay.motion.grab.stall_miss_log_only): the lift says whether it held
+
+Every try is one row in $ROPLAY_DATA/grip_trials/<stamp>/trials.jsonl: the phrase, the item and its fitted
+size, the grip, the stall (expected vs got), the finger reading at the top of the lift (before and after a 1 s
+hold), whether it was set down, and why it ended. These are the labels the twin's hold model and the miss check
+are fitted to (docs/research/grip_trials_1213.md).
+
+    B=/data/roplay/brain-venv/bin/python; source ~/app/env.sh ~/app; cd ~/roplay_git
+    $B -u scripts/grip_trials.py --phrases "the can,the cube,the bottle" --n 30
+
+The loop stops (and leaves the arm where it is) on: an operator STOP / the gate closed, a safety violation, a
+contact trip, a run that didn't get home or still holds the item, 3 failed real runs in a row, or no phrase left
+that the eyes can find. A missing dead-man (console closed) pauses it for up to --deadman-wait s, then stops.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "roplay" / "runtime" / "g2"))
+
+DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
+LOST_FRACTION = 0.5  # as SimSkills: a reading under half the item's width = closed past it, the hand is empty
+
+
+def _newest_log(since: float):
+    a1 = DATA / "a1"
+    logs = [p for p in a1.glob("*.json") if not p.name.endswith((".gate.json", ".traj.json"))
+            and p.name != "last_home.json" and p.stat().st_mtime >= since - 1]
+    return max(logs, key=lambda p: p.stat().st_mtime) if logs else None
+
+
+def _row(log: dict) -> dict:
+    """One try's labels from its pick_place log."""
+    reh, real = log.get("rehearsal") or {}, log.get("real") or {}
+    pick = (real.get("pick") or {})
+    pdata = pick.get("data") or {}
+    item = next((i for i in (log.get("scene") or {}).get("items", []) if i.get("name") == log.get("item")), {})
+    errs = pdata.get("tcp_err_m") or {}
+    top = real.get("held_at_top")
+    drop = real.get("drop") or {}
+    held = None
+    if top and "reading_m" in top:
+        held = min(top["reading_m"], top["reading_after_m"]) >= LOST_FRACTION * top["width_m"]
+    if pick.get("status") and pick.get("status") != "done":
+        stage = "pick"
+    elif drop and drop.get("status") != "done":
+        stage = "put_back"
+    else:
+        stage = None
+    safety = real.get("safety") or {}
+    return {
+        "item": log.get("item"), "kind": item.get("kind"), "shape": item.get("shape"), "dims": item.get("dims"),
+        "rehearsal_ok": reh.get("ok"), "rehearsal_why": None if reh.get("ok") else str(reh.get("why"))[:200],
+        "grip": real.get("grip") or (((reh.get("pick") or {}).get("data") or {}).get("grip")),
+        "real": bool(real), "real_ok": real.get("ok"), "why": str(real.get("why") or log.get("error") or "")[:240],
+        "failed_at": stage,
+        "stall_expected_m": pdata.get("stall_expected_m"), "stall_off_m": errs.get("stall_off"),
+        "stall_let_go": "stall_miss" in errs,  # (the miss check let go: ROPLAY_STALL_MISS=log wasn't in force)
+        "held_at_top": top, "held": held, "set_down": drop.get("status") == "done" if drop else None,
+        "home_ok": real.get("home_ok"), "wall_s": real.get("wall_s"),
+        "violations": safety.get("violations"), "stops": safety.get("stops"),
+        "trip": "ContactTrip" in json.dumps(real.get("why") or "") or "bumped" in json.dumps(real),
+        "log": log.get("_path"),
+    }
+
+
+def _stop_reason(row: dict, rc: int) -> str | None:
+    if row.get("violations"):
+        return f"safety violation: {row['violations']}"
+    if row.get("stops"):
+        return f"stopped: {row['stops']}"
+    if row.get("trip"):
+        return "contact trip"
+    if row.get("real") and row.get("home_ok") is False:
+        return "the arm didn't get home"
+    if row.get("real") and row.get("failed_at") == "put_back" and row.get("held"):
+        return "the put-back failed with the item still in the hand"
+    if rc == 130:
+        return "interrupted"
+    return None
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--phrases", required=True, help="comma-separated: what to ask the eyes for, in rotation")
+    ap.add_argument("--n", type=int, default=20, help="tries (real runs and refusals both count)")
+    ap.add_argument("--arms", default="right")
+    ap.add_argument("--timeout", type=float, default=420.0, help="s per pick_place run")
+    ap.add_argument("--deadman-wait", type=float, default=600.0)
+    ap.add_argument("--dry", action="store_true", help="look + rehearse only (pick_place without --real)")
+    args = ap.parse_args(argv)
+
+    import motion_gate
+    from roplay.runtime.g2.eyes_look import EyesProcess
+
+    phrases = [p.strip() for p in args.phrases.split(",") if p.strip()]
+    misses = {p: 0 for p in phrases}
+    out_dir = DATA / "grip_trials" / time.strftime("%Y%m%d_%H%M%S")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    rows_f = out_dir / "trials.jsonl"
+    env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log")
+    eyes = EyesProcess()
+    fails_in_row, k, stop = 0, 0, None
+    print(f"[trials] {args.n} tries of {phrases} -> {rows_f}", flush=True)
+    while k < args.n and stop is None:
+        live = [p for p in phrases if misses[p] < 2]
+        if not live:
+            stop = "no phrase left that the eyes find"
+            break
+        phrase = live[k % len(live)]
+        if (st := motion_gate.state()) is not None:
+            stop = f"gate closed ({st[0]}: {st[1]})"
+            break
+        t_wait = time.time()
+        while (why := motion_gate.deadman()) and not args.dry:
+            if time.time() - t_wait > args.deadman_wait:
+                stop = f"no dead-man for {args.deadman_wait:.0f} s: {why}"
+                break
+            print(f"[trials] waiting for the dead-man (console START): {why}", flush=True)
+            time.sleep(15)
+        if stop:
+            break
+        t0 = time.time()
+        look = eyes.look(phrase)
+        row: dict = {"k": k, "t": time.strftime("%H:%M:%S"), "phrase": phrase, "look": look.kind,
+                     "look_s": round(look.secs, 1)}
+        if not look.ok:
+            misses[phrase] += 1
+            row["why"] = look.why or look.say or look.kind
+            print(f"[trials] {k} {phrase!r}: look {look.kind} ({row['why']})", flush=True)
+        else:
+            misses[phrase] = 0
+            cmd = [sys.executable, "-u", "-m", "roplay.runtime.g2.pick_place", look.scene, look.chosen,
+                   "--arms", args.arms] + ([] if args.dry else ["--real"])
+            t_run = time.time()
+            with open(out_dir / f"{k:03d}_{look.chosen}.out", "w") as fo:
+                try:
+                    rc = subprocess.run(cmd, cwd=ROOT, env=env, stdout=fo, stderr=subprocess.STDOUT,
+                                        timeout=args.timeout).returncode
+                except subprocess.TimeoutExpired:
+                    rc = -9
+            lp = _newest_log(t_run)
+            log = json.loads(lp.read_text()) if lp else {}
+            log["_path"] = str(lp) if lp else None
+            row.update(_row(log), rc=rc)
+            if rc == -9:
+                stop = "pick_place timed out"
+            stop = stop or _stop_reason(row, rc)
+            if row["real"] and not row.get("real_ok"):
+                fails_in_row += 1
+            elif row["real"]:
+                fails_in_row = 0
+            if fails_in_row >= 3:
+                stop = stop or "3 failed real runs in a row"
+            print(f"[trials] {k} {phrase!r} {row['item']} ({row['kind']}): rehearsal {row['rehearsal_ok']} "
+                  f"real {row['real_ok']} held {row['held']} set_down {row['set_down']} stall_off "
+                  f"{row['stall_off_m']} | {row['why'][:120]}", flush=True)
+        row["try_s"] = round(time.time() - t0, 1)
+        with open(rows_f, "a") as f:
+            f.write(json.dumps(row) + "\n")
+        k += 1
+    summary = {"tries": k, "stopped": stop, "rows": str(rows_f)}
+    (out_dir / "summary.json").write_text(json.dumps(summary, indent=1))
+    print(f"[trials] done: {summary}", flush=True)
+    return 0 if stop is None else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

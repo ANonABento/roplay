@@ -1469,7 +1469,7 @@ class GrabPlanner:
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
-                  ride: Sequence[str] = (), push: bool = False) -> GrabPlan:
+                  ride: Sequence[str] = (), push: bool = False, held: Sequence[str] = ()) -> GrabPlan:
         """The search for given grip options (each with its arm set; base_link waypoints for the
         robot at base_pose): drop those whose approach isn't clear (ghost gripper open `grip`,
         `touch` may be touched), stance search over the rest, real IK check of the best stances
@@ -1480,7 +1480,7 @@ class GrabPlanner:
             self.allow_torso = False
             try:
                 still = self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
-                                       max_checks, ride, push)
+                                       max_checks, ride, push, held)
             finally:
                 self.allow_torso = True
             if still.ok:
@@ -1488,7 +1488,7 @@ class GrabPlanner:
             self._torso_pass = True
             try:
                 leant = self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
-                                       max_checks, ride, push)
+                                       max_checks, ride, push, held)
             finally:
                 self._torso_pass = False
             leant.notes = still.notes + ["leaning:"] + leant.notes
@@ -1514,6 +1514,7 @@ class GrabPlanner:
             # item with its fingers' faces, not end-on with its tips (a fitted grip's tips are already kept off the item
             # by the fit; places, drops and pushes as before)
             cl.tips = not push and not fit and self._min_lift is not None
+            cl.held = tuple(held)  # (a place: the held item rides in the hand, wherever the twin has it now)
             opts = [o for o in options if o.arm == a and round(o.open_m or grip, 4) == gw and (o.open_m is not None) == fit]
             keep, why = clear_options(opts, cl, base_pose, base_z, tuple(touch), tuple(ride), push,
                                       min_lift=self._min_lift, tip_back=self._tip_back_max() if cl.tips else 0.0)

@@ -214,6 +214,7 @@ class Clearance:
         self.d = mujoco.MjData(self.m)
         self.n_world = len(self.world_names)
         self.tips = False  # True: the parts free to touch the item keep TOUCH_GAP from it end-on (TIP_COS)
+        self.held: Tuple[str, ...] = ()  # body-name prefixes of what the hand holds (a place): never an obstacle to it
 
     def at(self, pos, R, item: Sequence[str] = (), pads_free: bool = True,
            skip: Sequence[str] = (), any_part: bool = False) -> Tuple[float, Optional[str]]:
@@ -233,7 +234,7 @@ class Clearance:
             con = d.contact[k]
             gw, gg = (con.geom1, con.geom2) if con.geom1 < self.n_world else (con.geom2, con.geom1)
             body = self.world_names[gw]
-            if any(body.startswith(k) for k in skip):
+            if any(body.startswith(k) for k in skip) or any(body.startswith(k) for k in self.held):
                 continue
             part = gg - self.n_world
             is_item = any(body.startswith(i) for i in item)

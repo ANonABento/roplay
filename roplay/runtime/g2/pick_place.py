@@ -159,7 +159,7 @@ def _fresh(args, log, when: str) -> bool:
 def _on_robot(args, log, g, meas, scene, arms) -> int:
     from real_g2 import RealG2  # noqa: E402
 
-    from roplay.sim.rehearse import recover, rehearse_grips, run_pick_place, session_cap_rad_s, summary
+    from roplay.sim.rehearse import pick_then, recover, rehearse_grips, run_pick_place, session_cap_rad_s, summary
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import pose_stds
 
@@ -286,8 +286,9 @@ def _on_robot(args, log, g, meas, scene, arms) -> int:
             from roplay.sim.rehearse import rehearsed_segment
 
             sk.replay_reach = rehearsed_segment(reh.get("traj"), "pick:reach")  # its reach (planning it again took
-            sk.replay_carry = rehearsed_segment(reh.get("traj"), "discard:carry")  # another arm shape), its carry
-            sk.replay_retreat = rehearsed_segment(reh.get("traj"), "discard:retreat", to_end=True)  # and its way home after the drop
+            put = "place" if pick_then() == "put_back" else "discard"  # (grip trials: the put-back's own carry)
+            sk.replay_carry = rehearsed_segment(reh.get("traj"), f"{put}:carry")  # another arm shape), its carry
+            sk.replay_retreat = rehearsed_segment(reh.get("traj"), f"{put}:retreat", to_end=True)  # and its way home after the drop
             robot.set_tube(reh.get("traj"), **({"rad": args.tube} if args.tube is not None else {}))
             if not _fresh(args, log, "before_motion"):
                 out["why"] = log["fresh_look"]["before_motion"]["why"]

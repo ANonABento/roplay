@@ -26,6 +26,9 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
     fingers closed and the drop lifts, carries and lowers in one motion (SimSkills.lift_into_transport);
     the rehearsal and the real run must agree on it (both run this)."""
     out: Dict = {"item": item}
+    if pick_then() == "put_back":
+        out["then"] = "put_back"
+        merge_lift = False  # the pick lifts on its own, so the hold is read at the top, before the put-back
     with _span(robot, "pick_place"):
         skills.lift_into_transport = merge_lift
         try:
@@ -35,6 +38,21 @@ def run_pick_place(robot, skills, item: str, home: Optional[Dict[str, float]] = 
         if getattr(skills, "_lift_pending", None) is not None and getattr(skills, "held", None) is not None:
             skills._finish_lift()  # the drop never got to it: the item up off the table, as it always was
     return res
+
+
+PICK_THEN_ENV = "ROPLAY_PICK_THEN"
+
+
+def pick_then() -> str:
+    """What a pick_place does with the item once it is up: "bin" (the default: drop it in the bin) or "put_back"
+    (env ROPLAY_PICK_THEN=put_back: set it down where it was picked from, open, home). The put-back is the grip
+    trials' self-reset (scripts/grip_trials.py): the item stays on the table, so the robot can try it again with
+    no one resetting it. The rehearsal and the real run read the same switch (same process), so the real run
+    replays what was rehearsed."""
+    import os
+
+    v = os.environ.get(PICK_THEN_ENV, "").strip().lower().replace("-", "_")
+    return "put_back" if v in ("put_back", "putback", "table") else "bin"
 
 
 def _span(robot, what: str):
@@ -50,6 +68,28 @@ def _is_trip(e: BaseException) -> bool:
     """The vendor's contact detection stopped the arm (roplay.runtime.g2.vendor_safety.ContactTrip, by name: this
     module never imports the robot's)."""
     return "ContactTrip" in {c.__name__ for c in type(e).__mro__}
+
+
+def _held_reading(robot, skills, obj) -> Optional[Dict]:
+    """The hold label at the top of the lift (grip trials): the finger reading vs the held item's width, after a
+    short wait so a slow slip shows. None when nothing is held (the pick's own checks already said so)."""
+    h = getattr(skills, "held", None)
+    if h is None or h.item != obj.object_id:
+        return None
+    try:
+        from roplay.embodiment import make_end_effector
+
+        ee = skills.P.arms[h.arm].end_effector
+        w0 = float(make_end_effector(robot, ee).width())
+        robot.wait(HOLD_LABEL_S)
+        w1 = float(make_end_effector(robot, ee).width())
+    except Exception as e:  # noqa: BLE001 -- a label, never a reason to stop the run
+        return {"error": f"{type(e).__name__}: {e}"}
+    return {"width_m": round(float(h.width), 4), "reading_m": round(w0, 4), "reading_after_m": round(w1, 4),
+            "wait_s": HOLD_LABEL_S, "arm": h.arm}
+
+
+HOLD_LABEL_S = 1.0  # s held at the top of the lift before the put-back (grip trials: a slow slip shows)
 
 
 def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
@@ -69,7 +109,15 @@ def _run_pick_place(robot, skills, item: str, home, out: Dict) -> Dict:
         out.update(ok=False, why=f"pick {pick.status}: {pick.say}")
         _home(robot, skills, home, out)
         return out
-    drop = skills.discard(obj)
+    if out.get("then") == "put_back":
+        out["held_at_top"] = _held_reading(robot, skills, obj)
+        skills.put_back_only = True
+        try:
+            drop = skills.place(obj, "table", "quick_place")
+        finally:
+            skills.put_back_only = False
+    else:
+        drop = skills.discard(obj)
     out["drop"] = drop.model_dump()
     if not drop.ok:
         out.update(ok=False, why=f"drop {drop.status}: {drop.say}")

@@ -167,6 +167,7 @@ class SimSkills:
         self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
         self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
         self.only_drop: Optional[str] = None  # set: the next bin drop uses exactly this spot option (a rehearsed one)
+        self.put_back_only = False  # set (grip trials, rehearse.pick_then): a table place goes only where it was picked
         # set: the next retreat replays these joint waypoints (the rehearsal's own retreat), if it starts there
         self.replay_retreat: Optional[List[Dict[str, float]]] = None
         # set: the next pick's reach / the next drop's carry replay these (the rehearsal's own), if they start
@@ -935,7 +936,7 @@ class SimSkills:
                     o._deep = lvl if low else None
                     spot_of[o.name] = spot
                     opts.append(o)
-        if tool == "discard" and self.only_drop is not None:
+        if tool in ("discard", "place") and self.only_drop is not None:  # (place: the grip trials' put-back)
             # the real run: exactly the drop the rehearsal passed with (another spot leaves the rehearsed
             # path; robot-on-twin test 12-05: the measured arm after the lift ranked spot5 over the
             # rehearsal's spot2)
@@ -959,7 +960,8 @@ class SimSkills:
             low = bool(cands) and getattr(cands[0], "_deep", None) is not None
             tch = tuple(t for t in touch if t != "bin") if low else touch
             return self.gp.plan_with(qpos0.copy(), cands, tch + (h.item,), min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), all_spots[0],
-                                     bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks)
+                                     bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks,
+                                     held=(h.item,) if tool == "place" else ())
 
         def rot_k(o) -> int:
             t_ = re.split(r"spot|low|mid", o.name)[1]
@@ -1025,7 +1027,7 @@ class SimSkills:
                 # it starts with the lift (the carry from its top, on_carry): said as the twin's merged lift says it
                 # (_transport), so a vendor trip on the way up is "at lift" (pick_guard, 12-13), not "at carry"
                 self._doing(f"pick:lift:{h.item}")
-            done = self._replay(replay, h.arm, "carry_how", on_stage=on_carry) if tool == "discard" else None
+            done = self._replay(replay, h.arm, "carry_how", on_stage=on_carry) if tool in ("discard", "place") else None
             if done is not None:
                 self._lift_pending = None  # (the rehearsal's carry began with it when it was pending there too)
             elif self._lift_pending is not None and lift is None:
@@ -1655,6 +1657,8 @@ class SimSkills:
             back = h.picked_from
             if back is not None and abs(back[2] - cands[0][2]) < 0.02 and gap(back) > foot:
                 free = [back.copy()] + free[:3]  # where it was picked from: reached just now, and was free
+                if self.put_back_only:  # the grip trials' self-reset: exactly there, so the table stays as it was
+                    free = [back.copy()]
         return free[:4], touch, what
 
     def _on(self, tray: str) -> List[str]:
