@@ -32,6 +32,10 @@ TELEOP_LOG = "/data/logs/latest/teleop_main_node.INFO"
 START_RE = re.compile(r"Takeover start detected")
 STOP_RE = re.compile(r"enable_takeover -> false|disabling takeover")
 PREROLL_S = 1.0
+# The vendor's own cuts (a tracked pose jumped > 0.15 m, or stale/NaN headset data): control comes back by itself,
+# so they don't end the attempt. "reset in progress" (the arm sent home) and a release do.
+CUT_RE = re.compile(r"jump detected|raw hard-error|hard error|disabling takeover")
+CUT_GRACE_S = 5.0
 
 
 class LogFollower:
@@ -173,6 +177,13 @@ class Recorder:
             self.pre_c.clear()
         print(f"[rec] episode {d.name} started", flush=True)
 
+    def mark(self, what: str) -> None:
+        """A note on the open episode's timeline (vendor cuts and resumes), kept in meta.json."""
+        with self.lock:
+            if self.ep is not None:
+                self.ep.setdefault("marks", []).append({"t_ns": time.time_ns(), "what": what})
+        print(f"[rec] {what}", flush=True)
+
     def stop(self, why: str, line: str = "") -> None:
         with self.lock:
             ep, self.ep = self.ep, None
@@ -180,7 +191,7 @@ class Recorder:
             return
         rows = ep["joints"]
         meta = {"start_ns": ep["start_ns"], "end_ns": time.time_ns(), "ended_by": why, "start_line": ep["start_line"],
-                "end_line": line, "joint_rows": len(rows), "frames": ep["frames"], "source": "vendor GenieLink teleop",
+                "end_line": line, "marks": ep.get("marks", []), "joint_rows": len(rows), "frames": ep["frames"], "source": "vendor GenieLink teleop",
                 "robot": "robot 1 (G2, OmniPicker)", "recorder": "scripts/teleop/vendor_teleop_record.py"}
         if rows:
             names = rows[0][1]
@@ -197,6 +208,38 @@ class Recorder:
         (ep["dir"] / "meta.json").write_text(json.dumps(meta, indent=1))
         print(f"[rec] episode {ep['dir'].name} saved: {meta.get('seconds')} s, {len(rows)} joint rows, "
               f"frames {ep['frames']} ({why})", flush=True)
+
+
+class Cutter:
+    """Where attempts start and end, from the vendor teleop log's lines. A takeover start opens one; the arm sent
+    home ("reset in progress") or a release ends it. A vendor cut (a tracked pose jumped > 0.15 m, stale or NaN
+    headset data) does not: the vendor hands control back by itself ~2 s later, so the attempt goes on unless nothing
+    comes back within CUT_GRACE_S (12-14: 11 of 41 recorded "episodes" were pieces split by such cuts)."""
+
+    def __init__(self, rec, grace_s: float = CUT_GRACE_S):
+        self.rec, self.grace_s = rec, grace_s
+        self.pending = None  # (when, line) of a cut that may still resume
+
+    def line(self, ln: str, now: float) -> None:
+        if START_RE.search(ln):
+            if self.pending is not None:
+                self.rec.mark(f"resumed after {now - self.pending[0]:.1f} s")
+                self.pending = None
+            else:
+                self.rec.start(ln[-160:])
+        elif STOP_RE.search(ln):
+            if CUT_RE.search(ln) and self.rec.ep is not None:
+                if self.pending is None:
+                    self.pending = (now, ln[-160:])
+                    self.rec.mark("vendor cut: " + ln[-120:])
+            else:
+                self.pending = None
+                self.rec.stop("takeover ended", ln[-160:])
+
+    def tick(self, now: float) -> None:
+        if self.pending is not None and now - self.pending[0] > self.grace_s:
+            self.rec.stop("vendor cut, no resume", self.pending[1])
+            self.pending = None
 
 
 def main(argv=None) -> int:
@@ -221,6 +264,7 @@ def main(argv=None) -> int:
         t.start()
     print(f"[rec] recording to {out} (episodes follow the vendor takeover)", flush=True)
     log = LogFollower(TELEOP_LOG)
+    cutter = Cutter(rec)
     t_end = time.monotonic() + a.test_s if a.test_s else None
     if t_end:
         time.sleep(PREROLL_S)
@@ -234,10 +278,8 @@ def main(argv=None) -> int:
                 rec.stop("STOP file")
                 break
             for ln in log.lines():
-                if START_RE.search(ln):
-                    rec.start(ln[-160:])
-                elif STOP_RE.search(ln):
-                    rec.stop("takeover ended", ln[-160:])
+                cutter.line(ln, time.monotonic())
+            cutter.tick(time.monotonic())
             time.sleep(0.1)
     except KeyboardInterrupt:
         rec.stop("interrupted")
