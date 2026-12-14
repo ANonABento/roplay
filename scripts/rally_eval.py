@@ -59,7 +59,7 @@ def one_seed(args):
             "faults": tw.robot.health(), "min_table_clear_m": tw.min_table_clear, "plan_rejections": tw.rally.plan_stats}
 
 
-def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None):
+def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None, start=None):
     """A DeepMind human hit (its speed and spin, relative to its direction) aimed at the robot's zone:
     the real shot distribution attacking the called zone. Tries rows until one can reach (None if none);
     `skips` (a list) collects the kinds of the rows that couldn't be aimed there."""
@@ -73,7 +73,8 @@ def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None):
         sp = float(np.linalg.norm(sh.vel))
         loc = local_spin(sh)
         t = np.asarray(target, float) + np.array([0.0, *rng.normal(0, sigma, 2)])
-        s = aim(t, rng, (sp - 0.25, sp + 0.25), spin_kind="local", spin_mag=tuple(loc), kind="dm_" + spin_class(loc), prm=prm)
+        s = aim(t, rng, (sp - 0.25, sp + 0.25), spin_kind="local", spin_mag=tuple(loc), kind="dm_" + spin_class(loc), prm=prm,
+                start=start)
         if s is not None:
             return s
         if skips is not None:
@@ -218,6 +219,8 @@ def one_seed_lowcap(args):
 
         posture = {**(posture or {}), HEAD_YAW: float(a["head_yaw"])}
     place = {"standoff": a.get("standoff")}
+    if a.get("y_off") is not None:  # 12-14 (twin placement what-if): the base this far left of the centre line (m)
+        place["y_off"] = float(a["y_off"])
     if a.get("session_dir"):  # 12-13 (twin): this seed's self-calibrated state (scripts/rally_setup_eval.py): where the
         # robot really stands after the setup's advice, the table it believes in, the setup's stance for the table's height
         from roplay.rally.table_setup import load_session, session_table
@@ -275,6 +278,7 @@ def one_seed_lowcap(args):
 
         use_robot_link_limit(tw.robot, float(a["link_limit"]))
     tw.rally_mode, tw.rally_spread = True, a["spread"]
+    tw.person_from_landing = bool(a.get("person_from_landing"))  # 12-14 (twin option): the person hits where the return is
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
     r = tw.rally
@@ -357,6 +361,11 @@ def one_seed_lowcap(args):
             tw.cfg = r.cfg
         if a.get("jacobian"):  # 12-14: the screen's / exact pose's blade Jacobian (lowcap.JACOBIAN)
             lc.jacobian = a["jacobian"]
+        for k in ("apex_weight", "land_x", "net_margin", "push_weight"):  # 12-14 coaching options (lowcap's score)
+            if a.get(k) is not None:
+                setattr(lc, k, float(a[k]))
+        if a.get("fwd"):  # 12-14 (twin option): the contact window in front of the shoulder (lowcap.FWD)
+            lc.fwd = tuple(float(x) for x in a["fwd"])
         if a.get("max_exact"):  # 12-14 (planner size, twin option; defaults lowcap.MAX_EXACT / MAX_CANDIDATES / SCALES)
             lc.max_exact = int(a["max_exact"])
         if a.get("max_candidates"):
@@ -414,6 +423,18 @@ def one_seed_lowcap(args):
         hv = head_view.install_view(tw, a["head"], sync_s=float(a.get("head_sync_ms") or 0.0) / 1e3,
                                lead=a.get("head_lead"), cap=cap, vmax=a.get("head_vmax"),
                                body_lag=None if a.get("body_lag") is None else a["body_lag"] == "measured")
+    if a.get("plan_vsig") is not None or a.get("plan_after") is not None:  # 12-14 (twin option): when the first plan
+        # is asked (rally_play.PLAN_VSIG: the track's velocity sigma; PLAN_AFTER: frames)
+        import roplay.rally.rally_play as _rp
+
+        if a.get("plan_vsig") is not None:
+            _rp.PLAN_VSIG = float(a["plan_vsig"])
+        if a.get("plan_after") is not None:
+            _rp.PLAN_AFTER = int(a["plan_after"])
+    if a.get("min_lead") is not None:  # 12-14 (twin option): lowcap.MIN_LEAD_S, the shortest stroke start -> contact
+        import roplay.rally.lowcap as _lcm
+
+        _lcm.MIN_LEAD_S = float(a["min_lead"])
     worker = None
     if a.get("plan_async") is not None:  # 12-14 (twin): planning beside the loop (roplay.rally.plan_async): every plan /
         # re-plan / re-aim applied `plan_async` s after it was asked ("fixed": deterministic; "wall": dropped when this
@@ -455,9 +476,9 @@ def one_seed_lowcap(args):
         rng = np.random.default_rng(seed + 100)
         gentle = tw.human.shot_at
 
-        def dm_shot(target):
-            s = dm_shot_at(target, rng, rows, tw.human.prm, skips=dm_skips)
-            return s if s is not None else gentle(target)
+        def dm_shot(target, start=None):
+            s = dm_shot_at(target, rng, rows, tw.human.prm, skips=dm_skips, start=start)
+            return s if s is not None else (gentle(target) if start is None else gentle(target, start=start))
 
         tw.human.shot_at = dm_shot
     lim = Limits(cap * a["plan_frac"], a["acc"], a["jerk"])
@@ -907,6 +928,19 @@ def main():
                     "budget (s) when it differs from the first plan's")
     ap.add_argument("--plan-async-mode", choices=["fixed", "wall"], default="fixed", help="--plan-async: fixed "
                     "(deterministic) or wall (drop a job whose wall time here was over the budget)")
+    ap.add_argument("--person-from-landing", action="store_true", help="lowcap (12-14, twin): in a rally the person "
+                    "hits the robot's return from where it is when they meet it (twin.PERSON_HIT_*), not a random spot")
+    ap.add_argument("--apex-weight", type=float, default=None, help="lowcap (12-14 coaching): score weight per m/s of the "
+                    "ball's vertical speed at contact away from lowcap.APEX_VZ (meet it at / just after its peak)")
+    ap.add_argument("--land-x", type=float, default=None, help="lowcap (12-14 coaching): the landing target, m past the net (lowcap.LAND_X 0.75)")
+    ap.add_argument("--net-margin", type=float, default=None, help="lowcap (12-14 coaching): clear the net by this much (m; lowcap.NET_MARGIN 0.03)")
+    ap.add_argument("--push-weight", type=float, default=None, help="lowcap (12-14 coaching): score weight on the push speed (lowcap.PUSH_WEIGHT 0.2)")
+    ap.add_argument("--y-off", type=float, default=None, help="lowcap (12-14, twin placement): the robot's base this far "
+                    "left of the table's centre line (m; default the venue stand's y)")
+    ap.add_argument("--plan-vsig", type=float, default=None, help="(12-14) the first plan waits for this track velocity sigma (m/s; rally_play.PLAN_VSIG 0.8)")
+    ap.add_argument("--plan-after", type=int, default=None, help="(12-14) ... and this many frames (rally_play.PLAN_AFTER 2)")
+    ap.add_argument("--min-lead", type=float, default=None, help="lowcap (12-14): shortest stroke start -> contact (s; lowcap.MIN_LEAD_S 0.12)")
+    ap.add_argument("--fwd", type=float, nargs=2, default=None, help="lowcap (12-14): the contact window, m in front of the shoulder (lowcap.FWD 0.15 0.62)")
     ap.add_argument("--max-exact", type=int, default=None, help="lowcap (12-14): screened options solved exactly per plan (default 12)")
     ap.add_argument("--max-candidates", type=int, default=None, help="lowcap (12-14): contact candidates per plan (default 14)")
     ap.add_argument("--push-scales", type=int, default=None, help="lowcap (12-14): push speeds in the screen's grid (default 13)")

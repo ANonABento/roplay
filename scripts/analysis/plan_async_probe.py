@@ -117,6 +117,7 @@ def main(argv=None) -> int:
     base = loop(rally, a.secs)
     w = plan_async.PlanWorker(plan_async.PLAN_BUDGET_S, "thread")
     w.stats.wall_ms.clear()
+    w.stats.kind_ms.clear()
     try:
         busy = loop(rally, a.secs, w, jobs)
         w.wait_idle()

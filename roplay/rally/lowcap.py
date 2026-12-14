@@ -66,6 +66,10 @@ BLADE_OFF = bl.BALL_R + 0.006  # the ball's centre meets the face this far out f
 OFF_DIRS = 6  # P2 off-centre contact: directions tried around the blade centre (in the face plane)
 OFF_COST = 0.10  # P2: score added per off_centre of offset (prefer the centre: the same landing, less error)
 STOP_S_MIN = 0.10  # s: the quintic stop after the cruise, at least
+# 12-14 (step returns), coaching options for the screen's score (twin flags; defaults = today's planner):
+APEX_VZ = -0.25  # m/s: "hit at the top of the bounce or just after" -- the ball's vertical speed aimed for at contact
+# (0 = the apex; 0.25 m/s down = ~25 ms after it at g). Score: apex_weight x |vz - APEX_VZ| (per m/s)
+PUSH_WEIGHT = 0.2  # the score's weight on the busiest joint's push speed (share of the limit): slower pushes first
 JACOBIAN = "fd"  # 12-14: the blade Jacobian of the screen and the exact pose: "fd" (block.task_jacobian's central
 # differences, 15 FK) or "analytic" (PaddleKin.jacobian, MuJoCo's site Jacobian: within 2e-9 of fd, ~5x faster).
 # The planner's screen computes ~250 a plan (docs/ping_pong_session_1214.md: plan time)
@@ -335,18 +339,26 @@ class LowCapStroke:
         sx = float(r.gate.shoulder_table[0])
         lo, hi = sx + self.fwd[0], sx + self.fwd[1]
         out = []
+        seen = {"window": 0, "low": 0, "soon": 0}  # 12-14 diagnostics: why path points weren't candidates
         for i in range(b + 1, end, STEP_I):
             p, v = ps[i], vs[i]
             t_c = ekf.t + float(ts[i])
             if v[0] >= 0 or not (lo <= p[0] <= hi):
+                seen["window"] += 1
                 continue
             over = p[0] >= -bl.TABLE_X - 0.08
             if p[2] < (CLEAR_OVER if over else CLEAR_PAST):
+                seen["low"] += 1
                 continue
             if t_c - now < lead + MIN_LEAD_S:
+                seen["soon"] += 1
                 continue
             out.append((t_c, p.copy(), v.copy(), np.asarray(spins[i], float).copy()))
         if not out:
+            # (stats only) the in-window points' fate: all too soon / all too low / none in the window
+            self._note("no candidate: " + ("in window but too soon" if seen["soon"] and not seen["low"] else
+                                           "in window but too low" if seen["low"] and not seen["soon"] else
+                                           "in window, too low or too soon" if seen["low"] else "path not in the window"))
             return None, "no contact point in reach (ball path outside the window)"
         mc = getattr(self, "max_candidates", MAX_CANDIDATES)
         if len(out) > mc:
@@ -447,11 +459,14 @@ class LowCapStroke:
         approach = np.sum((V - U) * N, 1) < 0
         V2, W2 = bp.impact(V, W, N, prm.paddle_e0, prm.paddle_e_slope, prm, surface_v=U, et0=prm.paddle_et0,
                            et_slope=prm.paddle_et_slope)
-        ok, land = bp.landing(P, V2, W2, prm, dt=0.01, net_margin=NET_MARGIN)
+        ok, land = bp.landing(P, V2, W2, prm, dt=0.01, net_margin=getattr(self, "net_margin", NET_MARGIN))
         ok &= approach & (land[:, 0] >= 0.15) & (land[:, 0] <= bl.TABLE_X - LAND_MARGIN) \
             & (np.abs(land[:, 1]) <= bl.TABLE_Y - LAND_MARGIN)
         out = []
         turns = {}
+        land_x = getattr(self, "land_x", LAND_X)
+        pw = getattr(self, "push_weight", PUSH_WEIGHT)
+        apex_w = getattr(self, "apex_weight", 0.0)
         for k in np.flatnonzero(ok):
             ci, f, q, _, _, n, o = heads[k // m]
             dq, u = DQ[k].copy(), U[k].copy()
@@ -459,7 +474,9 @@ class LowCapStroke:
             turn = turns.get(f)
             if turn is None:
                 turn = turns[f] = math.acos(min(1.0, max(-1.0, float(n[0]))))
-            score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(norm, 1e-9)
+            score = abs(land[k, 0] - land_x) + 0.5 * abs(land[k, 1]) + 0.3 * turn + pw * float(np.abs(dq).max()) / max(norm, 1e-9)
+            if apex_w:  # (12-14 coaching option) meet the ball at / just after the top of its bounce
+                score += apex_w * abs(float(v[2]) - APEX_VZ)
             if o is not None:
                 score += OFF_COST * float(np.linalg.norm(o)) / max(self.off_centre, 1e-9)
             if self.unc_weight > 0:  # run 7: aim where the paddle covers the prediction's spread

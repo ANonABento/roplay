@@ -1091,8 +1091,9 @@ def cmd_stance(a) -> int:
 # --- R3-R5 (12-14): shadow swings, returns, rallies at speed --------------------------------------------------------
 # pass lines (docs/ping_pong_session_1214.md quotes these)
 PLAY_PASS = {
-    "shadow_swings": 7,       # R3: strokes swung at the software ball, of 10 (twin dry run, plan budget charged: 7/10;
-    #                           the rest: feeds outside the reach window, as the scorecard's no-swing share)
+    "shadow_swings": 3,       # R3: strokes swung at the software ball, of 10. 12-14: twin dry runs with the real
+    #                           planning time charged (plan_async, link 1.5): 3 / 4 / 5 of 10 (acc 17.4 / 22, budget
+    #                           50 ms); 7/10 was step 2's, with planning free. The rest: feeds outside the reach window
     "returns": 3,             # R4: returns the person saw land on their half, of >= RETURNS_FEEDS gentle feeds
     "rally_hits": 3,          # R5: robot hits in one rally (the user's north star: 3 or more in a row)
 }
@@ -1237,11 +1238,12 @@ def cmd_play(a) -> int:
             pool = PlanPool(lc, a.plan_procs).attach().attach_checks(rally)
         except PoolError as e:  # one process then (slower plans, the same ones)
             print(f"  planner pool off: {e}")
-    worker = plan_async.install(rally, a.plan_budget, wmode)
-    cfg.update(plan_budget_s=a.plan_budget, plan_worker_mode=wmode, plan_procs=pool.procs if pool else 0,
+    worker = plan_async.install(rally, a.plan_budget, wmode, a.plan_budget_update)
+    cfg.update(plan_budget_s=a.plan_budget, plan_budget_update_s=a.plan_budget_update, plan_worker_mode=wmode, plan_procs=pool.procs if pool else 0,
                pool_start_s=round(pool.start_s, 1) if pool else None)
     timer = P.PlanTimer(rally)  # wall time of every plan / re-plan call (in the worker)
-    lim = P.limits(a.cap)
+    lim = P.limits(a.cap, a.acc)
+    cfg["acc"] = a.acc
     vb = None
     if mode == "shadow":
         vb = VirtualBall(np.random.default_rng(a.seed), prm=rally.ball_prm)
@@ -1352,9 +1354,15 @@ def cmd_play(a) -> int:
                                    best >= PLAY_PASS["rally_hits"])
     pj = worker.stats.summary()  # every job's wall time (plans, re-plans, re-aims), in the worker
     budget_ms = a.plan_budget * 1e3
-    lines["plan_ms_p90"] = line({k: pj.get(k) for k in ("jobs", "p50", "p90", "max", "late")},
-                                f"p90 <= {budget_ms:.0f} ms (the plan budget, --plan-budget: a job over it is dropped)",
-                                pj.get("jobs", 0) > 0 and pj["p90"] <= budget_ms)
+    if a.plan_budget_update is None:
+        ok_ms = pj.get("jobs", 0) > 0 and pj["p90"] <= budget_ms
+        need = f"p90 <= {budget_ms:.0f} ms (the plan budget, --plan-budget: a job over it is dropped)"
+    else:  # each kind against its own budget
+        bk = pj.get("by_kind", {})
+        bud = {"plan": budget_ms, "update": a.plan_budget_update * 1e3}
+        ok_ms = pj.get("jobs", 0) > 0 and all(bk[k]["p90"] <= bud[k] for k in bk if k in bud)
+        need = f"p90 per kind <= its budget (first plan {bud['plan']:.0f} ms, re-plan / re-aim {bud['update']:.0f} ms)"
+    lines["plan_ms_p90"] = line({k: pj.get(k) for k in ("jobs", "p50", "p90", "max", "late", "by_kind")}, need, ok_ms)
     lines.update(clearance_lines(clear))
     lines["robot_receipt"] = receipt_line(rig)
     return report(d, lines, extra)
@@ -1389,7 +1397,7 @@ def main(argv=None) -> int:
             p.add_argument("--points", type=int, default=20)
     from roplay.rally.plan_async import PLAN_BUDGET_S
     from roplay.rally.plan_pool import POOL_PROCS
-    from roplay.rally.robot_play import MORNING_CAP_RAD_S, MAX_HITS
+    from roplay.rally.robot_play import ACC_RAD_S2 as P_ACC, MORNING_CAP_RAD_S, MAX_HITS
 
     p = sub.add_parser("stance")  # 12-14: the twin base's body posture, before R3
     p.add_argument("--session", default=None, help="the setup's session file or 'latest' (its posture for the table height)")
@@ -1414,6 +1422,10 @@ def main(argv=None) -> int:
         p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
                        "applied this long after it was asked, if it was done by then (roplay.rally.plan_async; set it to "
                        "the R3 shadow's plan_ms p90 on this machine; the twin's cost per budget is in the runbook)")
+        p.add_argument("--acc", type=float, default=P_ACC, help="rad/s^2: the strokes' plan acceleration (default the "
+                       "vendor arm model's 17.4; up to 22, what the vendor's own gestures run: the twin returns more)")
+        p.add_argument("--plan-budget-update", type=float, default=None, help="s: the re-plan / re-aim jobs' budget when "
+                       "it differs from --plan-budget (the first plan's)")
         p.add_argument("--plan-procs", type=int, default=POOL_PROCS, help="planner processes (roplay.rally.plan_pool; "
                        "the Thor's free cores); 0 = plan in the worker thread alone (the same plans, slower)")
         p.add_argument("--twin-charge-latency", action="store_true", help="--twin diagnostic: charge the plan budget "

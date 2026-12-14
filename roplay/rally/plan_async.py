@@ -61,6 +61,11 @@ class WorkerStats:
     late: Dict[str, int] = field(default_factory=dict)
     stale: Dict[str, int] = field(default_factory=dict)
     wall_ms: List[float] = field(default_factory=list)
+    kind_ms: Dict[str, List[float]] = field(default_factory=dict)  # the same, per job kind
+
+    def add(self, kind: str, ms: float) -> None:
+        self.wall_ms.append(ms)
+        self.kind_ms.setdefault(kind, []).append(ms)
 
     def bump(self, d: Dict[str, int], kind: str) -> None:
         d[kind] = d.get(kind, 0) + 1
@@ -72,6 +77,8 @@ class WorkerStats:
         if w.size:
             out.update(p50=round(float(np.median(w)), 1), p90=round(float(np.percentile(w, 90)), 1),
                        max=round(float(w.max()), 1))
+            out["by_kind"] = {k: {"n": len(v), "p50": round(float(np.median(v)), 1),
+                                  "p90": round(float(np.percentile(v, 90)), 1)} for k, v in self.kind_ms.items() if v}
         return out
 
 
@@ -114,19 +121,19 @@ class PlanWorker:
         job = Job(kind, float(t_req), float(t_req) + budget, int(version))
         self.stats.bump(self.stats.submitted, kind)
         if self.mode == "thread":
-            def run(f=fn, t=job.t_apply, j=job, ms=self.stats.wall_ms):
+            def run(f=fn, t=job.t_apply, j=job, st=self.stats):
                 t0 = time.perf_counter()
                 try:
                     return f(t)
                 finally:
                     j.wall_s = time.perf_counter() - t0
-                    ms.append(j.wall_s * 1e3)  # (every job, late ones too: the planner's own time)
+                    st.add(j.kind, j.wall_s * 1e3)  # (every job, late ones too: the planner's own time)
             job.future = self._pool.submit(run)
         else:
             t0 = time.perf_counter()
             job.result = fn(job.t_apply)
             job.wall_s = time.perf_counter() - t0
-            self.stats.wall_ms.append(job.wall_s * 1e3)
+            self.stats.add(kind, job.wall_s * 1e3)
             if self.mode == "wall" and job.wall_s > budget:
                 job.late = True
         self.job = job

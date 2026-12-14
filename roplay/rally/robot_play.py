@@ -41,6 +41,10 @@ MORNING_CAP_RAD_S = 1.5
 # --- the base's planner numbers (scripts/rally_scorecard_base.sh + rally_eval defaults; one place for the robot) --
 PLAN_FRAC = 0.93  # rally_eval --plan-frac default: plans use this share of the cap (the rest: tracking headroom)
 ACC_RAD_S2 = 17.4  # --acc 17.4: the H2 base's plan acceleration (the vendor arm model's planning acceleration)
+# 12-14 (step returns): the highest plan acceleration the robot command accepts (--acc, an explicit opt-in): what the
+# vendor's own gestures already run on this arm (profile gesture_envelope.used: bow_v1, 11 arm joints at 21.1-22.6
+# rad/s^2). Twin, link 1.5, 45 ms budget, paired vs 17.4: +2.8 (SE 1.9; gentle +4.0, SE 1.5) -- docs/ping_pong_mvp_plan.md
+MAX_PLAY_ACC_RAD_S2 = 22.0
 JERK_RAD_S3 = 600.0  # rally_eval --jerk default
 PUSH_USE = 0.8  # rally_eval --push-use default: the push's share of the plan speed (headroom for late re-aims)
 CORRECT_PARTIAL = (0.6, 0.35)  # N (12-13): a refused late re-aim tried again at these shares of the move
@@ -97,10 +101,12 @@ def link_limit(profile, operator_only: bool) -> Optional[float]:
     return sc.operator_link_speed_m_s if operator_only else sc.near_link_speed_m_s
 
 
-def limits(cap: float):
+def limits(cap: float, acc: float = ACC_RAD_S2):
     from roplay.rally.swing import Limits
 
-    return Limits(cap * PLAN_FRAC, ACC_RAD_S2, JERK_RAD_S3)
+    if not 0 < acc <= MAX_PLAY_ACC_RAD_S2 + 1e-9:
+        raise ValueError(f"plan acceleration {acc:g} rad/s^2: (0, {MAX_PLAY_ACC_RAD_S2:g}] (the vendor gestures' own)")
+    return Limits(cap * PLAN_FRAC, acc, JERK_RAD_S3)
 
 
 def _ready_q(ready_file: Path) -> Tuple[Dict[str, float], Dict[str, float], Any, Any]:

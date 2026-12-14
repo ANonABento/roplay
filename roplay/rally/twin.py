@@ -39,6 +39,9 @@ CHUNK = 0.002  # ball-scene step between tracker captures
 # (rally_eval --legacy-paddle-step: to reproduce results before 12-13).
 PADDLE_STEP_FIX = True
 VENUE = Path(__file__).resolve().parents[2] / "configs" / "venues" / "ping_pong_table.yaml"
+# 12-14 (twin option person_from_landing): where a person's bat can meet the ball on their side (table frame, m):
+# from over their half's back third to ~0.8 m behind their end line, up to ~0.15 m wider than the table, 0.08-0.6 m up
+PERSON_HIT_X, PERSON_HIT_Y, PERSON_HIT_Z = (0.95, 2.2), (-0.9, 0.9), (0.08, 0.6)
 TABLE_TOP_M = 0.76  # the venue table top over the floor (ping_pong_table.yaml table.height; ITTF)
 
 
@@ -366,6 +369,11 @@ class RallyTwin:
             self._plan_target(self._rehit_at - self.intent_lead)
         if self._rehit_at is not None and now >= self._rehit_at:
             self._rehit_at = None
+            if getattr(self, "person_from_landing", False):  # 12-14 (twin option): the person meets the return where
+                # it is now (after its bounce on their half), within where a person stands to hit it
+                p = np.asarray(self.scene.ball_pos(), float)
+                self._rehit_start = np.array([np.clip(p[0], *PERSON_HIT_X), np.clip(p[1], *PERSON_HIT_Y),
+                                              np.clip(p[2], *PERSON_HIT_Z)])
             self._hit(None)
 
     def _plan_target(self, hint_from: float) -> None:
@@ -385,7 +393,10 @@ class RallyTwin:
         if zone_target is None:  # rally mode: anywhere the arm might reach
             zone_target = self._next_target if self._next_target is not None else self._rally_target()
             self._next_target, self._hint = None, None
-        shot = self.next_shot or self.human.shot_at(zone_target)
+        start = getattr(self, "_rehit_start", None)
+        self._rehit_start = None
+        shot = self.next_shot or (self.human.shot_at(zone_target) if start is None
+                                  else self.human.shot_at(zone_target, start=start))
         self.next_shot = None
         self.scene.clear_touches()
         self.scene.launch(shot.start, shot.vel, shot.spin)

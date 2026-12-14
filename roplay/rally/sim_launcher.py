@@ -125,8 +125,11 @@ def _cross(start, V, x_plane: float, dt: float = PLAN_DT, t_end: float = 1.6, sp
     return hit, ok
 
 
+START_JITTER_M = 0.02  # m: `aim`'s tries from a given start (the person's bat is not exactly there each time)
+
+
 def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spin_mag: float = 0.0,
-        kind: str = "aimed", prm=None) -> Optional[Shot]:
+        kind: str = "aimed", prm=None, start=None) -> Optional[Shot]:
     """A shot from the far end whose path, after one bounce on the robot's half, passes `target`
     (within 1.5 cm in the model; prm: aim with roplay.rally.ball_physics instead). spin_kind "local":
     spin_mag is (topspin, sidespin, axial) rad/s relative to the shot's direction (e.g. a measured
@@ -135,8 +138,12 @@ def aim(target, rng, speed_range=(5.0, 6.5), tries: int = 8, spin_kind=None, spi
     target = np.asarray(target, float)
     sp = np.linspace(*speed_range, 7)
     el = np.radians(np.linspace(-20, 40, 61))
+    given = None if start is None else np.asarray(start, float)
     for _ in range(tries):
-        start = np.array([rng.uniform(1.45, 1.75), rng.uniform(-0.4, 0.4), rng.uniform(0.15, 0.35)])
+        # 12-14: `start` (the twin person hitting the robot's return where it is: twin.person_from_landing) jittered
+        # per try; else (default, unchanged) a random spot behind the far end line
+        start = np.array([rng.uniform(1.45, 1.75), rng.uniform(-0.4, 0.4), rng.uniform(0.15, 0.35)]) if given is None \
+            else given + rng.normal(0.0, START_JITTER_M, 3)
         d = target[:2] - start[:2]
         yaw0 = math.atan2(d[1], d[0])
         w = _spin_vec(spin_kind, spin_mag, d, rng)
@@ -202,7 +209,8 @@ class SimHuman:
         self.rng, self.aim_sigma, self.miss_rate, self.prm = rng, aim_sigma, miss_rate, prm
         self.mix = mix or {"gentle": 1.0}
 
-    def shot_at(self, zone_target) -> Shot:
+    def shot_at(self, zone_target, start=None) -> Shot:
+        """start: where the person's bat meets the ball (None: a random spot behind the far end, as before)."""
         if self.rng.uniform() < self.miss_rate:
             return miss(self.rng.choice(["net", "long"]), self.rng)
         names = list(self.mix)
@@ -212,8 +220,10 @@ class SimHuman:
         if wide:
             t[1] = np.clip(t[1] + wide * self.rng.choice([-1.0, 1.0]), -bl.TABLE_Y + 0.1, bl.TABLE_Y - 0.1)
         s = aim(t, self.rng, speeds, spin_kind=spin_kind, spin_mag=self.rng.uniform(*mags),
-                kind="aimed" if kind == "gentle" else kind, prm=self.prm)
+                kind="aimed" if kind == "gentle" else kind, prm=self.prm, start=start)
         if s is None and kind != "gentle":  # that shot can't reach there: play it gentle
+            s = aim(t, self.rng, prm=self.prm, start=start)
+        if s is None and start is not None:  # nothing reaches there from where they met it: from their usual spot
             s = aim(t, self.rng, prm=self.prm)
         if s is None:
             raise RuntimeError(f"no shot reaches {t}")
