@@ -32,7 +32,7 @@ describe('the Running-with strip', () => {
     expect(by('who').to).toBe('setup')
   })
   it('says the value in plain words with units, the live cap and when it applies (polish 12-14 #6)', () => {
-    expect(by('speed').forms[0]).toBe('Arm speed: operator · cap 1.50 rad/s')
+    expect(by('speed').forms[0]).toBe('Arm speed: operator · cap now 1.50 rad/s')
     expect(by('speed').title).toContain('applies: next session · next skill play')
     expect(by('ready_plans').forms[0]).toBe('Ready plans: off')
     expect(by('nav').forms[0]).toBe('Navigation: off')

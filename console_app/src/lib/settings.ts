@@ -70,7 +70,7 @@ export function runningWith(x: StripInput): Chip[] {
   const cShort = cv.text.split(' · ')[0]
   const w = x.who, who = w && (w.scenario || w.persona) ? `${w.scenario || UNKNOWN} / ${w.persona || UNKNOWN}` : null
   return [
-    set('speed', 'Arm speed', 'Speed', S.speed, v => x.speedText ? [`${v} · cap ${x.speedText} rad/s`, `${v} ${x.speedText} rad/s`] : [v, v]),
+    set('speed', 'Arm speed', 'Speed', S.speed, v => x.speedText ? [`${v} · cap now ${x.speedText} rad/s`, `${v} · now ${x.speedText} rad/s`] : [v, v]),
     { key: 'contact', label: 'Contact detection', value: cv.text, level: cv.level, title: cv.title + '. Click: Robot → Settings', to: 'robot/settings/contact',
       prio: PRIO.contact, unknown: cv.text === UNKNOWN, forms: [`Contact detection: ${cv.text}`, `Contact: ${cShort}`] },
     set('ready_plans', 'Ready plans', 'Ready', S.ready_plans),

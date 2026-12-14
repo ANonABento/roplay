@@ -62,6 +62,7 @@
 .cx-tab.on{color:var(--cx-ink);border-color:var(--cx-ink);font-weight:600}
 .cx-tab small{font:600 10px var(--cx-mono);background:var(--cx-raise);border-radius:8px;padding:0 5px;color:var(--cx-ink)}
 .cx-tab kbd{opacity:.5}
+.cx-tab .sess{max-width:none}  /* the session tag in the tab: whole words (the row has room since Running-with moved) */
 .cx-fill2{flex:1 1 0;min-width:8px}
 
 /* popovers, toasts, the drawer */

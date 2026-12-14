@@ -75,7 +75,9 @@ export function preflight(s: State, mode?: string): Item[] {
   const H = s.health, gate = s.gate
   const it = statusItems(s).filter(x => !['Console cost', 'Thor CPU 11–13', 'Motion gate'].includes(x[0]) && (s.session.live || !['Voice loop', 'Voice board'].includes(x[0])))
   const S = s.setup.settings || {}, sp = S.start_pose, pz = (s.setup.poses || {})[sp]
-  it.splice(1, 0, ['Motion gate', !gate ? 'warn' : gate[0] === 'stop' ? 'warn' : 'ok', !gate ? 'open (a task is running)' : gate[0] === 'start' ? 'START: ready' : gate[0] + ' · ' + gate[1]])
+  // (open is the normal state of a live session: not a thing to fix; dogfood 12-14)
+  it.splice(1, 0, ['Motion gate', !gate ? (s.session.live ? 'ok' : 'warn') : gate[0] === 'stop' ? 'warn' : 'ok',
+    !gate ? (s.session.live ? 'open: the session runs' : 'open (a task is running)') : gate[0] === 'start' ? 'START: ready' : gate[0] + ' · ' + gate[1]])
   it.push(['Start pose', pz ? 'ok' : 'bad', pz ? `'${sp}' · saved ${pz.saved || '?'}` : `'${sp}' not saved`])
   if (pz) {
     const w = poseOff(pz.joints)

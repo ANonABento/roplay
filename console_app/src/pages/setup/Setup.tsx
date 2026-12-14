@@ -123,7 +123,7 @@ export function Setup() {
     <div className="screen setscreen">
       <div className="setrow">
         <div className={'ss-col' + (sheet ? ' with-sheet' : '')}>
-          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : block || 'one path: each step, then Start session (top left)'}</span></div>
+          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : locked ? 'a session runs: what it started with is below; END SESSION (hold E) to change it' : block || 'one path: each step, then Start session (top left)'}</span></div>
           <StepCard st={robot} locked={locked} fold extra={safe.length > 0 && <button className="btn ss-all hit" data-fix="all"
             title={'Runs every fix that moves nothing: ' + safe.map(f => f.label).join(', ') + '. RESET and what a person must do stay separate.'}
             onClick={() => safe.forEach(f => send(f.cmd as any))}>Fix all safe items ({safe.length})</button>} />

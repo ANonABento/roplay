@@ -47,20 +47,14 @@ CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr
            "/usr/bin/chromium-browser")
 CHROME = os.environ.get("CONSOLE_CHROME") or next((c for c in CHROMES if os.path.exists(c)), CHROMES[0])
 SIZES = [(1280, 720), (1440, 900)]
+CHROME_CUTS: list = []  # chip text cut in a journey's screenshot (Cdp.shot): every mode fails on it
 SCREENS = ["operate", "setup", "places", "runs", "system", "factory"]
 
 # what must be fully on screen, per screen
-MEASURE = r"""(() => {
-  const W = innerWidth, H = innerHeight, bad = [];
-  const top = document.querySelector('header.cx');
-  for (const el of top.querySelectorAll(':scope > div > *')) {
-    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
-    if (cs.display === 'none' || cs.visibility === 'hidden' || !r.width) continue;
-    if (r.right > W + 0.5 || r.left < -0.5) bad.push('top bar: ' + (el.textContent.trim().slice(0, 24) || el.className) + ' ends at ' + Math.round(r.right) + 'px of ' + W);
-  }
+CHIP_CUT_JS = r"""var CHIP_CUT = (top, W) => { const bad = [];
   // no chip text is cut (polish 12-14): a chip shows its longest whole-word form that fits (ui/useFit.tsx); an
   // ellipsis, a chip whose words run past it, or a chip past the row's end fails
-  for (const el of top.querySelectorAll('.cx-chip, .cx-rc, .cx-arm, .cx-state, [data-fit], [data-fitbox], .cx-tx b, .cx-tx small')) {
+  for (const el of top.querySelectorAll('.cx-chip, .cx-rc, .cx-arm, .cx-state, .sess, [data-fit], [data-fitbox], .cx-tx b, .cx-tx small')) {
     const cs = getComputedStyle(el);
     if (!el.offsetParent || cs.display === 'none') continue;
     const cut = el.scrollWidth > el.clientWidth + 1 && (cs.overflow !== 'visible' || cs.textOverflow === 'ellipsis' || el.hasAttribute('data-fitbox'));
@@ -74,6 +68,18 @@ MEASURE = r"""(() => {
       if (c.offsetParent && q.width && q.right > rr.right + 0.5) bad.push('chip past the row: "' + c.textContent.trim().slice(0, 30) + '"');
     }
   }
+  return bad; };
+"""
+
+MEASURE = CHIP_CUT_JS + r"""(() => {
+  const W = innerWidth, H = innerHeight, bad = [];
+  const top = document.querySelector('header.cx');
+  for (const el of top.querySelectorAll(':scope > div > *')) {
+    const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
+    if (cs.display === 'none' || cs.visibility === 'hidden' || !r.width) continue;
+    if (r.right > W + 0.5 || r.left < -0.5) bad.push('top bar: ' + (el.textContent.trim().slice(0, 24) || el.className) + ' ends at ' + Math.round(r.right) + 'px of ' + W);
+  }
+  bad.push(...CHIP_CUT(top, W));
   const go = document.querySelector('.golive, #golive');
   if (go && go.offsetParent) { const r = go.getBoundingClientRect(); if (r.right > W + 0.5 || r.bottom > H + 0.5) bad.push('Go live off screen at ' + Math.round(r.right) + ',' + Math.round(r.bottom)); }
   for (const p of document.querySelectorAll('.pane')) {
@@ -402,6 +408,15 @@ class Cdp:
         return (await self.call("Runtime.evaluate", expression=js, returnByValue=True))["result"]["result"].get("value")
 
     async def shot(self, name):
+        # measured after two frames: what is painted (a text change and its re-fit land in the same frame)
+        r = await self.call("Runtime.evaluate", expression=CHIP_CUT_JS + "new Promise(ok => requestAnimationFrame(() => requestAnimationFrame("
+                            "() => ok(CHIP_CUT(document.querySelector('header.cx'), innerWidth)))))", awaitPromise=True, returnByValue=True)
+        cut = r["result"]["result"].get("value")
+        if cut is None:  # (the check itself threw: say so, never pass silently)
+            cut = ["the chip check did not run"]
+        for b in cut or []:  # (polish 12-14: no chip cut in any state a journey passes through)
+            print(f"FAIL {name}: {b}")
+            CHROME_CUTS.append((name, b))
         r = await self.call("Page.captureScreenshot", format="png")
         with open(os.path.join(self.out, name + ".png"), "wb") as f:
             f.write(base64.b64decode(r["result"]["data"]))
@@ -1509,6 +1524,7 @@ def main() -> int:
         chrome.wait(5)
         con.wait(5)
         shutil.rmtree(tmp, ignore_errors=True)
+    problems = list(problems) + CHROME_CUTS
     print(f"\n{len(problems)} problem(s); screenshots in {a.out}")
     return 1 if problems else 0
 

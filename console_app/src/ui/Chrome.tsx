@@ -10,7 +10,7 @@ import { get, go, goTo, useStore, type State } from '../lib/store'
 import { send } from '../lib/link'
 import { press, stateLine } from '../lib/safety'
 import { pauseOn, stopLabel } from '../lib/rules'
-import { chromeState, primaryDown, primaryNow, primaryUp, toggleDrawer } from '../lib/chrome'
+import { chromeState, primaryDown, primaryNow, primaryUp, robotFault, toggleDrawer } from '../lib/chrome'
 import { statusItems, worst, type Item } from '../lib/status'
 import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toasts, type Ev, type EventKind, type Fix } from '../lib/events'
 import { actedSince, shownAsSticky, stickyHost } from '../lib/task'
@@ -68,9 +68,16 @@ export function PrimaryButton() {
 export function StateLine() {
   useSafety()
   useTick(1000)
-  const { shape, text, title } = stateLine()
+  const line = stateLine()
+  const g = get().gate, k0 = get().lost ? 'stop' : g ? g[0] : 'open'
+  // a robot fault at START is not READY (dogfood 12-14: "READY" beside "Clear fault"): the gate is fine, the robot is not
+  const fault = k0 === 'start' && robotFault(get())
+  // the gate open and no arm job, but the base is on its way to a place (the server's owner: nav): MOVING, not IDLE
+  const owner = useStore(s => s.owner), moving = k0 === 'open' && line.text === 'IDLE' && owner?.kind === 'nav'  // (a live session idles: not moving)
+  const { shape, text, title } = fault ? { shape: '▲', text: 'NOT READY · a robot fault: Clear fault first', title: 'The gate is at START, but the robot reports a fault: Clear fault (the primary), then RESET / Start' }
+    : moving ? { ...line, text: 'MOVING · ' + owner!.label, title: 'The gate is open and ' + owner!.label + ' moves the robot (the owner chip): PAUSE (Space) holds it' } : line
   const i = text.indexOf(' · '), head = i < 0 ? text : text.slice(0, i), why = i < 0 ? '' : text.slice(i + 3)
-  const g = get().gate, k = get().lost ? 'stop' : g ? g[0] : 'open'
+  const k = fault ? 'stop' : k0
   return <div className={'cx-state k-' + k} title={title || text} data-fit data-prio={PRIO.reason}><span className="cx-shape">{shape}</span>
     <span className="cx-tx" data-fitbox><b>{head}</b>{why && <small><Forms forms={reasonForms(why)} /></small>}</span></div>
 }
@@ -256,7 +263,7 @@ export function RunningWith() {
   const sp = s.health.speed as Speed | undefined
   const sess = s.session, live = sess.live || sess.state === 'starting' || sess.state === 'ready'
   const sc = live ? (sess.scenario_name || sess.scenario) : goScenario(s, pk.go)?.name
-  const per = live ? sess.persona : pickedPersona(s, pk)?.name
+  const per = live ? (s.personas.find(p => p.id === sess.persona)?.name || sess.persona) : pickedPersona(s, pk)?.name  // (a name, not the id)
   const chips = runningWith({
     settings: { ...(s.setup.settings || {}) }, info: s.setup.info as any, speedText: sp?.cap_rad_s != null ? sp.cap_rad_s.toFixed(2) : null,
     contact: ((s.health.robot || {}) as any).power?.contact, contactInfo: s.setup.contact as any,
