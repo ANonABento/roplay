@@ -231,6 +231,9 @@ def main(argv=None) -> int:
     ap.add_argument("--payload", action="store_true",
                     help="ROPLAY_PICK_TRIP=payload: the held item's estimated mass is bound as the GDK payload during the "
                          "carry (0 kg after), so the vendor's contact detection doesn't read a full can as a collision")
+    ap.add_argument("--checks-on", action="store_true",
+                    help="the miss and hold checks as a pick runs them (no ROPLAY_STALL_MISS / HOLD_CHECK=log): to try "
+                         "the 12-14 refit (miss vs the item's own width, the effort squeeze's shut-or-not hold)")
     args = ap.parse_args(argv)
 
     import motion_gate
@@ -241,7 +244,9 @@ def main(argv=None) -> int:
     out_dir = DATA / "grip_trials" / time.strftime("%Y%m%d_%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     rows_f = out_dir / "trials.jsonl"
-    env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log", ROPLAY_HOLD_CHECK="log")
+    env = dict(os.environ, ROPLAY_PICK_THEN="put_back")
+    if not args.checks_on:
+        env.update(ROPLAY_STALL_MISS="log", ROPLAY_HOLD_CHECK="log")
     if args.payload:
         env["ROPLAY_PICK_TRIP"] = "payload"
     if args.side_tilt_max is not None:
