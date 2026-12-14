@@ -120,3 +120,55 @@ def test_probe_switches(monkeypatch):
         monkeypatch.setenv("ROPLAY_HOLD_CHECK", v)
         monkeypatch.setenv("ROPLAY_STALL_MISS", v)
         assert hold_check_log_only() is want and stall_miss_log_only() is want
+
+
+def test_loop_blocks_and_verify_looks(tmp_path, monkeypatch):
+    """--per-item 2 over two phrases: each look also checks the try before it on the same item; a block's last try
+    gets its own check look before the next item; rows and verify records land in trials.jsonl."""
+    import types as _t
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import grip_trials
+
+    monkeypatch.setattr(grip_trials, "DATA", tmp_path)
+    monkeypatch.setattr(grip_trials, "STOP_FILE", tmp_path / "STOP")
+    (tmp_path / "a1").mkdir()
+    looks = []
+    pos = {"the cube": (0.60, -0.10), "the ball": (0.65, 0.20)}
+
+    class Eyes:
+        def look(self, phrase):
+            looks.append(phrase)
+            n = len(looks)
+            sc = tmp_path / f"scene{n}.yaml"
+            x, y = pos[phrase]
+            sc.write_text(f"items:\n- name: obj_1\n  x: {x}\n  y: {y}\n")
+            if phrase == "the ball" and n > 6:  # the ball rolled off after its 2nd try
+                return _t.SimpleNamespace(ok=False, kind="none", why="nothing matches", say=None, secs=1.0,
+                                          scene=None, chosen=None)
+            return _t.SimpleNamespace(ok=True, kind="chosen", why="", say=None, secs=1.0, scene=str(sc), chosen="obj_1")
+
+    gate = _t.SimpleNamespace(state=lambda: None, deadman=lambda: None)
+    monkeypatch.setitem(sys.modules, "motion_gate", gate)
+    import roplay.runtime.g2.eyes_look as el
+
+    monkeypatch.setattr(el, "EyesProcess", Eyes)
+    n_run = [0]
+
+    def run(cmd, **kw):
+        n_run[0] += 1
+        log = {"item": "obj_1", "scene": {"items": [{"name": "obj_1"}]}, "rehearsal": {"ok": True},
+               "real": {"ok": True, "why": "done", "home_ok": True, "pick": {"status": "done", "data": {}},
+                        "drop": {"status": "done"}, "safety": {"violations": [], "stops": []}}}
+        (tmp_path / "a1" / f"{n_run[0]:03d}_obj_1.json").write_text(json.dumps(log))
+        return _t.SimpleNamespace(returncode=0)
+
+    monkeypatch.setattr(grip_trials.subprocess, "run", run)
+    grip_trials.main(["--phrases", "the cube,the ball", "--n", "4", "--per-item", "2"])
+    rows = [json.loads(line) for f in (tmp_path / "grip_trials").glob("*/trials.jsonl") for line in open(f)]
+    tries = [r for r in rows if "verify_of" not in r]
+    checks = [r for r in rows if "verify_of" in r]
+    assert [r["phrase"] for r in tries] == ["the cube", "the cube", "the ball", "the ball"]
+    assert looks == ["the cube", "the cube", "the cube", "the ball", "the ball", "the ball"]
+    assert [c["verify_of"] for c in checks] == [0, 1, 2, 3]
+    assert all(c["back"] for c in checks)

@@ -121,6 +121,33 @@ def _recover(scene: str, item: str, arm: str, fo) -> bool:
     return rc == 0
 
 
+BACK_TOL_M = 0.05  # the verify look finds the item within this of where it was picked: it came back down there
+
+
+def _item_xy(scene: str, oid: str):
+    import yaml
+
+    try:
+        items = yaml.safe_load(Path(scene).read_text()).get("items", [])
+        it = next(i for i in items if i.get("name") == oid)
+        return float(it["x"]), float(it["y"])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _verify(pending: dict, look) -> dict:
+    """The label from the eyes: after the put-back, is the item back where it was picked (a held item comes back down
+    there; a dropped one falls, tips or rolls; one pushed off the table isn't found)?"""
+    v = {"verify_of": pending["k"], "phrase": pending["phrase"], "look": look.kind, "t": time.strftime("%H:%M:%S")}
+    xy = _item_xy(look.scene, look.chosen) if look.ok else None
+    if xy is None or pending.get("xy") is None:
+        v.update(back=False if not look.ok else None, why=look.why or look.kind)
+        return v
+    d = ((xy[0] - pending["xy"][0]) ** 2 + (xy[1] - pending["xy"][1]) ** 2) ** 0.5
+    v.update(back=d <= BACK_TOL_M, moved_m=round(d, 3), now_xy=[round(c, 3) for c in xy])
+    return v
+
+
 def _stop_reason(row: dict, rc: int) -> str | None:
     if row.get("violations"):
         return f"safety violation: {row['violations']}"
@@ -137,6 +164,10 @@ def _stop_reason(row: dict, rc: int) -> str | None:
     return None
 
 
+def pending_phrase_gone(live, pending) -> bool:
+    return pending is not None and pending["phrase"] not in live
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--phrases", required=True, help="comma-separated: what to ask the eyes for, in rotation")
@@ -145,6 +176,7 @@ def main(argv=None) -> int:
     ap.add_argument("--timeout", type=float, default=420.0, help="s per pick_place run")
     ap.add_argument("--deadman-wait", type=float, default=600.0)
     ap.add_argument("--dry", action="store_true", help="look + rehearse only (pick_place without --real)")
+    ap.add_argument("--per-item", type=int, default=3, help="tries in a row on one item (each look checks the last)")
     args = ap.parse_args(argv)
 
     import motion_gate
@@ -157,14 +189,31 @@ def main(argv=None) -> int:
     rows_f = out_dir / "trials.jsonl"
     env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log", ROPLAY_HOLD_CHECK="log")
     eyes = EyesProcess()
-    fails_in_row, k, stop, recovers = 0, 0, None, 0
+    fails_in_row, k, stop, recovers, pending, block, in_block = 0, 0, None, 0, None, 0, 0
+
+    def write(rec: dict) -> None:
+        with open(rows_f, "a") as f:
+            f.write(json.dumps(rec) + "\n")
+
+    def verify_with(look) -> None:
+        nonlocal pending
+        if pending is not None:
+            v = _verify(pending, look)
+            write(v)
+            print(f"[trials] verify {v['verify_of']} {v['phrase']!r}: back {v.get('back')} "
+                  f"moved {v.get('moved_m')} ({v.get('why', '')})", flush=True)
+            pending = None
     print(f"[trials] {args.n} tries of {phrases} -> {rows_f}", flush=True)
     while k < args.n and stop is None:
         live = [p for p in phrases if misses[p] < 2]
         if not live:
             stop = "no phrase left that the eyes find"
             break
-        phrase = live[k % len(live)]
+        if in_block >= args.per_item or pending_phrase_gone(live, pending):
+            block, in_block = block + 1, 0
+        phrase = live[block % len(live)]
+        if pending is not None and pending["phrase"] != phrase:  # the last try's item: its own check look first
+            verify_with(eyes.look(pending["phrase"]))
         if STOP_FILE.exists():  # a clean stop between tries: `touch $ROPLAY_DATA/grip_trials/STOP`
             STOP_FILE.unlink()
             stop = "STOP file"
@@ -183,6 +232,8 @@ def main(argv=None) -> int:
             break
         t0 = time.time()
         look = eyes.look(phrase)
+        verify_with(look)  # (the same item: this look is also the last try's check)
+        in_block += 1
         row: dict = {"k": k, "t": time.strftime("%H:%M:%S"), "phrase": phrase, "look": look.kind,
                      "look_s": round(look.secs, 1)}
         if not look.ok:
@@ -216,6 +267,8 @@ def main(argv=None) -> int:
                 if ok:
                     recovers += 1
                     stop = None
+            if row.get("real"):  # the next look of this item checks it (BACK_TOL_M)
+                pending = {"k": k, "phrase": phrase, "xy": _item_xy(look.scene, look.chosen)}
             if row["real"] and not row.get("real_ok"):
                 fails_in_row += 1
             elif row["real"]:
@@ -226,9 +279,10 @@ def main(argv=None) -> int:
                   f"real {row['real_ok']} held {row['held']} set_down {row['set_down']} stall_off "
                   f"{row['stall_off_m']} | {row['why'][:120]}", flush=True)
         row["try_s"] = round(time.time() - t0, 1)
-        with open(rows_f, "a") as f:
-            f.write(json.dumps(row) + "\n")
+        write(row)
         k += 1
+    if pending is not None and (stop is None or "STOP" in stop or "phrase" in stop) and not args.dry:
+        verify_with(eyes.look(pending["phrase"]))
     summary = {"tries": k, "stopped": stop, "rows": str(rows_f)}
     (out_dir / "summary.json").write_text(json.dumps(summary, indent=1))
     print(f"[trials] done: {summary}", flush=True)
