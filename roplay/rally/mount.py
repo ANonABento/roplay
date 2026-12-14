@@ -374,3 +374,48 @@ def install_route_fallback(rally) -> None:
         return legs, bad
 
     r.route = route
+
+
+# --- the ready pose follows the mount (12-13) ----------------------------------------------------------------------
+# A ready pose is a joint vector picked for one paddle mount. Under another (grip B's quarter turn about the handle)
+# the same joints hold the face 90 deg away, and the swing library's flood fill -- which starts at the face nearest
+# READY_FACE -- solves nothing (swing_lib "library empty"). The pose must follow the mount: the same blade point and
+# face, re-solved for today's paddle.
+READY_FACE_TOL_DEG = 30.0  # = scripts/analysis/natural_ready.py LIB_FACE_DEG: the faces a library can start from
+
+
+def face_table(rally, q) -> Tuple[np.ndarray, np.ndarray]:
+    """(blade centre, face normal) in the table frame at joints q, for the rally's current paddle."""
+    pos, R = rally.kin.fk(q)
+    return rally.table.to_table(pos), rally.table.rot_to_table(R)[:, 2]
+
+
+def face_angle_deg(a: np.ndarray, b: np.ndarray) -> float:
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return float(np.degrees(np.arccos(np.clip(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)), -1.0, 1.0))))
+
+
+def ready_follows_mount(rally, q, blade=None, face=None, tol_deg: float = READY_FACE_TOL_DEG):
+    """The ready pose `q` for the rally's current paddle mount. `blade` / `face` (table frame): what the pose was
+    picked to hold (a ready file's blade_table / face_table); default: q's own blade point and READY_FACE.
+
+    Returns (q', note). q' = q when its face under today's mount is within tol_deg of `face`; else q re-solved to
+    the same blade point and face (seeded at q, then at the middle zone pose: the default ready pose's seed),
+    cleared by the position rules and the rally gate; None when no seed solves (the caller falls back to the
+    default ready pose, `rally_play.ready_pose`)."""
+    from roplay.rally.rally_play import READY_FACE
+    from roplay.rally.swing import FAST_MARGIN
+    from roplay.robot.safety import position_violations
+
+    p_now, n_now = face_table(rally, q)
+    want_p = p_now if blade is None else np.asarray(blade, float)
+    want_n = READY_FACE if face is None else np.asarray(face, float) / np.linalg.norm(face)
+    off = face_angle_deg(n_now, want_n)
+    if off <= tol_deg:
+        return q, None
+    for name, seed in (("its own joints", q), ("the middle zone pose", rally.zone_q("middle"))):
+        ok, qs, pe, ae, *_ = rally.kin.solve(rally.table.to_base(want_p), rally.table.dir_to_base(want_n), seed, rounds=3)
+        if ok and not position_violations(rally.kin.profile, qs) and rally.gate.pose(qs, FAST_MARGIN).ok:
+            return qs, (f"ready pose re-solved for this mount: its face was {off:.0f} deg off (> {tol_deg:.0f}); "
+                        f"same blade point and face, seeded at {name} (pos err {pe * 1000:.1f} mm, face err {ae:.1f} deg)")
+    return None, f"ready pose face {off:.0f} deg off for this mount and no re-solve cleared the gate"

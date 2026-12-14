@@ -254,10 +254,20 @@ def one_seed_lowcap(args):
     if a.get("spin_prior"):
         r.spin_prior_kind = a["spin_prior"]
     if a.get("ready"):  # a given ready pose (e.g. scripts/analysis/lowcap_ready.py): cleared by the gate here
-        q_r = {k: float(v) for k, v in json.loads(Path(a["ready"]).read_text())["q"].items()}
+        d_r = json.loads(Path(a["ready"]).read_text())
+        q_r = {k: float(v) for k, v in d_r["q"].items()}
+        from roplay.rally import mount as _mnt
         from roplay.rally.swing import FAST_MARGIN
         from roplay.robot.safety import position_violations
 
+        # 12-13: a ready file picked for another mount (e.g. the bare handle under grip B's quarter turn) holds the
+        # face far from where it was picked: the pose follows today's mount (same blade point + face, re-solved)
+        q_f, note = _mnt.ready_follows_mount(r, q_r, d_r.get("blade_table"), d_r.get("face_table"))
+        if note:
+            print(f"--ready {a['ready']}: {note}")
+        if q_f is None:
+            raise SystemExit(f"--ready {a['ready']}: {note}")
+        q_r = q_f
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
@@ -272,7 +282,12 @@ def one_seed_lowcap(args):
         _mnt.install_route_fallback(r)
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
-        r.swing_lib = SwingLibrary.build_or_load(r, q_l)
+        from roplay.rally import mount as _mnt
+
+        q_lf, note = _mnt.ready_follows_mount(r, q_l)  # the library's flood fill starts at READY_FACE (12-13)
+        if note:
+            print(f"--lib-ready {a['lib_ready']}: {note}")
+        r.swing_lib = SwingLibrary.build_or_load(r, q_lf if q_lf is not None else q_l)
     else:
         r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     waist = None

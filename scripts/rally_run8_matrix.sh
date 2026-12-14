@@ -29,7 +29,7 @@ for cfg in "$@"; do
     *) echo "unknown grip $cfg"; exit 1 ;;
   esac
   for cap in ${CAPS:-1.0 1.5 2.0}; do
-    rj=$READY8/${g}_c$cap.json
+    rj=${READY_ONE:-$READY8/${g}_c$cap.json}  # READY_ONE (12-13): one ready pose file for every cap (the P1/P2 bases)
     [ -f "$rj" ] || { echo "no ready $rj"; continue; }
     lib=$OUT/lib/${g}.json
     [ -f "$lib" ] || $PY -c "import json,sys; d=json.load(open(sys.argv[1])); json.dump({'q': d['q_lib']}, open(sys.argv[2],'w'))" "$rj" "$lib"
