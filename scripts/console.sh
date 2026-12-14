@@ -30,7 +30,9 @@ case "${1:-up}" in
     fi
     curl -s -o /dev/null --max-time 3 "$URL" || { echo "tunnel up but no answer on $URL"; exit 1; }
     echo "console at $URL"
-    [ -n "$NO_OPEN" ] || open "$URL" ;;
+    # Chrome, not the default browser (12-15: Firefox, the Mac's default, throttled the console's heartbeat worker in a
+    # background tab -- 3.2 s gaps, two runs stopped by the 0.5 s dead-man). ROPLAY_BROWSER picks another app.
+    [ -n "$NO_OPEN" ] || open -a "${ROPLAY_BROWSER:-Google Chrome}" "$URL" 2>/dev/null || open "$URL" ;;
   stop) ssh "${K[@]}" "$T" "$R stop" ;;
   status)
     ssh "${K[@]}" "$T" "$R status ${2:-}"
