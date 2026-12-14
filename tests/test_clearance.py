@@ -81,3 +81,56 @@ def test_roll_matters_for_a_level_side_grip(world):
         y = sign * np.cross(up, a)
         vals.append(cl.at(c, np.stack([np.cross(y, a), y, a], axis=1), (it.name,))[0])
     assert min(vals) < 0 and max(vals) - min(vals) > 0.03, vals
+
+
+def test_a_part_pinch_keeps_its_fingertips_off_the_item_end_on(world):
+    """12-13 shelf drink: the tray's rim pinch put the fingertips on the tray's floor inside the rim (the whole finger
+    may touch a part it pinches); pushed, the hand pressed the tray onto the counter, it stuck, slipped at ~0.5 m/s and
+    tipped the can riding on it. With `tips` a free part keeps TOUCH_GAP from the item end-on (a contact whose normal
+    is along the approach) -- the faces it closes on are still free; backed out along the approach it clears."""
+    scene, m, d, _ = world
+    ghost = ghost_gripper(P, __import__("roplay.sim.g2_model", fromlist=["load_model"]).load_model().compile(), "right",
+                          0.03, pad_len=float("inf"))  # a part pinch's ghost (GrabPlanner.ghost pads_only=False)
+    it = next(i for i in scene.items if i.name.startswith("tray"))
+    Rt = d.body(it.name).xmat.reshape(3, 3)
+    yaw = math.atan2(Rt[1, 0], Rt[0, 0])
+    th = yaw + math.pi / 2  # the fingers close along the tray's x, across its near rim
+    R = np.array([[math.cos(th), -math.sin(th), 0], [math.sin(th), math.cos(th), 0], [0, 0, 1]]) @ DOWN
+    rim_top = d.body(it.name).xpos + Rt @ np.array([-0.14345, 0.0, 0.02])
+    touch = (it.name, "table_counter")
+    cl = Clearance(m, d, ghost, rim_top)
+    deep = rim_top - np.array([0.0, 0.0, 0.002])  # the pads' root 2 mm under the rim's top: the tips on the floor
+    assert cl.at(deep, R, touch)[0] >= 0  # the fingers may touch what they pinch ...
+    cl.tips = True
+    v, what = cl.at(deep, R, touch)
+    assert v < 0 and what.endswith(" tip)") and what.startswith(it.name)  # ... but not stand on it
+    up = deep + np.array([0.0, 0.0, 0.0135])  # backed out by pad_len - pad_tol: tips off the floor (TIP_GAP), pads on the rim
+    assert cl.at(up, R, touch)[0] >= 0
+
+
+def test_clear_options_backs_a_grip_out_until_its_tips_are_off_the_item():
+    """clear_options(tip_back=): a grip whose only trouble is a fingertip on the item end-on backs out along its
+    approach (all its waypoints) by the least 1 mm step that clears, at most tip_back; otherwise it is dropped as
+    before."""
+    from roplay.motion.stance import clear_options, pick_options
+
+    class Floor:  # a stand-in ghost world: the fingertips stand on the item below z_floor
+        def __init__(self, z_floor):
+            self.z_floor = z_floor
+
+        def sweep(self, poses, item=(), ride=(), any_part=False, **_):
+            worst = min(float(p[2]) - self.z_floor for p, _ in poses)
+            return (1.0, None) if worst >= 0 else (worst, "tray_0 (gripper_r_outer_link4 tip)")
+
+    def opts():
+        return [o for o in pick_options(np.array([0.45, 0.0, 0.0]), 0.12, top_down=True)
+                if o.rotation() is not None and o.name.startswith("top")]
+
+    o = opts()
+    g0 = [np.array(x.waypoints[1].pos) for x in o]
+    keep, why = clear_options(o, Floor(g0[0][2] + 0.0045), (0.0, 0.0, 0.0), 0.0, tip_back=0.0135)
+    assert keep == list(range(len(o))) and not why
+    for x, g in zip(o, g0):
+        assert np.allclose(np.array(x.waypoints[1].pos) - g, [0.0, 0.0, 0.005])  # 5 mm up: the least step that clears
+    assert clear_options(opts(), Floor(g0[0][2] + 0.0045), (0.0, 0.0, 0.0), 0.0)[0] == []  # no tip_back: as before
+    assert clear_options(opts(), Floor(g0[0][2] + 0.02), (0.0, 0.0, 0.0), 0.0, tip_back=0.0135)[0] == []

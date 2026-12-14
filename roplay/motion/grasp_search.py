@@ -1239,6 +1239,13 @@ class GraspSearch:
         exact_rep by what failed)."""
         exact_rep["checked"] += 1
         ch = chains[o.arm]
+        # the ghost gripper's sweep first, as the planner's own families get it (a pick: a straight lift blocked
+        # overhead is cut to what clears, never under PICK_LIFT_MIN -- stance.clear_options(min_lift)): the lift's arm
+        # pose below is then solved along the lift the grip will really make (12-13 shelf: every search grip's wrist
+        # camera met the deck above at the full lift, and the shelf picks fell back to the hand-made families)
+        if self._ghost(o, qpos, item, base_pose, center_world, grip, min_lift=getattr(self.gp, "_min_lift", None)) is not None:
+            exact_rep["ghost"] += 1
+            return None
         P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])  # (the finger fit may have moved them back)
         Ri, Ti = C.R[i][None], T[i][None]
         qg, pe1, re1 = ch.ik(P3[1:2], Ri, Q[i, 1][None], Ti, iters=30)  # the grasp from its stage-1 pose, then the
@@ -1742,31 +1749,42 @@ class GraspSearch:
                                   tuple(map(float, -sp[:2] / max(np.linalg.norm(sp[:2]), 1e-6))))
         return MoveCloser("bin", None)
 
+    def _ghost(self, o, qpos, item, base_pose, center_world, grip, min_lift=None) -> Optional[str]:
+        """The ghost gripper's sweep for one candidate (stance.clear_options; `min_lift`: a blocked straight lift cut
+        to what clears, the candidate's lift waypoint set). None if it is clear, else "ghost" (why: _ghost_why)."""
+        from roplay.motion.clearance import Clearance
+        from roplay.motion.stance import clear_options
+
+        gp, m = self.gp, self.gp.m
+        cls = getattr(self, "_cl", None)
+        if cls is None or cls[0] is not qpos:
+            d = mujoco.MjData(m)
+            d.qpos[:] = qpos
+            mujoco.mj_kinematics(m, d)
+            cls = self._cl = (qpos, {}, d, float(d.body(gp.profile.base_frame).xpos[2]))
+        d, base_z = cls[2], cls[3]
+        gw = round(o.open_m or grip, 4)
+        key = (o.arm, gw, o.open_m is not None)
+        cl = cls[1].get(key)
+        if cl is None:
+            cl = cls[1][key] = Clearance(m, d, gp.ghost(o.arm, gw, pads_only=o.open_m is not None), center_world)
+        keep, why = clear_options([o], cl, base_pose, base_z, (item,), (), min_lift=min_lift)
+        if not keep:
+            self._ghost_why = why
+            return "ghost"
+        return None
+
     def _exact(self, o, q3, torso, qpos, item, base_pose, center_world, grip, ch) -> Optional[str]:
         """The planner's own checks for one candidate (exact, MuJoCo): the ghost gripper's sweep, the arm's gap at the
         three waypoints (ArmIK.min_gap: the IK's COLLISION_GAP, the item only for the pads from the grasp on), the
         unseen-space rule. None if it passes, else which failed."""
-        from roplay.motion.clearance import Clearance
         from roplay.motion.ik import COLLISION_GAP, GAP_TOL
-        from roplay.motion.stance import clear_options, set_gripper
+        from roplay.motion.stance import set_gripper
 
         gp, m = self.gp, self.gp.m
-        d = mujoco.MjData(m)
-        d.qpos[:] = qpos
-        mujoco.mj_kinematics(m, d)
-        base_z = float(d.body(gp.profile.base_frame).xpos[2])
-        gw = round(o.open_m or grip, 4)
-        key = (o.arm, gw, o.open_m is not None)
-        cls = getattr(self, "_cl", None)
-        if cls is None or cls[0] is not qpos:
-            cls = self._cl = (qpos, {})
-        cl = cls[1].get(key)
-        if cl is None:
-            cl = cls[1][key] = Clearance(m, d, gp.ghost(o.arm, gw, pads_only=o.open_m is not None), center_world)
-        keep, why = clear_options([o], cl, base_pose, base_z, (item,), ())
-        if not keep:
-            self._ghost_why = why
+        if self._ghost(o, qpos, item, base_pose, center_world, grip) is not None:
             return "ghost"
+        gw = round(o.open_m or grip, 4)
         ik = gp.iks[o.arm]
         saved = ik.cfg.q.copy()
         try:

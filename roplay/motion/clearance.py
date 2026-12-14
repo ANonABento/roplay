@@ -26,6 +26,14 @@ from roplay.motion.shared import GHOST_TOUCH_GAP_M
 
 from roplay.sim.gate import REHEARSE_GAP as GAP  # noqa: E402 -- m from anything for the gripper during the approach (the gate's)
 TOUCH_GAP = GHOST_TOUCH_GAP_M  # m from the item for non-pad gripper parts (shared; the IK keeps 1 mm more)
+# A part that may touch the item touches it on the faces it closes on, never end-on: a contact whose normal is within
+# ~45 deg of the approach is the finger running into a surface of the item ahead of it (a tray rim pinched so deep the
+# fingertips stand on the tray's floor: twin 12-13, the rider-loaded tray jammed on the counter, stick-slipped and
+# tipped the can). With `Clearance.tips` such a contact keeps TIP_GAP.
+TIP_COS = 0.7
+# m an end-on contact keeps: the touch gap plus what a hand dips under a push's load before the item gives (twin 12-13
+# tray slide: ~5 mm, the arm swung back and down about the shoulder; with 4 mm the tips came down on the tray's floor)
+TIP_GAP = 2.0 * TOUCH_GAP
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PRIMITIVES = {int(t) for t in (mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_SPHERE,
                                mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_ELLIPSOID)}
@@ -205,19 +213,22 @@ class Clearance:
         self.m = spec.compile()
         self.d = mujoco.MjData(self.m)
         self.n_world = len(self.world_names)
+        self.tips = False  # True: the parts free to touch the item keep TOUCH_GAP from it end-on (TIP_COS)
 
     def at(self, pos, R, item: Sequence[str] = (), pads_free: bool = True,
            skip: Sequence[str] = (), any_part: bool = False) -> Tuple[float, Optional[str]]:
         """Worst violation (m, < 0 = too close by that much; >= 0 fine) with the TCP at (pos, R),
         and what it was. `item`: body-name prefixes of the item being picked -- the gripper keeps
         only TOUCH_GAP from it, and the pads may touch it if `pads_free` (any gripper part if
-        `any_part`: pushing with the closed fingers). `skip`: ignored."""
+        `any_part`: pushing with the closed fingers) -- with `self.tips`, not end-on (TIP_COS: a fingertip on a
+        surface of the item ahead of it keeps TIP_GAP; such a violation's `what` ends in "tip)"). `skip`: ignored."""
         d = self.d
         d.qpos[:3] = pos
         d.qpos[3:7] = _quat(R)
         mujoco.mj_kinematics(self.m, d)
         mujoco.mj_collision(self.m, d)
         worst, what = 1.0, None
+        approach = np.asarray(R, float)[:, 2]
         for k in range(d.ncon):
             con = d.contact[k]
             gw, gg = (con.geom1, con.geom2) if con.geom1 < self.n_world else (con.geom2, con.geom1)
@@ -226,12 +237,15 @@ class Clearance:
                 continue
             part = gg - self.n_world
             is_item = any(body.startswith(i) for i in item)
+            tip = False
             if is_item and (self.pad[part] or any_part) and pads_free:
-                continue
-            need = TOUCH_GAP if is_item else GAP
+                if not (self.tips and not any_part and abs(float(np.dot(con.frame[:3], approach))) > TIP_COS):
+                    continue
+                tip = True
+            need = (TIP_GAP if tip else TOUCH_GAP) if is_item else GAP
             v = con.dist - need
             if v < worst:
-                worst, what = v, f"{body} ({self.part_names[part]})"
+                worst, what = v, f"{body} ({self.part_names[part]}{' tip' if tip else ''})"
         return worst, what
 
     def sweep(self, poses: Sequence[Tuple[np.ndarray, np.ndarray]], item: Sequence[str] = (),

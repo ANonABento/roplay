@@ -520,14 +520,54 @@ def link_speed_for(robot) -> Optional[LinkSpeed]:
 def link_planner(robot, names: Sequence[str]):
     """For a planner timing a move of `names` on `robot` now: (steps(Q) -> metres per row pair, limit m/s),
     or None when no link limit applies (CLEAR, or none set) or the robot has no model. The other joints
-    stand where the robot has them now."""
+    stand where the robot has them now -- but a moved arm's gripper may open or close while the move runs (the
+    grab's reach opens the fingers as it goes, a separate command): each step is the largest of the gripper as it is
+    now and at GRIP_SAMPLES openings from shut to fully open (the linkage moves the fingertips along and across: the
+    worst opening for a move can be anywhere in between.
+    Twin 12-13 shelf pick: a reach timed with the fingers as they were at 0.243 m/s was checked with them open at
+    0.251, over the 0.25 limit)."""
     lim = current_link_limit(robot)
     ls = link_speed_for(robot) if lim else None
     if ls is None:
         return None
     qpos = np.array(robot_qpos(robot), float)
     names = list(names)
-    return (lambda Q: ls.path_steps(names, Q, qpos)), float(lim)
+    poses = [qpos] + _gripper_ends(robot, names, qpos)
+    if len(poses) == 1:
+        return (lambda Q: ls.path_steps(names, Q, qpos)), float(lim)
+
+    def steps(Q):
+        return np.max([ls.path_steps(names, Q, q) for q in poses], axis=0)
+    return steps, float(lim)
+
+
+GRIP_SAMPLES = 5  # openings (shut .. fully open, evenly) a moved arm's gripper is counted at by link_planner
+
+
+def _gripper_ends(robot, names: Sequence[str], qpos: np.ndarray) -> List[np.ndarray]:
+    """qpos with the parallel gripper of every arm that has a joint in `names` at each of GRIP_SAMPLES openings, shut
+    to fully open (shared.max_opening): those that differ from qpos ([] for no such arm or gripper)."""
+    profile, m = getattr(robot, "profile", None), getattr(robot, "m", None)
+    arms = getattr(profile, "arms", None) or {}
+    if m is None or not arms:
+        return []
+    from roplay.motion.shared import max_opening
+    from roplay.motion.stance import set_gripper
+
+    out = []
+    for f in np.linspace(0.0, 1.0, GRIP_SAMPLES):
+        q = qpos.copy()
+        for arm in arms.values():
+            ee = getattr(arm, "end_effector", None)
+            if ee not in getattr(profile, "end_effectors", {}) or not set(arm.joints) & set(names):
+                continue
+            try:
+                set_gripper(m, q, profile, ee, float(f) * max_opening(profile, ee))
+            except Exception:  # noqa: BLE001 -- not a parallel gripper the model can set: as it is
+                continue
+        if not np.allclose(q, qpos):
+            out.append(q)
+    return out
 
 
 def robot_qpos(robot):
