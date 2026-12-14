@@ -2,8 +2,8 @@
    for a scenario that moves one), which brain and voice, and Go live. Each chip opens the tab that
    changes it; the arm switches here. */
 import { useEffect } from 'react'
-import { send } from '../../lib/link'
-import { cancelHold, onKey, press, setNavAfter } from '../../lib/safety'
+import { cancelHold, press } from '../../lib/safety'
+import { startSession } from '../../lib/chrome'
 import { robotToLocal, useStore } from '../../lib/store'
 import { accent, BRAIN_WORD, goMode, goScenario, hasArm, pickedPersona, picks, short, usePicks } from '../../lib/picks'
 import { preflight } from '../../lib/status'
@@ -36,13 +36,8 @@ export function GoBar() {
       : ''
   const canGo = !locked && !!persona && !!sc
   const arm = hasArm(sc), real = arm && p.arm === 'real'
-  const goLive = () => {
-    if (!canGo) return
-    setNavAfter('Operate')
-    send({ cmd: 'golive', persona: persona!.id, scenario: sc!.id, ...(arm ? { arm: p.arm } : {}), tts: p.tts })
-  }
+  const goLive = () => { if (canGo) startSession() }  // the same Start session as the chrome's primary and the G key
   const steps = (st === 'starting' || st === 'error') && m.steps && m.steps.length ? <StartSteps steps={m.steps} /> : null
-  useEffect(() => onKey(k => { if (k === 'g') { goLive(); return true } return false }))
   // a chip's text may be cut short on a narrow screen: its tooltip has it all
   const Chip = ({ tab, label, cls, children, title }: { tab: Parameters<typeof picks.tab>[0]; label: string; cls?: string; children: React.ReactNode; title: string }) =>
     <button className={'gb-chip go hit ' + (cls || '')} onClick={() => picks.tab(tab)} title={title}><span className="lbl">{label}</span><b>{children}</b></button>
@@ -57,11 +52,11 @@ export function GoBar() {
       </button>
       <Chip tab="sc" label="Scenario" cls={sc ? '' : 'warn'} title={sc ? `Scenario: ${sc.name} (${BRAIN_WORD[mode] || mode}). Scenario tab` : 'Pick a scenario (Scenario tab)'}>
         {sc ? sc.name : 'pick one'}</Chip>
-      {arm && <div className={'gb-chip ' + (real ? 'bad' : '')} title="Which arm this scenario drives. Twin: a simulated robot, nothing moves. Real: the G2's arm (motion gate open, START; each pick rehearsed in the twin first)">
+      {arm && <div className={'gb-chip' + (real ? ' real' : '')} title="Which arm this scenario drives. Twin: a simulated robot, nothing moves. Real: the G2's arm (motion gate open, START; each pick rehearsed in the twin first)">
         <span className="lbl">Arm</span>
         <span className="seg" role="radiogroup" aria-label="Arm">{(['twin', 'real'] as const).map(a =>
           <button key={a} role="radio" aria-checked={p.arm === a} className={'hit' + (p.arm === a ? ' on' : '')} disabled={locked} onClick={() => picks.arm(a)}
-            style={a === 'real' && p.arm === 'real' ? { color: 'var(--redInk)', fontWeight: 600 } : undefined}>{a === 'twin' ? 'Twin' : 'REAL'}</button>)}</span></div>}
+            style={a === 'real' && p.arm === 'real' ? { color: 'var(--real)', fontWeight: 600 } : undefined}>{a === 'twin' ? 'Twin' : 'REAL'}</button>)}</span></div>}
       <Chip tab="llm" label="Brain" cls={bok ? '' : b && b.id === 'local' ? 'warn' : 'bad'} title={`Brain: ${btxt}. LLM tab`}>
         {b && <i className={'dot ' + (bok ? 'ok' : b.id === 'local' ? 'warn' : 'bad')} style={{ marginRight: 6 }} />}{btxt}</Chip>
       <Chip tab="audio" label="Voice" title={`Voice: ${vtxt}. Voice & audio tab`}>{vtxt}</Chip>

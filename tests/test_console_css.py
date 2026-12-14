@@ -54,3 +54,12 @@ def test_the_factory_tabs_own_classes_are_prefixed():
     assert not {c for c in bare if c != "bz" and not c.startswith("bz-")}
     assert not bare & (_used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css")))
 
+
+
+def test_the_chromes_own_classes_are_prefixed():
+    """ui/chrome.css (the v2 chrome, plan console_redesign_1213 M1) loads into the same page: every class it defines on
+    its own is cx-* (or its root, .cx), and no other sheet styles them."""
+    bare = _bare(_read("ui/chrome.css"))
+    assert bare and not {c for c in bare if c != "cx" and not c.startswith("cx-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others

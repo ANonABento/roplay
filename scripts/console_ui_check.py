@@ -3,10 +3,14 @@
     .venv/bin/python scripts/console_ui_check.py            # checks every screen of the console; screenshots to /tmp/console_ui
     .venv/bin/python scripts/console_ui_check.py --out shots/
     .venv/bin/python scripts/console_ui_check.py --size 1024x700 --size 1280x720 --size 1440x900
+    .venv/bin/python scripts/console_ui_check.py --gates      # the chrome in each gate state (writes its own gate dir)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
 failed request). These are the 2026-12-01 bugs (Go live off the edge at 1280 wide, System tab cut off).
+--gates (plan console_redesign_1213 M1): the chrome in START / open / PAUSED / STOPPED, set by writing the console's
+own gate dir; each must show its one primary action and the STOP button; then a refusal from a second page must show
+as a toast on this one, and Activity must list it.
 Starts its own console on a free port with --fake-feed and a throwaway data dir, so it never touches the
 robot or a running console. Pages: Operate (also with the Layers menu, the read-outs, the map and a stage card open),
 Setup (Advanced opened, every tab), System (every ramp step opened). Also: nothing drawn over the 3D world runs
@@ -28,15 +32,17 @@ import urllib.request
 
 import aiohttp
 
-CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium",
+           "/usr/bin/chromium-browser")
+CHROME = os.environ.get("CONSOLE_CHROME") or next((c for c in CHROMES if os.path.exists(c)), CHROMES[0])
 SIZES = [(1280, 720), (1440, 900)]
 SCREENS = ["operate", "setup", "system", "factory"]
 
 # what must be fully on screen, per screen
 MEASURE = r"""(() => {
   const W = innerWidth, H = innerHeight, bad = [];
-  const top = document.querySelector('header.top');
-  for (const el of top.querySelectorAll(':scope > *')) {
+  const top = document.querySelector('header.cx');
+  for (const el of top.querySelectorAll(':scope > div > *')) {
     const r = el.getBoundingClientRect(), cs = getComputedStyle(el);
     if (cs.display === 'none' || cs.visibility === 'hidden' || !r.width) continue;
     if (r.right > W + 0.5 || r.left < -0.5) bad.push('top bar: ' + (el.textContent.trim().slice(0, 24) || el.className) + ' ends at ' + Math.round(r.right) + 'px of ' + W);
@@ -168,11 +174,93 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
     return problems
 
 
+# --gates: gate state -> what the chrome must show (rules.ts primaryAction: data-primary, or the PAUSE button live)
+GATES = [("start", "start_session"), ("open", "pause"), ("pause", "resume"), ("stop", "reset")]
+CHROME_STATE = r"""(() => ({
+  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || (document.querySelector('.cx-pause.live') ? 'pause' : null),
+  stop: !!document.querySelector('.cx-stop')?.offsetParent,
+  state: document.querySelector('.cx-state b')?.textContent || '',
+  toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
+  activity: [...document.querySelectorAll('.cx-ev')].map(e => e.textContent).slice(0, 5),
+}))()"""
+
+
+def set_gate(kind: str) -> None:
+    """Write the console's own gate dir (ROPLAY_GATE_DIR is set before motion_gate is imported)."""
+    from roplay.runtime.g2 import motion_gate as g
+
+    if kind == "start":
+        g.start("ui check: START")
+    elif kind == "open":
+        g.rearm()
+        g.heartbeat()  # (the page's own heartbeat keeps it open from here)
+    elif kind == "pause":
+        g.pause("ui check: PAUSE")
+    elif kind == "stop":
+        g.stop("ui check: STOP")
+
+
+async def check_gates(port: int, cdp: int, out: str) -> list:
+    problems = []
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            n = [0]
+
+            async def call(method, **params):
+                n[0] += 1
+                await ws.send_json({"id": n[0], "method": method, "params": params})
+                while True:
+                    r = json.loads((await ws.receive()).data)
+                    if r.get("id") == n[0]:
+                        return r
+
+            async def look(name):
+                r = await call("Runtime.evaluate", expression=CHROME_STATE, returnByValue=True)
+                shot = await call("Page.captureScreenshot", format="png")
+                with open(os.path.join(out, name + ".png"), "wb") as f:
+                    f.write(base64.b64decode(shot["result"]["data"]))
+                return r["result"]["result"].get("value") or {}
+
+            w, h = SIZES[0]
+            await call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await call("Page.navigate", url=f"http://127.0.0.1:{port}/#operate")
+            await asyncio.sleep(4)
+            for kind, want in GATES:
+                set_gate(kind)
+                await asyncio.sleep(1.0)  # the gate loop: 10 Hz with a page open
+                v = await look(f"gate_{kind}_{w}x{h}")
+                ok = v.get("primary") == want and v.get("stop")
+                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: primary {v.get('primary')} (want {want}), state {v.get('state')!r}")
+                if not ok:
+                    problems.append((f"gate_{kind}", f"primary {v.get('primary')}, want {want}"))
+            set_gate("start")
+            await asyncio.sleep(1.0)
+            other = await s.ws_connect(f"http://127.0.0.1:{port}/ws")  # a second page: its refusal must reach this one
+            await other.send_str(json.dumps({"cmd": "pause"}))
+            await asyncio.sleep(1.0)
+            v = await look(f"refusal_toast_{w}x{h}")
+            ok = any("PAUSE refused" in t for t in v.get("toasts") or [])
+            print(f"{'ok  ' if ok else 'FAIL'} a second page's refusal shows here as a toast: {v.get('toasts')}")
+            if not ok:
+                problems.append(("toast", "no toast for the second page's refusal"))
+            await call("Runtime.evaluate", expression="dispatchEvent(new KeyboardEvent('keydown',{key:'`',bubbles:true}))")
+            await asyncio.sleep(0.8)
+            v = await look(f"activity_{w}x{h}")
+            ok = any("PAUSE refused" in t for t in v.get("activity") or [])
+            print(f"{'ok  ' if ok else 'FAIL'} Activity lists it: {v.get('activity')}")
+            if not ok:
+                problems.append(("activity", "the refusal is not in Activity"))
+            await other.close()
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
     ap.add_argument("--out", default="/tmp/console_ui")
     ap.add_argument("--size", action="append", help="WxH, default 1280x720 and 1440x900")
+    ap.add_argument("--gates", action="store_true", help="the chrome in each gate state (M1), not every screen")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -181,7 +269,8 @@ def main() -> int:
         return 2
     os.makedirs(a.out, exist_ok=True)
     port, cdp, tmp = free_port(), free_port(), tempfile.mkdtemp(prefix="console_ui_")
-    env = {**os.environ, "ROPLAY_GATE_DIR": tmp}  # its own motion gate: never the robot's or another console's
+    env = {**os.environ, "ROPLAY_GATE_DIR": tmp, "ROPLAY_ARM_STATUS": os.path.join(tmp, "arm_live.json")}  # its own gate:
+    os.environ["ROPLAY_GATE_DIR"] = tmp  # never the robot's or another console's (--gates writes it from here)
     cmd = ["--fake-feed", "--data", tmp, "--log", os.path.join(tmp, "live.log")]
     con = subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd], env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -191,7 +280,7 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check(port, cdp, a.page or ["/"], a.out))
+        problems = asyncio.run(check_gates(port, cdp, a.out) if a.gates else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()
         con.terminate()

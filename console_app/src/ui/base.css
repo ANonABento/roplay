@@ -7,6 +7,7 @@
   --persona:#ec4899;--personaBg:color-mix(in srgb,var(--persona) 7%,#fff);--personaLine:color-mix(in srgb,var(--persona) 30%,#fff);
   --personaInk:color-mix(in srgb,var(--persona) 75%,#000);
   --tool:#3b4fd8;--toolBg:#eef2ff;--toolLine:#c7d2fe;
+  --real:#6d5bd0;--realBg:#f1eefd;--realLine:#c9c0f5;  /* REAL ROBOT: a mode, not a state; never red (user 12-13) */
   --r:4px;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace;--ph:36px;color-scheme:light}
 *{box-sizing:border-box;margin:0}
 html,body,#root{height:100%}
@@ -206,7 +207,7 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .gb-chip{height:44px;padding:0 10px;align-items:stretch;text-align:left;border:1px solid var(--line);border-radius:var(--r);background:var(--sub);display:flex;flex-direction:column;justify-content:center;gap:1px;flex:0 1 auto;min-width:88px;max-width:340px;overflow:hidden}
 .gb-chip .lbl{font-size:10px}.gb-chip b{font:500 12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .gb-chip .seg{align-self:flex-start}
-.gb-chip.bad{background:var(--redBg);border-color:var(--redLine)}.gb-chip.warn{background:var(--amberBg);border-color:var(--amberLine)}
+.gb-chip.bad{background:var(--redBg);border-color:var(--redLine)}.gb-chip.real{background:var(--realBg);border-color:var(--realLine)}.gb-chip.warn{background:var(--amberBg);border-color:var(--amberLine)}
 .gb-hint{flex:1 1 0;min-width:120px;font-size:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .golive{height:44px;width:150px;flex:none;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
 .golive kbd{font:11px var(--mono);opacity:.7}
