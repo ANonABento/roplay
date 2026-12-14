@@ -81,6 +81,17 @@ def test_geometry_families_ignore_per_look_labels():
     for n in ("r:side10@+50^23~", "r:side20@+35^35", "r:side25@-35~", "r:side30@+80^12~", "r:side50@+35^5~", "r:side10@+65"):
         assert geo_family(n) == geo_family("r:" + _legacy(n)), n
     assert geo_family("r:side10@+50^23~") == "side0@+35^20"
+    # the depth past the middle (dNN) is its own family, and the search asks with it (12-15: a d15 can grip slipped;
+    # before, a d-tagged name matched no ask)
+    for n in ("r:side10@+20^23d15~", "r:side10@+20d15~", "r:side25@f1^12d15~"):
+        assert geo_family(n) == geo_family("r:" + _legacy(n)), n
+    assert geo_family("r:side10@+20^23d15~") == "side0@+35^20d15" != geo_family("r:side10@+20^23~")
+
+
+def test_a_deep_grip_s_slip_counts_against_deep_grips_only():
+    p = RealGripPrior([_rec("r:side10@+20^23d15~", "slipped", shape="cylinder", kind="can")])
+    assert p.weight("l:side0@+35^27d15", "can", shape="cylinder") < 1.0
+    assert p.weight("l:side0@+35^27", "can", shape="cylinder") == 1.0  # the grip at the middle depth: no data
 
 
 def _rec(grip, result, shape="box", kind="cube"):

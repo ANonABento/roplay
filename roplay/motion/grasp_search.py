@@ -843,7 +843,8 @@ def _legacy(name: str) -> str:
         v = float(m.group(1))
         turn = {0: "", 35: "@+35", -35: "@-35", 65: "@+65", -65: "@-65"}[min((0, 35, -35, 65, -65), key=lambda u: abs(u - v))]
     face = re.search(r"@f\d", n)
-    return f"side{tilt}" + (face.group(0) if face else turn) + (f"^{h:.0f}" if h else "")  # (real_grips bands it)
+    deep = re.search(r"d\d+", re.sub(r"@f\d", "", n))  # the depth past the middle (12-15: real_grips keeps it)
+    return f"side{tilt}" + (face.group(0) if face else turn) + (f"^{h:.0f}" if h else "") + (deep.group(0) if deep else "")
 
 
 # =========================================================================================================

@@ -46,7 +46,9 @@ def geo_family(name: str) -> str:
     # the grasp search's sampled grips ('side10@+50^23') to the planner's families, as the search asks by them
     # (grasp_search._legacy: tilts 0/25/50, turns 0/+-35/+-65). 12-15: the trials logged sampled names, the search
     # asked for rounded ones, so a side grip's real holds never counted (only the top grip's slips did)
-    m = re.fullmatch(r"side(\d+)(@[+-]\d+)?(\^\d+)?", n)
+    # the depth past the item's middle (dNN, grasp_search.SIDE_DEPTHS) is kept: 12-15 a d15 grip on the can closed on
+    # a chord and slipped, and a name with it matched nothing here, so its outcomes never reached the search's asks
+    m = re.fullmatch(r"side(\d+)(@[+-]\d+)?(\^\d+)?(d\d+)?", n)
     if m:
         tilt = min((0, 25, 50), key=lambda v: abs(v - int(m.group(1))))
         turn = ""
@@ -54,7 +56,7 @@ def geo_family(name: str) -> str:
             v = float(m.group(2)[1:])
             u = min((0, 35, -35, 65, -65), key=lambda w: abs(w - v))
             turn = "" if u == 0 else f"@{u:+d}"
-        n = f"side{tilt}{turn}{m.group(3) or ''}"
+        n = f"side{tilt}{turn}{m.group(3) or ''}{m.group(4) or ''}"
     return n
 
 
