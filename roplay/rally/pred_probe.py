@@ -120,6 +120,8 @@ class PredLog:
             out.append({"ball": i, "kind": None if tr.shot is None else tr.shot.kind,
                         "contact_t": float(tr.contact_t) if tr.paddle_contact is not None else None,
                         "paddle_contact": None if tr.paddle_contact is None else np.array(tr.paddle_contact),
+                        "blade_centre": None if getattr(tr, "blade_centre", None) is None else np.array(tr.blade_centre),
+                        "paddle_speed": float(getattr(tr, "paddle_speed", 0.0)),
                         "touch_x": list(tr.touch_x)})
         return out
 

@@ -51,6 +51,16 @@ def test_profile_defaults_keep_one_cap_of_0_3():
     assert g.limit == 0.3 and g.target == "near" and "one cap" in g.why
 
 
+def test_a_long_idle_spell_does_not_break_the_cap():
+    # 12-12 twin dry run (rally_r1_kit rubber: a 240 s hold, then the glide back): limit_at's catch-up step after
+    # > ~42 s idle overflowed exp() in the link envelope and the glide raised. Same envelope as a short idle
+    for clear in (P.control.max_joint_vel_rad_s, P.control.clear_cap()):
+        g = SpeedGovernor.from_profile(P, ScriptedWatch(), clear=clear)
+        _run(g, 0.0, 1.0)
+        # one catch-up step: no raise, and the joint cap still NEAR (a step up waits for the next ticks)
+        assert g.limit_at(1.0 + 600.0) == g.near
+
+
 def test_profile_rejects_a_clear_cap_below_near(tmp_path):
     import yaml
 

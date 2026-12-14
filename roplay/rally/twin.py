@@ -30,6 +30,14 @@ from roplay.rally.tracker import SimBallTracker
 from roplay.sim.ping_pong_scene import PingPongScene
 
 CHUNK = 0.002  # ball-scene step between tracker captures
+# The blade between ticks (12-13 fix, P2 diagnosis): each tick re-posed the blade at its new pose 2 ms after the
+# last chunk had already put it there, so the scene measured zero velocity, and the next tick's first chunk (a
+# re-pose at the same instant) kept it: for 2 ms of every 10 ms tick the published contact met a blade at rest
+# (twin gentle c2.0: 9 of 17 returns that bounced on our half came off a "still" blade swinging at ~2 m/s).
+# The rotation also jumped whole in each tick's first chunk (angular velocity 5x for 2 ms, 0 for 8). Now: no
+# re-pose after the chunks, and the rotation is interpolated with the position. False = the old stepping
+# (rally_eval --legacy-paddle-step: to reproduce results before 12-13).
+PADDLE_STEP_FIX = True
 VENUE = Path(__file__).resolve().parents[2] / "configs" / "venues" / "ping_pong_table.yaml"
 
 
@@ -267,6 +275,7 @@ class RallyTwin:
         if getattr(self, "grip_slip", None) is not None:  # run 7 option: the paddle turned in the fingers (planner not told)
             pos, R = self.grip_slip.apply(pos, R)
         self.blade_prev = getattr(self, "blade", None)
+        self.blade_R_prev = getattr(self, "blade_R", None)
         self.blade = self.table.to_table(pos)
         Rt = self.table.rot_to_table(R)
         self.blade_R = Rt
@@ -299,13 +308,19 @@ class RallyTwin:
                 self._hit(None if self.rally_mode else (r.target if r.target is not None else r.zones[r.called]))
         self._sync_paddle()
         start, p0 = self.scene.now() + self.offset, self.blade_prev if self.blade_prev is not None else self.blade
+        R0 = getattr(self, "blade_R_prev", None)
+        turn = _rot_between(R0, self.blade_R) if PADDLE_STEP_FIX and R0 is not None else None
         span = max(now - start, 1e-9)
+        stepped = False
         while self.scene.now() + self.offset < now - 1e-9:
             a = min(1.0, (self.scene.now() + self.offset + CHUNK - start) / span)
-            self.scene.set_paddle(p0 + a * (self.blade - p0), self.blade_R)
+            R = self.blade_R if turn is None or a >= 1.0 else _rot_part(turn, a) @ R0
+            self.scene.set_paddle(p0 + a * (self.blade - p0), R)
             self.scene.step(CHUNK)
             self.tracker.capture(self.scene.now() + self.offset)
-        self.scene.set_paddle(self.blade, self.blade_R)
+            stepped = True
+        if not (PADDLE_STEP_FIX and stepped):  # (after the chunks the blade is there already: no re-pose)
+            self.scene.set_paddle(self.blade, self.blade_R)
         self._rally_person(now)
         if self.truths:
             tr = self.truths[-1]
@@ -371,3 +386,23 @@ class RallyTwin:
     @property
     def truth(self) -> Truth:
         return self.truths[-1]
+
+
+def _rot_between(R0: np.ndarray, R1: np.ndarray):
+    """The rotation R0 -> R1 (R1 = dR @ R0) as (unit axis, angle)."""
+    dR = R1 @ R0.T
+    ang = float(np.arccos(np.clip((np.trace(dR) - 1.0) / 2.0, -1.0, 1.0)))
+    ax = np.array([dR[2, 1] - dR[1, 2], dR[0, 2] - dR[2, 0], dR[1, 0] - dR[0, 1]])
+    nrm = float(np.linalg.norm(ax))
+    return (ax / nrm, ang) if nrm > 1e-12 and ang > 1e-12 else None
+
+
+def _rot_part(turn, a: float) -> np.ndarray:
+    """Share `a` of the rotation `turn` (Rodrigues); identity for no turn."""
+    if turn is None:
+        return np.eye(3)
+    k, ang = turn
+    K = np.array([[0.0, -k[2], k[1]], [k[2], 0.0, -k[0]], [-k[1], k[0], 0.0]])
+    th = a * ang
+    return np.eye(3) + np.sin(th) * K + (1.0 - np.cos(th)) * (K @ K)
+

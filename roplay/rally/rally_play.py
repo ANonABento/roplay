@@ -192,7 +192,7 @@ class Drive:
             plain = self._link_clip(last, {j: last[j] + max(-step, min(step, q[j] - last[j])) for j in cmd})
             cmd = plain if not position_violations(self.rally.kin.profile, plain) else dict(last)
             self.held = getattr(self, "held", 0) + 1
-        self.last_cmd = cmd
+        self.prev_cmd, self.last_cmd = last, cmd
         self.rally._tick(cmd)
         self.prev, self.des = self.des, dict(q)
 
@@ -238,6 +238,15 @@ def smooth_stop(rally: Rally, lim: Limits, drive: Drive) -> float:
     rate (the measured one), the rate its cap envelope falls at, so the stop rides under it."""
     q, v = dict(drive.des), drive.vel()
     dt = 1.0 / rally.rate
+    lc, pc = getattr(drive, "last_cmd", None), getattr(drive, "prev_cmd", None)
+    if not drive.ff and lc is not None and pc is not None:
+        # brake from what the arm was last SENT, not the desired path: without a feedforward the command is the path,
+        # but go()'s cap / link-speed clip can hold it back, and `des` runs on ahead (12-13 twin R1 arm sweeps at
+        # NEAR: des 0.263 rad/s, sent 0.185). From `des` the stop's command chased that backlog at the clipped speed
+        # for ~100 ms after the stop word (blade 56-64 mm past it, P_BRAKE 50 mm). Same deceleration, from the state
+        # the arm is really following. (With a feedforward `des` is the path the shifted command leads by design.)
+        q = dict(lc)
+        v = {j: (lc[j] - pc[j]) * rally.rate for j in rally.names}
     t0 = rally.robot.now()
     gov = getattr(rally.robot, "speed_cap", None)
     acc = gov.decel if gov is not None else lim.acc
@@ -311,6 +320,16 @@ WATCH_M = 0.02  # m above the clearance limits: the measured paddle this close a
 WATCH_LAG_M = 0.03  # ... or this much lower than its plan has it, and dropping: the plan clears every pose
 # with FAST_MARGIN (5 cm) to spare, so the arm trailing its plan is what eats the margin -- stop while
 # ~2 cm of it is left (a stop from swing speed carries on a little)
+TABLE_WATCH = "lag"  # "lag": the rule above (the default, robot and twin). "window" (P1 12-12, twin opt-in):
+# the same rule against where the plan had the paddle over the last WINDOW_S (its lowest clearance there), not
+# where it has it this tick: an arm ~80-100 ms behind its commands (the 12-08 fits) always sits > 3 cm under a
+# fast stroke that has turned back up, and the lag rule stopped those swings 16-50 cm over the table (limit 12;
+# scorecard p1_D gentle 1.5: 136 stops, the paddle never under 15.6 cm). An arm that leaves its plan (overshoot,
+# corner cutting, a saturated joint) still sits under every recent plan pose and stops. The floor (limit +
+# WATCH_M and closing) is unchanged. (A braking-distance rule was tried first: at 3.6 rad/s the paddle closes at
+# ~3 m/s and needs ~0.5 m to stop, so it stopped every fast stroke -- at speed the plan, not a stop, is what
+# keeps the paddle off the table, so the watch has to judge the arm against its plan.)
+WINDOW_S = 0.12  # s: the arm's lag at swing speed (77-100 ms) and some room
 
 
 def _clearance_at(rally: Rally, q: Dict[str, float]):
@@ -343,8 +362,25 @@ def _check_stop(rally: Rally, lim: Limits, drive: Drive) -> None:
         tc, nc = _measured_clearance(rally)
         dtc, dnc = _clearance_at(rally, drive.des)  # where the plan has the paddle
         prev = getattr(drive, "_clear", None)
-        drive._clear = (tc, nc, dtc, dnc)
-        if prev is not None:
+        now = rally.robot.now()
+        drive._clear = (tc, nc, dtc, dnc, now)
+        if TABLE_WATCH == "window":
+            hist = getattr(drive, "_plan_hist", [])
+            win = WINDOW_S + (0.0 if drive.ff else LAG_S)  # without a feedforward `des` is the command, LAG_S ahead
+            hist = [h for h in hist if now - h[0] <= win] + [(now, dtc, dnc)]
+            drive._plan_hist = hist
+            ref_t = min(h[1] for h in hist)
+            ref_n = min(h[2] for h in hist)
+        if prev is not None and TABLE_WATCH == "window":
+            def under(c, c_prev, ref, limit):
+                lag = ref - c if np.isfinite(c) and np.isfinite(ref) else 0.0
+                return c < c_prev and (c < limit + WATCH_M or lag > WATCH_LAG_M)
+
+            if under(tc, prev[0], ref_t, rally.cfg.table_clearance_m):
+                why, reason = f"paddle {tc * 100:.1f} cm over the table and dropping", "too_close_to_table"
+            elif under(nc, prev[1], ref_n, rally.cfg.net_clearance_m):
+                why, reason = f"paddle {nc * 100:.1f} cm from the net and closing", "too_close_to_net"
+        elif prev is not None:
             def heading_under(c, c_prev, d, limit):
                 # (inf = not over the table / near the net: no lag to read unless both are finite)
                 lag = d - c if np.isfinite(c) and np.isfinite(d) else 0.0
@@ -363,7 +399,10 @@ def _check_stop(rally: Rally, lim: Limits, drive: Drive) -> None:
 def _glide_fast(rally: Rally, lim: Limits, drive: Drive, target: Dict[str, float]) -> None:
     """Back to ready between balls: the swing limits, the stop checks every tick."""
     dist = max(abs(target[j] - drive.des[j]) for j in rally.names)
-    t0 = rally.robot.now()
+    # without a feedforward `follow` commands fn(t + LAG_S): start the path LAG_S ahead, as the swings do, or the
+    # first tick jumps LAG_S into it (12-12 twin dry run of R1 arm: a 0.315 rad/s step on a 0.28 glide, over the
+    # robot's 0.3 near cap -> the person_near check stopped it, "speed cap back to near")
+    t0 = rally.robot.now() + (0.0 if drive.ff else LAG_S)
     seg = Segment(t0, t0 + max(0.15, lim.min_time(dist)), [dict(drive.des), dict(target)])
     while rally.robot.now() < seg.t1 + 0.05:
         _check_stop(rally, lim, drive)
@@ -372,6 +411,7 @@ def _glide_fast(rally: Rally, lim: Limits, drive: Drive, target: Dict[str, float
 
 CORRECT_M = 0.02  # m: re-aim the contact when the prediction moves this much
 CORRECT_MIN_S = 0.06  # s before contact: no more corrections (too late to move smoothly)
+CORRECT_PARTIAL = None  # P2 twin option: shares of a refused re-aim to try, e.g. (0.6, 0.35) (None: all or nothing)
 
 
 class _Offset:
@@ -435,31 +475,48 @@ def _correct(rally: Rally, lim: Limits, plan: SwingPlan, off, ekf, now: float):
                                     iters=150, rounds=2)
     if not ok:
         return refuse("no IK")
-    target = {j: cur[j] + (q_new[j] - q_hit_now[j]) for j in rally.names}
     start = off.at(now) if off is not None else {j: 0.0 for j in rally.names}
-    new = _Offset(now, t_hit, start, target)
     # the corrected swing must pass the same checks: limits, gate -- and stay inside the arm's speed
     # and acceleration (a big change is fine early, not late)
-    dt, t, prev, prev_v = 0.01, now, None, None
     body = not getattr(rally, "_study_no_body_check", False) and hasattr(rally, "body_gap")
     need = body_need(rally, q_at(now)) if body else None
-    while t <= plan.t_end:
-        q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
-        if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
-            return refuse("gate / limits")
-        if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
-            return refuse("robot body")
-        if prev is not None:
-            v = {j: (q[j] - prev[j]) / dt for j in rally.names}
-            if max(abs(x) for x in v.values()) > lim.vel * 1.05:
-                return refuse("speed")
-            if prev_v is not None and max(abs(v[j] - prev_v[j]) / dt for j in rally.names) > lim.acc * 1.3:
-                return refuse("acceleration")
-            prev_v = v
-        prev = q
-        t += dt
+
+    def fails(new):
+        dt, t, prev, prev_v = 0.01, now, None, None
+        while t <= plan.t_end:
+            q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
+            if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
+                return "gate / limits"
+            if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
+                return "robot body"
+            if prev is not None:
+                v = {j: (q[j] - prev[j]) / dt for j in rally.names}
+                if max(abs(x) for x in v.values()) > lim.vel * 1.05:
+                    return "speed"
+                if prev_v is not None and max(abs(v[j] - prev_v[j]) / dt for j in rally.names) > lim.acc * 1.3:
+                    return "acceleration"
+                prev_v = v
+            prev = q
+            t += dt
+        return None
+
+    # P2 (12-13, twin option; CORRECT_PARTIAL None = today's): a re-aim refused whole is tried again at these
+    # shares of the move (largest first), each through the same checks -- part of the way is better than none
+    shares = (1.0,) + tuple(CORRECT_PARTIAL or ())
+    why0 = None
+    for share in shares:
+        target = {j: cur[j] + share * (q_new[j] - q_hit_now[j]) for j in rally.names}
+        new = _Offset(now, t_hit, start, target)
+        why = fails(new)
+        if why is None:
+            break
+        why0 = why0 or why
+    else:
+        return refuse(why0)
     rally.corrections = getattr(rally, "corrections", 0) + 1
     stats["accepted"] = stats.get("accepted", 0) + 1
+    if share < 1.0:
+        stats[f"accepted at {share:g} of the move"] = stats.get(f"accepted at {share:g} of the move", 0) + 1
     return new
 
 

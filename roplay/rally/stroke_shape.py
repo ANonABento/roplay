@@ -123,7 +123,7 @@ class StrokeShape:
                 row[n_j + i] = -1.0
                 A.append(row)
                 b.append(0.0)
-        blade = ch.p_ball - r.swing_lib.normals[ch.face] * BLADE_OFF
+        blade = ch.p_ball - r.swing_lib.normals[ch.face] * BLADE_OFF - (0.0 if getattr(ch, "off", None) is None else ch.off)
         from roplay.rally import ballistics as bl
 
         if abs(blade[0]) < bl.TABLE_X + 0.1 and abs(blade[1]) < bl.TABLE_Y + 0.1:  # over the table: keep it up

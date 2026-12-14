@@ -220,7 +220,10 @@ class SpeedGovernor:
         self.target, self.why = target, why
         dt = self.tick_s if elapsed is None else elapsed
         dv = self.decel * dt
-        k = math.exp(self.decel * dt / self.near)  # the link limit's rate: decel x L / near
+        # the link limit's rate: decel x L / near. The exponent capped (12-12): after an idle spell > ~42 s
+        # (`limit_at`'s catch-up step) exp() overflowed and the next glide raised; the link envelope is clipped to
+        # [near_link, _link_top] either way, so any k past their ratio gives the same envelope
+        k = math.exp(min(self.decel * dt / self.near, 50.0))
         if target == "near":
             if self.limit > self.near:
                 self.limit = max(self.near, self.limit - dv)

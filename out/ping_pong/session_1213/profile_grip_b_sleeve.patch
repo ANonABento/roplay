@@ -1,0 +1,14 @@
+--- a/configs/robots/agibot_g2_omnipicker.yaml	2026-12-11 21:33:26.734385268 -0800
++++ b/configs/robots/agibot_g2_omnipicker.yaml	2026-12-12 02:32:44.905360186 -0800
+@@ -376,7 +376,10 @@
+   arm: right
+   paddle_out_m: 0.12                  # blade centre beyond the right tool tcp, along its approach axis
+   paddle_blade_box_m: [0.155, 0.155, 0.012]
+-  paddle_handle_box_m: [0.030, 0.100, 0.024]
++  paddle_handle_box_m: [0.026, 0.0975, 0.025]   # run 8: the measured handle (mount.MEASURED_HANDLE_M)
++  paddle_mount_deg: [0.0, 90.0]       # run 8 grip B: the fingers on the handle's flat faces = twist 90 (tilt 0)
++  paddle_grip: sleeve                 # run 8: grip B in the V-matched TPU sleeve (printed 12-11)
++  paddle_model: body                  # the paddle + sleeve boxes in the IK's self-body check
+   table_clearance_m: 0.12             # lowest paddle box corner above the table top, over the table
+   net_clearance_m: 0.15               # every paddle box corner this far on the robot's side of the net
+   person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder. ASSUMED until robot day

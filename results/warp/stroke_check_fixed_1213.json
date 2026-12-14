@@ -1,0 +1,174 @@
+{
+ "files": 6,
+ "records": 188,
+ "per_cap": {
+  "2.0": {
+   "balls": 188,
+   "with_plan": 153,
+   "cpu_touched": 124,
+   "warp_touched": 124,
+   "cpu_returned": 108,
+   "warp_returned_clean": 108,
+   "same_touched": 188,
+   "cpu_return_rate": 0.574,
+   "warp_return_rate_any": 0.58,
+   "clipped_ticks_total": 0,
+   "wall_s": 1.07,
+   "by_shots": {
+    "dm": {
+     "balls": 91,
+     "cpu_returned": 39,
+     "warp_returned_any": 39,
+     "same_returned_any": 91
+    },
+    "gentle": {
+     "balls": 97,
+     "cpu_returned": 69,
+     "warp_returned_any": 70,
+     "same_returned_any": 96
+    }
+   },
+   "clean_rule": {
+    "balls_with_cpu_touch_log": 188,
+    "cpu_returned_clean": 106,
+    "warp_returned_clean": 108,
+    "same": 186
+   },
+   "any_rule_warp_returned": 109,
+   "same_returned_any_rule": 187,
+   "disagree": [
+    {
+     "src": "gentle_c2.0_s100.pkl",
+     "t0": 79.63,
+     "cpu": {
+      "touched": true,
+      "returned": false,
+      "contact_t": 80.69150000012937,
+      "counted": true,
+      "land_t": 81.44000000013294,
+      "touches": [
+       [
+        0.612,
+        "table_top",
+        -0.679
+       ],
+       [
+        1.0615,
+        "blade",
+        -1.564
+       ],
+       [
+        1.472,
+        "net",
+        -0.023
+       ],
+       [
+        1.81,
+        "table_top",
+        -0.103
+       ],
+       [
+        2.188,
+        "table_top",
+        -0.055
+       ],
+       [
+        2.3135,
+        "net",
+        -0.028
+       ],
+       [
+        2.523,
+        "table_top",
+        -0.037
+       ],
+       [
+        2.644,
+        "net",
+        -0.028
+       ],
+       [
+        2.825,
+        "table_top",
+        -0.032
+       ],
+       [
+        2.8975,
+        "net",
+        -0.028
+       ],
+       [
+        3.0865,
+        "table_top",
+        -0.038
+       ],
+       [
+        3.277,
+        "net",
+        -0.028
+       ],
+       [
+        3.336,
+        "table_top",
+        -0.032
+       ],
+       [
+        3.546,
+        "table_top",
+        -0.045
+       ],
+       [
+        3.7375,
+        "table_top",
+        -0.056
+       ],
+       [
+        3.9125,
+        "table_top",
+        -0.067
+       ],
+       [
+        4.073,
+        "table_top",
+        -0.076
+       ],
+       [
+        4.2205,
+        "table_top",
+        -0.085
+       ],
+       [
+        4.356,
+        "table_top",
+        -0.093
+       ],
+       [
+        4.673,
+        "floor",
+        0.0
+       ]
+      ]
+     },
+     "warp_touched": true,
+     "warp_land": [
+      0.524,
+      -0.117
+     ]
+    }
+   ],
+   "rebuild": {
+    "n": 40,
+    "zero_action_max_cmd_diff": 0.0,
+    "random_action_used": 13,
+    "why": {
+     "used": 13,
+     "check_plan: out_of_reach": 5,
+     "build: chain: no time to stage": 4,
+     "build: run-up: not enough time at this cap": 17,
+     "check_plan: too_close_to_table": 1
+    },
+    "s_per_rebuild_median": 0.0009759374952409416
+   }
+  }
+ }
+}
