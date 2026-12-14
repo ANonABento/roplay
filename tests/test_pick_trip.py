@@ -17,6 +17,7 @@ import sys
 import types
 from pathlib import Path
 
+import numpy as np
 import pytest
 
 from roplay.runtime.g2 import pick_guard as PG
@@ -64,8 +65,9 @@ class Port:
     def __init__(self, fail=False):
         self.calls, self.fail = [], fail
 
-    def __call__(self, side, kg):
+    def __call__(self, side, kg, com=None, inertia=None):
         self.calls.append((side, round(kg, 4)))
+        self.geo = (com, inertia)
         if self.fail:
             raise RuntimeError("rc 1")
 
@@ -272,9 +274,14 @@ def test_a_failing_payload_call_is_logged_and_never_stops_the_pick():
     g, *_ = _guard(port=port)
     with g.span("pick"):
         _hold_and_drop(g)
-    # the set failed (tried again at the next lift); never a reason to stop: no exception, nothing to reset
-    assert port.calls == [("right", 0.37)] * 2 and [r["ok"] for r in g.payload_log] == [False, False]
-    assert g.payload_kg["right"] == 0.0
+    # the set failed and so did its clear (12-13: a failed set is cleared at once; both failing, the arm is believed
+    # to hold it, so the drop's opening tries the clear again); never a reason to stop: no exception
+    assert port.calls == [("right", 0.37), ("right", 0.0), ("right", 0.0)]
+    assert [r["ok"] for r in g.payload_log] == [False, False, False]
+    assert g.payload_kg["right"] == 0.37  # never believed cleared while every clear failed
+    port.fail = False
+    g.payload_zero("RESET")
+    assert port.calls[-1] == ("right", 0.0) and g.payload_kg["right"] == 0.0
 
 
 def test_the_one_setting():
@@ -284,17 +291,17 @@ def test_the_one_setting():
     assert "bad" in PG.setting({PG.ENV: "maybe"}) and PG.setting({PG.ENV: "maybe"})["watch"]
 
 
-def test_the_gdk_payload_call_is_not_guessed():
-    """set_payload exists on the GDK by name only (vendor_assets_thor_1212.md #7); its arguments were never read. So
-    there's no port, with the reason, and RESET says so instead of calling it."""
+def test_the_gdk_payload_call_needs_its_structs():
+    """Bound 12-13 (pick_guard.GdkPayload; tests/test_payload_bind.py has the exact fields): without get_payload or the
+    GDK's PayloadInfo / InertiaInfo there's no port, with the reason, and RESET says so instead of calling it."""
     calls = []
     r = types.SimpleNamespace(set_payload=lambda *a, **k: calls.append(a))
     port, why = PG.gdk_payload_port(r)
-    assert port is None and "unconfirmed" in why and "payload-doc" in why
+    assert port is None and "get_payload" in why
     assert PG.gdk_payload_port(types.SimpleNamespace())[1] == "the GDK Robot has no set_payload"
     said = []
     assert PG.reset_payload(r, said.append, env={}) is None  # (payload not asked: nothing, not even a line)
-    assert "unconfirmed" in PG.reset_payload(r, said.append, env={PG.ENV: "payload"}) and not calls and said
+    assert "get_payload" in PG.reset_payload(r, said.append, env={PG.ENV: "payload"}) and not calls and said
 
 
 def test_payload_doc_reads_and_never_sets(monkeypatch, capsys):
@@ -411,10 +418,86 @@ def test_realg2_outside_a_pick_span_or_with_the_setting_off_nothing_changes(trig
     assert len(arm.sent) == 60 and gate.state() is None and robot.guard.trip is None
 
 
-def test_realg2_payload_asked_but_unbound_stays_off_and_says_why(trig):
+def test_realg2_payload_asked_without_get_payload_stays_off_and_says_why(trig):
     _, _, make = trig
     arm, robot = make(env="payload", set_payload=lambda *a: pytest.fail("must not be called"))
-    assert robot.guard.port is None and "unconfirmed" in robot.pick_trip["payload_off"]
+    assert robot.guard.port is None and "get_payload" in robot.pick_trip["payload_off"]
+
+
+def test_realg2_payload_default_off_even_with_the_gdk_call_there(trig, monkeypatch):
+    from tests.test_payload_bind import InertiaInfo, PayloadInfo, Server
+
+    sv = Server()
+    monkeypatch.setattr(sys.modules["agibot_gdk"], "PayloadInfo", PayloadInfo, raising=False)
+    monkeypatch.setattr(sys.modules["agibot_gdk"], "InertiaInfo", InertiaInfo, raising=False)
+    _, _, make = trig
+    arm, robot = make(set_payload=sv.set_payload, get_payload=sv.get_payload)
+    assert robot.guard.port is None and not sv.sent  # (unset: the watch only)
+
+
+def test_realg2_payload_bound_clears_at_start_sets_the_item_in_the_hand_and_clears_at_the_open(trig, monkeypatch):
+    from tests.test_payload_bind import InertiaInfo, PayloadInfo, Server
+
+    sv = Server()
+    monkeypatch.setattr(sys.modules["agibot_gdk"], "PayloadInfo", PayloadInfo, raising=False)
+    monkeypatch.setattr(sys.modules["agibot_gdk"], "InertiaInfo", InertiaInfo, raising=False)
+    _, _, make = trig
+    arm, robot = make(env="payload", set_payload=sv.set_payload, get_payload=sv.get_payload)
+    assert isinstance(robot.guard.port, PG.GdkPayload)
+    assert [m["right"][0] for m in sv.sent] == [0.0, 0.0] and [m["left"][0] for m in sv.sent] == [0.0, 0.0]
+    it = robot.scene.items[0]
+    # the hand closed round the item: put the mirror's item centre 1 cm off the right TCP
+    import mujoco
+
+    d, m = robot._d, robot.m
+    robot.sync()
+    tcp_w = np.array(d.site_xpos[m.site("right_tool_tcp").id])
+    h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
+    robot.believe_item_at(it.name, [tcp_w[0] + 0.01, tcp_w[1], tcp_w[2] - h / 2])
+    robot.sync = lambda: None  # (the stub's joints are the ones the mirror has; keep the item where it was put)
+    with robot.pick_span("pick"):
+        robot.on_activity(f"pick:close:{it.name}")
+        robot.command_end_effector("right_tool", [-0.785])
+        robot.command_end_effector("right_tool", [-0.2])
+        robot.on_activity(f"pick:lift:{it.name}")
+        kg, com, inertia = sv.links["right"]
+        assert kg == pytest.approx(float(it.mass)) and inertia != [1.0, 0, 0, 0, 1.0, 0, 0, 0, 1.0]
+        fl = m.body("arm_r_end_link").id
+        R = np.array(d.xmat[fl]).reshape(3, 3)
+        want = R.T @ (tcp_w + [0.01, 0, 0] - np.array(d.xpos[fl]))
+        assert np.allclose(com, want, atol=2e-4)
+        assert np.linalg.norm(np.array(com) - PG.TCP_IN_END_LINK) == pytest.approx(0.01, abs=2e-4)
+        assert robot.guard.payload_log[-1]["how"].startswith("the item's centre")
+        assert sv.links["left"] == (0.0, [0.0] * 3, [0.0] * 9)  # the other arm: 0, not clobbered with a default
+        robot.command_end_effector("right_tool", [-0.785])
+    assert sv.links["right"][0] == 0.0 and robot.guard.payload_kg == {"left": 0.0, "right": 0.0}
+    rc = robot.receipt()["pick_guard"]
+    assert rc["payload"] and rc["payload_log"][-2]["read_back"]["right"] == pytest.approx(float(it.mass))
+
+
+def test_realg2_an_item_not_in_the_hand_falls_back_to_the_tcp(trig, monkeypatch):
+    from tests.test_payload_bind import InertiaInfo, PayloadInfo, Server
+
+    sv = Server()
+    monkeypatch.setattr(sys.modules["agibot_gdk"], "PayloadInfo", PayloadInfo, raising=False)
+    monkeypatch.setattr(sys.modules["agibot_gdk"], "InertiaInfo", InertiaInfo, raising=False)
+    _, _, make = trig
+    arm, robot = make(env="payload", set_payload=sv.set_payload, get_payload=sv.get_payload)
+    it = robot.scene.items[0]
+    geo = robot._item_in_hand("right", it.name, 0.35)  # (the stub's hand is nowhere near the item)
+    assert geo["how"].startswith("the TCP") and np.allclose(geo["com"], PG.TCP_IN_END_LINK, atol=1e-3)
+
+
+def test_the_tcp_constant_is_the_models_site(trig):
+    _, _, make = trig
+    arm, robot = make()
+    robot.sync()
+    d, m = robot._d, robot.m
+    for side, ee in (("left", "left_tool"), ("right", "right_tool")):
+        fl = m.body(robot.profile.arms[side].flange_frame).id
+        R = np.array(d.xmat[fl]).reshape(3, 3)
+        tcp = R.T @ (np.array(d.site_xpos[m.site(f"{ee}_tcp").id]) - np.array(d.xpos[fl]))
+        assert np.allclose(tcp, PG.TCP_IN_END_LINK, atol=5e-4), (side, tcp)
 
 
 def test_realg2_a_gripper_command_reads_the_watch_and_feeds_the_payload(trig):

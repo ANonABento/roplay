@@ -35,9 +35,13 @@ What we do with it:
     python -m roplay.runtime.g2.vendor_safety watch [secs]   # the push test: a trip latches our gate to STOP
     python -m roplay.runtime.g2.vendor_safety clear    # after a trip, nothing streaming: clear_motion_control_error
     python -m roplay.runtime.g2.vendor_safety payload-doc   # read only: set_payload's doc + what get_payload reads
+    python -m roplay.runtime.g2.vendor_safety payload-get   # read only: get_payload, both arms
+    python -m roplay.runtime.g2.vendor_safety payload-check [right|left] [kg]   # set (default right 0.35 kg: a
+                       # full can at the TCP), read back, clear, read back; nothing streaming, nothing moves
 
 Picks (12-13): the same TripWatch and ContactTrip guard every pick motion (roplay.runtime.g2.pick_guard, run by
-RealG2); `clear` also sets the vendor payload back to 0 kg when the payload half is on (pick_guard.reset_payload).
+RealG2); `clear` also sets the vendor payload back to 0 kg when the payload half is on (pick_guard.reset_payload;
+the GDK call is pick_guard.GdkPayload, bound 12-13).
 
 Nothing here moves the robot. `on` / `off` change the vendor's detection config (until the next boot); `watch` reads
 the motion control at 100 Hz (TripWatch, as a play does) and on a trip latches our gate to STOP and prints what it
@@ -180,6 +184,60 @@ def payload_doc(robot) -> Dict[str, Any]:
     return out
 
 
+def payload_get(g, robot) -> int:
+    """READ ONLY: get_payload, both arms (mass kg, COM m in arm_*_end_link, inertia row-major kg*m^2)."""
+    from roplay.runtime.g2 import pick_guard
+
+    port, why = pick_guard.gdk_payload_port(robot, g)
+    if port is None:
+        print(f"no payload call: {why}")
+        return 1
+    t0 = time.monotonic()
+    back = port.read()
+    print(json.dumps({"get_payload": back, "ms": round((time.monotonic() - t0) * 1e3, 1)}))
+    print("read only: nothing was set")
+    return 0
+
+
+def payload_check(g, robot, side: str, kg: float) -> int:
+    """Set `kg` on one arm (COM at the TCP, a full can's inertia; the other arm 0 kg), read back, clear both, read
+    back. Nothing moves (but if the vendor feeds the payload to its gravity model the held arm may ease a little:
+    the user at the e-stop). Pass: the arm reads `kg` (the other 0) after the set, and both 0 after the clear."""
+    from roplay.runtime.g2 import pick_guard as PG
+
+    if side not in PG.SIDES or not 0.0 < kg <= 1.0:
+        print(f"refused: side must be left / right and 0 < kg <= 1.0 (got {side!r}, {kg})")
+        return 2
+    port, why = PG.gdk_payload_port(robot, g)
+    if port is None:
+        print(f"no payload call: {why}")
+        return 1
+    print(json.dumps({"before": port.read()}))
+    com, inertia = list(PG.TCP_IN_END_LINK), PG.inertia_of("cylinder", list(PG.CAN_DIMS), kg)
+    ok = True
+    try:
+        t0 = time.monotonic()
+        back = port(side, kg, com=com, inertia=inertia)
+        ms = round((time.monotonic() - t0) * 1e3, 1)
+        print(json.dumps({"set": {"side": side, "kg": kg, "com": com, "inertia": inertia}, "set_and_read_ms": ms,
+                          "read_back": back}))
+        print(f"SET OK: the {side} arm reads {back[side]['mass']:.3f} kg")
+    except Exception as e:  # noqa: BLE001
+        ok = False
+        print(f"SET FAILED: {type(e).__name__}: {e}")
+    finally:
+        try:
+            back = port.clear_all()
+            print(json.dumps({"after_clear": back}))
+            print("CLEARED: both arms read 0 kg")
+        except Exception as e:  # noqa: BLE001
+            ok = False
+            print(f"CLEAR FAILED: {type(e).__name__}: {e} -- run `payload-get`; RESET (home.py go) clears it too "
+                  f"when ROPLAY_PICK_TRIP=payload")
+    print("PASS" if ok else "FAIL")
+    return 0 if ok else 1
+
+
 # --- robot-day commands (run on the Thor) -----------------------------------------------------------------------------
 def _before_file() -> str:
     d = os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "vendor_safety")
@@ -198,8 +256,9 @@ def _set(g, robot, enabled: bool, sensitivity: int, checkout_ms: int) -> Dict[st
 
 def main(argv=None) -> int:
     argv = list(sys.argv[1:] if argv is None else argv)
-    if not argv or argv[0] not in ("show", "on", "off", "watch", "clear", "payload-doc") or \
-            len(argv) > (2 if argv[0] == "watch" else 1):
+    if not argv or argv[0] not in ("show", "on", "off", "watch", "clear", "payload-doc", "payload-get",
+                                   "payload-check") or \
+            len(argv) > {"watch": 2, "payload-check": 3}.get(argv[0], 1):
         print(__doc__)
         return 2
     what = argv[0]
@@ -214,8 +273,17 @@ def main(argv=None) -> int:
         print(json.dumps({"contact_detection": cd, "motion_control": mc_state(robot)}))
         if what == "payload-doc":  # read only: nothing is set
             print(json.dumps(payload_doc(robot), indent=1, default=str))
-            print("read only: nothing was set. Bind the call in roplay.runtime.g2.pick_guard.gdk_payload_port from this")
+            print("read only: nothing was set")
             return 0
+        if what == "payload-get":  # read only
+            return payload_get(g, robot)
+        if what == "payload-check":
+            if (who := motion_gate.owner()) is not None:
+                print(f"refused: {who} holds the motion lock (a stream may be alive); stop it first")
+                return 1
+            side = argv[1] if len(argv) > 1 else "right"
+            kg = float(argv[2]) if len(argv) > 2 else 0.35
+            return payload_check(g, robot, side, kg)
         if what == "show":
             why = contact_ok(cd)
             print("vendor limits allowed by the contact detection" if why is None else f"vendor limits NOT allowed: {why}")
@@ -280,7 +348,7 @@ def main(argv=None) -> int:
         time.sleep(0.5)
         from roplay.runtime.g2 import pick_guard  # (payload ON: back to 0 kg; off: nothing)
 
-        pick_guard.reset_payload(robot, log=print)
+        pick_guard.reset_payload(robot, log=print, gdk_module=g)
         print(json.dumps({"rc": rc, "motion_control": mc_state(robot)}))
         print("cleared; RESET in the console before anything else moves" if not mc_state(robot)["error_code"]
               else "NOT cleared: the error is still set (is the arm still touching something?)")
