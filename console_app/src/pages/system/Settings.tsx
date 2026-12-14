@@ -15,7 +15,7 @@ import { Audio } from '../setup/Audio'
 
 type Sec = 'motion' | 'pose' | 'brain' | 'voice'
 /** Which section holds a setting (the strip's chips name settings). */
-const SECTION_OF: Record<string, Sec> = { speed: 'motion', ready_plans: 'motion', nav_speed: 'motion', contact: 'motion',
+const SECTION_OF: Record<string, Sec> = { speed: 'motion', ready_plans: 'motion', nav: 'motion', nav_speed: 'motion', contact: 'motion',
   start_pose: 'pose', brain: 'brain', local_model: 'brain', edge_model: 'brain', volume: 'voice', endpoint: 'voice' }
 const SECTIONS: [Sec, string, () => JSX.Element][] = [['motion', 'Motion & safety', Motion], ['pose', 'Start pose', Pose], ['brain', 'Brain', Llm], ['voice', 'Voice & audio', Audio]]
 const FOCUS_MS = 2500  // how long a setting a chip pointed at stays marked

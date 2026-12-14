@@ -9,7 +9,7 @@
 .ss-step>header{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);min-width:0}
 .ss-step h3{font-size:13px;font-weight:600;white-space:nowrap}
 .ss-n{flex:0 0 22px;height:22px;border-radius:11px;display:grid;place-items:center;font:600 12px var(--mono);background:var(--sub);border:1px solid var(--line)}
-.ss-step.l-ok .ss-n{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ss-step.l-ok .ss-n{background:var(--ink);color:var(--onInk);border-color:var(--ink)}
 .ss-step.l-bad .ss-n{background:var(--red);color:#fff;border-color:var(--red)}
 .ss-step.l-warn .ss-n{background:var(--amberBg);border-color:var(--amberLine);color:var(--amberInk)}
 .ss-sum{flex:1 1 auto;min-width:0;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}

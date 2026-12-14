@@ -46,7 +46,7 @@ CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr
            "/usr/bin/chromium-browser")
 CHROME = os.environ.get("CONSOLE_CHROME") or next((c for c in CHROMES if os.path.exists(c)), CHROMES[0])
 SIZES = [(1280, 720), (1440, 900)]
-SCREENS = ["operate", "setup", "system", "factory"]
+SCREENS = ["operate", "setup", "places", "system", "factory"]
 
 # what must be fully on screen, per screen
 MEASURE = r"""(() => {

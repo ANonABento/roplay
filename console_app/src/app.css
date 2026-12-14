@@ -1,6 +1,5 @@
-/* The pages' own layout, over the two base sheets: ui/base.css (the light top bar and panes) and world/world.css (the
-   dark work area). The conversation, the drive pad and the open map keep the light pane (a card in the dark), so words
-   read the same on every page. A class defined here on its own is used by no other sheet, and the other two don't
+/* The pages' own layout, over the two base sheets: ui/base.css (the panes) and world/world.css (the work area), one dark
+   grey theme (base.css). The conversation, the drive pad and the open map are cards over the work area. A class defined here on its own is used by no other sheet, and the other two don't
    style each other's (tests/test_console_css.py): that is what broke the logs and the key sheet on 12-08. */
 
 /* ---- Operate: the world | the conversation + the drive pad */
@@ -42,7 +41,7 @@
 .rs-when{font:11px var(--mono);color:var(--mute)}
 .rs-seg{display:flex;gap:4px}
 .rs-seg button{height:30px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r);font:500 12px var(--mono);color:var(--mute)}
-.rs-seg button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.rs-seg button.on{background:var(--ink);border-color:var(--ink);color:var(--onInk)}
 .rs-read{display:flex;align-items:center;gap:8px;font:600 13px var(--mono)}
 .rs-read.warn{color:var(--amberInk)}.rs-read.bad{color:var(--redInk)}
 .rs-row code{font:11px var(--mono)}
