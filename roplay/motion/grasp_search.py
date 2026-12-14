@@ -65,6 +65,16 @@ TOP_TURNS_DEG = tuple(22.5 * k for k in range(16))  # finger direction of a top-
 _TOP_OLD = {90.0: "a", 270.0: "a~", 0.0: "b", 180.0: "b~", 45.0: "c", 225.0: "c~", 315.0: "d", 135.0: "d~"}  # the
 #                                                                    old planner's top grips' names (pick_options)
 SIDE_DEPTHS = (0.0, 0.015)  # m past the item's centre along the approach (the item deep in the hand)
+def _side_tilt_max() -> float:
+    """ROPLAY_SIDE_TILT_MAX (deg; grip trials' probe only, unset = no cap): side grips steeper than this aren't sampled.
+    Robot 12-14: the full can tipped out of every 20-30 deg side grip (0/4, head camera at the top of the lift)."""
+    v = os.environ.get("ROPLAY_SIDE_TILT_MAX", "").strip()
+    try:
+        return float(v) if v else 1e9
+    except ValueError:
+        return 1e9
+
+
 DEEP_MAX_TILT = 10.0  # deg: only shallow side grips go deeper (as stance.SHALLOW_TILTS)
 HEIGHT_LEVELS = 4  # grasp heights on the item, from its middle up to SIDE_TOP_MIN below its top
 SIDE_TOP_MIN = 0.025  # m: a side grip holds at least this far below the top (stance.SIDE_FROM_TOP's lower end)
@@ -650,6 +660,8 @@ def sample(center_base, height: float, width: float, item_yaw: Optional[float], 
             for h, htag, back in heads:
                 hv = np.array([math.cos(h), math.sin(h), 0.0])
                 for tilt in SIDE_TILTS_DEG:
+                    if tilt > _side_tilt_max():
+                        continue
                     r = math.radians(tilt)
                     a = np.array([hv[0] * math.cos(r), hv[1] * math.cos(r), -math.sin(r)])
                     f = np.cross(up, a)

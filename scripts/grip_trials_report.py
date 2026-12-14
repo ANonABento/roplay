@@ -76,13 +76,13 @@ def main(argv=None) -> int:
               f"{str(r.get('real_ok'))[0]} back {str(r.get('back'))[:5]:5s} moved {r.get('moved_m')} stall_off "
               f"{r.get('stall_off_m')} grip {r.get('grip')} lift {r.get('at_lift')} | {str(r.get('why'))[:70]}")
     print()
-    print(f"{'item':18s} {'tries':>5s} {'refused':>7s} {'real':>4s} {'back':>4s} {'checked':>7s} {'stall_off med mm':>16s}")
+    print(f"{'item':18s} {'tries':>5s} {'refused':>7s} {'closed':>6s} {'back':>4s} {'checked':>7s} {'stall_off med mm':>16s}")
     for ph in dict.fromkeys(r["phrase"] for r in tries):
         rs = [r for r in tries if r["phrase"] == ph and r.get("look") == "chosen"]
-        real = [r for r in rs if r.get("real")]
+        real = [r for r in rs if r.get("real") and r.get("at_lift") is not None]  # the fingers closed on it
         chk = [r for r in real if r.get("back") is not None]
         so = [r["stall_off_m"] for r in real if r.get("stall_off_m") is not None]
-        print(f"{ph[:18]:18s} {len(rs):5d} {sum(1 for r in rs if r.get('rehearsal_ok') is False):7d} {len(real):4d} "
+        print(f"{ph[:18]:18s} {len(rs):5d} {sum(1 for r in rs if r.get('rehearsal_ok') is False):7d} {len(real):6d} "
               f"{sum(1 for r in chk if r['back']):4d} {len(chk):7d} "
               f"{(statistics.median(so) * 1e3 if so else float('nan')):16.1f}")
     if args.json:

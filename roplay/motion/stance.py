@@ -863,6 +863,9 @@ def pick_options(center_base, height: Optional[float] = None, item_yaw: Optional
     lifts = [0.0]
     if height is not None and height < SHORT_ITEM:
         lifts += [height / 2 - d for d in SIDE_FROM_TOP if height / 2 - d > 0.003]
+    from roplay.motion.grasp_search import _side_tilt_max  # (the grip trials' probe cap; unset = none)
+
+    tilts_deg = [t for t in tilts_deg if t <= _side_tilt_max()]
     for (h, htag, back), dz, t in ((hd, dz, t) for hd in heads for dz in lifts for t in tilts_deg):
         ztag = f"^{dz * 1e3:.0f}" if dz else ""
         r = math.radians(t)
