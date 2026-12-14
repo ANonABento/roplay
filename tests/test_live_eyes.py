@@ -145,6 +145,30 @@ def test_a_scene_made_from_a_saved_frame_is_never_fresh(tmp_path):
     assert not v["ok"] and "in the future" in v["why"]
 
 
+def test_the_direct_pick_refuses_a_view_from_before_pause_and_rearm(tmp_path, monkeypatch):
+    from roplay.runtime.g2 import motion_gate, pick_place
+
+    monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    scene = tmp_path / "scene.yaml"
+    scene.write_text("items: []\n")
+    (tmp_path / "x_look").mkdir()
+    (tmp_path / "x_look" / "look.json").write_text(json.dumps({"t": time.time() - 2}))
+    (tmp_path / "raw").mkdir()
+    capture = tmp_path / "raw" / "look.json"
+    capture.write_text(json.dumps({"t": time.time() - 2}))
+    args = types.SimpleNamespace(scene=str(scene), look_max_age=120.0)
+    log = {}
+
+    assert pick_place._fresh(args, log, "before_rehearsal")
+    motion_gate.pause("console PAUSE")
+    motion_gate.rearm()
+    assert not pick_place._fresh(args, log, "after_rehearsal")
+    assert "paused" in log["fresh_look"]["after_rehearsal"]["why"]
+
+    capture.write_text(json.dumps({"t": time.time()}))
+    assert pick_place._fresh(args, log, "new_look")
+
+
 # --- the open menu ---------------------------------------------------------------------------------
 def test_the_open_menu_takes_the_persons_words():
     from roplay.orchestrator.reflex import Ears

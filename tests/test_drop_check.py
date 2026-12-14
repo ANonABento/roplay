@@ -61,6 +61,11 @@ def test_two_frames_say_where_the_item_went(twin, where):
     # bin, not seen) -- the check can't tell the floor from behind the bin's wall (module doc)
     want = {"bin": "bin", "spot": "spot", "table": "table", "floor": "gone"}[where]
     assert v.where == want, v.to_dict()
+    if where == "bin":
+        assert v.counts["bin_x_mm"] / 1000 == pytest.approx(b.x, abs=0.04)
+        assert v.counts["bin_y_mm"] / 1000 == pytest.approx(b.y, abs=0.04)
+    else:
+        assert "bin_x_mm" not in v.counts and "bin_y_mm" not in v.counts
 
 
 def test_the_arm_moving_between_the_frames_is_not_something_new(twin):

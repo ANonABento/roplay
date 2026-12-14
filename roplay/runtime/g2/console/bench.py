@@ -123,7 +123,7 @@ class Run:
         elif t == "result":
             self.result = msg
         elif t == "error":
-            self.error = str(msg.get("why"))
+            self.error = self.error or str(msg.get("why"))
 
     def view(self, since: int) -> Dict[str, Any]:
         n = len(self.frames["time"])
@@ -251,11 +251,10 @@ class Bench:
 
     async def _lines(self, proc: asyncio.subprocess.Process, req: Dict[str, Any], take: Callable[[Dict[str, Any]], None],
                      timeout: float) -> None:
-        proc.stdin.write(json.dumps(req).encode())
-        await proc.stdin.drain()
-        proc.stdin.close()
-
-        async def read() -> None:
+        async def exchange() -> None:
+            proc.stdin.write(json.dumps(req).encode())
+            await proc.stdin.drain()
+            proc.stdin.close()
             while line := await proc.stdout.readline():
                 try:
                     take(json.loads(line))
@@ -263,11 +262,35 @@ class Bench:
                     continue
             await proc.wait()
 
+        completed = False
         try:
-            await asyncio.wait_for(read(), timeout)
+            await asyncio.wait_for(exchange(), timeout)
+            completed = True
         except asyncio.TimeoutError:
-            proc.kill()
             take({"t": "error", "why": f"the bench run took over {timeout:.0f} s and was ended"})
+        except OSError as exc:
+            why = str(exc) or type(exc).__name__
+            take({"t": "error", "why": f"the bench runner's I/O failed: {why}"})
+        finally:
+            if not completed:
+                await self._kill_and_reap(proc)
+
+    @staticmethod
+    async def _kill_and_reap(proc: asyncio.subprocess.Process) -> None:
+        proc.stdin.close()
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass  # the child exited before the loop received its return code
+        # Stalled readers can leave the pipe paused. Drain it before waiting for the transport to finish.
+        try:
+            while await proc.stdout.read(1 << 16):
+                pass
+        except OSError:
+            pass  # a failed stdout pipe has already disconnected
+        finally:
+            await proc.wait()
 
     async def query(self, req: Dict[str, Any]) -> Dict[str, Any]:
         """A catalog read (one at a time): the result, or HTTP 404 / 500 with the runner's words."""
@@ -288,19 +311,28 @@ class Bench:
 
     async def start(self, mode: str, spec: Dict[str, Any]) -> Run:
         run = Run(mode, spec)
+        # Reserve the slot before awaiting spawn so concurrent requests see it as busy.
         self.runs[run.id] = run
+        try:
+            run.proc = await self._spawn()
+        finally:
+            if run.proc is None:
+                run.state = "error"  # wake a concurrent replacement waiting in end()
+                self.runs.pop(run.id, None)
         while len(self.runs) > KEEP_RUNS:
             old = next(iter(self.runs))
             if self.runs[old].state == "running":
                 break
             self.runs.pop(old)
-        run.proc = await self._spawn()
 
         async def go() -> None:
             try:
                 await self._lines(run.proc, {"mode": mode, "spec": spec, "data": self.c.data}, run.take, RUN_TIMEOUT_S)
+            except asyncio.CancelledError:
+                run.error = run.error or "the bench run was cancelled"
+                raise
             finally:
-                run.state = "done" if run.result is not None else "error"
+                run.state = "done" if run.result is not None and run.error is None else "error"
                 if run.state == "error" and not run.error:
                     run.error = f"the bench run ended without a result (exit {run.proc.returncode})"
                 run.ended = time.time()
@@ -418,7 +450,10 @@ class Bench:
             await self.end(busy, "replaced: the page's settings changed")
             if self.running() is not None:
                 return self._json({"error": "the run it replaces has not ended yet", "busy": busy.id}, 409)
-        run = await self.start(mode, spec)
+        try:
+            run = await self.start(mode, spec)
+        except OSError as exc:
+            return self._json({"error": f"the bench runner could not start: {exc}"}, 500)
         return self._json({"id": run.id, "cached": False})
 
     def _run(self, request: web.Request) -> Run:

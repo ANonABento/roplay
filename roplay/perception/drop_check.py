@@ -141,7 +141,8 @@ class DropCheck:
         """Pixel counts: new_bin, new_table, new_perched (new over the bin's footprint, above the rim's band),
         spot_px (the item's pixels before), spot_still (of those, still at the same depth), robot_px (pixels
         left out: the robot in either frame); with `hand` (arm, the item's extents) also under_hand: new pixels
-        in the in-hand column under that arm's TCP in the after frame."""
+        in the in-hand column under that arm's TCP in the after frame. When the bin has enough new pixels,
+        bin_x_mm and bin_y_mm give their median position in the floor frame."""
         if before.depth_mm.shape != after.depth_mm.shape:
             raise ValueError("the two frames differ in size")
         from scipy import ndimage
@@ -180,8 +181,12 @@ class DropCheck:
         robot = ndimage.binary_dilation(robot, iterations=ROBOT_PAD_PX)
         valid = ~robot & ~np.isnan(A[..., 0])
         nearer = valid & ((zb == 0) | (za < zb - NEW_M))  # no reading before (an empty bin's dark floor): new too
-        out = {"new_bin": int((nearer & in_bin).sum()), "new_table": int((nearer & on_table).sum()),
+        new_bin = nearer & in_bin
+        out = {"new_bin": int(new_bin.sum()), "new_table": int((nearer & on_table).sum()),
                "new_perched": int((nearer & perched).sum()), "robot_px": int(robot.sum())}
+        if out["new_bin"] >= BIN_MIN_PX:
+            x, y = np.median(A[new_bin, :2], axis=0)
+            out.update(bin_x_mm=int(round(float(x) * 1000)), bin_y_mm=int(round(float(y) * 1000)))
         # (EYE-71) do the frames line up? the bare table top away from the bin, the spot and the hand
         with np.errstate(invalid="ignore"):
             bare = over_table & (np.abs(A[..., 2] - t.height) < TABLE_UP) & ~over_bin & ~spot & ~col & ~robot & \

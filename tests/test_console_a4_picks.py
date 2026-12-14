@@ -32,8 +32,7 @@ def test_live_picks_write_the_plan_view_sidecars_and_the_look_lists_them(tmp_pat
     eyes.mkdir(parents=True)
     (eyes / "scene.yaml").write_text("# eyes_scene.py 20261208_101500: 'the can' -> obj_2. Robot frame, metres.\nitems: []\n")
     monkeypatch.setattr(table_live, "DATA", data)
-    sess = types.SimpleNamespace(labels={"obj_2": "can"}, _log_path=None, scene_path=str(eyes / "scene.yaml"),
-                                 _write_pick=TableLive._write_pick)
+    sess = types.SimpleNamespace(labels={"obj_2": "can"}, _log_path=None, scene_path=str(eyes / "scene.yaml"))
     traj = {"hz": 25, "names": ["j1"], "t": [0.0, 0.04], "q": [[0.0], [0.1]], "stages": [[0.0, "pick:reach:obj_2"]]}
     out = {"ok": True, "traj": traj, "keepout": {"lo": [0, 0, 0], "res": 0.05, "shape": [1, 1, 1], "boxes": []},
            "clearance": {"violations": []}}

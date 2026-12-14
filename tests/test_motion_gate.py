@@ -4,6 +4,7 @@ import os
 import sys
 import time
 import types
+from pathlib import Path
 
 import pytest
 
@@ -14,6 +15,7 @@ G2 = os.path.join(os.path.dirname(__file__), "..", "roplay", "runtime", "g2")
 def gate(tmp_path, monkeypatch):
     from roplay.runtime.g2 import motion_gate
     monkeypatch.setattr(motion_gate, "DIR", str(tmp_path))
+    monkeypatch.setattr(motion_gate, "_active_t", 0.0)
     return motion_gate
 
 
@@ -28,6 +30,26 @@ def test_open_stop_pause_rearm(gate):
     gate.rearm()
     assert gate.state() is None
     gate.check()
+
+
+def test_rearm_preserves_pause_when_its_timestamp_write_failed(gate, monkeypatch):
+    write = gate._write
+
+    def fail_pause_timestamp(path, value):
+        if path == gate._pause_file():
+            raise OSError("pause timestamp not saved")
+        write(path, value)
+
+    with monkeypatch.context() as m:
+        m.setattr(gate, "_write", fail_pause_timestamp)
+        with pytest.raises(OSError, match="timestamp not saved"):
+            gate.pause("console")
+
+    assert gate.state() == ("pause", "console")
+    paused_at = gate.last_pause_time()
+    assert paused_at == gate.closed_at()
+    gate.rearm()
+    assert gate.last_pause_time() == paused_at and gate.state() is None
 
 
 def test_lost_heartbeat_latches_stop(gate, monkeypatch):
@@ -225,6 +247,63 @@ def test_one_mover_at_a_time(gate, tmp_path):
     assert out.startswith("refused") and "me pid" in out
     gate.release_motion()
     assert subprocess.run([sys.executable, "-c", code], capture_output=True, text=True).stdout.startswith("took")
+
+
+@pytest.mark.parametrize("first, second", [
+    ("motion_gate", "roplay.runtime.g2.motion_gate"),
+    ("roplay.runtime.g2.motion_gate", "motion_gate"),
+])
+def test_flat_and_package_imports_share_gate_records(tmp_path, first, second):
+    """The onboard tools and package callers agree when they load in either order."""
+    import subprocess
+
+    code = """
+import importlib
+import os
+import sys
+
+first, second = (importlib.import_module(name) for name in sys.argv[1:])
+assert first.DIR == second.DIR == os.environ['ROPLAY_GATE_DIR']
+assert first is second
+assert first.state() is None and second.state() is None
+
+first.active('test motion', force=True)
+assert second.activity() == 'test motion'
+motion_at = first.last_motion_time()
+assert motion_at is not None and second.last_motion_time() == motion_at
+
+second.stop('test stop')
+assert first.state() == ('stop', 'test stop')
+try:
+    first.check()
+except second.MotionStopped as exc:
+    assert str(exc) == 'stop: test stop'
+else:
+    raise AssertionError('gate check let a latched stop through')
+
+first.rearm()
+assert second.state() is None
+"""
+    pythonpath = os.pathsep.join((os.path.abspath(G2), str(Path(__file__).resolve().parents[1])))
+    result = subprocess.run(
+        [sys.executable, "-c", code, first, second],
+        env={**os.environ, "PYTHONPATH": pythonpath, "ROPLAY_GATE_DIR": str(tmp_path)},
+        capture_output=True, text=True, timeout=10,
+    )
+    assert result.returncode == 0, result.stdout + result.stderr
+
+
+def test_standalone_gate_cli(tmp_path):
+    """The gate CLI can still run by filename with no RoPlay package or site imports."""
+    import subprocess
+
+    gate_script = tmp_path / "motion_gate.py"
+    gate_script.write_bytes((Path(G2) / "motion_gate.py").read_bytes())
+    command = [sys.executable, "-I", "-S", str(gate_script)]
+    env = {**os.environ, "ROPLAY_GATE_DIR": str(tmp_path)}
+    subprocess.run([*command, "stop", "test stop"], env=env, check=True, capture_output=True, timeout=10)
+    result = subprocess.run([*command, "status"], env=env, check=True, capture_output=True, text=True, timeout=10)
+    assert result.stdout.strip() == "STOP: test stop"
 
 
 def test_gate_writes_from_many_threads(gate):
