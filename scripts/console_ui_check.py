@@ -10,6 +10,7 @@
     .venv/bin/python scripts/console_ui_check.py --session    # the Session stepper through every flow state (M5)
     .venv/bin/python scripts/console_ui_check.py --skills     # Skills v2: robot defaults, custom, status matrix, hold to play (M6)
     .venv/bin/python scripts/console_ui_check.py --skillsets  # skill sets: Session drawer, add, not watched, refusal toast (M6b)
+    .venv/bin/python scripts/console_ui_check.py --palette    # Cmd-K palette and the keymap with real key presses (M7)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -770,6 +771,145 @@ async def check_skillsets(port: int, cdp: int, out: str, log_path: str) -> list:
     return problems
 
 
+PALETTE_STATE = r"""(() => {
+  const stop = document.querySelector('.cx-stop'), r = stop && stop.getBoundingClientRect();
+  const at = r && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+  return {
+    open: !!document.querySelector('.pk'), hash: location.hash,
+    sel: document.querySelector('.pk-i[data-selected=true]')?.dataset.action || null,
+    selHold: !!document.querySelector('.pk-i[data-selected=true] .pk-hold'),
+    items: [...document.querySelectorAll('.pk-i')].map(i => i.dataset.action),
+    danger: [...document.querySelectorAll('.pk-danger .pk-i')].map(i => i.dataset.action),
+    foot: document.querySelector('.pk-foot')?.textContent || '',
+    stopClickable: !!at && (at === stop || stop.contains(at)),
+    toasts: [...document.querySelectorAll('.cx-toast')].map(t => t.textContent),
+  };
+})()"""
+KEYS_CDP = {"Enter": ("Enter", "Enter", 13), "Escape": ("Escape", "Escape", 27)}
+
+
+async def key(c: "Cdp", k: str, hold_s: float = 0.0, ctrl: bool = False) -> None:
+    """A real key press (CDP Input.dispatchKeyEvent: the page sees trusted keydown / keyup, as from a keyboard)."""
+    name, code, vk = KEYS_CDP[k] if k in KEYS_CDP else (k, "Key" + k.upper(), ord(k.upper()))
+    mods = 2 if ctrl else 0
+    text = {} if ctrl or len(k) > 1 else {"text": k}
+    await c.call("Input.dispatchKeyEvent", type="keyDown", key=name, code=code, windowsVirtualKeyCode=vk, modifiers=mods, **text)
+    if hold_s:
+        await asyncio.sleep(hold_s)
+    await c.call("Input.dispatchKeyEvent", type="keyUp", key=name, code=code, windowsVirtualKeyCode=vk, modifiers=mods)
+
+
+async def check_palette(port: int, cdp: int, out: str) -> list:
+    """M7 with real key presses: Ctrl-K opens the palette under the chrome (STOP still clickable); a robot-motion action
+    (RESET) sends NOTHING on a tap of Enter and is sent only after a 1 s hold (seen by a second page as the command
+    event); a rehearsed skill's Play is a held skill_play that the robot checks (its refusal is a toast); a page and a
+    setting open from it; Esc at a still START closes it and sends no STOP; the page keys L / O / K / S / Y."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            set_gate("start")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#operate")
+            await asyncio.sleep(4)
+            other = await s.ws_connect(f"http://127.0.0.1:{port}/ws")  # a second page: it sees every command event
+            seen: list = []
+
+            async def listen():
+                async for m in other:
+                    try:
+                        d = json.loads(m.data)
+                    except (TypeError, ValueError):
+                        continue
+                    for e in (d.get("events") or []) if d.get("t") == "hello" else [d] if d.get("t") == "event" else []:
+                        if e.get("kind") in ("command", "refusal"):
+                            seen.append((e["kind"], e.get("cmd"), e.get("source"), e.get("why")))
+            lt = asyncio.create_task(listen())
+            await asyncio.sleep(0.5)
+            seen.clear()
+            await key(c, "k", ctrl=True)
+            v, _ = await c.until(PALETTE_STATE, lambda v: v.get("open"), 2)
+            want(v.get("open"), "Ctrl-K opens the palette", v.get("items", [])[:6])
+            want(v.get("stopClickable"), "the chrome's STOP stays visible and clickable over the palette", v.get("stopClickable"))
+            want(v.get("danger") and all(x.startswith(("slot-", "start_session", "retry", "play:")) for x in v.get("danger")),
+                 "the danger zone holds only the motion holds", v.get("danger"))
+            await c.shot(f"palette_open_{w}x{h}")
+            await c.call("Input.insertText", text="reset")
+            v, _ = await c.until(PALETTE_STATE, lambda v: v.get("sel") == "slot-B", 2)
+            want(v.get("sel") == "slot-B" and v.get("selHold"), "typing 'reset' picks RESET, marked hold", (v.get("sel"), v.get("foot")))
+            await c.shot(f"palette_reset_{w}x{h}")
+            await key(c, "Enter", 0.15)
+            await asyncio.sleep(0.6)
+            v = await c.ev(PALETTE_STATE)
+            sent = [x for x in seen if x[:2] == ("command", "reset")]
+            want(not sent and v.get("open") and "nothing was sent" in v.get("foot", ""), "a tap of Enter on RESET sends nothing", (sent, v.get("foot")))
+            await key(c, "Enter", 1.3)
+            await asyncio.sleep(0.8)
+            v = await c.ev(PALETTE_STATE)
+            sent = [x for x in seen if x[:2] == ("command", "reset")]
+            want(bool(sent) and not v.get("open"), "holding Enter 1 s sends RESET (the robot's command event) and closes", (sent, v.get("open")))
+            await asyncio.sleep(3)  # (the fake RESET: back at START)
+            set_gate("start")
+            await asyncio.sleep(1.0)
+            seen.clear()
+            await key(c, "k", ctrl=True)
+            await c.until(PALETTE_STATE, lambda v: v.get("open"), 2)
+            await c.call("Input.insertText", text="play")
+            v, _ = await c.until(PALETTE_STATE, lambda v: (v.get("sel") or "").startswith("play:"), 3)
+            want((v.get("sel") or "").startswith("play:") and v.get("selHold"), "a rehearsed skill: Play on the robot, a hold", (v.get("sel"), v.get("foot")))
+            await c.shot(f"palette_play_{w}x{h}")
+            if not (v.get("sel") or "").startswith("play:"):
+                print("  /bench/status:", json.dumps(await (await s.get(f"http://127.0.0.1:{port}/bench/status")).json())[:600])
+            if (v.get("sel") or "").startswith("play:"):
+                await key(c, "Enter", 1.3)
+                await asyncio.sleep(2.0)
+                v = await c.ev(PALETTE_STATE)
+                played = [x for x in seen if x[1] == "skill_play"]
+                want(any(x[0] == "command" for x in played), "the held Play reaches the robot as skill_play", played)
+                want(any(x[0] == "refusal" for x in played) or not any(x[0] == "refusal" for x in seen),
+                     "the robot checks it (here: its refusal, seen by every page)", played)
+                await c.shot(f"palette_play_checked_{w}x{h}")
+            await key(c, "Escape")
+            seen.clear()
+            await key(c, "k", ctrl=True)
+            await c.until(PALETTE_STATE, lambda v: v.get("open"), 2)
+            await key(c, "Escape")
+            await asyncio.sleep(0.5)
+            v = await c.ev(PALETTE_STATE)
+            want(not v.get("open") and not [x for x in seen if x[1] == "stop"], "Esc at a still START closes it and sends no STOP", seen)
+            await key(c, "k", ctrl=True)
+            await c.until(PALETTE_STATE, lambda v: v.get("open"), 2)
+            await c.call("Input.insertText", text="skill sets")
+            await asyncio.sleep(0.3)
+            await key(c, "Enter")
+            v, _ = await c.until(PALETTE_STATE, lambda v: v.get("hash", "").startswith("#setup"), 3)
+            want(v.get("hash", "").startswith("#setup") and not v.get("open"), "a page opens from it (Session → Skill sets)", v.get("hash"))
+            await key(c, "k", ctrl=True)
+            await c.until(PALETTE_STATE, lambda v: v.get("open"), 2)
+            await c.call("Input.insertText", text="setting speed")
+            await asyncio.sleep(0.3)
+            await key(c, "Enter")
+            await asyncio.sleep(1.0)
+            ctl = await c.ev(CONTROL_SHOWN + "('speed')")
+            want(ctl and ctl.get("onScreen"), "a setting opens its one control (Robot → Settings)", ctl)
+            for k, want_hash in (("l", "#operate"), ("k", "#skills"), ("s", "#setup"), ("o", "#operate"), ("y", "#robot")):
+                await c.ev("document.activeElement && document.activeElement.blur()")
+                await key(c, k)
+                v, _ = await c.until(PALETTE_STATE, lambda v: v.get("hash", "").startswith(want_hash), 3)
+                want(v.get("hash", "").startswith(want_hash), f"key {k.upper()} opens {want_hash}", v.get("hash"))
+            lt.cancel()
+            await other.close()
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -782,6 +922,7 @@ def main() -> int:
     ap.add_argument("--session", action="store_true", help="the Session stepper through every flow state (M5, --fake-voice)")
     ap.add_argument("--skills", action="store_true", help="Skills v2: robot defaults, custom, status matrix, hold to play (M6)")
     ap.add_argument("--skillsets", action="store_true", help="skill sets: Session drawer, add, not watched, refusal toast (M6b)")
+    ap.add_argument("--palette", action="store_true", help="the Cmd-K palette and the keymap, with real key presses (M7)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -797,6 +938,8 @@ def main() -> int:
         vendor_log_fixture(env["ROPLAY_VENDOR_LOG_DIR"])
     os.environ["ROPLAY_GATE_DIR"] = tmp  # never the robot's or another console's (--gates writes it from here)
     cmd = ["--fake-feed", "--data", tmp, "--log", os.path.join(tmp, "live.log")]
+    if a.palette:  # a rehearsed skill on disk: the palette offers its Play (the robot then checks it)
+        seed_rehearsal(tmp, "wave", "wave")
     if a.session:  # a fake voice process walks Start session's steps, failing once at the arm (a retry passes)
         cmd.append("--fake-voice")
         env["ROPLAY_FAKE_VOICE_FAIL"] = "arm:1"
@@ -816,7 +959,7 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
+        problems = asyncio.run(check_palette(port, cdp, a.out) if a.palette else check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
                                check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
                                else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:

@@ -8,6 +8,7 @@ import { cancelHold, press, setNavAfter } from './safety'
 import { escStops, primaryAction, type ChromeState, type Primary } from './rules'
 import { goScenario, hasArm, pickedPersona, usePicks } from './picks'
 import { faultActive } from './faults'
+import { PALETTE_KEY } from './keymap'
 
 /** A fault the robot still reports (the server's FaultWatch, M3: shelved ones too -- shelving only silences); before
  *  the first fault list arrives, the feed's health as it is. */
@@ -56,7 +57,8 @@ export function primaryUp(p: Primary) { if (p.slot) cancelHold(p.slot) }
 export const toggleDrawer = (on?: boolean) => set({ drawer: on ?? !get().drawer, ...(on ?? !get().drawer ? { faultsOpen: false } : {}) })
 
 /* Keys the chrome owns. Esc = STOP whenever something moves or may move (capture phase: before any page's Esc),
-   and it still closes what is open. ` = Activity. G = Start session (no session running). */
+   and it still closes what is open (the palette too). ` = Activity. G = Start session (no session running).
+   Cmd-K / Ctrl-K = the command palette. */
 const typing = (t: EventTarget | null) => {
   const el = t as HTMLElement | null
   return !!el && !(el as HTMLInputElement).readOnly && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))
@@ -64,9 +66,11 @@ const typing = (t: EventTarget | null) => {
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (escStops(chromeState())) send('stop')  // never blocked by a field: STOP only ever makes things safer
-    if (get().drawer || get().faultsOpen) set({ drawer: false, faultsOpen: false })
+    if (get().drawer || get().faultsOpen || get().palette) set({ drawer: false, faultsOpen: false, palette: false })
     return
   }
+  // the command palette (M7): Cmd-K / Ctrl-K anywhere, even in a field (it moves nothing by itself)
+  if ((e.metaKey || e.ctrlKey) && !e.altKey && e.key.toLowerCase() === PALETTE_KEY) { e.preventDefault(); e.stopImmediatePropagation(); set({ palette: !get().palette }); return }
   if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return
   if (e.key === '`') { e.preventDefault(); toggleDrawer(); return }
   if (e.key.toLowerCase() === 'g') {  // as the Session bar's button: whenever no session runs (its first step is RESET)

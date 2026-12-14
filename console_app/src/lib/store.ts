@@ -58,6 +58,9 @@ export interface State {
   faultsOpen: boolean  // the fault drawer (the faults chip, Clear fault) is open
   skillsetsN: number  // bumped when a persona's or scenario's skill set changed (the server's skillsets message)
   sheetFocus: string | null  // a Session side sheet a fix pointed at ('setup/skills': the skill-set drawer)
+  palette: boolean  // the command palette (Cmd-K, M7) is open
+  keysOpen: boolean  // the keyboard sheet (?) is open
+  pageGen: number  // bumped to make the page again (a link into another view of the page already open: K on Factory)
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
 export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
@@ -83,6 +86,7 @@ export const useStore = create<State>(() => ({
   skillProgress: null, skillPlay: null, skillClear: null,
   page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
   faults: null, faultsOpen: false, skillsetsN: 0, sheetFocus: null,
+  palette: false, keysOpen: false, pageGen: 0,
 }))
 export const get = useStore.getState
 export const set = useStore.setState
@@ -100,9 +104,15 @@ export function go(s: Screen, tab?: RobotTab) {
   const t = s === 'System' ? '/' + get().robotTab : ''
   try { history.replaceState(null, '', '#' + HASH[s] + t) } catch { /* file:// */ }
 }
-/** A place a fix or a chip points to ("robot/settings/speed", "robot/settings", "setup", "factory"). */
+/** Skills (Factory → Library → Skills): the Factory page opens on the view its link names, so it is made again. */
+export function goSkills() {
+  set({ screen: 'Factory', pageGen: get().pageGen + 1 })
+  try { history.replaceState(null, '', '#skills') } catch { /* file:// */ }
+}
+/** A place a fix or a chip points to ("robot/settings/speed", "robot/settings", "setup", "factory", "skills", "live"). */
 export function goTo(where: string) {
   const [p, t, key] = where.split('/')
+  if (p === 'skills') return goSkills()
   const s: Screen | undefined = p === 'robot' ? 'System' : p === 'setup' ? 'Setup' : p === 'factory' ? 'Factory' : p === 'live' || p === 'operate' ? 'Operate' : undefined
   if (!s) return
   if (key) set({ settingFocus: key })

@@ -72,3 +72,12 @@ def test_the_session_pages_own_classes_are_prefixed():
     assert bare and not {c for c in bare if not c.startswith("ss-")}
     others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
     assert not bare & others
+
+
+def test_the_palettes_own_classes_are_prefixed():
+    """ui/palette.css (the command palette, plan console_redesign_1213 M7) loads into the same page: every class it
+    defines on its own is pk-* (or its root, .pk), and no other sheet styles them."""
+    bare = _bare(_read("ui/palette.css"))
+    assert bare and not {c for c in bare if c != "pk" and not c.startswith("pk-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others

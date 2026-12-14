@@ -1,0 +1,29 @@
+/* The command palette (ui/Palette.tsx, M7), in the chrome's calm dark grey. Not a modal: it sits under the chrome's two
+   rows and leaves them clickable (STOP, PAUSE, the primary). Every class here is pk-* (tests/test_console_css.py). Grey
+   first: the danger zone (robot motion, holds) is set apart by a rule and its heading, not by an alarm colour; a
+   blocked action reads muted with its reason. */
+.pk-wrap{--pk-bg:#2f3338;--pk-raise:#3a3f46;--pk-line:#474d55;--pk-ink:#e6e8eb;--pk-mute:#a3a9b1;--pk-faint:#767d86;--pk-focus:#7fb2ff;
+  --pk-mono:'JetBrains Mono',ui-monospace,Menlo,monospace;
+  position:fixed;left:0;right:0;top:92px;bottom:0;z-index:30;display:flex;justify-content:center;align-items:flex-start;padding-top:24px;
+  background:rgba(20,22,25,.35)}
+.pk{width:min(720px,94vw);max-height:min(70vh,640px);display:flex;flex-direction:column;background:var(--pk-bg);color:var(--pk-ink);
+  border:1px solid var(--pk-line);border-radius:6px;box-shadow:0 12px 40px rgba(0,0,0,.45);font:13px/1.35 Inter,system-ui,sans-serif;overflow:hidden}
+.pk kbd{font:500 10px var(--pk-mono);border:1px solid currentColor;border-radius:3px;padding:0 4px;opacity:.75;flex:none}
+.pk-in{flex:none;height:44px;padding:0 14px;border:0;border-bottom:1px solid var(--pk-line);background:transparent;color:var(--pk-ink);font:15px Inter,system-ui,sans-serif;outline:none}
+.pk-list{overflow:auto;flex:1 1 auto;padding:4px 0}
+.pk-empty{padding:14px;color:var(--pk-mute)}
+.pk [cmdk-group-heading]{padding:8px 14px 4px;font:600 11px var(--pk-mono);color:var(--pk-faint);text-transform:uppercase;letter-spacing:.04em}
+.pk-danger{margin-top:6px;border-top:2px solid var(--pk-line)}
+.pk-danger [cmdk-group-heading]{color:var(--pk-ink)}
+.pk-i{position:relative;display:flex;align-items:center;gap:10px;padding:7px 14px;cursor:pointer;min-height:34px;overflow:hidden;user-select:none;-webkit-user-select:none}
+.pk-i[data-selected=true]{background:var(--pk-raise);box-shadow:inset 2px 0 0 var(--pk-focus)}
+.pk-l{font-weight:600;white-space:nowrap;position:relative}
+.pk-h,.pk-why{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--pk-mute);font-size:12px;position:relative}
+.pk-off .pk-l{color:var(--pk-mute)}
+.pk-why{font-style:italic;color:var(--pk-faint)}
+.pk-hold{font:500 10px var(--pk-mono);color:var(--pk-ink);border:1px dashed var(--pk-mute);border-radius:3px;padding:0 4px;flex:none;position:relative}
+.pk-fill{position:absolute;inset:0;background:rgba(255,255,255,.10);transform:scaleX(0);transform-origin:left}
+.pk-holding .pk-fill{transition:transform var(--pk-hold-ms,1s) linear;transform:scaleX(1)}
+.pk-foot{flex:none;display:flex;align-items:center;gap:6px;padding:7px 14px;border-top:1px solid var(--pk-line);color:var(--pk-mute);font-size:12px;min-height:32px}
+.pk-foot b{color:var(--pk-ink);font-weight:600}
+.pk-fill2{flex:1}

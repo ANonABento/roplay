@@ -71,7 +71,7 @@ function HealthLogs() {
   useEffect(() => onKey(k => {
     if (k === 'f') { setFollow(f => !f); return true }
     if (k === 'x') { exportLog(); return true }
-    if (k === 'l') { setLvl(v => v === 'all' ? 'warn' : v === 'warn' ? 'error' : 'all'); return true }
+    if (k === 'v') { setLvl(v => v === 'all' ? 'warn' : v === 'warn' ? 'error' : 'all'); return true }
     return false
   }), [])
   const rows = model.log.filter(l => lvl === 'all' || l.lvl === 'error' || (lvl === 'warn' && l.lvl === 'warn')).slice(-1500)
@@ -84,7 +84,7 @@ function HealthLogs() {
       <section className="pane">
         <div className="ph"><h2>Logs</h2><div className="tools">
           <span className="hint mono" title={logPath}>{logPath.split('/').pop()}</span>
-          <Seg value={lvl} onChange={setLvl} title="Level (L)" options={[['all', 'All'], ['warn', 'Warn+'], ['error', 'Errors']]} />
+          <Seg value={lvl} onChange={setLvl} title="Level (V)" options={[['all', 'All'], ['warn', 'Warn+'], ['error', 'Errors']]} />
           <button className="ghost hit" onClick={exportLog}>Export<kbd>X</kbd></button>
           <button className="ghost hit" onClick={() => setFollow(!follow)}>{follow ? 'Following' : 'Paused'}<kbd>F</kbd></button>
         </div></div>
