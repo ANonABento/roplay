@@ -148,6 +148,32 @@ def _verify(pending: dict, look) -> dict:
     return v
 
 
+LIFT_BAND_M = 0.08  # the left-behind column's top over the table (the pick lifts PICK_LIFT_M; its bottom is above this)
+
+
+def _left_behind(row: dict, scene: str, oid: str) -> dict | None:
+    """The in-the-air label: at the top of the lift, does the head depth frame still show the item standing on its spot
+    (roplay.perception.left_behind, in a child process: never in the run that held it)? None when there's no frame."""
+    import yaml
+
+    top = row.get("held_at_top") or {}
+    jpg = top.get("head_jpg")
+    if not jpg or not os.path.exists(jpg[:-4] + ".npz"):
+        return None
+    try:
+        sc = yaml.safe_load(Path(scene).read_text())
+        it = next(i for i in sc.get("items", []) if i.get("name") == oid)
+        d = it["dims"]
+        r = float(d[0]) if it.get("shape") == "cylinder" else 0.5 * max(float(d[0]), float(d[1]))
+        tz = float(sc["table"]["height"])
+        cmd = [sys.executable, "-m", "roplay.perception.left_behind", jpg[:-4] + ".npz", "--x", str(it["x"]), "--y",
+               str(it["y"]), "--radius", str(r), "--table-z", str(tz), "--lift", str(LIFT_BAND_M)]
+        out = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120).stdout
+        return json.loads(out.strip().splitlines()[-1])
+    except Exception as e:  # noqa: BLE001 -- a label
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
 def _stop_reason(row: dict, rc: int) -> str | None:
     if row.get("violations"):
         return f"safety violation: {row['violations']}"
@@ -276,6 +302,8 @@ def main(argv=None) -> int:
                 if ok:
                     recovers += 1
                     stop = None
+            if row.get("held_at_top"):
+                row["left_behind"] = _left_behind(row, look.scene, look.chosen)
             if row.get("real"):  # the next look of this item checks it (BACK_TOL_M)
                 pending = {"k": k, "phrase": phrase, "xy": _item_xy(look.scene, look.chosen)}
             if row["real"] and not row.get("real_ok"):
@@ -286,7 +314,8 @@ def main(argv=None) -> int:
                 stop = stop or "5 failed real runs in a row"
             print(f"[trials] {k} {phrase!r} {row['item']} ({row['kind']}): rehearsal {row['rehearsal_ok']} "
                   f"real {row['real_ok']} held {row['held']} set_down {row['set_down']} stall_off "
-                  f"{row['stall_off_m']} | {row['why'][:120]}", flush=True)
+                  f"{row['stall_off_m']} left_behind {(row.get('left_behind') or {}).get('points')} | "
+                  f"{row['why'][:120]}", flush=True)
         row["try_s"] = round(time.time() - t0, 1)
         write(row)
         k += 1

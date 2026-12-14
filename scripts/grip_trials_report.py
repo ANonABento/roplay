@@ -74,16 +74,19 @@ def main(argv=None) -> int:
             continue
         print(f"{r['run']} {r['k']:3d} {r['phrase'][:18]:18s} reh {str(r.get('rehearsal_ok'))[0]} real "
               f"{str(r.get('real_ok'))[0]} back {str(r.get('back'))[:5]:5s} moved {r.get('moved_m')} stall_off "
-              f"{r.get('stall_off_m')} grip {r.get('grip')} lift {r.get('at_lift')} | {str(r.get('why'))[:70]}")
+              f"{r.get('stall_off_m')} grip {r.get('grip')} lift {r.get('at_lift')} air "
+              f"{(r.get('left_behind') or {}).get('points')} | {str(r.get('why'))[:60]}")
     print()
-    print(f"{'item':18s} {'tries':>5s} {'refused':>7s} {'closed':>6s} {'back':>4s} {'checked':>7s} {'stall_off med mm':>16s}")
+    print(f"{'item':18s} {'tries':>5s} {'refused':>7s} {'closed':>6s} {'back':>4s} {'checked':>7s} {'held(air+back)':>14s} {'stall_off med mm':>16s}")
     for ph in dict.fromkeys(r["phrase"] for r in tries):
         rs = [r for r in tries if r["phrase"] == ph and r.get("look") == "chosen"]
         real = [r for r in rs if r.get("real") and r.get("at_lift") is not None]  # the fingers closed on it
         chk = [r for r in real if r.get("back") is not None]
+        air = [r for r in chk if isinstance(r.get("left_behind"), dict) and "points" in r["left_behind"]]
+        held = sum(1 for r in air if r["back"] and not r["left_behind"]["left_behind"])
         so = [r["stall_off_m"] for r in real if r.get("stall_off_m") is not None]
         print(f"{ph[:18]:18s} {len(rs):5d} {sum(1 for r in rs if r.get('rehearsal_ok') is False):7d} {len(real):6d} "
-              f"{sum(1 for r in chk if r['back']):4d} {len(chk):7d} "
+              f"{sum(1 for r in chk if r['back']):4d} {len(chk):7d} {f'{held}/{len(air)}':>14s} "
               f"{(statistics.median(so) * 1e3 if so else float('nan')):16.1f}")
     if args.json:
         Path(args.json).write_text(json.dumps(tries, indent=1))

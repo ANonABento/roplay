@@ -629,6 +629,19 @@ class RealG2:
                                time.strftime("%Y%m%d_%H%M%S_") + tag + ".jpg")
             os.makedirs(os.path.dirname(out), exist_ok=True)
             cv2.imwrite(out, bgr)
+            try:  # the depth frame + joints + gripper widths beside it: the left-behind check reads them afterwards
+                dimg = self.head_camera().get_latest_image(g.CameraType.kHeadDepth, 2000)
+                depth = np.frombuffer(bytes(dimg.data), np.uint16)
+                if depth.size == dimg.height * dimg.width:
+                    depth = depth.reshape(dimg.height, dimg.width)
+                else:
+                    depth = cv2.imdecode(np.frombuffer(bytes(dimg.data), np.uint8), cv2.IMREAD_UNCHANGED)
+                js = {n: s_["position"] for n, s_ in self.g2.joints(self.robot).items()}
+                widths = {n: self.profile.end_effectors[n].width_for_command(self.end_effector_state(n).position[0])
+                          for n in self.profile.end_effectors}
+                np.savez_compressed(out[:-4] + ".npz", depth=depth, joints=json.dumps(js), widths=json.dumps(widths))
+            except Exception as e:  # noqa: BLE001 -- a label
+                self._record("snap_failed", why=f"depth: {type(e).__name__}: {e}")
             return out
         except Exception as e:  # noqa: BLE001 -- a label, never a reason to stop
             self._record("snap_failed", why=f"{type(e).__name__}: {e}")
