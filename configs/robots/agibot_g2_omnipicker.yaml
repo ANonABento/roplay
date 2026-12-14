@@ -96,8 +96,9 @@ speed_caps:
   # human reach peaks ~1-1.5 m/s), after the 12-08 stop tests; confirmed again in the 12-08 audit review. Before
   # 12-08 it was unset on purpose, and unset the flag refuses to start (that interlock is still in the code:
   # deleting this line brings it back). With it set, ROPLAY_OPERATOR_ONLY=1 alone runs the class speeds (transit
-  # 1.5 rad/s) with link points under 1.0 m/s: the flag is the operator's explicit, loud, per-process choice.
-  operator_link_speed_m_s: 1.0  # 12-08 user: human speed or faster (human reach peaks ~1-1.5 m/s)
+  # 1.5 rad/s) with link points under this limit: the flag is the operator's explicit, loud, per-process choice.
+  # Raised 1.0 -> 1.5 BY THE USER on 12-14 for ping pong (twin returns at 1.0: 19 %, at 1.5: 51 % of gentle feeds).
+  operator_link_speed_m_s: 1.5
 
 # The vendor gesture envelope (12-12): the robot maker's own motion limits. Operator-mode gestures are timed and
 # checked under it (roplay.factory.gesture.speeds, class `envelope`: each joint at most its own speed and

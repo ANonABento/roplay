@@ -6,9 +6,9 @@ Motion needs the console page open (the dead-man) and START; PAUSE / STOP / the 
 `stop` + Enter is the stop word. **Nothing here has run on the robot.** The twin rehearsed every step on this code
 path (12-14, `pp_robot_REPORT.md`, `pp_returns_REPORT.md` and `docs/ping_pong_mvp_plan.md`).
 
-## Your one-line decision first: the link-point limit 1.0 -> 1.5 m/s (recommended)
+## Decided 12-14 (user): the link-point limit 1.0 -> 1.5 m/s, now in the profile
 
-`configs/robots/agibot_g2_omnipicker.yaml`, `speed_caps.operator_link_speed_m_s: 1.0` -> **`1.5`**. At 1.5 rad/s the
+`configs/robots/agibot_g2_omnipicker.yaml`, `speed_caps.operator_link_speed_m_s: 1.0` -> **`1.5`** (applied 12-14). At 1.5 rad/s the
 robot plays operator-only, and RealG2 caps every link point at this speed. The twin's strokes peak at 1.6-2.0 m/s on
 the robot's own measure, so at 1.0 most strokes are slowed and returns halve. Twin, 10 seeds x 30, cap 1.5, paired vs
 the base (gentle 57.3 % / DeepMind-style 46.0 %):
@@ -23,7 +23,7 @@ the base (gentle 57.3 % / DeepMind-style 46.0 %):
 
 Robot code path dry run (twin, real planning time charged, 3 planner processes, budget 50 ms, link 1.5): **returns
 4/10 (R4 passes), best rally 2 hits**, 0 faults, stop word -> arm holding in 0.08 s. At link 1.0: returns 2/10.
-I recommend 1.5 for operator-only ping pong. It is your call; nothing in this step changes the profile.
+The user chose 1.5 on 12-14; the profile carries it.
 
 ## Your second decision: the strokes' acceleration 17.4 -> 22 rad/s^2 (recommended), `--acc 22` on R3-R5
 

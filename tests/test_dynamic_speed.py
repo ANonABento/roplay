@@ -71,7 +71,7 @@ def test_profile_values_and_validation(tmp_path):
     sc = P.speed_classes
     assert (sc.transit.vel_rad_s, sc.approach.vel_rad_s, sc.contact.vel_rad_s) == (1.5, 0.4, 0.2)  # 12-08 user: human speed or faster (1.5 passed the stop test with lookahead)
     assert (sc.transit.accel_rad_s2, sc.approach.accel_rad_s2, sc.near_accel_rad_s2) == (2.0, 1.0, 0.5)
-    assert P.speed_caps.near_link_speed_m_s == 0.25 and P.speed_caps.operator_link_speed_m_s == 1.0  # set 12-08 (user)
+    assert P.speed_caps.near_link_speed_m_s == 0.25 and P.speed_caps.operator_link_speed_m_s == 1.5  # set 12-08 (user: 1.0), raised 12-14 (user: 1.5)
     d = yaml.safe_load((ROOT / "configs/robots/agibot_g2_omnipicker.yaml").read_text())
     for bad in ({"transit": {"vel_rad_s": 2.5, "accel_rad_s2": 2.0}},  # above the code's ceiling
                 {"approach": {"vel_rad_s": 1.8, "accel_rad_s2": 1.0}}):  # out of order

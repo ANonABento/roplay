@@ -306,11 +306,12 @@ def test_gripper_width_map_is_consistent_within_the_ruler():
 
 
 def test_operator_link_speed_comment_says_it_was_set_deliberately():
-    """RT-33 / SIM-57: the value is the user's 12-08 choice; the comment must not say it is unset."""
+    """RT-33 / SIM-57: the value is the user's choice (12-08: 1.0, raised 12-14: 1.5); the comment must not say it is unset."""
     txt = open(os.path.join(ROOT, "configs", "robots", "agibot_g2_omnipicker.yaml")).read()
     block = txt[txt.index("# The link-point limit under the operator-only"):txt.index("operator_link_speed_m_s:")]
     assert "NOT SET on purpose" not in block and "DELIBERATELY BY THE USER on 12-08" in block
-    assert P.speed_caps.operator_link_speed_m_s == 1.0
+    assert "BY THE USER on 12-14" in block
+    assert P.speed_caps.operator_link_speed_m_s == 1.5
 
 
 # --- class B: the contact watch's thresholds from the profile (logging only) -----------------------------------

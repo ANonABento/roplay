@@ -64,6 +64,7 @@ class Writer:
         self._ev = threading.Event()
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
+        self._busy = False  # a snapshot taken and not yet written (or failed): wait_idle waits for it
         self.written = 0
         self.errors = 0
         self.last_error: Optional[str] = None
@@ -83,15 +84,17 @@ class Writer:
                     if not self._ev.is_set():
                         self._thread = None
                         return
+            self._busy = True  # (set before the event clears: wait_idle never sees a gap)
             self._ev.clear()
             snap, self._slot = self._slot, None
-            if snap is None:
-                continue
             try:
-                self.write_now(snap)
+                if snap is not None:
+                    self.write_now(snap)
             except Exception as e:  # noqa: BLE001 -- a status file is never worth anything else
                 self.errors += 1
                 self.last_error = f"{type(e).__name__}: {e}"
+            finally:
+                self._busy = False
 
     def write_now(self, snap: Dict[str, Any]) -> None:
         s = json.dumps(snap, separators=(",", ":"), default=str)
@@ -105,8 +108,7 @@ class Writer:
         """Tests: until nothing is waiting to be written."""
         t0 = time.monotonic()
         while time.monotonic() - t0 < timeout:
-            if self._slot is None and not self._ev.is_set():
-                time.sleep(0.02)  # (the write itself, just taken)
+            if self._slot is None and not self._ev.is_set() and not self._busy:
                 return True
             time.sleep(0.005)
         return False
