@@ -18,7 +18,7 @@ are fitted to (docs/research/grip_trials_1213.md).
     $B -u scripts/grip_trials.py --phrases "the can,the cube,the bottle" --n 30
 
 The loop stops (and leaves the arm where it is) on: an operator STOP / the gate closed, a safety violation, a
-contact trip, a run that didn't get home or still holds the item, 3 failed real runs in a row, or no phrase left
+contact trip, a run that didn't get home or still holds the item, 5 failed real runs in a row, or no phrase left
 that the eyes can find. A missing dead-man (console closed) pauses it for up to --deadman-wait s, then stops.
 """
 
@@ -82,6 +82,42 @@ def _row(log: dict) -> dict:
     }
 
 
+TUBE_ONLY = "left the rehearsed path"
+MAX_RECOVERS = 3
+GRIPPER_OPEN_RAD = -0.70  # the right gripper's reading at/past this (open is -0.785): the hand is empty
+
+
+def _gripper_open(arm: str = "right") -> bool:
+    """The gripper's own reading, in a child process (the GDK can abort on exit): open = nothing in the hand."""
+    code = ("import sys; sys.path.insert(0, 'roplay/runtime/g2'); from g2common import gdk\n"
+            "with gdk() as g:\n"
+            f"    es = g.Robot().get_end_state()['{arm}_end_state']['end_states']\n"
+            "    print('POS', es[0]['position'])\n")
+    try:
+        out = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, timeout=60).stdout
+        pos = float(next(l for l in out.splitlines() if l.startswith("POS")).split()[1])
+    except Exception:  # noqa: BLE001 -- unknown = not provably empty
+        return False
+    return pos <= GRIPPER_OPEN_RAD
+
+
+def _recoverable(row: dict) -> bool:
+    """A stop the loop may undo itself: only the tube (the real run went where the twin never did -- after a real slip
+    the twin didn't have, the empty hand's way home), nothing else stopped or tripped, the robot healthy."""
+    v = row.get("violations") or []
+    return bool(v) and all(TUBE_ONLY in str(x) for x in v) and not row.get("stops") and not row.get("trip")
+
+
+def _recover(scene: str, item: str, arm: str, fo) -> bool:
+    """pick_place --recover: the way home rehearsed in a twin of the robot as it is now, then run (or nothing moves)."""
+    cmd = [sys.executable, "-u", "-m", "roplay.runtime.g2.pick_place", scene, item, "--recover", "--arms", arm]
+    try:
+        rc = subprocess.run(cmd, cwd=ROOT, stdout=fo, stderr=subprocess.STDOUT, timeout=300).returncode
+    except subprocess.TimeoutExpired:
+        return False
+    return rc == 0
+
+
 def _stop_reason(row: dict, rc: int) -> str | None:
     if row.get("violations"):
         return f"safety violation: {row['violations']}"
@@ -118,7 +154,7 @@ def main(argv=None) -> int:
     rows_f = out_dir / "trials.jsonl"
     env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log")
     eyes = EyesProcess()
-    fails_in_row, k, stop = 0, 0, None
+    fails_in_row, k, stop, recovers = 0, 0, None, 0
     print(f"[trials] {args.n} tries of {phrases} -> {rows_f}", flush=True)
     while k < args.n and stop is None:
         live = [p for p in phrases if misses[p] < 2]
@@ -164,12 +200,21 @@ def main(argv=None) -> int:
             if rc == -9:
                 stop = "pick_place timed out"
             stop = stop or _stop_reason(row, rc)
+            if stop and _recoverable(row) and recovers < MAX_RECOVERS and not args.dry:
+                empty = _gripper_open(args.arms if args.arms in ("left", "right") else "right")
+                with open(out_dir / f"{k:03d}_recover.out", "w") as fo:
+                    ok = empty and motion_gate.state() is None and _recover(look.scene, look.chosen, args.arms, fo)
+                row["recovered"] = bool(ok)
+                print(f"[trials] {k}: {stop}; hand empty {empty}: recover {'home' if ok else 'FAILED'}", flush=True)
+                if ok:
+                    recovers += 1
+                    stop = None
             if row["real"] and not row.get("real_ok"):
                 fails_in_row += 1
             elif row["real"]:
                 fails_in_row = 0
-            if fails_in_row >= 3:
-                stop = stop or "3 failed real runs in a row"
+            if fails_in_row >= 5:
+                stop = stop or "5 failed real runs in a row"
             print(f"[trials] {k} {phrase!r} {row['item']} ({row['kind']}): rehearsal {row['rehearsal_ok']} "
                   f"real {row['real_ok']} held {row['held']} set_down {row['set_down']} stall_off "
                   f"{row['stall_off_m']} | {row['why'][:120]}", flush=True)
