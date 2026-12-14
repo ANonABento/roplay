@@ -29,8 +29,8 @@ describe('the three safety buttons', () => {
     expect(row(S(undefined, { live: true }))).toEqual(['off', 'off', 'off'])
   })
   it('Start session: while STARTING only STOP (a tap); READY turns START into GO (a hold)', () => {
-    expect(row(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }))).toEqual(['off', 'off', 'stop'])
-    expect(row(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting', homing: 'driving' }))).toEqual(['off', 'off', 'stop'])
+    expect(row(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }))).toEqual(['off', 'off', 'off'])
+    expect(row(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting', homing: 'driving' }))).toEqual(['off', 'off', 'off'])
     expect(row(S(['start', 'at start pose'], { live: true, state: 'ready' }))).toEqual(['go', 'reset', 'end'])
     expect(row(S(null, { live: true, state: 'live' }))).toEqual(['pause', 'off', 'end'])
     expect(row(S(['start', 'x'], { live: true, state: 'live' }))).toEqual(['start', 'reset', 'end'])  // after a RESET in Live
@@ -191,7 +191,7 @@ describe('the chrome safety bar: the old three buttons (user 12-15) plus STOP', 
     expect(labels(S(null, { live: true, homing: 'driving the arms to' }))).toEqual(['PAUSE', '(RESET)', 'END SESSION hold'])
   })
   it('STARTING: only STOP (a tap, on the third button)', () => {
-    expect(labels(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }))).toEqual(['(PAUSE)', '(RESET)', 'STOP'])
+    expect(labels(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }))).toEqual(['(PAUSE)', '(RESET)', '(END SESSION)'])
   })
   it('link lost / not heard yet: all three greyed (the red STOP is never disabled)', () => {
     expect(bar(S(null, { live: true }, true)).every(b => b.off)).toBe(true)

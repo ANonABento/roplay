@@ -15,13 +15,13 @@ export interface SafetyState { gate: Gate; lost: boolean; session: { live: boole
      PAUSED       RESUME (hold)         RESET (hold)                END SESSION (hold)
      STOPPED      greyed                RESET (hold)                END SESSION (hold)
      RESETTING    PAUSE (tap)           greyed                      END SESSION (hold)
-   The session (Start session on the Setup bar) adds two: while it is STARTING only STOP (a tap, on
-   the third button: it ends the start); READY (loaded, voice muted, gate at START) turns START into
+   The session (Start session on the Session page) adds two: while it is STARTING all three are greyed and
+   only the red STOP ("STOP START", Esc) ends the start (12-15: no second STOP on the third button); READY (loaded, voice muted, gate at START) turns START into
    GO (hold): the gate opens and the voice is unmuted -- it greets. */
 export function slotMode(s: SafetyState, slot: Slot): Mode {
   const kind = s.gate ? s.gate[0] : null, busy = !!s.session.homing
   if (s.lost || s.gate === undefined) return 'off'
-  if (s.session.state === 'starting') return slot === 'C' ? 'stop' : 'off'
+  if (s.session.state === 'starting') return 'off'  // the red STOP ("STOP START") ends the start: no second STOP (user 12-15)
   if (slot === 'A') return kind === 'stop' ? 'off' : kind === 'pause' ? 'resume'
     : kind === 'start' ? (busy ? 'off' : s.session.state === 'ready' ? 'go' : 'start') : 'pause'
   if (slot === 'B') return kind && !busy ? 'reset' : 'off'
