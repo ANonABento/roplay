@@ -576,6 +576,34 @@ All of this is twin and fake-data work. The robot checks (dead-man from the new 
 - Not yet: the robot-day checks of both (the vendor log's names and line shapes, a real trip cleared from the
   console), a debounce for a chattering fault, the fault list kept across a console restart (the day file has it).
 
+**Done 12-14 (chain step m5, branch `console-v2`; report `~/roplay_agents/console_m5_REPORT.md`):**
+- **M5** `3055f2a`: the Session stepper (`pages/setup/Setup.tsx`, `lib/session.ts`): ① Robot ready ② What & who ③ Runs
+  with ④ Start, a fix per row (a command that moves nothing / a held safety key / a page / the fault list / a side
+  sheet), "Fix all safe items" (only fixes that move nothing), scenario and persona as side sheets; GoBar and Preflight
+  gone (Start is the chrome's one primary). Retry from the failed step (`flow.py`, `golive {retry}`): the failed
+  attempt's own picks, RESET kept when the gate stayed at START (GO checks the pose again), the failed attempts kept
+  beside it; the primary reads "Retry from <step>". Pages load on a plain state update (React.lazy's Suspense never
+  committed on a page opened straight from its link). `server.py --fake-voice` + `console_ui_check --session`.
+- **M6** `09fdb93`: Skills v2: a skill opens at what the robot uses now (its speed setting, from where it stands, its
+  latest look; a change reads "custom: not what the session uses"); rehearsals persist (`$ROPLAY_DATA/bench/runs/`,
+  read back at start; Play's checks unchanged: same spec, same manifest bytes, at most 15 min); the status matrix
+  (`GET /bench/status`: newest rehearsal with its age apart from pass/fail, last play); Play on robot is a 1 s hold;
+  the ClearBox and the "space is clear" tick are gone. `console_ui_check --skills` (incl. a console restart).
+- **M6b** `e0fbc33`: skill sets (`roplay/skillsets.py`, `console/skillview.py`, `pages/setup/SkillSets.tsx`): ids
+  `<kind>:<name>`, scenario allow ∩ persona allowlist (default nod, wave, thinking, bow, rest) ∩ what can run now; the
+  social session offers ONLY that set (act enum, nav tools, places) and refuses a call outside it as a refusal event
+  (source brain, fix "add X to the … skill set"); the set is handed to the voice process at Start (`--skill-set`);
+  Session drawer with cards, inline tape preview, Add / Remove, "not watched"; reverse link on Skills.
+  `console_ui_check --skillsets`.
+- **Prefill measured** (`scripts/brain_prefill_bench.py`, the social brain's real prompt and tools, Qwen3-4B-Instruct
+  bf16 on this desk's RTX 5090, median of 30): 4 / 12 / 25 clips with `act` = 349 / 438 / 567 tokens, 22.8 / 26.0 /
+  32.3 ms; +3 nav tools = +216 tokens, +9.5 ms. **Per extra gesture: 10.4 tokens, 0.45-0.49 ms here, ~2.7 ms on the
+  Thor; per extra tool: 72 tokens, 3.2-3.4 ms here, ~18.7 ms on the Thor** (Thor = tokens × 0.26 ms, its measured
+  Edge-LLM rate; paid when the prefix is not cached: the session's first turn and after the list changes).
+- Not yet: skill sets enforced in the table / counter / rally sessions (only the social session reads them), places in
+  the drawer (the session knows its map only once it runs), the twin-run preview at the session's speed in the drawer
+  (it plays the saved tape), the robot-day checks.
+
 ---
 
 ## (j) Questions for the user
