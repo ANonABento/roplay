@@ -13,7 +13,17 @@ describe('the task (what the robot is doing now)', () => {
   it('a voice tool says its kind: fetch / pick are a pick, act a gesture; an unknown tool leaves the session kind', () => {
     expect(taskOf(I({ sessionLive: true, tool: 'fetch red can' }))).toMatchObject({ kind: 'pick', pushed: true, detail: 'red can' })
     expect(taskOf(I({ sessionLive: true, tool: 'act wave' }))).toMatchObject({ kind: 'gesture', pushed: true })
-    expect(taskOf(I({ sessionLive: true, tool: 'go_to shelf' }))).toMatchObject({ kind: 'talk', pushed: false })
+    expect(taskOf(I({ sessionLive: true, tool: 'say hello' }))).toMatchObject({ kind: 'talk', pushed: false })
+    expect(taskOf(I({ sessionLive: true, tool: 'go_to shelf' }))).toMatchObject({ kind: 'nav', pushed: true })
+  })
+  it('the base\'s job (the nav lane, M10) is a nav task with its own layout, held after it ends', () => {
+    const t = taskOf(I({ sessionLive: true, nav: 'go_to:drink shelf' }))
+    expect(t).toMatchObject({ kind: 'nav', pushed: true, label: 'driving to drink shelf' })
+    expect(layoutOfTask(t, false)).toBe('nav')
+    const a = nextLayout(null, t, false, null, 1000)
+    expect(nextLayout(a, taskOf(I({ sessionLive: true })), false, null, 3000).id).toBe('nav')  // held
+    expect(nextLayout(a, taskOf(I({ sessionLive: true })), false, null, 1000 + HOLD_MS + 1).id).toBe('talk')
+    expect(taskOf(I({ skill: 'wave', nav: 'follow' })).kind).toBe('gesture')  // the console's own play first
   })
   it('a live session talks, or picks when its scenario uses the arm; nothing running is idle', () => {
     expect(taskOf(I({ sessionLive: true })).kind).toBe('talk')

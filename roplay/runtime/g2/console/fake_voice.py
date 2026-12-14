@@ -10,6 +10,11 @@ start pose" (nothing moves: there is no robot). Everything else is the real cons
 
     $ROPLAY_FAKE_VOICE_FAIL=<step>[:<attempts>]   the voice fails at <step> (arm / eyes / models) on its first
                                                  <attempts> starts (default 1): Error, then a retry that passes
+
+With Robot -> Settings -> Navigation on (the console's session_env says ROPLAY_NAV=1) and a twin arm, the fake voice
+runs the real twin nav lane for the session: NavTools on the twin's kinematic base on session.yaml's venue, with the
+console link (roplay.runtime.navigation.nav_link: status, inbox, taught places, the gate's stop), exactly as
+roplay.social.nav_lane.attach wires it in a voice process (M10). $ROPLAY_FAKE_NAV_SPEEDUP runs its clock faster.
 """
 
 from __future__ import annotations
@@ -20,6 +25,7 @@ import time
 from typing import Any, Dict, Optional, Tuple
 
 FAIL_ENV = "ROPLAY_FAKE_VOICE_FAIL"
+SPEEDUP_ENV = "ROPLAY_FAKE_NAV_SPEEDUP"
 STEP_S = 0.6  # between two start-up lines (the real ones take seconds; the UI check wants to see each)
 STEPS = ("arm", "eyes", "models")
 DETAIL = {"arm": "twin arm up (fake voice)", "eyes": "EyesProcess (fake)", "models": "stt / tts / brain loaded (fake)"}
@@ -34,8 +40,11 @@ def parse_fail(spec: Optional[str]) -> Tuple[Optional[str], int]:
 
 
 class FakeVoice:
-    def __init__(self, log_path: str, fail: Optional[str] = None):
+    def __init__(self, log_path: str, fail: Optional[str] = None, console: Any = None):
         self.log_path = log_path
+        self.console = console
+        self.argv: list = []
+        self.nav: Any = None  # the twin nav lane's link (nav_link.Lane) while a session with nav runs
         self.fail_at, self.fails_left = parse_fail(fail)
         self.running = False
         self.starts = 0
@@ -58,6 +67,7 @@ class FakeVoice:
                 self.running = False
                 return
             self.line(f"[voice] step    {sid} ok: {DETAIL.get(sid, 'ok')}")
+        self._nav_start()
         if not self._stop.wait(STEP_S):
             self.line("[voice] system  MUTED (waiting for Go on the console): listening, not answering")
             self.line(f"[voice] ready   listening, {STEP_S * (len(steps) + 1):.1f} s after start (fake voice)")
@@ -72,6 +82,7 @@ class FakeVoice:
             self._stop = threading.Event()
             self.running = True
             argv = list(args[1:])
+            self.argv = argv
             steps = [s for s in STEPS if s != "eyes" or "--eyes" in argv]
             steps = steps if "--arm" in argv else ["models"]
             self._t = threading.Thread(target=self._run, args=(steps,), name="fake_voice", daemon=True)
@@ -85,11 +96,35 @@ class FakeVoice:
     def stop(self) -> None:
         self._stop.set()
         self.running = False
+        if self.nav is not None:
+            self.nav.tools.stop("session ended")
+            self.nav.close()
+            self.nav = None
+
+    def _nav_start(self) -> None:
+        """The twin nav lane, as nav_lane.attach wires it with the console link (module doc)."""
+        env = self.console.session_env() if self.console is not None else {}
+        if env.get("ROPLAY_NAV") != "1" or "real" in self.argv:
+            return
+        from roplay.runtime.g2 import motion_gate
+        from roplay.runtime.g2.console import navdesk
+        from roplay.runtime.navigation import nav_link
+        from roplay.runtime.navigation.nav_tools import NavTools
+        from roplay.social import nav_lane
+
+        cfg = {"nav": dict(navdesk.nav_cfg(), speedup=float(os.environ.get(SPEEDUP_ENV) or 1.0))}
+        driver, venue = nav_lane.twin_driver(cfg)
+        places = nav_lane.venue_places(venue, cfg["nav"].get("place_aliases"))
+        nav_link.load_taught(places, env.get(nav_link.PLACES_ENV))
+        tools = NavTools(places, driver, on_done=lambda said: self.line(f"[voice] nav     said aside: {said!r}"))
+        self.nav = nav_link.Lane(tools, places.map_id, nav_link.status_path(), nav_link.inbox_path(),
+                                 gate=motion_gate.state).start()
+        self.line(f"[voice] social  nav: go_to / follow / remember_place offered; places: {', '.join(places.names())}")
 
 
 def install(console: Any, log_path: str, fail: Optional[str] = None) -> FakeVoice:
     """The console's voice process, brain check and home.py, faked (module doc)."""
-    fv = FakeVoice(log_path, fail if fail is not None else os.environ.get(FAIL_ENV))
+    fv = FakeVoice(log_path, fail if fail is not None else os.environ.get(FAIL_ENV), console)
     poll = console.health.poll
 
     def fake_poll(*a, **k) -> Dict[str, Any]:

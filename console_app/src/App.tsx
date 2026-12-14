@@ -30,6 +30,7 @@ function pageChunk(load: () => Promise<Record<string, unknown>>, name: string, f
 const Setup = pageChunk(() => import('./pages/setup/Setup'), 'Setup')
 const System = pageChunk(() => import('./pages/system/System'), 'System')
 const Factory = pageChunk(() => import('./pages/factory/Factory'), 'Factory')
+const Places = pageChunk(() => import('./pages/places/Places'), 'Places')
 // the command palette (M7): its own chunk (cmdk), loaded on the first Cmd-K, mounted only while open
 const PaletteChunk = pageChunk(() => import('./ui/Palette'), 'Palette', null)
 function PaletteHost() { return useStore(s => s.palette) ? <PaletteChunk /> : null }
@@ -40,7 +41,8 @@ interface Page { id: Screen; label: string; hint: string; Page: React.ComponentT
 /** The tabs, left to right; their keys are in lib/keymap.ts (PAGE_KEYS, with every other key). */
 export const PAGES: Page[] = [
   { id: 'Setup', label: 'Session', hint: 'One path to a session: robot ready, what & who, runs with, start (each with its fix)', Page: Setup },
-  { id: 'Operate', label: 'Live', hint: 'What the robot does now: the layout follows the task (talk, pick, gesture), with the cameras', Page: Operate, extra: SessionTag },
+  { id: 'Operate', label: 'Live', hint: 'What the robot does now: the layout follows the task (talk, pick, gesture, nav), with the cameras', Page: Operate, extra: SessionTag },
+  { id: 'Places', label: 'Places', hint: 'Where the robot can go: the map, the places (teach by clicking or by voice), hold to go, the step pad', Page: Places },
   { id: 'System', label: 'Robot', hint: 'Every setting the robot runs with; health, the speed-ramp checklist and the logs', Page: System },
   { id: 'Factory', label: 'Factory', hint: 'The skill factory\'s jobs, stage by stage, and the library of skills, objects and safety (Skills: K)', Page: Factory },
 ]

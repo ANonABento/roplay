@@ -6,6 +6,7 @@
    - a skill playing on the robot (the console's own Play: `homing` "playing X on the robot", its progress) → gesture;
    - the voice session's tool running (the conversation model's `arm`, from the `[voice] tool` lines): its name says
      the kind (TOOL_TASK: pick / place / fetch → pick, act → gesture);
+   - the session's base job (the nav lane's status, M10: go_to / follow) → nav;
    - otherwise a live session is a talk, or a pick when its scenario uses the arm (cleanup, fast food);
    - no session and nothing running → idle (the layout of the session picked next).
    A task that pushed a layout (pick, gesture) keeps it HOLD_MS after it ends, so a 2 s gesture between turns does not
@@ -13,14 +14,17 @@
 import type { Ev } from './events'
 import type { LayoutId } from './layouts'
 
-export type TaskKind = 'idle' | 'talk' | 'pick' | 'gesture'
+export type TaskKind = 'idle' | 'talk' | 'pick' | 'gesture' | 'nav'
 export interface Task { kind: TaskKind; label: string; pushed: boolean; detail?: string }
 
 /** A voice tool's name → the task it is (an unknown tool leaves the session's own kind). */
 export const TOOL_TASK: Record<string, TaskKind> = {
   pick: 'pick', place: 'pick', fetch: 'pick', put: 'pick', put_back: 'pick', bin: 'pick', give: 'pick', look: 'pick', grab: 'pick',
   act: 'gesture', gesture: 'gesture', rest: 'gesture', wave: 'gesture',
+  go_to: 'nav', follow: 'nav', remember_place: 'nav',
 }
+/** The kinds a running task pushes as its own layout. */
+const PUSHED: TaskKind[] = ['pick', 'gesture', 'nav']
 /** A pushed layout stays this long after its task ends (anti-flicker; a turn's gesture is ~2-4 s). */
 export const HOLD_MS = 6000
 
@@ -30,6 +34,7 @@ export interface TaskInput {
   homing: string | null  // the console's own job ("playing wave on the robot", "driving the arms to …")
   tool: string | null  // the voice tool running, as the conversation shows it ("fetch red can", "act wave")
   skill: string | null  // the console's skill play in progress (its gesture name)
+  nav?: string | null  // the session's base job (the nav lane: "go_to:shelf" / "follow")
 }
 
 const PLAYING = /^playing (.+) on the robot/
@@ -37,10 +42,11 @@ const PLAYING = /^playing (.+) on the robot/
 export function taskOf(i: TaskInput): Task {
   const playing = i.skill || (i.homing && PLAYING.exec(i.homing)?.[1]) || null
   if (playing) return { kind: 'gesture', label: `playing ${playing}`, pushed: true, detail: playing }
+  if (i.nav) return { kind: 'nav', label: i.nav.replace(/^go_to:/, 'driving to '), pushed: true, detail: i.nav }
   if (i.tool) {
     const [name, ...arg] = i.tool.split(' ')
     const kind = TOOL_TASK[name]
-    if (kind === 'pick' || kind === 'gesture') return { kind, label: i.tool, pushed: true, detail: arg.join(' ') || undefined }
+    if (PUSHED.includes(kind)) return { kind, label: i.tool, pushed: true, detail: arg.join(' ') || undefined }
   }
   if (i.sessionLive) return i.scenarioUsesArm ? { kind: 'pick', label: 'session: picks on the table', pushed: false } : { kind: 'talk', label: 'session: talking', pushed: false }
   return { kind: 'idle', label: 'no task', pushed: false }

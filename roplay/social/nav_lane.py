@@ -24,6 +24,7 @@ import logging
 import os
 from typing import Dict, Optional
 
+from roplay.runtime.navigation import nav_link
 from roplay.runtime.navigation.base_limits import Limits
 from roplay.runtime.navigation.nav_tools import NavTools, TwinDriver, nav_specs
 from roplay.runtime.navigation.places import PlaceMap
@@ -79,9 +80,14 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -
         driver, venue = twin_driver(cfg)
         places = places or venue_places(venue, n.get("place_aliases"))
     places = places or PlaceMap("session")
+    link = os.environ.get(nav_link.LINK_ENV, "").strip().lower() in ON  # the console runs this session (M10)
+    if link:  # taught places persist under the console's data (voice or console taught)
+        nav_link.load_taught(places, os.environ.get(nav_link.PLACES_ENV))
     brain = session.brain
     tools = NavTools(places, driver, on_done=brain.say_aside)
     wire(brain, tools, cfg)
+    if link:
+        session.nav_link = nav_link.start_for(tools, places.map_id, on_places=lambda: refresh_specs(brain, tools))
     reflex = session.reflex
     moving, on_trip = reflex.moving, reflex.on_trip
     reflex.moving = lambda: tools.job() is not None or moving()
@@ -100,6 +106,15 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -
                           if hasattr(driver, "base") else None, "places": places.names()}
     log.info("[voice] social  nav: go_to / follow / remember_place offered; places: %s", ", ".join(places.names()))
     return tools
+
+
+def refresh_specs(brain, tools: NavTools) -> None:
+    """A place taught or forgotten from the console: go_to's description lists the known places again (the enum
+    itself is read live: SocialToolBox.choices)."""
+    tb = brain.tb
+    new = nav_specs(tools.places)
+    tb.specs.update({k: v for k, v in new.items() if k in tb.specs})
+    tb.offered.update({k: v for k, v in new.items() if k in tb.offered})
 
 
 def wire(brain, tools: NavTools, cfg: Dict) -> None:

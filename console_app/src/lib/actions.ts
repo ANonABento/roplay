@@ -23,9 +23,9 @@ export const GROUPS: [ActionGroup, string][] = [
 
 /** Commands that move the robot or let it move (open the gate, drive the arms, start a session whose first step is
  *  RESET, play a skill). Only `motion` actions may send them, and only as a hold. */
-export const MOTION_CMDS = ['start', 'go', 'resume', 'reset', 'golive', 'skill_play', 'drive', 'station_go'] as const
+export const MOTION_CMDS = ['start', 'go', 'resume', 'reset', 'golive', 'skill_play', 'drive', 'station_go', 'nav_go', 'nav_follow'] as const
 /** Commands a palette action may send at once: they only make things safer, or move nothing. */
-export const SAFE_CMDS = ['stop', 'lease_take', 'lease_release', 'look_now'] as const
+export const SAFE_CMDS = ['stop', 'lease_take', 'lease_release', 'look_now', 'nav_stop'] as const
 export type MotionCmd = typeof MOTION_CMDS[number]
 export type SafeCmd = typeof SAFE_CMDS[number]
 /** Slot modes that move the robot or release motion (the rest of a slot's holds only end things). */
@@ -82,6 +82,9 @@ export interface ActionCtx {
   skills: Playable[]
   settings: { key: string; label: string }[]
   layouts?: { id: string; label: string; on: boolean }[]  // the Live layouts (M8): auto or a pinned one
+  /** The session's base (M10): each place with why a go would be refused (navmap.ts goBlock), follow's why, and
+   *  whether a base job runs (Stop base). Absent: no nav state heard. */
+  nav?: { places: { name: string; blocked: string | null }[]; follow: string | null; moving: boolean }
   mac?: boolean
 }
 
@@ -117,6 +120,8 @@ export function buildActions(c: ActionCtx): Action[] {
   out.push(mine ? { id: 'lease_release', label: 'Let go of control', group: 'robot', run: { kind: 'send', cmd: 'lease_release' }, blocked: null, keywords: ['lease'], hint: 'another page may then take it' }
     : { id: 'lease_take', label: c.lease.holder ? `Take control from ${c.lease.holder} (logged)` : 'Take control', group: 'robot', run: { kind: 'send', cmd: 'lease_take' }, blocked: lost ? 'no link to the robot' : null,
       keywords: ['lease', 'control'], hint: 'this page may then start and move the robot; STOP and PAUSE work from every page anyway' })
+  if (c.nav) out.push({ id: 'nav_stop', label: 'Stop the base', group: 'robot', run: { kind: 'send', cmd: 'nav_stop' }, keywords: ['nav', 'base', 'drive', 'halt'],
+    blocked: c.nav.moving ? null : 'the base has no job: nothing to stop', hint: 'stop the base job now (go to, follow); the arms are untouched' })
   out.push({ id: 'stop', label: 'STOP', group: 'robot', key: 'Esc', run: { kind: 'send', cmd: 'stop' }, blocked: null, keywords: ['halt', 'estop', 'emergency'],
     hint: 'halt all motion, latched; RESET (hold R) to go on (Esc does it whenever something moves)' })
 
@@ -143,12 +148,18 @@ export function buildActions(c: ActionCtx): Action[] {
     blocked: motionBlock(c) || p.why || (s.session.homing ? `busy: ${s.session.homing}` : null),
     hint: 'its newest twin rehearsal, as rehearsed; the robot checks it again (same spec, same manifest, at most 15 min old, its caps)' })
 
+  for (const p of c.nav?.places || []) out.push({ id: 'nav_go:' + p.name, label: `Go to ${p.name}`, group: 'motion', hold: true,
+    run: { kind: 'hold', cmd: 'nav_go', args: { place: p.name } }, keywords: ['nav', 'drive', 'base', 'place', p.name],
+    blocked: motionBlock(c) || p.blocked, hint: 'the session\'s base drives there (a 1 s hold; the robot checks it: gate open, the place known)' })
+  if (c.nav) out.push({ id: 'nav_follow', label: 'Follow me', group: 'motion', hold: true, run: { kind: 'hold', cmd: 'nav_follow', args: {} },
+    keywords: ['nav', 'base', 'person'], blocked: motionBlock(c) || c.nav.follow, hint: 'the base follows the person who asked, at a polite distance' })
+
   // ---- go to
   const nav: [string, string, string, string?, string[]?][] = [
     ['go:live', 'Live', 'live', 'L', ['operate', 'world', 'conversation']], ['go:session', 'Session', 'setup', 'S', ['setup', 'persona', 'scenario', 'preflight']],
     ['go:skillsets', 'Session → Skill sets', 'setup/skills', undefined, ['persona', 'scenario', 'allow']], ['go:skills', 'Skills (gestures and actions)', 'skills', 'K', ['library', 'bench', 'gesture', 'rehearse']],
     ['go:robot-settings', 'Robot → Settings', 'robot/settings', 'Y'], ['go:robot-health', 'Robot → Health, logs, ramp', 'robot/health', undefined, ['logs', 'ramp', 'faults']],
-    ['go:factory', 'Factory', 'factory', 'J', ['jobs']],
+    ['go:factory', 'Factory', 'factory', 'J', ['jobs']], ['go:places', 'Places', 'places', 'P', ['map', 'nav', 'navigation', 'teach', 'step pad']],
   ]
   for (const [id, label, to, key, kw] of nav) out.push({ id, label, group: 'navigate', key, run: { kind: 'goto', to }, blocked: null, hint: 'open ' + label, keywords: kw })
   // ---- view

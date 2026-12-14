@@ -90,3 +90,12 @@ def test_the_live_pages_own_classes_are_prefixed():
     assert bare and not {c for c in bare if c != "lv" and not c.startswith("lv-")}
     others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
     assert not bare & others
+
+
+def test_the_places_pages_own_classes_are_prefixed():
+    """pages/places/places.css (Places and the nav map, plan console_redesign_1213 M10) loads into the same page: every
+    class it defines on its own is pl-* (or the page root, .pl), and no other sheet styles them."""
+    bare = _bare(_read("pages/places/places.css"))
+    assert bare and not {c for c in bare if c != "pl" and not c.startswith("pl-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others

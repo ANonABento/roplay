@@ -5,14 +5,16 @@
      comes too; this one stays.
    - Then the task's own card: talk (phase, the last turn's latency, the gestures the brain was offered), pick (the item,
      the arm's step, the rehearsal's verdict, the last failure in the tool's own words, commands the arm refused),
-     gesture (the play's progress), or idle (what to do next).
+     gesture (the play's progress), nav (the base's job, how far, Stop base; M10), or idle (what to do next).
    Redrawn at most TASK_HZ (the conversation model is read, not subscribed); reads only what the page already has. */
 import { useState } from 'react'
 import { describe } from '../../lib/events'
 import { model, type Item } from '../../lib/conv'
 import { stickyRefusal, turnTimes, type Task } from '../../lib/task'
 import { armState } from '../../lib/arm'
-import { get, set, useStore } from '../../lib/store'
+import { get, goTo, set, useStore } from '../../lib/store'
+import { send } from '../../lib/link'
+import { jobLabel, laneState, progress } from '../../lib/navmap'
 import { LAYOUTS, type LayoutId } from '../../lib/layouts'
 import { FixButton } from '../../ui/Chrome'
 import { toggleDrawer } from '../../lib/chrome'
@@ -26,7 +28,7 @@ const msText = (x: number | null) => x == null ? '—' : `${x} ms`
 export function TaskCard({ task, layout }: { task: Task; layout: LayoutId }) {
   return <section className="lv-card" aria-label="The task" data-task={task.kind} data-layout={layout}>
     <Refusal />
-    {task.kind === 'talk' ? <Talk /> : task.kind === 'pick' ? <Pick task={task} /> : task.kind === 'gesture' ? <Gesture task={task} /> : <Idle layout={layout} />}
+    {task.kind === 'talk' ? <Talk /> : task.kind === 'pick' ? <Pick task={task} /> : task.kind === 'gesture' ? <Gesture task={task} /> : task.kind === 'nav' ? <Nav /> : <Idle layout={layout} />}
   </section>
 }
 
@@ -99,6 +101,22 @@ function Gesture({ task }: { task: Task }) {
       <div className="lv-prog" title="The plan's time played so far"><i style={{ width: `${(frac ?? 0) * 100}%` }} /></div>
       <Row k="progress">{p.state} · {f1(p.t_plan)} of {f1(p.duration_s)} s planned{p.n ? ` · tick ${p.k}/${p.n}` : ''}</Row>
     </> : <Row k="running">{task.detail || 'the voice\'s gesture'} (the voice session plays it; no tick progress is sent for it)</Row>}
+  </>
+}
+
+function Nav() {
+  const nav = useStore(s => s.nav)
+  const p = progress(nav, Date.now() / 1000)
+  return <>
+    <h3 className="lv-h">Nav<small>{nav?.live ? jobLabel(nav.job) : laneState(nav).why}</small></h3>
+    {p?.frac != null && <div className="lv-prog" title="Share of the way done, from where it began"><i style={{ width: `${p.frac * 100}%` }} /></div>}
+    {p && <Row k="progress">{p.dist != null ? `${p.dist.toFixed(2)} m to go` : 'no target'}{p.speed != null ? ` · ${p.speed.toFixed(2)} m/s` : ''}{p.secs != null ? ` · ${p.secs.toFixed(0)} s` : ''}</Row>}
+    {nav?.target && <Row k="to">{nav.target.name}</Row>}
+    {nav?.last && <Row k="last"><span className={nav.last.status === 'done' ? '' : nav.last.status === 'stopped' ? 'lv-twarn' : 'lv-tbad'}>{jobLabel(nav.last.job)} · {nav.last.status}{nav.last.why ? `: ${nav.last.why}` : ''}</span></Row>}
+    <div className="lv-refa">
+      <button className="lv-btn" data-act="nav-stop" disabled={!nav?.live || !nav.job} title="Stop the base now (any page). PAUSE stops it too" onClick={() => send({ cmd: 'nav_stop' })}>■ Stop base</button>
+      <button className="lv-btn" onClick={() => goTo('places')}><kbd>P</kbd> Places</button>
+    </div>
   </>
 }
 

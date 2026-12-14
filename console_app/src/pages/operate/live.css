@@ -14,6 +14,9 @@
 .lv-seg button.on{background:var(--b3);color:var(--t0)}
 
 .lv-side{min-width:0}
+/* the big pane: the world, or the nav map over it (the world stays mounted: no reload when the layout changes back) */
+.lv-main{position:relative;width:100%;height:100%}
+.lv-over{position:absolute;inset:0;display:flex;padding:6px;background:var(--b0);z-index:30}  /* over the world's own corner menus */
 .lv-card{flex:none;max-height:45%;overflow:auto;background:var(--b2);border:1px solid var(--l1);border-radius:6px;padding:8px 10px;color:var(--t0);
   font:12px/1.4 Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:4px}
 .lv-h{margin:0;font:600 13px Inter,system-ui,sans-serif;display:flex;align-items:baseline;gap:8px}

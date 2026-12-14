@@ -786,7 +786,7 @@ PALETTE_STATE = r"""(() => {
     toasts: [...document.querySelectorAll('.cx-toast')].map(t => t.textContent),
   };
 })()"""
-KEYS_CDP = {"Enter": ("Enter", "Enter", 13), "Escape": ("Escape", "Escape", 27)}
+KEYS_CDP = {"Enter": ("Enter", "Enter", 13), "Escape": ("Escape", "Escape", 27), " ": (" ", "Space", 32)}
 
 
 async def key(c: "Cdp", k: str, hold_s: float = 0.0, ctrl: bool = False) -> None:
@@ -1006,6 +1006,119 @@ async def check_live(port: int, cdp: int, out: str, log_path: str, start_fake) -
     return problems
 
 
+PLACES_STATE = r"""(() => ({
+  lane: document.querySelector('.pl-lane')?.dataset.laneWord || null,
+  places: [...document.querySelectorAll('.pl-place')].map(e => e.dataset.place + ':' + e.querySelector('.pl-kind').textContent),
+  sel: document.querySelector('.pl-place.on')?.dataset.place || null,
+  job: document.querySelector('[data-job]')?.dataset.job ?? null,
+  last: [...document.querySelectorAll('.pl-row')].map(r => r.textContent).find(t => t.startsWith('last')) || null,
+  go: document.querySelector('[data-act=nav-go]')?.getAttribute('aria-disabled') || null,
+  goWhy: document.querySelector('[data-why=go]')?.textContent || null,
+  follow: document.querySelector('[data-act=nav-follow]')?.getAttribute('aria-disabled') || null,
+  layout: document.querySelector('.lv')?.dataset.layout || null,
+  task: document.querySelector('.lv-task')?.textContent || null,
+  card: document.querySelector('.lv-card')?.dataset.task || null,
+  over: !!document.querySelector('.lv-over canvas'),
+  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || (document.querySelector('.cx-pause.live') ? 'pause' : null),
+  owner: document.querySelector('.cx-owner')?.textContent || null,
+  toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
+}))()"""
+
+
+async def check_places(port: int, cdp: int, out: str) -> list:
+    """M10 on the fake console (--fake-voice with Navigation on: the real twin nav lane, NavTools on the twin base, its
+    console link): Places with no session (the venue's stations, a place taught by a click and a drag on the map, the
+    hold greyed with why); a social session started and GO'd -> the lane live; a held go -> the base drives, the job
+    shows, the owner chip says nav; Live switches to the Nav layout (the map over the world) with the nav card; Stop
+    base stops it; a second go, then PAUSE -> stopped by the gate, said on Places."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            set_gate("start")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#places")
+            await asyncio.sleep(0.5)
+            for k, v in SESSION_PICKS.items():
+                await c.ev(f"localStorage.setItem({json.dumps(k)}, {json.dumps(json.dumps(v))})")
+            await c.ev("location.reload()")
+            v, _ = await c.until(PLACES_STATE, lambda v: v and len(v.get("places") or []) >= 6, 10, 0.2)
+            want(v and v["lane"] == "no session" and {"shelf:station", "trash:station"} <= set(v["places"]),
+                 "no session: the venue's stations, the base 'no session' (Navigation is on)", v and (v["lane"], v["places"]))
+            want(v and v["go"] == "true" and "pick a place" not in (v["goWhy"] or "") and v["goWhy"], "the hold is greyed with why", v and v["goWhy"])
+            # teach by the map: press on the floor, drag to aim, release; name it; save
+            box = await c.ev("(() => { const r = document.querySelector('.pl-cv').getBoundingClientRect(); return [r.left, r.top, r.width, r.height] })()")
+            x, y = box[0] + box[2] * 0.42, box[1] + box[3] * 0.62
+            await c.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+            await c.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=1)
+            for i in range(1, 6):
+                await c.call("Input.dispatchMouseEvent", type="mouseMoved", x=x - 8 * i, y=y, button="left")
+            await c.call("Input.dispatchMouseEvent", type="mouseReleased", x=x - 40, y=y, button="left", clickCount=1)
+            await asyncio.sleep(0.3)
+            await c.click("document.querySelector('#pl-name')")
+            await c.call("Input.insertText", text="Window")
+            await c.shot(f"places_teach_{w}x{h}")
+            await c.click("document.querySelector('[data-act=teach-map]')")
+            v, dt = await c.until(PLACES_STATE, lambda v: "window:taught" in (v.get("places") or []), 4)
+            want(dt is not None, "a place taught by a click and a drag on the map (no session: the console saves it)", v.get("places"))
+            await c.click("document.querySelector('#pl-name')")
+            await c.call("Input.insertText", text="the Shelf")
+            nb = await c.ev("document.querySelector('[data-act=teach-map]').disabled")
+            want(nb is True, "a venue station's name can't be taught", nb)
+            await c.ev("(() => { const i = document.querySelector('#pl-name'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', {bubbles: true})) })()")
+            await c.shot(f"places_nosession_{w}x{h}")
+            # a social session (twin), GO
+            await c.click("document.querySelector('.cx-pri[data-primary=start_session]')")
+            v, _ = await c.until(PLACES_STATE, lambda v: v.get("primary") == "go", 20, 0.2)
+            want(v.get("primary") == "go", "Start session -> Ready", v.get("primary"))
+            await c.press("document.querySelector('.cx-pri[data-primary=go]')", 1.3)
+            await asyncio.sleep(0.5)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#places")
+            v, dt = await c.until(PLACES_STATE, lambda v: v and v.get("lane") == "idle", 10, 0.2)
+            want(dt is not None and "window:taught" in v["places"], "the session's twin nav lane is live, with the taught place loaded", v and (v["lane"], v["places"]))
+            await c.click("document.querySelector('.pl-place[data-place=trash]')")
+            v, _ = await c.until(PLACES_STATE, lambda v: v.get("sel") == "trash" and v.get("go") == "false", 3)
+            want(v.get("go") == "false", "a place selected, gate open: the hold may go", (v.get("sel"), v.get("goWhy")))
+            await c.click("document.querySelector('[data-act=nav-go]')")  # a tap: nothing
+            await asyncio.sleep(0.8)
+            v = await c.ev(PLACES_STATE)
+            want(not v.get("job"), "a tap of the hold sends nothing", v.get("job"))
+            await c.press("document.querySelector('[data-act=nav-go]')", 1.3)
+            v, dt = await c.until(PLACES_STATE, lambda v: v.get("job") == "go_to:trash", 4, 0.1)
+            want(dt is not None, "hold 1 s: the base drives (the job on Places)", v.get("job"))
+            v, _ = await c.until(PLACES_STATE, lambda v: "nav" in (v.get("owner") or ""), 3)
+            want("nav" in (v.get("owner") or ""), "the owner chip: nav", v.get("owner"))
+            await asyncio.sleep(1.0)
+            await c.shot(f"places_driving_{w}x{h}")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#live")
+            v, dt = await c.until(PLACES_STATE, lambda v: v and v.get("layout") == "nav", 6, 0.2)
+            want(dt is not None and v["over"] and v["card"] == "nav", "Live: the Nav layout, the map over the world, the nav card", v and {k: v.get(k) for k in ("layout", "task", "card", "over")})
+            await c.shot(f"live_nav_{w}x{h}")
+            await c.click("document.querySelector('.lv-card [data-act=nav-stop]')")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#places")
+            v, dt = await c.until(PLACES_STATE, lambda v: v and not v.get("job") and "stopped" in (v.get("last") or ""), 6, 0.2)
+            want(dt is not None, "Stop base: the job ends, 'stopped'", v and v.get("last"))
+            await c.click("document.querySelector('.pl-place[data-place=window]')")
+            await c.press("document.querySelector('[data-act=nav-go]')", 1.3)
+            v, dt = await c.until(PLACES_STATE, lambda v: v.get("job") == "go_to:window", 4, 0.1)
+            want(dt is not None, "a go to the taught place", v.get("job"))
+            await key(c, " ")  # PAUSE
+            v, dt = await c.until(PLACES_STATE, lambda v: not v.get("job") and "PAUSE" in (v.get("last") or ""), 5, 0.1)
+            want(dt is not None, "PAUSE stops the base (the gate, below the tools)", v.get("last"))
+            v = await c.ev(PLACES_STATE)
+            want(v.get("go") == "true" and "PAUSED" in (v.get("goWhy") or ""), "paused: the hold is greyed, 'PAUSED: resume first'", v.get("goWhy"))
+            await c.shot(f"places_paused_{w}x{h}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -1020,6 +1133,7 @@ def main() -> int:
     ap.add_argument("--skillsets", action="store_true", help="skill sets: Session drawer, add, not watched, refusal toast (M6b)")
     ap.add_argument("--palette", action="store_true", help="the Cmd-K palette and the keymap, with real key presses (M7)")
     ap.add_argument("--live", action="store_true", help="task-driven Live layouts, the sticky refusal card, cameras (M8, fake_live)")
+    ap.add_argument("--places", action="store_true", help="Places + the Nav layout: teach on the map, hold to go, stop, PAUSE (M10, twin nav lane)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -1040,6 +1154,11 @@ def main() -> int:
     if a.session:  # a fake voice process walks Start session's steps, failing once at the arm (a retry passes)
         cmd.append("--fake-voice")
         env["ROPLAY_FAKE_VOICE_FAIL"] = "arm:1"
+    if a.places:  # Navigation on: the fake voice runs the real twin nav lane (its clock 2x: a drive takes seconds)
+        cmd.append("--fake-voice")
+        env["ROPLAY_FAKE_NAV_SPEEDUP"] = "2"
+        with open(os.path.join(tmp, "console.json"), "w") as f:
+            json.dump({"nav": "on"}, f)
     start = lambda: subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd],  # noqa: E731
                                      env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     con = start()
@@ -1061,7 +1180,8 @@ def main() -> int:
         def start_fake() -> None:  # fake_live: the arm status, the voice log's tools (a refused and a failed one), a look
             fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_live", "--log", os.path.join(tmp, "live.log"),
                                            "--data", tmp], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        problems = asyncio.run(check_live(port, cdp, a.out, os.path.join(tmp, "live.log"), start_fake) if a.live else
+        problems = asyncio.run(check_places(port, cdp, a.out) if a.places else
+                               check_live(port, cdp, a.out, os.path.join(tmp, "live.log"), start_fake) if a.live else
                                check_palette(port, cdp, a.out) if a.palette else check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
                                check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
                                else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))

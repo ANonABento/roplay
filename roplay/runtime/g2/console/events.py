@@ -40,7 +40,7 @@ log = logging.getLogger("roplay.console")
 KINDS = ("refusal", "command", "state", "owner", "lease", "fault")
 RECENT_N = 200  # events a page is handed when it connects (its Activity drawer's first screen)
 DAY_DIR = "events"  # $ROPLAY_DATA/events/YYYYMMDD.jsonl
-ARG_KEYS = ("key", "value", "persona", "scenario", "arm", "name", "station", "id", "run", "force")  # command args kept
+ARG_KEYS = ("key", "value", "persona", "scenario", "arm", "name", "station", "id", "run", "force", "place", "job")  # command args kept
 ARG_MAX = 80  # characters of one kept argument
 
 
@@ -114,7 +114,8 @@ SCRIPT_RX = re.compile(r"\.py$")
 
 
 def owner_of(homing: Optional[str], active: Optional[str], session_live: bool, gate_open: bool,
-             looking: Optional[str] = None, lock_owner: Optional[str] = None) -> Dict[str, str]:
+             looking: Optional[str] = None, lock_owner: Optional[str] = None,
+             nav_job: Optional[str] = None) -> Dict[str, str]:
     """{kind, label}: what moves (or is about to move) the robot. kind: none / session / skill / drive / reset /
     check / pose / look / script. The console's own jobs first (it knows them), then a motion loop reporting itself
     (motion_gate.activity: the voice session's arm, a script run over ssh), then whoever holds the one-mover lock."""
@@ -126,6 +127,8 @@ def owner_of(homing: Optional[str], active: Optional[str], session_live: bool, g
         return {"kind": "console", "label": homing}
     if looking:
         return {"kind": "look", "label": "LOOK NOW"}
+    if nav_job:  # the session's base (navdesk.py: "go_to:shelf" / "follow")
+        return {"kind": "nav", "label": "nav: " + nav_job.replace("go_to:", "go to ")}
     if active:
         if session_live:
             return {"kind": "session", "label": f"session ({SCRIPT_RX.sub('', active)})"}
@@ -140,10 +143,10 @@ def owner_of(homing: Optional[str], active: Optional[str], session_live: bool, g
 # ---- which page may command (Q4: a lease with force-take; STOP and PAUSE from every page)
 # any page, any time (acknowledging or shelving a fault only changes what the pages show, never the robot)
 FREE_CMDS = frozenset({"hb", "stop", "pause", "end", "lease_take", "lease_release", "fault_ack", "fault_shelve",
-                       "fault_unshelve"})
+                       "fault_unshelve", "nav_stop"})
 # move or start, or change the robot's own safety layer (the guided clear, contact detection on / off: M4)
 LEASED_CMDS = frozenset({"start", "go", "resume", "reset", "golive", "drive", "skill_play", "look_now", "fault_clear",
-                         "contact_set"})
+                         "contact_set", "nav_go", "nav_follow"})
 
 
 class Lease:

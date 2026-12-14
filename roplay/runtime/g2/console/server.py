@@ -54,6 +54,8 @@ from roplay.runtime.g2.console.flow import ERROR, READY, STARTING, VOICE_STEPS, 
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
 from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS
+from roplay.runtime.navigation import nav_link
+from roplay.runtime.g2.console import navdesk
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -129,7 +131,8 @@ LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~
 SPEEDS = ("operator", "near")
 READY_PLANS = ("off", "on")  # ready plans (roplay.runtime.g2.ready_plans): off until the robot's eyes can name a kept frame
 NAV_SPEED_ENV = "ROPLAY_NAV_SPEED"  # the base speed a session's nav lane drives at (roplay.social.nav_lane.nav_limits)
-SETTINGS = {"speed": "operator", "ready_plans": "off", "nav_speed": NAV_DEFAULT, "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+NAV_MODES = ("off", "on")  # the social session's base tools (go_to / follow / remember_place; session.yaml nav, $ROPLAY_NAV)
+SETTINGS = {"speed": "operator", "ready_plans": "off", "nav": "off", "nav_speed": NAV_DEFAULT, "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
@@ -142,6 +145,9 @@ SETTING_INFO = {
                       "console with the e-stop; near: the slow NEAR caps"},
     "ready_plans": {"label": "Ready plans", "applies": [NEXT_SESSION], "choices": list(READY_PLANS),
                     "help": "pre-planned picks (cleanup, real arm): off until the eyes can name a kept frame"},
+    "nav": {"label": "Navigation (base tools in the session)", "applies": [NEXT_SESSION], "choices": list(NAV_MODES),
+            "help": "on: a social session offers go_to / follow / remember_place and Places can send the base "
+                    "(twin base; the real robot has no base driver yet: robot-day N3 / N7)"},
     "nav_speed": {"label": "Base speed (navigation)", "applies": [NEXT_SESSION], "choices": list(NAV_SPEEDS),
                   "help": f"ceiling: our base ceiling; vendor: the vendor's navigation speed (${NAV_SPEED_ENV})"},
     "start_pose": {"label": "Start pose", "applies": [NOW], "help": "START checks the arms are there; RESET drives them there"},
@@ -486,6 +492,7 @@ class Console:
         self.watched: Optional[Tuple[Any, ...]] = None  # (gate, session state) last seen by watch()
         # the robot's own faults as alarms (faultdesk.py / faults.py, plan M3): fed by the feed's health as it arrives
         self.faults = faultdesk.FaultDesk(self)
+        self.navdesk: Optional[navdesk.NavDesk] = None  # Places and the nav task (navdesk.py, M10): installed with the app
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
@@ -590,7 +597,9 @@ class Console:
                 await self.emit("state", what="session", was=was[1], now=self.flow.state,
                                 why=(err or {}).get("why") if isinstance(err, dict) else None)
         lock = motion_gate.owner() if not (self.homing or gate["active"]) else None
-        own = events.owner_of(self.homing, gate["active"], self.session is not None, st is None, self.looking_now, lock)
+        nav = self.navdesk.job() if self.navdesk is not None else None
+        own = events.owner_of(self.homing, gate["active"], self.session is not None, st is None, self.looking_now, lock,
+                              nav_job=nav)
         if own != self.owner:
             was_o, self.owner = self.owner, own
             await self.emit("owner", owner=own, was=was_o)
@@ -749,6 +758,8 @@ class Console:
                 out["ready_plans"] = d["ready_plans"]
             if d.get("nav_speed") in NAV_SPEEDS:
                 out["nav_speed"] = d["nav_speed"]
+            if d.get("nav") in NAV_MODES:
+                out["nav"] = d["nav"]
             for k in ("local_model", "edge_model"):
                 if isinstance(d.get(k), str) and len(d[k]) < 200:
                     out[k] = d[k]
@@ -921,6 +932,9 @@ class Console:
             elif k == "ready_plans":
                 if v not in READY_PLANS:
                     return await self.refuse(ws, cmd, f"ready_plans is one of {', '.join(READY_PLANS)}")
+            elif k == "nav":
+                if v not in NAV_MODES:
+                    return await self.refuse(ws, cmd, f"nav is one of {', '.join(NAV_MODES)}")
             elif k == "nav_speed":
                 if v not in NAV_SPEEDS:
                     return await self.refuse(ws, cmd, f"nav_speed is one of {', '.join(NAV_SPEEDS)}")
@@ -1393,8 +1407,11 @@ class Console:
         return s if s in ("1.7b", "0.6b") else "1.7b"
 
     def session_env(self) -> Dict[str, str]:
-        """What a session reads from its environment rather than its arguments (the nav lane's base speed)."""
-        return {NAV_SPEED_ENV: self.settings.get("nav_speed") or NAV_DEFAULT}
+        """What a session reads from its environment rather than its arguments: the nav lane on / off, its base speed,
+        and its link to this console (navdesk.py: the status / inbox files, the taught places' root)."""
+        on = self.settings.get("nav") == "on"
+        return {NAV_SPEED_ENV: self.settings.get("nav_speed") or NAV_DEFAULT, "ROPLAY_NAV": "1" if on else "0",
+                nav_link.LINK_ENV: "1", nav_link.PLACES_ENV: os.path.join(self.data, navdesk.PLACES_DIR)}
 
     def live_sh(self, *args: str):
         # 180 s: switching the voice model restarts the TTS sidecar (its start waits up to 120 s)
@@ -1978,6 +1995,11 @@ class Console:
             await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
+        if self.navdesk is not None:
+            try:
+                await self.post(ws, json.dumps(self.navdesk.view()))
+            except Exception:  # noqa: BLE001 -- (the nav desk's loop sends it again within a second)
+                pass
         first = not self.clients
         self.clients.add(ws)
         self.feed.pages = len(self.clients)
@@ -2124,6 +2146,8 @@ class Console:
             return await skillview.edit_cmd(self, ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
+        if cmd in ("nav_go", "nav_follow", "nav_stop", "place_teach", "place_forget") and self.navdesk is not None:
+            return await self.navdesk.command(ws, m)  # Places / the nav task (navdesk.py): the base via the nav lane
         if cmd == "look_now":
             return await self.look_now(ws, m)
         if cmd == "skill_play":  # the bench's Play on robot: a rehearsed skill run, the way DRIVE runs (console/bench.py)
@@ -2303,10 +2327,12 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
 
     bench.install(app, c, origin_ok)
     skillview.install(app)  # the persona x scenario skill sets (GET; edits are the skillset_edit command)
+    navdesk.install(app, c)  # Places and the nav task: /nav/map, the lane's status to every page (M10)
 
     async def start(app):
         c.boot_gate()
-        app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop, c.arm_loop)]
+        app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop, c.arm_loop,
+                                                          c.navdesk.loop)]
 
     async def stop(app):
         for t in app["tasks"]:

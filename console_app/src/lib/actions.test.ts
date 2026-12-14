@@ -8,7 +8,8 @@ const ctx = (safety: SafetyState, extra: Partial<ActionCtx> = {}): ActionCtx => 
   safety, fault: false, start: { cmd: { cmd: 'golive', persona: 'mateo', scenario: 'social' } }, retry: false,
   lease: { me: 'p1', holder: 'p1' }, looking: null,
   skills: [{ skill: 'gesture/wave', name: 'wave', run: 'r1', why: null }, { skill: 'gesture/bow', name: 'bow', run: 'r2', why: 'rehearsed 20 min ago (at most 15): rehearse again (Skills)' }],
-  settings: [{ key: 'speed', label: 'Speed mode' }], layouts: [{ id: 'auto', label: 'Auto', on: true }, { id: 'pick', label: 'Pick', on: false }], ...extra,
+  settings: [{ key: 'speed', label: 'Speed mode' }], layouts: [{ id: 'auto', label: 'Auto', on: true }, { id: 'pick', label: 'Pick', on: false }],
+  nav: { places: [{ name: 'shelf', blocked: null }, { name: 'trash', blocked: 'PAUSED: resume first (hold Space)' }], follow: 'no person tracker', moving: false }, ...extra,
 })
 // every state the robot can be in, as the safety tests list them
 const STATES: SafetyState[] = [
@@ -116,5 +117,29 @@ describe('the palette opens on something harmless', () => {
     const o = ordered(buildActions(ctx(S(['start', 'x']))))
     expect(o[0].id).not.toBe('stop')
     expect(o.findIndex(a => a.id === 'stop')).toBeGreaterThan(0)
+  })
+})
+
+describe('the base in the palette (M10): go to a place is a held, server-checked command', () => {
+  const s = S(null, { live: true })
+  it('Go to <place> and Follow me sit in the danger zone as holds; Stop the base is a safe send', () => {
+    const go = byId(s, 'nav_go:shelf')!
+    expect(go).toMatchObject({ group: 'motion', hold: true, run: { kind: 'hold', cmd: 'nav_go', args: { place: 'shelf' } }, blocked: null })
+    expect(movesRobot(go)).toBe(true)
+    expect(byId(s, 'nav_go:trash')!.blocked).toMatch(/PAUSED/)
+    expect(byId(s, 'nav_follow')!.blocked).toMatch(/tracker/)
+    const stop = byId(s, 'nav_stop')!
+    expect(stop).toMatchObject({ group: 'robot', run: { kind: 'send', cmd: 'nav_stop' } })
+    expect(stop.blocked).toMatch(/nothing to stop/)
+    expect(byId(s, 'nav_stop', { nav: { places: [], follow: null, moving: true } })!.blocked).toBeNull()
+  })
+  it('another page\'s control blocks the go, never the stop', () => {
+    const other = { lease: { me: 'p2', holder: 'p1' } }
+    expect(byId(s, 'nav_go:shelf', other)!.blocked).toMatch(/has control/)
+    expect(byId(s, 'nav_stop', { ...other, nav: { places: [], follow: null, moving: true } })!.blocked).toBeNull()
+  })
+  it('no nav state heard: no base actions', () => {
+    expect(byId(s, 'nav_stop', { nav: undefined })).toBeUndefined()
+    expect(byId(s, 'nav_go:shelf', { nav: undefined })).toBeUndefined()
   })
 })

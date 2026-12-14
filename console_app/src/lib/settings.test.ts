@@ -24,7 +24,7 @@ describe('the Running-with strip', () => {
     speedText: '1.50', contact: { enabled: true, sensitivity: 2, checkout_timeout_ms: 10 }, contactInfo: INFO, who: 'social / mateo',
   })
   it('always shows every setting the session runs with, each pointing at its control', () => {
-    expect(chips.map(c => c.key)).toEqual(['speed', 'contact', 'ready_plans', 'nav_speed', 'start_pose', 'brain', 'who'])
+    expect(chips.map(c => c.key)).toEqual(['speed', 'contact', 'ready_plans', 'nav', 'nav_speed', 'start_pose', 'brain', 'who'])
     for (const c of chips.filter(c => c.key !== 'who')) expect(c.to).toBe('robot/settings/' + c.key)
     expect(chips.find(c => c.key === 'who')!.to).toBe('setup')
   })
@@ -36,7 +36,7 @@ describe('the Running-with strip', () => {
   })
   it('an unknown value shows as ?, not as a default', () => {
     expect(runningWith({ settings: {}, info: null, speedText: null, contact: null, contactInfo: null, who: null }).map(c => c.value))
-      .toEqual(['?', 'no read-back', '?', '?', '?', '?', 'none picked'])
+      .toEqual(['?', 'no read-back', '?', '?', '?', '?', '?', 'none picked'])
   })
 })
 

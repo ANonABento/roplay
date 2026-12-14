@@ -56,6 +56,7 @@ export function runningWith(x: StripInput): Chip[] {
     set('speed', 'speed', (S.speed || '?') + (x.speedText ? ' ' + x.speedText : ''), x.speedText ? ' rad/s (the cap the arm runs under now)' : ''),
     { key: 'contact', label: 'contact', value: cv.text, level: cv.level, title: cv.title + '. Click: Robot → Settings', to: 'robot/settings/contact' },
     set('ready_plans', 'ready', S.ready_plans || '?'),
+    set('nav', 'nav', S.nav || '?'),
     set('nav_speed', 'base', S.nav_speed || '?'),
     set('start_pose', 'pose', S.start_pose || '?'),
     set('brain', 'brain', S.brain || '?'),

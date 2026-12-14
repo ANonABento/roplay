@@ -49,6 +49,7 @@ worker.onmessage = e => {
     case 'lease': set({ lease: { holder: m.holder ?? null, pages: m.pages || [] } }); break
     case 'faults': set({ faults: m }); break  // the robot's faults as alarms (faults.ts)
     case 'skillsets': set({ skillsetsN: get().skillsetsN + 1 }); break  // a skill set changed (skills.ts): read it again
+    case 'nav': set({ nav: m }); break  // the session's nav lane (navmap.ts, M10)
   }
   tickLost()
 }

@@ -17,6 +17,7 @@ export const PAGE_KEYS: Record<Screen | 'Skills', { key: string; alias?: string;
   Setup: { key: 's', label: 'Session' },
   Operate: { key: 'l', alias: 'o', label: 'Live' },
   Skills: { key: 'k', label: 'Skills (Factory → Library)' },
+  Places: { key: 'p', label: 'Places (map, places, go to, the step pad)' },
   System: { key: 'y', label: 'Robot' },
   Factory: { key: 'j', label: 'Factory' },
 }
@@ -41,6 +42,7 @@ export const KEYMAP: KeyDef[] = [
   { keys: ['t'], what: 'Conversation: chat / full trace', scope: 'Operate', group: 'Live' },
   { keys: ['c'], what: 'Show / hide the cameras', scope: 'Operate', group: 'Live' },
   { keys: ['0'], what: 'Reset this layout\'s pane sizes', scope: 'Operate', group: 'Live' },
+  { keys: ['n'], what: 'Teach a new place: click the map (drag to aim), then name it', scope: 'Places', group: 'Places' },
   { keys: ['f'], what: 'Follow logs', scope: 'System', group: 'Robot' },
   { keys: ['v'], what: 'Log level: All, Warn+, Errors', scope: 'System', group: 'Robot' },
   { keys: ['x'], what: 'Export logs', scope: 'System', group: 'Robot' },

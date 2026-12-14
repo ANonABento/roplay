@@ -52,7 +52,10 @@ function Corner({ onOpen }: { onOpen: () => void }) {
   </button>
 }
 
-function BigMap({ onClose }: { onClose: () => void }) {
+/** The map with the step pad's step and the odometry stations, embedded (Places → Step pad): no close button. */
+export function StepMap() { return <BigMap /> }
+
+function BigMap({ onClose }: { onClose?: () => void }) {
   const cv = useRef<HTMLCanvasElement>(null)
   const [range, setRange] = useState<number>(() => +prefs.get('navr', 6))
   const { stations, boot } = useMap(cv, range, true)
@@ -70,7 +73,7 @@ function BigMap({ onClose }: { onClose: () => void }) {
     <div className="ph"><h2>Map</h2><div className="tools">
       <Seg value={String(range) as '3' | '6' | '12'} onChange={v => { setRange(+v); prefs.set('navr', +v) }} title="Range shown" options={[['3', '3 m'], ['6', '6 m'], ['12', '12 m']]} />
       <button className={'tg hit' + (odom ? ' on' : '')} onClick={toggleOdom} title="Base position, trail and stations from odometry. Off by default: reading it costs the robot ~5 % of a core (TF)">Odometry</button>
-      <button className="ghost hit" onClick={onClose} title="Close (M or Esc)">×</button>
+      {onClose && <button className="ghost hit" onClick={onClose} title="Close (M or Esc)">×</button>}
     </div></div>
     <div className="navcv"><canvas ref={cv} />
       <span className="simtag">front {feed.fps('lidar_f').toFixed(0)} Hz · back {feed.fps('lidar_b').toFixed(0)} Hz · {pts} pts{self.some(v => v == null) ? ' · own body NOT filtered (no joints)' : ''}{o ? ` · odom x ${o.x.toFixed(2)} y ${o.y.toFixed(2)}` : ''}</span></div>

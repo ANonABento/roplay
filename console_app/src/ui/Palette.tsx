@@ -18,6 +18,7 @@ import { buildActions, GROUPS, isHold, matchScore, playables, type Action, type 
 import { paletteLabel } from '../lib/keymap'
 import { LAYOUTS, LAYOUT_IDS, validPin } from '../lib/layouts'
 import { pinLayout } from '../lib/layoutpin'
+import { goBlock } from '../lib/navmap'
 import { get3, setStrip } from '../world/store3'
 import { HOLD_MS } from './HoldButton'
 import './palette.css'
@@ -65,6 +66,7 @@ export function Palette() {
   // what the actions read: the safety state, the lease, a running look, the settings' names (redrawn on their change)
   const gate = useStore(s => s.gate), lost = useStore(s => s.lost), session = useStore(s => s.session), lease = useStore(s => s.lease), me = useStore(s => s.page)
   const info = useStore(s => s.setup.info) as Record<string, { label: string }> | undefined, faults = useStore(s => s.faults), pin = validPin(useStore(s => s.layoutPin))
+  const nav = useStore(s => s.nav)
   const [skills, setSkills] = useState<Playable[]>([])
   const [q, setQ] = useState('')
   const [value, setValue] = useState('')
@@ -80,8 +82,10 @@ export function Palette() {
       lease: { me, holder: lease?.holder ?? null }, looking: (session.looking_now as string | null | undefined) || null, skills,
       settings: [...Object.entries(info || {}).map(([key, v]) => ({ key, label: v.label })), { key: 'contact', label: 'Contact detection (vendor)' }],
       layouts: [{ id: 'auto', label: 'Auto (the task sets it)', on: !pin }, ...LAYOUT_IDS.map(id => ({ id, label: LAYOUTS[id].label, on: pin === id }))],
+      nav: nav ? { places: nav.places.map(p => ({ name: p.name, blocked: goBlock({ nav, gate, homing: session.homing || null, linkLost: lost, place: p.name }) })),
+        follow: goBlock({ nav, gate, homing: session.homing || null, linkLost: lost, place: null, follow: true }), moving: !!(nav.live && nav.job) } : undefined,
     })
-  }, [gate, lost, session, lease, me, info, skills, faults, pin])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gate, lost, session, lease, me, info, skills, faults, pin, nav])  // eslint-disable-line react-hooks/exhaustive-deps
   const byValue = useMemo(() => new Map(actions.map(a => [a.id, a])), [actions])
   const sel = byValue.get(value)
   // cmdk picks the first match when the text changes, not when rows arrive later (the bench status): then pick the best
