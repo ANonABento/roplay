@@ -655,6 +655,19 @@ All of this is twin and fake-data work. The robot checks (dead-man from the new 
   episodes yet), plots (joint speed against the cap), several timelines (wall clock vs the arm's own clock: a pick's events
   are placed by wall clock from the log's start, the arm by its own), a link to a time (`?t=`).
 
+**Done 12-14 (chain step polish: the Mac's dogfood findings; report `~/roplay_agents/console_polish_REPORT.md`):**
+- `090c7b3` items 1-8: chips never cut a word (whole-word forms per chip + a priority, `lib/fit.ts` / `ui/useFit.tsx`;
+  Running-with on its own row; the UI check fails on a cut chip at every size); "Setup" / "Go live" wording; a stale fault
+  report is NO DATA (the last report rides the 1 Hz health message as `faults_at`); one refusal in one place (no toast
+  for what Live's sticky card shows); toasts docked where no control is (the world's top-left on Live, bottom-left
+  elsewhere; a refusal toast closes on this page's next command or after 8 s); plain labels with units, "—" for unknown;
+  skill cards unavailable in context grey with their real reason (`rest` needs a saved start pose; the catalog follows
+  the console's Navigation setting); Rally counts (this rally's hits, best today, returns / balls today, last miss) from
+  summary.json `points`, a live `score` proposed in the publisher contract; no stage named by the console.
+- `d48a44e` item 9, dogfood: NOT READY on a robot fault at START; MOVING while the base drives; a live session's Session
+  page not "to fix"; the session tag whole; persona names; "cap now"; a link to one setting scrolls to it; the chrome is
+  checked in every journey screenshot of every UI check mode.
+
 ---
 
 ## (j) Questions for the user
