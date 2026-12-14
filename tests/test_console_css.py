@@ -81,3 +81,12 @@ def test_the_palettes_own_classes_are_prefixed():
     assert bare and not {c for c in bare if c != "pk" and not c.startswith("pk-")}
     others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
     assert not bare & others
+
+
+def test_the_live_pages_own_classes_are_prefixed():
+    """pages/operate/live.css (Live's layout bar and task card, plan console_redesign_1213 M8) loads into the same page:
+    every class it defines on its own is lv-* (or its root, .lv), and no other sheet styles them."""
+    bare = _bare(_read("pages/operate/live.css"))
+    assert bare and not {c for c in bare if c != "lv" and not c.startswith("lv-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others

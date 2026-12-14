@@ -61,6 +61,7 @@ export interface State {
   palette: boolean  // the command palette (Cmd-K, M7) is open
   keysOpen: boolean  // the keyboard sheet (?) is open
   pageGen: number  // bumped to make the page again (a link into another view of the page already open: K on Factory)
+  layoutPin: string | null  // the Live layout the operator pinned (M8, layouts.ts; null: the task sets it). Per laptop
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
 export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
@@ -86,7 +87,7 @@ export const useStore = create<State>(() => ({
   skillProgress: null, skillPlay: null, skillClear: null,
   page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
   faults: null, faultsOpen: false, skillsetsN: 0, sheetFocus: null,
-  palette: false, keysOpen: false, pageGen: 0,
+  palette: false, keysOpen: false, pageGen: 0, layoutPin: prefs.get<string | null>('layoutPin', null),  // (layoutpin.ts reads it through validPin)
 }))
 export const get = useStore.getState
 export const set = useStore.setState
@@ -98,7 +99,7 @@ function screenFromHash(): Screen {
 function robotTabFromHash(): RobotTab {
   return /^#(robot|system)\/settings/.test(location.hash) ? 'settings' : 'health'
 }
-const HASH: Record<Screen, string> = { Setup: 'setup', Operate: 'operate', System: 'robot', Factory: 'factory' }
+const HASH: Record<Screen, string> = { Setup: 'setup', Operate: 'live', System: 'robot', Factory: 'factory' }  // (#operate still opens Live)
 export function go(s: Screen, tab?: RobotTab) {
   set(tab ? { screen: s, robotTab: tab } : { screen: s })
   const t = s === 'System' ? '/' + get().robotTab : ''

@@ -55,3 +55,10 @@ suite('breadcrumbs, toasts, words', () => {
     expect(filterEvents(l, new Set(['refusal', 'state']), 'open').map(e => e.seq)).toEqual([2])
   })
 })
+
+suite('a voice tool\'s refusal reads in its own words (M8)', () => {
+  it('says refused or failed itself, not "X refused: failed"', () => {
+    const ev = { t: 'event', kind: 'refusal', seq: 1, boot: 1, at: 0, cmd: 'fetch', source: 'tool', why: 'fetch(item=cup) failed after 2.0 s: it slipped out' } as const
+    expect(describe(ev as any)).toBe('fetch(item=cup) failed after 2.0 s: it slipped out')
+  })
+})

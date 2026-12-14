@@ -11,6 +11,7 @@
     .venv/bin/python scripts/console_ui_check.py --skills     # Skills v2: robot defaults, custom, status matrix, hold to play (M6)
     .venv/bin/python scripts/console_ui_check.py --skillsets  # skill sets: Session drawer, add, not watched, refusal toast (M6b)
     .venv/bin/python scripts/console_ui_check.py --palette    # Cmd-K palette and the keymap with real key presses (M7)
+    .venv/bin/python scripts/console_ui_check.py --live       # task-driven Live layouts, sticky refusal card, cameras (M8, fake_live)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -595,7 +596,7 @@ async def check_session(port: int, cdp: int, out: str) -> list:
             v, _ = await c.until(SESSION_STATE, lambda v: "PAUSE" in (v.get("label") or ""), 6)
             want("PAUSE" in (v.get("label") or ""), "hold GO: Live, on Operate (primary = Pause)", v.get("label"))
             on = await c.ev("location.hash")
-            want(on.startswith("#operate"), "after GO the page goes to Live (Operate)", on)
+            want(on.startswith("#live"), "after GO the page goes to Live (#live; #operate still opens it)", on)
             await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
             await asyncio.sleep(0.8)
             await c.shot(f"session_live_{w}x{h}")
@@ -900,13 +901,108 @@ async def check_palette(port: int, cdp: int, out: str) -> list:
             await asyncio.sleep(1.0)
             ctl = await c.ev(CONTROL_SHOWN + "('speed')")
             want(ctl and ctl.get("onScreen"), "a setting opens its one control (Robot → Settings)", ctl)
-            for k, want_hash in (("l", "#operate"), ("k", "#skills"), ("s", "#setup"), ("o", "#operate"), ("y", "#robot")):
+            for k, want_hash in (("l", "#live"), ("k", "#skills"), ("s", "#setup"), ("o", "#live"), ("y", "#robot")):
                 await c.ev("document.activeElement && document.activeElement.blur()")
                 await key(c, k)
                 v, _ = await c.until(PALETTE_STATE, lambda v: v.get("hash", "").startswith(want_hash), 3)
                 want(v.get("hash", "").startswith(want_hash), f"key {k.upper()} opens {want_hash}", v.get("hash"))
             lt.cancel()
             await other.close()
+    return problems
+
+
+LIVE_STATE = r"""(() => {
+  const lv = document.querySelector('.lv');
+  return lv ? {
+    layout: lv.dataset.layout, auto: lv.dataset.auto, pinned: lv.dataset.pinned,
+    task: document.querySelector('.lv-card')?.dataset.task || null,
+    why: document.querySelector('.lv-why')?.textContent || '',
+    pin: document.querySelector('.lv-pin')?.textContent || '',
+    cams: document.querySelector('.strip3')?.dataset.cams || null,
+    pipeline: !!document.querySelector('.pipe3'),
+    refusal: document.querySelector('.lv-ref')?.textContent || null,
+    refusalFix: document.querySelector('.lv-ref .cx-fix')?.textContent || null,
+    card: document.querySelector('.lv-card')?.innerText || '',
+    toasts: [...document.querySelectorAll('.cx-toast')].map(t => t.textContent),
+    world: (() => { const w = document.querySelector('.world3'); return w ? Math.round(w.getBoundingClientRect().width) : 0 })(),
+  } : null;
+})()"""
+
+
+def voice_line(log_path: str, msg: str) -> None:
+    """One voice-loop log line, as the voice process writes it (voicelog.parse reads it)."""
+    t = time.time()
+    with open(log_path, "a") as f:
+        f.write(time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(t)) + f",{int(t % 1 * 1e3):03d} {msg}\n")
+
+
+async def check_live(port: int, cdp: int, out: str, log_path: str, start_fake) -> list:
+    """M8 with fake_live: no session and nothing running -> the next session's layout (Talk for fast food); fake_live's
+    refused and failed voice tools -> a sticky refusal card with its fix (and a toast); its fetch -> the Pick layout
+    (pipeline strip, all three cameras asked for); an `act` tool -> Gesture, held a moment after it ends; a pin ->
+    pinned, saying what the task would show, kept across a reload; Auto again; the card clears on this page's next
+    action. The world pane is never remounted on a layout change (its width changes, the element stays)."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            set_gate("start")
+            # (the console reads a log it first opens as history, never as news: open it first, so fake_live's lines are new)
+            voice_line(log_path, "[voice] ui check: the log is open")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#live")
+            v, _ = await c.until(LIVE_STATE, lambda v: v and v.get("layout"), 10, 0.2)
+            want(v and v["task"] == "idle" and v["layout"] == "talk" and v["cams"] == "head",
+                 "nothing running: no task, the next session's layout (fast food: Talk), the head camera only", v)
+            await c.shot(f"live_idle_{w}x{h}")
+            await c.ev("document.querySelector('.world3').dataset.mark = 'same'")
+            start_fake()
+            v, dt = await c.until(LIVE_STATE, lambda v: v and v.get("refusal"), 10, 0.2)
+            want(dt is not None and "fetch(item=cup) refused" in (v.get("refusal") or "") and v.get("refusalFix"),
+                 "a refused voice tool: a sticky refusal card with its fix", (v.get("refusal"), v.get("refusalFix")))
+            v, dt = await c.until(LIVE_STATE, lambda v: v and v.get("layout") == "pick", 30, 0.2)
+            want(dt is not None and v["task"] == "pick" and v["cams"] == "head,left,right" and v["pipeline"],
+                 "fake_live's fetch: the Pick layout, the pipeline strip, all three cameras", {k: v.get(k) for k in ("layout", "task", "cams", "pipeline", "why")})
+            want(await c.ev("document.querySelector('.world3')?.dataset.mark") == "same", "the world pane was not remounted", "")
+            await c.shot(f"live_pick_{w}x{h}")
+            voice_line(log_path, "[voice] tool    act(clip=wave) started")
+            v, dt = await c.until(LIVE_STATE, lambda v: v and v.get("layout") == "gesture", 3, 0.1)
+            want(dt is not None and v["task"] == "gesture" and v["cams"] == "head", "an act tool: the Gesture layout", {k: v.get(k) for k in ("layout", "task", "cams", "why")})
+            await c.shot(f"live_gesture_{w}x{h}")
+            voice_line(log_path, "[voice] tool    act(clip=wave) done in 1.2 s")
+            await asyncio.sleep(1.5)
+            v = await c.ev(LIVE_STATE)
+            want(v["layout"] == "gesture" and "holding gesture" in v["why"], "the gesture layout is held a moment after it ends (no flicker)", v["why"])
+            await c.click("document.querySelector('[data-layout-btn=talk]')")
+            v, _ = await c.until(LIVE_STATE, lambda v: v and v.get("pinned") == "yes", 2)
+            want(v["layout"] == "talk" and "the task would show" in v["pin"], "a pin: Talk, and it says what the task would show", v["pin"])
+            await c.shot(f"live_pinned_{w}x{h}")
+            await c.call("Page.reload")
+            v, _ = await c.until(LIVE_STATE, lambda v: v and v.get("layout"), 10, 0.2)
+            want(v and v["pinned"] == "yes" and v["layout"] == "talk", "the pin is kept across a reload (per laptop)", v and v.get("pin"))
+            await c.click("document.querySelector('[data-layout-btn=auto]')")
+            v, _ = await c.until(LIVE_STATE, lambda v: v and v.get("pinned") == "no", 2)
+            want(v["pinned"] == "no", "Auto: the task sets it again", (v["layout"], v["auto"]))
+            v = await c.ev(LIVE_STATE)
+            want(bool(v.get("refusal")), "the refusal card is still there after a reload (no action yet)", v.get("refusal"))
+            await key(c, "k", ctrl=True)
+            await c.until(PALETTE_STATE, lambda v: v.get("open"), 3)
+            await c.call("Input.insertText", text="control")
+            pv, _ = await c.until(PALETTE_STATE, lambda v: (v.get("sel") or "").startswith("lease_"), 3)
+            await key(c, "Enter")
+            v, dt = await c.until(LIVE_STATE, lambda v: v and not v.get("refusal"), 3)
+            if dt is None:
+                print("  palette before Enter:", pv.get("sel"), pv.get("foot"), "| open now:", (await c.ev(PALETTE_STATE)).get("open"))
+            want(dt is not None, "this page's next action (a command) clears the card", v.get("refusal"))
+            await c.shot(f"live_after_action_{w}x{h}")
     return problems
 
 
@@ -923,6 +1019,7 @@ def main() -> int:
     ap.add_argument("--skills", action="store_true", help="Skills v2: robot defaults, custom, status matrix, hold to play (M6)")
     ap.add_argument("--skillsets", action="store_true", help="skill sets: Session drawer, add, not watched, refusal toast (M6b)")
     ap.add_argument("--palette", action="store_true", help="the Cmd-K palette and the keymap, with real key presses (M7)")
+    ap.add_argument("--live", action="store_true", help="task-driven Live layouts, the sticky refusal card, cameras (M8, fake_live)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -959,10 +1056,18 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check_palette(port, cdp, a.out) if a.palette else check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
+        fakes = []
+
+        def start_fake() -> None:  # fake_live: the arm status, the voice log's tools (a refused and a failed one), a look
+            fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_live", "--log", os.path.join(tmp, "live.log"),
+                                           "--data", tmp], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        problems = asyncio.run(check_live(port, cdp, a.out, os.path.join(tmp, "live.log"), start_fake) if a.live else
+                               check_palette(port, cdp, a.out) if a.palette else check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
                                check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
                                else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:
+        for f in locals().get("fakes") or []:
+            f.terminate()
         chrome.terminate()
         con.terminate()
         chrome.wait(5)

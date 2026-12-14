@@ -49,7 +49,7 @@ from roplay.runtime.g2.console import events, faultdesk
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
-from roplay.runtime.g2.console import run_history, skillview, voicelog
+from roplay.runtime.g2.console import run_history, skillview, taskdesk, voicelog
 from roplay.runtime.g2.console.flow import ERROR, READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
@@ -1655,6 +1655,8 @@ class Console:
             await self.send_all(self.session_msg())
         if ev and ev["k"] == "skillset":  # what the brain was offered, or a call outside the skill set (skillview.py)
             await skillview.on_voice(self, ev)
+        if ev and ev["k"] == "tool":  # a tool refused or failed: a refusal every page sees (taskdesk.py, M8)
+            await taskdesk.on_tool(self, ev)
         if ev and ev["k"] == "system" and self.session is not None:
             # the voice follows the motion gate (roplay.voice.system_state): show its side of the one state
             voice = {"pause": "paused", "run": "live", "stop": "ending", "over": "ending",

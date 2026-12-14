@@ -1,0 +1,40 @@
+/* Live (pages/operate/Operate.tsx, M8): the layout bar and the task card, in the world's dark grey (.v3main's tokens).
+   Colour only for abnormal (ISA-101): the sticky refusal is amber, a failure red; normal is grey and white. Every class
+   here is lv-* (or the page root, .lv), so it can't restyle another sheet's (tests/test_console_css.py). */
+.lv-bar0{height:32px;flex:none;display:flex;align-items:center;gap:8px;padding:0 10px;background:var(--b1);border-bottom:1px solid var(--l1);
+  color:var(--t1);font:12px Inter,system-ui,sans-serif;min-width:0}
+.lv-k{font:600 10px var(--mono);color:var(--t2);text-transform:uppercase;letter-spacing:.04em;flex:none}
+.lv-task{font:600 12px var(--mono);color:var(--t0);flex:none;text-transform:uppercase}
+.lv-why{min-width:0;flex:0 1 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--t1)}
+.lv-fill{flex:1}
+.lv-pin{flex:none;font:500 11px var(--mono);color:var(--t0);border:1px dashed var(--t2);border-radius:3px;padding:1px 6px}
+.lv-seg{display:flex;flex:none;border:1px solid var(--l1);border-radius:4px;overflow:hidden}
+.lv-seg button{height:22px;padding:0 9px;background:transparent;color:var(--t1);font:500 11px Inter,system-ui,sans-serif;border:0;border-left:1px solid var(--l1);cursor:pointer}
+.lv-seg button:first-child{border-left:0}
+.lv-seg button.on{background:var(--b3);color:var(--t0)}
+
+.lv-side{min-width:0}
+.lv-card{flex:none;max-height:45%;overflow:auto;background:var(--b2);border:1px solid var(--l1);border-radius:6px;padding:8px 10px;color:var(--t0);
+  font:12px/1.4 Inter,system-ui,sans-serif;display:flex;flex-direction:column;gap:4px}
+.lv-h{margin:0;font:600 13px Inter,system-ui,sans-serif;display:flex;align-items:baseline;gap:8px}
+.lv-h small{font:400 11px var(--mono);color:var(--t1);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-row{display:flex;gap:8px;min-width:0}
+.lv-row .lv-k{width:78px;padding-top:2px}
+.lv-v{flex:1;min-width:0;font:11px var(--mono);color:var(--t0);overflow-wrap:anywhere}
+.lv-tbad{color:#fca5a5}.lv-twarn{color:#fcd34d}
+.lv-p{margin:0;color:var(--t1)}
+.lv-prog{height:6px;background:var(--b3);border-radius:3px;overflow:hidden}
+.lv-prog i{display:block;height:100%;background:var(--t0)}
+
+/* the sticky refusal (Q9): amber, with its fix, until the next action */
+.lv-ref{background:color-mix(in srgb,var(--warn) 16%,var(--b2));border:1px solid color-mix(in srgb,var(--warn) 60%,transparent);border-radius:5px;padding:6px 8px;
+  display:flex;flex-direction:column;gap:3px;margin-bottom:4px}
+.lv-refh{display:flex;align-items:flex-start;gap:6px}
+.lv-refh b{flex:1;min-width:0;font:600 12px Inter,system-ui,sans-serif;color:#fde68a;overflow-wrap:anywhere}
+.lv-refm{font:10px var(--mono);color:var(--t1)}
+.lv-refa{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.lv-x{background:none;border:0;color:var(--t1);font-size:15px;line-height:1;cursor:pointer;padding:0 2px}
+.lv-link{background:none;border:0;color:var(--t1);text-decoration:underline;font:11px Inter,system-ui,sans-serif;cursor:pointer;padding:0}
+.lv-btn{height:24px;padding:0 9px;background:var(--b3);border:1px solid var(--l1);border-radius:4px;color:var(--t0);font:500 11px Inter,system-ui,sans-serif;cursor:pointer}
+.lv-btn kbd,.lv-refa kbd{font:500 10px var(--mono);border:1px solid currentColor;border-radius:3px;padding:0 4px;opacity:.75}
+.lv-camoff{position:absolute;inset:0;display:grid;place-items:center;color:var(--t2);font:500 11px var(--mono);text-align:center;padding:0 8px}

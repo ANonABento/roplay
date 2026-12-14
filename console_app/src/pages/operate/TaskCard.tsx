@@ -1,0 +1,112 @@
+/* The task card, at the top of Live's side column (plan console_redesign_1213 f1, M8): what the robot is doing now and
+   why it said no.
+   - The sticky refusal (user Q9): the newest refusal, any source (the console, the bench, the brain, a voice tool, the
+     player), amber, with its fix, until this page's next action or Dismiss (task.ts stickyRefusal). The toast still
+     comes too; this one stays.
+   - Then the task's own card: talk (phase, the last turn's latency, the gestures the brain was offered), pick (the item,
+     the arm's step, the rehearsal's verdict, the last failure in the tool's own words, commands the arm refused),
+     gesture (the play's progress), or idle (what to do next).
+   Redrawn at most TASK_HZ (the conversation model is read, not subscribed); reads only what the page already has. */
+import { useState } from 'react'
+import { describe } from '../../lib/events'
+import { model, type Item } from '../../lib/conv'
+import { stickyRefusal, turnTimes, type Task } from '../../lib/task'
+import { armState } from '../../lib/arm'
+import { get, set, useStore } from '../../lib/store'
+import { LAYOUTS, type LayoutId } from '../../lib/layouts'
+import { FixButton } from '../../ui/Chrome'
+import { toggleDrawer } from '../../lib/chrome'
+import { paletteLabel } from '../../lib/keymap'
+
+const PHASE: Record<string, string> = { customer: 'the customer is speaking', thinking: 'thinking', speaking: 'speaking', idle: 'listening' }
+const PALETTE = paletteLabel(/Mac|iPhone|iPad/.test(navigator.platform))
+const f1 = (x: number | null | undefined) => x == null ? '—' : x.toFixed(1)
+const msText = (x: number | null) => x == null ? '—' : `${x} ms`
+
+export function TaskCard({ task, layout }: { task: Task; layout: LayoutId }) {
+  return <section className="lv-card" aria-label="The task" data-task={task.kind} data-layout={layout}>
+    <Refusal />
+    {task.kind === 'talk' ? <Talk /> : task.kind === 'pick' ? <Pick task={task} /> : task.kind === 'gesture' ? <Gesture task={task} /> : <Idle layout={layout} />}
+  </section>
+}
+
+function Refusal() {
+  const events = useStore(s => s.events), me = useStore(s => s.page)
+  const [dismissed, setDismissed] = useState<Set<string>>(() => new Set())
+  const ev = stickyRefusal(events, me, dismissed)
+  if (!ev) return null
+  const id = ev.boot + ':' + ev.seq
+  return <div className="lv-ref" role="alert" data-refusal={ev.source || 'console'}>
+    <div className="lv-refh"><b>{describe(ev, me)}</b>
+      <button className="lv-x" aria-label="Dismiss" title="Dismiss (it stays in Activity)" onClick={() => setDismissed(d => new Set(d).add(id))}>×</button></div>
+    <div className="lv-refm">{ev.source || 'console'} · {new Date(ev.at * 1000).toTimeString().slice(0, 8)} · stays until your next action</div>
+    <div className="lv-refa"><FixButton fix={ev.fix} /><button className="lv-link" onClick={() => toggleDrawer(true)}>Just before (Activity)</button></div>
+  </div>
+}
+
+function Row({ k, children, title }: { k: string; children: React.ReactNode; title?: string }) {
+  return <div className="lv-row" title={title}><span className="lv-k">{k}</span><span className="lv-v">{children}</span></div>
+}
+
+/** The newest customer turn and the reply after it (the conversation model). */
+function lastTurn(): { cust: Item | null; bot: Item | null } {
+  let bot: Item | null = null
+  for (let i = model.items.length - 1; i >= 0; i--) {
+    const it = model.items[i]
+    if (it.kind === 'bot' && !bot) bot = it
+    if (it.kind === 'cust') return { cust: it, bot }
+  }
+  return { cust: null, bot }
+}
+
+function Talk() {
+  const offered = useStore(s => s.session.skills_offered) as { gestures?: string[]; tools?: string[] } | undefined
+  const { cust, bot } = lastTurn(), t = turnTimes((cust?.chips || []).map(c => c.t), (bot?.chips || []).map(c => c.t))
+  return <>
+    <h3 className="lv-h">Talk<small>{PHASE[model.phase] || model.phase}</small></h3>
+    <Row k="last turn" title="The newest turn: speech to text, the brain's first token and whole reply, the voice's first audio">
+      {cust ? <>stt {msText(t.stt)} · llm 1st {msText(t.llm1st)} · reply {msText(t.llm)} · first audio {msText(t.firstAudio)}</> : 'no turn yet'}</Row>
+    <Row k="gestures" title="What the brain was offered (the persona × scenario skill set, Session → Skills)">
+      {offered ? (offered.gestures || []).length ? (offered.gestures || []).join(' · ') : 'none offered' : 'the session has not said yet'}</Row>
+    {offered?.tools && <Row k="tools">{offered.tools.join(' · ') || 'none'}</Row>}
+  </>
+}
+
+function Pick({ task }: { task: Task }) {
+  const arm = useStore(s => s.arm)
+  const A = armState(arm), T = arm?.tracking || {}, H = arm?.hand || {}
+  const reh = [...model.timings].reverse().find(x => x.reh)?.reh
+  const fail = [...model.items].reverse().find(x => x.kind === 'arm' && (x.status === 'bad' || x.status === 'stop'))
+  const item = task.detail || H.last_grip?.item || H.holding || null
+  return <>
+    <h3 className="lv-h">Pick<small>{task.pushed ? task.label : 'no pick running'}</small></h3>
+    <Row k="item">{item || '—'}{H.holding ? <> · holding {H.holding}</> : null}</Row>
+    <Row k="arm" title={A.title}>{A.word}{T.class ? ` · ${T.class}` : ''}{H.activity ? ` · ${H.activity}` : ''}</Row>
+    <Row k="rehearsal" title="The newest look's twin rehearsal (the pick's own gate)">
+      {reh ? <span className={reh.ok ? '' : 'lv-tbad'}>{reh.item || 'item'} {reh.ok ? 'PASS' : 'FAIL'} · plan {f1(reh.plan_s)} s · rehearse {f1(reh.rehearse_s)} s{(reh.tries ?? 1) > 1 ? ` · ${reh.tries} tries` : ''}</span> : 'none yet'}</Row>
+    {fail && <Row k="last stop" title="The newest pick that stopped or failed, in the tool's own words (the rehearsal's explain text)">
+      <span className={fail.status === 'bad' ? 'lv-tbad' : 'lv-twarn'}>{fail.text}{fail.say ? ` — ${fail.say}` : ''}</span></Row>}
+    {(T.refused || 0) > 0 && <Row k="arm refused" title="Commands the arm's own checks refused this session">{T.refused}{T.last_refused ? ` · last: ${T.last_refused}` : ''}</Row>}
+  </>
+}
+
+function Gesture({ task }: { task: Task }) {
+  const p = useStore(s => s.skillProgress)
+  const frac = p && p.duration_s > 0 ? Math.max(0, Math.min(1, p.t_plan / p.duration_s)) : null
+  return <>
+    <h3 className="lv-h">Gesture<small>{task.label}</small></h3>
+    {p ? <>
+      <div className="lv-prog" title="The plan's time played so far"><i style={{ width: `${(frac ?? 0) * 100}%` }} /></div>
+      <Row k="progress">{p.state} · {f1(p.t_plan)} of {f1(p.duration_s)} s planned{p.n ? ` · tick ${p.k}/${p.n}` : ''}</Row>
+    </> : <Row k="running">{task.detail || 'the voice\'s gesture'} (the voice session plays it; no tick progress is sent for it)</Row>}
+  </>
+}
+
+function Idle({ layout }: { layout: LayoutId }) {
+  const live = useStore(s => s.session.live)
+  return <>
+    <h3 className="lv-h">No task<small>nothing running · the {LAYOUTS[layout].label} layout</small></h3>
+    <p className="lv-p">{live ? 'The session is waiting for the customer.' : 'Nothing runs. Start a session (G), or open the palette for any action: LOOK NOW, play a rehearsed skill, a page or a setting.'}</p>
+    <div className="lv-refa"><button className="lv-btn" onClick={() => set({ palette: !get().palette })}><kbd>{PALETTE}</kbd> palette</button></div>
+  </>
+}

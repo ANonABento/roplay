@@ -16,6 +16,8 @@ import { getJson } from '../lib/http'
 import { chromeState, primaryNow, startCmd, toggleDrawer, toggleFaults } from '../lib/chrome'
 import { buildActions, GROUPS, isHold, matchScore, playables, type Action, type BenchStatus, type Playable, type UiId } from '../lib/actions'
 import { paletteLabel } from '../lib/keymap'
+import { LAYOUTS, LAYOUT_IDS, validPin } from '../lib/layouts'
+import { pinLayout } from '../lib/layoutpin'
 import { get3, setStrip } from '../world/store3'
 import { HOLD_MS } from './HoldButton'
 import './palette.css'
@@ -38,6 +40,7 @@ function runUi(id: UiId) {
   if (id === 'activity') return toggleDrawer(true)
   if (id === 'faults') return toggleFaults(true)
   if (id === 'keys') return set({ keysOpen: true })
+  if (id.startsWith('layout:')) { pinLayout(id.slice('layout:'.length)); if (get().screen !== 'Operate') goTo('live'); return }
   if (id === 'cameras' && get().screen === 'Operate') return setStrip(!get3().strip)
   const k = VIEW_KEYS[id]
   if (k) pressViewKey(k)
@@ -61,7 +64,7 @@ async function sendHeld(a: Action): Promise<string | null> {
 export function Palette() {
   // what the actions read: the safety state, the lease, a running look, the settings' names (redrawn on their change)
   const gate = useStore(s => s.gate), lost = useStore(s => s.lost), session = useStore(s => s.session), lease = useStore(s => s.lease), me = useStore(s => s.page)
-  const info = useStore(s => s.setup.info) as Record<string, { label: string }> | undefined, faults = useStore(s => s.faults)
+  const info = useStore(s => s.setup.info) as Record<string, { label: string }> | undefined, faults = useStore(s => s.faults), pin = validPin(useStore(s => s.layoutPin))
   const [skills, setSkills] = useState<Playable[]>([])
   const [q, setQ] = useState('')
   const [value, setValue] = useState('')
@@ -76,8 +79,9 @@ export function Palette() {
       safety: cs, fault: !!cs.fault, start: startCmd(), retry: primaryNow().id === 'retry',
       lease: { me, holder: lease?.holder ?? null }, looking: (session.looking_now as string | null | undefined) || null, skills,
       settings: [...Object.entries(info || {}).map(([key, v]) => ({ key, label: v.label })), { key: 'contact', label: 'Contact detection (vendor)' }],
+      layouts: [{ id: 'auto', label: 'Auto (the task sets it)', on: !pin }, ...LAYOUT_IDS.map(id => ({ id, label: LAYOUTS[id].label, on: pin === id }))],
     })
-  }, [gate, lost, session, lease, me, info, skills, faults])  // eslint-disable-line react-hooks/exhaustive-deps
+  }, [gate, lost, session, lease, me, info, skills, faults, pin])  // eslint-disable-line react-hooks/exhaustive-deps
   const byValue = useMemo(() => new Map(actions.map(a => [a.id, a])), [actions])
   const sel = byValue.get(value)
   // cmdk picks the first match when the text changes, not when rows arrive later (the bench status): then pick the best
