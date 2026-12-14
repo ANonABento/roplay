@@ -6,8 +6,8 @@ import { go, useStore, type Screen } from './lib/store'
 import { onKey } from './lib/safety'
 import './lib/chrome'  // the chrome's keys: Esc = STOP, ` = Activity, G = Start session
 import { useSessionNav } from './lib/sessionNav'
-import { SessionTag, SpeedPill, useBodyState } from './ui/TopBar'
-import { Activity, ActivityButton, ArmBadge, ControlChip, HealthChip, OwnerChip, PauseButton, PrimaryButton, StateLine, StopButton, Toasts } from './ui/Chrome'
+import { SessionTag, useBodyState } from './ui/TopBar'
+import { Activity, ActivityButton, ArmBadge, ControlChip, HealthChip, OwnerChip, PauseButton, PrimaryButton, RunningWith, StateLine, StopButton, Toasts } from './ui/Chrome'
 import './ui/chrome.css'
 import { KeySheet, type KeyGroup } from './ui/KeySheet'
 import { connectWorld, loadRig } from './world/store3'
@@ -25,7 +25,7 @@ export const PAGES: Page[] = [
   { id: 'Operate', label: 'Operate', key: 'o', hint: 'The live world, the conversation, the cameras, the map and the drive pad', Page: Operate, extra: SessionTag,
     keys: ['Operate', [['1–7', 'Show a pipeline stage in the world: capture, segment, 3D, fit, twin, rehearse, replay'], ['I', 'Open / close the read-outs (gauges, hand, safety so far)'],
       ['M', 'Open / close the map (range, stations, the drive step)'], ['T', 'Conversation: chat / full trace'], ['C', 'Show / hide the cameras'], ['0', 'Reset the layout']]] },
-  { id: 'System', label: 'Robot', key: 'y', hint: 'Health, the speed-ramp checklist and the logs', Page: System,
+  { id: 'System', label: 'Robot', key: 'y', hint: 'Every setting the robot runs with; health, the speed-ramp checklist and the logs', Page: System,
     keys: ['Robot', [['F', 'Follow logs'], ['L', 'Log level: All, Warn+, Errors'], ['X', 'Export logs']]] },
   { id: 'Factory', label: 'Factory', key: 'j', hint: 'The skill factory\'s jobs, stage by stage, and the library of items, skills and actions (read-only)', Page: Factory },
 ]
@@ -50,7 +50,7 @@ function Top({ onKeys }: { onKeys: () => void }) {
     <div className="cx-r2">
       <nav style={{ display: 'contents' }}>{PAGES.map(p => <button key={p.id} className={'cx-tab hit' + (screen === p.id ? ' on' : '')} title={`${p.hint} (${p.key.toUpperCase()})`} onClick={() => go(p.id)}>{p.label}{p.extra && <p.extra />}</button>)}</nav>
       <span className="cx-fill2" />
-      <SpeedPill />
+      <RunningWith />
       <ActivityButton />
       <button className="cx-tab hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
     </div>

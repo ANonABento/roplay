@@ -37,7 +37,7 @@ export function Pose() {
   }
   const d = shown ? diffs(P[shown].joints) : null
   return (
-    <section className="pane">
+    <section className="pane" id="set-start_pose">
       <div className="ph"><h2>Start pose</h2><div className="tools"><span className="hint">START checks the arms are at it · RESET drives them there · click a pose to see it</span></div></div>
       <div className="posecols">
         <div className="poselist">

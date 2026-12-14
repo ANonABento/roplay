@@ -52,6 +52,7 @@ export interface State {
   page: string | null; events: Ev[]; owner: Owner | null; lease: Lease | null
   drawer: boolean  // the Activity drawer is open
   robotTab: RobotTab
+  settingFocus: string | null  // the setting a chip or a fix pointed at (Robot -> Settings scrolls to it)
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
 export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
@@ -75,7 +76,7 @@ export const useStore = create<State>(() => ({
   pfields: { groups: [], fields: [] }, ttsSize: null,
   llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
   skillProgress: null, skillPlay: null, skillClear: null,
-  page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(),
+  page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
 }))
 export const get = useStore.getState
 export const set = useStore.setState
@@ -93,11 +94,13 @@ export function go(s: Screen, tab?: RobotTab) {
   const t = s === 'System' ? '/' + get().robotTab : ''
   try { history.replaceState(null, '', '#' + HASH[s] + t) } catch { /* file:// */ }
 }
-/** A place a fix or a chip points to ("robot/settings", "setup", "factory"). */
+/** A place a fix or a chip points to ("robot/settings/speed", "robot/settings", "setup", "factory"). */
 export function goTo(where: string) {
-  const [p, t] = where.split('/')
+  const [p, t, key] = where.split('/')
   const s: Screen | undefined = p === 'robot' ? 'System' : p === 'setup' ? 'Setup' : p === 'factory' ? 'Factory' : p === 'live' || p === 'operate' ? 'Operate' : undefined
-  if (s) go(s, s === 'System' && (t === 'settings' || t === 'health') ? t : undefined)
+  if (!s) return
+  if (key) set({ settingFocus: key })
+  go(s, s === 'System' && (t === 'settings' || t === 'health') ? t : undefined)
 }
 addEventListener('hashchange', () => set({ screen: screenFromHash(), robotTab: robotTabFromHash() }))
 

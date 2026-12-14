@@ -31,3 +31,17 @@
 .ramppane .ramp-row{grid-template-columns:14px minmax(110px,1.1fr) 62px 34px minmax(0,1.3fr);padding:6px 10px}
 .ramppane .ph select{height:24px;font:12px var(--mono);border:1px solid var(--line);border-radius:var(--r);background:var(--card)}
 @media (max-width:1100px){.sysrow{flex-direction:column}}
+
+/* ---- Robot -> Settings (pages/system/Settings.tsx): one row per setting, its choices, when it applies */
+.sysmain>.seg{align-self:flex-start;flex:none}
+.rs-list{flex:1;min-height:0;overflow:auto;padding:8px 16px;display:flex;flex-direction:column;gap:8px}
+.rs-row{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);scroll-margin:12px}
+.rs-row.rs-focus{border-color:var(--tool);box-shadow:0 0 0 3px var(--toolBg)}
+.rs-head{display:flex;align-items:baseline;gap:12px}.rs-head b{font-size:14px}
+.rs-when{font:11px var(--mono);color:var(--mute)}
+.rs-seg{display:flex;gap:4px}
+.rs-seg button{height:30px;padding:0 14px;border:1px solid var(--line);border-radius:var(--r);font:500 12px var(--mono);color:var(--mute)}
+.rs-seg button.on{background:var(--ink);border-color:var(--ink);color:#fff}
+.rs-read{display:flex;align-items:center;gap:8px;font:600 13px var(--mono)}
+.rs-read.warn{color:var(--amberInk)}.rs-read.bad{color:var(--redInk)}
+.rs-row code{font:11px var(--mono)}

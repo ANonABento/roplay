@@ -4,6 +4,7 @@
     .venv/bin/python scripts/console_ui_check.py --out shots/
     .venv/bin/python scripts/console_ui_check.py --size 1024x700 --size 1280x720 --size 1440x900
     .venv/bin/python scripts/console_ui_check.py --gates      # the chrome in each gate state (writes its own gate dir)
+    .venv/bin/python scripts/console_ui_check.py --settings   # each Running-with chip opens its control (M2)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -11,6 +12,8 @@ failed request). These are the 2026-12-01 bugs (Go live off the edge at 1280 wid
 --gates (plan console_redesign_1213 M1): the chrome in START / open / PAUSED / STOPPED, set by writing the console's
 own gate dir; each must show its one primary action and the STOP button; then a refusal from a second page must show
 as a toast on this one, and Activity must list it.
+--settings (M2): each chip of the Running-with strip must open Robot -> Settings (or Session) with its control on
+screen; then a setting is changed there and the strip must follow.
 Starts its own console on a free port with --fake-feed and a throwaway data dir, so it never touches the
 robot or a running console. Pages: Operate (also with the Layers menu, the read-outs, the map and a stage card open),
 Setup (Advanced opened, every tab), System (every ramp step opened). Also: nothing drawn over the 3D world runs
@@ -255,12 +258,80 @@ async def check_gates(port: int, cdp: int, out: str) -> list:
     return problems
 
 
+SETTINGS_CHIPS = r"""[...document.querySelectorAll('.cx-rc[data-chip]')].map(b => b.dataset.chip.slice(4))"""
+CONTROL_SHOWN = r"""((key) => {
+  const el = document.getElementById('set-' + key), r = el && el.getBoundingClientRect();
+  return {hash: location.hash, found: !!el, onScreen: !!r && r.height > 0 && r.top < innerHeight && r.bottom > 0};
+})"""
+
+
+async def check_settings(port: int, cdp: int, out: str) -> list:
+    problems = []
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            n = [0]
+
+            async def call(method, **params):
+                n[0] += 1
+                await ws.send_json({"id": n[0], "method": method, "params": params})
+                while True:
+                    r = json.loads((await ws.receive()).data)
+                    if r.get("id") == n[0]:
+                        return r
+
+            async def ev(js):
+                return (await call("Runtime.evaluate", expression=js, returnByValue=True))["result"]["result"].get("value")
+
+            async def shot(name):
+                r = await call("Page.captureScreenshot", format="png")
+                with open(os.path.join(out, name + ".png"), "wb") as f:
+                    f.write(base64.b64decode(r["result"]["data"]))
+
+            w, h = SIZES[0]
+            await call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await call("Page.navigate", url=f"http://127.0.0.1:{port}/#operate")
+            await asyncio.sleep(4)
+            await shot(f"strip_{w}x{h}")
+            keys = await ev(SETTINGS_CHIPS) or []
+            if not keys:
+                problems.append(("strip", "no Running-with chips"))
+            for k in keys:
+                await ev(f"document.querySelector('.cx-rc[data-chip=\"run-{k}\"]').click()")
+                await asyncio.sleep(0.8)
+                if k == "who":  # the session picks: the Session page
+                    v = await ev("location.hash")
+                    ok = v == "#setup"
+                    print(f"{'ok  ' if ok else 'FAIL'} chip {k}: {v}")
+                else:
+                    v = await ev(CONTROL_SHOWN + f"('{k}')") or {}
+                    ok = v.get("hash", "").startswith("#robot/settings") and v.get("found") and v.get("onScreen")
+                    print(f"{'ok  ' if ok else 'FAIL'} chip {k}: {v}")
+                    await shot(f"chip_{k}_{w}x{h}")
+                if not ok:
+                    problems.append((f"chip {k}", str(v)))
+            # change a setting on its control: the strip must follow (the robot's answer, not the page's guess)
+            await ev("document.querySelector('.cx-rc[data-chip=\"run-nav_speed\"]').click()")
+            await asyncio.sleep(0.8)
+            before = await ev("document.querySelector('.cx-rc[data-chip=\"run-nav_speed\"]').textContent")
+            await ev("[...document.querySelectorAll('#set-nav_speed .rs-seg button')].find(b => !b.classList.contains('on'))?.click()")
+            await asyncio.sleep(1.5)
+            after = await ev("document.querySelector('.cx-rc[data-chip=\"run-nav_speed\"]').textContent")
+            ok = before != after
+            print(f"{'ok  ' if ok else 'FAIL'} the strip follows a change: {before!r} -> {after!r}")
+            await shot(f"settings_changed_{w}x{h}")
+            if not ok:
+                problems.append(("strip follows", f"{before} -> {after}"))
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
     ap.add_argument("--out", default="/tmp/console_ui")
     ap.add_argument("--size", action="append", help="WxH, default 1280x720 and 1440x900")
     ap.add_argument("--gates", action="store_true", help="the chrome in each gate state (M1), not every screen")
+    ap.add_argument("--settings", action="store_true", help="each Running-with chip opens its control (M2)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -280,7 +351,8 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check_gates(port, cdp, a.out) if a.gates else check(port, cdp, a.page or ["/"], a.out))
+        problems = asyncio.run(check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
+                               else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()
         con.terminate()

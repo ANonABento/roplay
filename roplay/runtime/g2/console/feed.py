@@ -41,6 +41,8 @@ GROUPS = {"main": ("head", "left", "right", "depth"), "stereo": ("stereo_l", "st
 FRAME_HDR = struct.Struct("<BQQHHB")
 MSG_HDR = struct.Struct("<IB")
 HEALTH_EVERY, POWER_EVERY, ODOM_HZ = 0.5, 2.0, 10.0
+CONTACT_EVERY = 10.0  # s between reads of the vendor's contact detection config (a ~0.3 ms service call; it changes
+# only when someone runs vendor_safety on/off): rides the power message as "contact" (Robot -> Settings read-back)
 CAM_IDLE_S = float(os.environ.get("ROPLAY_FEED_IDLE_S", "10"))  # Camera dropped / TF shed after this long unwanted
 OUT = 1
 
@@ -181,7 +183,23 @@ class GdkSource:
             out["base"] = self.base(p)
         except Exception as e:  # noqa: BLE001  (the battery row must not go with it)
             out["base"] = {"ready": False, "why": [f"readiness check failed: {e!r}"[:200]]}
+        out["contact"] = self.contact()
         return out
+
+    def contact(self) -> dict:
+        """The vendor's contact detection as it reads back (vendor_safety.read_contact's fields), at most every
+        CONTACT_EVERY s; {"err": ...} when the getter fails. Read-only."""
+        now = time.time()
+        if now - getattr(self, "_contact_at", 0.0) >= CONTACT_EVERY:
+            self._contact_at = now
+            try:
+                c = self.robot.get_collision_detection_config()
+                self._contact = {"enabled": bool(getattr(c, "is_enabled", False)),
+                                 "sensitivity": int(getattr(c, "sensitivity", 0) or 0),
+                                 "checkout_timeout_ms": int(getattr(c, "checkout_timeout_ms", 0) or 0), "at": round(now, 1)}
+            except Exception as e:  # noqa: BLE001
+                self._contact = {"err": repr(e)[:200], "at": round(now, 1)}
+        return self._contact
 
     def base(self, p) -> dict:
         """Could the base take a move now (g2base.readiness, the same check every drive runs)? Read-only:
@@ -343,7 +361,12 @@ class FakeSource:
                                    **{f: 1 for f in _rails()})
         st = int(os.environ.get("ROPLAY_FAKE_BASE_TASK", "0"))
         task = types.SimpleNamespace(id=3 if st else 0, state=st, type=4 if st else 0, message="")
-        return {"t": "power", "soc": 87.5, "v": 48.6, "a": 3.7, "charging": False, "plug": 0,
+        # ROPLAY_FAKE_CONTACT: "off" (the robot after a boot, read 12-12: off, sensitivity 3, checkout 5) or
+        # "on:<sensitivity>:<checkout ms>" (what vendor_safety on sets: on:2:10)
+        cf = os.environ.get("ROPLAY_FAKE_CONTACT", "off").split(":")
+        contact = {"enabled": cf[0] == "on", "sensitivity": int(cf[1]) if len(cf) > 1 else 3,
+                   "checkout_timeout_ms": int(cf[2]) if len(cf) > 2 else 5, "at": round(time.time(), 1)}
+        return {"t": "power", "soc": 87.5, "v": 48.6, "a": 3.7, "charging": False, "plug": 0, "contact": contact,
                 "pedal": int(os.environ.get("ROPLAY_FAKE_PEDAL", "0")),
                 "pedal_fault": pf, "bat_c": 31, "board_c": 50, "faults": [],
                 "base": base_readiness(task, {"chassis_error": int(os.environ.get("ROPLAY_FAKE_CHASSIS_ERROR", "0"))}, cp)}

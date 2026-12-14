@@ -1,15 +1,15 @@
 import { useState } from 'react'
 import { send } from '../../lib/link'
 import { cancelHold, press } from '../../lib/safety'
-import { useStore, type State } from '../../lib/store'
-import { goMode, goScenario, picks, usePicks } from '../../lib/picks'
+import { goTo, useStore, type State } from '../../lib/store'
+import { goMode, goScenario, usePicks } from '../../lib/picks'
 import { FIX, preflight, rank, type Item } from '../../lib/status'
 
 /** One button per fixable row. A RESET is a 1 s hold, like the top bar's. */
-function fixFor(s: State, n: string, l: string, mode: string): null | { label: string; hold?: boolean; cmd?: any; off?: boolean; tab?: 'pose' } {
+function fixFor(s: State, n: string, l: string, mode: string): null | { label: string; hold?: boolean; cmd?: any; off?: boolean; to?: string } {
   const S = s.setup.settings || {}, gate = s.gate
   if ((n === 'Motion gate' && gate && gate[0] === 'stop') || (n === 'Arms at start pose' && l !== 'ok' && (s.setup.poses || {})[S.start_pose])) return { label: 'Hold: RESET', hold: true }
-  if (n === 'Start pose') return { label: 'Start pose tab', tab: 'pose' }
+  if (n === 'Start pose') return { label: 'Robot → Settings: start pose', to: 'robot/settings/start_pose' }
   const brain = mode === 'tools' ? 'edge' : S.brain
   if (n === 'Brain' && (brain === 'local' || brain === 'edge'))
     return s.setup.llm_job ? { label: `${s.setup.llm_job.action}ing…`, off: true } : { label: `Start ${brain === 'local' ? 'llama.cpp' : 'Edge-LLM'}`, cmd: { cmd: 'llm', action: 'start', brain } }
@@ -32,7 +32,7 @@ function Check({ s, it, mode }: { s: State; it: Item; mode: string }) {
     {f && (f.hold
       ? <button className={'btn fixb pri hit' + (holding ? ' holding' : '')} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
         onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); setHolding(true); press('B') }}>{f.label}</button>
-      : <button className="btn fixb hit" disabled={f.off} onClick={() => f.tab ? picks.tab(f.tab) : f.cmd && send(f.cmd)}>{f.label}</button>)}
+      : <button className="btn fixb hit" disabled={f.off} onClick={() => f.to ? goTo(f.to) : f.cmd && send(f.cmd)}>{f.label}</button>)}
   </div>
 }
 

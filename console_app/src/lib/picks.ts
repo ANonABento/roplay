@@ -13,7 +13,7 @@ export const shared = {
 
 export type Go = { scenario: string }
 export type Arm = 'twin' | 'real'
-export type Tab = 'sc' | 'per' | 'pre' | 'pose' | 'llm' | 'audio'
+export type Tab = 'sc' | 'per' | 'pre'  // (start pose, LLM, voice & audio moved to Robot -> Settings, plan M2)
 interface Picks { persona: string | null; go: Go; arm: Arm; tts: string; tab: Tab; accentN: number; copyN: number }
 
 /** The scenarios that move an arm: Go live asks twin or real. */
@@ -25,7 +25,7 @@ const OLD_ROLE: Record<string, string> = { default: 'default', fast_food_counter
 export const scenarioOf = (scenario?: string | null, role?: string | null): string | null =>
   scenario && scenario !== 'live' ? OLD_SCENARIO[scenario] || scenario : role ? OLD_ROLE[role] || role : null
 const keptGo = (g: any): Go => ({ scenario: scenarioOf(g?.scenario, g?.role) || 'fast_food' })
-const keptTab = (t: any): Tab => t === 'role' ? 'sc' : t
+const keptTab = (t: any): Tab => t === 'role' ? 'sc' : t === 'sc' || t === 'per' ? t : 'pre'
 
 export const usePicks = create<Picks>(() => ({
   persona: shared.get('persona', null), go: keptGo(shared.get('go', null)), arm: shared.get<Arm>('arm', 'twin') === 'real' ? 'real' : 'twin',

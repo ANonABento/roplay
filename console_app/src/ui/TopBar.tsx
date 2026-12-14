@@ -1,9 +1,7 @@
-/* Parts of the chrome kept from the first top bar: the page frame tint, the speed pill and the session tag. The safety
-   buttons, the state line and the chips are ui/Chrome.tsx (v2, plan e1). */
-import { useEffect, useState } from 'react'
+/* Parts of the chrome kept from the first top bar: the page frame tint and the session tag. The safety buttons, the
+   state line, the chips and the Running-with strip (with the speed cap) are ui/Chrome.tsx (v2, plan e1). */
+import { useEffect } from 'react'
 import { useStore } from '../lib/store'
-import { speedView, type Speed } from '../lib/speed'
-import { useTick } from './util'
 
 /** The whole-page frame: amber while paused, red while stopped or the link is lost. */
 export function useBodyState() {
@@ -12,19 +10,6 @@ export function useBodyState() {
     const kind = gate ? gate[0] : null, B = document.body.classList
     B.toggle('linklost', lost); B.toggle('paused', !lost && kind === 'pause'); B.toggle('stopped', !lost && kind === 'stop')
   }, [gate, lost])
-}
-
-/** The active joint-speed cap (the robot profile's, or the near / clear mode's when it runs), the person
- * watch and how long since its status last changed. Read-only: hover for where the numbers come from. */
-export function SpeedPill() {
-  const sp = useStore(s => s.health.speed) as Speed | undefined
-  const [at, setAt] = useState(() => Date.now() / 1000)
-  useEffect(() => setAt(Date.now() / 1000), [sp])
-  useTick(500)
-  const age = sp?.updated_age_s != null ? sp.updated_age_s + Math.max(0, Date.now() / 1000 - at) : null
-  const v = speedView(sp, age)
-  return <span className={'pill speed ' + (v.level === 'ok' ? '' : v.level)} title={v.title} aria-label={'Joint-speed cap: ' + v.text}>
-    <span className={'dot ' + v.level} /><span>{v.text}</span><small>{v.sub}</small></span>
 }
 
 export function SessionTag() {

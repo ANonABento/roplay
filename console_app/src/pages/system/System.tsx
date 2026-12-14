@@ -1,10 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { model } from '../../lib/conv'
-import { useStore } from '../../lib/store'
+import { go, useStore } from '../../lib/store'
 import { onKey } from '../../lib/safety'
 import { statusItems, type Item } from '../../lib/status'
 import { Seg, useTick } from '../../ui/util'
 import { Ramp } from './Ramp'
+import { Settings } from './Settings'
 
 const CARDS = ['Link', 'Motion gate', 'Robot data', 'Robot', 'Battery', 'Voice loop', 'LLM', 'Thor GPU', 'Thor CPU 11–13', 'Console cost']
 const hist: Record<string, (number | null)[]> = {}
@@ -45,7 +46,16 @@ function Cards() {
   })}</div>
 }
 
+/** Robot: Settings (every setting the robot runs with) | Health & logs (cards, logs, the speed ramp). */
 export function System() {
+  const tab = useStore(s => s.robotTab)
+  return <div className="screen"><div className="sysmain">
+    <Seg value={tab} onChange={t => go('System', t)} title="Robot" options={[['settings', 'Settings'], ['health', 'Health & logs']]} />
+    {tab === 'settings' ? <Settings /> : <HealthLogs />}
+  </div></div>
+}
+
+function HealthLogs() {
   useStore(s => s.logVersion)
   const logPath = useStore(s => s.logPath)
   const [lvl, setLvl] = useState<'all' | 'warn' | 'error'>('all')
@@ -65,7 +75,7 @@ export function System() {
   }), [])
   const rows = model.log.filter(l => lvl === 'all' || l.lvl === 'error' || (lvl === 'warn' && l.lvl === 'warn')).slice(-1500)
   return (
-    <div className="screen"><div className="sysmain">
+    <>
       <Cards />
       <div className="sysrow">
       <section className="pane">
@@ -80,6 +90,6 @@ export function System() {
       </section>
       <Ramp />
       </div>
-    </div></div>
+    </>
   )
 }

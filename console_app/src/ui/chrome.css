@@ -90,3 +90,14 @@
 .cx-ev.k-refusal{border-left:3px solid #e0a23a}
 .cx-crumbs{margin:6px 0 2px;padding:6px 8px;background:#26292e;border-radius:4px;cursor:default}
 .cx-crumb{color:#a3a9b1;padding:1px 0}
+
+/* the Running-with strip: one chip per setting, each a link to its control (Robot -> Settings) */
+.cx-run{display:flex;align-items:center;gap:4px;min-width:0;overflow:hidden;flex:0 1 auto}
+.cx-run>.cx-k{flex:none;margin-right:2px}
+.cx-rc{height:22px;display:flex;align-items:center;gap:5px;padding:0 6px;border:1px solid var(--cx-line);border-radius:var(--cx-r);color:var(--cx-ink);
+  font:500 11px var(--cx-mono);white-space:nowrap;flex:none;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.cx-rc[data-chip=run-who]{flex:0 1 auto}  /* the one that may shorten: its words are in its tooltip */
+@media (max-width:1366px){.cx-run>.cx-k{display:none}.cx-rc .cx-k{letter-spacing:0}}
+.cx-rc:hover{border-color:var(--cx-mute)}
+.cx-rc.l-warn{border-color:var(--cx-pause);color:var(--cx-pause)}.cx-rc.l-bad{border-color:var(--cx-stop);color:#fff;background:var(--cx-stopBg)}
+.cx-r2{align-items:center}.cx-r2>.cx-tab{align-self:stretch}

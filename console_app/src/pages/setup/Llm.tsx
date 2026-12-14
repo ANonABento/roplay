@@ -18,7 +18,7 @@ export function Llm() {
   }
   const r = s.llmTest
   return (
-    <section className="pane">
+    <section className="pane" id="set-brain">
       <div className="ph"><h2>LLM</h2><div className="tools"><span className="hint">The brain for the next Go live · servers run on the robot's GPU</span></div></div>
       <div className="stbody" role="radiogroup" aria-label="Brain">{(s.setup.brains || []).map((b: any) => {
         const l = L[b.id], on = b.id === S.brain, ms = M[b.id] || [], cur = S[b.id + '_model']

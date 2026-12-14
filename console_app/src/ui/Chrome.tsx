@@ -13,7 +13,9 @@ import { pauseOn, stopLabel } from '../lib/rules'
 import { chromeState, primaryDown, primaryNow, primaryUp, toggleDrawer } from '../lib/chrome'
 import { statusItems, worst, type Item } from '../lib/status'
 import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toasts, type Ev, type EventKind, type Fix } from '../lib/events'
-import { hasArm, goScenario, usePicks } from '../lib/picks'
+import { hasArm, goScenario, pickedPersona, short, usePicks } from '../lib/picks'
+import { runningWith } from '../lib/settings'
+import type { Speed } from '../lib/speed'
 import { useTick } from './util'
 
 export const TEXT_HZ = 10  // the most a text read-out redraws (g5)
@@ -201,4 +203,25 @@ export function Activity() {
 export function ActivityButton() {
   const n = useStore(s => s.events.filter(e => e.kind === 'refusal').length)
   return <button className="cx-tab hit" onClick={() => toggleDrawer()} title="Activity: refusals, state, owner and control changes (`)">Activity{n ? <small>{n}</small> : null}<kbd>`</kbd></button>
+}
+
+/* ---- "Running with" (plan e1, Q3: always shown): every setting the current or next session uses, each a link to its
+   one control on Robot -> Settings (no mirrored controls, Q21). Redrawn once a second (the speed cap's age). */
+export function RunningWith() {
+  useTick(1000)
+  const s = get(), pk = usePicks.getState()
+  const sp = s.health.speed as Speed | undefined
+  const sess = s.session, live = sess.live || sess.state === 'starting' || sess.state === 'ready'
+  const sc = live ? (sess.scenario_name || sess.scenario) : goScenario(s, pk.go)?.name
+  const per = live ? sess.persona : pickedPersona(s, pk)?.name
+  const chips = runningWith({
+    settings: { ...(s.setup.settings || {}) }, info: s.setup.info as any, speedText: sp?.cap_rad_s != null ? sp.cap_rad_s.toFixed(2) : null,
+    contact: ((s.health.robot || {}) as any).power?.contact, contactInfo: s.setup.contact as any,
+    who: sc || per ? `${sc || '?'} / ${short(per || '?')}` : null,
+  })
+  return <div className="cx-run" aria-label="Running with">
+    <span className="cx-k">{live ? 'Running with' : 'Next session'}</span>
+    {chips.map(c => <button key={c.key} className={'cx-rc hit' + (c.level !== 'ok' ? ' l-' + c.level : '')} data-chip={'run-' + c.key} title={c.title} onClick={() => goTo(c.to)}>
+      <span className="cx-k">{c.label}</span>{c.value}</button>)}
+  </div>
 }

@@ -19,8 +19,8 @@ export function Audio() {
   const eps = (s.setup.endpoints || { smart: 'Smart Turn', silence: '700 ms of silence' }) as Record<string, string>
   const mic = s.session.live ? model.mic : null
   return (
-    <section className="pane">
-      <div className="ph"><h2>Voice &amp; audio</h2><div className="tools"><span className="hint">For the next Go live · previews play on the robot's speaker</span></div></div>
+    <section className="pane" id="set-volume">
+      <div className="ph"><h2>Voice &amp; audio</h2><div className="tools"><span className="hint">Applies: next session · previews play on the robot's speaker</span></div></div>
       <div className="form">
         <div className="f"><label className="lbl" htmlFor="vol">Speaker volume</label>
           <div className="vol"><input type="range" id="vol" min={0} max={100} step={5} value={vol} onChange={e => setVol(+e.target.value)}

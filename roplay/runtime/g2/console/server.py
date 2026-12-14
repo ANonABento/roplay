@@ -44,7 +44,7 @@ from urllib.parse import urlsplit
 from aiohttp import WSMsgType, web
 
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
-from roplay.runtime.g2 import motion_gate
+from roplay.runtime.g2 import g2math, motion_gate
 from roplay.runtime.g2.console import events
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
@@ -53,6 +53,7 @@ from roplay.runtime.g2.console import run_history, voicelog
 from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
+from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 STATIC = os.path.join(HERE, "static")
@@ -127,10 +128,31 @@ LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~
 # supervised default until a live obstacle watch sets the speed from separation; "near" = the old NEAR caps
 SPEEDS = ("operator", "near")
 READY_PLANS = ("off", "on")  # ready plans (roplay.runtime.g2.ready_plans): off until the robot's eyes can name a kept frame
-SETTINGS = {"speed": "operator", "ready_plans": "off", "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+NAV_SPEED_ENV = "ROPLAY_NAV_SPEED"  # the base speed a session's nav lane drives at (roplay.social.nav_lane.nav_limits)
+SETTINGS = {"speed": "operator", "ready_plans": "off", "nav_speed": NAV_DEFAULT, "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
+# Robot -> Settings (plan M2): every setting the robot runs with, what it is and WHEN it applies, so the page never
+# guesses. "choices" come from the same tuples the server checks against.
+NEXT_SESSION, NEXT_PLAY, NOW = "next session", "next skill play", "now"
+SETTING_INFO = {
+    "speed": {"label": "Arm speed mode", "applies": [NEXT_SESSION, NEXT_PLAY], "choices": list(SPEEDS),
+              "help": "operator: the class speeds (reaching up to 1.5 rad/s) with only the operator near the robot, at the "
+                      "console with the e-stop; near: the slow NEAR caps"},
+    "ready_plans": {"label": "Ready plans", "applies": [NEXT_SESSION], "choices": list(READY_PLANS),
+                    "help": "pre-planned picks (cleanup, real arm): off until the eyes can name a kept frame"},
+    "nav_speed": {"label": "Base speed (navigation)", "applies": [NEXT_SESSION], "choices": list(NAV_SPEEDS),
+                  "help": f"ceiling: our base ceiling; vendor: the vendor's navigation speed (${NAV_SPEED_ENV})"},
+    "start_pose": {"label": "Start pose", "applies": [NOW], "help": "START checks the arms are there; RESET drives them there"},
+    "brain": {"label": "Chat brain", "applies": [NEXT_SESSION], "choices": list(BRAIN_NAMES)},
+    "volume": {"label": "Speaker volume", "applies": [NEXT_SESSION], "help": "0-100"},
+    "endpoint": {"label": "End of turn", "applies": [NEXT_SESSION], "choices": list(ENDPOINTS)},
+    "local_model": {"label": "Local LLM model", "applies": [NEXT_SESSION]},
+    "edge_model": {"label": "Edge-LLM model", "applies": [NEXT_SESSION]},
+}
+CONTACT_INFO = {"need": g2math.VENDOR_CONTACT_SENSITIVITY_MIN, "checkout_ms": g2math.VENDOR_CONTACT_CHECKOUT_MS,
+                "names": {v: k for k, v in g2math.CONTACT_SENSITIVITY.items()}}  # the read-back's judge (Robot -> Settings)
 ID = __import__("re").compile(r"^[a-z0-9_]{1,40}$")
 
 
@@ -431,6 +453,7 @@ class Console:
         self.warm_s = warm.WARM_S
         self.parked: Optional[Dict[str, Any]] = None  # the parked voice process (health_tick), when there is one
         self.reused = False  # this session runs on a parked voice process
+        self.spawn_env: Optional[Dict[str, str]] = None  # session_env() the voice process last started with
         self.scenarios = scenarios()
         self.tasks: set = set()
         self.clients: set = set()
@@ -720,6 +743,8 @@ class Console:
                 out["speed"] = d["speed"]
             if d.get("ready_plans") in READY_PLANS:
                 out["ready_plans"] = d["ready_plans"]
+            if d.get("nav_speed") in NAV_SPEEDS:
+                out["nav_speed"] = d["nav_speed"]
             for k in ("local_model", "edge_model"):
                 if isinstance(d.get(k), str) and len(d[k]) < 200:
                     out[k] = d[k]
@@ -769,6 +794,7 @@ class Console:
                           if isinstance(p, dict)},
                 "start_joints": self.start_pose_joints(), "words": self.word_edits(),
                 "stations": self.stations(), "boot": self.boot_id(), "endpoints": ENDPOINTS,
+                "info": SETTING_INFO, "contact": CONTACT_INFO,
                 "models": self.models(), "llm_job": {k: v for k, v in self.llm_job.items() if k != "proc"} if self.llm_job else None}
 
     def models(self) -> Dict[str, Any]:
@@ -886,6 +912,9 @@ class Console:
             elif k == "ready_plans":
                 if v not in READY_PLANS:
                     return await self.refuse(ws, cmd, f"ready_plans is one of {', '.join(READY_PLANS)}")
+            elif k == "nav_speed":
+                if v not in NAV_SPEEDS:
+                    return await self.refuse(ws, cmd, f"nav_speed is one of {', '.join(NAV_SPEEDS)}")
             elif k in ("local_model", "edge_model"):
                 if v not in {m["id"] for m in self.models().get(k[:-6], [])}:
                     return await self.refuse(ws, cmd, f"no model {v!r} on the robot")
@@ -896,8 +925,8 @@ class Console:
                 self.save_json("console.json", {**self.settings, "start_pose": self.start_pose})
             except OSError as e:
                 await self.send_all(self.note(f"setting not saved: {e!r}", "warn"))
-            await self.send_all(self.note(f"Setup: {k} = {v}" + (" (from the next Go live)" if k != "start_pose" else
-                                                                     " (START checks it, RESET drives to it)")))
+            await self.send_all(self.note(f"Settings: {k} = {v} (applies: {', '.join(SETTING_INFO[k]['applies'])})"))
+            await self.send_all(self.setup_msg())  # every page's Settings and "Running with" strip, at once
             if k == "start_pose":
                 await self.send_all(self.session_msg())
         elif cmd == "pose_save":
@@ -1230,7 +1259,10 @@ class Console:
             vargs = ("loop", "--persona", persona, *args, "--save-dir", os.path.join(self.data, "turns"),
                      "--hold-file", hold_path())
             self.reused = False
-            if self.warm_s > 0 and await loop.run_in_executor(None, self.voice_parked) is not None:
+            env_same = self.spawn_env in (None, self.session_env())  # (a parked process keeps the env it started with)
+            if not env_same:
+                await self.send_all(self.note("warm voice process not reused: the base speed setting changed"))
+            if env_same and self.warm_s > 0 and await loop.run_in_executor(None, self.voice_parked) is not None:
                 # the parked process takes the session when its settings are these (else: a fresh start)
                 rc, out = await loop.run_in_executor(None, self.live_sh, "reuse", *vargs)
                 self.reused = rc == 0
@@ -1238,6 +1270,7 @@ class Console:
                     await self.send_all(self.note(f"warm voice process not reused: {(out.splitlines() or ['-'])[-1][:200]}"))
             if not self.reused:
                 rc, out = await loop.run_in_executor(None, self.live_sh, "start", *vargs)
+                self.spawn_env = self.session_env()
             self.health.scan_t = 0.0
             if rc != 0:
                 return await self.fail_start("voice", f"live.sh start failed: {out}")
@@ -1332,11 +1365,15 @@ class Console:
             s = ""
         return s if s in ("1.7b", "0.6b") else "1.7b"
 
+    def session_env(self) -> Dict[str, str]:
+        """What a session reads from its environment rather than its arguments (the nav lane's base speed)."""
+        return {NAV_SPEED_ENV: self.settings.get("nav_speed") or NAV_DEFAULT}
+
     def live_sh(self, *args: str):
         # 180 s: switching the voice model restarts the TTS sidecar (its start waits up to 120 s)
         try:
             r = subprocess.run(["bash", LIVE_SH, *args], cwd=ROOT, capture_output=True, text=True, errors="replace",
-                               timeout=180)
+                               timeout=180, env={**os.environ, **self.session_env()})
         except (OSError, subprocess.SubprocessError) as e:  # an answer, not a raise: `busy` must clear
             return 1, f"live.sh {' '.join(args[:1])} failed: {e!r}"[-400:]
         return r.returncode, (r.stdout + r.stderr).strip()[-400:]

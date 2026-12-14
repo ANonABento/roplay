@@ -4,7 +4,7 @@
 import { useEffect } from 'react'
 import { cancelHold, press } from '../../lib/safety'
 import { startSession } from '../../lib/chrome'
-import { robotToLocal, useStore } from '../../lib/store'
+import { goTo, robotToLocal, useStore } from '../../lib/store'
 import { accent, BRAIN_WORD, goMode, goScenario, hasArm, pickedPersona, picks, short, usePicks } from '../../lib/picks'
 import { preflight } from '../../lib/status'
 
@@ -39,8 +39,8 @@ export function GoBar() {
   const goLive = () => { if (canGo) startSession() }  // the same Start session as the chrome's primary and the G key
   const steps = (st === 'starting' || st === 'error') && m.steps && m.steps.length ? <StartSteps steps={m.steps} /> : null
   // a chip's text may be cut short on a narrow screen: its tooltip has it all
-  const Chip = ({ tab, label, cls, children, title }: { tab: Parameters<typeof picks.tab>[0]; label: string; cls?: string; children: React.ReactNode; title: string }) =>
-    <button className={'gb-chip go hit ' + (cls || '')} onClick={() => picks.tab(tab)} title={title}><span className="lbl">{label}</span><b>{children}</b></button>
+  const Chip = ({ tab, to, label, cls, children, title }: { tab?: Parameters<typeof picks.tab>[0]; to?: string; label: string; cls?: string; children: React.ReactNode; title: string }) =>
+    <button className={'gb-chip go hit ' + (cls || '')} onClick={() => to ? goTo(to) : tab && picks.tab(tab)} title={title}><span className="lbl">{label}</span><b>{children}</b></button>
   const vtxt = `${p.tts.toUpperCase()} · vol ${S.volume ?? 50}% · ${S.endpoint === 'silence' ? 'silence' : 'Smart Turn'}`
   const ptxt = (nb ? nb + ' to fix' : nw ? nw + ' to check' : 'all clear') + (firstBad ? ' · ' + firstBad[0] : '')
   return (
@@ -57,9 +57,9 @@ export function GoBar() {
         <span className="seg" role="radiogroup" aria-label="Arm">{(['twin', 'real'] as const).map(a =>
           <button key={a} role="radio" aria-checked={p.arm === a} className={'hit' + (p.arm === a ? ' on' : '')} disabled={locked} onClick={() => picks.arm(a)}
             style={a === 'real' && p.arm === 'real' ? { color: 'var(--real)', fontWeight: 600 } : undefined}>{a === 'twin' ? 'Twin' : 'REAL'}</button>)}</span></div>}
-      <Chip tab="llm" label="Brain" cls={bok ? '' : b && b.id === 'local' ? 'warn' : 'bad'} title={`Brain: ${btxt}. LLM tab`}>
+      <Chip to="robot/settings/brain" label="Brain" cls={bok ? '' : b && b.id === 'local' ? 'warn' : 'bad'} title={`Brain: ${btxt}. Robot → Settings`}>
         {b && <i className={'dot ' + (bok ? 'ok' : b.id === 'local' ? 'warn' : 'bad')} style={{ marginRight: 6 }} />}{btxt}</Chip>
-      <Chip tab="audio" label="Voice" title={`Voice: ${vtxt}. Voice & audio tab`}>{vtxt}</Chip>
+      <Chip to="robot/settings/volume" label="Voice" title={`Voice: ${vtxt}. Robot → Settings`}>{vtxt}</Chip>
       <Chip tab="pre" label="Preflight" cls={nb ? 'bad' : nw ? 'warn' : ''} title={'Preflight: ' + ptxt + (firstBad && firstBad[2] ? ` (${firstBad[2]})` : '') + '. Preflight tab'}>
         <i className={'dot ' + (nb ? 'bad' : nw ? 'warn' : 'ok')} style={{ marginRight: 6 }} />{ptxt}</Chip>
       {steps || (hint ? <span className={'hint gb-hint' + (st === 'error' ? ' bad' : '')}>{hint}</span> : <span style={{ flex: 1 }} />)}
