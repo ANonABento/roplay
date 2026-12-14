@@ -641,6 +641,20 @@ All of this is twin and fake-data work. The robot checks (dead-man from the new 
 - Not yet: the vendor map / relocalisation / dock (robot), Follow in sessions (no person source), the rally hook in the
   stage scripts and console-started stages, factory new-job / intake / teleop / episodes, `seq` on motion commands, M9 Runs.
 
+**Done 12-14 (chain step m9, the last; branch `console-v2`; reports `~/roplay_agents/console_m9_REPORT.md` and
+`~/roplay_agents/console_FINAL_REPORT.md`):**
+- **M9** `fef18ba`: Runs (U), minimal (Q30-33). Every saved run of the last N days by the console's day: sessions
+  (`sessions/*.log`, a4 table records), picks (a1, a4/picks + `.traj.json`), plays on the robot (`bench/plays.jsonl`), rally
+  stages (`ping_pong/*/summary.json`), faults (the event day files) and other run logs; listed stat-only. One run on one
+  time cursor: our three.js replay (the measured arm, else the rehearsal; the flange's path, the plan's beside a real run;
+  the scene), the timeline's marks (events, warning lines, notes), drag / play / ← → mark to mark, what was said and done
+  around the cursor, the run's own record. Notes at the cursor in `$ROPLAY_DATA/review/notes.jsonl` (no lease: they move
+  nothing). `console/runsdesk.py`: `GET /review/list`, `GET /review/run`, `POST /review/note`; read only, nothing polls.
+  `console_ui_check --runs`.
+- Not yet: the 1 Hz health record per session (Q33 b: nothing records it), the episode view on the cursor (Q42: no
+  episodes yet), plots (joint speed against the cap), several timelines (wall clock vs the arm's own clock: a pick's events
+  are placed by wall clock from the log's start, the arm by its own), a link to a time (`?t=`).
+
 ---
 
 ## (j) Questions for the user
