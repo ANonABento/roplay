@@ -499,6 +499,23 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
     worst = None
     t = plan.t_start
     need = body_need(rally, plan.at(t, rally.names)) if body else None
+    pool = getattr(rally, "check_pool", None)  # 12-14: the samples' checks on the planner pool (plan_pool): same answer
+    if pool is not None:
+        ts, qs = [], []
+        while t <= plan.t_end + 1e-9:
+            ts.append(t)
+            qs.append(plan.at(t, rally.names))
+            t += 0.005
+        first, worst = pool.check_samples(qs, need if body else None)
+        if first is not None:
+            k, kind, val = first
+            if kind == "limits":
+                return GateResult(False, "out_of_reach", "swing passes a joint limit: " + val)
+            if kind == "gate":
+                return val
+            return GateResult(False, "robot_refused", f"swing passes {val * 1e3:.0f} (IK units) from the robot's body "
+                              f"at +{ts[k] - plan.t_start:.2f} s ({'after' if ts[k] > plan.t_contact else 'before'} contact)")
+        t = plan.t_end + 1.0  # (every sample done)
     while t <= plan.t_end + 1e-9:
         q = plan.at(t, rally.names)
         bad = position_violations(rally.kin.profile, q)

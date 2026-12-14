@@ -225,6 +225,8 @@ class Choice:
     land: np.ndarray
     score: float
     off: Optional[np.ndarray] = None  # P2: the contact's offset from the blade centre in the face plane (m; None = centre)
+    ci: Optional[int] = None  # 12-14: its candidate's index in the plan's candidate list (the planner pool's processes
+    # get copies of the candidates, so the index, not the array's identity, names it)
 
 
 class LowCapStroke:
@@ -276,7 +278,7 @@ class LowCapStroke:
 
     def _task_jac(self, q: Dict[str, float]):
         """(Jp, Jn, [p, n]) in the table frame: block.task_jacobian's contract, by self.jacobian (JACOBIAN)."""
-        if getattr(self, "jacobian", JACOBIAN) == "analytic":
+        if getattr(self, "jacobian", JACOBIAN) == "analytic" and getattr(self.rally.kin, "fast_ok", False):
             r = self.rally
             pos, R, Jp, Jn = r.kin.jacobian(q)
             return r.table.R @ Jp, r.table.R @ Jn, np.stack([r.table.to_table(pos), r.table.R @ R[:, 2]])
@@ -381,9 +383,17 @@ class LowCapStroke:
     def _options(self, cands, lim: Limits) -> List[Choice]:
         """Screen: per (contact, face) the best (direction, speed) whose return lands, at the library's pose
         there (its Jacobian is close enough to rank); best first."""
+        pool = getattr(self, "pool", None)
+        if pool is not None and pool.usable(self):  # 12-14: the same screen split over processes (plan_pool)
+            return pool.options(self, cands, lim.vel * self.plan_use)
+        return self._screen(cands, range(len(cands)), lim.vel * self.plan_use)
+
+    def _screen(self, cands, cis, vmax: float) -> List[Choice]:
+        """_options for the candidates `cis` (all of them, or one process's share)."""
         lib = self.rally.swing_lib
         items = []
-        for ci, (t_c, p, v, w) in enumerate(cands):
+        for ci in cis:
+            t_c, p, v, w = cands[ci]
             for f, n in enumerate(lib.normals):
                 if float(np.dot(v, n)) >= 0:  # the face must meet the ball
                     continue
@@ -394,8 +404,8 @@ class LowCapStroke:
                         if self.off_mode == "fallback":
                             break
         best: Dict[tuple, Choice] = {}
-        for ch in self._evaluate(items, cands, lim.vel * self.plan_use):
-            key = (id(ch.p_ball), ch.face)
+        for ch in self._evaluate(items, cands, vmax):
+            key = (ch.ci, ch.face)
             if key not in best or ch.score < best[key].score:
                 best[key] = ch
         return sorted(best.values(), key=lambda c: c.score)
@@ -456,7 +466,7 @@ class LowCapStroke:
                 sa = self._across(cands, ci, n)
                 if sa is not None:
                     score += self.unc_weight * sa / 0.05
-            out.append(Choice(t_c, p, v, w, f, q, dq, u, land[k], score, o))
+            out.append(Choice(t_c, p, v, w, f, q, dq, u, land[k], score, o, ci=int(ci)))
         out.sort(key=lambda c: c.score)
         return out
 
@@ -476,7 +486,7 @@ class LowCapStroke:
             if not ok:
                 self._note("exact: no IK")
                 return None
-        ci = next(i for i, c in enumerate(cands) if c[1] is ch.p_ball)
+        ci = ch.ci if ch.ci is not None else next(i for i, c in enumerate(cands) if c[1] is ch.p_ball)
         opts = self._evaluate([(ci, ch.face, q) if o is None else (ci, ch.face, q, o)], cands, lim.vel * self.plan_use)
         if not opts:
             self._note("exact: push no longer lands")
@@ -629,8 +639,11 @@ class LowCapStroke:
                 np.abs(np.array([c.q_hit[j] for j in self.rally.names]) - q_old).max()) / 0.3)
         posture = dict(zip(self.rally.names, np.asarray(state[0], float).tolist()))
         why = "no plan"
-        for ch in opts[:getattr(self, "max_exact", MAX_EXACT)]:
-            ex = self._exact(ch, cands, lim, posture)
+        top = opts[:getattr(self, "max_exact", MAX_EXACT)]
+        pool = getattr(self, "pool", None)
+        exacts = pool.exacts(self, top, cands, lim, posture) if pool is not None and pool.usable(self) \
+            else (self._exact(ch, cands, lim, posture) for ch in top)
+        for ch, ex in zip(top, exacts):
             if ex is None:
                 why = "contact pose / push off at the exact pose"
                 self._note(why)

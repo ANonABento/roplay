@@ -207,8 +207,63 @@ def test_twin_rally_with_the_worker_plays_without_faults(tmp_path, monkeypatch):
 
     M = importlib.import_module("play_rally_robot")
     monkeypatch.setattr(M, "DATA", tmp_path)
-    M.main(["returns", "--twin", "--points", "2", "--plan-budget", "0.08"])
+    M.main(["returns", "--twin", "--points", "2", "--plan-budget", "0.08", "--plan-procs", "0"])
     s = json.loads(next(tmp_path.rglob("summary.json")).read_text())
     assert s["lines"]["no_faults"]["ok"]
     jobs = s["plan_jobs"]
     assert jobs["jobs"] > 0 and sum(jobs["applied"].values()) > 0
+
+
+def test_pooled_plan_checks_give_the_one_process_answer():
+    """swing.check_plan with its samples on the planner pool (plan_pool.check_samples): the same GateResult -- the
+    first failure in sample order (limits, gate or body, with its message), else the lowest table clearance."""
+    import roplay.rally.rally_play as rp
+    from roplay.rally.lowcap import LowCapStroke
+    from roplay.rally.plan_pool import PlanPool
+    from roplay.rally.swing import Limits, Segment, SwingPlan, check_plan
+    from roplay.rally.swing_lib import SwingLibrary
+    from roplay.rally.twin import RallyTwin
+
+    tw = RallyTwin(seed=0, vel_override=1.5, stand_name="rally_stand", contact="published")
+    r = tw.rally
+    names = r.names
+    # a stand-in library (the checks never read it; the pool's processes need one to start)
+    r.swing_lib = SwingLibrary(np.zeros(3), (2, 2, 2), np.array([[1.0, 0.0, 0.0]]), names,
+                               np.zeros((1, 2, 2, 2, len(names))), np.zeros((1, 2, 2, 2), bool))
+    lc = LowCapStroke(r)
+    q0 = rp.ready_pose(r)
+    rng = np.random.default_rng(7)
+    plans = []
+    for k in range(10):
+        q1 = {j: q0[j] + float(rng.normal(0, 0.25 + 0.1 * k)) for j in names}
+        seg = Segment(0.0, 0.6, [dict(q0), q1])
+        plans.append(SwingPlan(0.3, np.zeros(3), np.array([1.0, 0, 0]), 1.0, np.zeros(2), [seg], "lowcap"))
+    lim = Limits(1.4, 17.4, 600.0)
+    want = [check_plan(p, r, lim) for p in plans]
+    pool = PlanPool(lc, 2).attach_checks(r)
+    try:
+        got = [check_plan(p, r, lim) for p in plans]
+    finally:
+        pool.close()
+    assert r.check_pool is None
+    assert {w.ok for w in want} == {True, False}  # both kinds exercised
+    for w, g in zip(want, got):
+        assert (w.ok, w.reason, w.detail) == (g.ok, g.reason, g.detail)
+        assert w.table_clearance == g.table_clearance and w.net_clearance == g.net_clearance
+
+
+def test_robot_path_runs_with_the_planner_pool(tmp_path, monkeypatch):
+    import json
+    import sys
+    from pathlib import Path
+
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import importlib
+
+    M = importlib.import_module("play_rally_robot")
+    monkeypatch.setattr(M, "DATA", tmp_path)
+    M.main(["returns", "--twin", "--points", "1", "--plan-procs", "2", "--plan-budget", "0.08"])
+    s = json.loads(next(tmp_path.rglob("summary.json")).read_text())
+    assert s["config"]["plan_procs"] == 2 and s["lines"]["no_faults"]["ok"]
+    assert s["plan_jobs"]["jobs"] > 0

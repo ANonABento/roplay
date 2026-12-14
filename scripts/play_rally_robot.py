@@ -1229,8 +1229,17 @@ def cmd_play(a) -> int:
     from roplay.rally import plan_async
 
     wmode = "thread" if not rig.twin_mode else ("fixed" if a.twin_charge_latency else "wall")
+    pool = None
+    if a.plan_procs > 0:  # the screen, the exact solves and the plan's checks on processes (roplay.rally.plan_pool:
+        from roplay.rally.plan_pool import PlanPool, PoolError  # the same plans; 48 / 48 recorded jobs, 12-14)
+
+        try:
+            pool = PlanPool(lc, a.plan_procs).attach().attach_checks(rally)
+        except PoolError as e:  # one process then (slower plans, the same ones)
+            print(f"  planner pool off: {e}")
     worker = plan_async.install(rally, a.plan_budget, wmode)
-    cfg.update(plan_budget_s=a.plan_budget, plan_worker_mode=wmode)
+    cfg.update(plan_budget_s=a.plan_budget, plan_worker_mode=wmode, plan_procs=pool.procs if pool else 0,
+               pool_start_s=round(pool.start_s, 1) if pool else None)
     timer = P.PlanTimer(rally)  # wall time of every plan / re-plan call (in the worker)
     lim = P.limits(a.cap)
     vb = None
@@ -1309,6 +1318,8 @@ def cmd_play(a) -> int:
         if src is not None:
             src.stop()
         plan_async.uninstall(rally)
+        if pool is not None:
+            pool.close()
     faults = [r for r in rows if r["outcome"] == "aborted" and r["abort"] in ENDS_STAGE]
     lines["no_faults"] = line(ended or len(faults), "0 (no refusal, trip or safety stop)", not faults and ended is None)
     swung = [r for r in rows if r["outcome"] not in ("aborted", "timeout") and "no swing" not in r["notes"]]
@@ -1377,6 +1388,7 @@ def main(argv=None) -> int:
         if name == "zone":
             p.add_argument("--points", type=int, default=20)
     from roplay.rally.plan_async import PLAN_BUDGET_S
+    from roplay.rally.plan_pool import POOL_PROCS
     from roplay.rally.robot_play import MORNING_CAP_RAD_S, MAX_HITS
 
     p = sub.add_parser("stance")  # 12-14: the twin base's body posture, before R3
@@ -1402,6 +1414,8 @@ def main(argv=None) -> int:
         p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
                        "applied this long after it was asked, if it was done by then (roplay.rally.plan_async; set it to "
                        "the R3 shadow's plan_ms p90 on this machine; the twin's cost per budget is in the runbook)")
+        p.add_argument("--plan-procs", type=int, default=POOL_PROCS, help="planner processes (roplay.rally.plan_pool; "
+                       "the Thor's free cores); 0 = plan in the worker thread alone (the same plans, slower)")
         p.add_argument("--twin-charge-latency", action="store_true", help="--twin diagnostic: charge the plan budget "
                        "in simulated time as the scorecard twin does (no wall-clock drop): what the path returns if "
                        "planning fit its budget")

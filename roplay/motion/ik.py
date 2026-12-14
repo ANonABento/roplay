@@ -639,7 +639,7 @@ class ArmIK:
         return float(best)
 
     def min_gap(self, ignore: Sequence[str] = (), scaled: bool = True, only: Optional[Sequence[int]] = None,
-                below: Optional[float] = None) -> float:
+                below: Optional[float] = None, data=None) -> float:
         """Smallest distance from this arm to anything it must not touch (current state), up to
         COLLISION_LOOK, in world-gap units: a distance to the robot's own body / other arm counts
         SELF_SCALE times (it needs only SELF_GAP where the world needs COLLISION_GAP), so every
@@ -653,13 +653,14 @@ class ArmIK:
         `below`: for a caller that only asks "is it closer than `below`?" (jointplan's pose check): the first
         distance found under it is returned at once (a value < below; not the smallest). The answer to that
         question is the same: the pairs are measured in the same order as without it, and the smallest is
-        under `below` exactly when one of them is."""
+        under `below` exactly when one of them is. `data`: another MjData of this model already posed (e.g. by
+        mj_kinematics: only the geoms' poses are read); default the solver's own."""
         key = (tuple(ignore), tuple(self.held))
         cache = getattr(self, "_gap_pairs", None)
         if cache is None or cache[0] != key:
             pairs = [(np.array(mine, int), np.array(others, int)) for mine, others in self._pairs(ignore)]
             self._gap_pairs = cache = (key, pairs)
-        m, d = self.m, self.cfg.data
+        m, d = self.m, self.cfg.data if data is None else data
         best, ft = float(COLLISION_LOOK), np.zeros(6)
         for k, (mine, others) in enumerate(cache[1]):
             if only is not None:

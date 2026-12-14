@@ -86,7 +86,15 @@ class PaddleKin:
         two mink Configuration.update calls (kinematics + com + constraints each) and quaternion SE3 algebra: 21 vs
         5.9 us a call on the 5090 desktop, positions bit-identical, rotations within 3e-15 (2000 random poses,
         out/ping_pong/returns_step/tools/fk_check.py). The planner's screen, gate and per-tick watch are FK-bound.
-        Unlike before, it leaves the IK model's state alone (every other method here sets its own)."""
+        Unlike before, it leaves the IK model's state alone (every other method here sets its own).
+        A hooked `ik.set_joints` (natural.WaistTurn couples the waist to the arm that way) takes the IK model's path,
+        which runs the hook."""
+        if not self.fast_ok:
+            self.ik.cfg.update(self.q0_full)
+            self.ik.set_joints(q)
+            T = self.ik.cfg.get_transform_frame_to_world("paddle", "site")
+            Tb = self.ik._base().inverse() @ T
+            return Tb.translation().copy(), blade_rotation(Tb.rotation().as_matrix())
         d = getattr(self._fk_local, "d", None)
         if d is None:  # one per thread: the async planner (roplay.rally.plan_async) and the control loop both call fk
             d = self._fk_local.d = mujoco.MjData(self.m)
@@ -102,6 +110,11 @@ class PaddleKin:
         Rb = d.xmat[self._fk_base].reshape(3, 3)
         Rs = d.site_xmat[self._fk_site].reshape(3, 3)
         return Rb.T @ (d.site_xpos[self._fk_site] - d.xpos[self._fk_base]), blade_rotation(Rb.T @ Rs)
+
+    @property
+    def fast_ok(self) -> bool:
+        """The private-MjData paths (fk, jacobian) give the IK model's numbers: nothing hooks ik.set_joints."""
+        return "set_joints" not in vars(self.ik)
 
     def jacobian(self, q: Dict[str, float]) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
         """12-14: (blade centre, blade rotation, d centre / dq, d normal / dq), base frame, columns in q's joint order:
@@ -238,14 +251,19 @@ class PaddleKin:
             self._pa_pairs = (np.array(pg, int), np.array(arm, int))
         return self._pa_pairs
 
-    def paddle_arm_gap(self) -> float:
+    def posed(self, q: Dict[str, float]):
+        """This thread's private MjData posed at arm joints q (fk's): geoms placed by mj_kinematics."""
+        self.fk(q)
+        return self._fk_local.d
+
+    def paddle_arm_gap(self, data=None) -> float:
         """Smallest distance (in min_gap's scaled units: a robot-self distance x SELF_SCALE) from the paddle's parts
         to the playing arm's links 1-6, at the IK model's current state. inf without the rigid paddle model."""
         from roplay.motion.ik import COLLISION_LOOK, SELF_SCALE
 
         if not self.paddle_geoms:
             return float("inf")
-        m, d = self.ik.m, self.ik.cfg.data
+        m, d = self.ik.m, self.ik.cfg.data if data is None else data
         pg, ag = self._paddle_arm_pairs()
         best = float(COLLISION_LOOK)
         far = np.linalg.norm(d.geom_xpos[pg][:, None] - d.geom_xpos[ag][None], axis=2) - m.geom_rbound[pg][:, None] \

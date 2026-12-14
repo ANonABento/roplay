@@ -32,9 +32,10 @@ from typing import Any, Callable, Dict, List, Optional
 import numpy as np
 
 # The plan budget: a job asked at t is applied at t + budget. 12-14: the planner's wall time on the robot code path
-# (twin dry run, 5090 desktop, single-threaded BLAS) after this step's compute cuts; the Thor's is measured by R3 shadow
-# (plan_ms) and the robot command takes --plan-budget. The twin's cost per budget: docs/ping_pong_session_1214.md.
-PLAN_BUDGET_S = 0.06
+# (twin dry runs, 5090 desktop, single-threaded BLAS, 3 planner processes: job p90 33-42 ms; one process 55-58 ms);
+# the Thor's is measured by R3 shadow (plan_jobs) and the robot command takes --plan-budget. The twin's cost per
+# budget (returns fall ~0.35 points a ms past ~15 ms): docs/ping_pong_session_1214.md.
+PLAN_BUDGET_S = 0.05
 # The loop thread's GIL turn while a worker thread plans (CPython's default is 5 ms): the loop waits at most about
 # this long for the interpreter after its sleep, well inside a 10 ms tick and the HAL's 15 ms watchdog
 LOOP_SWITCH_S = 0.001
