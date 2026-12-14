@@ -305,6 +305,39 @@ numbers `results/pingpong/robot_1214.json`, runbook `docs/ping_pong_session_1214
   from the undeclared paddle, against MEDIUM's 4.2 (J1-2) / 1.7 (J3-7) N m on >= 3 joints -> a false trip is possible.
   R3 measures it (the trip watch's `peak_disturbance_nm`); declaring the paddle as the vendor payload is the fix if so.
 
+**Returns step (12-14, step 3 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_returns_REPORT.md`,
+numbers `results/pingpong/returns_1214.json`, runbook `docs/ping_pong_session_1214.md`, morning `pp_morning_READY.md`):**
+- **Planning beside the loop** (`roplay/rally/plan_async.py`): one job at a time (first plan / re-plan / re-aim), computed
+  as if applied at t + budget and applied then only if done, unchanged and still ahead of the arm. Thread on the robot;
+  real-time probe: 2000 ticks at 100 Hz with 521 plans beside them, tick gap max 11.7 ms (watchdog 15 ms).
+- **Planner compute, same plans:** p50 / p90 144 / 260 ms -> one process 34 / 57 ms (FK on a private MjData, cached
+  paddle corners, numba landing, scalar library lookup, array screen rows, analytic blade Jacobian; scorecard identical
+  +0.0, SE 0.0) -> 3 processes (`roplay/rally/plan_pool.py`: screen, exact solves, plan checks; 48 / 48 plans
+  identical) 23 / 42 ms. Thor: not measured (repo hint ~2x the Mac); R3 measures it, `--plan-budget` follows it.
+- **The plan budget is now the main cost on the robot path** (twin, gentle 1.5, no link limit, base 57.3 %): 15 ms
+  60.3, 30 ms 54.3, 45 ms 50.3, 65 ms 43.0, 100 ms 31.7, 130 ms 21.7. Mostly the first plan's delay (65 ms on first plans
+  only: -13.7; on re-plans / re-aims only: -6.0). Robot settings R0 = link 1.5 + 45 ms: gentle 50.7 / DM 37.7 (-7.5).
+- **Diagnosis at R0:** the top miss is no swing (gentle 94 / 300): no candidate in time (the in-window points too soon:
+  344 + 171 tries vs 141 outside the window) and ~38k build tries out of time (chain / run-up). Time is the constraint.
+- **Adopted (gate passed, real gain): acceleration 22 rad/s^2** (the vendor's own gestures on this arm: 21-25). Full
+  scorecard (planning free) **+4.7 points (SE 0.7), every cell up: gentle 60.7 / 55.7 / 56.3 / 57.3, DM 48.0 / 48.3 /
+  46.3 / 45.7 at 1.5 / 2.0 / 3.0 / 3.6**; R0 + acc 22 = R1: +2.8 (SE 1.9). Robot: `--acc 22`, the user's call (default
+  17.4). Dry run on the robot code path (real planning time, link 1.5, 50 ms, 3 processes): **returns 5/10, best rally 3**.
+- **Not adopted** (paired vs R0 or R1): first plan on a looser track -5.2 FAIL; window from 8 cm -0.3; min stroke lead
+  80 ms +0.0; split budgets 35 / 50 ms +0.2; contact at / after the peak -3.3; aim deep 0.95 -3.5 FAIL; net margin
+  10 cm +0.2; slower pushes -0.3; robot 5 / 10 cm right +0.7 / +2.2 (noise); run 8's cap-1.0 / 2.0 ready poses -15.0 /
+  -10.0 FAIL; 18 exact solves +1.2; plan at the full cap -1.5; push share 1.0 -7.7 FAIL; 20 candidates -0.7. The
+  planner already holds the coaching rules (spin-aware face, middle target, slow pushes): the losses are time, not choice.
+- **Speed** (45 ms budget, no link limit): returns stop rising at 1.5. Acc 17.4: gentle 50.3 / 46.0 / 39.3 / 33.3, DM
+  30.0 / 31.7 / 29.7 / 24.0 at 1.5 / 2.0 / 3.0 / 4.7; acc 22: gentle 52.0 / 53.0, DM 38.0 / 41.7 at 1.5 / 2.0 (higher caps:
+  the report). Paddle at contact ~2.0-2.2 m/s median at every cap; the stop's blade travel at 25 rad/s^2 0.08 / 0.13 /
+  0.18 / 0.31 m. Head tracking and the torso failed step 1: not swept.
+- **Movement (numbers only):** a side-step has ~57 ms between reading the shot and the stroke's run-up: < 1 mm at 0.3
+  or 0.7 m/s. No gain. (Return rate by lane: 13 % at y -0.225 to 66 % at +0.125; re-placing the robot 5-10 cm: noise.)
+- **Rally loop:** with the twin person hitting the return from where it is (`--person-from-landing`): R0 gentle 43.7 %,
+  rallies of 3+ 2.3 %; R1 (acc 22) 51.3 %, **10.1 %**. Bars: gentle 60 % (met only planning-free with acc 22), rallies
+  of 3+ 25 % (best 20.9 %, planning-free).
+
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
   (procedural strokes, DM-aligned shots, video-lifted pose) by IK on its joints.
@@ -319,7 +352,7 @@ numbers `results/pingpong/robot_1214.json`, runbook `docs/ping_pong_session_1214
 | R0 sensors | `play_rally_robot.py check / sensors`: stereo calibration, ball eye on real frames, real latency camera -> plan | ball seen in >= 90 % of frames in flight; latency measured |
 | R1 table + ball | 20 tosses: bounce fit of the real table, rubber | twin bounce model refitted |
 | R2 speed | stop-test ramp to the P1 cap (`stop_test.py --ramp`, 2.5 / 3.0 / ...), evidence entered, ceiling raised in code with it | every stop <= 0.4 s |
-| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (12-14: `play_rally_robot.py shadow`, a software ball, detection on), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms; plan p90 <= 50 ms; 0 vendor trips |
+| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (12-14: `play_rally_robot.py shadow`, a software ball, detection on), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms; plan p90 <= the plan budget (12-14: 50 ms on the desktop with 3 processes; the Thor's sets `--plan-budget`); 0 vendor trips |
 | R5 returns | gentle aimed feed, 50 balls | >= 50 % clean returns |
 | R6 rally | free gentle rally | MVP bar |
 
