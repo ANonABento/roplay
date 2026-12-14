@@ -104,6 +104,27 @@ def _gripper_open(arm: str = "right") -> bool:
     return pos <= GRIPPER_OPEN_RAD
 
 
+AFTER_RELEASE = ("place:rise", "place:retreat", "at return", "discard:rise", "discard:retreat")
+
+
+def _vendor_clear() -> bool:
+    """The vendor's motion control out of STOP with no error (read in a child process)."""
+    try:
+        out = subprocess.run([sys.executable, "-m", "roplay.runtime.g2.vendor_safety", "show"], cwd=ROOT,
+                             capture_output=True, text=True, timeout=60).stdout
+        mc = json.loads(next(l for l in out.splitlines() if l.startswith("{")))["motion_control"]
+        return mc["mode"] != 0 and not mc["error_code"]
+    except Exception:  # noqa: BLE001 -- unknown = not clear
+        return False
+
+
+def _trip_after_release(row: dict) -> bool:
+    """A contact trip once the item was let go (the empty hand rising or going home): the user's standing OK (12-14) to
+    reset the gate and recover when the hand is empty and the vendor already out of STOP."""
+    why = str(row.get("why") or "")
+    return bool(row.get("trip")) and "ContactTrip" in why and any(a in why for a in AFTER_RELEASE)
+
+
 def _recoverable(row: dict) -> bool:
     """A stop the loop may undo itself: only the tube (the real run went where the twin never did -- after a real slip
     the twin didn't have, the empty hand's way home), nothing else stopped or tripped, the robot healthy."""
@@ -299,7 +320,20 @@ def main(argv=None) -> int:
             if rc == -9:
                 stop = "pick_place timed out"
             stop = stop or _stop_reason(row, rc)
-            if stop and _recoverable(row) and recovers < MAX_RECOVERS and not args.dry:
+            if stop and _trip_after_release(row) and recovers < MAX_RECOVERS and not args.dry:
+                empty, clear = _gripper_open(args.arms if args.arms in ("left", "right") else "right"), _vendor_clear()
+                ok = False
+                if empty and clear:
+                    motion_gate.rearm()  # (our latch only: the vendor is already out of STOP)
+                    with open(out_dir / f"{k:03d}_recover.out", "w") as fo:
+                        ok = _recover(look.scene, look.chosen, args.arms, fo)
+                row["recovered"] = bool(ok)
+                print(f"[trials] {k}: {stop} after the release; hand empty {empty}, vendor clear {clear}: recover "
+                      f"{'home' if ok else 'NOT DONE'}", flush=True)
+                if ok:
+                    recovers += 1
+                    stop = None
+            elif stop and _recoverable(row) and recovers < MAX_RECOVERS and not args.dry:
                 empty = _gripper_open(args.arms if args.arms in ("left", "right") else "right")
                 with open(out_dir / f"{k:03d}_recover.out", "w") as fo:
                     ok = empty and motion_gate.state() is None and _recover(look.scene, look.chosen, args.arms, fo)
