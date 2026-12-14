@@ -71,6 +71,9 @@ def main(argv=None) -> int:
     ap.add_argument("--run", required=True, help="a stage_sweep.py eyes output (its eyes/<stamp>/ folders)")
     ap.add_argument("--key", required=True)
     ap.add_argument("--vlm", default="mlx", help="'mlx' (Gemma on the Mac) or an OpenAI-style chat URL (Edge-LLM)")
+    ap.add_argument("--vlm-model", default="local", help="with a chat URL: the served model name (ollama: gemma4:26b)")
+    ap.add_argument("--vlm-extra", default="", help='with a chat URL: more request fields, JSON ({"reasoning_effort": "none"})')
+    ap.add_argument("--view", default="", help="'old': the numbers on the objects, no close-ups (as before 12-13)")
     ap.add_argument("--text-only", action="store_true", help="ask in words (choose_text), as an imageless endpoint")
     ap.add_argument("--frames", default=None)
     ap.add_argument("--out", default=None)
@@ -89,8 +92,12 @@ def main(argv=None) -> int:
     else:
         from roplay.perception.eyes.vlm import ChatVlm
 
-        vlm = ChatVlm(a.vlm)
+        vlm = ChatVlm(a.vlm, model=a.vlm_model, timeout=120, extra=json.loads(a.vlm_extra or "{}"))
         vlm.check()
+    if a.view == "old":
+        from roplay.perception.eyes import vlm as vlm_mod
+
+        vlm_mod.TAGS_BESIDE = vlm_mod.CLOSEUPS = False
     if a.text_only:
         vlm.text_only = True
     vlm = Logged(vlm)
