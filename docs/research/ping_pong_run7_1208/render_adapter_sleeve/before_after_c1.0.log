@@ -1,0 +1,37 @@
+rally/point 1: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 1
+rally/point 2: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 2
+rally/point 3: return_out (bounced on our half), balls so far 3
+rally/point 4: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 4
+rally/point 5: return_out (bounced on our half), balls so far 5
+rally/point 6: robot_missed (swung and missed), balls so far 6
+rally/point 7: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 7
+rally/point 8: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 9
+rally/point 9: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 10
+rally/point 10: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 11
+rally/point 11: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 12
+rally/point 12: return_out (bounced on our half), balls so far 13
+rally/point 13: robot_missed (swung and missed), balls so far 14
+rally/point 14: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 15
+rally/point 15: return_out (bounced on our half), balls so far 16
+rally/point 16: robot_missed (swung and missed), balls so far 17
+rally/point 17: robot_missed (swung and missed), balls so far 18
+rally/point 18: robot_missed (swung and missed), balls so far 19
+rally/point 19: robot_missed (swung and missed), balls so far 20
+before: 1 returns of 20 balls; faults []
+rally/point 1: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 1
+rally/point 2: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 2
+rally/point 3: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 4
+rally/point 4: robot_missed (swung and missed), balls so far 6
+rally/point 5: return_out (bounced on our half), balls so far 7
+rally/point 6: aborted (paddle 17 cm over the table (min 12)), balls so far 10
+rally/point 7: timeout (no ball came), balls so far 11
+rally/point 8: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 12
+rally/point 9: aborted (paddle 17 cm over the table (min 12)), balls so far 13
+rally/point 10: timeout (no ball came), balls so far 14
+rally/point 11: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 15
+rally/point 12: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 17
+rally/point 13: robot_missed (no swing: no contact point in reach (ball path outside the w), balls so far 18
+rally/point 14: return_out (bounced on our half), balls so far 19
+rally/point 15: robot_missed (no swing: ball too fast (6.5 m/s > 6.5)), balls so far 20
+after: 7 returns of 20 balls; faults []
+wrote docs/research/ping_pong_run7_1208/before_after_c1.0.mp4 (0.16 MB), docs/research/ping_pong_run7_1208/before_after_c1.0.gif (0.33 MB)

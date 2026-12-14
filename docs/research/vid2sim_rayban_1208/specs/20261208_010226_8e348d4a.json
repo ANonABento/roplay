@@ -1,0 +1,233 @@
+{
+ "clip": "20261208_010226_8e348d4a",
+ "fps": 10.0,
+ "frames": 27,
+ "size": [
+  768,
+  1032
+ ],
+ "depth_mode": "none (2-D image + table homography)",
+ "take": {
+  "name": "20261208_010226_8e348d4a",
+  "success": true,
+  "steps": [
+   {
+    "action": "pick",
+    "item": "teal item",
+    "target": "",
+    "hand": "left",
+    "start_s": 0.9,
+    "end_s": 1.4
+   },
+   {
+    "action": "pick",
+    "item": "white can",
+    "target": "",
+    "hand": "right",
+    "start_s": 1.1,
+    "end_s": 1.4
+   },
+   {
+    "action": "place",
+    "item": "teal item",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 1.4,
+    "end_s": 1.6
+   },
+   {
+    "action": "place",
+    "item": "white can",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 1.4,
+    "end_s": 1.6
+   }
+  ]
+ },
+ "bimanual_overlap_s": 0.5,
+ "picks": [
+  {
+   "item": "teal item",
+   "name": "object",
+   "names_votes": {},
+   "spot": 0,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 0.9,
+   "t_grasp": 1.0,
+   "t_lift": 1.4,
+   "t_release": 1.6,
+   "reach_s": 0.1,
+   "reach_from": "view",
+   "grasp_s": 0.4,
+   "transport_s": 0.2,
+   "approach": {
+    "heading_deg": 38.0,
+    "from": "from the left (moving right)",
+    "path_px": 155.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.14,
+     -0.17,
+     0.98
+    ],
+    "roll_deg": 8.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.8,
+    "max_reach": 7.8
+   },
+   "head": {
+    "speed_reach": 0.047,
+    "speed_transport": 0.277,
+    "lean_at_grasp": 1.02,
+    "lean_at_release": 0.99
+   },
+   "audio_impact_near_release": [
+    1.85
+   ],
+   "_i": {
+    "reach": 9,
+    "grasp": 10,
+    "lift": 14,
+    "release": 16
+   },
+   "order": 1
+  },
+  {
+   "item": "white can",
+   "name": "can",
+   "names_votes": {
+    "can": 0.42,
+    "bottle": 0.4
+   },
+   "spot": 1,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": false,
+   "release_how": "hand over the tub (item not seen landing)",
+   "t_reach": 1.1,
+   "t_grasp": 1.1,
+   "t_lift": 1.4,
+   "t_release": 1.6,
+   "reach_s": 0.0,
+   "reach_from": "view",
+   "grasp_s": 0.3,
+   "transport_s": 0.2,
+   "approach": null,
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.92,
+     0.18,
+     0.36
+    ],
+    "roll_deg": 69.0,
+    "kind": "palm sideways (side wrap), turned inward"
+   },
+   "aperture_cm": {
+    "at_grasp": 4.2,
+    "max_reach": 4.2
+   },
+   "head": {
+    "speed_reach": 0.107,
+    "speed_transport": 0.277,
+    "lean_at_grasp": 1.02,
+    "lean_at_release": 0.99
+   },
+   "audio_impact_near_release": [
+    1.85
+   ],
+   "_i": {
+    "reach": 11,
+    "grasp": 11,
+    "lift": 14,
+    "release": 16
+   },
+   "order": 2
+  }
+ ],
+ "spots": [
+  {
+   "id": 0,
+   "p": [
+    432.0,
+    722.4
+   ],
+   "size": 99.4,
+   "names": {},
+   "seen": 5,
+   "state": "HHHHHccc......",
+   "rejected": ""
+  },
+  {
+   "id": 1,
+   "p": [
+    589.3,
+    689.1
+   ],
+   "size": 96.5,
+   "names": {
+    "can": 0.42,
+    "bottle": 0.4
+   },
+   "seen": 6,
+   "state": "HHHHHHcc......",
+   "rejected": ""
+  },
+  {
+   "id": 2,
+   "p": [
+    440.7,
+    53.4
+   ],
+   "size": 40.0,
+   "names": {},
+   "seen": 7,
+   "state": "..    H...HH..",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 3,
+   "p": [
+    407.2,
+    4.1
+   ],
+   "size": 51.9,
+   "names": {},
+   "seen": 2,
+   "state": "       ...HH. ",
+   "rejected": ""
+  },
+  {
+   "id": 4,
+   "p": [
+    8.4,
+    45.3
+   ],
+   "size": 78.0,
+   "names": {},
+   "seen": 2,
+   "state": ".       ..HH  ",
+   "rejected": ""
+  }
+ ],
+ "camera": {
+  "inlier_median": 0.88,
+  "bad_steps": 0,
+  "tub_drift_px": 5.0,
+  "head_speed_mean": 0.135,
+  "head_speed_p90": 0.226,
+  "lean_range": [
+   0.98,
+   1.02
+  ]
+ },
+ "audio_impacts": [
+  1.85
+ ]
+}

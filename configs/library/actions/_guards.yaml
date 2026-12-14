@@ -1,0 +1,43 @@
+# Safety guards that exist in code today (2026-12-03, 4f04a27). An action's safety block names the
+# ones it runs under. Two modes:
+#   rehearse -- the whole motion is planned and run in the twin first (fail-safe physics), and only a
+#               passing rehearsal runs on the robot, under the runtime guards. Today's planner actions.
+#   monitor  -- no pre-rehearsal possible (a closed-loop policy, e.g. a future VLA): only the runtime
+#               guards, every tick. Its evidence comes from batch twin evals (twin_eval), not a pre-check.
+# code: "<file>:<Qualified.name>" (a test checks each exists).
+
+guards:
+  twin_rehearsal:
+    summary: "The same skill code runs the motion in the twin from the robot's joints now; any failed receipt or contact (hits) refuses the real run."
+    code: ["roplay/sim/rehearse.py:rehearse", "roplay/runtime/g2/rehearsed.py:RehearsedSkills.rehearse_pick", "roplay/runtime/g2/pick_place.py:main"]
+    modes: [rehearse]
+  fail_safe_physics:
+    summary: "A banded item rehearses at its heavy, slippery end (mass mean+1std, friction mean-1std floored 0.2)."
+    code: ["roplay/sim/tabletop.py:conservative_meas"]
+    modes: [rehearse]
+    source: "commit 4f04a27"
+  planner_clearance:
+    summary: "Collision-aware planning: grips, waypoints and carry paths are rejected when the ghost gripper / arm sweep touches the measured scene (mirror model on the robot)."
+    code: ["roplay/motion/clearance.py:Clearance.sweep", "roplay/sim/rehearse.py:joint_path_gap"]
+    modes: [rehearse]
+  motion_gate:
+    summary: "Every motion loop checks the gate every tick: PAUSE holds (and carries on after RESUME), STOP raises MotionStopped. Operator-closed (console / CLI); latched STOP on a lost console heartbeat (0.5 s) or END SESSION. A convenience stop, not a safety system: the physical E-stop is the real one."
+    code: ["roplay/runtime/g2/motion_gate.py:check", "roplay/runtime/g2/motion_gate.py:heartbeat", "roplay/runtime/g2/g2common.py:Servo.send"]
+    modes: [rehearse, monitor]
+  speed_cap:
+    summary: "<= 0.3 rad/s per joint (profile control.max_joint_vel_rad_s; the Servo clamps each tick's step)."
+    code: ["roplay/runtime/g2/g2common.py:Servo", "roplay/runtime/g2/real_g2.py:RealG2.servo"]
+    modes: [rehearse, monitor]
+    source: "configs/robots/agibot_g2_omnipicker.yaml control.max_joint_vel_rad_s"
+  joint_limits:
+    summary: "Every command checked against the profile's safe joint ranges and per-step limits before it is sent; a violation is refused (SafetyViolation). Torso joints must stay put unless torso motion is on."
+    code: ["roplay/robot/safety.py:position_violations", "roplay/robot/safety.py:step_violations", "roplay/runtime/g2/real_g2.py:RealG2._refuse"]
+    modes: [rehearse, monitor]
+  safety_receipt:
+    summary: "Per run: commands checked, refused, top speed vs the cap, servo ticks near the HAL watchdog, every stop, health before / after; ok only if all clean."
+    code: ["roplay/runtime/g2/real_g2.py:RealG2.receipt"]
+    modes: [rehearse, monitor]
+  stop_test:
+    summary: "Robot-day check that a gate PAUSE / STOP halts the arm in < 400 ms (5 pauses + 1 STOP)."
+    code: ["roplay/runtime/g2/stop_test.py:closer"]
+    modes: [rehearse, monitor]

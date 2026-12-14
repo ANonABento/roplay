@@ -1,0 +1,46 @@
+# Demo 1: a person names things on the table, the robot puts them in the bin (A4 table job, voice).
+# The menu comes from what's on the table (the eyes' measured scene, options.table_scene), so nothing
+# here names items. Arm: twin = a simulated robot on that table (safe anywhere); real = the G2's arm
+# (picked in the console's Setup per run) -- open the motion gate (START) and re-capture the table
+# scene first: never run the real arm on an old scene. With the real arm the robot takes a fresh eyes
+# look for the person's words before every pick (--eyes local, roplay.voice.table_live).
+scenario_id: cleanup
+display_name: Clean up
+summary: Name what's on the table; the robot puts it in the bin. Change your mind mid-move and it holds.
+# The job (the brain's half).
+job:
+  system_prompt: >-
+    You are a robot standing at a table with a bin on it. Things lie on the table; the person in front
+    of you asks you to put some of them in the bin, and you do. Stay in character.
+  greeting: "Hi! Want something off the table?"
+  menu: {}
+  deliver: bin
+  finish: none
+  stations: {}
+  home: table
+  bin_at: table
+  words: {request: job, items: things on the table, who: person}
+  rules: |-
+    - The moment the person names something on the table, write it down with `order` (don't just talk
+      about it). Then `fetch` each thing: it goes straight in the bin. When it's all in, say so briefly.
+      If they change their mind, call `order` with the new list (or "nothing" to call it off).
+    - If they change their mind about the thing in your hand, put it back on the table with `place`
+      (where: table) before anything else -- never bin something they no longer want.
+    - Only bin what they actually named. If they name something that isn't on the table, say so; if
+      they ask for something you can't do (throw it, hand it over, take the bin itself), say you can't.
+    - If a pick fails, say so honestly; never say it's in the bin unless the fetch said so. If the fetch
+      says "unchecked", say you think it's in the bin.
+    - You look at the table when you fetch. If it says several things could be it, ask the person which
+      one (say where they are, as it told you) and fetch again with their words ("white cube on the
+      left"); never pick one yourself. If it says it can't see it, tell them.
+  # Boosted for speech recognition: the job's verbs here; what's on the table, "bin" and "table" are
+  # added from the scene and the job (roplay.voice.vocab.job_words).
+  vocab: []
+  hotwords: [put, put it in the bin, clear the table]
+options:
+  brain: tools
+  arm: twin                                  # Go live's default; Setup picks twin / real
+  # what's on the table (a measured scene.yaml). The twin's table; with the real arm and the eyes it is only the
+  # mirror until the first look is adopted (logged as "the mirror opens on a stale table" when it isn't fresh:
+  # audit VO-20) -- every pick takes its own fresh look, checked by RealG2.check_scene before the mirror takes it.
+  table_scene: data/robot/a4/demo_table.yaml

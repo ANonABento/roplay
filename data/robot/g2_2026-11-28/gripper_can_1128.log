@@ -1,0 +1,457 @@
+== gentle -0.40
+right before: pos=-0.546 effort=0.59  -> target -0.400
+  t= 0.0s pos=-0.549 effort=  0.94 status=0 err=0
+  t= 0.1s pos=-0.517 effort= 12.47 status=1 err=0
+  t= 0.2s pos=-0.425 effort= 16.24 status=1 err=0
+  t= 0.3s pos=-0.400 effort= 22.47 status=1 err=0
+  t= 0.4s pos=-0.400 effort= 22.35 status=1 err=0
+  t= 0.5s pos=-0.400 effort= 14.82 status=0 err=0
+  t= 0.6s pos=-0.400 effort=  9.88 status=0 err=0
+  t= 0.7s pos=-0.395 effort=  1.41 status=0 err=0
+  t= 0.8s pos=-0.395 effort=  1.18 status=0 err=0
+  t= 0.9s pos=-0.395 effort=  1.06 status=0 err=0
+  t= 1.0s pos=-0.395 effort=  0.47 status=0 err=0
+  t= 1.1s pos=-0.395 effort=  0.24 status=0 err=0
+  t= 1.2s pos=-0.395 effort=  0.47 status=0 err=0
+  t= 1.3s pos=-0.395 effort=  0.12 status=0 err=0
+  t= 1.4s pos=-0.395 effort=  0.00 status=0 err=0
+  t= 1.5s pos=-0.395 effort=  0.24 status=0 err=0
+  t= 1.6s pos=-0.395 effort=  0.12 status=0 err=0
+  t= 1.7s pos=-0.395 effort=  0.47 status=0 err=0
+  t= 1.8s pos=-0.395 effort=  0.71 status=0 err=0
+  t= 1.9s pos=-0.395 effort=  0.47 status=0 err=0
+  t= 2.0s pos=-0.395 effort=  0.71 status=0 err=0
+  t= 2.1s pos=-0.395 effort=  0.59 status=0 err=0
+  t= 2.2s pos=-0.395 effort=  1.06 status=0 err=0
+  t= 2.3s pos=-0.395 effort=  0.71 status=0 err=0
+  t= 2.4s pos=-0.395 effort=  0.71 status=0 err=0
+  t= 2.5s pos=-0.395 effort=  0.82 status=0 err=0
+  t= 2.6s pos=-0.395 effort=  0.82 status=0 err=0
+  t= 2.7s pos=-0.395 effort=  1.06 status=0 err=0
+  t= 2.8s pos=-0.395 effort=  1.06 status=0 err=0
+  t= 2.9s pos=-0.395 effort=  0.82 status=0 err=0
+health: OK
+== firm -0.30
+right before: pos=-0.395 effort=1.06  -> target -0.300
+  t= 0.0s pos=-0.400 effort=  0.94 status=0 err=0
+  t= 0.1s pos=-0.359 effort= 10.82 status=1 err=0
+  t= 0.2s pos=-0.299 effort=  5.76 status=1 err=0
+  t= 0.3s pos=-0.299 effort=  1.18 status=1 err=0
+  t= 0.4s pos=-0.299 effort=  1.53 status=0 err=0
+  t= 0.5s pos=-0.299 effort=  1.06 status=0 err=0
+  t= 0.6s pos=-0.299 effort=  1.53 status=0 err=0
+  t= 0.7s pos=-0.299 effort=  1.76 status=0 err=0
+  t= 0.8s pos=-0.299 effort=  1.41 status=0 err=0
+  t= 0.9s pos=-0.299 effort=  1.41 status=0 err=0
+  t= 1.0s pos=-0.299 effort=  1.76 status=0 err=0
+  t= 1.1s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 1.2s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 1.3s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 1.4s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 1.5s pos=-0.299 effort=  2.35 status=0 err=0
+  t= 1.6s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 1.7s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 1.8s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 1.9s pos=-0.299 effort=  2.12 status=0 err=0
+  t= 2.0s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.1s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.2s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 2.3s pos=-0.299 effort=  2.12 status=0 err=0
+  t= 2.4s pos=-0.299 effort=  2.12 status=0 err=0
+  t= 2.5s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.6s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 2.7s pos=-0.299 effort=  1.76 status=0 err=0
+  t= 2.8s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.9s pos=-0.299 effort=  2.12 status=0 err=0
+health: OK
+== try2 gentle -0.40
+right before: pos=-0.549 effort=0.71  -> target -0.400
+  t= 0.0s pos=-0.549 effort=  0.35 status=0 err=0
+  t= 0.1s pos=-0.517 effort= 12.71 status=1 err=0
+  t= 0.2s pos=-0.425 effort= 11.65 status=1 err=0
+  t= 0.3s pos=-0.400 effort= 22.24 status=1 err=0
+  t= 0.4s pos=-0.400 effort= 22.00 status=1 err=0
+  t= 0.5s pos=-0.400 effort= 18.59 status=0 err=0
+  t= 0.6s pos=-0.400 effort= 17.88 status=0 err=0
+  t= 0.7s pos=-0.400 effort= 18.00 status=0 err=0
+  t= 0.8s pos=-0.395 effort=  5.65 status=0 err=0
+  t= 0.9s pos=-0.395 effort=  4.12 status=0 err=0
+  t= 1.0s pos=-0.395 effort=  3.41 status=0 err=0
+  t= 1.1s pos=-0.395 effort=  3.53 status=0 err=0
+  t= 1.2s pos=-0.395 effort=  2.82 status=0 err=0
+  t= 1.3s pos=-0.395 effort=  2.59 status=0 err=0
+  t= 1.4s pos=-0.395 effort=  2.24 status=0 err=0
+  t= 1.5s pos=-0.395 effort=  2.35 status=0 err=0
+  t= 1.6s pos=-0.395 effort=  1.53 status=0 err=0
+  t= 1.7s pos=-0.395 effort=  1.41 status=0 err=0
+  t= 1.8s pos=-0.395 effort=  1.53 status=0 err=0
+  t= 1.9s pos=-0.395 effort=  0.82 status=0 err=0
+  t= 2.0s pos=-0.395 effort=  0.71 status=0 err=0
+  t= 2.1s pos=-0.395 effort=  0.35 status=0 err=0
+  t= 2.2s pos=-0.395 effort=  0.24 status=0 err=0
+  t= 2.3s pos=-0.395 effort=  0.12 status=0 err=0
+  t= 2.4s pos=-0.395 effort=  0.12 status=0 err=0
+health: OK
+== try2 firm -0.30
+right before: pos=-0.400 effort=1.41  -> target -0.300
+  t= 0.0s pos=-0.400 effort=  1.18 status=0 err=0
+  t= 0.1s pos=-0.363 effort= 11.06 status=1 err=0
+  t= 0.2s pos=-0.299 effort=  6.24 status=1 err=0
+  t= 0.3s pos=-0.299 effort=  1.29 status=1 err=0
+  t= 0.4s pos=-0.299 effort=  1.18 status=0 err=0
+  t= 0.5s pos=-0.299 effort=  1.41 status=0 err=0
+  t= 0.6s pos=-0.299 effort=  1.29 status=0 err=0
+  t= 0.7s pos=-0.299 effort=  1.76 status=0 err=0
+  t= 0.8s pos=-0.299 effort=  1.65 status=0 err=0
+  t= 0.9s pos=-0.299 effort=  1.53 status=0 err=0
+  t= 1.0s pos=-0.299 effort=  1.65 status=0 err=0
+  t= 1.1s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 1.2s pos=-0.299 effort=  1.65 status=0 err=0
+  t= 1.3s pos=-0.299 effort=  1.53 status=0 err=0
+  t= 1.4s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 1.5s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 1.6s pos=-0.299 effort=  1.76 status=0 err=0
+  t= 1.7s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 1.8s pos=-0.299 effort=  1.88 status=0 err=0
+  t= 1.9s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.0s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.1s pos=-0.299 effort=  2.12 status=0 err=0
+  t= 2.2s pos=-0.299 effort=  2.00 status=0 err=0
+  t= 2.3s pos=-0.299 effort=  2.12 status=0 err=0
+  t= 2.4s pos=-0.299 effort=  1.76 status=0 err=0
+health: OK
+== try3 stepped
+t= 0.01 target -0.500 ( 75 mm) pos -0.549 ( 82.4 mm) effort   0.94 err 0
+t= 0.06 target -0.500 ( 75 mm) pos -0.546 ( 81.9 mm) effort  11.88 err 0
+t= 0.11 target -0.500 ( 75 mm) pos -0.527 ( 79.0 mm) effort  12.35 err 0
+t= 0.16 target -0.500 ( 75 mm) pos -0.501 ( 75.2 mm) effort   0.59 err 0
+t= 0.21 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort   9.41 err 0
+t= 0.26 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort   9.53 err 0
+t= 0.31 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort  10.00 err 0
+t= 0.36 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort  10.00 err 0
+t= 0.41 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort   9.88 err 0
+t= 0.46 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort  10.12 err 0
+t= 0.51 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort  10.35 err 0
+t= 0.56 target -0.500 ( 75 mm) pos -0.498 ( 74.7 mm) effort  10.47 err 0
+t= 0.61 target -0.470 ( 70 mm) pos -0.498 ( 74.7 mm) effort  10.35 err 0
+t= 0.66 target -0.470 ( 70 mm) pos -0.488 ( 73.2 mm) effort  20.12 err 0
+t= 0.71 target -0.470 ( 70 mm) pos -0.470 ( 70.5 mm) effort  13.18 err 0
+t= 0.76 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  17.41 err 0
+t= 0.82 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  17.65 err 0
+t= 0.87 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  18.24 err 0
+t= 0.92 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  18.59 err 0
+t= 0.97 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  18.82 err 0
+t= 1.02 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  19.06 err 0
+t= 1.07 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  19.88 err 0
+t= 1.12 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  19.76 err 0
+t= 1.17 target -0.470 ( 70 mm) pos -0.467 ( 70.0 mm) effort  19.88 err 0
+t= 1.22 target -0.450 ( 68 mm) pos -0.467 ( 70.0 mm) effort  20.12 err 0
+t= 1.27 target -0.450 ( 68 mm) pos -0.463 ( 69.5 mm) effort  22.24 err 0
+t= 1.32 target -0.450 ( 68 mm) pos -0.460 ( 68.9 mm) effort  22.35 err 0
+t= 1.37 target -0.450 ( 68 mm) pos -0.449 ( 67.4 mm) effort   9.41 err 0
+t= 1.42 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   2.59 err 0
+t= 1.47 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   2.82 err 0
+t= 1.52 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   1.88 err 0
+t= 1.57 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   1.65 err 0
+t= 1.62 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 1.67 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   1.06 err 0
+t= 1.72 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   0.71 err 0
+t= 1.77 target -0.450 ( 68 mm) pos -0.446 ( 66.8 mm) effort   0.59 err 0
+t= 1.82 target -0.430 ( 64 mm) pos -0.446 ( 66.8 mm) effort   0.00 err 0
+t= 1.87 target -0.430 ( 64 mm) pos -0.446 ( 66.8 mm) effort  22.12 err 0
+t= 1.93 target -0.430 ( 64 mm) pos -0.442 ( 66.3 mm) effort  22.35 err 0
+t= 1.98 target -0.430 ( 64 mm) pos -0.434 ( 65.0 mm) effort  22.12 err 0
+t= 2.03 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  16.94 err 0
+t= 2.08 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  17.41 err 0
+t= 2.13 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  18.24 err 0
+t= 2.18 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  18.71 err 0
+t= 2.23 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  19.06 err 0
+t= 2.28 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  19.29 err 0
+t= 2.33 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  19.88 err 0
+t= 2.38 target -0.430 ( 64 mm) pos -0.429 ( 64.4 mm) effort  20.47 err 0
+t= 2.43 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  20.71 err 0
+t= 2.48 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+t= 2.53 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.35 err 0
+t= 2.58 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+t= 2.63 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.35 err 0
+t= 2.68 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+t= 2.73 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+t= 2.79 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.82 err 0
+t= 2.84 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+t= 2.89 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.35 err 0
+t= 2.94 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+t= 2.99 target -0.400 ( 60 mm) pos -0.429 ( 64.4 mm) effort  22.47 err 0
+health: OK
+== try4 gold can, slow, hold at 66 mm
+t= 0.00 target -0.467 ( 70 mm) pos -0.549 ( 82.4 mm) effort   0.94 err 0
+t= 0.05 target -0.467 ( 70 mm) pos -0.546 ( 81.9 mm) effort  11.65 err 0
+t= 0.10 target -0.467 ( 70 mm) pos -0.524 ( 78.5 mm) effort  11.53 err 0
+t= 0.15 target -0.467 ( 70 mm) pos -0.488 ( 73.2 mm) effort   0.12 err 0
+t= 0.20 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort   8.00 err 0
+t= 0.25 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  14.00 err 0
+t= 0.30 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  14.59 err 0
+t= 0.35 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  15.06 err 0
+t= 0.40 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  15.18 err 0
+t= 0.45 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  15.88 err 0
+t= 0.51 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  16.35 err 0
+t= 0.56 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  16.71 err 0
+t= 0.61 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  17.18 err 0
+t= 0.66 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  17.53 err 0
+t= 0.71 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  17.53 err 0
+t= 0.76 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  18.00 err 0
+t= 0.81 target -0.453 ( 68 mm) pos -0.467 ( 70.0 mm) effort  18.24 err 0
+t= 0.86 target -0.453 ( 68 mm) pos -0.463 ( 69.5 mm) effort  21.88 err 0
+t= 0.91 target -0.453 ( 68 mm) pos -0.453 ( 67.9 mm) effort  21.65 err 0
+t= 0.96 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   0.59 err 0
+t= 1.01 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   1.53 err 0
+t= 1.06 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.00 err 0
+t= 1.11 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 1.16 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 1.21 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.59 err 0
+t= 1.26 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.59 err 0
+t= 1.31 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.47 err 0
+t= 1.36 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 1.41 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.35 err 0
+t= 1.46 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.12 err 0
+t= 1.51 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.12 err 0
+t= 1.56 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.12 err 0
+t= 1.62 target -0.447 ( 67 mm) pos -0.449 ( 67.4 mm) effort   2.12 err 0
+t= 1.67 target -0.447 ( 67 mm) pos -0.449 ( 67.4 mm) effort  22.00 err 0
+t= 1.72 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   5.65 err 0
+t= 1.77 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   6.47 err 0
+t= 1.82 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   7.06 err 0
+t= 1.87 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   7.06 err 0
+t= 1.92 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   6.94 err 0
+t= 1.97 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   7.41 err 0
+t= 2.02 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   7.65 err 0
+t= 2.07 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   7.76 err 0
+t= 2.12 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   7.76 err 0
+t= 2.17 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   8.00 err 0
+t= 2.22 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   8.00 err 0
+t= 2.27 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   8.47 err 0
+t= 2.32 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   8.35 err 0
+t= 2.37 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   8.59 err 0
+t= 2.42 target -0.440 ( 66 mm) pos -0.446 ( 66.8 mm) effort   8.82 err 0
+t= 2.47 target -0.440 ( 66 mm) pos -0.442 ( 66.3 mm) effort  22.12 err 0
+t= 2.52 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort   8.35 err 0
+t= 2.57 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  10.71 err 0
+t= 2.62 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  10.94 err 0
+t= 2.68 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  11.06 err 0
+t= 2.73 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  11.53 err 0
+t= 2.78 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  11.76 err 0
+t= 2.83 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  12.12 err 0
+t= 2.88 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  12.24 err 0
+t= 2.93 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  12.12 err 0
+t= 2.98 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  12.71 err 0
+t= 3.03 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  12.71 err 0
+t= 3.08 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  13.06 err 0
+t= 3.13 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  13.06 err 0
+t= 3.18 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  13.53 err 0
+health: OK
+t= 0.01 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.12 err 0
+t= 0.06 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.12 err 0
+t= 0.11 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.16 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.12 err 0
+t= 0.21 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.24 err 0
+t= 0.26 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.24 err 0
+t= 0.31 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.24 err 0
+t= 0.36 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 0.41 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.24 err 0
+t= 0.46 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.51 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.56 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.61 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 0.66 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.71 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 0.76 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.81 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.86 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 0.91 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 0.97 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.02 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.07 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.12 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.17 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.22 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.27 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.32 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.37 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.42 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.47 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.52 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.57 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.62 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.67 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.72 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.77 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.83 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 1.88 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.93 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 1.98 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.03 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.08 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.13 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.18 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.23 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.28 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.33 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.38 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.43 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.59 err 0
+t= 2.49 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.54 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.59 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.64 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.35 err 0
+t= 2.69 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.74 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.24 err 0
+t= 2.79 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.84 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.89 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.94 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.47 err 0
+t= 2.99 target -0.440 ( 66 mm) pos -0.438 ( 65.7 mm) effort  22.59 err 0
+health: OK
+== try5 gold can resting on fingers, no hand; hold at 67 mm
+t= 0.01 target -0.480 ( 72 mm) pos -0.549 ( 82.4 mm) effort   0.71 err 0
+t= 0.06 target -0.480 ( 72 mm) pos -0.546 ( 81.9 mm) effort  10.47 err 0
+t= 0.11 target -0.480 ( 72 mm) pos -0.517 ( 77.6 mm) effort  10.24 err 0
+t= 0.16 target -0.480 ( 72 mm) pos -0.484 ( 72.6 mm) effort   4.35 err 0
+t= 0.21 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  13.65 err 0
+t= 0.26 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  16.47 err 0
+t= 0.31 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  17.06 err 0
+t= 0.36 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  17.53 err 0
+t= 0.41 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  18.24 err 0
+t= 0.46 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  18.82 err 0
+t= 0.52 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  19.29 err 0
+t= 0.57 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  19.65 err 0
+t= 0.62 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  20.12 err 0
+t= 0.67 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  20.47 err 0
+t= 0.72 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  20.59 err 0
+t= 0.77 target -0.480 ( 72 mm) pos -0.477 ( 71.6 mm) effort  20.35 err 0
+t= 0.82 target -0.467 ( 70 mm) pos -0.477 ( 71.6 mm) effort  19.18 err 0
+t= 0.88 target -0.467 ( 70 mm) pos -0.474 ( 71.0 mm) effort  22.12 err 0
+t= 0.93 target -0.467 ( 70 mm) pos -0.470 ( 70.5 mm) effort  22.47 err 0
+t= 0.98 target -0.467 ( 70 mm) pos -0.467 ( 70.0 mm) effort  13.76 err 0
+t= 1.03 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.53 err 0
+t= 1.08 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.53 err 0
+t= 1.13 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.65 err 0
+t= 1.18 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.41 err 0
+t= 1.23 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.29 err 0
+t= 1.28 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.41 err 0
+t= 1.33 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.41 err 0
+t= 1.38 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   6.94 err 0
+t= 1.43 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   7.06 err 0
+t= 1.48 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   6.71 err 0
+t= 1.53 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   6.82 err 0
+t= 1.58 target -0.467 ( 70 mm) pos -0.463 ( 69.5 mm) effort   6.82 err 0
+t= 1.63 target -0.453 ( 68 mm) pos -0.463 ( 69.5 mm) effort   6.47 err 0
+t= 1.68 target -0.453 ( 68 mm) pos -0.463 ( 69.5 mm) effort  22.24 err 0
+t= 1.73 target -0.453 ( 68 mm) pos -0.453 ( 67.9 mm) effort  21.65 err 0
+t= 1.79 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   1.18 err 0
+t= 1.84 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   1.65 err 0
+t= 1.89 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   1.76 err 0
+t= 1.94 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.12 err 0
+t= 1.99 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.12 err 0
+t= 2.04 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 2.09 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 2.14 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 2.19 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 2.24 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.00 err 0
+t= 2.29 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.24 err 0
+t= 2.34 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   2.35 err 0
+t= 2.39 target -0.453 ( 68 mm) pos -0.449 ( 67.4 mm) effort   1.88 err 0
+t= 2.44 target -0.447 ( 67 mm) pos -0.449 ( 67.4 mm) effort   1.76 err 0
+t= 2.49 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort  10.82 err 0
+t= 2.54 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.82 err 0
+t= 2.59 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.00 err 0
+t= 2.65 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.24 err 0
+t= 2.70 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.00 err 0
+t= 2.75 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.24 err 0
+t= 2.80 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.35 err 0
+t= 2.85 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.71 err 0
+t= 2.90 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.71 err 0
+t= 2.95 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.82 err 0
+t= 3.00 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.47 err 0
+t= 3.05 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.71 err 0
+t= 3.10 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.59 err 0
+t= 3.15 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.94 err 0
+t= 3.20 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   0.94 err 0
+health: OK
+t= 0.01 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 0.06 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.65 err 0
+t= 0.11 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 0.16 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 0.21 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 0.26 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 0.31 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 0.37 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.65 err 0
+t= 0.42 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 0.47 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 0.52 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.65 err 0
+t= 0.57 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 0.62 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 0.67 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 0.72 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 0.77 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 0.82 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 0.87 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.65 err 0
+t= 0.92 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 0.97 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 1.02 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 1.07 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 1.13 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 1.18 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 1.23 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 1.28 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 1.33 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 1.38 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 1.43 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 1.48 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 1.53 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 1.58 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 1.63 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 1.68 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 1.73 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 1.78 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 1.83 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.06 err 0
+t= 1.88 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.06 err 0
+t= 1.93 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 1.99 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 2.04 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.09 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 2.14 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 2.19 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.24 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.29 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 2.34 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 2.39 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.44 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 2.49 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 2.55 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.60 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 2.65 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.70 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   0.82 err 0
+t= 2.75 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 2.80 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 2.85 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 2.90 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.06 err 0
+t= 2.95 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 3.00 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 3.05 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 3.10 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 3.15 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.41 err 0
+t= 3.20 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 3.25 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 3.30 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   0.82 err 0
+t= 3.35 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 3.40 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 3.45 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.06 err 0
+t= 3.50 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 3.55 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 3.61 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.18 err 0
+t= 3.66 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.41 err 0
+t= 3.71 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 3.76 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 3.81 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+t= 3.86 target -0.447 ( 67 mm) pos -0.446 ( 66.8 mm) effort   1.29 err 0
+t= 3.91 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.53 err 0
+t= 3.96 target -0.447 ( 67 mm) pos -0.442 ( 66.3 mm) effort   1.29 err 0
+health: OK

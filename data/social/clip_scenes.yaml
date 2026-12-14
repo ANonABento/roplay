@@ -1,0 +1,39 @@
+# Indoor or outdoor, per clip of the social clip bench (data/social/clip_labels.yaml): which of the two public metric
+# depth models gives the bench's ESTIMATED depth (roplay.social.near_bench: Depth Anything V2 Metric Small, Indoor =
+# Hypersim, Outdoor = Virtual KITTI 2). Taken from each clip's written description in clip_labels.yaml, not from the
+# footage (no frame was looked at for this). Not sure (studio / plain wall / close-up): indoor. The bench also scores
+# every clip with each model alone (sensitivity).
+indoor:
+  - bow__waseda_graduation_group      # a hall, on a stage
+  - bow__taekwondo_deep_bow_front     # black studio background
+  - bow__karate_bow_front_dark        # black background
+  - bow__head_bow_meditative          # not said: indoor
+  - bow__karate_side_view             # black background
+  - wave__three_men_wall              # a plain wall: not said
+  - wave__doctor_closeup              # scrubs, close-up: not said
+  - wave__both_hands_excited          # not said
+  - wave__window_from_behind          # at a window, inside
+  - walk_up_stop__office_arrives_sits # an office
+  - pick_up__library_crouch_book      # a library aisle
+  - talk_gesture__greenscreen_speaker # green screen
+  - talk_gesture__office_whiteboard   # an office
+  - talk_gesture__presenter_flipchart # a meeting room
+  - stand_still__seated_doctor_talking  # a desk
+  - point__cafe_menu                  # a café counter
+  - hold_up_object__woman_egg         # not said
+  - wait_counter__reception_desk      # a reception desk
+  - wait_counter__airport_checkin     # an airport counter
+outdoor:
+  - wave__walk_up_goodbye             # a waterfront
+  - wave__two_children                # a garden
+  - wave__school_crowd_handheld       # crowds of schoolchildren (outside, by the description's crowd)
+  - walk_past__plaza_tracking         # a sunny plaza
+  - walk_past__pedestrians_static     # in front of an office building
+  - walk_up_stop__night_handheld      # a fairground
+  - pick_up__beach_paper_plane        # a beach
+  - stand_still__dune_wind            # a sand dune
+  - stand_still__man_smoking          # the opening of an abandoned building, facing out
+  - point__beach_at_camera            # a beach
+  - point__hiker_at_sea               # a bluff
+  - hold_up_object__boy_turtle        # not said; a turtle: outdoor
+  - child_approach__forest_boy        # a forest

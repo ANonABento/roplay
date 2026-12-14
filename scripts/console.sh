@@ -1,0 +1,40 @@
+#!/bin/bash
+# From the laptop: bring up the operator console on the Thor and open it.
+#   scripts/console.sh            # (re)start it on the Thor, open the ssh tunnel if needed, open the page
+#   scripts/console.sh stop | status | log
+# NO_OPEN=1 skips opening the browser. The Thor side is roplay/runtime/g2/console/console.sh; it runs
+# the code already in $ROPLAY_THOR_ROOT there (default ~/roplay_git, the git checkout: update it with
+# `git push` to the Thor's bare repo + `git -C ~/roplay_git pull --ff-only`; this doesn't copy code over.
+# ~/roplay_src is the old 12-02 plain copy, kept only as a fallback: ROPLAY_THOR_ROOT=~/roplay_src).
+T=${ROPLAY_THOR:-agi@10.42.1.101} PORT=${ROPLAY_CONSOLE_PORT:-8790}
+K=(-i "$HOME/.ssh/id_ed25519_personal" -o BatchMode=yes -o ConnectTimeout=8)
+ROOT=${ROPLAY_THOR_ROOT:-"~/roplay_git"}; ROOT=${ROOT/#$HOME/\~}  # "~" stays for the Thor (a Mac-expanded home is mapped back)
+R="bash $ROOT/roplay/runtime/g2/console/console.sh"
+# the Library's Play on robot needs a robot skill player on the console (console/bench.py): set it here, e.g.
+#   ROPLAY_SKILL_CMD='bash ~/roplay_git/roplay/runtime/g2/gesture_play.sh' scripts/console.sh
+[ -n "$ROPLAY_SKILL_CMD" ] && R="ROPLAY_SKILL_CMD=$(printf %q "$ROPLAY_SKILL_CMD") $R"
+URL=http://127.0.0.1:$PORT/
+case "${1:-up}" in
+  up)
+    ssh "${K[@]}" "$T" "$R restart ${*:2}" || exit 1
+    # the warm voice process (one process, a session after another: voice/warm.py) outlives a console restart and keeps
+    # the code it started with (robot 12-12: a fix deployed at 12:50 never ran in the 12:40 process). Older than the
+    # checkout's last commit: stop it, so the next Start session loads the deployed code.
+    ssh "${K[@]}" "$T" "cd $ROOT && head=\$(git log -1 --format=%ct) && for p in \$(pgrep -f 'roplay.runtime.g2.voice.run loop'); do
+      if [ \$(stat -c %Y /proc/\$p) -lt \$head ]; then echo \"voice process \$p is older than the deployed code: stopping it (Start session loads the new code)\";
+      bash $ROOT/roplay/runtime/g2/voice/live.sh stop >/dev/null 2>&1; break; fi; done" || true
+    if ! curl -s -o /dev/null --max-time 2 "$URL"; then  # no tunnel yet (one may already ride an open ssh connection)
+      # aes128-gcm: the Thor's ARM crypto does it in hardware (0.9 % of a core at 5 MB/s of camera frames vs 1.5 % chacha20)
+      ssh "${K[@]}" -c aes128-gcm@openssh.com,chacha20-poly1305@openssh.com -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 \
+        -f -N -L "$PORT:127.0.0.1:$PORT" "$T" || exit 1
+    fi
+    curl -s -o /dev/null --max-time 3 "$URL" || { echo "tunnel up but no answer on $URL"; exit 1; }
+    echo "console at $URL"
+    [ -n "$NO_OPEN" ] || open "$URL" ;;
+  stop) ssh "${K[@]}" "$T" "$R stop" ;;
+  status)
+    ssh "${K[@]}" "$T" "$R status ${2:-}"
+    curl -s -o /dev/null --max-time 2 "$URL" && echo "tunnel: $URL answers" || echo "tunnel: no answer on $URL" ;;
+  log) ssh "${K[@]}" "$T" "tail -n 50 -f /data/roplay/console.log" ;;
+  *) sed -n 2,6p "$0"; exit 2 ;;
+esac

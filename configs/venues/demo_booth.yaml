@@ -1,0 +1,26 @@
+# Default demo booth (~3 x 3 m). Made up for now; replace the numbers with the real space later
+# (tape measure or a LiDAR scan). Everything the sim and the robot need to know about the place.
+#
+# Frame: origin at the booth centre on the floor, +x toward the customer, +y to the robot's left
+# when it faces the customer, metres. `facing` = the direction (degrees) the robot looks when it
+# works at that table, i.e. from the table's front edge into the table.
+venue_id: demo_booth
+size: [3.0, 3.0]          # floor x, y
+wall_height: 1.0          # back and side partitions; the front (+x) is open: the counter is there
+standoff: 0.46            # robot base_link -> table front edge when working (robot front is at 0.40)
+home: [0.0, 0.0, 0]       # x, y, facing: where the robot waits
+
+tables:
+  counter: {centre: [1.2, 0.0],    facing: 0,   depth: 0.6, length: 1.0, height: 0.78}
+  drinks:  {centre: [0.2, 1.25],   facing: 90,  depth: 0.5, length: 1.0, height: 0.76}
+  fries:   {centre: [-0.5, -1.25], facing: -90, depth: 0.5, length: 1.0, height: 0.76}
+  burgers: {centre: [-1.25, 0.0],  facing: 180, depth: 0.5, length: 1.0, height: 0.76}
+
+bin: {centre: [1.32, -1.15], size: [0.32, 0.32, 0.55]}   # on the floor beside the counter's end
+
+stations:                 # where the robot can go; the stand spot comes from the table + standoff
+  counter: {role: counter, table: counter}   # tray here; the customer is on the other side
+  drinks:  {role: drinks,  table: drinks}
+  fries:   {role: fries,   table: fries}
+  burgers: {role: burgers, table: burgers}
+  trash:   {role: trash,   stand: [0.57, -0.96, -13]}  # faces the bin; room to turn here (venue.TURN_RADIUS)

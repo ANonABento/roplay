@@ -1,0 +1,373 @@
+{
+"args": {
+"rallies": 16,
+"seeds": [
+2,
+7,
+11
+],
+"vel": 2.5,
+"acc": 25.0,
+"jerk": 600.0,
+"cap": 1.0,
+"spread": 0.15,
+"shots": "gentle",
+"mode": "lowcap",
+"planner": "lowcap",
+"balls": 30,
+"plan_frac": 0.93,
+"push_use": 0.8,
+"ready_dy": 0.0,
+"no_replan": false,
+"spin_prior": "dm",
+"eye": "net",
+"camera_hz": null,
+"lc_stand": null,
+"ready": "docs/research/ping_pong_run2_1206/ready_p2_c1.0.json",
+"lib_ready": null,
+"swing_read": null,
+"read_view": "stereo_up",
+"read_weights": null,
+"read_noise": 1.0,
+"read_t": null,
+"shape": null,
+"shape_travel": 2.0,
+"diag": true,
+"standoff": null,
+"stance": false,
+"prior": false,
+"waist": null,
+"waist_limit": 0.5,
+"chain": false,
+"mount": null,
+"paddle_model": null,
+"split_step": null,
+"split_share": 1.0,
+"prior_iters": null,
+"reach_margin": null,
+"paddle_grip": null,
+"grip_slip": false,
+"grip_mu_t": null,
+"grip_load": false,
+"record": null,
+"residual": null,
+"natural": true,
+"pred_log": "/home/rlwrld-us-04/roplay_agents/run7_out/stage2/predlog/before+net_gentle_c1.0",
+"unc_weight": null,
+"defer_sigma": null,
+"defer_frames": null,
+"defer_lead": null,
+"replan_m": null,
+"replan_until": null,
+"judge": "clean",
+"points": 30,
+"zones": [
+"middle",
+"forehand",
+"backhand"
+],
+"stand": "twin_stand",
+"dm": "data/pingpong/rallies.json",
+"fixed_face": false,
+"max_push": 0.5,
+"fast_push": false,
+"no_spin_prior": false,
+"contact": "published",
+"predictor": "spin",
+"params": null,
+"lever": null,
+"max_hits": 8,
+"workers": 3,
+"out": "/home/rlwrld-us-04/roplay_agents/run7_out/stage2/before+net_gentle_c1.0.json"
+},
+"summary": {
+"balls": 90,
+"returned": 36,
+"return_rate": 0.4,
+"return_rate_loose": 0.422,
+"return_rate_clean": 0.4,
+"judge": "clean",
+"per_seed_loose": {
+"2": 0.367,
+"7": 0.533,
+"11": 0.367
+},
+"per_seed": {
+"2": 0.367,
+"7": 0.467,
+"11": 0.367
+},
+"touched": 0.711,
+"longest_rally": 3,
+"rallies": 55,
+"faults": [],
+"aborts": {
+"too_close_to_table": 5
+},
+"min_table_clear_m": 0.17,
+"min_net_clear_m": 1.145,
+"min_table_distance_m": 0.157,
+"paddle_peak_ms": 1.855,
+"paddle_peak_in_play_ms": 1.855,
+"contact_paddle_speed_ms": {
+"n": 66,
+"median": 1.365,
+"max": 1.664
+},
+"command_cap_rad_s": 1.0,
+"plan_vel_rad_s": 0.93,
+"planner_stats": {
+"run-up: not enough time at this cap": 9013,
+"re-plan refused: run-up": 384,
+"gate: too_close_to_table": 298,
+"re-planned": 278,
+"no contact point in reach (ball path outside the window)": 173,
+"ball too fast": 148,
+"no face / push lands it": 84,
+"planned": 64,
+"exact: push no longer lands": 59,
+"contact pose / push off at the exact pose": 59,
+"re-plan refused: no face / push at this cap lands it": 24,
+"no bounce on our half predicted": 21
+},
+"ends": {
+"return_out: bounced on our half": 25,
+"robot_missed: no swing: no contact point in reach (ball path outside the w": 14,
+"robot_missed: swung and missed": 6,
+"robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 3,
+"human_missed: long": 2,
+"aborted: paddle 18.2 cm over the table and dropping; stopped smoothly": 1,
+"aborted: paddle 22.3 cm over the table and dropping; stopped smoothly": 1,
+"aborted: paddle 17.6 cm over the table and dropping; stopped smoothly": 1,
+"aborted: paddle 18.8 cm over the table and dropping; stopped smoothly": 1,
+"aborted: paddle 35.7 cm over the table and dropping; stopped smoothly": 1
+},
+"residual_stats": {},
+"dm_unaimable": {},
+"wall_s": 350.3,
+"per_ball": {
+"kind": {
+"aimed": [
+36,
+90,
+0.4
+]
+},
+"speed_ms": {
+"[0,5)": [
+0,
+2,
+0.0
+],
+"[5,5.5)": [
+8,
+21,
+0.381
+],
+"[5.5,6)": [
+20,
+41,
+0.488
+],
+"[6,6.5)": [
+8,
+25,
+0.32
+],
+"[6.5,99)": [
+0,
+1,
+0.0
+]
+},
+"spin_rad_s": {
+"[0,1)": [
+36,
+90,
+0.4
+]
+},
+"target_y_m": {
+"[-0.05,0.15)": [
+14,
+33,
+0.424
+],
+"[-0.25,-0.05)": [
+22,
+57,
+0.386
+]
+}
+},
+"why_not_returned": {
+"net_or_wide": 25,
+"no_swing": 14,
+"missed": 6,
+"aborted": 5,
+"too_fast": 3,
+"cap_bound": 1
+},
+"bound_same_balls": {
+"reachable": 1.0,
+"react_at_cap": 0.989,
+"preset_at_cap": 1.0
+},
+"arm_dyn": {
+"names": [
+"idx61_arm_r_joint1",
+"idx62_arm_r_joint2",
+"idx63_arm_r_joint3",
+"idx64_arm_r_joint4",
+"idx65_arm_r_joint5",
+"idx66_arm_r_joint6",
+"idx67_arm_r_joint7"
+],
+"vmax": [
+0.973,
+0.905,
+1.015,
+0.966,
+0.884,
+0.894,
+0.956
+],
+"vmax_frac_urdf": [
+0.249,
+0.232,
+0.282,
+0.268,
+0.188,
+0.19,
+0.203
+],
+"amax": [
+19.5,
+18.2,
+22.9,
+21.2,
+27.4,
+23.9,
+28.6
+],
+"tau_ctrl": [
+19.67,
+22.24,
+11.14,
+12.04,
+1.44,
+1.35,
+1.91
+],
+"tau_motor": [
+45.41,
+27.11,
+11.59,
+19.67,
+1.32,
+1.38,
+1.57
+],
+"tau_motor_frac_urdf": [
+0.42,
+0.251,
+0.331,
+0.562,
+0.073,
+0.077,
+0.087
+],
+"sat_ticks": [
+0,
+0,
+0,
+0,
+0,
+0,
+0
+],
+"lag_max_mrad": 76.3,
+"lag_p99_mrad": 65.9,
+"reach_max_m": 0.937,
+"person_reach_m": 1.1,
+"reach_margin_m": 0.163,
+"moving_ticks": 8910,
+"stop": {
+"5.0": {
+"blade_max_m": 0.149,
+"blade_p99_m": 0.125,
+"stop_time_max_s": 0.203,
+"reach_max_m": 0.936,
+"reach_margin_m": 0.164,
+"gate_fail_ticks": 0
+},
+"25.0": {
+"blade_max_m": 0.03,
+"blade_p99_m": 0.025,
+"stop_time_max_s": 0.041,
+"reach_max_m": 0.936,
+"reach_margin_m": 0.164,
+"gate_fail_ticks": 0
+}
+}
+},
+"per_seed_min": 0.367,
+"natural": {
+"ready_U": 1.9237408736916928,
+"ready_features": {
+"elbow_flex": 76.918,
+"upper_arm_elev": 128.27,
+"forearm_pitch": -38.573,
+"wrist_dev": 51.896,
+"tip_elev": -64.928,
+"paddle_height": 0.279,
+"paddle_fwd": 0.515,
+"torso_lean": 1.134,
+"free_elbow_flex": 14.259,
+"free_hand_fwd": 0.138,
+"free_hand_drop": 0.577,
+"trunk_yaw_deg": -0.0,
+"elbow_drop": -0.178,
+"wrist_bend": 51.906
+},
+"strokes": 66,
+"median": {
+"contact_U": 1.9,
+"stroke_U": 1.146,
+"trunk_turn": 0.057,
+"backswing": 0.101,
+"follow": 0.125,
+"follow_rise": 0.078,
+"chain_order": 0.333,
+"blade_ldlj": -12.009,
+"blade_peak_ms": 1.482,
+"c_elbow_flex": 76.97,
+"c_upper_arm_elev": 131.046,
+"c_tip_elev": -64.892,
+"c_wrist_dev": 51.901,
+"c_torso_lean": 1.209,
+"c_free_elbow_flex": 14.244,
+"c_wrist_bend": 51.91,
+"c_elbow_drop": -0.189
+}
+},
+"blade_path": {
+"note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+"all": {
+"n": 342,
+"back_deg_med": 19.6,
+"follow_deg_med": 24.1
+},
+"shaped": {
+"n": 0,
+"back_deg_med": null,
+"follow_deg_med": null
+},
+"straight": {
+"n": 342,
+"back_deg_med": 19.6,
+"follow_deg_med": 24.1
+}
+}
+}
+}

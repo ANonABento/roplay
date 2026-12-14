@@ -1,0 +1,244 @@
+{
+ "scene": {
+  "table": {
+   "near_x": 0.48,
+   "height": 0.776,
+   "depth": 0.8,
+   "length": 1.6,
+   "y": 0.0
+  },
+  "bin": {
+   "x": 0.982,
+   "y": -0.291,
+   "size": [
+    0.26,
+    0.34,
+    0.11
+   ],
+   "z": 0.776,
+   "yaw": 0.0
+  },
+  "items": [
+   {
+    "name": "can_0",
+    "kind": "can",
+    "shape": "cylinder",
+    "dims": [
+     0.033,
+     0.122
+    ],
+    "x": 0.731,
+    "y": -0.012,
+    "yaw": 0.0,
+    "mass": 0.37,
+    "friction": 0.6,
+    "rgba": [
+     0.8,
+     0.2,
+     0.2,
+     1.0
+    ]
+   }
+  ]
+ },
+ "item": "can_0",
+ "arms": [
+  "right"
+ ],
+ "torso": false,
+ "t": "2026-12-01 12:12:38",
+ "rehearsal": {
+  "item": "can_0",
+  "look": {
+   "tool": "look",
+   "args": {},
+   "status": "done",
+   "say": "Seen at table: can_0.",
+   "stage": null,
+   "data": {},
+   "t_start": 0.5000000000000003,
+   "t_end": 0.5000000000000003
+  },
+  "pick": {
+   "tool": "pick",
+   "args": {},
+   "status": "done",
+   "say": "Holding can_0.",
+   "stage": null,
+   "data": {
+    "skill": "shape",
+    "plan_tried": 1,
+    "grip": "r:side10~",
+    "arm": "right",
+    "gap_m": 0.0737,
+    "item_width_m": 0.066,
+    "tcp_err_m": {
+     "pre": 0.0,
+     "grasp": 0.0007,
+     "lift": 0.0
+    }
+   },
+   "t_start": 0.5000000000000003,
+   "t_end": 16.54000000000171
+  },
+  "grasp_log": [
+   {
+    "kind": "grasp_pose",
+    "target": [
+     0.746,
+     -0.0123,
+     0.837
+    ],
+    "measured": [
+     0.7447,
+     -0.0131,
+     0.8364
+    ],
+    "err_m": 0.0016
+   },
+   {
+    "kind": "grasp_steps",
+    "item_width_m": 0.066,
+    "steps": [
+     [
+      0.064,
+      0.0738
+     ]
+    ]
+   }
+  ],
+  "drop": {
+   "tool": "discard",
+   "args": {},
+   "status": "done",
+   "say": "can_0 in the bin.",
+   "stage": null,
+   "data": {
+    "skill": "drop_in_bin",
+    "plan_tried": 1,
+    "at": "table",
+    "spot": "r:spot0",
+    "low_err_m": 0.0,
+    "up_err_m": 0.0,
+    "spot_xyz": [
+     0.914,
+     -0.271,
+     0.886
+    ],
+    "item_final": [
+     0.913,
+     -0.273,
+     0.845
+    ],
+    "tilt_deg": 0.0
+   },
+   "t_start": 16.54000000000171,
+   "t_end": 39.86000000000275
+  },
+  "home_ok": true,
+  "ok": true,
+  "why": "done",
+  "hits": [],
+  "t_sim_s": 66.8
+ },
+ "real": {
+  "item": "can_0",
+  "look": {
+   "tool": "look",
+   "args": {},
+   "status": "done",
+   "say": "Seen at table: can_0.",
+   "stage": null,
+   "data": {},
+   "t_start": 16.60561445699932,
+   "t_end": 16.606113458001346
+  },
+  "pick": {
+   "tool": "pick",
+   "args": {},
+   "status": "done",
+   "say": "Holding can_0.",
+   "stage": null,
+   "data": {
+    "skill": "shape",
+    "plan_tried": 1,
+    "grip": "r:side10~",
+    "arm": "right",
+    "gap_m": 0.065,
+    "item_width_m": 0.066,
+    "tcp_err_m": {
+     "pre": 0.0,
+     "grasp": 0.0007,
+     "lift": 0.0
+    }
+   },
+   "t_start": 16.606152457999997,
+   "t_end": 34.98687816999882
+  },
+  "grasp_log": [
+   {
+    "kind": "grasp_pose",
+    "target": [
+     0.746,
+     -0.0123,
+     0.837
+    ],
+    "measured": [
+     0.7448,
+     -0.0135,
+     0.8363
+    ],
+    "err_m": 0.0018
+   },
+   {
+    "kind": "grasp_steps",
+    "item_width_m": 0.066,
+    "steps": [
+     [
+      0.064,
+      0.065
+     ],
+     [
+      0.062,
+      0.065
+     ]
+    ]
+   }
+  ],
+  "drop": {
+   "tool": "discard",
+   "args": {},
+   "status": "done",
+   "say": "can_0 in the bin.",
+   "stage": null,
+   "data": {
+    "skill": "drop_in_bin",
+    "plan_tried": 1,
+    "checked": false,
+    "at": "table",
+    "spot": "r:spot0",
+    "low_err_m": 0.0,
+    "up_err_m": 0.0,
+    "spot_xyz": [
+     0.914,
+     -0.271,
+     0.886
+    ],
+    "item_final": [
+     0.914,
+     -0.271,
+     0.947
+    ],
+    "tilt_deg": 0.0
+   },
+   "t_start": 34.98769917200116,
+   "t_end": 59.9905480310008
+  },
+  "home_ok": true,
+  "ok": true,
+  "why": "done",
+  "wall_s": 70.4,
+  "health_after": [],
+  "tick_late_p99_ms": 0.0
+ }
+}

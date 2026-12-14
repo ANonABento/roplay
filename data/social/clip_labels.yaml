@@ -1,0 +1,645 @@
+# Labels of the real clips for the social-watcher bench (roplay.social.clip_bench). The footage itself is NOT in the
+# repo: ~/roplay_data/social/clips/<file> (downloaded 2026-12-10 from the source_url below; Wikimedia Commons CC
+# licences and the Mixkit Stock Video Free License; nothing uploaded). Copied from that folder's sources.yaml.
+# Labels (category, action_start_s / action_end_s in the trimmed clip, directed_at_camera) were made by an agent from
+# 2 frames per second; 6 of the bow / wave onsets were re-checked by eye on contact sheets (karate front, head bow,
+# taekwondo, doctor, walk-up goodbye, two children): within ~0.5 s. Onsets are good to ~0.5 s.
+# Known oddities: bow__head_bow_meditative is a slow meditative head lowering held ~9 s (a nod-bow at most);
+# several waves are already under way in the first frame (action_start_s 0.0): no delay is measurable there.
+clips:
+- file: bow__waseda_graduation_group.mp4
+  category: bow
+  source_url: https://commons.wikimedia.org/wiki/File:Bowing-students-waseda-graduation2015.ogv
+  download_url: https://upload.wikimedia.org/wikipedia/commons/transcoded/f/f0/Bowing-students-waseda-graduation2015.ogv/Bowing-students-waseda-graduation2015.ogv.480p.vp9.webm
+  licence: CC BY-SA 4.0
+  author_credit: Nesnad (Wikimedia Commons, own work)
+  trimmed_from_s: 0.0
+  trimmed_to_s: 20.0
+  duration_s: 20.0
+  fps: 25.0
+  width: 640
+  height: 360
+  description: 'Graduation ceremony on a stage: a row of students in suits, hakama and kimono bow together, then a second
+    row steps up and bows. Bows are toward the audience/camera side of the hall.'
+  action_start_s: 2.5
+  action_end_s: 16.5
+  directed_at_camera: true
+  people_in_view: 12
+  notes: 'Two group bows: ~2.5-5 s and ~13.5-16.5 s. Seen from the audience at roughly 10-15 m, people are small; stage
+    lighting flare. Commons says they bow to the school president and then to the audience; the audience-facing bows are
+    the ones toward the camera. Group/stage-style bow; no single main person.'
+- file: bow__taekwondo_deep_bow_front.mp4
+  category: bow
+  source_url: https://mixkit.co/free-stock-video/bow-of-a-black-belt-karate-fighter-49705/
+  download_url: https://assets.mixkit.co/videos/49705/49705-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 8.0
+  duration_s: 8.01
+  fps: 23.98
+  width: 360
+  height: 640
+  description: A man in a taekwondo uniform stands facing the camera, does a deep formal bow (about 45-60 degrees), straightens
+    up, then steps into a ready stance.
+  action_start_s: 0.8
+  action_end_s: 4.6
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Vertical video (360x640), black studio background, full body. Cleanest bow in the set. Mixkit title: ''Bow of
+    a black belt karate fighter''.'
+- file: bow__karate_bow_front_dark.mp4
+  category: bow
+  source_url: https://mixkit.co/free-stock-video/karate-fighter-bowing-to-the-front-49706/
+  download_url: https://assets.mixkit.co/videos/49706/49706-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 3.0
+  trimmed_to_s: 12.3
+  duration_s: 9.3
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A man in a white uniform with a black belt stands facing the camera on a black background, makes small preparatory
+    moves, then bows deeply toward the camera and stands back up.
+  action_start_s: 5.4
+  action_end_s: 8.2
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Dark background, person fairly small in frame (full body, ~1/3 frame height). Pre-roll has hand/arm movements
+    before the bow. Mixkit title: ''Karate fighter bowing to the front''.'
+- file: bow__head_bow_meditative.mp4
+  category: bow
+  source_url: https://mixkit.co/free-stock-video/young-man-master-of-martial-arts-bowing-to-camera-49578/
+  download_url: https://assets.mixkit.co/videos/49578/49578-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 19.52
+  duration_s: 19.52
+  fps: 25.0
+  width: 640
+  height: 360
+  description: A man in a dark robe with a bead necklace faces the camera, spreads his arms out and up, brings his hands
+    together over his head and down, then lowers his head and holds a slight head bow with hands clasped before looking
+    up again.
+  action_start_s: 8.0
+  action_end_s: 17.0
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Slight head/nod-bow (mostly neck flexion, little torso bend), held for several seconds; ritual/meditative rather
+    than a greeting. Arm-raising at 3-7 s is a non-bow gesture that might confuse a wave detector. Upper body only. Mixkit
+    title: ''Young man master of martial arts bowing to camera''.'
+- file: bow__karate_side_view.mp4
+  category: bow
+  source_url: https://mixkit.co/ (item id 49618)
+  download_url: https://assets.mixkit.co/videos/49618/49618-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 10.0
+  duration_s: 10.01
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A young woman in a karate gi, seen in profile on a black background, bows forward from the waist toward someone
+    off-camera, straightens, then brings her hands into a guard.
+  action_start_s: 1.5
+  action_end_s: 5.5
+  directed_at_camera: false
+  people_in_view: 1
+  notes: 'Side view: the bow is directed at someone off-frame to the left, not at the camera. Upper body only, close framing.'
+- file: wave__three_men_wall.mp4
+  category: wave
+  source_url: https://commons.wikimedia.org/wiki/File:HandWaveExample.webm
+  download_url: https://upload.wikimedia.org/wikipedia/commons/transcoded/5/58/HandWaveExample.webm/HandWaveExample.webm.480p.vp9.webm
+  licence: CC BY-SA 4.0
+  author_credit: NMu11er (Wikimedia Commons, own work)
+  trimmed_from_s: 0.0
+  trimmed_to_s: 5.23
+  duration_s: 5.2
+  fps: 30.0
+  width: 640
+  height: 360
+  description: Three young men stand side by side against a plain wall and wave one hand at the camera the whole time.
+  action_start_s: 0.0
+  action_end_s: 5.2
+  directed_at_camera: true
+  people_in_view: 3
+  notes: Short (5.2 s), static camera, full bodies at ~4 m. Wave runs from the first frame, no 'before' segment.
+- file: wave__doctor_closeup.mp4
+  category: wave
+  source_url: https://mixkit.co/free-stock-video/close-up-of-a-doctor-waving-hello-to-camera-46149/
+  download_url: https://assets.mixkit.co/videos/46149/46149-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 12.32
+  duration_s: 12.32
+  fps: 25.0
+  width: 640
+  height: 360
+  description: A man in surgical scrubs, cap and mask looks at the camera; at about 3.5 s he raises an open hand and waves
+    hello.
+  action_start_s: 3.5
+  action_end_s: 12.3
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Close-up head and shoulders (about 1 m equivalent), black background, face half-covered by a mask. Mixkit title:
+    ''Close up of a doctor waving hello to camera''.'
+- file: wave__both_hands_excited.mp4
+  category: wave
+  source_url: https://mixkit.co/free-stock-video/charismatic-woman-from-the-front-waving-her-hands-43810/
+  download_url: https://assets.mixkit.co/videos/43810/43810-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 12.14
+  duration_s: 12.14
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A woman in a pink blazer faces the camera and waves both hands energetically above shoulder height, sometimes
+    high above her head.
+  action_start_s: 0.8
+  action_end_s: 12.1
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Two-handed, large wave; green-screen-like plain green backdrop; waist-up framing. Mixkit title: ''Charismatic
+    woman from the front waving her hands''.'
+- file: wave__window_from_behind.mp4
+  category: wave
+  source_url: https://mixkit.co/free-stock-video/woman-waving-hello-through-a-window-6389/
+  download_url: https://assets.mixkit.co/videos/6389/6389-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 9.68
+  duration_s: 9.68
+  fps: 29.97
+  width: 640
+  height: 360
+  description: A girl stands at a window seen from behind/side and waves through the glass to someone outside; her reflection
+    is visible in the window.
+  action_start_s: 1.8
+  action_end_s: 5.8
+  directed_at_camera: false
+  people_in_view: 1
+  notes: 'Wave is directed away from the camera (toward someone outside). Reflection in the glass doubles the hand. Christmas
+    bokeh lights. Mixkit title: ''Woman waving hello through a window''.'
+- file: wave__walk_up_goodbye.mp4
+  category: wave
+  source_url: https://mixkit.co/free-stock-video/model-waving-goodbye-to-the-camera-24941/
+  download_url: https://assets.mixkit.co/videos/24941/24941-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 8.0
+  duration_s: 8.01
+  fps: 29.97
+  width: 640
+  height: 360
+  description: A woman in sunglasses walks along a waterfront toward the camera, smiles and gives a small wave, then walks
+    out of frame.
+  action_start_s: 4.8
+  action_end_s: 7.2
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Camera pans/tracks to follow her; after ~7 s she leaves the frame and only background remains. Small, quick wave
+    at close range. Mixkit title: ''Model waving goodbye to the camera''.'
+- file: wave__two_children.mp4
+  category: wave
+  source_url: https://mixkit.co/free-stock-video/two-little-boys-waving-at-the-camera-33479/
+  download_url: https://assets.mixkit.co/videos/33479/33479-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 12.68
+  duration_s: 12.68
+  fps: 25.0
+  width: 640
+  height: 360
+  description: A little girl holding a watermelon and a boy stand in a garden facing the camera; the girl repeatedly waves
+    one hand, and the boy waves and raises his arm too.
+  action_start_s: 4.0
+  action_end_s: 12.6
+  directed_at_camera: true
+  people_in_view: 2
+  notes: 'Children, ~3 m, full body. Girl holds an object (watermelon) in the other arm. Mixkit title: ''Two little boys
+    waving at the camera''.'
+- file: wave__school_crowd_handheld.mp4
+  category: wave
+  source_url: https://commons.wikimedia.org/wiki/File:Amrita_Vidyalayam_children_waving.webm
+  download_url: https://upload.wikimedia.org/wikipedia/commons/a/ae/Amrita_Vidyalayam_children_waving.webm
+  licence: CC BY 3.0
+  author_credit: Swami Dhyanamritananda (via YouTube S2ZavjJElIo; Wikimedia Commons)
+  trimmed_from_s: 0.0
+  trimmed_to_s: 15.0
+  duration_s: 15.0
+  fps: 30.0
+  width: 640
+  height: 480
+  description: Crowds of schoolchildren in uniform crowd around a handheld camera, smiling and waving at it.
+  action_start_s: 0.0
+  action_end_s: 15.0
+  directed_at_camera: true
+  people_in_view: 30
+  notes: 'Crowd (dozens of people), handheld camera, several cuts (~4 s, ~7.5 s, ~10 s), faces very close to the lens at
+    times. Hard case: many simultaneous waves, no single main person.'
+- file: walk_past__plaza_tracking.mp4
+  category: walk_past
+  source_url: https://mixkit.co/free-stock-video/young-man-walking-listening-to-music-from-his-headphones-4855/
+  download_url: https://assets.mixkit.co/videos/4855/4855-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 11.88
+  duration_s: 11.88
+  fps: 29.97
+  width: 640
+  height: 360
+  description: A man in black walks across a sunny paved plaza from left to right, seen in full side view.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: Camera tracks with him (dolly), so he stays near the centre of frame while the background moves. A few small pedestrians
+    far away.
+- file: walk_past__pedestrians_static.mp4
+  category: walk_past
+  source_url: https://mixkit.co/free-stock-video/people-walking-in-front-of-a-building-4169/
+  download_url: https://assets.mixkit.co/videos/4169/4169-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 10.0
+  trimmed_to_s: 18.92
+  duration_s: 8.92
+  fps: 25.0
+  width: 640
+  height: 360
+  description: 'Static camera in front of a glass office building: office workers walk across the frame left to right at
+    about 8-10 m, one or two at a time.'
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 3
+  notes: 'Static camera. Several pedestrians plus seated people far in the background. Shallow focus. Mixkit title: ''People
+    walking in front of a building''.'
+- file: walk_up_stop__office_arrives_sits.mp4
+  category: walk_up_stop
+  source_url: https://mixkit.co/free-stock-video/woman-arrives-to-her-office-787/
+  download_url: https://assets.mixkit.co/videos/787/787-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 14.0
+  duration_s: 14.0
+  fps: 24.0
+  width: 640
+  height: 360
+  description: A woman walks in from the back of an office toward the camera, passes close by, and sits down at a desk facing
+    the camera to work on a tablet.
+  action_start_s: 0.0
+  action_end_s: 10.0
+  directed_at_camera: null
+  people_in_view: 1
+  notes: 'Static camera. She approaches from ~8 m, is briefly cropped when closest (~6-8 s), then sits ~2 m away facing
+    the camera. Ends seated, not standing. Mixkit title: ''Woman arrives to her office''.'
+- file: walk_up_stop__night_handheld.mp4
+  category: walk_up_stop
+  source_url: https://mixkit.co/free-stock-video/urban-trendy-girl-walking-to-the-camera-1227/
+  download_url: https://assets.mixkit.co/videos/1227/1227-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 12.97
+  duration_s: 12.97
+  fps: 23.98
+  width: 360
+  height: 640
+  description: At night under fairground lights, a young woman walks slowly toward the camera, adjusting her hair, until
+    her face fills most of the frame.
+  action_start_s: 0.0
+  action_end_s: 13.0
+  directed_at_camera: null
+  people_in_view: 1
+  notes: 'Vertical (360x640). Handheld camera also moves, so the approach is partly camera motion; she ends very close (<1
+    m) and it is not clear she fully stops. Colour-graded night lighting. Mixkit title: ''Urban trendy girl walking to the
+    camera''.'
+- file: pick_up__library_crouch_book.mp4
+  category: pick_up
+  source_url: https://mixkit.co/free-stock-video/a-young-student-woman-gets-on-her-knees-to-pick-50727/
+  download_url: https://assets.mixkit.co/videos/50727/50727-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 10.64
+  duration_s: 10.64
+  fps: 23.98
+  width: 640
+  height: 360
+  description: In a library aisle, a young woman crouches down to the bottom shelf, takes out a book, looks at it and stands
+    back up reading it.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: 'Side view at ~4 m, full body, dim warm lighting. Crouch ~1.5-2.5 s, stands up ~6.5-7.5 s (for reference only;
+    this is a negative clip). Mixkit title: ''A young student woman gets on her knees to pick a book from the library shelf''.'
+- file: pick_up__beach_paper_plane.mp4
+  category: pick_up
+  source_url: https://mixkit.co/ (item id 47931)
+  download_url: https://assets.mixkit.co/videos/47931/47931-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 14.0
+  duration_s: 14.0
+  fps: 25.0
+  width: 640
+  height: 360
+  description: On a beach at dusk, a young woman walks over to a paper airplane lying on the sand, bends down to pick it
+    up, and stands up holding it high.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: Full body at ~4-5 m, camera static then slightly moving. Bend ~6-11 s. She raises the plane above her head at the
+    end (arm raised, could look like a wave/hold-up).
+- file: talk_gesture__greenscreen_speaker.mp4
+  category: talk_gesture
+  source_url: https://mixkit.co/free-stock-video/man-talking-head-on-on-a-chroma-background-28287/
+  download_url: https://assets.mixkit.co/videos/28287/28287-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 15.95
+  duration_s: 15.93
+  fps: 30.0
+  width: 640
+  height: 360
+  description: A man in a suit jacket stands facing the camera on a green background and talks, gesturing continuously with
+    both hands at chest height.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: Talks directly to camera; hand motion all the time but hands stay below the shoulders. Source is 59.94 fps, re-encoded
+    to 30 fps.
+- file: talk_gesture__office_whiteboard.mp4
+  category: talk_gesture
+  source_url: https://mixkit.co/free-stock-video/man-introducing-a-new-business-project-1817/
+  download_url: https://assets.mixkit.co/videos/1817/1817-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 13.72
+  duration_s: 13.72
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A man in a dark blazer stands in front of a glass whiteboard wall and speaks, mostly with hands clasped,
+    occasionally opening his hands outward to make a point.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: Waist-up, faces roughly toward the camera; camera drifts slightly. Bright, low-contrast office.
+- file: talk_gesture__presenter_flipchart.mp4
+  category: talk_gesture
+  source_url: https://mixkit.co/free-stock-video/man-explaining-charts-to-a-small-audience-23669/
+  download_url: https://assets.mixkit.co/videos/23669/23669-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 24.44
+  duration_s: 24.44
+  fps: 25.0
+  width: 640
+  height: 360
+  description: A bearded man holding a laptop presents at a flipchart to a small seated audience, pointing at the chart
+    and gesturing while talking.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 4
+  notes: 'Audience heads in the foreground (back view). Includes brief pointing at the flipchart, which a pointing detector
+    might flag. Slight camera movement. Mixkit title: ''Man explaining charts to a small audience''.'
+- file: stand_still__dune_wind.mp4
+  category: stand_still
+  source_url: https://mixkit.co/free-stock-video/woman-standing-still-in-a-blue-dress-25894/
+  download_url: https://assets.mixkit.co/videos/25894/25894-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 30.0
+  trimmed_to_s: 45.0
+  duration_s: 15.0
+  fps: 24.0
+  width: 640
+  height: 360
+  description: A woman in a long turquoise dress stands still on a sand dune against the sky while the wind blows her dress;
+    she turns her head slightly.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: 'Low camera angle, full body, ~8 m. Only the dress and hair move. Mixkit title: ''Woman standing still in a blue
+    dress''.'
+- file: stand_still__man_smoking.mp4
+  category: stand_still
+  source_url: https://mixkit.co/free-stock-video/man-standing-outside-abandoned-building-407/
+  download_url: https://assets.mixkit.co/videos/407/407-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 5.5
+  duration_s: 5.51
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A man stands in the opening of an abandoned building facing the camera and smokes, raising the cigarette
+    to his mouth.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: 'Backlit (bright window behind). Hand-to-mouth motion from smoking is the only movement. In the source he walks
+    off after ~6 s; that part is cut. Mixkit title: ''Man standing outside abandoned building''.'
+- file: stand_still__seated_doctor_talking.mp4
+  category: stand_still
+  source_url: https://mixkit.co/free-stock-video/therapist-in-his-office-talking-to-the-camera-4834/
+  download_url: https://assets.mixkit.co/videos/4834/4834-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 15.08
+  duration_s: 15.08
+  fps: 29.97
+  width: 640
+  height: 360
+  description: A young doctor in a white coat sits at a desk with arms crossed, facing the camera and talking, with almost
+    no hand movement.
+  action_start_s: null
+  action_end_s: null
+  directed_at_camera: null
+  people_in_view: 1
+  notes: 'Seated, not standing; she talks to the camera but keeps arms crossed the whole time. Useful ''person facing robot,
+    nothing to react to'' negative. Mixkit title: ''Therapist in his office talking to the camera''.'
+- file: point__cafe_menu.mp4
+  category: point
+  source_url: https://mixkit.co/free-stock-video/two-girls-choosing-at-the-counter-in-a-coffee-shop-41229/
+  download_url: https://assets.mixkit.co/videos/41229/41229-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 9.71
+  duration_s: 9.71
+  fps: 24.0
+  width: 640
+  height: 360
+  description: Two women stand at a café counter; one points up at the menu board behind the counter, discusses with her
+    friend, and points again.
+  action_start_s: 1.0
+  action_end_s: 9.7
+  directed_at_camera: false
+  people_in_view: 2
+  notes: 'Two pointing episodes (~1-3.5 s and ~7-9.7 s). Also a ''waiting at a counter'' scene. Upper body, slight camera
+    motion, glass display reflection on the left. Mixkit title: ''Two girls choosing at the counter in a coffee shop''.'
+- file: point__beach_at_camera.mp4
+  category: point
+  source_url: https://mixkit.co/free-stock-video/boy-on-the-beach-points-to-the-camera-with-his-46404/
+  download_url: https://assets.mixkit.co/videos/46404/46404-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 8.88
+  duration_s: 8.88
+  fps: 25.0
+  width: 640
+  height: 360
+  description: A shirtless man in sunglasses on a beach at sunset smiles and points straight at the camera with an outstretched
+    arm, then lowers it.
+  action_start_s: 2.0
+  action_end_s: 6.5
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Point directed at the camera (toward the viewer). Waist-up, ~2 m. Mixkit title: ''Boy on the beach points to the
+    camera with his hand at sunsent''.'
+- file: point__hiker_at_sea.mp4
+  category: point
+  source_url: https://mixkit.co/free-stock-video/traveler-pointing-out-at-the-ocean-views-48906/
+  download_url: https://assets.mixkit.co/videos/48906/48906-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 10.64
+  duration_s: 10.64
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A hiker with a backpack and red beanie stands on a wooded bluff and points out toward the sea, sweeping her
+    arm across the view.
+  action_start_s: 2.5
+  action_end_s: 7.5
+  directed_at_camera: false
+  people_in_view: 1
+  notes: 'Side/three-quarter view; point is away from the camera at something in the scene. Mild camera movement. Mixkit
+    title: ''Traveler pointing out at the ocean views''.'
+- file: hold_up_object__boy_turtle.mp4
+  category: hold_up_object
+  source_url: https://mixkit.co/free-stock-video/boy-showing-a-small-turtle-to-the-camera-32502/
+  download_url: https://assets.mixkit.co/videos/32502/32502-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 7.54
+  duration_s: 7.54
+  fps: 29.97
+  width: 640
+  height: 360
+  description: A boy holds a small turtle out toward the camera with both hands, close to the lens.
+  action_start_s: 0.0
+  action_end_s: 7.5
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Object held up for the whole clip (no ''before''). Object close to the camera, boy partly behind it. Handheld.
+    Mixkit title: ''Boy showing a small turtle to the camera''.'
+- file: hold_up_object__woman_egg.mp4
+  category: hold_up_object
+  source_url: https://mixkit.co/free-stock-video/woman-showing-an-easter-egg-42891/
+  download_url: https://assets.mixkit.co/videos/42891/42891-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 5.38
+  duration_s: 5.38
+  fps: 23.98
+  width: 640
+  height: 360
+  description: A woman holds a decorated yellow Easter egg up between her fingers toward the camera; she is out of focus
+    behind it.
+  action_start_s: 0.0
+  action_end_s: 5.4
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Very close framing with shallow focus on the egg; person''s face blurred. Whole clip is the hold-up. Mixkit title:
+    ''Woman showing an Easter egg''.'
+- file: wait_counter__reception_desk.mp4
+  category: wait_counter
+  source_url: https://mixkit.co/free-stock-video/receptionist-listens-to-a-client-at-the-reception-21670/
+  download_url: https://assets.mixkit.co/videos/21670/21670-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 6.71
+  duration_s: 6.71
+  fps: 29.97
+  width: 640
+  height: 360
+  description: A woman in a dark jacket stands at a reception desk talking with a receptionist in a green uniform across
+    the counter.
+  action_start_s: 0.0
+  action_end_s: 6.7
+  directed_at_camera: false
+  people_in_view: 2
+  notes: 'Side view of both people at ~4 m. Short (6.7 s). Viewpoint is to the side of the counter, not from behind it.
+    Mixkit title: ''Receptionist listens to a client at the reception''.'
+- file: wait_counter__airport_checkin.mp4
+  category: wait_counter
+  source_url: https://mixkit.co/free-stock-video/checking-in-at-the-airport-counter-23976/
+  download_url: https://assets.mixkit.co/videos/23976/23976-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 0.0
+  trimmed_to_s: 26.92
+  duration_s: 26.92
+  fps: 25.0
+  width: 640
+  height: 360
+  description: At an airport check-in counter, a woman is being served by two agents while a man with a backpack waits beside/behind
+    her; later she leaves and he steps up.
+  action_start_s: 0.0
+  action_end_s: 26.9
+  directed_at_camera: false
+  people_in_view: 5
+  notes: 'Customers seen from the side/back, agents face the camera. Several people; slight camera motion. Mixkit title:
+    ''Checking in at the airport counter''.'
+- file: child_approach__forest_boy.mp4
+  category: child_approach
+  source_url: https://mixkit.co/free-stock-video/young-child-following-the-camera-8230/
+  download_url: https://assets.mixkit.co/videos/8230/8230-360.mp4
+  licence: Mixkit Stock Video Free License (https://mixkit.co/license/#videoFree)
+  author_credit: Mixkit (mixkit.co); individual creator not named on the item page
+  trimmed_from_s: 22.0
+  trimmed_to_s: 31.88
+  duration_s: 9.88
+  fps: 25.0
+  width: 640
+  height: 360
+  description: A small blond boy walks through a beech forest straight toward the camera, getting closer over the clip.
+  action_start_s: 0.0
+  action_end_s: 9.9
+  directed_at_camera: true
+  people_in_view: 1
+  notes: 'Camera appears to move backward while he follows it, so image size grows only slowly (~8 m to ~4 m). Full body
+    throughout. Mixkit title: ''Young child following the camera''.'

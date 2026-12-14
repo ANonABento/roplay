@@ -1,0 +1,90 @@
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 44.3s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 25.1s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 19.3s
+episode ok  hard/part_off_menu/hothead     4 steps, 0 refused, 19.9s
+episode ok  hard/drop_item/hothead         5 steps, 0 refused, 24.2s
+episode ok  hard/cancel/hothead            6 steps, 0 refused, 32.2s
+episode ok  hard/distraction/hothead       5 steps, 0 refused, 22.2s
+episode ok  hard/out_of_stock/hothead      12 steps, 1 refused, 50.7s
+episode ok  hard/keeps_failing/hothead     10 steps, 1 refused, 46.1s
+episode ok  hard/swap_one/hothead          8 steps, 0 refused, 36.5s
+episode ok  hard/second_order/hothead      8 steps, 0 refused, 25.4s
+episode ok  hard/chat_then_order/hothead   4 steps, 0 refused, 13.1s
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 31.0s
+episode ok  hard/two_sodas/rookie          5 steps, 0 refused, 19.6s
+episode ok  hard/negation/rookie           5 steps, 0 refused, 20.8s
+episode ok  hard/part_off_menu/rookie      4 steps, 0 refused, 15.0s
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 20.0s
+episode ok  hard/cancel/rookie             7 steps, 0 refused, 27.1s
+episode ok  hard/distraction/rookie        5 steps, 0 refused, 20.7s
+episode ok  hard/out_of_stock/rookie       9 steps, 0 refused, 52.7s
+episode ok  hard/keeps_failing/rookie      12 steps, 1 refused, 79.3s
+episode BAD hard/swap_one/rookie           8 steps, 0 refused, 33.5s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> stopped
+    discard(item=fry_carton_0) -> done
+    order(items=burger, soda) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Right away! One burger and one fries, coming up. | Got it — swapping the fries for a soda. New order: burger and soda. Let me set the fries down and grab your soda. | All set — burger and soda right here. Enjoy! | Here you go — burger and soda. Anything else?
+episode ok  hard/second_order/rookie       8 steps, 0 refused, 25.2s
+episode ok  hard/chat_then_order/rookie    4 steps, 0 refused, 16.5s
+episode ok  hard/three_items/slacker       6 steps, 0 refused, 23.9s
+episode ok  hard/two_sodas/slacker         5 steps, 0 refused, 15.4s
+episode ok  hard/negation/slacker          5 steps, 0 refused, 18.9s
+episode ok  hard/part_off_menu/slacker     4 steps, 0 refused, 12.4s
+episode ok  hard/drop_item/slacker         5 steps, 0 refused, 15.8s
+episode ok  hard/cancel/slacker            6 steps, 0 refused, 19.7s
+episode ok  hard/distraction/slacker       5 steps, 0 refused, 16.9s
+episode ok  hard/out_of_stock/slacker      9 steps, 0 refused, 40.1s
+episode ok  hard/keeps_failing/slacker     11 steps, 1 refused, 50.1s
+episode ok  hard/swap_one/slacker          8 steps, 0 refused, 28.6s
+episode ok  hard/second_order/slacker      8 steps, 0 refused, 22.9s
+episode ok  hard/chat_then_order/slacker   4 steps, 0 refused, 11.2s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.972,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "3/3",
+  "negation": "3/3",
+  "part_off_menu": "3/3",
+  "drop_item": "3/3",
+  "cancel": "3/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "2/3",
+  "second_order": "3/3",
+  "chat_then_order": "3/3"
+ },
+ "hard_seconds_mean": 27.7,
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false,
+   "reasoning_effort": 0.0
+  }
+ }
+}

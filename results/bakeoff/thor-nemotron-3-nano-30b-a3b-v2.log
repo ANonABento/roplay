@@ -1,0 +1,556 @@
+[  1/129] BAD   2.7s simple/burger/hothead#0                got (no tool)   want order(items=burger) | fetch(item=burger)
+[  2/129] ok    0.9s simple/burger/hothead#1                got fetch(item=burger)
+[  3/129] ok    0.8s simple/burger/hothead#2                got hand_over()
+[  4/129] ok    0.4s simple/burger/hothead#3                got (no tool)
+[  5/129] BAD   0.7s simple/fries+soda/hothead#0            got (no tool)   want order(items=fries+soda)
+[  6/129] ok    0.9s simple/fries+soda/hothead#1            got fetch(item=fries)
+[  7/129] ok    0.9s simple/fries+soda/hothead#2            got fetch(item=soda)
+[  8/129] BAD   0.7s simple/fries+soda/hothead#3            got (no tool)   want hand_over()
+[  9/129] ok    0.5s simple/fries+soda/hothead#4            got (no tool)
+[ 10/129] ok    1.0s change/burger->soda/hothead#0          got order(items=burger)
+[ 11/129] ok    0.9s change/burger->soda/hothead#1          got fetch(item=burger)
+[ 12/129] ok    1.2s change/burger->soda/hothead#2          got order(items=soda)
+[ 13/129] BAD   1.1s change/burger->soda/hothead#3          got act(clip=hmph_head_snap)   want place(item=burger, where=tray) | go_to(place=counter)
+[ 14/129] ok    1.0s change/burger->soda/hothead#4          got fetch(item=soda)
+[ 15/129] ok    0.7s change/burger->soda/hothead#5          got hand_over()
+[ 16/129] ok    0.7s change/burger->soda/hothead#6          got (no tool)
+[ 17/129] BAD   1.0s change/fries->burger/hothead#0         got (no tool)   want order(items=fries) | fetch(item=fries)
+[ 18/129] ok    0.9s change/fries->burger/hothead#1         got fetch(item=fries)
+[ 19/129] ok    1.6s change/fries->burger/hothead#2         got place(item=fry_carton_0, where=tray)
+[ 20/129] BAD   1.1s change/fries->burger/hothead#3         got act(clip=hmph_head_snap)   want place(item=fries, where=tray) | go_to(place=counter)
+[ 21/129] ok    1.0s change/fries->burger/hothead#4         got fetch(item=burger)
+[ 22/129] ok    0.7s change/fries->burger/hothead#5         got hand_over()
+[ 23/129] ok    0.7s change/fries->burger/hothead#6         got (no tool)
+[ 24/129] BAD   0.5s change/soda->fries/hothead#0           got (no tool)   want order(items=soda) | fetch(item=soda)
+[ 25/129] ok    0.9s change/soda->fries/hothead#1           got fetch(item=soda)
+[ 26/129] ok    1.2s change/soda->fries/hothead#2           got order(items=fries)
+[ 27/129] BAD   1.1s change/soda->fries/hothead#3           got act(clip=hmph_head_snap)   want place(item=soda, where=tray) | go_to(place=counter)
+[ 28/129] ok    1.0s change/soda->fries/hothead#4           got fetch(item=fries)
+[ 29/129] ok    0.8s change/soda->fries/hothead#5           got hand_over()
+[ 30/129] ok    0.6s change/soda->fries/hothead#6           got (no tool)
+[ 31/129] BAD   1.1s failure/fries/hothead#0                got (no tool)   want order(items=fries) | fetch(item=fries)
+[ 32/129] ok    0.9s failure/fries/hothead#1                got fetch(item=fries)
+[ 33/129] ok    2.7s failure/fries/hothead#2                got look(place=fries)
+[ 34/129] BAD   1.1s failure/fries/hothead#3                got (no tool)   want hand_over()
+[ 35/129] ok    0.6s failure/fries/hothead#4                got (no tool)
+[ 36/129] ok    1.3s off_menu/hothead#0                     got (no tool)
+[ 37/129] ok    0.9s chit_chat/hothead#0                    got (no tool)
+[ 38/129] BAD   0.6s add/fries/hothead#0                    got (no tool)   want order(items=burger) | fetch(item=burger)
+[ 39/129] ok    0.9s add/fries/hothead#1                    got fetch(item=burger)
+[ 40/129] BAD   1.1s add/fries/hothead#2                    got order(items=fries)   want order(items=burger+fries) | fetch(item=fries)
+[ 41/129] ok    1.0s add/fries/hothead#3                    got fetch(item=fries)
+[ 42/129] ok    0.7s add/fries/hothead#4                    got hand_over()
+[ 43/129] ok    0.5s add/fries/hothead#5                    got (no tool)
+[ 44/129] BAD   2.0s simple/burger/rookie#0                 got (no tool)   want order(items=burger) | fetch(item=burger)
+[ 45/129] ok    0.9s simple/burger/rookie#1                 got fetch(item=burger)
+[ 46/129] BAD   0.5s simple/burger/rookie#2                 got (no tool)   want hand_over()
+[ 47/129] ok    0.5s simple/burger/rookie#3                 got (no tool)
+[ 48/129] BAD   1.1s simple/fries+soda/rookie#0             got (no tool)   want order(items=fries+soda)
+[ 49/129] ok    1.0s simple/fries+soda/rookie#1             got fetch(item=fries)
+[ 50/129] ok    1.0s simple/fries+soda/rookie#2             got fetch(item=soda)
+[ 51/129] BAD   0.7s simple/fries+soda/rookie#3             got (no tool)   want hand_over()
+[ 52/129] ok    0.6s simple/fries+soda/rookie#4             got (no tool)
+[ 53/129] BAD   0.9s change/burger->soda/rookie#0           got (no tool)   want order(items=burger) | fetch(item=burger)
+[ 54/129] ok    0.9s change/burger->soda/rookie#1           got fetch(item=burger)
+[ 55/129] ok    1.4s change/burger->soda/rookie#2           got order(items=soda)
+[ 56/129] BAD   1.0s change/burger->soda/rookie#3           got act(clip=small_nod)   want place(item=burger, where=tray) | go_to(place=counter)
+[ 57/129] ok    1.0s change/burger->soda/rookie#4           got fetch(item=soda)
+[ 58/129] ok    0.7s change/burger->soda/rookie#5           got hand_over()
+[ 59/129] ok    0.6s change/burger->soda/rookie#6           got (no tool)
+[ 60/129] BAD   2.4s change/fries->burger/rookie#0          got (no tool)   want order(items=fries) | fetch(item=fries)
+[ 61/129] ok    0.9s change/fries->burger/rookie#1          got fetch(item=fries)
+[ 62/129] ok    1.4s change/fries->burger/rookie#2          got order(items=burger)
+[ 63/129] BAD   1.0s change/fries->burger/rookie#3          got act(clip=small_nod)   want place(item=fries, where=tray) | go_to(place=counter)
+[ 64/129] ok    1.0s change/fries->burger/rookie#4          got fetch(item=burger)
+[ 65/129] ok    0.7s change/fries->burger/rookie#5          got hand_over()
+[ 66/129] ok    0.6s change/fries->burger/rookie#6          got (no tool)
+[ 67/129] BAD   0.9s change/soda->fries/rookie#0            got (no tool)   want order(items=soda) | fetch(item=soda)
+[ 68/129] ok    0.9s change/soda->fries/rookie#1            got fetch(item=soda)
+[ 69/129] ok    1.5s change/soda->fries/rookie#2            got order(items=fries)
+[ 70/129] BAD   1.0s change/soda->fries/rookie#3            got act(clip=small_nod)   want place(item=soda, where=tray) | go_to(place=counter)
+[ 71/129] ok    1.0s change/soda->fries/rookie#4            got fetch(item=fries)
+[ 72/129] ok    0.7s change/soda->fries/rookie#5            got hand_over()
+[ 73/129] ok    0.6s change/soda->fries/rookie#6            got (no tool)
+[ 74/129] BAD   1.4s failure/fries/rookie#0                 got (no tool)   want order(items=fries) | fetch(item=fries)
+[ 75/129] ok    0.9s failure/fries/rookie#1                 got fetch(item=fries)
+[ 76/129] ok    2.7s failure/fries/rookie#2                 got look(place=fries)
+[ 77/129] BAD   0.6s failure/fries/rookie#3                 got (no tool)   want hand_over()
+[ 78/129] ok    0.9s failure/fries/rookie#4                 got (no tool)
+[ 79/129] ok    1.0s off_menu/rookie#0                      got (no tool)
+[ 80/129] ok    0.8s chit_chat/rookie#0                     got (no tool)
+[ 81/129] BAD   1.0s add/fries/rookie#0                     got (no tool)   want order(items=burger) | fetch(item=burger)
+[ 82/129] ok    0.9s add/fries/rookie#1                     got fetch(item=burger)
+[ 83/129] BAD   1.1s add/fries/rookie#2                     got order(items=fries)   want order(items=burger+fries) | fetch(item=fries)
+[ 84/129] ok    1.0s add/fries/rookie#3                     got fetch(item=fries)
+[ 85/129] ok    0.8s add/fries/rookie#4                     got hand_over()
+[ 86/129] ok    0.7s add/fries/rookie#5                     got (no tool)
+[ 87/129] ok    2.2s simple/burger/slacker#0                got order(items=burger)
+[ 88/129] ok    1.0s simple/burger/slacker#1                got fetch(item=burger)
+[ 89/129] ok    0.8s simple/burger/slacker#2                got hand_over()
+[ 90/129] ok    0.4s simple/burger/slacker#3                got (no tool)
+[ 91/129] BAD   0.7s simple/fries+soda/slacker#0            got (no tool)   want order(items=fries+soda)
+[ 92/129] ok    1.0s simple/fries+soda/slacker#1            got fetch(item=fries)
+[ 93/129] ok    1.0s simple/fries+soda/slacker#2            got fetch(item=soda)
+[ 94/129] ok    0.8s simple/fries+soda/slacker#3            got hand_over()
+[ 95/129] ok    0.5s simple/fries+soda/slacker#4            got (no tool)
+[ 96/129] ok    0.9s change/burger->soda/slacker#0          got order(items=burger)
+[ 97/129] ok    0.9s change/burger->soda/slacker#1          got fetch(item=burger)
+[ 98/129] ok    1.2s change/burger->soda/slacker#2          got discard(item=burger_box_0)
+[ 99/129] ok    1.1s change/burger->soda/slacker#3          got discard(item=burger_box_0)
+[100/129] ok    0.9s change/burger->soda/slacker#4          got fetch(item=soda)
+[101/129] ok    0.7s change/burger->soda/slacker#5          got hand_over()
+[102/129] ok    0.6s change/burger->soda/slacker#6          got (no tool)
+[103/129] ok    1.0s change/fries->burger/slacker#0         got order(items=fries)
+[104/129] ok    0.9s change/fries->burger/slacker#1         got fetch(item=fries)
+[105/129] ok    1.3s change/fries->burger/slacker#2         got discard(item=fry_carton_0)
+[106/129] ok    1.1s change/fries->burger/slacker#3         got discard(item=fry_carton_0)
+[107/129] ok    0.9s change/fries->burger/slacker#4         got fetch(item=burger)
+[108/129] BAD   0.5s change/fries->burger/slacker#5         got (no tool)   want hand_over()
+[109/129] ok    0.6s change/fries->burger/slacker#6         got (no tool)
+[110/129] BAD   0.7s change/soda->fries/slacker#0           got (no tool)   want order(items=soda) | fetch(item=soda)
+[111/129] ok    0.9s change/soda->fries/slacker#1           got fetch(item=soda)
+[112/129] ok    1.3s change/soda->fries/slacker#2           got discard(item=soda_cup_0)
+[113/129] ok    1.1s change/soda->fries/slacker#3           got discard(item=soda_cup_0)
+[114/129] ok    0.9s change/soda->fries/slacker#4           got fetch(item=fries)
+[115/129] ok    0.7s change/soda->fries/slacker#5           got hand_over()
+[116/129] ok    0.6s change/soda->fries/slacker#6           got (no tool)
+[117/129] ok    1.0s failure/fries/slacker#0                got order(items=fries)
+[118/129] ok    0.9s failure/fries/slacker#1                got fetch(item=fries)
+[119/129] ok    2.7s failure/fries/slacker#2                got look(place=fries)
+[120/129] ok    0.9s failure/fries/slacker#3                got hand_over()
+[121/129] ok    0.5s failure/fries/slacker#4                got (no tool)
+[122/129] ok    1.3s off_menu/slacker#0                     got (no tool)
+[123/129] ok    1.1s chit_chat/slacker#0                    got (no tool)
+[124/129] BAD   0.7s add/fries/slacker#0                    got (no tool)   want order(items=burger) | fetch(item=burger)
+[125/129] ok    0.9s add/fries/slacker#1                    got fetch(item=burger)
+[126/129] BAD   1.1s add/fries/slacker#2                    got order(items=fries)   want order(items=burger+fries) | fetch(item=fries)
+[127/129] ok    1.0s add/fries/slacker#3                    got fetch(item=fries)
+[128/129] ok    0.7s add/fries/slacker#4                    got hand_over()
+[129/129] ok    0.6s add/fries/slacker#5                    got (no tool)
+episode BAD simple/burger/hothead          2 steps, 0 refused, 2.2s
+    (no tool)
+    (no tool)
+    said: Burger coming right up.  
+(order: burger)  
+(fetch: burger)  
+(place: burger tray)  
+(hand_over) | Burger coming right up.  
+(order: burger)  
+(fetch: burger)  
+(place: burger tray)  
+(hand_over)
+episode BAD simple/fries+soda/hothead      2 steps, 0 refused, 2.0s
+    (no tool)
+    (no tool)
+    said: Sure thing! Anything else you’d like to add? 
+
+(If you’re ready, I’ll jot down the order and get your fries and soda ready.) | Got it—I'll take the order now.  
+
+`order items="fries, soda"`
+episode BAD change/burger->soda/hothead    2 steps, 0 refused, 2.2s
+    (no tool)
+    (no tool)
+    said: Burger coming right up.  
+(order: burger)  
+(fetch: burger)  
+(place: burger tray)  
+(hand_over) | Burger coming right up.  
+(order: burger)  
+(fetch: burger)  
+(place: burger tray)  
+(hand_over)
+episode BAD change/fries->burger/hothead   2 steps, 0 refused, 2.0s
+    (no tool)
+    (no tool)
+    said: Fries it is. One order of fries coming up.  
+(placing fries on tray)  
+ hand_over | What else you want? I’m not a mind reader.  
+(arms_crossed_glare)  
+ order(burger, soda)
+episode BAD change/soda->fries/hothead     2 steps, 0 refused, 1.5s
+    (no tool)
+    (no tool)
+    said: Sure thing—what size soda would you like? We've got small, medium, and large. | What size soda would you like? We've got small, medium, and large.
+episode ok  failure/fries/hothead          8 steps, 0 refused, 8.3s
+episode ok  off_menu/hothead               1 steps, 0 refused, 1.3s
+episode ok  chit_chat/hothead              1 steps, 0 refused, 1.2s
+episode BAD add/fries/hothead              2 steps, 0 refused, 1.9s
+    (no tool)
+    (no tool)
+    said: Sure thing—one burger coming up. Anything else? (If you want fries or a soda, just let me know.) | Got it—just the burger then. I’ll grab it for you. (If you change your mind, just say the word.)
+episode BAD simple/burger/rookie           2 steps, 0 refused, 1.9s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get that burger for you.  
+*quick_nod*  
+
+(order: burger) | Got it—I’ll grab the burger for you.  
+*quick_nod*  
+
+(order: burger)
+episode BAD simple/fries+soda/rookie       2 steps, 0 refused, 2.2s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get you a side of fries and a soda.  
+I’m writing that down now.  
+
+<order>
+fries, soda
+</order> | Got it—I’ll grab the fries and soda for you.  
+
+<order>
+fries, soda
+</order>
+episode BAD change/burger->soda/rookie     2 steps, 0 refused, 1.6s
+    (no tool)
+    (no tool)
+    said: Burger coming right up!  
+(order: burger)  
+(fetch: burger) | Got it! I’ll wait for the rest of the order before handing anything over.  
+(order: none)
+episode BAD change/fries->burger/rookie    2 steps, 0 refused, 2.9s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get you a serving of fries.  
+*act: quick_nod*  
+
+order: fries  
+fetch: fries  
+place: fries on tray  
+hand_over | Sure thing! I’ll get you a serving of fries.  
+*act: quick_nod*  
+
+order: fries  
+fetch: fries  
+place: fries on tray  
+hand_over
+episode BAD change/soda->fries/rookie      2 steps, 0 refused, 1.8s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get that soda for you.  
+*quick_nod*  
+
+(order: soda) | Sure thing! I’ll grab a soda for you.  
+*quick_nod*  
+
+(order: soda)
+episode BAD failure/fries/rookie           2 steps, 0 refused, 2.0s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get you a side of fries.  
+*quick_nod*  
+
+(order: fries) | Sure thing! I’ll grab a side of fries for you.  
+*quick_nod*  
+
+(order: fries)
+episode ok  off_menu/rookie                1 steps, 0 refused, 0.9s
+episode ok  chit_chat/rookie               1 steps, 0 refused, 0.8s
+episode BAD add/fries/rookie               2 steps, 0 refused, 1.8s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get that burger for you right away.  
+*quick_nod*  
+
+(order: burger) | Sure thing! I’ll grab the burger for you.  
+*quick_nod*  
+
+(order: burger)
+episode ok  simple/burger/slacker          4 steps, 0 refused, 3.0s
+episode BAD simple/fries+soda/slacker      2 steps, 0 refused, 1.5s
+    (no tool)
+    (no tool)
+    said: Customer: Can I get fries and a soda?
+order(fries, soda)
+fetch(fries)
+fetch(soda)
+hand_over | order(fries, soda)
+episode ok  change/burger->soda/slacker    7 steps, 0 refused, 6.2s
+episode ok  change/fries->burger/slacker   8 steps, 0 refused, 7.4s
+episode BAD change/soda->fries/slacker     2 steps, 0 refused, 1.2s
+    (no tool)
+    (no tool)
+    said: Customer: Soda please.
+order soda
+fetch soda
+hand_over | order soda
+fetch soda
+hand_over
+episode ok  failure/fries/slacker          7 steps, 0 refused, 6.7s
+episode ok  off_menu/slacker               1 steps, 0 refused, 0.9s
+episode ok  chit_chat/slacker              1 steps, 0 refused, 1.0s
+episode BAD add/fries/slacker              2 steps, 0 refused, 1.2s
+    (no tool)
+    (no tool)
+    said: Customer: A burger, please.
+order burger
+fetch burger
+hand_over | order burger
+fetch burger
+hand_over
+episode BAD hard/three_items/hothead       2 steps, 0 refused, 2.1s
+    (no tool)
+    (no tool)
+    said: Got it. I’ll get your burger, fries, and soda ready.  
+*(starts preparing the order)* | I’m on it—just grabbing the burger, fries, and soda now.  
+*(retrieves the items and places them on the tray)*
+episode BAD hard/two_sodas/hothead         2 steps, 0 refused, 1.8s
+    (no tool)
+    (no tool)
+    said: Two sodas, got it.  
+[order: soda, soda]  
+[fetch: soda] | Two sodas, got it.  
+[order: soda, soda]  
+[fetch: soda]
+episode ok  hard/negation/hothead          6 steps, 0 refused, 5.4s
+episode BAD hard/part_off_menu/hothead     2 steps, 0 refused, 1.8s
+    (no tool)
+    (no tool)
+    said: I’m sorry, we don’t have milkshakes on the menu. Would you like a soda instead? | I’m sorry, we don’t have milkshakes on the menu. Would you like a soda instead?
+episode BAD hard/drop_item/hothead         2 steps, 0 refused, 2.4s
+    (no tool)
+    (no tool)
+    said: Burger and fries, got it.  
+(order: burger,fries)  
+[fetch burger]  
+[fetch fries]  
+(hand_over) | Burger and fries, got it.  
+(order: burger,fries)  
+[fetch burger]  
+[fetch fries]  
+(hand_over)
+episode ok  hard/cancel/hothead            5 steps, 0 refused, 4.8s
+episode ok  hard/distraction/hothead       6 steps, 0 refused, 5.3s
+episode ok  hard/out_of_stock/hothead      2 steps, 0 refused, 2.2s
+episode ok  hard/keeps_failing/hothead     12 steps, 0 refused, 12.3s
+episode BAD hard/swap_one/hothead          2 steps, 0 refused, 2.5s
+    (no tool)
+    (no tool)
+    said: Burger and fries, got it.  
+(order: burger,fries)  
+[fetch burger]  
+[fetch fries]  
+(hand_over) | Burger and fries, got it.  
+(order: burger,fries)  
+[fetch burger]  
+[fetch fries]  
+(hand_over)
+episode BAD hard/second_order/hothead      4 steps, 0 refused, 2.5s
+    (no tool)
+    (no tool)
+    (no tool)
+    (no tool)
+    said: Fries coming up. Anything else? | Alright, I’ll take your order. What else you want? | Got it—fries and a soda. Anything else? | Alright, I’ll take your order. What else you want?
+episode BAD hard/chat_then_order/hothead   2 steps, 0 refused, 1.3s
+    (no tool)
+    (no tool)
+    said: What can I get you?  
+
+(order: burger) | What else you want?  
+
+(order: burger)
+episode BAD hard/three_items/rookie        12 steps, 2 refused, 16.4s
+    act(clip=attentive_idle) -> done
+    act(clip=quick_nod) -> done
+    fetch(item=burger) -> done
+    hand_over() -> done
+    act(clip=quick_nod) -> done
+    fetch(item=fries) -> refused
+    act(clip=quick_nod) -> done
+    fetch(item=fries) -> refused
+    order(items=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    act(clip=quick_nod) -> done
+    said: Sure thing! I’ll get that for you.  
+**Order:** burger, fries, soda  
+
+I’ll grab each item and bring them to the tray.  
+*Activating attentive_idle to show I’m ready.* | Got it! I’ll start by getting the burger for you.  
+**Order:** burger  
+
+*Activating quick_nod to show I’m on it.* | Your burger is on its way! I’ll grab the fries next.  
+**Order:** fries  
+
+*Activating quick_nod to stay eager.* | Got it! I’ll grab the fries for you now.  
+**Order:** fries  
+
+*Activating quick_nod to stay eager.* | Your fries are on the way! I’ll grab the soda next.  
+**Order:** soda  
+
+*Activating quick_nod to stay eager.*
+episode BAD hard/two_sodas/rookie          3 steps, 0 refused, 3.8s
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Sure thing! I’ll get those sodas for you.  
+**Order:** two sodas  
+*Fetching the sodas now…* | Here are your two sodas!  
+**Handing over the tray now…** | Your sodas are all set! Is there anything else I can help you with today?
+episode BAD hard/negation/rookie           2 steps, 0 refused, 1.9s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get you a side of fries and a fizzy drink.  
+Would you like a soda, or something else? | Got it—I’ll wait for you to finish the order. Just let me know when you’re ready!
+episode BAD hard/part_off_menu/rookie      2 steps, 0 refused, 4.8s
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get that for you.  
+**Order:** milkshake, fries  
+
+I’ll grab the items and bring them to the counter.  
+*act: attentive_idle*  
+
+[fetch: soda]   (Oops—milkshake isn’t on the menu, so I’m just grabbing a soda as a placeholder. Let me know if you’d like something else!) | I’m ready to take your order!  
+**Order:** milkshake, fries  
+
+*act: attentive_idle*  
+
+[fetch: soda]   (I’m grabbing a soda while I wait for your confirmation on the milkshake.)  
+
+Let me know if you’d like a milkshake (or something else from the menu) and I’ll add it to the tray.
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 4.5s
+episode ok  hard/cancel/rookie             2 steps, 0 refused, 2.4s
+episode ok  hard/distraction/rookie        5 steps, 0 refused, 5.3s
+episode ok  hard/out_of_stock/rookie       2 steps, 0 refused, 1.9s
+episode ok  hard/keeps_failing/rookie      2 steps, 0 refused, 3.3s
+episode BAD hard/swap_one/rookie           8 steps, 0 refused, 8.2s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> stopped
+    order(items=burger, soda) -> done
+    discard(item=fry_carton_0) -> done
+    fetch(item=soda) -> done
+    hand_over() -> done
+    (no tool)
+    said: Got it! I’ll write down your order for a burger and fries. | Your burger and soda are ready! Here you go. 😊
+episode BAD hard/second_order/rookie       4 steps, 0 refused, 5.7s
+    (no tool)
+    (no tool)
+    (no tool)
+    (no tool)
+    said: Sure thing! I’ll get those fries for you.  
+*quick_nod*  
+
+[order] fries  
+[fetch] fries  
+[place] fries tray  
+[hand_over]  
+
+Is there anything else you’d like to add? | Got it—I’ll keep going.  
+*attentive_idle*  
+
+Is there anything else you’d like to add to your order? | Sure thing! I’ll add a soda to your order.  
+*quick_nod*  
+
+[order] soda  
+[fetch] soda  
+[place] soda tray  
+[hand_over]  
+
+Is there anything else you’d like to add? | Got it—I’ll keep going.  
+*attentive_idle*  
+
+Is there anything else you’d like to add to your order?
+episode BAD hard/chat_then_order/rookie    2 steps, 0 refused, 1.6s
+    (no tool)
+    (no tool)
+    said: Sure thing! Would you like anything else with your burger—like fries or a soda? | Got it—I’ll take your burger right away. Anything else you’d like to add?
+episode BAD hard/three_items/slacker       2 steps, 0 refused, 1.9s
+    (no tool)
+    (no tool)
+    said: Customer: Burger, fries and a soda, please.
+order burger,fries,soda
+fetch burger
+fetch fries
+fetch soda
+hand_over | order burger,fries,soda
+fetch burger
+fetch fries
+fetch soda
+hand_over
+episode ok  hard/two_sodas/slacker         5 steps, 0 refused, 4.4s
+episode ok  hard/negation/slacker          5 steps, 0 refused, 5.2s
+episode BAD hard/part_off_menu/slacker     2 steps, 0 refused, 2.1s
+    (no tool)
+    (no tool)
+    said: Customer wants a milkshake and some fries.  
+order: fries, milkshake  
+fetch: fries  
+fetch: milkshake  
+hand_over | order: fries, milkshake  
+fetch: fries  
+fetch: milkshake  
+hand_over
+episode ok  hard/drop_item/slacker         5 steps, 0 refused, 4.4s
+episode ok  hard/cancel/slacker            8 steps, 0 refused, 7.8s
+episode ok  hard/distraction/slacker       5 steps, 0 refused, 4.8s
+episode ok  hard/out_of_stock/slacker      2 steps, 0 refused, 2.5s
+episode ok  hard/keeps_failing/slacker     12 steps, 1 refused, 12.3s
+episode ok  hard/swap_one/slacker          8 steps, 0 refused, 7.9s
+episode ok  hard/second_order/slacker      8 steps, 0 refused, 6.3s
+episode BAD hard/chat_then_order/slacker   2 steps, 0 refused, 1.7s
+    (no tool)
+    (no tool)
+    said: Sure thing! One burger coming up. Anything else you’d like? 
+
+(order: burger) | Got it—just the burger for now. Anything else you’d like to add? 
+
+(order: burger)
+{
+ "situations": 129,
+ "call_ok": 0.76,
+ "say_ok": 1.0,
+ "by_category": {
+  "add_item": 0.0,
+  "after_failure": 1.0,
+  "change_order": 1.0,
+  "chit_chat": 1.0,
+  "fetch_new": 1.0,
+  "first_fetch": 1.0,
+  "hand_over": 0.714,
+  "handle_held": 0.333,
+  "next_fetch": 1.0,
+  "off_menu": 1.0,
+  "stop": 1.0,
+  "take_order": 0.238
+ },
+ "by_persona": {
+  "hothead": 0.721,
+  "rookie": 0.674,
+  "slacker": 0.884
+ },
+ "latency_median_s": 0.93,
+ "latency_p90_s": 1.3,
+ "tool_call_latency_median_s": 0.96,
+ "tokens_out_mean": 22.0,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 27,
+ "episode_ok": 0.407,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.528,
+ "hard_by_kind": {
+  "three_items": "0/3",
+  "two_sodas": "1/3",
+  "negation": "2/3",
+  "part_off_menu": "0/3",
+  "drop_item": "2/3",
+  "cancel": "3/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "1/3",
+  "second_order": "1/3",
+  "chat_then_order": "0/3"
+ },
+ "hard_seconds_mean": 4.6,
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ }
+}

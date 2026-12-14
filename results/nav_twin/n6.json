@@ -1,0 +1,308 @@
+[
+ {
+  "seed": 0,
+  "seconds": 120.0,
+  "cross": true,
+  "cross_x": 3.285133089070518,
+  "cross_side": "behind",
+  "head_vel": 0.3,
+  "wall_s": 252.17158035200555,
+  "summary": {
+   "head+lidar": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1157,
+    "seen_frames": 1157,
+    "longest_unseen_s": 0.0,
+    "pos_err_m": {
+     "p50": 0.04411976915704824,
+     "p95": 0.08555959166650552,
+     "max": 0.12128160347002481
+    },
+    "range_err_m": {
+     "p50": 0.02645614279392028,
+     "p95": 0.06561755177675971,
+     "max": 0.11867051908877091
+    },
+    "range_within_bar": 0.9956784788245462,
+    "lidar_share": 0.9991356957649092,
+    "pass": true
+   },
+   "head": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1157,
+    "seen_frames": 1157,
+    "longest_unseen_s": 0.0,
+    "pos_err_m": {
+     "p50": 0.05030788591790677,
+     "p95": 0.08116257833396218,
+     "max": 0.11740962286878985
+    },
+    "range_err_m": {
+     "p50": 0.02309956534936175,
+     "p95": 0.058867245709393855,
+     "max": 0.0882268986246828
+    },
+    "range_within_bar": 1.0,
+    "lidar_share": 0.0,
+    "pass": true
+   }
+  }
+ },
+ {
+  "seed": 1,
+  "seconds": 120.0,
+  "cross": true,
+  "cross_x": 1.0589641757714237,
+  "cross_side": "front",
+  "head_vel": 0.3,
+  "wall_s": 244.44904755899915,
+  "summary": {
+   "head+lidar": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1156,
+    "seen_frames": 1156,
+    "longest_unseen_s": 0.0,
+    "pos_err_m": {
+     "p50": 0.047711923193082276,
+     "p95": 0.09387904200435768,
+     "max": 0.23168889607918358
+    },
+    "range_err_m": {
+     "p50": 0.018601354979676632,
+     "p95": 0.07224635692958453,
+     "max": 0.21699143130188014
+    },
+    "range_within_bar": 0.9896193771626297,
+    "lidar_share": 0.9991349480968859,
+    "pass": true
+   },
+   "head": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1156,
+    "seen_frames": 1156,
+    "longest_unseen_s": 0.0,
+    "pos_err_m": {
+     "p50": 0.043546611299681875,
+     "p95": 0.08250360501732637,
+     "max": 0.24720955067910208
+    },
+    "range_err_m": {
+     "p50": 0.01356902075816846,
+     "p95": 0.055380502907107054,
+     "max": 0.22963704506182747
+    },
+    "range_within_bar": 0.9982698961937716,
+    "lidar_share": 0.0,
+    "pass": true
+   }
+  }
+ },
+ {
+  "seed": 2,
+  "seconds": 120.0,
+  "cross": true,
+  "cross_x": 1.257806588444202,
+  "cross_side": "front",
+  "head_vel": 0.3,
+  "wall_s": 194.64924293599324,
+  "summary": {
+   "head+lidar": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1162,
+    "seen_frames": 1161,
+    "longest_unseen_s": 0.1,
+    "pos_err_m": {
+     "p50": 0.04648776733834087,
+     "p95": 0.09673824945408632,
+     "max": 0.13193307979845934
+    },
+    "range_err_m": {
+     "p50": 0.0222222318394123,
+     "p95": 0.06330691132804933,
+     "max": 0.11126825990176537
+    },
+    "range_within_bar": 0.9965546942291128,
+    "lidar_share": 0.9991386735572783,
+    "pass": true
+   },
+   "head": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1162,
+    "seen_frames": 1161,
+    "longest_unseen_s": 0.1,
+    "pos_err_m": {
+     "p50": 0.04493135414594987,
+     "p95": 0.08024294456874953,
+     "max": 0.15855147054448313
+    },
+    "range_err_m": {
+     "p50": 0.01480395075544827,
+     "p95": 0.05884945103713113,
+     "max": 0.15078368827169797
+    },
+    "range_within_bar": 0.9991386735572783,
+    "lidar_share": 0.0,
+    "pass": true
+   }
+  }
+ },
+ {
+  "seed": 3,
+  "seconds": 120.0,
+  "cross": true,
+  "cross_x": 1.157322643590468,
+  "cross_side": "front",
+  "head_vel": 0.3,
+  "wall_s": 235.8446194860153,
+  "summary": {
+   "head+lidar": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1176,
+    "seen_frames": 1175,
+    "longest_unseen_s": 0.1,
+    "pos_err_m": {
+     "p50": 0.044847254558966716,
+     "p95": 0.09769031147240884,
+     "max": 0.16419223670357175
+    },
+    "range_err_m": {
+     "p50": 0.019583790818762825,
+     "p95": 0.06951099207685953,
+     "max": 0.13473145121018693
+    },
+    "range_within_bar": 0.9923404255319149,
+    "lidar_share": 0.9991489361702127,
+    "pass": true
+   },
+   "head": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1176,
+    "seen_frames": 1175,
+    "longest_unseen_s": 0.1,
+    "pos_err_m": {
+     "p50": 0.045952290904697476,
+     "p95": 0.07551524880289466,
+     "max": 0.09906284735682964
+    },
+    "range_err_m": {
+     "p50": 0.018669841053623237,
+     "p95": 0.05815818027807163,
+     "max": 0.08711345314919372
+    },
+    "range_within_bar": 1.0,
+    "lidar_share": 0.0,
+    "pass": true
+   }
+  }
+ },
+ {
+  "seed": 4,
+  "seconds": 120.0,
+  "cross": true,
+  "cross_x": 1.5594438144415685,
+  "cross_side": "front",
+  "head_vel": 0.3,
+  "wall_s": 198.00694708700757,
+  "summary": {
+   "head+lidar": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1161,
+    "seen_frames": 1160,
+    "longest_unseen_s": 0.1,
+    "pos_err_m": {
+     "p50": 0.05181217649605164,
+     "p95": 0.09746780072003043,
+     "max": 0.19873709584465166
+    },
+    "range_err_m": {
+     "p50": 0.021972090349487328,
+     "p95": 0.0606932967016276,
+     "max": 0.18253611977882134
+    },
+    "range_within_bar": 0.9913793103448276,
+    "lidar_share": 0.9991379310344828,
+    "pass": true
+   },
+   "head": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1161,
+    "seen_frames": 1160,
+    "longest_unseen_s": 0.1,
+    "pos_err_m": {
+     "p50": 0.04407583326384301,
+     "p95": 0.07651582655728814,
+     "max": 0.2150910432125881
+    },
+    "range_err_m": {
+     "p50": 0.01505255847690501,
+     "p95": 0.059984284747796456,
+     "max": 0.20338705505397803
+    },
+    "range_within_bar": 0.9982758620689656,
+    "lidar_share": 0.0,
+    "pass": true
+   }
+  }
+ },
+ {
+  "seed": 5,
+  "seconds": 120.0,
+  "cross": true,
+  "cross_x": 0.9018860855935562,
+  "cross_side": "front",
+  "head_vel": 0.3,
+  "wall_s": 187.47078644495923,
+  "summary": {
+   "head+lidar": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1154,
+    "seen_frames": 1141,
+    "longest_unseen_s": 1.2,
+    "pos_err_m": {
+     "p50": 0.049037657633531614,
+     "p95": 0.09820822432761556,
+     "max": 0.22719236208008084
+    },
+    "range_err_m": {
+     "p50": 0.024878253016234808,
+     "p95": 0.0709587640651832,
+     "max": 0.19863359839580808
+    },
+    "range_within_bar": 0.9912357581069238,
+    "lidar_share": 0.9991235758106923,
+    "pass": true
+   },
+   "head": {
+    "kept": true,
+    "first_off_s": null,
+    "frames": 1154,
+    "seen_frames": 1141,
+    "longest_unseen_s": 1.2,
+    "pos_err_m": {
+     "p50": 0.04949294522597268,
+     "p95": 0.08667781381336571,
+     "max": 0.49073997461934726
+    },
+    "range_err_m": {
+     "p50": 0.018200272549084406,
+     "p95": 0.060378254275591736,
+     "max": 0.2761097888962982
+    },
+    "range_within_bar": 0.9912357581069238,
+    "lidar_share": 0.0,
+    "pass": true
+   }
+  }
+ }
+]

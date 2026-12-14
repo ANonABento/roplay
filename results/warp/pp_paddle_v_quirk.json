@@ -1,0 +1,13 @@
+{
+ "blade_hits": 35,
+ "hits_with_paddle_v_zero": 4,
+ "of_which_paddle_was_moving_gt_1cm_s": 0,
+ "zero_v_hits_in_2set_chunks": 4,
+ "paddle_speed_m_s_before_zero_v_hits": [
+  0.0,
+  0.0,
+  0.0,
+  0.0
+ ],
+ "v_used_other_hits_median": 4.7126041112455626e-05
+}

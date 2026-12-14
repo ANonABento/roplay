@@ -1,0 +1,611 @@
+{
+"args": {
+"rallies": 16,
+"seeds": [
+2,
+7,
+11
+],
+"vel": 2.5,
+"acc": 25.0,
+"jerk": 600.0,
+"cap": 2.0,
+"spread": 0.15,
+"shots": "gentle",
+"mode": "lowcap",
+"planner": "lowcap",
+"balls": 30,
+"plan_frac": 0.93,
+"push_use": 0.8,
+"ready_dy": 0.0,
+"no_replan": false,
+"spin_prior": "dm",
+"eye": null,
+"camera_hz": null,
+"lc_stand": null,
+"ready": "docs/research/ping_pong_natural_1207/ready_c2.0.json",
+"lib_ready": "docs/research/ping_pong_natural_1207/lib_ready.json",
+"swing_read": null,
+"read_view": "stereo_up",
+"read_weights": null,
+"read_noise": 1.0,
+"read_t": null,
+"shape": null,
+"shape_travel": 2.0,
+"diag": true,
+"standoff": 0.764,
+"stance": true,
+"prior": true,
+"waist": null,
+"waist_limit": 0.5,
+"chain": true,
+"mount": null,
+"paddle_model": "body",
+"split_step": null,
+"split_share": 1.0,
+"prior_iters": null,
+"reach_margin": null,
+"paddle_grip": null,
+"grip_slip": true,
+"grip_mu_t": null,
+"grip_load": true,
+"record": null,
+"residual": null,
+"natural": true,
+"pred_log": null,
+"unc_weight": null,
+"defer_sigma": null,
+"defer_frames": null,
+"defer_lead": null,
+"replan_m": null,
+"replan_until": null,
+"judge": "clean",
+"points": 30,
+"zones": [
+"middle",
+"forehand",
+"backhand"
+],
+"stand": "twin_stand",
+"dm": "data/pingpong/rallies.json",
+"fixed_face": false,
+"max_push": 0.5,
+"fast_push": false,
+"no_spin_prior": false,
+"contact": "published",
+"predictor": "spin",
+"params": null,
+"lever": null,
+"max_hits": 8,
+"workers": 3,
+"out": "/home/rlwrld-us-04/roplay_agents/run7_out/grip/natural_chain_body+slip_gentle_c2.0.json"
+},
+"summary": {
+"balls": 90,
+"returned": 1,
+"return_rate": 0.011,
+"return_rate_loose": 0.011,
+"return_rate_clean": 0.011,
+"judge": "clean",
+"per_seed_loose": {
+"2": 0.0,
+"7": 0.033,
+"11": 0.0
+},
+"per_seed": {
+"2": 0.0,
+"7": 0.033,
+"11": 0.0
+},
+"touched": 0.178,
+"longest_rally": 1,
+"rallies": 89,
+"faults": [],
+"aborts": {
+"too_close_to_table": 3
+},
+"min_table_clear_m": 0.226,
+"min_net_clear_m": 1.189,
+"min_table_distance_m": 0.135,
+"paddle_peak_ms": 2.198,
+"paddle_peak_in_play_ms": 2.198,
+"contact_paddle_speed_ms": {
+"n": 16,
+"median": 1.61,
+"max": 2.0
+},
+"command_cap_rad_s": 2.0,
+"plan_vel_rad_s": 1.86,
+"planner_stats": {
+"chain: no time to stage": 11567,
+"run-up: not enough time at this cap": 10806,
+"re-plan refused: run-up": 640,
+"gate: out_of_reach": 516,
+"re-planned": 342,
+"plain stroke (chain fell back)": 243,
+"gate: too_close_to_table": 223,
+"chain stroke": 180,
+"chain gate: out_of_reach": 140,
+"no contact point in reach (ball path outside the window)": 117,
+"chain gate: too_close_to_table": 94,
+"planned": 81
+},
+"ends": {
+"robot_missed: swung and missed": 68,
+"robot_missed: no swing: no contact point in reach (ball path outside the w": 8,
+"return_out: bounced on our half": 5,
+"return_out: net or wide": 2,
+"return_out: off the table": 2,
+"aborted: paddle 40.2 cm over the table and dropping; stopped smoothly": 1,
+"aborted: paddle 30.5 cm over the table and dropping; stopped smoothly": 1,
+"human_missed: long": 1,
+"aborted: paddle 21.0 cm over the table and dropping; stopped smoothly": 1
+},
+"residual_stats": {},
+"dm_unaimable": {},
+"wall_s": 326.3,
+"per_ball": {
+"kind": {
+"aimed": [
+1,
+90,
+0.011
+]
+},
+"speed_ms": {
+"[0,5)": [
+0,
+2,
+0.0
+],
+"[5,5.5)": [
+0,
+21,
+0.0
+],
+"[5.5,6)": [
+0,
+41,
+0.0
+],
+"[6,6.5)": [
+1,
+25,
+0.04
+],
+"[6.5,99)": [
+0,
+1,
+0.0
+]
+},
+"spin_rad_s": {
+"[0,1)": [
+1,
+90,
+0.011
+]
+},
+"target_y_m": {
+"[-0.05,0.15)": [
+0,
+33,
+0.0
+],
+"[-0.25,-0.05)": [
+1,
+57,
+0.018
+]
+}
+},
+"why_not_returned": {
+"missed": 63,
+"net_or_wide": 15,
+"no_swing": 8,
+"aborted": 3
+},
+"bound_same_balls": {
+"reachable": 1.0,
+"react_at_cap": 1.0,
+"preset_at_cap": 1.0
+},
+"arm_dyn": {
+"names": [
+"idx61_arm_r_joint1",
+"idx62_arm_r_joint2",
+"idx63_arm_r_joint3",
+"idx64_arm_r_joint4",
+"idx65_arm_r_joint5",
+"idx66_arm_r_joint6",
+"idx67_arm_r_joint7"
+],
+"vmax": [
+2.002,
+1.996,
+1.931,
+1.856,
+1.804,
+1.739,
+1.716
+],
+"vmax_frac_urdf": [
+0.513,
+0.512,
+0.536,
+0.516,
+0.384,
+0.37,
+0.365
+],
+"amax": [
+51.9,
+33.1,
+49.4,
+40.9,
+46.9,
+48.5,
+47.8
+],
+"tau_ctrl": [
+27.36,
+28.45,
+20.45,
+14.08,
+4.26,
+1.82,
+5.43
+],
+"tau_motor": [
+46.43,
+44.24,
+33.83,
+17.41,
+4.64,
+2.55,
+4.74
+],
+"tau_motor_frac_urdf": [
+0.43,
+0.41,
+0.967,
+0.497,
+0.258,
+0.142,
+0.263
+],
+"sat_ticks": [
+0,
+0,
+0,
+0,
+0,
+0,
+0
+],
+"lag_max_mrad": 136.6,
+"lag_p99_mrad": 117.9,
+"reach_max_m": 0.972,
+"person_reach_m": 1.1,
+"reach_margin_m": 0.128,
+"moving_ticks": 12225,
+"stop": {
+"5.0": {
+"blade_max_m": 0.477,
+"blade_p99_m": 0.376,
+"stop_time_max_s": 0.4,
+"reach_max_m": 0.936,
+"reach_margin_m": 0.164,
+"gate_fail_ticks": 0
+},
+"25.0": {
+"blade_max_m": 0.268,
+"blade_p99_m": 0.257,
+"stop_time_max_s": 0.08,
+"reach_max_m": 0.936,
+"reach_margin_m": 0.164,
+"gate_fail_ticks": 0
+}
+}
+},
+"per_seed_min": 0.0,
+"natural": {
+"ready_U": 0.9061678366740554,
+"ready_features": {
+"elbow_flex": 96.749,
+"upper_arm_elev": 79.594,
+"forearm_pitch": -17.132,
+"wrist_dev": 73.906,
+"tip_elev": -35.649,
+"paddle_height": 0.192,
+"paddle_fwd": 0.285,
+"torso_lean": 20.623,
+"free_elbow_flex": 72.503,
+"free_hand_fwd": 0.324,
+"free_hand_drop": 0.352,
+"trunk_yaw_deg": 0.0,
+"elbow_drop": 0.052,
+"wrist_bend": 73.902
+},
+"strokes": 16,
+"median": {
+"contact_U": 0.767,
+"stroke_U": 0.971,
+"trunk_turn": 0.032,
+"backswing": 0.211,
+"follow": 0.183,
+"follow_rise": 0.143,
+"chain_order": 1.0,
+"blade_ldlj": -11.174,
+"blade_peak_ms": 2.0,
+"c_elbow_flex": 90.326,
+"c_upper_arm_elev": 75.114,
+"c_tip_elev": -29.709,
+"c_wrist_dev": 77.728,
+"c_torso_lean": 20.605,
+"c_free_elbow_flex": 72.473,
+"c_wrist_bend": 77.721,
+"c_elbow_drop": 0.074
+}
+},
+"blade_path": {
+"note": "deg between the blade's path 0.12 s before / after contact and the human backswing / follow-through (stroke frame)",
+"all": {
+"n": 423,
+"back_deg_med": 11.3,
+"follow_deg_med": 19.8
+},
+"shaped": {
+"n": 0,
+"back_deg_med": null,
+"follow_deg_med": null
+},
+"straight": {
+"n": 423,
+"back_deg_med": 11.3,
+"follow_deg_med": 19.8
+}
+},
+"mount": {
+"body": "gripper_r_base_link",
+"added_kg": 0.1824,
+"com_body_m": [
+0.0,
+-0.0001,
+0.2357
+],
+"tilt_deg": 0.0,
+"twist_deg": 0.0,
+"offset_m": 0.0,
+"grip": "handle",
+"mass_kg": 0.1824,
+"adapter_kg": 0,
+"com_tool_m": [
+0.0,
+0.0,
+0.0974
+],
+"inertia_tcp_tool_kgm2": [
+[
+0.002792,
+0.0,
+0.0
+],
+[
+0.0,
+0.002492,
+0.0
+],
+[
+0.0,
+0.0,
+0.000306
+]
+],
+"blade_centre_tool_m": [
+0.0,
+0.0,
+0.12
+],
+"face_normal_tool": [
+1.0,
+0.0,
+0.0
+],
+"face_vs_approach_deg": 90.0
+},
+"grip_load": {
+"payload_kg": 0.1824,
+"com_tool_m": [
+0.0,
+0.0,
+0.0974
+],
+"inertial_tau_max_tool_Nm": [
+0.435,
+0.632,
+0.016
+],
+"inertial_tau_p99_tool_Nm": [
+0.289,
+0.311,
+0.009
+],
+"inertial_f_max_N": 5.95,
+"hits": 11,
+"hit_ang_impulse_max_tool_Nms": [
+0.0007,
+0.0026,
+0.0005
+],
+"hit_peak_torque_max_tool_Nm": [
+1.154,
+4.033,
+0.829
+],
+"hit_peak_torque_med_tool_Nm": [
+0.172,
+1.532,
+0.345
+],
+"hit_impulse_max_Ns": 0.01994,
+"contact_s_assumed": 0.001,
+"slip_per_seed": [
+{
+"grip": "handle",
+"axes": {
+"y": {
+"kind": "friction",
+"cap_Nm": 0.15,
+"I_kgm2": 0.002492,
+"final_deg": 305.735,
+"max_deg": 341.591
+},
+"z": {
+"kind": "stop",
+"cap_Nm": 0.319,
+"I_kgm2": 0.000306,
+"final_deg": 0.0,
+"max_deg": 0.0
+},
+"x": {
+"kind": "stop",
+"cap_Nm": 0.208,
+"I_kgm2": 0.002792,
+"final_deg": -0.0,
+"max_deg": 1.5
+}
+},
+"per_hit_abs_med_deg": {},
+"per_hit_abs_max_deg": {},
+"lost": {
+"t": 17.06,
+"hits": 0
+},
+"hits": 0,
+"total_turn_deg": 305.735,
+"assumed": {
+"squeeze_N": 25.0,
+"mu": 0.425,
+"mu_t_m": 0.003,
+"pad_m": 0.025,
+"mu_tpu": 0.85,
+"mu_t_tpu_m": 0.006,
+"backlash_deg": 0.5,
+"seat_deg": 1.5,
+"reseat_s": 0.03,
+"lost_deg": 30.0
+}
+},
+{
+"grip": "handle",
+"axes": {
+"y": {
+"kind": "friction",
+"cap_Nm": 0.15,
+"I_kgm2": 0.002492,
+"final_deg": 375.718,
+"max_deg": 376.074
+},
+"z": {
+"kind": "stop",
+"cap_Nm": 0.319,
+"I_kgm2": 0.000306,
+"final_deg": 0.0,
+"max_deg": 0.062
+},
+"x": {
+"kind": "stop",
+"cap_Nm": 0.208,
+"I_kgm2": 0.002792,
+"final_deg": -0.0,
+"max_deg": 1.5
+}
+},
+"per_hit_abs_med_deg": {
+"y": 0.2783,
+"z": 0.0006,
+"x": 0.0032
+},
+"per_hit_abs_max_deg": {
+"y": 11.6808,
+"z": 0.0238,
+"x": 0.0905
+},
+"lost": {
+"t": 17.06,
+"hits": 0
+},
+"hits": 10,
+"total_turn_deg": 375.718,
+"assumed": {
+"squeeze_N": 25.0,
+"mu": 0.425,
+"mu_t_m": 0.003,
+"pad_m": 0.025,
+"mu_tpu": 0.85,
+"mu_t_tpu_m": 0.006,
+"backlash_deg": 0.5,
+"seat_deg": 1.5,
+"reseat_s": 0.03,
+"lost_deg": 30.0
+}
+},
+{
+"grip": "handle",
+"axes": {
+"y": {
+"kind": "friction",
+"cap_Nm": 0.15,
+"I_kgm2": 0.002492,
+"final_deg": 307.208,
+"max_deg": 307.208
+},
+"z": {
+"kind": "stop",
+"cap_Nm": 0.319,
+"I_kgm2": 0.000306,
+"final_deg": 0.0,
+"max_deg": 0.006
+},
+"x": {
+"kind": "stop",
+"cap_Nm": 0.208,
+"I_kgm2": 0.002792,
+"final_deg": -0.0,
+"max_deg": 1.5
+}
+},
+"per_hit_abs_med_deg": {
+"y": 0.0422,
+"z": 0.0044,
+"x": 0.0
+},
+"per_hit_abs_max_deg": {
+"y": 0.0422,
+"z": 0.0044,
+"x": 0.0
+},
+"lost": {
+"t": 17.06,
+"hits": 0
+},
+"hits": 1,
+"total_turn_deg": 307.208,
+"assumed": {
+"squeeze_N": 25.0,
+"mu": 0.425,
+"mu_t_m": 0.003,
+"pad_m": 0.025,
+"mu_tpu": 0.85,
+"mu_t_tpu_m": 0.006,
+"backlash_deg": 0.5,
+"seat_deg": 1.5,
+"reseat_s": 0.03,
+"lost_deg": 30.0
+}
+}
+]
+}
+}
+}

@@ -1,0 +1,1020 @@
+{
+ "clip": "20261208_010104_8356c1db",
+ "fps": 10.0,
+ "frames": 161,
+ "size": [
+  768,
+  1024
+ ],
+ "depth_mode": "none (2-D image + table homography)",
+ "take": {
+  "name": "20261208_010104_8356c1db",
+  "success": true,
+  "steps": [
+   {
+    "action": "pick",
+    "item": "white toy",
+    "target": "",
+    "hand": "left",
+    "start_s": 1.8,
+    "end_s": 2.6
+   },
+   {
+    "action": "place",
+    "item": "white toy",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 2.6,
+    "end_s": 4.0
+   },
+   {
+    "action": "pick",
+    "item": "teal can",
+    "target": "",
+    "hand": "right",
+    "start_s": 3.6,
+    "end_s": 6.0
+   },
+   {
+    "action": "pick",
+    "item": "red toy",
+    "target": "",
+    "hand": "left",
+    "start_s": 4.0,
+    "end_s": 4.8
+   },
+   {
+    "action": "pick",
+    "item": "white cube",
+    "target": "",
+    "hand": "right",
+    "start_s": 4.4,
+    "end_s": 5.6
+   },
+   {
+    "action": "place",
+    "item": "red toy",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 4.8,
+    "end_s": 6.3
+   },
+   {
+    "action": "pick",
+    "item": "teal toy",
+    "target": "",
+    "hand": "right",
+    "start_s": 5.6,
+    "end_s": 7.4
+   },
+   {
+    "action": "place",
+    "item": "teal can",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 6.0,
+    "end_s": 7.6
+   },
+   {
+    "action": "pick",
+    "item": "green toy",
+    "target": "",
+    "hand": "left",
+    "start_s": 6.3,
+    "end_s": 7.4
+   },
+   {
+    "action": "place",
+    "item": "teal toy",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 7.4,
+    "end_s": 7.6
+   },
+   {
+    "action": "place",
+    "item": "green toy",
+    "target": "grey tub",
+    "hand": "left",
+    "start_s": 7.4,
+    "end_s": 12.1
+   },
+   {
+    "action": "pick",
+    "item": "white cup",
+    "target": "",
+    "hand": "right",
+    "start_s": 7.6,
+    "end_s": 8.8
+   },
+   {
+    "action": "place",
+    "item": "white cup",
+    "target": "grey tub",
+    "hand": "right",
+    "start_s": 8.8,
+    "end_s": 9.4
+   }
+  ]
+ },
+ "bimanual_overlap_s": 9.0,
+ "picks": [
+  {
+   "item": "white toy",
+   "name": "toy",
+   "names_votes": {
+    "toy": 9.84
+   },
+   "spot": 4,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 1.8,
+   "t_grasp": 2.2,
+   "t_lift": 2.6,
+   "t_release": 4.0,
+   "reach_s": 0.4,
+   "reach_from": "rest",
+   "grasp_s": 0.4,
+   "transport_s": 1.4,
+   "approach": {
+    "heading_deg": 42.0,
+    "from": "from the left (moving right)",
+    "path_px": 144.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.17,
+     -0.03,
+     0.99
+    ],
+    "roll_deg": 10.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.0,
+    "max_reach": 8.0
+   },
+   "head": {
+    "speed_reach": 0.08,
+    "speed_transport": 0.225,
+    "lean_at_grasp": 1.01,
+    "lean_at_release": 1.13
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 18,
+    "grasp": 22,
+    "lift": 26,
+    "release": 40
+   },
+   "order": 1
+  },
+  {
+   "item": "teal can",
+   "name": "can",
+   "names_votes": {
+    "cup": 0.57,
+    "toy": 0.46,
+    "bottle": 0.57,
+    "can": 0.56
+   },
+   "spot": 21,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 3.6,
+   "t_grasp": 4.0,
+   "t_lift": 6.0,
+   "t_release": 7.6,
+   "reach_s": 0.4,
+   "reach_from": "view",
+   "grasp_s": 2.0,
+   "transport_s": 1.6,
+   "approach": {
+    "heading_deg": -36.0,
+    "from": "from the right (moving left)",
+    "path_px": 155.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.62,
+     0.1,
+     0.78
+    ],
+    "roll_deg": 38.0,
+    "kind": "oblique, turned inward"
+   },
+   "aperture_cm": {
+    "at_grasp": 3.2,
+    "max_reach": 3.9
+   },
+   "head": {
+    "speed_reach": 0.304,
+    "speed_transport": 0.374,
+    "lean_at_grasp": 1.13,
+    "lean_at_release": 1.23
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 36,
+    "grasp": 40,
+    "lift": 60,
+    "release": 76
+   },
+   "order": 2
+  },
+  {
+   "item": "red toy",
+   "name": "toy",
+   "names_votes": {
+    "toy": 19.67
+   },
+   "spot": 3,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": false,
+   "release_how": "hand over the tub (item not seen landing)",
+   "t_reach": 4.0,
+   "t_grasp": 4.3,
+   "t_lift": 4.8,
+   "t_release": 6.3,
+   "reach_s": 0.3,
+   "reach_from": "previous release",
+   "grasp_s": 0.5,
+   "transport_s": 1.5,
+   "approach": {
+    "heading_deg": -76.0,
+    "from": "from the right (moving left)",
+    "path_px": 226.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.43,
+     -0.12,
+     0.9
+    ],
+    "roll_deg": 25.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 4.2,
+    "max_reach": 4.2
+   },
+   "head": {
+    "speed_reach": 0.257,
+    "speed_transport": 0.415,
+    "lean_at_grasp": 1.16,
+    "lean_at_release": 1.15
+   },
+   "audio_impact_near_release": [
+    7.0
+   ],
+   "_i": {
+    "reach": 40,
+    "grasp": 43,
+    "lift": 48,
+    "release": 63
+   },
+   "order": 3
+  },
+  {
+   "item": "white cube",
+   "name": "white cube",
+   "names_votes": {
+    "white cube": 5.76,
+    "toy": 20.22
+   },
+   "spot": 1,
+   "hand": "right",
+   "target": "unknown",
+   "release_confirmed": false,
+   "release_how": "",
+   "t_reach": 4.4,
+   "t_grasp": 5.0,
+   "t_lift": 5.6,
+   "t_release": null,
+   "reach_s": 0.6,
+   "reach_from": "rest",
+   "grasp_s": 0.6,
+   "transport_s": null,
+   "approach": {
+    "heading_deg": -73.0,
+    "from": "from the right (moving left)",
+    "path_px": 213.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.44,
+     0.16,
+     0.88
+    ],
+    "roll_deg": 27.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 6.3,
+    "max_reach": 6.3
+   },
+   "head": {
+    "speed_reach": 0.271,
+    "speed_transport": null,
+    "lean_at_grasp": 1.25,
+    "lean_at_release": null
+   },
+   "audio_impact_near_release": null,
+   "_i": {
+    "reach": 44,
+    "grasp": 50,
+    "lift": 56,
+    "release": null
+   },
+   "order": 4
+  },
+  {
+   "item": "teal toy",
+   "name": "toy",
+   "names_votes": {
+    "toy": 4.76,
+    "bottle": 0.62
+   },
+   "spot": 23,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 5.6,
+   "t_grasp": 6.0,
+   "t_lift": 7.4,
+   "t_release": 7.6,
+   "reach_s": 0.4,
+   "reach_from": "previous release",
+   "grasp_s": 1.4,
+   "transport_s": 0.2,
+   "approach": {
+    "heading_deg": 108.0,
+    "from": "from the left (moving right)",
+    "path_px": 396.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.72,
+     0.63,
+     0.29
+    ],
+    "roll_deg": 68.0,
+    "kind": "palm sideways (side wrap), turned inward"
+   },
+   "aperture_cm": {
+    "at_grasp": 5.8,
+    "max_reach": 6.5
+   },
+   "head": {
+    "speed_reach": 0.705,
+    "speed_transport": 0.456,
+    "lean_at_grasp": 1.18,
+    "lean_at_release": 1.23
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 56,
+    "grasp": 60,
+    "lift": 74,
+    "release": 76
+   },
+   "order": 5
+  },
+  {
+   "item": "green toy",
+   "name": "toy",
+   "names_votes": {
+    "toy": 1.62
+   },
+   "spot": 20,
+   "hand": "left",
+   "target": "grey tub",
+   "release_confirmed": false,
+   "release_how": "hand over the tub (item not seen landing)",
+   "t_reach": 6.3,
+   "t_grasp": 6.3,
+   "t_lift": 7.4,
+   "t_release": 12.1,
+   "reach_s": 0.0,
+   "reach_from": "previous release",
+   "grasp_s": 1.1,
+   "transport_s": 4.7,
+   "approach": null,
+   "palm_at_grasp": {
+    "normal_cam": [
+     -0.14,
+     0.19,
+     0.97
+    ],
+    "roll_deg": 8.0,
+    "kind": "palm to the table (top/front)"
+   },
+   "aperture_cm": {
+    "at_grasp": 3.0,
+    "max_reach": 3.0
+   },
+   "head": {
+    "speed_reach": 0.198,
+    "speed_transport": 0.288,
+    "lean_at_grasp": 1.15,
+    "lean_at_release": 0.85
+   },
+   "audio_impact_near_release": [
+    12.05
+   ],
+   "_i": {
+    "reach": 63,
+    "grasp": 63,
+    "lift": 74,
+    "release": 121
+   },
+   "order": 6
+  },
+  {
+   "item": "white cup",
+   "name": "cup",
+   "names_votes": {
+    "bottle": 0.59,
+    "cup": 3.51
+   },
+   "spot": 25,
+   "hand": "right",
+   "target": "grey tub",
+   "release_confirmed": true,
+   "release_how": "item seen in the tub",
+   "t_reach": 7.6,
+   "t_grasp": 7.9,
+   "t_lift": 8.8,
+   "t_release": 9.4,
+   "reach_s": 0.3,
+   "reach_from": "previous release",
+   "grasp_s": 0.9,
+   "transport_s": 0.6,
+   "approach": {
+    "heading_deg": -80.0,
+    "from": "from the right (moving left)",
+    "path_px": 296.0
+   },
+   "palm_at_grasp": {
+    "normal_cam": [
+     0.66,
+     -0.75,
+     0.07
+    ],
+    "roll_deg": 84.0,
+    "kind": "palm sideways (side wrap), turned outward"
+   },
+   "aperture_cm": {
+    "at_grasp": 7.0,
+    "max_reach": 7.0
+   },
+   "head": {
+    "speed_reach": 0.456,
+    "speed_transport": 0.701,
+    "lean_at_grasp": 1.25,
+    "lean_at_release": 1.06
+   },
+   "audio_impact_near_release": [],
+   "_i": {
+    "reach": 76,
+    "grasp": 79,
+    "lift": 88,
+    "release": 94
+   },
+   "order": 7
+  }
+ ],
+ "spots": [
+  {
+   "id": 0,
+   "p": [
+    287.2,
+    850.3
+   ],
+   "size": 90.7,
+   "names": {
+    "rubik's cube": 1.94,
+    "toy": 5.65
+   },
+   "seen": 6,
+   "state": "HHHHHHccccc..                                                                    ",
+   "rejected": ""
+  },
+  {
+   "id": 1,
+   "p": [
+    343.5,
+    477.3
+   ],
+   "size": 78.2,
+   "names": {
+    "white cube": 5.76,
+    "toy": 20.22
+   },
+   "seen": 26,
+   "state": "HHHHHHHHHHHHHHHHHHHHHHHHHHccc....................................................",
+   "rejected": ""
+  },
+  {
+   "id": 2,
+   "p": [
+    166.4,
+    569.8
+   ],
+   "size": 126.0,
+   "names": {
+    "cup": 21.84,
+    "toy": 9.06,
+    "white cube": 0.67
+   },
+   "seen": 28,
+   "state": "HHHHHHHHHHHHHH      HHHHHHHHHH      ............                 .c..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 3,
+   "p": [
+    362.4,
+    602.7
+   ],
+   "size": 63.9,
+   "names": {
+    "toy": 19.67
+   },
+   "seen": 22,
+   "state": "HHHHHHHHHHHHHHHHHHHHHHccc...................................ccc.cc...............",
+   "rejected": ""
+  },
+  {
+   "id": 4,
+   "p": [
+    412.2,
+    701.1
+   ],
+   "size": 65.1,
+   "names": {
+    "toy": 9.84
+   },
+   "seen": 11,
+   "state": "HHHHHHHHHHHccc................... .....       ..        ..............     ......",
+   "rejected": ""
+  },
+  {
+   "id": 5,
+   "p": [
+    237.9,
+    724.2
+   ],
+   "size": 98.5,
+   "names": {
+    "toy": 16.66,
+    "can": 0.41
+   },
+   "seen": 31,
+   "state": "HHHHHHHHHHHHHHHHH HHHHHHHHHHHH                                                 ..",
+   "rejected": ""
+  },
+  {
+   "id": 6,
+   "p": [
+    36.6,
+    108.2
+   ],
+   "size": 52.6,
+   "names": {},
+   "seen": 9,
+   "state": "HHHHH.....H           ...HHH         .........                     ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 7,
+   "p": [
+    33.5,
+    64.5
+   ],
+   "size": 38.2,
+   "names": {},
+   "seen": 4,
+   "state": "HHHH.......           ......         .........                     ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 8,
+   "p": [
+    436.9,
+    132.6
+   ],
+   "size": 56.9,
+   "names": {},
+   "seen": 17,
+   "state": "H.HH.H....H...HH...H..H..HHHHH....H.H........H....               ................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 9,
+   "p": [
+    636.9,
+    273.6
+   ],
+   "size": 39.3,
+   "names": {
+    "white cube": 0.5,
+    "toy": 0.45
+   },
+   "seen": 9,
+   "state": ".HHHHHH......HH..........   .H.........       ...................................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 10,
+   "p": [
+    675.2,
+    299.6
+   ],
+   "size": 77.5,
+   "names": {},
+   "seen": 5,
+   "state": "..HHHH........H.........    ..........        ...................................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 11,
+   "p": [
+    406.0,
+    92.0
+   ],
+   "size": 46.8,
+   "names": {},
+   "seen": 8,
+   "state": "...H..........H............HHH....H.H........H....               ................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 12,
+   "p": [
+    377.6,
+    -17.6
+   ],
+   "size": 32.9,
+   "names": {},
+   "seen": 6,
+   "state": "    ..........H..........H.     ..H.H........H...                ................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 13,
+   "p": [
+    45.2,
+    138.8
+   ],
+   "size": 49.5,
+   "names": {},
+   "seen": 4,
+   "state": "............          H..HHH.        .........                     ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 14,
+   "p": [
+    -51.7,
+    461.1
+   ],
+   "size": 58.2,
+   "names": {},
+   "seen": 10,
+   "state": "                          H            HHHHHH                      ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 15,
+   "p": [
+    -121.4,
+    45.8
+   ],
+   "size": 17.1,
+   "names": {},
+   "seen": 2,
+   "state": "                          H             .....                        ............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 16,
+   "p": [
+    343.1,
+    733.4
+   ],
+   "size": 51.0,
+   "names": {},
+   "seen": 2,
+   "state": "...........c.............cHH...                                                ..",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 17,
+   "p": [
+    405.9,
+    11.7
+   ],
+   "size": 27.8,
+   "names": {},
+   "seen": 2,
+   "state": "...........................H......H..............                ................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 18,
+   "p": [
+    70.3,
+    129.9
+   ],
+   "size": 49.8,
+   "names": {},
+   "seen": 2,
+   "state": "............         .H.....H        ........H                     ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 19,
+   "p": [
+    65.6,
+    88.7
+   ],
+   "size": 36.0,
+   "names": {},
+   "seen": 2,
+   "state": "............         .......H        ........H                     ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 20,
+   "p": [
+    610.0,
+    723.5
+   ],
+   "size": 71.7,
+   "names": {
+    "toy": 1.62
+   },
+   "seen": 2,
+   "state": "................ccccc....   .HcccccHcH         .........cc.cccc...cc             ",
+   "rejected": ""
+  },
+  {
+   "id": 21,
+   "p": [
+    668.7,
+    658.4
+   ],
+   "size": 44.3,
+   "names": {
+    "cup": 0.57,
+    "toy": 0.46,
+    "bottle": 0.57,
+    "can": 0.56
+   },
+   "seen": 2,
+   "state": "...................cccc.     HH......          .c.......cc.........c             ",
+   "rejected": ""
+  },
+  {
+   "id": 22,
+   "p": [
+    566.7,
+    639.6
+   ],
+   "size": 68.1,
+   "names": {
+    "toy": 6.27,
+    "rubik's cube": 0.89
+   },
+   "seen": 7,
+   "state": "..............ccccc.c.....  ...HHHHHHHc       .c.......cccc....c...ccccccccc.....",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 23,
+   "p": [
+    654.2,
+    613.8
+   ],
+   "size": 61.7,
+   "names": {
+    "toy": 4.76,
+    "bottle": 0.62
+   },
+   "seen": 7,
+   "state": "........................     .cHHHHHHH        ..........cc.........c             ",
+   "rejected": ""
+  },
+  {
+   "id": 24,
+   "p": [
+    239.6,
+    623.3
+   ],
+   "size": 14.3,
+   "names": {
+    "toy": 0.43
+   },
+   "seen": 5,
+   "state": "................. .............   .HH.c.........                 cc..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 25,
+   "p": [
+    173.9,
+    496.0
+   ],
+   "size": 73.9,
+   "names": {
+    "bottle": 0.59,
+    "cup": 3.51
+   },
+   "seen": 5,
+   "state": "..............      ..........     HHHHHccccc...        .........................",
+   "rejected": ""
+  },
+  {
+   "id": 26,
+   "p": [
+    583.8,
+    732.7
+   ],
+   "size": 27.4,
+   "names": {
+    "toy": 1.05
+   },
+   "seen": 2,
+   "state": "................ccccc....   ..cc...HcH        .........c...........c             ",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 27,
+   "p": [
+    123.6,
+    -20.3
+   ],
+   "size": 32.2,
+   "names": {},
+   "seen": 2,
+   "state": "     ........       ......          H........H.                    ..............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 28,
+   "p": [
+    514.3,
+    594.2
+   ],
+   "size": 37.4,
+   "names": {
+    "cup": 0.87
+   },
+   "seen": 2,
+   "state": ".............cc.......................cH     H.c........c.ccccccc................",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 29,
+   "p": [
+    -134.2,
+    351.1
+   ],
+   "size": 81.5,
+   "names": {},
+   "seen": 5,
+   "state": "                                         HHH                        .............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 30,
+   "p": [
+    -175.0,
+    328.1
+   ],
+   "size": 61.3,
+   "names": {},
+   "seen": 3,
+   "state": "                                         HHH                                     ",
+   "rejected": ""
+  },
+  {
+   "id": 31,
+   "p": [
+    -183.6,
+    251.3
+   ],
+   "size": 69.1,
+   "names": {},
+   "seen": 3,
+   "state": "                                         HHH                                     ",
+   "rejected": ""
+  },
+  {
+   "id": 32,
+   "p": [
+    -151.4,
+    503.9
+   ],
+   "size": 54.9,
+   "names": {},
+   "seen": 2,
+   "state": "                                         H.H                         ............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 33,
+   "p": [
+    -154.3,
+    463.8
+   ],
+   "size": 42.3,
+   "names": {},
+   "seen": 3,
+   "state": "                                         HHH                         ............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 34,
+   "p": [
+    -70.4,
+    54.7
+   ],
+   "size": 40.5,
+   "names": {},
+   "seen": 2,
+   "state": "                         ...           ....HH                       .............",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 35,
+   "p": [
+    295.6,
+    -34.3
+   ],
+   "size": 43.2,
+   "names": {},
+   "seen": 2,
+   "state": "     ....................         ..............                  .H.........H...",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 36,
+   "p": [
+    345.6,
+    114.7
+   ],
+   "size": 61.2,
+   "names": {},
+   "seen": 2,
+   "state": "................................ ................                ..H.........H...",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 37,
+   "p": [
+    313.8,
+    74.0
+   ],
+   "size": 67.2,
+   "names": {},
+   "seen": 2,
+   "state": "...............................   ..............                 ..H.........H...",
+   "rejected": "no hand on the spot before it emptied"
+  },
+  {
+   "id": 38,
+   "p": [
+    323.5,
+    -2.5
+   ],
+   "size": 33.0,
+   "names": {},
+   "seen": 2,
+   "state": "   ............................   ..............                  .H.........H...",
+   "rejected": "no hand on the spot before it emptied"
+  }
+ ],
+ "camera": {
+  "inlier_median": 0.93,
+  "bad_steps": 0,
+  "tub_drift_px": 78.6,
+  "head_speed_mean": 0.237,
+  "head_speed_p90": 0.592,
+  "lean_range": [
+   0.76,
+   1.27
+  ]
+ },
+ "audio_impacts": [
+  7.0,
+  12.05
+ ]
+}

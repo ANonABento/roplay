@@ -1,0 +1,591 @@
+{
+ "made": "2026-12-12 00:47:13",
+ "registry": "/home/rlwrld-us-01/roplay_data/gestures/registry_modular_core_envelope",
+ "scene": "/home/rlwrld-us-01/roplay_agents/charctl/data/robot/a4/demo_table.yaml",
+ "rows": [
+  {
+   "gesture": "nod",
+   "class": "envelope",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.78,
+   "clip_s": 2.75,
+   "lead_out_s": 0.85,
+   "total_s": 4.38,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.78
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.85
+    }
+   },
+   "rehearse_wall_s": 1.5
+  },
+  {
+   "gesture": "nod",
+   "class": "near",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 3.33,
+   "clip_s": 14.13,
+   "lead_out_s": 3.65,
+   "total_s": 21.11,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 3.33
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 3.65
+    }
+   },
+   "rehearse_wall_s": 2.1
+  },
+  {
+   "gesture": "wave",
+   "class": "envelope",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 1.14,
+   "clip_s": 2.53,
+   "lead_out_s": 1.0,
+   "total_s": 4.67,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 1.14
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 1.0
+    }
+   },
+   "rehearse_wall_s": 1.5
+  },
+  {
+   "gesture": "wave",
+   "class": "near",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 4.17,
+   "clip_s": 11.58,
+   "lead_out_s": 3.51,
+   "total_s": 19.26,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 4.17
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 3.51
+    }
+   },
+   "rehearse_wall_s": 2.2
+  },
+  {
+   "gesture": "thinking",
+   "class": "envelope",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.61,
+   "clip_s": 5.7,
+   "lead_out_s": 2.39,
+   "total_s": 8.7,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.61
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 2.39
+    }
+   },
+   "rehearse_wall_s": 1.4
+  },
+  {
+   "gesture": "thinking",
+   "class": "near",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.98,
+   "clip_s": 23.56,
+   "lead_out_s": 8.66,
+   "total_s": 33.2,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 0.98
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 8.66
+    }
+   },
+   "rehearse_wall_s": 2.7
+  },
+  {
+   "gesture": "bow",
+   "class": "envelope",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.84,
+   "clip_s": 6.1,
+   "lead_out_s": 0.86,
+   "total_s": 7.8,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.84
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.86
+    }
+   },
+   "rehearse_wall_s": 1.2
+  },
+  {
+   "gesture": "bow",
+   "class": "near",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 1.59,
+   "clip_s": 23.9,
+   "lead_out_s": 1.63,
+   "total_s": 27.12,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 1.59
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 1.63
+    }
+   },
+   "rehearse_wall_s": 1.9
+  },
+  {
+   "gesture": "shake_head",
+   "class": "envelope",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.37,
+   "clip_s": 1.22,
+   "lead_out_s": 0.38,
+   "total_s": 1.97,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.37
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.38
+    }
+   },
+   "rehearse_wall_s": 0.7
+  },
+  {
+   "gesture": "shake_head",
+   "class": "near",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 1.26,
+   "clip_s": 6.0,
+   "lead_out_s": 1.31,
+   "total_s": 8.57,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 1.26
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 1.31
+    }
+   },
+   "rehearse_wall_s": 0.8
+  },
+  {
+   "gesture": "nod",
+   "class": "envelope",
+   "scene": "demo",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.78,
+   "clip_s": 2.75,
+   "lead_out_s": 0.85,
+   "total_s": 4.38,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.78
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.85
+    }
+   },
+   "rehearse_wall_s": 0.8
+  },
+  {
+   "gesture": "nod",
+   "class": "near",
+   "scene": "demo",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 3.33,
+   "clip_s": 14.13,
+   "lead_out_s": 3.65,
+   "total_s": 21.11,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 3.33
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 3.65
+    }
+   },
+   "rehearse_wall_s": 1.6
+  },
+  {
+   "gesture": "wave",
+   "class": "envelope",
+   "scene": "demo",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 1.14,
+   "clip_s": 2.53,
+   "lead_out_s": 1.0,
+   "total_s": 4.67,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 1.14
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 1.0
+    }
+   },
+   "rehearse_wall_s": 0.7
+  },
+  {
+   "gesture": "wave",
+   "class": "near",
+   "scene": "demo",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 4.17,
+   "clip_s": 11.58,
+   "lead_out_s": 3.51,
+   "total_s": 19.26,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 4.17
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 3.51
+    }
+   },
+   "rehearse_wall_s": 1.4
+  },
+  {
+   "gesture": "thinking",
+   "class": "envelope",
+   "scene": "demo",
+   "verdict": "refused",
+   "player_check": [
+    "the rehearsal did not pass (refused: Not started: no room for thinking here even at 33% of its size: arm_r_link7|can_0 would be -35.2 mm apart (23.0 needed) on the gesture. Nothing moved.)",
+    "the rehearsal commanded nothing"
+   ],
+   "scale": null,
+   "form": null,
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "total_s": null,
+   "ways": {
+    "in": null,
+    "out": null
+   },
+   "rehearse_wall_s": 1.5
+  },
+  {
+   "gesture": "thinking",
+   "class": "near",
+   "scene": "demo",
+   "verdict": "refused",
+   "player_check": [
+    "the rehearsal did not pass (refused: Not started: no room for thinking here even at 33% of its size: arm_r_link7|can_0 would be -35.2 mm apart (23.0 needed) on the gesture. Nothing moved.)",
+    "the rehearsal commanded nothing"
+   ],
+   "scale": null,
+   "form": null,
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "total_s": null,
+   "ways": {
+    "in": null,
+    "out": null
+   },
+   "rehearse_wall_s": 2.0
+  },
+  {
+   "gesture": "bow",
+   "class": "envelope",
+   "scene": "demo",
+   "verdict": "refused",
+   "player_check": [
+    "the rehearsal did not pass (refused: Not started: no room for bow here even at 33% of its size: gripper_r_outer_link1|table_work would be -200.6 mm apart (23.0 needed) on the gesture. Nothing moved)",
+    "the rehearsal commanded nothing"
+   ],
+   "scale": null,
+   "form": null,
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "total_s": null,
+   "ways": {
+    "in": null,
+    "out": null
+   },
+   "rehearse_wall_s": 0.9
+  },
+  {
+   "gesture": "bow",
+   "class": "near",
+   "scene": "demo",
+   "verdict": "refused",
+   "player_check": [
+    "the rehearsal did not pass (refused: Not started: no room for bow here even at 33% of its size: gripper_r_outer_link1|table_work would be -200.6 mm apart (23.0 needed) on the gesture. Nothing moved)",
+    "the rehearsal commanded nothing"
+   ],
+   "scale": null,
+   "form": null,
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "total_s": null,
+   "ways": {
+    "in": null,
+    "out": null
+   },
+   "rehearse_wall_s": 0.9
+  },
+  {
+   "gesture": "shake_head",
+   "class": "envelope",
+   "scene": "demo",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 0.37,
+   "clip_s": 1.22,
+   "lead_out_s": 0.38,
+   "total_s": 1.97,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.37
+    },
+    "out": {
+     "way": "together",
+     "class": "envelope",
+     "s": 0.38
+    }
+   },
+   "rehearse_wall_s": 0.7
+  },
+  {
+   "gesture": "shake_head",
+   "class": "near",
+   "scene": "demo",
+   "verdict": "pass",
+   "player_check": "ok",
+   "scale": 1.0,
+   "form": "from here",
+   "lead_in_s": 1.26,
+   "clip_s": 6.0,
+   "lead_out_s": 1.31,
+   "total_s": 8.57,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 1.26
+    },
+    "out": {
+     "way": "together",
+     "class": "near",
+     "s": 1.31
+    }
+   },
+   "rehearse_wall_s": 0.8
+  },
+  {
+   "gesture": "rest (from a wave stopped at tick 233)",
+   "class": "envelope",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "lead_in_s": 1.52,
+   "clip_s": 0.05,
+   "lead_out_s": 0.0,
+   "total_s": 1.57,
+   "end_off_start_pose_mrad": 0.05,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "envelope",
+     "s": 1.52
+    },
+    "out": {
+     "way": "stays",
+     "s": 0.0
+    }
+   }
+  },
+  {
+   "gesture": "rest (from a wave stopped at tick 962)",
+   "class": "near",
+   "scene": "open",
+   "verdict": "pass",
+   "player_check": "ok",
+   "lead_in_s": 4.13,
+   "clip_s": 0.05,
+   "lead_out_s": 0.0,
+   "total_s": 4.18,
+   "end_off_start_pose_mrad": 0.05,
+   "ways": {
+    "in": {
+     "way": "together",
+     "class": "near",
+     "s": 4.13
+    },
+    "out": {
+     "way": "stays",
+     "s": 0.0
+    }
+   }
+  },
+  {
+   "gesture": "rest (from a wave stopped at tick 233)",
+   "class": "envelope",
+   "scene": "demo",
+   "verdict": "refused",
+   "player_check": [
+    "the rehearsal did not pass (refused: Not started: no room for rest here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.)",
+    "the rehearsal commanded nothing"
+   ],
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "total_s": null,
+   "end_off_start_pose_mrad": null,
+   "ways": {
+    "in": null,
+    "out": null
+   }
+  },
+  {
+   "gesture": "rest (from a wave stopped at tick 962)",
+   "class": "near",
+   "scene": "demo",
+   "verdict": "refused",
+   "player_check": [
+    "the rehearsal did not pass (refused: Not started: no room for rest here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.)",
+    "the rehearsal commanded nothing"
+   ],
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "total_s": null,
+   "end_off_start_pose_mrad": null,
+   "ways": {
+    "in": null,
+    "out": null
+   }
+  }
+ ]
+}

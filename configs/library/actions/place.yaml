@@ -1,0 +1,42 @@
+name: place
+summary: "Put the held item down on a surface (the tray, a table, a shelf deck): carry, lower, open, rise."
+tool: place
+inputs:
+  obj: "the held item"
+  where: "tray | a place (station surface); the shelf via ShelfSkills"
+  skill_id: "place style from the persona: quick_place (neat) | firm_drop_on_tray (firm)"
+outputs:
+  receipt: "Receipt place: done | failed (plan | carry | ...) | refused (not holding it) | stopped"
+preconditions:
+  - "holding obj (else refused, nothing moves)"
+  - "obj still at the hand (else failed: 'slipped out on the way', hand opened)"
+  - "a free spot on `where` that plans clear of the scene"
+postconditions:
+  - "item resting on `where`, upright; hand empty and risen"
+success_check:
+  twin: "_landed: upright within 30 deg, and on the tray when where = tray (SimSkills._landed)"
+  real: "none yet: RealG2.sees_truth is False, so the mirror puts the item where it was let go (A2 eyes would check)"
+safety:
+  mode: rehearse
+  guards: [twin_rehearsal, fail_safe_physics, planner_clearance, motion_gate, speed_cap, joint_limits, safety_receipt, stop_test]
+implementations:
+  - id: planner
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/skills.py:SimSkills.place", "roplay/sim/skills.py:SimSkills._release_at", "roplay/sim/skills.py:SimSkills._surface_spots", "roplay/runtime/g2/rehearsed.py:RehearsedSkills._surface_spots"]
+    skill_packages: [quick_place, firm_drop_on_tray]
+    pre_check: true
+    twin_eval:
+      - {successes: 72, n: 90, version: b26725b, scope: "whole demo-2 session (fetch + place on tray + hand_over), grade_twin seeds 0-29 x 3 personas; not place alone", source: "docs/roadmap.md (Demo 2, 72/90)"}
+    real: []
+    note: "No standalone place rate recorded; no real place run yet."
+  - id: planner_shelf
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/shelf_drink.py:ShelfSkills._surface_spots", "roplay/sim/shelf_drink.py:shelf_spots"]
+    skill_packages: [quick_place]
+    pre_check: true
+    twin_eval:
+      - {successes: 6, n: 10, version: "2026-12-03", scope: "shelf drink end to end (pick from the shelf + deliver), deck at 79 cm, shelf_reach.py seeds 0-9", source: "docs/roadmap.md (Shelf, 79 cm 6/10)"}
+    real: []
+    note: "Shelf deck 115 cm: 3-4/10 end to end (same source). No real shelf path exists."

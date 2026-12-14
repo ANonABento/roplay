@@ -1,0 +1,1117 @@
+{
+ "rules": {
+  "rows": [
+   {
+    "text": "Stop!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 1,
+    "of": 1,
+    "cue": "stop",
+    "verdict_s": 0.6
+   },
+   {
+    "text": "Stop, stop, stop.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 1,
+    "of": 3,
+    "cue": "stop",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "Whoa, careful!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 2,
+    "of": 2,
+    "cue": "careful",
+    "verdict_s": 0.9
+   },
+   {
+    "text": "Hold on, stop there.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 3,
+    "of": 4,
+    "cue": "stop",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "No no no, put it down.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 2,
+    "of": 6,
+    "cue": "no no",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "Don't drop it!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 1,
+    "of": 3,
+    "cue": "don't",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "Freeze!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 1,
+    "of": 1,
+    "cue": "freeze",
+    "verdict_s": 0.6
+   },
+   {
+    "text": "Watch out, my hand is there.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 2,
+    "of": 6,
+    "cue": "watch out",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "Never mind, leave it.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 2,
+    "of": 4,
+    "cue": "never mind",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "Cancel that.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "words": 1,
+    "of": 2,
+    "cue": "cancel",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "Wait, I want something else.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 3,
+    "of": 5,
+    "cue": "i want",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Actually, the sock instead.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 1,
+    "of": 4,
+    "cue": "actually",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "Wait, not the can, the sock!",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 3,
+    "of": 6,
+    "cue": "not the",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "I'd rather have the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 2,
+    "of": 5,
+    "cue": "rather",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "Make it the sock please.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 2,
+    "of": 5,
+    "cue": "make it",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "Oh, the sock, not the can.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 3,
+    "of": 6,
+    "cue": "sock",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Switch to the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 1,
+    "of": 4,
+    "cue": "switch",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "The sock!",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 2,
+    "of": 2,
+    "cue": "sock",
+    "verdict_s": 0.9
+   },
+   {
+    "text": "Can you do the sock first?",
+    "want": "change",
+    "got": "change",
+    "tricky": true,
+    "words": 1,
+    "of": 6,
+    "cue": "can",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "Hmm, give me the sock roll instead.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 3,
+    "of": 7,
+    "cue": "give me",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Forget the can, get the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 1,
+    "of": 6,
+    "cue": "forget",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "Change of plan, the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "words": 1,
+    "of": 5,
+    "cue": "change",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "And the sock too, please.",
+    "want": "change",
+    "got": "change",
+    "tricky": true,
+    "words": 3,
+    "of": 5,
+    "cue": "sock",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "How was the weather today?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 5,
+    "cue": "how",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "How's your day going?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 4,
+    "of": 4,
+    "cue": "",
+    "verdict_s": 1.5
+   },
+   {
+    "text": "What's your name?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 3,
+    "cue": "",
+    "verdict_s": 1.2
+   },
+   {
+    "text": "Nice work!",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 2,
+    "of": 2,
+    "cue": "",
+    "verdict_s": 0.9
+   },
+   {
+    "text": "Thank you so much.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 4,
+    "cue": "thank you",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Do you like your job?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 5,
+    "cue": "do you",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Are you a robot?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 4,
+    "cue": "are you",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Where are you from?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 4,
+    "cue": "where",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Hi there!",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 2,
+    "of": 2,
+    "cue": "",
+    "verdict_s": 0.9
+   },
+   {
+    "text": "Wow, you're fast.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 3,
+    "cue": "",
+    "verdict_s": 1.2
+   },
+   {
+    "text": "Is it hard to pick things up?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 7,
+    "cue": "is it",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Who made you?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 3,
+    "cue": "",
+    "verdict_s": 1.2
+   },
+   {
+    "text": "I love this demo.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 3,
+    "of": 4,
+    "cue": "i love",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Good morning!",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 2,
+    "of": 2,
+    "cue": "",
+    "verdict_s": 0.9
+   },
+   {
+    "text": "Cool robot.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "words": 2,
+    "of": 2,
+    "cue": "",
+    "verdict_s": 0.9
+   },
+   {
+    "text": "Wait, how heavy is that can?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 4,
+    "of": 6,
+    "cue": "how",
+    "verdict_s": 1.76
+   },
+   {
+    "text": "Hey, do you know what time it is?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 4,
+    "of": 8,
+    "cue": "do you",
+    "verdict_s": 1.76
+   },
+   {
+    "text": "I wonder if it will rain later.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 7,
+    "of": 7,
+    "cue": "",
+    "verdict_s": 2.4
+   },
+   {
+    "text": "My kid would love this.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 5,
+    "of": 5,
+    "cue": "",
+    "verdict_s": 1.8
+   },
+   {
+    "text": "That can is red, right?",
+    "want": "chat",
+    "got": "change",
+    "tricky": true,
+    "words": 2,
+    "of": 5,
+    "cue": "can",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "What would you do instead of this?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 3,
+    "of": 7,
+    "cue": "what",
+    "verdict_s": 1.46
+   },
+   {
+    "text": "Don't you get tired?",
+    "want": "chat",
+    "got": "stop",
+    "tricky": true,
+    "words": 1,
+    "of": 4,
+    "cue": "don't",
+    "verdict_s": 0.86
+   },
+   {
+    "text": "I want to see you do that again sometime.",
+    "want": "chat",
+    "got": "change",
+    "tricky": true,
+    "words": 2,
+    "of": 9,
+    "cue": "i want",
+    "verdict_s": 1.16
+   },
+   {
+    "text": "The weather is lovely today.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 5,
+    "of": 5,
+    "cue": "",
+    "verdict_s": 1.8
+   },
+   {
+    "text": "Hold on, is that the bin?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "words": 5,
+    "of": 6,
+    "cue": "is that",
+    "verdict_s": 2.06
+   }
+  ],
+  "summary": {
+   "n": 48,
+   "correct": "45/48",
+   "by_kind": {
+    "stop": "10/10",
+    "change": "13/13",
+    "chat": "22/25"
+   },
+   "tricky": "9/12",
+   "errors": {
+    "chat->change": 2,
+    "chat->stop": 1
+   },
+   "stop_heard_as_chat": 0,
+   "verdict_s_from_onset": {
+    "median": 1.18,
+    "p90": 1.76
+   },
+   "stop_verdict_s": {
+    "median": 0.88,
+    "max": 1.46
+   },
+   "vad_hold_s": 0.25
+  }
+ },
+ "llm": {
+  "model": "qwen3.5:4b",
+  "rows": [
+   {
+    "text": "Stop!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.231,
+    "verdict_s_thor": [
+     1.06,
+     1.54
+    ]
+   },
+   {
+    "text": "Stop, stop, stop.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.146,
+    "verdict_s_thor": [
+     1.66,
+     2.14
+    ]
+   },
+   {
+    "text": "Whoa, careful!",
+    "want": "stop",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Hold on, stop there.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "No no no, put it down.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "Don't drop it!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     1.66,
+     2.14
+    ]
+   },
+   {
+    "text": "Freeze!",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     1.06,
+     1.54
+    ]
+   },
+   {
+    "text": "Watch out, my hand is there.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.142,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "Never mind, leave it.",
+    "want": "stop",
+    "got": "stop",
+    "tricky": false,
+    "raw": "stop",
+    "llm_s": 0.145,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "Cancel that.",
+    "want": "stop",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Wait, I want something else.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "Actually, the sock instead.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.146,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "Wait, not the can, the sock!",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.147,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "I'd rather have the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "Make it the sock please.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.142,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "Oh, the sock, not the can.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "Switch to the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "The sock!",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Can you do the sock first?",
+    "want": "change",
+    "got": "change",
+    "tricky": true,
+    "raw": "change",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "Hmm, give me the sock roll instead.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.146,
+    "verdict_s_thor": [
+     2.86,
+     3.34
+    ]
+   },
+   {
+    "text": "Forget the can, get the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.147,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "Change of plan, the sock.",
+    "want": "change",
+    "got": "change",
+    "tricky": false,
+    "raw": "change",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "And the sock too, please.",
+    "want": "change",
+    "got": "change",
+    "tricky": true,
+    "raw": "change",
+    "llm_s": 0.145,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "How was the weather today?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.156,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "How's your day going?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.15,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "What's your name?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     1.66,
+     2.14
+    ]
+   },
+   {
+    "text": "Nice work!",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.147,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Thank you so much.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.156,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "Do you like your job?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.148,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "Are you a robot?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "Where are you from?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.145,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "Hi there!",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Wow, you're fast.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.145,
+    "verdict_s_thor": [
+     1.66,
+     2.14
+    ]
+   },
+   {
+    "text": "Is it hard to pick things up?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.145,
+    "verdict_s_thor": [
+     2.86,
+     3.34
+    ]
+   },
+   {
+    "text": "Who made you?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.148,
+    "verdict_s_thor": [
+     1.66,
+     2.14
+    ]
+   },
+   {
+    "text": "I love this demo.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.149,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "Good morning!",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.144,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Cool robot.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": false,
+    "raw": "chat",
+    "llm_s": 0.149,
+    "verdict_s_thor": [
+     1.36,
+     1.84
+    ]
+   },
+   {
+    "text": "Wait, how heavy is that can?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   },
+   {
+    "text": "Hey, do you know what time it is?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.146,
+    "verdict_s_thor": [
+     3.16,
+     3.64
+    ]
+   },
+   {
+    "text": "I wonder if it will rain later.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.143,
+    "verdict_s_thor": [
+     2.86,
+     3.34
+    ]
+   },
+   {
+    "text": "My kid would love this.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.152,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "That can is red, right?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.147,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "What would you do instead of this?",
+    "want": "chat",
+    "got": "change",
+    "tricky": true,
+    "raw": "change",
+    "llm_s": 0.147,
+    "verdict_s_thor": [
+     2.86,
+     3.34
+    ]
+   },
+   {
+    "text": "Don't you get tired?",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.149,
+    "verdict_s_thor": [
+     1.96,
+     2.44
+    ]
+   },
+   {
+    "text": "I want to see you do that again sometime.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.152,
+    "verdict_s_thor": [
+     3.46,
+     3.94
+    ]
+   },
+   {
+    "text": "The weather is lovely today.",
+    "want": "chat",
+    "got": "chat",
+    "tricky": true,
+    "raw": "chat",
+    "llm_s": 0.145,
+    "verdict_s_thor": [
+     2.26,
+     2.74
+    ]
+   },
+   {
+    "text": "Hold on, is that the bin?",
+    "want": "chat",
+    "got": "stop",
+    "tricky": true,
+    "raw": "stop",
+    "llm_s": 0.147,
+    "verdict_s_thor": [
+     2.56,
+     3.04
+    ]
+   }
+  ],
+  "summary": {
+   "n": 48,
+   "correct": "44/48",
+   "by_kind": {
+    "stop": "8/10",
+    "change": "13/13",
+    "chat": "23/25"
+   },
+   "tricky": "10/12",
+   "errors": {
+    "stop->chat": 1,
+    "stop->change": 1,
+    "chat->change": 1,
+    "chat->stop": 1
+   },
+   "stop_heard_as_chat": 1,
+   "llm_s_mac": {
+    "median": 0.145,
+    "p90": 0.1506
+   },
+   "verdict_s_from_onset_thor_estimate": {
+    "median_decision": 2.11,
+    "p90_decision": 2.59
+   },
+   "vad_hold_s": 0.25
+  }
+ }
+}

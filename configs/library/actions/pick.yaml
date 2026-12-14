@@ -1,0 +1,74 @@
+# Action library entry (docs/library.md). Describes the code as of 4f04a27; the skills code doesn't
+# read it yet. Rates: existing measurements only, unknown = null.
+name: pick
+summary: "Grasp one seen item and lift it clear of the table."
+tool: pick
+inputs:
+  obj: "PerceivedObject (id, label, shape, pose, extents) from look / the eyes' scene"
+outputs:
+  receipt: "Receipt pick: done | failed (stage plan | grasp | close | lift) | stopped; data: grip, arm, gap_m, item_width_m, grasp_rel_item, torso_lean"
+  held: "Held(item, arm, grasp offset, width) on success"
+preconditions:
+  - "hand empty"
+  - "item seen on a surface within reach (a stance + grip plans clear of the scene)"
+  - "item narrower than the gripper's max opening - 10 mm (else refused at plan, nothing moves)"
+postconditions:
+  - "item in the hand, lifted; or (failed) gripper open, arm above the table, item not knowingly moved"
+success_check:
+  twin: "fingers stalled on the item after the lift (tool.is_holding) and gap >= 5 mm; gap vs item width outside [-20, +10] mm is reported, not failed (roplay/sim/skills.py SimSkills.pick)"
+  real: "the same receipt check on the real gripper's width / stall; if the fingers didn't stall but aren't shut, a look (RealG2.sees_in_hand). A grasp-pose error > tolerance aborts before closing."
+safety:
+  mode: rehearse
+  guards: [twin_rehearsal, fail_safe_physics, planner_clearance, motion_gate, speed_cap, joint_limits, safety_receipt, stop_test]
+implementations:
+  - id: planner
+    version: 4f04a27
+    gripper_profile: agibot_g2_omnipicker
+    code: ["roplay/sim/skills.py:SimSkills.pick", "roplay/runtime/g2/rehearsed.py:RehearsedSkills.pick", "roplay/motion/grab.py:grab"]
+    skill_packages: [pick_burger_box, pick_fry_carton, pick_soda_cup]  # by label; any other item: grips from its measured shape ("shape")
+    pre_check: true
+    twin_eval:
+      - {successes: 56, n: 74, version: 812d170, scope: "grasp_bench seeds 0-19, torso free: pick + drop in bin per item", source: "docs/roadmap.md (Progress 2026-12-02, 812d170 table)",
+         by_category: {bottle: [15, 16], can: [15, 20], sock_roll: [10, 12], paper_cup: [10, 15], cube: [6, 11]}}
+      - {successes: 54, n: 74, version: b26725b, scope: "grasp_bench seeds 0-19, torso free: pick + drop in bin per item", source: "docs/roadmap.md (Demo 1, torso free, 54/74)"}
+      - {successes: 13, n: 37, version: a949b8c, scope: "grasp_bench 10 seeds, torso fixed: pick + drop in bin", source: "docs/roadmap.md (Twin test, 13/37)",
+         by_category: {can: [9, 11], sock_roll: [2, 5], bottle: [1, 9], paper_cup: [1, 6], cube: [0, 6]}}
+    real:
+      - {successes: 1, n: 7, version: "2026-12-01 (commit not logged)", scope: "A1 pick_place, full can, right arm, torso off; 5 slipped at lift, 1 aborted at grasp (9 mm off)",
+         source: "data/robot/thor_logs/a1/20261201_*_can_0.json (real blocks)", by_category: {can: [1, 7]}}
+      - {successes: 0, n: 1, version: "2026-12-02 (commit not logged)", scope: "A1 pick_place, cube, slipped at lift", source: "data/robot/thor_logs/a1/20261202_043306_cube_0.json", by_category: {cube: [0, 1]}}
+      - {successes: 0, n: 1, version: "2026-12-02 (commit not logged)", scope: "A1 pick_place, sock roll, slipped at lift (065743 crashed before motion: not counted)", source: "data/robot/thor_logs/a1/20261202_061648_sock_0.json", by_category: {sock_roll: [0, 1]}}
+      - {successes: 0, n: 4, version: "2026-12-02 (live16)", scope: "A4 brain on the real arm, full can, slipped at lift each time", source: "docs/roadmap.md (Real arm live16-18)", by_category: {can: [0, 4]}}
+      - {successes: 0, n: 1, version: "robot day step 2", scope: "eyes scene, full can side grip, squeezed out at lift", source: "docs/robot_day_runbook.md (Step 2, first real pick)", by_category: {can: [0, 1]}}
+    note: "Twin 'held' on round items is optimistic below ~30 mm centre depth (sim_realism.md section 5): the twin passed 8 of the 9 real tries that failed."
+grasp_rules:
+  - gripper_profile: agibot_g2_omnipicker
+    categories: [can, bottle, paper_cup, soda_cup, mug]
+    rule: "Round items: centre >= ~30 mm behind the finger tips or the curved pads squeeze it out (robot bench: held only against the palm, ~33 mm; squeezed out at 15 / 25 mm; the edge lies between 25 and 33 mm). The planner puts cans at ~27 mm, at the edge; the head camera's ~1 cm error decides each try."
+    value: {min_centre_depth_m: 0.030, edge_lo_m: 0.025, edge_hi_m: 0.033}
+    provenance: bench
+    source: "docs/research/sim_realism.md sections 4-5"
+    enforced_in_code: false
+  - gripper_profile: agibot_g2_omnipicker
+    categories: [can, bottle, paper_cup, soda_cup, mug]
+    rule: "Twin grip verdicts on round items with the centre < ~30 mm behind the tips are 'unknown', not 'held' (twin holds from ~19 mm; +-10 mm depth uncertainty on top of the camera's ~1 cm)."
+    value: {unknown_below_centre_depth_m: 0.030}
+    provenance: bench
+    source: "docs/research/sim_realism.md section 5 (caveat)"
+  - gripper_profile: agibot_g2_omnipicker
+    categories: [cube, box, burger_box, fry_carton, book]
+    rule: "Flat faces: hold in the groove (face 25-30 mm in), not at the tips (a 75 mm cube at the tips squeezed out). Flat faces have no squeeze-out wedge."
+    value: {face_depth_lo_m: 0.025, face_depth_hi_m: 0.030}
+    provenance: bench
+    source: "docs/research/sim_realism.md section 4"
+  - gripper_profile: agibot_g2_omnipicker
+    categories: [can]
+    rule: "Fingers close in small steps until they stall (no fixed squeeze): ~6 mm of squeeze dents an empty can. Snap and ramp end at the same force; snap travels ~7 mm further into a rigid item."
+    provenance: robot_log
+    source: "docs/roadmap.md (Progress 2026-11-30); docs/research/sim_realism.md section 4"
+    enforced_in_code: true
+  - gripper_profile: agibot_g2_omnipicker
+    categories: [can]
+    rule: "A 25 deg tilted grip wedges a smooth can out; an empty can slides away from one finger."
+    provenance: robot_log
+    source: "docs/roadmap.md (A1 can tries 1-5, 2026-12-01)"

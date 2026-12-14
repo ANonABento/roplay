@@ -1,0 +1,20 @@
+{
+    "name": "RoPlay.Capture",
+    "rootNamespace": "RoPlay.Capture",
+    "references": [
+        "RealityLog",
+        "RealityLog.Recording",
+        "Oculus.VR",
+        "meta.xr.mrutilitykit",
+        "Unity.XR.OpenXR"
+    ],
+    "includePlatforms": [],
+    "excludePlatforms": [],
+    "allowUnsafeCode": true,
+    "overrideReferences": false,
+    "precompiledReferences": [],
+    "autoReferenced": true,
+    "defineConstraints": [],
+    "versionDefines": [],
+    "noEngineReferences": false
+}

@@ -1,0 +1,342 @@
+[
+ {
+  "table": "cube_right",
+  "seed": 0,
+  "in_bin": 2,
+  "three": false,
+  "motion_total_s": 58.2,
+  "wall_s": 64.1,
+  "per_item_motion_s": {
+   "cube": 24.01,
+   "can": 10.35,
+   "sock roll": 23.85
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 7.4,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.52,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.202,
+    "ticks": 21258,
+    "s": 212.6
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.214,
+    "ticks": 8746,
+    "s": 87.5
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "cube_right",
+  "seed": 1,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 86.3,
+  "wall_s": 31.1,
+  "per_item_motion_s": {
+   "cube": 30.17,
+   "can": 30.52,
+   "sock roll": 25.59
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 9.5,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.62,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.119,
+    "ticks": 4894,
+    "s": 48.9
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.16,
+    "ticks": 4071,
+    "s": 40.7
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "cube_right",
+  "seed": 2,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 89.4,
+  "wall_s": 56.7,
+  "per_item_motion_s": {
+   "cube": 31.27,
+   "can": 24.47,
+   "sock roll": 33.62
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 9.3,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 0.57,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.122,
+    "ticks": 7056,
+    "s": 70.6
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.186,
+    "ticks": 5258,
+    "s": 52.6
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "cube_right",
+  "seed": 3,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 63.8,
+  "wall_s": 24.2,
+  "per_item_motion_s": {
+   "cube": 22.1,
+   "can": 18.76,
+   "sock roll": 22.97
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 9.3,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.63,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.117,
+    "ticks": 4306,
+    "s": 43.1
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.16,
+    "ticks": 2469,
+    "s": 24.7
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "cube_right",
+  "seed": 4,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 92.1,
+  "wall_s": 26.9,
+  "per_item_motion_s": {
+   "cube": 29.52,
+   "can": 31.83,
+   "sock roll": 30.72
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 8.0,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.88,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.146,
+    "ticks": 5276,
+    "s": 52.8
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.148,
+    "ticks": 4784,
+    "s": 47.8
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "demo_table",
+  "seed": 0,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 94.5,
+  "wall_s": 33.6,
+  "per_item_motion_s": {
+   "cube": 36.62,
+   "can": 26.09,
+   "sock roll": 31.83
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 8.5,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 2.36,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.147,
+    "ticks": 4451,
+    "s": 44.5
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.158,
+    "ticks": 5408,
+    "s": 54.1
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "demo_table",
+  "seed": 1,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 86.7,
+  "wall_s": 28.3,
+  "per_item_motion_s": {
+   "cube": 27.05,
+   "can": 29.43,
+   "sock roll": 30.23
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 9.2,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.88,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.145,
+    "ticks": 3827,
+    "s": 38.3
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.163,
+    "ticks": 5348,
+    "s": 53.5
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "demo_table",
+  "seed": 2,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 76.9,
+  "wall_s": 31.4,
+  "per_item_motion_s": {
+   "cube": 25.55,
+   "can": 26.8,
+   "sock roll": 24.56
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 9.3,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.56,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.147,
+    "ticks": 3946,
+    "s": 39.5
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.189,
+    "ticks": 4147,
+    "s": 41.5
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "demo_table",
+  "seed": 3,
+  "in_bin": 2,
+  "three": false,
+  "motion_total_s": 62.9,
+  "wall_s": 119.3,
+  "per_item_motion_s": {
+   "cube": 27.13,
+   "can": 28.42,
+   "sock roll": 7.36
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 8.8,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 1.17,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.179,
+    "ticks": 7967,
+    "s": 79.7
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.245,
+    "ticks": 5445,
+    "s": 54.5
+   }
+  },
+  "lookahead": null
+ },
+ {
+  "table": "demo_table",
+  "seed": 4,
+  "in_bin": 3,
+  "three": true,
+  "motion_total_s": 89.8,
+  "wall_s": 57.5,
+  "per_item_motion_s": {
+   "cube": 34.94,
+   "can": 26.07,
+   "sock roll": 28.74
+  },
+  "safety_ok": true,
+  "violations": [],
+  "tube_max_mrad": 9.4,
+  "speed_mode": "near",
+  "peak_cmd_speed_rad_s": 0.285,
+  "peak_cmd_acc_rad_s2": 2.81,
+  "classes": {
+   "approach": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.134,
+    "ticks": 5652,
+    "s": 56.5
+   },
+   "transit": {
+    "peak_joint_rad_s": 0.285,
+    "peak_link_m_s": 0.243,
+    "ticks": 5427,
+    "s": 54.3
+   }
+  },
+  "lookahead": null
+ }
+]

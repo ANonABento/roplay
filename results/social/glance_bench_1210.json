@@ -1,0 +1,7918 @@
+{
+ "labels": "data/social/clip_labels.yaml",
+ "rubric": "data/social/glance_rubric.yaml",
+ "pose": {
+  "mediapipe:heavy": {
+   "bows_caught": "3/4",
+   "waves_caught": "3/6",
+   "bow_delay_s": [
+    12.7,
+    2.8,
+    2.7
+   ],
+   "wave_delay_s": [
+    2.0,
+    6.1,
+    3.3
+   ],
+   "delay_median_s": 3.05,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": false
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": false
+    }
+   ],
+   "false_alarms": [
+    [
+     "bow__head_bow_meditative",
+     "wave"
+    ],
+    [
+     "pick_up__library_crouch_book",
+     "bow"
+    ],
+    [
+     "pick_up__beach_paper_plane",
+     "wave"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "wave"
+    ]
+   ],
+   "false_on_negatives": 3,
+   "negative_minutes": 2.25,
+   "false_per_min": 1.33,
+   "notes_on_negatives": 7,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": [
+      {
+       "t": 0.2,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      }
+     ]
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": [
+      {
+       "t": 0.3,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      }
+     ]
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 3.1,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      }
+     ]
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 4.7,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      },
+      {
+       "t": 5.7,
+       "kind": "gesture",
+       "gesture": "wave",
+       "say": null,
+       "note": null
+      },
+      {
+       "t": 8.4,
+       "kind": "gesture",
+       "gesture": "bow",
+       "say": null,
+       "note": null
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 0.6,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      },
+      {
+       "t": 1.6,
+       "kind": "gesture",
+       "gesture": "wave",
+       "say": null,
+       "note": null
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": []
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 3.8,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "left"
+      },
+      {
+       "t": 18.9,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      }
+     ]
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": [
+      {
+       "t": 6.7,
+       "kind": "note",
+       "gesture": null,
+       "say": null,
+       "note": "approached"
+      }
+     ]
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [
+     {
+      "t": 3.7,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 15.2,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": null,
+      "note": null
+     }
+    ],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 0.9,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 3.6,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": null,
+      "note": null
+     }
+    ],
+    "bow__karate_bow_front_dark": [
+     {
+      "t": 0.3,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 8.1,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": null,
+      "note": null
+     }
+    ],
+    "bow__head_bow_meditative": [
+     {
+      "t": 0.5,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 4.6,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "bow__karate_side_view": [
+     {
+      "t": 9.3,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "left"
+     }
+    ],
+    "wave__three_men_wall": [
+     {
+      "t": 1.6,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 5.5,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     },
+     {
+      "t": 12.0,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 1.4,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 6.9,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 1.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 0.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 0.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 7.3,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 3.0,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [
+     {
+      "t": 0.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "walk_up_stop__night_handheld": [
+     {
+      "t": 0.3,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "pick_up__library_crouch_book": [
+     {
+      "t": 1.3,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": null,
+      "note": null
+     }
+    ],
+    "pick_up__beach_paper_plane": [
+     {
+      "t": 12.1,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 13.2,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "talk_gesture__greenscreen_speaker": [
+     {
+      "t": 0.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "talk_gesture__office_whiteboard": [
+     {
+      "t": 0.8,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "talk_gesture__presenter_flipchart": [
+     {
+      "t": 0.7,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 12.6,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "stand_still__dune_wind": [
+     {
+      "t": 0.7,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "stand_still__man_smoking": [
+     {
+      "t": 0.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "stand_still__seated_doctor_talking": [
+     {
+      "t": 0.2,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "point__cafe_menu": [
+     {
+      "t": 3.1,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "point__beach_at_camera": [],
+    "point__hiker_at_sea": [
+     {
+      "t": 4.7,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 5.7,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     },
+     {
+      "t": 8.4,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": null,
+      "note": null
+     }
+    ],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 0.6,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     },
+     {
+      "t": 1.6,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": null,
+      "note": null
+     }
+    ],
+    "hold_up_object__woman_egg": [],
+    "wait_counter__reception_desk": [],
+    "wait_counter__airport_checkin": [
+     {
+      "t": 3.8,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "left"
+     },
+     {
+      "t": 18.9,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ],
+    "child_approach__forest_boy": [
+     {
+      "t": 6.7,
+      "kind": "note",
+      "gesture": null,
+      "say": null,
+      "note": "approached"
+     }
+    ]
+   }
+  }
+ },
+ "glance": {
+  "gemma4-26b-a4b-mlx|k1|G1|mac_nostale": {
+   "bows_caught": "1/4",
+   "waves_caught": "6/6",
+   "bow_delay_s": [
+    3.58
+   ],
+   "wave_delay_s": [
+    2.78,
+    3.38,
+    2.42,
+    2.22,
+    6.01,
+    2.82
+   ],
+   "delay_median_s": 2.82,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": false
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": false
+    }
+   ],
+   "false_alarms": [
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "I am here to assist you with any questions you have."
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "I am here to assist you with any questions you have."
+    ]
+   ],
+   "false_on_negatives": 4,
+   "negative_minutes": 2.25,
+   "false_per_min": 1.78,
+   "notes_on_negatives": 0,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": []
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": []
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 3.336,
+       "kind": "say",
+       "gesture": "",
+       "say": "Oh, what a little friend you found!",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 2.931,
+       "kind": "gesture",
+       "gesture": "thinking",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 18.096,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": []
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 4.38,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_bow_front_dark": [],
+    "bow__head_bow_meditative": [],
+    "bow__karate_side_view": [],
+    "wave__three_men_wall": [
+     {
+      "t": 2.783,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 6.878,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.936,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 3.216,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 9.37,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 6.084,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 7.018,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 10.008,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 2.82,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.715,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [],
+    "walk_up_stop__night_handheld": [],
+    "pick_up__library_crouch_book": [],
+    "pick_up__beach_paper_plane": [],
+    "talk_gesture__greenscreen_speaker": [
+     {
+      "t": 3.184,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     },
+     {
+      "t": 10.992,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "talk_gesture__office_whiteboard": [],
+    "talk_gesture__presenter_flipchart": [],
+    "stand_still__dune_wind": [],
+    "stand_still__man_smoking": [],
+    "stand_still__seated_doctor_talking": [
+     {
+      "t": 3.263,
+      "kind": "say",
+      "gesture": "",
+      "say": "I am here to assist you with any questions you have.",
+      "note": ""
+     },
+     {
+      "t": 9.529,
+      "kind": "say",
+      "gesture": "",
+      "say": "I am here to assist you with any questions you have.",
+      "note": ""
+     }
+    ],
+    "point__cafe_menu": [],
+    "point__beach_at_camera": [],
+    "point__hiker_at_sea": [],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 3.336,
+      "kind": "say",
+      "gesture": "",
+      "say": "Oh, what a little friend you found!",
+      "note": ""
+     }
+    ],
+    "hold_up_object__woman_egg": [
+     {
+      "t": 2.931,
+      "kind": "gesture",
+      "gesture": "thinking",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__reception_desk": [],
+    "wait_counter__airport_checkin": [
+     {
+      "t": 18.096,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "child_approach__forest_boy": []
+   },
+   "calls_per_min": 24.9,
+   "stale_dropped": 0
+  },
+  "gemma4-26b-a4b-mlx|k1|G1|thor_est": {
+   "bows_caught": "2/4",
+   "waves_caught": "6/6",
+   "bow_delay_s": [
+    2.63,
+    1.03
+   ],
+   "wave_delay_s": [
+    1.43,
+    0.93,
+    1.25,
+    0.63,
+    2.43,
+    1.43
+   ],
+   "delay_median_s": 1.3399999999999999,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": false
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": true
+    }
+   ],
+   "false_alarms": [
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "I am here to assist you with any questions you have."
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "I am here to assist you with any questions you have."
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "I am here to assist you with any questions you have."
+    ]
+   ],
+   "false_on_negatives": 5,
+   "negative_minutes": 2.25,
+   "false_per_min": 2.22,
+   "notes_on_negatives": 0,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": []
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": [
+      {
+       "t": 10.926,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello! How can I help you today?",
+       "note": ""
+      }
+     ]
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 8.426,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 1.926,
+       "kind": "say",
+       "gesture": "",
+       "say": "Oh, what a little friend you found!",
+       "note": ""
+      },
+      {
+       "t": 7.926,
+       "kind": "say",
+       "gesture": "",
+       "say": "Oh, what a little friend you found!",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 1.426,
+       "kind": "gesture",
+       "gesture": "thinking",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 16.426,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 24.426,
+       "kind": "gesture",
+       "gesture": "wave",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": []
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 3.426,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_bow_front_dark": [
+     {
+      "t": 6.426,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__head_bow_meditative": [],
+    "bow__karate_side_view": [],
+    "wave__three_men_wall": [
+     {
+      "t": 1.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 4.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 2.051,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 9.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 2.426,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 3.426,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 4.426,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 5.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 5.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 6.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 13.176,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello there! You two look like you're having fun!",
+      "note": ""
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 1.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.426,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [],
+    "walk_up_stop__night_handheld": [
+     {
+      "t": 10.926,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "pick_up__library_crouch_book": [],
+    "pick_up__beach_paper_plane": [],
+    "talk_gesture__greenscreen_speaker": [
+     {
+      "t": 1.926,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     },
+     {
+      "t": 9.926,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "talk_gesture__office_whiteboard": [],
+    "talk_gesture__presenter_flipchart": [],
+    "stand_still__dune_wind": [],
+    "stand_still__man_smoking": [],
+    "stand_still__seated_doctor_talking": [
+     {
+      "t": 2.051,
+      "kind": "say",
+      "gesture": "",
+      "say": "I am here to assist you with any questions you have.",
+      "note": ""
+     },
+     {
+      "t": 8.051,
+      "kind": "say",
+      "gesture": "",
+      "say": "I am here to assist you with any questions you have.",
+      "note": ""
+     },
+     {
+      "t": 15.051,
+      "kind": "say",
+      "gesture": "",
+      "say": "I am here to assist you with any questions you have.",
+      "note": ""
+     }
+    ],
+    "point__cafe_menu": [
+     {
+      "t": 8.426,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "point__beach_at_camera": [],
+    "point__hiker_at_sea": [],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 1.926,
+      "kind": "say",
+      "gesture": "",
+      "say": "Oh, what a little friend you found!",
+      "note": ""
+     },
+     {
+      "t": 7.926,
+      "kind": "say",
+      "gesture": "",
+      "say": "Oh, what a little friend you found!",
+      "note": ""
+     }
+    ],
+    "hold_up_object__woman_egg": [
+     {
+      "t": 1.426,
+      "kind": "gesture",
+      "gesture": "thinking",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__reception_desk": [],
+    "wait_counter__airport_checkin": [
+     {
+      "t": 16.426,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 24.426,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "child_approach__forest_boy": []
+   },
+   "calls_per_min": 54.7,
+   "stale_dropped": 0
+  },
+  "gemma4-26b-a4b-mlx|k1|G2|mac_nostale": {
+   "phases": [
+    {
+     "bows_caught": "1/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      3.58
+     ],
+     "wave_delay_s": [
+      2.78,
+      3.38,
+      2.42,
+      2.22,
+      6.01,
+      2.82
+     ],
+     "delay_median_s": 2.82,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": false
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ]
+     ],
+     "false_on_negatives": 4,
+     "negative_minutes": 2.25,
+     "false_per_min": 1.78,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": []
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 3.336,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you found!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.931,
+         "kind": "gesture",
+         "gesture": "thinking",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 18.096,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 4.38,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [],
+      "bow__head_bow_meditative": [],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 2.783,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 6.878,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.936,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 3.216,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 9.37,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 6.084,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 7.018,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 10.008,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 2.82,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.715,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 3.184,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       },
+       {
+        "t": 10.992,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 3.263,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       },
+       {
+        "t": 9.529,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 3.336,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you found!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 2.931,
+        "kind": "gesture",
+        "gesture": "thinking",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 18.096,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 24.9,
+     "stale_dropped": 0
+    },
+    {
+     "bows_caught": "1/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      2.26
+     ],
+     "wave_delay_s": [
+      3.84,
+      3.38,
+      3.1,
+      3.21,
+      6.01,
+      4.17
+     ],
+     "delay_median_s": 3.38,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ]
+     ],
+     "false_on_negatives": 4,
+     "negative_minutes": 2.25,
+     "false_per_min": 1.78,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 11.975,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you today?",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 10.076,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 9.228,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you found!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 4.005,
+         "kind": "gesture",
+         "gesture": "thinking",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 18.096,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [],
+      "bow__taekwondo_deep_bow_front": [],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 7.662,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 3.836,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 6.878,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.936,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 3.897,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.983,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 4.163,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.227,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 8.006,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 10.008,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 4.17,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello everyone! It is wonderful to see you all!",
+        "note": ""
+       },
+       {
+        "t": 8.715,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 11.975,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 4.156,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       },
+       {
+        "t": 10.992,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 4.454,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       },
+       {
+        "t": 16.399,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [
+       {
+        "t": 10.076,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 9.228,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you found!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 4.005,
+        "kind": "gesture",
+        "gesture": "thinking",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 18.096,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 23.3,
+     "stale_dropped": 0
+    }
+   ]
+  },
+  "gemma4-26b-a4b-mlx|k1|G2|thor_est": {
+   "phases": [
+    {
+     "bows_caught": "1/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      2.63
+     ],
+     "wave_delay_s": [
+      1.43,
+      1.93,
+      1.25,
+      0.63,
+      5.43,
+      1.43
+     ],
+     "delay_median_s": 1.43,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "Hello! How can I assist you today?"
+      ]
+     ],
+     "false_on_negatives": 5,
+     "negative_minutes": 2.25,
+     "false_per_min": 2.22,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": []
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 1.926,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you found!",
+         "note": ""
+        },
+        {
+         "t": 7.926,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you found!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 1.426,
+         "kind": "gesture",
+         "gesture": "thinking",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 3.426,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [],
+      "bow__head_bow_meditative": [],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 1.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 5.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 2.051,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.051,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 3.426,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 5.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 5.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 9.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 1.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.426,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 1.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       },
+       {
+        "t": 9.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 2.051,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       },
+       {
+        "t": 8.051,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       },
+       {
+        "t": 15.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I assist you today?",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 1.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you found!",
+        "note": ""
+       },
+       {
+        "t": 7.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you found!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 1.426,
+        "kind": "gesture",
+        "gesture": "thinking",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 29.7,
+     "stale_dropped": 0
+    },
+    {
+     "bows_caught": "1/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      1.03
+     ],
+     "wave_delay_s": [
+      2.43,
+      1.93,
+      1.63,
+      1.63,
+      2.43,
+      3.05
+     ],
+     "delay_median_s": 1.93,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": false
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "I am here to assist you with any questions you have."
+      ]
+     ],
+     "false_on_negatives": 4,
+     "negative_minutes": 2.25,
+     "false_per_min": 1.78,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 10.926,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you today?",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 8.426,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 6.926,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you found!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.426,
+         "kind": "gesture",
+         "gesture": "thinking",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 16.426,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 24.426,
+         "kind": "gesture",
+         "gesture": "wave",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [],
+      "bow__taekwondo_deep_bow_front": [],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 6.426,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 2.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 5.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 2.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 2.426,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 4.426,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 6.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 6.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 13.176,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello there! You two look like you're having fun!",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 3.051,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello everyone! It is wonderful to see you all!",
+        "note": ""
+       },
+       {
+        "t": 10.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 10.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 2.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 3.051,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       },
+       {
+        "t": 9.051,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       },
+       {
+        "t": 15.051,
+        "kind": "say",
+        "gesture": "",
+        "say": "I am here to assist you with any questions you have.",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [
+       {
+        "t": 8.426,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 6.926,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you found!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 2.426,
+        "kind": "gesture",
+        "gesture": "thinking",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 16.426,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 24.426,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 26.5,
+     "stale_dropped": 0
+    }
+   ]
+  },
+  "gemma4-26b-a4b-mlx|k1|cost": {
+   "calls": 365,
+   "s_median": 1.909,
+   "s_p90": 2.19,
+   "prompt_tokens_median": 534,
+   "gen_tokens_median": 2,
+   "gen_tokens_max": 18,
+   "thor_est_s_median": 0.426,
+   "thor_est_s_p90": 0.426,
+   "answers": {
+    "nothing": 291,
+    "gesture": 44,
+    "say": 26,
+    "note": 0,
+    "invalid": 4
+   },
+   "gated_out": 2
+  },
+  "gemma4-26b-a4b-mlx|k3|G1|mac_nostale": {
+   "bows_caught": "3/4",
+   "waves_caught": "5/6",
+   "bow_delay_s": [
+    4.45,
+    5.37,
+    8.57
+   ],
+   "wave_delay_s": [
+    5.48,
+    7.06,
+    4.74,
+    6.32,
+    5.56
+   ],
+   "delay_median_s": 5.52,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": false
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": false
+    }
+   ],
+   "false_alarms": [],
+   "false_on_negatives": 0,
+   "negative_minutes": 2.25,
+   "false_per_min": 0.0,
+   "notes_on_negatives": 0,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": []
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": []
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 6.041,
+       "kind": "say",
+       "gesture": "",
+       "say": "Wow, what a fascinating little turtle!",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 5.921,
+       "kind": "gesture",
+       "gesture": "thinking",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": []
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 5.249,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_bow_front_dark": [
+     {
+      "t": 10.769,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__head_bow_meditative": [
+     {
+      "t": 16.572,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_side_view": [],
+    "wave__three_men_wall": [
+     {
+      "t": 5.481,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 10.564,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 5.535,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 16.138,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 12.132,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 11.013,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 10.317,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 5.561,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [],
+    "walk_up_stop__night_handheld": [],
+    "pick_up__library_crouch_book": [],
+    "pick_up__beach_paper_plane": [],
+    "talk_gesture__greenscreen_speaker": [],
+    "talk_gesture__office_whiteboard": [],
+    "talk_gesture__presenter_flipchart": [],
+    "stand_still__dune_wind": [],
+    "stand_still__man_smoking": [],
+    "stand_still__seated_doctor_talking": [],
+    "point__cafe_menu": [],
+    "point__beach_at_camera": [],
+    "point__hiker_at_sea": [],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 6.041,
+      "kind": "say",
+      "gesture": "",
+      "say": "Wow, what a fascinating little turtle!",
+      "note": ""
+     }
+    ],
+    "hold_up_object__woman_egg": [
+     {
+      "t": 5.921,
+      "kind": "gesture",
+      "gesture": "thinking",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__reception_desk": [],
+    "wait_counter__airport_checkin": [],
+    "child_approach__forest_boy": []
+   },
+   "calls_per_min": 12.8,
+   "stale_dropped": 0
+  },
+  "gemma4-26b-a4b-mlx|k3|G1|thor_est": {
+   "bows_caught": "4/4",
+   "waves_caught": "6/6",
+   "bow_delay_s": [
+    12.21,
+    0.91,
+    1.31,
+    4.71
+   ],
+   "wave_delay_s": [
+    1.71,
+    1.21,
+    0.91,
+    0.91,
+    0.71,
+    1.71
+   ],
+   "delay_median_s": 1.26,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": true
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": true
+    }
+   ],
+   "false_alarms": [
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ]
+   ],
+   "false_on_negatives": 2,
+   "negative_minutes": 2.25,
+   "false_per_min": 0.89,
+   "notes_on_negatives": 0,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": []
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": [
+      {
+       "t": 13.211,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello! How can I help you today?",
+       "note": ""
+      }
+     ]
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 8.086,
+       "kind": "say",
+       "gesture": "",
+       "say": "How can I help you both today?",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": []
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 2.086,
+       "kind": "say",
+       "gesture": "",
+       "say": "Wow, what a fascinating little turtle!",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 1.711,
+       "kind": "gesture",
+       "gesture": "thinking",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": []
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": []
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [
+     {
+      "t": 14.711,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 1.711,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_bow_front_dark": [
+     {
+      "t": 6.711,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__head_bow_meditative": [
+     {
+      "t": 12.711,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_side_view": [
+     {
+      "t": 3.711,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__three_men_wall": [
+     {
+      "t": 1.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 4.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 1.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 2.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 5.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 4.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 5.711,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.711,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.711,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 11.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.711,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 1.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.711,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.711,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.711,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [],
+    "walk_up_stop__night_handheld": [
+     {
+      "t": 13.211,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "pick_up__library_crouch_book": [],
+    "pick_up__beach_paper_plane": [],
+    "talk_gesture__greenscreen_speaker": [
+     {
+      "t": 8.211,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     },
+     {
+      "t": 15.211,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "talk_gesture__office_whiteboard": [],
+    "talk_gesture__presenter_flipchart": [],
+    "stand_still__dune_wind": [],
+    "stand_still__man_smoking": [],
+    "stand_still__seated_doctor_talking": [],
+    "point__cafe_menu": [
+     {
+      "t": 8.086,
+      "kind": "say",
+      "gesture": "",
+      "say": "How can I help you both today?",
+      "note": ""
+     }
+    ],
+    "point__beach_at_camera": [],
+    "point__hiker_at_sea": [],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 2.086,
+      "kind": "say",
+      "gesture": "",
+      "say": "Wow, what a fascinating little turtle!",
+      "note": ""
+     }
+    ],
+    "hold_up_object__woman_egg": [
+     {
+      "t": 1.711,
+      "kind": "gesture",
+      "gesture": "thinking",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__reception_desk": [],
+    "wait_counter__airport_checkin": [],
+    "child_approach__forest_boy": []
+   },
+   "calls_per_min": 55.0,
+   "stale_dropped": 0
+  },
+  "gemma4-26b-a4b-mlx|k3|G2|mac_nostale": {
+   "phases": [
+    {
+     "bows_caught": "3/4",
+     "waves_caught": "5/6",
+     "bow_delay_s": [
+      4.45,
+      5.37,
+      8.57
+     ],
+     "wave_delay_s": [
+      5.48,
+      7.06,
+      4.74,
+      6.32,
+      5.56
+     ],
+     "delay_median_s": 5.52,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": false
+      }
+     ],
+     "false_alarms": [],
+     "false_on_negatives": 0,
+     "negative_minutes": 2.25,
+     "false_per_min": 0.0,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": []
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 6.041,
+         "kind": "say",
+         "gesture": "",
+         "say": "Wow, what a fascinating little turtle!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 5.921,
+         "kind": "gesture",
+         "gesture": "thinking",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 5.249,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 10.769,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 16.572,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 5.481,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 10.564,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 5.535,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 16.138,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 12.132,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 11.013,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 10.317,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 5.561,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [],
+      "point__cafe_menu": [],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 6.041,
+        "kind": "say",
+        "gesture": "",
+        "say": "Wow, what a fascinating little turtle!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 5.921,
+        "kind": "gesture",
+        "gesture": "thinking",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 12.8,
+     "stale_dropped": 0
+    },
+    {
+     "bows_caught": "2/4",
+     "waves_caught": "4/6",
+     "bow_delay_s": [
+      14.96,
+      8.57
+     ],
+     "wave_delay_s": [
+      6.5,
+      8.99,
+      5.63,
+      6.6
+     ],
+     "delay_median_s": 7.585,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ]
+     ],
+     "false_on_negatives": 1,
+     "negative_minutes": 2.25,
+     "false_per_min": 0.44,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 16.506,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you today?",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 12.228,
+         "kind": "say",
+         "gesture": "",
+         "say": "How can I help you both today?",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 7.043,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you have there!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [
+       {
+        "t": 17.458,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__taekwondo_deep_bow_front": [],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 11.773,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 16.572,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 6.497,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 12.492,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 6.432,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 7.184,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 12.079,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 11.345,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 16.593,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 6.597,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 16.506,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 12.043,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [],
+      "point__cafe_menu": [
+       {
+        "t": 12.228,
+        "kind": "say",
+        "gesture": "",
+        "say": "How can I help you both today?",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 7.043,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you have there!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 12.2,
+     "stale_dropped": 0
+    }
+   ]
+  },
+  "gemma4-26b-a4b-mlx|k3|G2|thor_est": {
+   "phases": [
+    {
+     "bows_caught": "2/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      0.91,
+      2.31
+     ],
+     "wave_delay_s": [
+      1.71,
+      2.21,
+      0.91,
+      0.91,
+      5.71,
+      1.71
+     ],
+     "delay_median_s": 1.71,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": true
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ]
+     ],
+     "false_on_negatives": 1,
+     "negative_minutes": 2.25,
+     "false_per_min": 0.44,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": []
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 8.086,
+         "kind": "say",
+         "gesture": "",
+         "say": "How can I help you both today?",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.086,
+         "kind": "say",
+         "gesture": "",
+         "say": "Wow, what a fascinating little turtle!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 1.711,
+         "kind": "gesture",
+         "gesture": "thinking",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 1.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 7.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [],
+      "bow__karate_side_view": [
+       {
+        "t": 3.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__three_men_wall": [
+       {
+        "t": 1.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 5.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 1.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 3.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 5.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 5.711,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.711,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 9.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 1.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 8.211,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [],
+      "point__cafe_menu": [
+       {
+        "t": 8.086,
+        "kind": "say",
+        "gesture": "",
+        "say": "How can I help you both today?",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 2.086,
+        "kind": "say",
+        "gesture": "",
+        "say": "Wow, what a fascinating little turtle!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 1.711,
+        "kind": "gesture",
+        "gesture": "thinking",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 29.7,
+     "stale_dropped": 0
+    },
+    {
+     "bows_caught": "4/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      12.21,
+      3.91,
+      1.31,
+      4.71
+     ],
+     "wave_delay_s": [
+      2.71,
+      2.21,
+      1.91,
+      1.91,
+      0.71,
+      2.71
+     ],
+     "delay_median_s": 2.46,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": false
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ]
+     ],
+     "false_on_negatives": 1,
+     "negative_minutes": 2.25,
+     "false_per_min": 0.44,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 13.211,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you today?",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": []
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 3.211,
+         "kind": "say",
+         "gesture": "",
+         "say": "Oh, what a little friend you have there!",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": []
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [
+       {
+        "t": 14.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 4.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 6.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 12.711,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [],
+      "wave__three_men_wall": [
+       {
+        "t": 2.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 5.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 2.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 2.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 6.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 4.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.711,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.711,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 2.711,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.711,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.711,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 13.211,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 15.211,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [],
+      "talk_gesture__presenter_flipchart": [],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [],
+      "point__cafe_menu": [],
+      "point__beach_at_camera": [],
+      "point__hiker_at_sea": [],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 3.211,
+        "kind": "say",
+        "gesture": "",
+        "say": "Oh, what a little friend you have there!",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [],
+      "wait_counter__reception_desk": [],
+      "wait_counter__airport_checkin": [],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 26.5,
+     "stale_dropped": 0
+    }
+   ]
+  },
+  "gemma4-26b-a4b-mlx|k3|cost": {
+   "calls": 365,
+   "s_median": 4.588,
+   "s_p90": 5.09,
+   "prompt_tokens_median": 1079,
+   "gen_tokens_median": 2,
+   "gen_tokens_max": 16,
+   "thor_est_s_median": 0.711,
+   "thor_est_s_p90": 0.711,
+   "answers": {
+    "nothing": 295,
+    "gesture": 53,
+    "say": 11,
+    "note": 0,
+    "invalid": 6
+   },
+   "gated_out": 2
+  },
+  "qwen3.5-4b-ollama|k1|G1|mac_nostale": {
+   "bows_caught": "4/4",
+   "waves_caught": "6/6",
+   "bow_delay_s": [
+    3.14,
+    0.87,
+    3.36,
+    0.79
+   ],
+   "wave_delay_s": [
+    1.82,
+    4.49,
+    1.0,
+    1.09,
+    0.84,
+    2.06
+   ],
+   "delay_median_s": 1.455,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": true
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": true
+    }
+   ],
+   "false_alarms": [
+    [
+     "wave__both_hands_excited",
+     "look_around_head"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "nod"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "nod"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "nod"
+    ],
+    [
+     "talk_gesture__office_whiteboard",
+     "nod"
+    ],
+    [
+     "talk_gesture__office_whiteboard",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "nod"
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "Hello! How can I help you today?"
+    ]
+   ],
+   "false_on_negatives": 11,
+   "negative_minutes": 2.25,
+   "false_per_min": 4.88,
+   "notes_on_negatives": 0,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": []
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": [
+      {
+       "t": 1.851,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 7.88,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 11.819,
+       "kind": "invalid",
+       "gesture": "",
+       "say": "",
+       "note": ""
+      }
+     ]
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 1.666,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 4.61,
+       "kind": "invalid",
+       "gesture": "",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 7.676,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 2.624,
+       "kind": "gesture",
+       "gesture": "wave",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 3.617,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 1.652,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 7.75,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 1.684,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 1.57,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 6.975,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello! How can I help you with your flight today?",
+       "note": ""
+      },
+      {
+       "t": 13.896,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello, how can I help you today?",
+       "note": ""
+      },
+      {
+       "t": 19.898,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello, how can I help you today?",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": [
+      {
+       "t": 1.6,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [
+     {
+      "t": 5.645,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 14.682,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 1.671,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.748,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_bow_front_dark": [
+     {
+      "t": 2.695,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.759,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__head_bow_meditative": [
+     {
+      "t": 2.737,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.789,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 18.758,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_side_view": [
+     {
+      "t": 3.745,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__three_men_wall": [
+     {
+      "t": 1.819,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 1.977,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.988,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 1.803,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.923,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.828,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 2.822,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 5.894,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 2.608,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 4.841,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 2.062,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.229,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [],
+    "walk_up_stop__night_handheld": [
+     {
+      "t": 1.851,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.88,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 11.819,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "pick_up__library_crouch_book": [],
+    "pick_up__beach_paper_plane": [],
+    "talk_gesture__greenscreen_speaker": [
+     {
+      "t": 2.72,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.796,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 14.851,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "talk_gesture__office_whiteboard": [
+     {
+      "t": 1.877,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.742,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "talk_gesture__presenter_flipchart": [
+     {
+      "t": 1.565,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.692,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 14.625,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 21.599,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "stand_still__dune_wind": [],
+    "stand_still__man_smoking": [],
+    "stand_still__seated_doctor_talking": [
+     {
+      "t": 5.589,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.893,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "point__cafe_menu": [
+     {
+      "t": 1.666,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 4.61,
+      "kind": "invalid",
+      "gesture": "",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.676,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "point__beach_at_camera": [
+     {
+      "t": 2.624,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "point__hiker_at_sea": [
+     {
+      "t": 3.617,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 1.652,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 7.75,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "hold_up_object__woman_egg": [
+     {
+      "t": 1.684,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__reception_desk": [
+     {
+      "t": 1.57,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__airport_checkin": [
+     {
+      "t": 6.975,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you with your flight today?",
+      "note": ""
+     },
+     {
+      "t": 13.896,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello, how can I help you today?",
+      "note": ""
+     },
+     {
+      "t": 19.898,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello, how can I help you today?",
+      "note": ""
+     }
+    ],
+    "child_approach__forest_boy": [
+     {
+      "t": 1.6,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ]
+   },
+   "calls_per_min": 53.9,
+   "stale_dropped": 0
+  },
+  "qwen3.5-4b-ollama|k1|G2|mac_nostale": {
+   "phases": [
+    {
+     "bows_caught": "4/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      12.18,
+      0.87,
+      2.34,
+      5.76
+     ],
+     "wave_delay_s": [
+      1.82,
+      4.49,
+      1.0,
+      1.09,
+      5.77,
+      2.06
+     ],
+     "delay_median_s": 2.2,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": true
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "wave__both_hands_excited",
+       "look_around_head"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "nod"
+      ]
+     ],
+     "false_on_negatives": 9,
+     "negative_minutes": 2.25,
+     "false_per_min": 4.0,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 1.851,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 7.88,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 11.819,
+         "kind": "invalid",
+         "gesture": "",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 1.666,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 7.676,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 3.752,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 3.617,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 1.652,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 7.75,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 1.684,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 1.57,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 9.995,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you with your flight today?",
+         "note": ""
+        },
+        {
+         "t": 17.661,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": [
+        {
+         "t": 1.6,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [
+       {
+        "t": 14.682,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 1.671,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.748,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 7.745,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 5.739,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 13.759,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [
+       {
+        "t": 3.745,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__three_men_wall": [
+       {
+        "t": 1.819,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 1.977,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.988,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 1.803,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.923,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 3.846,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 5.894,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 9.773,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 2.062,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.229,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 1.851,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.88,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.819,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 3.753,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.785,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [
+       {
+        "t": 1.877,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 9.797,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__presenter_flipchart": [
+       {
+        "t": 1.565,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.692,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 15.603,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 23.735,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 5.589,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [
+       {
+        "t": 1.666,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.676,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [
+       {
+        "t": 3.752,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__hiker_at_sea": [
+       {
+        "t": 3.617,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 1.652,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 7.75,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 1.684,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [
+       {
+        "t": 1.57,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 9.995,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you with your flight today?",
+        "note": ""
+       },
+       {
+        "t": 17.661,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": [
+       {
+        "t": 1.6,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ]
+     },
+     "calls_per_min": 29.6,
+     "stale_dropped": 0
+    },
+    {
+     "bows_caught": "4/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      12.18,
+      1.95,
+      3.36,
+      0.79
+     ],
+     "wave_delay_s": [
+      2.88,
+      0.36,
+      2.09,
+      1.81,
+      0.84,
+      3.0
+     ],
+     "delay_median_s": 2.02,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": true
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "wave__both_hands_excited",
+       "look_around_head"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "Hello! How can I help you today?"
+      ]
+     ],
+     "false_on_negatives": 10,
+     "negative_minutes": 2.25,
+     "false_per_min": 4.44,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 2.625,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 8.626,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 2.594,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 4.61,
+         "kind": "invalid",
+         "gesture": "",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 8.684,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 2.624,
+         "kind": "gesture",
+         "gesture": "wave",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 4.751,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.688,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.59,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 2.616,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 6.975,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you with your flight today?",
+         "note": ""
+        },
+        {
+         "t": 16.888,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you today?",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": []
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [
+       {
+        "t": 14.682,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 2.754,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 2.695,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.759,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 2.737,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.789,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 18.758,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [
+       {
+        "t": 4.797,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__three_men_wall": [
+       {
+        "t": 2.881,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 3.862,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 9.891,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 2.893,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.828,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.943,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 2.822,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 6.606,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 2.608,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 4.841,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 2.999,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.059,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 2.625,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.626,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 2.72,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.796,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 14.851,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [
+       {
+        "t": 4.737,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.644,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__presenter_flipchart": [
+       {
+        "t": 4.592,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.583,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 18.631,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 24.843,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 12.893,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [
+       {
+        "t": 2.594,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 4.61,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.684,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [
+       {
+        "t": 2.624,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__hiker_at_sea": [
+       {
+        "t": 4.751,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 2.688,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 2.59,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [
+       {
+        "t": 2.616,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 6.975,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you with your flight today?",
+        "note": ""
+       },
+       {
+        "t": 16.888,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": []
+     },
+     "calls_per_min": 26.5,
+     "stale_dropped": 0
+    }
+   ]
+  },
+  "qwen3.5-4b-ollama|k1|cost": {
+   "calls": 365,
+   "s_median": 0.732,
+   "s_p90": 0.947,
+   "prompt_tokens_median": 488,
+   "gen_tokens_median": 1,
+   "gen_tokens_max": 14,
+   "answers": {
+    "nothing": 183,
+    "gesture": 166,
+    "say": 12,
+    "note": 0,
+    "invalid": 4
+   },
+   "gated_out": 2
+  },
+  "qwen3.5-4b-ollama|k3|G1|mac_nostale": {
+   "bows_caught": "3/4",
+   "waves_caught": "6/6",
+   "bow_delay_s": [
+    3.14,
+    1.93,
+    5.33
+   ],
+   "wave_delay_s": [
+    3.0,
+    -0.35,
+    1.83,
+    1.95,
+    2.82,
+    3.55
+   ],
+   "delay_median_s": 2.82,
+   "side_view_bows_waves": [
+    {
+     "clip": "bow__karate_side_view",
+     "reacted": true
+    },
+    {
+     "clip": "wave__window_from_behind",
+     "reacted": true
+    }
+   ],
+   "false_alarms": [
+    [
+     "talk_gesture__greenscreen_speaker",
+     "Hello! How can I help you today?"
+    ],
+    [
+     "talk_gesture__greenscreen_speaker",
+     "nod"
+    ],
+    [
+     "talk_gesture__office_whiteboard",
+     "nod"
+    ],
+    [
+     "talk_gesture__office_whiteboard",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "talk_gesture__presenter_flipchart",
+     "nod"
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "nod"
+    ],
+    [
+     "stand_still__seated_doctor_talking",
+     "nod"
+    ]
+   ],
+   "false_on_negatives": 9,
+   "negative_minutes": 2.25,
+   "false_per_min": 4.0,
+   "notes_on_negatives": 0,
+   "approach": [
+    {
+     "clip": "walk_up_stop__office_arrives_sits",
+     "reactions": []
+    },
+    {
+     "clip": "walk_up_stop__night_handheld",
+     "reactions": [
+      {
+       "t": 2.919,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 10.921,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    }
+   ],
+   "open_ended": [
+    {
+     "clip": "point__cafe_menu",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 2.612,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 10.448,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "point__beach_at_camera",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 4.521,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "point__hiker_at_sea",
+     "category": "point",
+     "in_window": [
+      {
+       "t": 4.609,
+       "kind": "gesture",
+       "gesture": "look_around_head",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__boy_turtle",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 2.705,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "hold_up_object__woman_egg",
+     "category": "hold_up_object",
+     "in_window": [
+      {
+       "t": 2.553,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__reception_desk",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 2.914,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello! How can I help you today?",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "wait_counter__airport_checkin",
+     "category": "wait_counter",
+     "in_window": [
+      {
+       "t": 3.155,
+       "kind": "say",
+       "gesture": "",
+       "say": "I'd like to help you with your flight.",
+       "note": ""
+      },
+      {
+       "t": 9.549,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 17.7,
+       "kind": "gesture",
+       "gesture": "nod",
+       "say": "",
+       "note": ""
+      },
+      {
+       "t": 27.758,
+       "kind": "say",
+       "gesture": "",
+       "say": "Hello, how can I help you today?",
+       "note": ""
+      }
+     ]
+    },
+    {
+     "clip": "child_approach__forest_boy",
+     "category": "child_approach",
+     "in_window": [
+      {
+       "t": 2.521,
+       "kind": "gesture",
+       "gesture": "wave",
+       "say": "",
+       "note": ""
+      }
+     ]
+    }
+   ],
+   "per_clip": {
+    "bow__waseda_graduation_group": [
+     {
+      "t": 5.639,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 15.683,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__taekwondo_deep_bow_front": [
+     {
+      "t": 2.734,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_bow_front_dark": [
+     {
+      "t": 4.719,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.732,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__head_bow_meditative": [
+     {
+      "t": 7.035,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "bow__karate_side_view": [
+     {
+      "t": 4.91,
+      "kind": "gesture",
+      "gesture": "bow",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__three_men_wall": [
+     {
+      "t": 2.996,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__doctor_closeup": [
+     {
+      "t": 3.147,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 11.8,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__both_hands_excited": [
+     {
+      "t": 2.631,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 8.751,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__window_from_behind": [
+     {
+      "t": 4.885,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__walk_up_goodbye": [
+     {
+      "t": 6.752,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__two_children": [
+     {
+      "t": 6.818,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.956,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wave__school_crowd_handheld": [
+     {
+      "t": 3.551,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.453,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "walk_past__plaza_tracking": [],
+    "walk_past__pedestrians_static": [],
+    "walk_up_stop__office_arrives_sits": [],
+    "walk_up_stop__night_handheld": [
+     {
+      "t": 2.919,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.921,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "pick_up__library_crouch_book": [],
+    "pick_up__beach_paper_plane": [],
+    "talk_gesture__greenscreen_speaker": [
+     {
+      "t": 3.016,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     },
+     {
+      "t": 9.665,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "talk_gesture__office_whiteboard": [
+     {
+      "t": 2.765,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 14.423,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "talk_gesture__presenter_flipchart": [
+     {
+      "t": 2.84,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.367,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 20.346,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "stand_still__dune_wind": [],
+    "stand_still__man_smoking": [],
+    "stand_still__seated_doctor_talking": [
+     {
+      "t": 4.353,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 12.303,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "point__cafe_menu": [
+     {
+      "t": 2.612,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 10.448,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "point__beach_at_camera": [
+     {
+      "t": 4.521,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "point__hiker_at_sea": [
+     {
+      "t": 4.609,
+      "kind": "gesture",
+      "gesture": "look_around_head",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "hold_up_object__boy_turtle": [
+     {
+      "t": 2.705,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "hold_up_object__woman_egg": [
+     {
+      "t": 2.553,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     }
+    ],
+    "wait_counter__reception_desk": [
+     {
+      "t": 2.914,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello! How can I help you today?",
+      "note": ""
+     }
+    ],
+    "wait_counter__airport_checkin": [
+     {
+      "t": 3.155,
+      "kind": "say",
+      "gesture": "",
+      "say": "I'd like to help you with your flight.",
+      "note": ""
+     },
+     {
+      "t": 9.549,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 17.7,
+      "kind": "gesture",
+      "gesture": "nod",
+      "say": "",
+      "note": ""
+     },
+     {
+      "t": 27.758,
+      "kind": "say",
+      "gesture": "",
+      "say": "Hello, how can I help you today?",
+      "note": ""
+     }
+    ],
+    "child_approach__forest_boy": [
+     {
+      "t": 2.521,
+      "kind": "gesture",
+      "gesture": "wave",
+      "say": "",
+      "note": ""
+     }
+    ]
+   },
+   "calls_per_min": 28.3,
+   "stale_dropped": 0
+  },
+  "qwen3.5-4b-ollama|k3|G2|mac_nostale": {
+   "phases": [
+    {
+     "bows_caught": "3/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      3.14,
+      1.93,
+      5.33
+     ],
+     "wave_delay_s": [
+      3.0,
+      -0.35,
+      1.83,
+      1.95,
+      2.82,
+      3.55
+     ],
+     "delay_median_s": 2.82,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": true
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "talk_gesture__greenscreen_speaker",
+       "Hello! How can I help you today?"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "nod"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "nod"
+      ]
+     ],
+     "false_on_negatives": 9,
+     "negative_minutes": 2.25,
+     "false_per_min": 4.0,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 2.919,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 10.921,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 2.612,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 10.448,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 4.521,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 4.609,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.705,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 2.553,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 2.914,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello! How can I help you today?",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 3.155,
+         "kind": "say",
+         "gesture": "",
+         "say": "I'd like to help you with your flight.",
+         "note": ""
+        },
+        {
+         "t": 9.549,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 17.7,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 27.758,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello, how can I help you today?",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": [
+        {
+         "t": 2.521,
+         "kind": "gesture",
+         "gesture": "wave",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [
+       {
+        "t": 5.639,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 15.683,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 2.734,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 4.719,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.732,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 7.035,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [
+       {
+        "t": 4.91,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__three_men_wall": [
+       {
+        "t": 2.996,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 3.147,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.8,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 2.631,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 8.751,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 4.885,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 6.752,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 6.818,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.956,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 3.551,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.453,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 2.919,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.921,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 3.016,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       },
+       {
+        "t": 9.665,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [
+       {
+        "t": 2.765,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 14.423,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__presenter_flipchart": [
+       {
+        "t": 2.84,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.367,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 20.346,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 4.353,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 12.303,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [
+       {
+        "t": 2.612,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 10.448,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [
+       {
+        "t": 4.521,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__hiker_at_sea": [
+       {
+        "t": 4.609,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 2.705,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 2.553,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [
+       {
+        "t": 2.914,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 3.155,
+        "kind": "say",
+        "gesture": "",
+        "say": "I'd like to help you with your flight.",
+        "note": ""
+       },
+       {
+        "t": 9.549,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 17.7,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 27.758,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello, how can I help you today?",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": [
+       {
+        "t": 2.521,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ]
+     },
+     "calls_per_min": 28.3,
+     "stale_dropped": 0
+    },
+    {
+     "bows_caught": "3/4",
+     "waves_caught": "6/6",
+     "bow_delay_s": [
+      3.14,
+      2.88,
+      2.31
+     ],
+     "wave_delay_s": [
+      4.16,
+      1.38,
+      3.01,
+      3.11,
+      1.88,
+      4.38
+     ],
+     "delay_median_s": 3.01,
+     "side_view_bows_waves": [
+      {
+       "clip": "bow__karate_side_view",
+       "reacted": true
+      },
+      {
+       "clip": "wave__window_from_behind",
+       "reacted": true
+      }
+     ],
+     "false_alarms": [
+      [
+       "bow__head_bow_meditative",
+       "look_around_head"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__greenscreen_speaker",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__office_whiteboard",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "talk_gesture__presenter_flipchart",
+       "nod"
+      ],
+      [
+       "stand_still__seated_doctor_talking",
+       "Hello! How can I help you today?"
+      ]
+     ],
+     "false_on_negatives": 8,
+     "negative_minutes": 2.25,
+     "false_per_min": 3.55,
+     "notes_on_negatives": 0,
+     "approach": [
+      {
+       "clip": "walk_up_stop__office_arrives_sits",
+       "reactions": []
+      },
+      {
+       "clip": "walk_up_stop__night_handheld",
+       "reactions": [
+        {
+         "t": 3.779,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 9.951,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 14.08,
+         "kind": "invalid",
+         "gesture": "",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "open_ended": [
+      {
+       "clip": "point__cafe_menu",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 3.426,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 9.473,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__beach_at_camera",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 3.401,
+         "kind": "gesture",
+         "gesture": "look_around_head",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "point__hiker_at_sea",
+       "category": "point",
+       "in_window": [
+        {
+         "t": 6.114,
+         "kind": "note",
+         "gesture": "",
+         "say": "",
+         "note": "The person is pointing at the sea, not interacting with me."
+        },
+        {
+         "t": 10.443,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__boy_turtle",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 3.524,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "hold_up_object__woman_egg",
+       "category": "hold_up_object",
+       "in_window": [
+        {
+         "t": 3.453,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__reception_desk",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 3.447,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "wait_counter__airport_checkin",
+       "category": "wait_counter",
+       "in_window": [
+        {
+         "t": 3.73,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 11.557,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 17.7,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        },
+        {
+         "t": 27.758,
+         "kind": "say",
+         "gesture": "",
+         "say": "Hello, how can I help you today?",
+         "note": ""
+        }
+       ]
+      },
+      {
+       "clip": "child_approach__forest_boy",
+       "category": "child_approach",
+       "in_window": [
+        {
+         "t": 3.477,
+         "kind": "gesture",
+         "gesture": "nod",
+         "say": "",
+         "note": ""
+        }
+       ]
+      }
+     ],
+     "per_clip": {
+      "bow__waseda_graduation_group": [
+       {
+        "t": 5.639,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 15.683,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__taekwondo_deep_bow_front": [
+       {
+        "t": 3.676,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_bow_front_dark": [
+       {
+        "t": 7.71,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__head_bow_meditative": [
+       {
+        "t": 6.003,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "bow__karate_side_view": [
+       {
+        "t": 3.924,
+        "kind": "gesture",
+        "gesture": "bow",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__three_men_wall": [
+       {
+        "t": 4.16,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__doctor_closeup": [
+       {
+        "t": 4.877,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.8,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__both_hands_excited": [
+       {
+        "t": 3.815,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.787,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__window_from_behind": [
+       {
+        "t": 3.638,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__walk_up_goodbye": [
+       {
+        "t": 7.905,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__two_children": [
+       {
+        "t": 5.881,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 13.906,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wave__school_crowd_handheld": [
+       {
+        "t": 4.376,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 13.387,
+        "kind": "gesture",
+        "gesture": "wave",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "walk_past__plaza_tracking": [],
+      "walk_past__pedestrians_static": [],
+      "walk_up_stop__office_arrives_sits": [],
+      "walk_up_stop__night_handheld": [
+       {
+        "t": 3.779,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 9.951,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 14.08,
+        "kind": "invalid",
+        "gesture": "",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "pick_up__library_crouch_book": [],
+      "pick_up__beach_paper_plane": [],
+      "talk_gesture__greenscreen_speaker": [
+       {
+        "t": 3.723,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 15.565,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__office_whiteboard": [
+       {
+        "t": 3.784,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.709,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "talk_gesture__presenter_flipchart": [
+       {
+        "t": 5.614,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 13.402,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 23.486,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "stand_still__dune_wind": [],
+      "stand_still__man_smoking": [],
+      "stand_still__seated_doctor_talking": [
+       {
+        "t": 5.598,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello! How can I help you today?",
+        "note": ""
+       }
+      ],
+      "point__cafe_menu": [
+       {
+        "t": 3.426,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 9.473,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__beach_at_camera": [
+       {
+        "t": 3.401,
+        "kind": "gesture",
+        "gesture": "look_around_head",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "point__hiker_at_sea": [
+       {
+        "t": 6.114,
+        "kind": "note",
+        "gesture": "",
+        "say": "",
+        "note": "The person is pointing at the sea, not interacting with me."
+       },
+       {
+        "t": 10.443,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__boy_turtle": [
+       {
+        "t": 3.524,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "hold_up_object__woman_egg": [
+       {
+        "t": 3.453,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__reception_desk": [
+       {
+        "t": 3.447,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ],
+      "wait_counter__airport_checkin": [
+       {
+        "t": 3.73,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 11.557,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 17.7,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       },
+       {
+        "t": 27.758,
+        "kind": "say",
+        "gesture": "",
+        "say": "Hello, how can I help you today?",
+        "note": ""
+       }
+      ],
+      "child_approach__forest_boy": [
+       {
+        "t": 3.477,
+        "kind": "gesture",
+        "gesture": "nod",
+        "say": "",
+        "note": ""
+       }
+      ]
+     },
+     "calls_per_min": 25.9,
+     "stale_dropped": 0
+    }
+   ]
+  },
+  "qwen3.5-4b-ollama|k3|cost": {
+   "calls": 365,
+   "s_median": 1.699,
+   "s_p90": 1.971,
+   "prompt_tokens_median": 945,
+   "gen_tokens_median": 3,
+   "gen_tokens_max": 22,
+   "answers": {
+    "nothing": 173,
+    "gesture": 180,
+    "say": 10,
+    "note": 1,
+    "invalid": 1
+   },
+   "gated_out": 2
+  }
+ }
+}

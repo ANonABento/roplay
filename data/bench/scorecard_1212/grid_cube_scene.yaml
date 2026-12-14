@@ -1,0 +1,290 @@
+# stage_sweep.py L02_sweep/look. Robot frame, metres. Bench only.
+table:
+  near_x: 0.39199700290550393
+  height: 0.7813223281512384
+  depth: 0.6805766522937138
+  length: 1.2483721327739836
+  y: 0.015028560745785624
+  near_edge_seen: false
+bin:
+  x: 0.7567008006878759
+  y: -0.4367539469946757
+  size:
+  - 0.36597540543308615
+  - 0.27051324668321813
+  - 0.1142418535495161
+  z: 0.7834291817172887
+  yaw: -0.039139788434165546
+  bottom:
+  - 0.3353660493243994
+  - 0.23990389057453135
+  wall: 0.008
+  fit:
+    how: smallest inset of the walls seen (+x, -y)
+    walls:
+      +x:
+        face: inner
+        steps: 8
+        points: 1267
+        slope: 0.154
+        inset: 0.0162
+        rms: 0.0008
+        used: true
+      -x:
+        face: outer
+        steps: 0
+        points: 0
+        used: false
+      +y:
+        face: outer
+        steps: 2
+        points: 107
+        used: false
+      -y:
+        face: inner
+        steps: 8
+        points: 2280
+        slope: 0.1385
+        inset: 0.0153
+        rms: 0.0016
+        used: true
+    box_was:
+    - 0.7593
+    - -0.4352
+    - 0.3806
+    - 0.2817
+    - 0.1142
+    - 0.0
+items:
+- name: obj_2
+  kind: thing
+  shape: box
+  dims:
+  - 0.07049114352855815
+  - 0.05658145176552609
+  - 0.05352554606192361
+  x: 0.8329069771824482
+  y: 0.1662978938211051
+  yaw: -1.5707963267948966
+  mass: 0.064
+  friction: 0.6
+  rgba:
+  - 0.49411764705882355
+  - 0.4627450980392157
+  - 0.27058823529411763
+  - 1.0
+  mass_std: 0.0769
+  friction_std: 0.25
+  pose_std:
+  - 0.005
+  - 0.08
+  physics_source: default
+  physics_note: 'default: density x fitted volume'
+obstacles:
+- name: seen_0
+  x: 0.495
+  y: -0.555
+  z: 0.7963
+  size:
+  - 0.09
+  - 0.09
+  - 0.03
+- name: seen_1
+  x: 0.555
+  y: -0.555
+  z: 0.7963
+  size:
+  - 0.03
+  - 0.03
+  - 0.03
+- name: seen_2
+  x: 0.48
+  y: -0.495
+  z: 0.7963
+  size:
+  - 0.06
+  - 0.03
+  - 0.03
+- name: seen_3
+  x: 0.495
+  y: -0.465
+  z: 0.7963
+  size:
+  - 0.03
+  - 0.03
+  - 0.03
+obstacle_note:
+  reach_m: 1.3
+  points_unexplained: 1373
+  points_robot_residual: 46
+  seen_boxes: 4
+  seen_res_m: 0.03
+  looks: 3
+  assumed_free: space behind what the camera saw (shadows of walls, items, the robot's
+    arms) and depth holes
+  table_clipped: ''
+  table_rect:
+    near_x: 0.392
+    far_x: 1.0726
+    y0: -0.6092
+    y1: 0.6392
+    yaw: 0.0
+    extended_m: 0.064
+    rule: ray crossing
+    coverage: 1.0
+  in_bin:
+  - obj_7
+  checks:
+  - id: CAL
+    level: warn
+    what: 'the table reads 1.77 deg tilted (calib held-out < 0.5 deg): calibration
+      drift?'
+    table_tilt_deg: 1.773
+views:
+- T:
+  - - -0.041813
+    - -0.706114
+    - 0.706862
+    - 0.289424
+  - - -0.999114
+    - 0.02619
+    - -0.032939
+    - 0.028479
+  - - 0.004746
+    - -0.707613
+    - -0.706584
+    - 1.488515
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  intrinsics:
+  - 305.5
+  - 305.44
+  - 306.6
+  - 200.6
+  size:
+  - 620
+  - 395
+  joints:
+    idx01_body_joint1: -0.68989
+    idx02_body_joint2: 1.56029
+    idx03_body_joint3: -0.86417
+    idx04_body_joint4: 0.0
+    idx05_body_joint5: 0.0
+    idx11_head_joint1: 0.0
+    idx12_head_joint2: 0.0
+    idx13_head_joint3: 0.35362
+    idx21_arm_l_joint1: 0.99374
+    idx22_arm_l_joint2: -0.94907
+    idx23_arm_l_joint3: -1.96545
+    idx24_arm_l_joint4: -2.34738
+    idx25_arm_l_joint5: -0.00704
+    idx26_arm_l_joint6: 0.0007
+    idx27_arm_l_joint7: -0.00923
+    idx61_arm_r_joint1: -1.08117
+    idx62_arm_r_joint2: -0.90247
+    idx63_arm_r_joint3: 1.96307
+    idx64_arm_r_joint4: -2.34693
+    idx65_arm_r_joint5: -0.00058
+    idx66_arm_r_joint6: 0.00742
+    idx67_arm_r_joint7: 0.04495
+  source: head
+- T:
+  - - 0.529722
+    - -0.598245
+    - 0.601246
+    - 0.249899
+  - - -0.848171
+    - -0.374618
+    - 0.374523
+    - 0.099251
+  - - 0.001181
+    - -0.708353
+    - -0.705858
+    - 1.488774
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  intrinsics:
+  - 305.5
+  - 305.44
+  - 307.6
+  - 200.6
+  size:
+  - 619
+  - 395
+  joints:
+    idx01_body_joint1: -0.68989
+    idx02_body_joint2: 1.56029
+    idx03_body_joint3: -0.86417
+    idx04_body_joint4: 0.0
+    idx05_body_joint5: 0.0
+    idx11_head_joint1: 0.60011
+    idx12_head_joint2: 0.0
+    idx13_head_joint3: 0.35353
+    idx21_arm_l_joint1: 0.99374
+    idx22_arm_l_joint2: -0.94907
+    idx23_arm_l_joint3: -1.96543
+    idx24_arm_l_joint4: -2.34738
+    idx25_arm_l_joint5: -0.00702
+    idx26_arm_l_joint6: 0.00068
+    idx27_arm_l_joint7: -0.00855
+    idx61_arm_r_joint1: -1.08116
+    idx62_arm_r_joint2: -0.90292
+    idx63_arm_r_joint3: 1.96277
+    idx64_arm_r_joint4: -2.3469
+    idx65_arm_r_joint5: -0.00073
+    idx66_arm_r_joint6: 0.00771
+    idx67_arm_r_joint7: 0.04453
+  source: head_yaw+0.60
+- T:
+  - - -0.598267
+    - -0.568906
+    - 0.56429
+    - 0.282094
+  - - -0.801255
+    - 0.417521
+    - -0.428564
+    - -0.052172
+  - - 0.008209
+    - -0.708536
+    - -0.705627
+    - 1.488573
+  - - 0.0
+    - 0.0
+    - 0.0
+    - 1.0
+  intrinsics:
+  - 305.5
+  - 305.44
+  - 310.6
+  - 200.6
+  size:
+  - 621
+  - 395
+  joints:
+    idx01_body_joint1: -0.68989
+    idx02_body_joint2: 1.56029
+    idx03_body_joint3: -0.86417
+    idx04_body_joint4: 0.0
+    idx05_body_joint5: 0.0
+    idx11_head_joint1: -0.59954
+    idx12_head_joint2: 0.0
+    idx13_head_joint3: 0.35353
+    idx21_arm_l_joint1: 0.99374
+    idx22_arm_l_joint2: -0.94906
+    idx23_arm_l_joint3: -1.96542
+    idx24_arm_l_joint4: -2.34738
+    idx25_arm_l_joint5: -0.007
+    idx26_arm_l_joint6: 0.00062
+    idx27_arm_l_joint7: -0.00782
+    idx61_arm_r_joint1: -1.08115
+    idx62_arm_r_joint2: -0.90333
+    idx63_arm_r_joint3: 1.96255
+    idx64_arm_r_joint4: -2.34685
+    idx65_arm_r_joint5: -0.00087
+    idx66_arm_r_joint6: 0.00793
+    idx67_arm_r_joint7: 0.04425
+  source: head_yaw-0.60

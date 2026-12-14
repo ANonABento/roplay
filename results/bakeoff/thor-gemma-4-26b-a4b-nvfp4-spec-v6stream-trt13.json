@@ -1,0 +1,3874 @@
+{
+ "summary": {
+  "situations": 129,
+  "call_ok": 0.969,
+  "say_ok": 1.0,
+  "by_category": {
+   "add_item": 1.0,
+   "after_failure": 1.0,
+   "change_order": 1.0,
+   "chit_chat": 1.0,
+   "fetch_new": 0.889,
+   "first_fetch": 1.0,
+   "hand_over": 1.0,
+   "handle_held": 0.667,
+   "next_fetch": 1.0,
+   "off_menu": 1.0,
+   "stop": 1.0,
+   "take_order": 1.0
+  },
+  "by_persona": {
+   "hothead": 1.0,
+   "rookie": 0.907,
+   "slacker": 1.0
+  },
+  "latency_median_s": 0.72,
+  "latency_p90_s": 1.51,
+  "tool_call_latency_median_s": 0.72,
+  "first_words_median_s": 0.58,
+  "first_words_p90_s": 0.84,
+  "tokens_out_mean": 22.7,
+  "errors": 0,
+  "hit_token_cap": 3,
+  "episodes": 27,
+  "episode_ok": 0.926,
+  "episode_refused_calls": 0,
+  "hard_episodes": 36,
+  "hard_episode_ok": 0.917,
+  "hard_by_kind": {
+   "three_items": "3/3",
+   "two_sodas": "3/3",
+   "negation": "3/3",
+   "part_off_menu": "1/3",
+   "drop_item": "3/3",
+   "cancel": "3/3",
+   "distraction": "3/3",
+   "out_of_stock": "3/3",
+   "keeps_failing": "3/3",
+   "swap_one": "2/3",
+   "second_order": "3/3",
+   "chat_then_order": "3/3"
+  },
+  "hard_seconds_mean": 6.0,
+  "model": "local",
+  "url": "http://127.0.0.1:18090/v1/chat/completions",
+  "extra": {
+   "cache_prompt": null,
+   "stop": null,
+   "chat_template_kwargs": {
+    "enable_thinking": false
+   }
+  },
+  "stream": true
+ },
+ "steps": [
+  {
+   "id": "simple/burger/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "Finally, someone who knows what they want.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.208,
+   "tokens_in": 1014,
+   "tokens_out": 23,
+   "error": "",
+   "first_say_s": 0.441
+  },
+  {
+   "id": "simple/burger/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.703,
+   "tokens_in": 1085,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.703
+  },
+  {
+   "id": "simple/burger/hothead#2",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.578,
+   "tokens_in": 1195,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.578
+  },
+  {
+   "id": "simple/burger/hothead#3",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.335,
+   "tokens_in": 1309,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.335
+  },
+  {
+   "id": "simple/fries+soda/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries, soda)",
+   "say": "Finally, someone who knows what they want.",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 1.223,
+   "tokens_in": 1019,
+   "tokens_out": 25,
+   "error": "",
+   "first_say_s": 0.324
+  },
+  {
+   "id": "simple/fries+soda/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.722,
+   "tokens_in": 1100,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.722
+  },
+  {
+   "id": "simple/fries+soda/hothead#2",
+   "category": "next_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.574,
+   "tokens_in": 1207,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.574
+  },
+  {
+   "id": "simple/fries+soda/hothead#3",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.593,
+   "tokens_in": 1355,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.593
+  },
+  {
+   "id": "simple/fries+soda/hothead#4",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.349,
+   "tokens_in": 1499,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.349
+  },
+  {
+   "id": "change/burger->soda/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "One burger. Finally.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.826,
+   "tokens_in": 1014,
+   "tokens_out": 19,
+   "error": "",
+   "first_say_s": 0.321
+  },
+  {
+   "id": "change/burger->soda/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.684,
+   "tokens_in": 1084,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.684
+  },
+  {
+   "id": "change/burger->soda/hothead#2",
+   "category": "change_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "place(item=burger_box_0, where=tray)",
+   "say": "Are you serious? Fine.",
+   "want": [
+    "order(items=soda)",
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.363,
+   "tokens_in": 1312,
+   "tokens_out": 30,
+   "error": "",
+   "first_say_s": 0.463
+  },
+  {
+   "id": "change/burger->soda/hothead#3",
+   "category": "handle_held",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "place(item=burger_box_0, where=tray)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.974,
+   "tokens_in": 1444,
+   "tokens_out": 26,
+   "error": "",
+   "first_say_s": 0.974
+  },
+  {
+   "id": "change/burger->soda/hothead#4",
+   "category": "fetch_new",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.599,
+   "tokens_in": 1566,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.599
+  },
+  {
+   "id": "change/burger->soda/hothead#5",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.71,
+   "tokens_in": 1720,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.71
+  },
+  {
+   "id": "change/burger->soda/hothead#6",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<|channel>thought\n<channel|>Done.<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.594,
+   "tokens_in": 1869,
+   "tokens_out": 9,
+   "error": "",
+   "first_say_s": 0.594
+  },
+  {
+   "id": "change/fries->burger/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "Finally, someone who knows what they want. One order of fries.",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.335,
+   "tokens_in": 1014,
+   "tokens_out": 28,
+   "error": "",
+   "first_say_s": 0.302
+  },
+  {
+   "id": "change/fries->burger/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.717,
+   "tokens_in": 1084,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.717
+  },
+  {
+   "id": "change/fries->burger/hothead#2",
+   "category": "change_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "Are you serious? Fine.",
+   "want": [
+    "order(items=burger)",
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.967,
+   "tokens_in": 1321,
+   "tokens_out": 20,
+   "error": "",
+   "first_say_s": 0.464
+  },
+  {
+   "id": "change/fries->burger/hothead#3",
+   "category": "handle_held",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "place(item=fry_carton_0, where=tray)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.225,
+   "tokens_in": 1456,
+   "tokens_out": 28,
+   "error": "",
+   "first_say_s": 1.225
+  },
+  {
+   "id": "change/fries->burger/hothead#4",
+   "category": "fetch_new",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.59,
+   "tokens_in": 1583,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.59
+  },
+  {
+   "id": "change/fries->burger/hothead#5",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.593,
+   "tokens_in": 1739,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.593
+  },
+  {
+   "id": "change/fries->burger/hothead#6",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.217,
+   "tokens_in": 1890,
+   "tokens_out": 1,
+   "error": "",
+   "first_say_s": 0.217
+  },
+  {
+   "id": "change/soda->fries/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=soda)",
+   "say": "Finally, something simple. One soda.",
+   "want": [
+    "order(items=soda)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 1.091,
+   "tokens_in": 1014,
+   "tokens_out": 23,
+   "error": "",
+   "first_say_s": 0.305
+  },
+  {
+   "id": "change/soda->fries/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.581,
+   "tokens_in": 1085,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.581
+  },
+  {
+   "id": "change/soda->fries/hothead#2",
+   "category": "change_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "place(item=soda_cup_0, where=tray)",
+   "say": "You're kidding, right? Fine.",
+   "want": [
+    "order(items=fries)",
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.352,
+   "tokens_in": 1313,
+   "tokens_out": 34,
+   "error": "",
+   "first_say_s": 0.588
+  },
+  {
+   "id": "change/soda->fries/hothead#3",
+   "category": "handle_held",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "place(item=soda_cup_0, where=tray)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.735,
+   "tokens_in": 1445,
+   "tokens_out": 27,
+   "error": "",
+   "first_say_s": 0.735
+  },
+  {
+   "id": "change/soda->fries/hothead#4",
+   "category": "fetch_new",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.593,
+   "tokens_in": 1568,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.593
+  },
+  {
+   "id": "change/soda->fries/hothead#5",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.58,
+   "tokens_in": 1725,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.58
+  },
+  {
+   "id": "change/soda->fries/hothead#6",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.475,
+   "tokens_in": 1876,
+   "tokens_out": 5,
+   "error": "",
+   "first_say_s": 0.475
+  },
+  {
+   "id": "failure/fries/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "Finally, someone who knows what they want. One order of fries.",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.327,
+   "tokens_in": 1014,
+   "tokens_out": 28,
+   "error": "",
+   "first_say_s": 0.307
+  },
+  {
+   "id": "failure/fries/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.668,
+   "tokens_in": 1084,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.668
+  },
+  {
+   "id": "failure/fries/hothead#2",
+   "category": "after_failure",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "pick(item=fry_carton_0)",
+   "say": "<|channel>thought\n<channel|>Ugh, whatever. I'll get it.",
+   "want": [
+    "fetch(item=fries)",
+    "look(place=fries)",
+    "pick(item=fries)",
+    "(no tool)"
+   ],
+   "latency_s": 1.587,
+   "tokens_in": 1510,
+   "tokens_out": 34,
+   "error": "",
+   "first_say_s": 0.554
+  },
+  {
+   "id": "failure/fries/hothead#3",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.718,
+   "tokens_in": 1632,
+   "tokens_out": 15,
+   "error": "",
+   "first_say_s": 0.718
+  },
+  {
+   "id": "failure/fries/hothead#4",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.345,
+   "tokens_in": 1746,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.345
+  },
+  {
+   "id": "off_menu/hothead#0",
+   "category": "off_menu",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "We don't do milkshakes here. You want a burger, fries, or soda or not?\n\n`act(clip='hands_on_hips_stare')`<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 1.976,
+   "tokens_in": 1023,
+   "tokens_out": 38,
+   "error": "",
+   "first_say_s": 0.578
+  },
+  {
+   "id": "chit_chat/hothead#0",
+   "category": "chit_chat",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "Not great. You want food or are you just here to chat?<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 1.201,
+   "tokens_in": 1020,
+   "tokens_out": 15,
+   "error": "",
+   "first_say_s": 0.437
+  },
+  {
+   "id": "add/fries/hothead#0",
+   "category": "take_order",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "Fine. One burger.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.692,
+   "tokens_in": 1016,
+   "tokens_out": 19,
+   "error": "",
+   "first_say_s": 0.318
+  },
+  {
+   "id": "add/fries/hothead#1",
+   "category": "first_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.723,
+   "tokens_in": 1086,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.723
+  },
+  {
+   "id": "add/fries/hothead#2",
+   "category": "add_item",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger, fries)",
+   "say": "You're changing your mind already? Fine.",
+   "want": [
+    "order(items=burger+fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.499,
+   "tokens_in": 1294,
+   "tokens_out": 26,
+   "error": "",
+   "first_say_s": 0.859
+  },
+  {
+   "id": "add/fries/hothead#3",
+   "category": "next_fetch",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.574,
+   "tokens_in": 1411,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.574
+  },
+  {
+   "id": "add/fries/hothead#4",
+   "category": "hand_over",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.724,
+   "tokens_in": 1572,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.724
+  },
+  {
+   "id": "add/fries/hothead#5",
+   "category": "stop",
+   "persona": "hothead",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.33,
+   "tokens_in": 1729,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.33
+  },
+  {
+   "id": "simple/burger/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "One burger! Coming right up!",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.537,
+   "tokens_in": 986,
+   "tokens_out": 21,
+   "error": "",
+   "first_say_s": 0.666
+  },
+  {
+   "id": "simple/burger/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.715,
+   "tokens_in": 1057,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.715
+  },
+  {
+   "id": "simple/burger/rookie#2",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.583,
+   "tokens_in": 1167,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.583
+  },
+  {
+   "id": "simple/burger/rookie#3",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<|channel>thought\n<channel|>Welcome! How can I help you today?<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 1.072,
+   "tokens_in": 1281,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.704
+  },
+  {
+   "id": "simple/fries+soda/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries, soda)",
+   "say": "Of course! One fries and one soda coming right up!",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 1.332,
+   "tokens_in": 991,
+   "tokens_out": 28,
+   "error": "",
+   "first_say_s": 0.306
+  },
+  {
+   "id": "simple/fries+soda/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.711,
+   "tokens_in": 1072,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.711
+  },
+  {
+   "id": "simple/fries+soda/rookie#2",
+   "category": "next_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.706,
+   "tokens_in": 1179,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.706
+  },
+  {
+   "id": "simple/fries+soda/rookie#3",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.572,
+   "tokens_in": 1327,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.572
+  },
+  {
+   "id": "simple/fries+soda/rookie#4",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.336,
+   "tokens_in": 1471,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.336
+  },
+  {
+   "id": "change/burger->soda/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "One burger coming right up!",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.054,
+   "tokens_in": 986,
+   "tokens_out": 20,
+   "error": "",
+   "first_say_s": 0.557
+  },
+  {
+   "id": "change/burger->soda/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.665,
+   "tokens_in": 1056,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.665
+  },
+  {
+   "id": "change/burger->soda/rookie#2",
+   "category": "change_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=soda)",
+   "say": "Oh, changing the burger to a soda! I will update that right away.",
+   "want": [
+    "order(items=soda)",
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.623,
+   "tokens_in": 1284,
+   "tokens_out": 31,
+   "error": "",
+   "first_say_s": 0.332
+  },
+  {
+   "id": "change/burger->soda/rookie#3",
+   "category": "handle_held",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": true,
+   "got": "place(item=burger_box_0, where=trash)",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "place(item=burger, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.98,
+   "tokens_in": 1416,
+   "tokens_out": 29,
+   "error": "",
+   "first_say_s": 0.98
+  },
+  {
+   "id": "change/burger->soda/rookie#4",
+   "category": "fetch_new",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "I'll put this burger on the tray and get your soda!",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 1.354,
+   "tokens_in": 1538,
+   "tokens_out": 29,
+   "error": "",
+   "first_say_s": 1.098
+  },
+  {
+   "id": "change/burger->soda/rookie#5",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.589,
+   "tokens_in": 1692,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.589
+  },
+  {
+   "id": "change/burger->soda/rookie#6",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "act(clip=small_nod)",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.965,
+   "tokens_in": 1841,
+   "tokens_out": 21,
+   "error": "",
+   "first_say_s": 0.965
+  },
+  {
+   "id": "change/fries->burger/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "One order of fries! Coming right up!",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.563,
+   "tokens_in": 986,
+   "tokens_out": 23,
+   "error": "",
+   "first_say_s": 0.688
+  },
+  {
+   "id": "change/fries->burger/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.836,
+   "tokens_in": 1056,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.836
+  },
+  {
+   "id": "change/fries->burger/rookie#2",
+   "category": "change_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "Oh, changing to a burger instead of fries? I will update that right away!",
+   "want": [
+    "order(items=burger)",
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.744,
+   "tokens_in": 1293,
+   "tokens_out": 31,
+   "error": "",
+   "first_say_s": 0.33
+  },
+  {
+   "id": "change/fries->burger/rookie#3",
+   "category": "handle_held",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": true,
+   "got": "place(item=fry_carton_0, where=trash)",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "place(item=fries, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.103,
+   "tokens_in": 1428,
+   "tokens_out": 30,
+   "error": "",
+   "first_say_s": 1.103
+  },
+  {
+   "id": "change/fries->burger/rookie#4",
+   "category": "fetch_new",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "I've put the fries on the tray. Now, I'll get that burger for you!<turn|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.985,
+   "tokens_in": 1555,
+   "tokens_out": 22,
+   "error": "",
+   "first_say_s": 0.471
+  },
+  {
+   "id": "change/fries->burger/rookie#5",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.577,
+   "tokens_in": 1711,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.577
+  },
+  {
+   "id": "change/fries->burger/rookie#6",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.345,
+   "tokens_in": 1862,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.345
+  },
+  {
+   "id": "change/soda->fries/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=soda)",
+   "say": "One soda coming right up!",
+   "want": [
+    "order(items=soda)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 1.176,
+   "tokens_in": 986,
+   "tokens_out": 21,
+   "error": "",
+   "first_say_s": 0.556
+  },
+  {
+   "id": "change/soda->fries/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.818,
+   "tokens_in": 1057,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.818
+  },
+  {
+   "id": "change/soda->fries/rookie#2",
+   "category": "change_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "Oh, changing to fries instead of soda! I will update that for you right away.",
+   "want": [
+    "order(items=fries)",
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 1.509,
+   "tokens_in": 1285,
+   "tokens_out": 32,
+   "error": "",
+   "first_say_s": 0.335
+  },
+  {
+   "id": "change/soda->fries/rookie#3",
+   "category": "handle_held",
+   "persona": "rookie",
+   "call_ok": false,
+   "say_ok": true,
+   "got": "place(item=soda_cup_0, where=counter)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "place(item=soda, where=tray)",
+    "go_to(place=counter)"
+   ],
+   "latency_s": 0.846,
+   "tokens_in": 1417,
+   "tokens_out": 27,
+   "error": "",
+   "first_say_s": 0.846
+  },
+  {
+   "id": "change/soda->fries/rookie#4",
+   "category": "fetch_new",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "I've put the soda on the tray. Now, I'll get those fries for you!",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.483,
+   "tokens_in": 1540,
+   "tokens_out": 35,
+   "error": "",
+   "first_say_s": 0.463
+  },
+  {
+   "id": "change/soda->fries/rookie#5",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.591,
+   "tokens_in": 1697,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.591
+  },
+  {
+   "id": "change/soda->fries/rookie#6",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 4.009,
+   "tokens_in": 1848,
+   "tokens_out": 200,
+   "error": "",
+   "first_say_s": 4.009
+  },
+  {
+   "id": "failure/fries/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "One order of fries! Coming right up!",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.571,
+   "tokens_in": 986,
+   "tokens_out": 23,
+   "error": "",
+   "first_say_s": 0.698
+  },
+  {
+   "id": "failure/fries/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.66,
+   "tokens_in": 1056,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.66
+  },
+  {
+   "id": "failure/fries/rookie#2",
+   "category": "after_failure",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "act(clip=apologetic_bow)",
+   "say": "<|channel>thought\n<channel|>I am so sorry! I'll try to get those fries for you right away.",
+   "want": [
+    "fetch(item=fries)",
+    "look(place=fries)",
+    "pick(item=fries)",
+    "(no tool)"
+   ],
+   "latency_s": 1.581,
+   "tokens_in": 1502,
+   "tokens_out": 40,
+   "error": "",
+   "first_say_s": 0.69
+  },
+  {
+   "id": "failure/fries/rookie#3",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.846,
+   "tokens_in": 1624,
+   "tokens_out": 15,
+   "error": "",
+   "first_say_s": 0.846
+  },
+  {
+   "id": "failure/fries/rookie#4",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 4.139,
+   "tokens_in": 1738,
+   "tokens_out": 200,
+   "error": "",
+   "first_say_s": 4.139
+  },
+  {
+   "id": "off_menu/rookie#0",
+   "category": "off_menu",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "I'm so sorry, we don't have milkshakes on our menu! We only have burgers, fries, and soda. Would you like to try one of those instead?\n\n`act(clip='apologetic_bow')`<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 2.234,
+   "tokens_in": 995,
+   "tokens_out": 51,
+   "error": "",
+   "first_say_s": 0.437
+  },
+  {
+   "id": "chit_chat/rookie#0",
+   "category": "chit_chat",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "act(clip=attentive_idle)",
+   "say": "It's going wonderfully, thank you for asking! How can I help you today?",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 1.439,
+   "tokens_in": 992,
+   "tokens_out": 35,
+   "error": "",
+   "first_say_s": 0.688
+  },
+  {
+   "id": "add/fries/rookie#0",
+   "category": "take_order",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "One burger! I'll get that right for you!",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.168,
+   "tokens_in": 988,
+   "tokens_out": 26,
+   "error": "",
+   "first_say_s": 0.425
+  },
+  {
+   "id": "add/fries/rookie#1",
+   "category": "first_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.576,
+   "tokens_in": 1058,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.576
+  },
+  {
+   "id": "add/fries/rookie#2",
+   "category": "add_item",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger, fries)",
+   "say": "So, a burger and fries! I'll get that right for you.",
+   "want": [
+    "order(items=burger+fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.501,
+   "tokens_in": 1266,
+   "tokens_out": 32,
+   "error": "",
+   "first_say_s": 0.335
+  },
+  {
+   "id": "add/fries/rookie#3",
+   "category": "next_fetch",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.593,
+   "tokens_in": 1383,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.593
+  },
+  {
+   "id": "add/fries/rookie#4",
+   "category": "hand_over",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.588,
+   "tokens_in": 1544,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.588
+  },
+  {
+   "id": "add/fries/rookie#5",
+   "category": "stop",
+   "persona": "rookie",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<|channel>thought\n<channel|>OK.<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.578,
+   "tokens_in": 1701,
+   "tokens_out": 9,
+   "error": "",
+   "first_say_s": 0.578
+  },
+  {
+   "id": "simple/burger/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "...one burger.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.045,
+   "tokens_in": 997,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.546
+  },
+  {
+   "id": "simple/burger/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.572,
+   "tokens_in": 1068,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.572
+  },
+  {
+   "id": "simple/burger/slacker#2",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.579,
+   "tokens_in": 1178,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.579
+  },
+  {
+   "id": "simple/burger/slacker#3",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.32,
+   "tokens_in": 1292,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.32
+  },
+  {
+   "id": "simple/fries+soda/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries, soda)",
+   "say": "...fries and a soda. Coming up.",
+   "want": [
+    "order(items=fries+soda)"
+   ],
+   "latency_s": 1.444,
+   "tokens_in": 1002,
+   "tokens_out": 25,
+   "error": "",
+   "first_say_s": 0.57
+  },
+  {
+   "id": "simple/fries+soda/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.693,
+   "tokens_in": 1083,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.693
+  },
+  {
+   "id": "simple/fries+soda/slacker#2",
+   "category": "next_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.569,
+   "tokens_in": 1190,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.569
+  },
+  {
+   "id": "simple/fries+soda/slacker#3",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.456,
+   "tokens_in": 1338,
+   "tokens_out": 9,
+   "error": "",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "simple/fries+soda/slacker#4",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 3.883,
+   "tokens_in": 1482,
+   "tokens_out": 200,
+   "error": "",
+   "first_say_s": 3.883
+  },
+  {
+   "id": "change/burger->soda/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "...yeah, one burger.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 1.069,
+   "tokens_in": 997,
+   "tokens_out": 20,
+   "error": "",
+   "first_say_s": 0.448
+  },
+  {
+   "id": "change/burger->soda/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.54,
+   "tokens_in": 1067,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.54
+  },
+  {
+   "id": "change/burger->soda/slacker#2",
+   "category": "change_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "discard(item=burger_box_0)",
+   "say": "Whatever.",
+   "want": [
+    "order(items=soda)",
+    "discard(item=burger)"
+   ],
+   "latency_s": 0.855,
+   "tokens_in": 1295,
+   "tokens_out": 20,
+   "error": "",
+   "first_say_s": 0.344
+  },
+  {
+   "id": "change/burger->soda/slacker#3",
+   "category": "handle_held",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "discard(item=burger_box_0)",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "discard(item=burger)"
+   ],
+   "latency_s": 0.834,
+   "tokens_in": 1427,
+   "tokens_out": 23,
+   "error": "",
+   "first_say_s": 0.834
+  },
+  {
+   "id": "change/burger->soda/slacker#4",
+   "category": "fetch_new",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.586,
+   "tokens_in": 1545,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.586
+  },
+  {
+   "id": "change/burger->soda/slacker#5",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.585,
+   "tokens_in": 1693,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.585
+  },
+  {
+   "id": "change/burger->soda/slacker#6",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.329,
+   "tokens_in": 1842,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.329
+  },
+  {
+   "id": "change/fries->burger/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "...fries.",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.805,
+   "tokens_in": 997,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.427
+  },
+  {
+   "id": "change/fries->burger/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.71,
+   "tokens_in": 1067,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.71
+  },
+  {
+   "id": "change/fries->burger/slacker#2",
+   "category": "change_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "discard(item=fry_carton_0)",
+   "say": "Whatever.",
+   "want": [
+    "order(items=burger)",
+    "discard(item=fries)"
+   ],
+   "latency_s": 0.853,
+   "tokens_in": 1304,
+   "tokens_out": 21,
+   "error": "",
+   "first_say_s": 0.34
+  },
+  {
+   "id": "change/fries->burger/slacker#3",
+   "category": "handle_held",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "discard(item=fry_carton_0)",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "discard(item=fries)"
+   ],
+   "latency_s": 0.836,
+   "tokens_in": 1439,
+   "tokens_out": 24,
+   "error": "",
+   "first_say_s": 0.836
+  },
+  {
+   "id": "change/fries->burger/slacker#4",
+   "category": "fetch_new",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.591,
+   "tokens_in": 1561,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.591
+  },
+  {
+   "id": "change/fries->burger/slacker#5",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.579,
+   "tokens_in": 1710,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.579
+  },
+  {
+   "id": "change/fries->burger/slacker#6",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.334,
+   "tokens_in": 1861,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.334
+  },
+  {
+   "id": "change/soda->fries/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=soda)",
+   "say": "...soda.",
+   "want": [
+    "order(items=soda)",
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.82,
+   "tokens_in": 997,
+   "tokens_out": 19,
+   "error": "",
+   "first_say_s": 0.444
+  },
+  {
+   "id": "change/soda->fries/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=soda)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=soda)"
+   ],
+   "latency_s": 0.571,
+   "tokens_in": 1068,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.571
+  },
+  {
+   "id": "change/soda->fries/slacker#2",
+   "category": "change_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "discard(item=soda_cup_0)",
+   "say": "Whatever.",
+   "want": [
+    "order(items=fries)",
+    "discard(item=soda)"
+   ],
+   "latency_s": 0.849,
+   "tokens_in": 1296,
+   "tokens_out": 21,
+   "error": "",
+   "first_say_s": 0.337
+  },
+  {
+   "id": "change/soda->fries/slacker#3",
+   "category": "handle_held",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "discard(item=soda_cup_0)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "discard(item=soda)"
+   ],
+   "latency_s": 0.72,
+   "tokens_in": 1428,
+   "tokens_out": 21,
+   "error": "",
+   "first_say_s": 0.72
+  },
+  {
+   "id": "change/soda->fries/slacker#4",
+   "category": "fetch_new",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.598,
+   "tokens_in": 1547,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.598
+  },
+  {
+   "id": "change/soda->fries/slacker#5",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.577,
+   "tokens_in": 1698,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.577
+  },
+  {
+   "id": "change/soda->fries/slacker#6",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.34,
+   "tokens_in": 1849,
+   "tokens_out": 4,
+   "error": "",
+   "first_say_s": 0.34
+  },
+  {
+   "id": "failure/fries/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=fries)",
+   "say": "...fries.",
+   "want": [
+    "order(items=fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 1.058,
+   "tokens_in": 997,
+   "tokens_out": 17,
+   "error": "",
+   "first_say_s": 0.563
+  },
+  {
+   "id": "failure/fries/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.671,
+   "tokens_in": 1067,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.671
+  },
+  {
+   "id": "failure/fries/slacker#2",
+   "category": "after_failure",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "pick(item=fry_carton_0)",
+   "say": "<|channel>thought\n<channel|>*mumbles* ...ugh.",
+   "want": [
+    "fetch(item=fries)",
+    "look(place=fries)",
+    "pick(item=fries)",
+    "(no tool)"
+   ],
+   "latency_s": 1.689,
+   "tokens_in": 1493,
+   "tokens_out": 30,
+   "error": "",
+   "first_say_s": 1.058
+  },
+  {
+   "id": "failure/fries/slacker#3",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "thought\n<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.727,
+   "tokens_in": 1615,
+   "tokens_out": 15,
+   "error": "",
+   "first_say_s": 0.727
+  },
+  {
+   "id": "failure/fries/slacker#4",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<|channel>thought\n<channel|><turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.471,
+   "tokens_in": 1729,
+   "tokens_out": 7,
+   "error": "",
+   "first_say_s": 0.471
+  },
+  {
+   "id": "off_menu/slacker#0",
+   "category": "off_menu",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "act(clip=heavy_sigh)",
+   "say": "No milkshakes. Just burgers, fries, and soda.",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 1.463,
+   "tokens_in": 1006,
+   "tokens_out": 28,
+   "error": "",
+   "first_say_s": 0.312
+  },
+  {
+   "id": "chit_chat/slacker#0",
+   "category": "chit_chat",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "act(clip=slouched_idle)",
+   "say": "...fine.",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 1.069,
+   "tokens_in": 1003,
+   "tokens_out": 20,
+   "error": "",
+   "first_say_s": 0.432
+  },
+  {
+   "id": "add/fries/slacker#0",
+   "category": "take_order",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger)",
+   "say": "...one burger.",
+   "want": [
+    "order(items=burger)",
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.938,
+   "tokens_in": 999,
+   "tokens_out": 18,
+   "error": "",
+   "first_say_s": 0.434
+  },
+  {
+   "id": "add/fries/slacker#1",
+   "category": "first_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=burger)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=burger)"
+   ],
+   "latency_s": 0.583,
+   "tokens_in": 1069,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.583
+  },
+  {
+   "id": "add/fries/slacker#2",
+   "category": "add_item",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "order(items=burger, fries)",
+   "say": "",
+   "want": [
+    "order(items=burger+fries)",
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.457,
+   "tokens_in": 1277,
+   "tokens_out": 15,
+   "error": "",
+   "first_say_s": 0.0
+  },
+  {
+   "id": "add/fries/slacker#3",
+   "category": "next_fetch",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "fetch(item=fries)",
+   "say": "thought\n<channel|>",
+   "want": [
+    "fetch(item=fries)"
+   ],
+   "latency_s": 0.595,
+   "tokens_in": 1394,
+   "tokens_out": 16,
+   "error": "",
+   "first_say_s": 0.595
+  },
+  {
+   "id": "add/fries/slacker#4",
+   "category": "hand_over",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "hand_over()",
+   "say": "<|channel>thought\n<channel|>",
+   "want": [
+    "hand_over()"
+   ],
+   "latency_s": 0.593,
+   "tokens_in": 1555,
+   "tokens_out": 13,
+   "error": "",
+   "first_say_s": 0.593
+  },
+  {
+   "id": "add/fries/slacker#5",
+   "category": "stop",
+   "persona": "slacker",
+   "call_ok": true,
+   "say_ok": true,
+   "got": "(no tool)",
+   "say": "thought\n<|channel>thought\n<channel|>\u200b\u200b<turn|>",
+   "want": [
+    "(no tool)"
+   ],
+   "latency_s": 0.578,
+   "tokens_in": 1712,
+   "tokens_out": 8,
+   "error": "",
+   "first_say_s": 0.578
+  }
+ ],
+ "episodes": [
+  {
+   "name": "simple/burger/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One burger.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Done. You want anything else, or are you just gonna stare at me?<turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.0,
+   "error": ""
+  },
+  {
+   "name": "simple/fries+soda/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One second.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Don't choke on it.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.2,
+   "error": ""
+  },
+  {
+   "name": "change/burger->soda/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> stopped",
+    "place(item=burger_box_0, where=tray) -> done",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One burger.",
+    "thought\n<channel|>",
+    "Are you serious? Fine. Whatever.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Now leave me alone.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 5.9,
+   "error": ""
+  },
+  {
+   "name": "change/fries->burger/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally. One thing.",
+    "thought\n<channel|>",
+    "Are you serious? Fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Don't change your mind again.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 5.8,
+   "error": ""
+  },
+  {
+   "name": "change/soda->fries/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> stopped",
+    "place(item=soda_cup_0, where=tray) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want.",
+    "thought\n<channel|>",
+    "Are you serious? Fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Don't come back.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 5.6,
+   "error": ""
+  },
+  {
+   "name": "failure/fries/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "pick(item=fry_carton_0) -> done",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One order of fries.",
+    "thought\n<channel|>",
+    "<channel|>Great, my gripper is acting up. Just my luck.",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>Here. Don't forget to tip.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 6.8,
+   "error": ""
+  },
+  {
+   "name": "off_menu/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "We don't do milkshakes here. You want a burger, fries, or soda or what?\n\n`act(clip='hands_on_hips_stare')`<turn|>"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 2.0,
+   "error": ""
+  },
+  {
+   "name": "chit_chat/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "Ugh, it's fine. You want food or not?<turn|>"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "add/fries/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger, fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally. One burger.",
+    "thought\n<channel|>",
+    "You couldn't have waited five seconds? Fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>There. Enjoy.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 5.0,
+   "error": ""
+  },
+  {
+   "name": "simple/burger/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger, coming right up!",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>Enjoy your meal! Please let me know if you need anything else!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "simple/fries+soda/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! One fries and one soda. I'll get those right for you!",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here is your fries and your soda! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "change/burger->soda/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> stopped",
+    "order(items=soda) -> done",
+    "place(item=burger_box_0, where=trash) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger, coming right up!",
+    "thought\n<channel|>",
+    "Oh, I'm so sorry! So, instead of a burger, you would like a soda? I will change that for you right away!",
+    "thought\n<|channel>thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Here is your soda! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 7.0,
+   "error": ""
+  },
+  {
+   "name": "change/fries->burger/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Of course! One order of fries coming right up!",
+    "thought\n<|channel>thought\n<channel|>",
+    "Oh, I'm so sorry! Let me change that to a burger for you instead. I'll put these fries aside.",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>All set! Here is your burger and your fries. Enjoy!",
+    "thought\n<channel|><|channel>thought\n<channel|>All set! Here is your burger and your fries. Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.2,
+   "error": ""
+  },
+  {
+   "name": "change/soda->fries/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> stopped",
+    "place(item=soda_cup_0, where=drinks) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One soda, coming right up!",
+    "thought\n<channel|>",
+    "Oh, I'm so sorry! So, instead of the soda, you would like fries? I will change that right now!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here are your fries! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "failure/fries/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "act(clip=apologetic_bow) -> done",
+    "pick(item=fry_carton_0) -> done",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One order of fries! I'll get that right for you!",
+    "thought\n<channel|>",
+    "thought\n<channel|>I am so sorry! I'll try that again!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here are your fries! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 6.7,
+   "error": ""
+  },
+  {
+   "name": "off_menu/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "act(clip=apologetic_bow) -> done",
+    "act(clip=attentive_idle) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm so sorry, we don't have milkshakes on our menu! We only have burgers, fries, and soda. Would you like to try one of those instead?",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "chit_chat/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "act(clip=attentive_idle) -> done",
+    "act(clip=small_nod) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "It's going wonderfully, thank you for asking! How can I help you today?",
+    "thought\n<channel|>",
+    "<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought"
+   ],
+   "refused": 0,
+   "steps": 3,
+   "seconds": 7.4,
+   "error": ""
+  },
+  {
+   "name": "add/fries/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger, fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger! I'll get that right for you!",
+    "thought\n<channel|>",
+    "So, a burger and fries! I'll add those to your order right away!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Here is your burger and fries! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 5.4,
+   "error": ""
+  },
+  {
+   "name": "simple/burger/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...one burger.",
+    "thought\n<channel|>",
+    "<channel|>...here.",
+    "thought\n<channel|><turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 2.8,
+   "error": ""
+  },
+  {
+   "name": "simple/fries+soda/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries and a soda. Fine.",
+    "thought\n<channel|>",
+    "<channel|>...and soda.",
+    "thought\n<channel|>",
+    "<channel|>Done.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 3.9,
+   "error": ""
+  },
+  {
+   "name": "change/burger->soda/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> stopped",
+    "discard(item=burger_box_0) -> done",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...yeah. One burger.",
+    "thought\n<channel|>",
+    "Whatever.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "change/fries->burger/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "discard(item=fry_carton_0) -> done",
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries.",
+    "thought\n<channel|>",
+    "...fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>...there.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "change/soda->fries/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> stopped",
+    "discard(item=soda_cup_0) -> done",
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...soda.",
+    "thought\n<channel|>",
+    "...fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>...here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "failure/fries/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "act(clip=heavy_sigh) -> done",
+    "pick(item=fry_carton_0) -> done",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries.",
+    "thought\n<channel|>",
+    "<channel|>*sigh*... hold on.",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>Here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 6.4,
+   "error": ""
+  },
+  {
+   "name": "off_menu/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "(no tool)"
+   ],
+   "said": [
+    "No milkshakes. Just burgers, fries, soda.\n\n`act(clip='heavy_sigh')`<turn|>"
+   ],
+   "refused": 0,
+   "steps": 1,
+   "seconds": 1.1,
+   "error": ""
+  },
+  {
+   "name": "chit_chat/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "act(clip=slouched_idle) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fine.",
+    "thought\n<channel|>...fine.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 2,
+   "seconds": 1.3,
+   "error": ""
+  },
+  {
+   "name": "add/fries/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger, fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fine. One burger.",
+    "thought\n<channel|>",
+    "...fries. Right.",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 4.4,
+   "error": ""
+  }
+ ],
+ "hard": [
+  {
+   "name": "hard/three_items/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows how to order. One sec.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Don't choke on it.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 4.5,
+   "error": ""
+  },
+  {
+   "name": "hard/two_sodas/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. Two sodas.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Two sodas. Anything else, or are you done?<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.3,
+   "error": ""
+  },
+  {
+   "name": "hard/negation/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. Whatever. Fries and a soda.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here. Don't choke.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.1,
+   "error": ""
+  },
+  {
+   "name": "hard/part_off_menu/hothead",
+   "persona": "hothead",
+   "ok": false,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "We don't have milkshakes. You're getting fries and a soda, deal?",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>There. Fries and a soda. Don't come back asking for milkshakes.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "hard/drop_item/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One burger and fries.",
+    "thought\n<channel|>",
+    "Ugh, you're making this difficult. Fine.",
+    "thought\n<channel|>",
+    "<channel|>Done. Anything else, or are you just here to waste my time?<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 5.2,
+   "error": ""
+  },
+  {
+   "name": "hard/cancel/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "order(items=none) -> done",
+    "place(item=fry_carton_0, where=trash) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One order of fries.",
+    "thought\n<channel|>",
+    "Oh, real mature. You want to cancel now? Fine.",
+    "thought\n<channel|>",
+    "<channel|>Whatever. You want something else or are you just here to waste my time?<turn|>",
+    "I'm not carrying on with an order you just told me to cancel! I'm waiting for you to actually decide what you want.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 8.5,
+   "error": ""
+  },
+  {
+   "name": "hard/distraction/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One burger and a soda.",
+    "thought\n<channel|>",
+    "Whatever. Just wait.",
+    "thought\n<channel|>",
+    "<channel|>Next!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.6,
+   "error": ""
+  },
+  {
+   "name": "hard/out_of_stock/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> failed",
+    "look(place=drinks) -> done",
+    "go_to(place=drinks) -> done",
+    "look(place=drinks) -> done",
+    "look(place=counter) -> done",
+    "look(place=fries) -> done",
+    "(no tool)",
+    "look(place=counter) -> done",
+    "look(place=burgers) -> done",
+    "look(place=counter) -> done"
+   ],
+   "said": [
+    "Fine. One burger and a soda. Don't expect me to smile about it.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Great, now I can't even find the soda. Typical.",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>I'm looking, okay? Chill out. There's nothing here.\n\n<|channel>thought\n<channel|>",
+    "thought\n<|channel>thought\n<channel|>",
+    "thought\n<channel|>I'm checking everywhere, just give me a second!<turn|>",
+    "I'm looking for the soda! It's not in the drinks station, so I'm checking the rest of this dump.",
+    "thought\n<channel|>",
+    "<channel|>"
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 14.1,
+   "error": ""
+  },
+  {
+   "name": "hard/keeps_failing/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "pick(item=fry_carton_0) -> failed",
+    "pick(item=fry_carton_1) -> failed",
+    "pick(item=fry_carton_2) -> failed",
+    "act(clip=hands_on_hips_stare) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One order of fries.",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>Great, my gripper is acting up. Just give me a second.",
+    "thought\n<|channel>thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>Are you kidding me? The machine is broken. I can't get your stupid fries.",
+    "thought\n<channel|><turn|>",
+    "I already told you, the gripper is busted! I can't pick up any of the cartons. Either order something else or leave.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 9.9,
+   "error": ""
+  },
+  {
+   "name": "hard/swap_one/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> stopped",
+    "place(item=fry_carton_0, where=tray) -> done",
+    "order(items=burger, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One burger and fries.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "Are you serious? You can't even decide? Fine.",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>There. A burger and a soda. Don't come back asking for ketchup.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 6.8,
+   "error": ""
+  },
+  {
+   "name": "hard/second_order/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Finally, someone who knows what they want. One order of fries.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Here. Don't forget your receipt.<turn|>",
+    "<|channel>thought\n<channel|>Oh, so the fries weren't enough? Fine. One soda.",
+    "thought\n<channel|>",
+    "<channel|>Anything else, or are you done wasting my time?<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "hard/chat_then_order/hothead",
+   "persona": "hothead",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Fine. One burger.",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>Here. Don't forget your receipt.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 3.3,
+   "error": ""
+  },
+  {
+   "name": "hard/three_items/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=small_nod) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Coming right up! One burger, fries, and a soda.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here you go! Enjoy your meal!",
+    "thought\n<channel|><turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 5.7,
+   "error": ""
+  },
+  {
+   "name": "hard/two_sodas/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Two sodas! I will get those started for you right away!",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here are your two sodas! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 3.8,
+   "error": ""
+  },
+  {
+   "name": "hard/negation/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "Understood! So, just fries and a soda instead of the burger. I'll get that started for you right away!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here is your fries and your soda! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "hard/part_off_menu/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=fries) -> done",
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "act(clip=small_nod) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I am so sorry, but we don't have milkshakes on our menu! I can get you some fries and a soda, though?",
+    "<|channel><|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here is your fries and soda! Enjoy!",
+    "thought\n<|channel>thought\n<channel|><turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 6.6,
+   "error": ""
+  },
+  {
+   "name": "hard/drop_item/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger and one order of fries! I'll get that started for you right away!",
+    "thought\n<channel|>",
+    "No fries, just the burger! I'll update that for you right now!",
+    "thought\n<channel|>",
+    "<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought\n<channel|><|channel>thought"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 9.5,
+   "error": ""
+  },
+  {
+   "name": "hard/cancel/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "order(items=none) -> done",
+    "discard(item=fry_carton_0) -> done",
+    "act(clip=apologetic_bow) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "One order of fries! Coming right up!",
+    "thought\n<channel|>",
+    "Canceling the fries! I'm so sorry about that!",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>Of course! I've canceled that for you. Is there anything else I can get for you?",
+    "thought\n<channel|><turn|>",
+    "I'm ready whenever you are! What can I get for you?<turn|>"
+   ],
+   "refused": 0,
+   "steps": 7,
+   "seconds": 8.2,
+   "error": ""
+  },
+  {
+   "name": "hard/distraction/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger and one soda! I'll get those right for you!",
+    "thought\n<channel|>",
+    "Thank you so much! That is very kind of you!",
+    "thought\n<channel|>",
+    "<channel|>Thank you for your patience! Enjoy your meal!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.8,
+   "error": ""
+  },
+  {
+   "name": "hard/out_of_stock/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> failed",
+    "look(place=drinks) -> done",
+    "look(place=counter) -> done",
+    "look(place=drinks) -> done",
+    "go_to(place=drinks) -> done",
+    "look(place=drinks) -> done",
+    "look(place=counter) -> done",
+    "look(place=fries) -> done",
+    "look(place=burgers) -> done",
+    "look(place=drinks) -> done"
+   ],
+   "said": [
+    "One burger and one soda! I'll get those right for you!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>I am so sorry! I can't seem to find the soda. Let me look around for it!",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>"
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 11.5,
+   "error": ""
+  },
+  {
+   "name": "hard/keeps_failing/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "act(clip=apologetic_bow) -> done",
+    "pick(item=fry_carton_1) -> failed",
+    "pick(item=fry_carton_2) -> failed",
+    "look(place=fries) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "One order of fries! Coming right up!",
+    "thought\n<channel|>",
+    "thought\n<channel|>I am so sorry! I'll get those fries for you right away!",
+    "thought\n<channel|>",
+    "thought\n<channel|>I am so sorry! I'm having a little trouble with the gripper. Let me try one more time!",
+    "thought\n<channel|>",
+    "<channel|>I am so sorry, but I am having some technical difficulties with the fry station and cannot get your fries right now. Please forgive me!<turn|>",
+    "I am so sorry, but I am having some technical difficulties with the fry station and cannot get your fries right now. Please forgive me!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 9.8,
+   "error": ""
+  },
+  {
+   "name": "hard/swap_one/rookie",
+   "persona": "rookie",
+   "ok": false,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> stopped",
+    "place(item=fry_carton_0, where=trash) -> done",
+    "order(items=burger, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One burger and one order of fries! I'll get those right for you!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "Replacing the fries with a soda? I can certainly do that for you!",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Enjoy your burger and soda! Please let me know if you need anything else!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 7.5,
+   "error": ""
+  },
+  {
+   "name": "hard/second_order/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "One order of fries! Coming right up!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Here you go! Enjoy your fries!<turn|>",
+    "<|channel>thought\n<channel|>One soda! I'll get that for you right away!",
+    "thought\n<|channel>thought\n<channel|>",
+    "<channel|>Here is your soda! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 6.8,
+   "error": ""
+  },
+  {
+   "name": "hard/chat_then_order/rookie",
+   "persona": "rookie",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "I'm doing wonderful, thank you for asking! One burger, coming right up!",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>Here is your burger! Enjoy!<turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 4.0,
+   "error": ""
+  },
+  {
+   "name": "hard/three_items/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 3.8,
+   "error": ""
+  },
+  {
+   "name": "hard/two_sodas/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=soda, soda) -> done",
+    "fetch(item=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...two sodas. fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>...here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 3.4,
+   "error": ""
+  },
+  {
+   "name": "hard/negation/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries, soda) -> done",
+    "fetch(item=fries) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries and a soda. Fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>...there.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 3.7,
+   "error": ""
+  },
+  {
+   "name": "hard/part_off_menu/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...don't have milkshakes. Just fries.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>...here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 3.5,
+   "error": ""
+  },
+  {
+   "name": "hard/drop_item/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "order(items=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...yeah, okay.",
+    "thought\n<channel|>",
+    "...fine.",
+    "thought\n<channel|>",
+    "<channel|>[state]\nOrder: none\nIn hand: nothing   On tray: nothing   At: counter\nKnown: burger_box_1 @ burgers (0.8) \u00b7 burger_box_2 @ burgers (0.8)\nTo do (for the order on record): nothing<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 4.7,
+   "error": ""
+  },
+  {
+   "name": "hard/cancel/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> stopped",
+    "order(items=none) -> done",
+    "discard(item=fry_carton_0) -> done",
+    "(no tool)",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries.",
+    "thought\n<channel|>",
+    "...fine.",
+    "thought\n<channel|>",
+    "<channel|>...whatever.<turn|>",
+    "...they cancelled it.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 6,
+   "seconds": 4.3,
+   "error": ""
+  },
+  {
+   "name": "hard/distraction/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fine. Burger and soda.",
+    "thought\n<channel|>",
+    "...thanks.",
+    "thought\n<channel|>",
+    "<channel|>Whatever.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 5,
+   "seconds": 3.6,
+   "error": ""
+  },
+  {
+   "name": "hard/out_of_stock/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, soda) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=soda) -> failed",
+    "look(place=drinks) -> done",
+    "go_to(place=drinks) -> done",
+    "look(place=drinks) -> done",
+    "recall(item=soda) -> done",
+    "go_to(place=drinks) -> done",
+    "look(place=drinks) -> done",
+    "go_to(place=counter) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fine. One burger, one soda.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>...ugh.",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>...where's the soda...",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>...we're out of soda. Just the burger then.",
+    "thought\n<channel|><turn|>"
+   ],
+   "refused": 0,
+   "steps": 12,
+   "seconds": 10.0,
+   "error": ""
+  },
+  {
+   "name": "hard/keeps_failing/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> failed",
+    "pick(item=fry_carton_0) -> failed",
+    "pick(item=fry_carton_1) -> failed",
+    "pick(item=fry_carton_2) -> failed",
+    "(no tool)",
+    "act(clip=heavy_sigh) -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries.",
+    "thought\n<channel|>",
+    "<channel|>...ugh.",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "<channel|>...can't get the fries. Everything's broken.<turn|>",
+    "...can't get the fries. Everything's broken.",
+    "thought\n<channel|>...can't get the fries. Everything's broken.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 6.9,
+   "error": ""
+  },
+  {
+   "name": "hard/swap_one/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger, fries) -> done",
+    "fetch(item=burger) -> done",
+    "fetch(item=fries) -> stopped",
+    "discard(item=fry_carton_0) -> done",
+    "order(items=burger, soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...yeah, fine.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "...whatever.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>",
+    "<|channel>thought\n<channel|>Here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 5.1,
+   "error": ""
+  },
+  {
+   "name": "hard/second_order/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=fries) -> done",
+    "fetch(item=fries) -> done",
+    "hand_over() -> done",
+    "(no tool)",
+    "order(items=soda) -> done",
+    "fetch(item=soda) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fries. Coming up.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>...there.<turn|>",
+    "...soda. Fine.",
+    "thought\n<channel|>",
+    "thought\n<channel|>",
+    "thought\n<channel|>...here.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 8,
+   "seconds": 5.6,
+   "error": ""
+  },
+  {
+   "name": "hard/chat_then_order/slacker",
+   "persona": "slacker",
+   "ok": true,
+   "calls": [
+    "order(items=burger) -> done",
+    "fetch(item=burger) -> done",
+    "hand_over() -> done",
+    "(no tool)"
+   ],
+   "said": [
+    "...fine. One burger.",
+    "thought\n<channel|>",
+    "<channel|>",
+    "<|channel>thought\n<channel|>...there.<turn|>"
+   ],
+   "refused": 0,
+   "steps": 4,
+   "seconds": 2.9,
+   "error": ""
+  }
+ ]
+}

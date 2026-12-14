@@ -1,0 +1,1072 @@
+{
+ "sine": {
+  "twin 0.3": {
+   "off": {
+    "plan_max_mrad": 16.7,
+    "plan_rms_mrad": 12.0,
+    "cmd_max_mrad": 16.7,
+    "path_max_mrad": 0.7,
+    "cmd_peak_rad_s": 0.25,
+    "plan_peak_rad_s": 0.25
+   },
+   "on": {
+    "plan_max_mrad": 3.3,
+    "plan_rms_mrad": 2.1,
+    "cmd_max_mrad": 16.7,
+    "path_max_mrad": 0.6,
+    "cmd_peak_rad_s": 0.264,
+    "plan_peak_rad_s": 0.25
+   }
+  },
+  "twin 0.75": {
+   "off": {
+    "plan_max_mrad": 40.5,
+    "plan_rms_mrad": 28.8,
+    "cmd_max_mrad": 40.5,
+    "path_max_mrad": 1.8,
+    "cmd_peak_rad_s": 0.625,
+    "plan_peak_rad_s": 0.625
+   },
+   "on": {
+    "plan_max_mrad": 10.4,
+    "plan_rms_mrad": 7.2,
+    "cmd_max_mrad": 40.5,
+    "path_max_mrad": 1.8,
+    "cmd_peak_rad_s": 0.66,
+    "plan_peak_rad_s": 0.625
+   }
+  },
+  "twin 1.0": {
+   "off": {
+    "plan_max_mrad": 54.4,
+    "plan_rms_mrad": 38.0,
+    "cmd_max_mrad": 54.4,
+    "path_max_mrad": 3.0,
+    "cmd_peak_rad_s": 0.833,
+    "plan_peak_rad_s": 0.833
+   },
+   "on": {
+    "plan_max_mrad": 14.6,
+    "plan_rms_mrad": 10.1,
+    "cmd_max_mrad": 54.4,
+    "path_max_mrad": 3.0,
+    "cmd_peak_rad_s": 0.879,
+    "plan_peak_rad_s": 0.833
+   }
+  },
+  "twin 1.5": {
+   "off": {
+    "plan_max_mrad": 84.8,
+    "plan_rms_mrad": 58.7,
+    "cmd_max_mrad": 84.8,
+    "path_max_mrad": 7.6,
+    "cmd_peak_rad_s": 1.25,
+    "plan_peak_rad_s": 1.25
+   },
+   "on": {
+    "plan_max_mrad": 23.1,
+    "plan_rms_mrad": 16.3,
+    "cmd_max_mrad": 84.8,
+    "path_max_mrad": 7.6,
+    "cmd_peak_rad_s": 1.321,
+    "plan_peak_rad_s": 1.25
+   }
+  },
+  "twin 2.0": {
+   "off": {
+    "plan_max_mrad": 117.8,
+    "plan_rms_mrad": 81.1,
+    "cmd_max_mrad": 117.8,
+    "path_max_mrad": 13.0,
+    "cmd_peak_rad_s": 1.666,
+    "plan_peak_rad_s": 1.666
+   },
+   "on": {
+    "plan_max_mrad": 33.3,
+    "plan_rms_mrad": 23.0,
+    "cmd_max_mrad": 117.8,
+    "path_max_mrad": 13.0,
+    "cmd_peak_rad_s": 1.763,
+    "plan_peak_rad_s": 1.666
+   }
+  },
+  "so 0.3": {
+   "off": {
+    "plan_max_mrad": 19.3,
+    "plan_rms_mrad": 13.6,
+    "cmd_max_mrad": 19.3,
+    "path_max_mrad": 0.4,
+    "cmd_peak_rad_s": 0.25,
+    "plan_peak_rad_s": 0.25
+   },
+   "on": {
+    "plan_max_mrad": 0.2,
+    "plan_rms_mrad": 0.2,
+    "cmd_max_mrad": 19.3,
+    "path_max_mrad": 0.2,
+    "cmd_peak_rad_s": 0.264,
+    "plan_peak_rad_s": 0.25
+   }
+  },
+  "so 0.75": {
+   "off": {
+    "plan_max_mrad": 48.4,
+    "plan_rms_mrad": 34.2,
+    "cmd_max_mrad": 48.4,
+    "path_max_mrad": 0.4,
+    "cmd_peak_rad_s": 0.625,
+    "plan_peak_rad_s": 0.625
+   },
+   "on": {
+    "plan_max_mrad": 0.6,
+    "plan_rms_mrad": 0.5,
+    "cmd_max_mrad": 48.4,
+    "path_max_mrad": 0.4,
+    "cmd_peak_rad_s": 0.66,
+    "plan_peak_rad_s": 0.625
+   }
+  },
+  "so 1.0": {
+   "off": {
+    "plan_max_mrad": 64.7,
+    "plan_rms_mrad": 45.2,
+    "cmd_max_mrad": 64.7,
+    "path_max_mrad": 0.7,
+    "cmd_peak_rad_s": 0.833,
+    "plan_peak_rad_s": 0.833
+   },
+   "on": {
+    "plan_max_mrad": 0.7,
+    "plan_rms_mrad": 0.6,
+    "cmd_max_mrad": 64.7,
+    "path_max_mrad": 0.7,
+    "cmd_peak_rad_s": 0.879,
+    "plan_peak_rad_s": 0.833
+   }
+  },
+  "so 1.5": {
+   "off": {
+    "plan_max_mrad": 97.7,
+    "plan_rms_mrad": 68.3,
+    "cmd_max_mrad": 97.7,
+    "path_max_mrad": 1.3,
+    "cmd_peak_rad_s": 1.25,
+    "plan_peak_rad_s": 1.25
+   },
+   "on": {
+    "plan_max_mrad": 2.0,
+    "plan_rms_mrad": 1.4,
+    "cmd_max_mrad": 97.7,
+    "path_max_mrad": 1.4,
+    "cmd_peak_rad_s": 1.321,
+    "plan_peak_rad_s": 1.25
+   }
+  },
+  "so 2.0": {
+   "off": {
+    "plan_max_mrad": 130.6,
+    "plan_rms_mrad": 91.6,
+    "cmd_max_mrad": 130.6,
+    "path_max_mrad": 2.8,
+    "cmd_peak_rad_s": 1.666,
+    "plan_peak_rad_s": 1.666
+   },
+   "on": {
+    "plan_max_mrad": 4.8,
+    "plan_rms_mrad": 3.4,
+    "cmd_max_mrad": 130.6,
+    "path_max_mrad": 2.8,
+    "cmd_peak_rad_s": 1.763,
+    "plan_peak_rad_s": 1.666
+   }
+  },
+  "so_stops 0.3": {
+   "off": {
+    "plan_max_mrad": 19.3,
+    "plan_rms_mrad": 13.5,
+    "cmd_max_mrad": 19.3,
+    "path_max_mrad": 0.4,
+    "cmd_peak_rad_s": 0.25,
+    "plan_peak_rad_s": 0.25
+   },
+   "on": {
+    "plan_max_mrad": 0.4,
+    "plan_rms_mrad": 0.3,
+    "cmd_max_mrad": 19.3,
+    "path_max_mrad": 0.4,
+    "cmd_peak_rad_s": 0.264,
+    "plan_peak_rad_s": 0.25
+   }
+  },
+  "so_stops 0.75": {
+   "off": {
+    "plan_max_mrad": 49.2,
+    "plan_rms_mrad": 34.8,
+    "cmd_max_mrad": 49.2,
+    "path_max_mrad": 2.0,
+    "cmd_peak_rad_s": 0.625,
+    "plan_peak_rad_s": 0.625
+   },
+   "on": {
+    "plan_max_mrad": 2.0,
+    "plan_rms_mrad": 1.4,
+    "cmd_max_mrad": 49.2,
+    "path_max_mrad": 2.0,
+    "cmd_peak_rad_s": 0.66,
+    "plan_peak_rad_s": 0.625
+   }
+  },
+  "so_stops 1.0": {
+   "off": {
+    "plan_max_mrad": 66.8,
+    "plan_rms_mrad": 46.6,
+    "cmd_max_mrad": 66.8,
+    "path_max_mrad": 3.2,
+    "cmd_peak_rad_s": 0.833,
+    "plan_peak_rad_s": 0.833
+   },
+   "on": {
+    "plan_max_mrad": 3.6,
+    "plan_rms_mrad": 2.6,
+    "cmd_max_mrad": 66.8,
+    "path_max_mrad": 3.2,
+    "cmd_peak_rad_s": 0.879,
+    "plan_peak_rad_s": 0.833
+   }
+  },
+  "so_stops 1.5": {
+   "off": {
+    "plan_max_mrad": 104.5,
+    "plan_rms_mrad": 73.1,
+    "cmd_max_mrad": 104.5,
+    "path_max_mrad": 5.5,
+    "cmd_peak_rad_s": 1.25,
+    "plan_peak_rad_s": 1.25
+   },
+   "on": {
+    "plan_max_mrad": 9.1,
+    "plan_rms_mrad": 6.4,
+    "cmd_max_mrad": 104.5,
+    "path_max_mrad": 5.5,
+    "cmd_peak_rad_s": 1.321,
+    "plan_peak_rad_s": 1.25
+   }
+  },
+  "so_stops 2.0": {
+   "off": {
+    "plan_max_mrad": 143.9,
+    "plan_rms_mrad": 100.9,
+    "cmd_max_mrad": 143.9,
+    "path_max_mrad": 4.8,
+    "cmd_peak_rad_s": 1.666,
+    "plan_peak_rad_s": 1.666
+   },
+   "on": {
+    "plan_max_mrad": 18.3,
+    "plan_rms_mrad": 12.9,
+    "cmd_max_mrad": 143.9,
+    "path_max_mrad": 4.8,
+    "cmd_peak_rad_s": 1.763,
+    "plan_peak_rad_s": 1.666
+   }
+  }
+ },
+ "moves": {
+  "twin 0.3": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 20.2,
+     "plan_rms_mrad": 14.4,
+     "cmd_max_mrad": 20.2,
+     "path_max_mrad": 2.3,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.102,
+     "arrive_after_plan_end_ms": -30,
+     "arrive_after_start_ms": 6080,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 6.11,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.63,
+     "plan_acc_peak": 0.63
+    },
+    "on": {
+     "plan_max_mrad": 6.1,
+     "plan_rms_mrad": 4.9,
+     "cmd_max_mrad": 20.2,
+     "path_max_mrad": 2.3,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.101,
+     "arrive_after_plan_end_ms": -100,
+     "arrive_after_start_ms": 6090,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 6.11,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.62,
+     "plan_acc_peak": 0.63
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 20.4,
+     "plan_rms_mrad": 14.9,
+     "cmd_max_mrad": 20.4,
+     "path_max_mrad": 2.4,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -60,
+     "arrive_after_start_ms": 5410,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 5.47,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.65,
+     "plan_acc_peak": 0.65
+    },
+    "on": {
+     "plan_max_mrad": 6.0,
+     "plan_rms_mrad": 3.5,
+     "cmd_max_mrad": 20.4,
+     "path_max_mrad": 2.3,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -140,
+     "arrive_after_start_ms": 5410,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 5.47,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.65,
+     "plan_acc_peak": 0.65
+    }
+   }
+  },
+  "twin 0.75": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 39.4,
+     "plan_rms_mrad": 28.3,
+     "cmd_max_mrad": 39.4,
+     "path_max_mrad": 4.4,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.064,
+     "arrive_after_plan_end_ms": 0,
+     "arrive_after_start_ms": 2950,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.95,
+     "cmd_peak_rad_s": 0.712,
+     "plan_peak_rad_s": 0.712,
+     "cmd_acc_peak": 1.66,
+     "plan_acc_peak": 1.66
+    },
+    "on": {
+     "plan_max_mrad": 16.4,
+     "plan_rms_mrad": 11.1,
+     "cmd_max_mrad": 39.4,
+     "path_max_mrad": 4.2,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.064,
+     "arrive_after_plan_end_ms": -70,
+     "arrive_after_start_ms": 2960,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.95,
+     "cmd_peak_rad_s": 0.712,
+     "plan_peak_rad_s": 0.712,
+     "cmd_acc_peak": 1.66,
+     "plan_acc_peak": 1.66
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 45.5,
+     "plan_rms_mrad": 27.8,
+     "cmd_max_mrad": 45.5,
+     "path_max_mrad": 4.8,
+     "overshoot_mrad": 1.29,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -20,
+     "arrive_after_start_ms": 2770,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.79,
+     "cmd_peak_rad_s": 0.698,
+     "plan_peak_rad_s": 0.698,
+     "cmd_acc_peak": 1.75,
+     "plan_acc_peak": 1.75
+    },
+    "on": {
+     "plan_max_mrad": 15.5,
+     "plan_rms_mrad": 7.4,
+     "cmd_max_mrad": 45.5,
+     "path_max_mrad": 4.8,
+     "overshoot_mrad": 1.28,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -90,
+     "arrive_after_start_ms": 2780,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.79,
+     "cmd_peak_rad_s": 0.698,
+     "plan_peak_rad_s": 0.698,
+     "cmd_acc_peak": 1.75,
+     "plan_acc_peak": 1.75
+    }
+   }
+  },
+  "twin 1.0": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 52.1,
+     "plan_rms_mrad": 33.9,
+     "cmd_max_mrad": 52.1,
+     "path_max_mrad": 5.2,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.056,
+     "arrive_after_plan_end_ms": 20,
+     "arrive_after_start_ms": 2470,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.45,
+     "cmd_peak_rad_s": 0.95,
+     "plan_peak_rad_s": 0.95,
+     "cmd_acc_peak": 2.22,
+     "plan_acc_peak": 2.22
+    },
+    "on": {
+     "plan_max_mrad": 22.1,
+     "plan_rms_mrad": 13.5,
+     "cmd_max_mrad": 52.1,
+     "path_max_mrad": 5.2,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.055,
+     "arrive_after_plan_end_ms": -60,
+     "arrive_after_start_ms": 2470,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.45,
+     "cmd_peak_rad_s": 0.95,
+     "plan_peak_rad_s": 0.95,
+     "cmd_acc_peak": 2.22,
+     "plan_acc_peak": 2.22
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 51.8,
+     "plan_rms_mrad": 31.5,
+     "cmd_max_mrad": 51.8,
+     "path_max_mrad": 5.7,
+     "overshoot_mrad": 2.87,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": 80,
+     "arrive_after_start_ms": 2490,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.41,
+     "cmd_peak_rad_s": 0.811,
+     "plan_peak_rad_s": 0.811,
+     "cmd_acc_peak": 2.34,
+     "plan_acc_peak": 2.34
+    },
+    "on": {
+     "plan_max_mrad": 18.2,
+     "plan_rms_mrad": 8.5,
+     "cmd_max_mrad": 51.8,
+     "path_max_mrad": 5.6,
+     "overshoot_mrad": 2.86,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": 0,
+     "arrive_after_start_ms": 2490,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.41,
+     "cmd_peak_rad_s": 0.811,
+     "plan_peak_rad_s": 0.811,
+     "cmd_acc_peak": 2.34,
+     "plan_acc_peak": 2.34
+    }
+   }
+  },
+  "twin 1.5": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 77.8,
+     "plan_rms_mrad": 42.5,
+     "cmd_max_mrad": 77.8,
+     "path_max_mrad": 7.2,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.046,
+     "arrive_after_plan_end_ms": 80,
+     "arrive_after_start_ms": 2040,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 1.96,
+     "cmd_peak_rad_s": 1.425,
+     "plan_peak_rad_s": 1.425,
+     "cmd_acc_peak": 3.26,
+     "plan_acc_peak": 3.26
+    },
+    "on": {
+     "plan_max_mrad": 33.8,
+     "plan_rms_mrad": 17.3,
+     "cmd_max_mrad": 77.8,
+     "path_max_mrad": 7.2,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.045,
+     "arrive_after_plan_end_ms": 0,
+     "arrive_after_start_ms": 2040,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 1.96,
+     "cmd_peak_rad_s": 1.425,
+     "plan_peak_rad_s": 1.425,
+     "cmd_acc_peak": 3.24,
+     "plan_acc_peak": 3.26
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 62.3,
+     "plan_rms_mrad": 37.0,
+     "cmd_max_mrad": 62.3,
+     "path_max_mrad": 6.9,
+     "overshoot_mrad": 5.43,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": 110,
+     "arrive_after_start_ms": 2120,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.01,
+     "cmd_peak_rad_s": 0.962,
+     "plan_peak_rad_s": 0.962,
+     "cmd_acc_peak": 3.18,
+     "plan_acc_peak": 3.18
+    },
+    "on": {
+     "plan_max_mrad": 21.7,
+     "plan_rms_mrad": 10.2,
+     "cmd_max_mrad": 62.3,
+     "path_max_mrad": 6.8,
+     "overshoot_mrad": 5.42,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": 30,
+     "arrive_after_start_ms": 2120,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.01,
+     "cmd_peak_rad_s": 0.962,
+     "plan_peak_rad_s": 0.962,
+     "cmd_acc_peak": 3.12,
+     "plan_acc_peak": 3.18
+    }
+   }
+  },
+  "twin 2.0": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 100.6,
+     "plan_rms_mrad": 48.8,
+     "cmd_max_mrad": 100.6,
+     "path_max_mrad": 9.2,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.04,
+     "arrive_after_plan_end_ms": 100,
+     "arrive_after_start_ms": 1800,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 1.7,
+     "cmd_peak_rad_s": 1.842,
+     "plan_peak_rad_s": 1.842,
+     "cmd_acc_peak": 4.27,
+     "plan_acc_peak": 4.27
+    },
+    "on": {
+     "plan_max_mrad": 43.3,
+     "plan_rms_mrad": 20.1,
+     "cmd_max_mrad": 100.6,
+     "path_max_mrad": 9.1,
+     "overshoot_mrad": 0.0,
+     "cmd_overshoot_mrad": 0.038,
+     "arrive_after_plan_end_ms": 20,
+     "arrive_after_start_ms": 1800,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 1.7,
+     "cmd_peak_rad_s": 1.842,
+     "plan_peak_rad_s": 1.842,
+     "cmd_acc_peak": 4.25,
+     "plan_acc_peak": 4.27
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 71.3,
+     "plan_rms_mrad": 41.3,
+     "cmd_max_mrad": 71.3,
+     "path_max_mrad": 8.0,
+     "overshoot_mrad": 7.14,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": 130,
+     "arrive_after_start_ms": 1910,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 1.78,
+     "cmd_peak_rad_s": 1.082,
+     "plan_peak_rad_s": 1.082,
+     "cmd_acc_peak": 4.16,
+     "plan_acc_peak": 4.16
+    },
+    "on": {
+     "plan_max_mrad": 24.6,
+     "plan_rms_mrad": 11.5,
+     "cmd_max_mrad": 71.2,
+     "path_max_mrad": 7.9,
+     "overshoot_mrad": 7.13,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": 50,
+     "arrive_after_start_ms": 1910,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 1.78,
+     "cmd_peak_rad_s": 1.082,
+     "plan_peak_rad_s": 1.082,
+     "cmd_acc_peak": 4.11,
+     "plan_acc_peak": 4.16
+    }
+   }
+  },
+  "so 0.3": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 22.0,
+     "plan_rms_mrad": 18.3,
+     "cmd_max_mrad": 22.0,
+     "path_max_mrad": 0.6,
+     "overshoot_mrad": 0.12,
+     "cmd_overshoot_mrad": 0.102,
+     "arrive_after_plan_end_ms": -100,
+     "arrive_after_start_ms": 6010,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 6.11,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.63,
+     "plan_acc_peak": 0.63
+    },
+    "on": {
+     "plan_max_mrad": 0.8,
+     "plan_rms_mrad": 0.3,
+     "cmd_max_mrad": 22.0,
+     "path_max_mrad": 0.8,
+     "overshoot_mrad": 0.12,
+     "cmd_overshoot_mrad": 0.101,
+     "arrive_after_plan_end_ms": -170,
+     "arrive_after_start_ms": 6020,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 6.11,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.62,
+     "plan_acc_peak": 0.63
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 23.0,
+     "plan_rms_mrad": 17.4,
+     "cmd_max_mrad": 23.0,
+     "path_max_mrad": 0.8,
+     "overshoot_mrad": 0.08,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -90,
+     "arrive_after_start_ms": 5380,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 5.47,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.65,
+     "plan_acc_peak": 0.65
+    },
+    "on": {
+     "plan_max_mrad": 0.8,
+     "plan_rms_mrad": 0.4,
+     "cmd_max_mrad": 23.0,
+     "path_max_mrad": 0.8,
+     "overshoot_mrad": 0.08,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -170,
+     "arrive_after_start_ms": 5380,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 5.47,
+     "cmd_peak_rad_s": 0.285,
+     "plan_peak_rad_s": 0.285,
+     "cmd_acc_peak": 0.65,
+     "plan_acc_peak": 0.65
+    }
+   }
+  },
+  "so 0.75": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 55.1,
+     "plan_rms_mrad": 38.0,
+     "cmd_max_mrad": 55.1,
+     "path_max_mrad": 1.0,
+     "overshoot_mrad": 0.2,
+     "cmd_overshoot_mrad": 0.064,
+     "arrive_after_plan_end_ms": -40,
+     "arrive_after_start_ms": 2910,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.95,
+     "cmd_peak_rad_s": 0.712,
+     "plan_peak_rad_s": 0.712,
+     "cmd_acc_peak": 1.66,
+     "plan_acc_peak": 1.66
+    },
+    "on": {
+     "plan_max_mrad": 1.3,
+     "plan_rms_mrad": 0.5,
+     "cmd_max_mrad": 55.1,
+     "path_max_mrad": 1.1,
+     "overshoot_mrad": 0.2,
+     "cmd_overshoot_mrad": 0.064,
+     "arrive_after_plan_end_ms": -120,
+     "arrive_after_start_ms": 2910,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.95,
+     "cmd_peak_rad_s": 0.712,
+     "plan_peak_rad_s": 0.712,
+     "cmd_acc_peak": 1.66,
+     "plan_acc_peak": 1.66
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 53.9,
+     "plan_rms_mrad": 33.5,
+     "cmd_max_mrad": 53.9,
+     "path_max_mrad": 1.4,
+     "overshoot_mrad": 0.21,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -50,
+     "arrive_after_start_ms": 2740,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.79,
+     "cmd_peak_rad_s": 0.698,
+     "plan_peak_rad_s": 0.698,
+     "cmd_acc_peak": 1.75,
+     "plan_acc_peak": 1.75
+    },
+    "on": {
+     "plan_max_mrad": 1.7,
+     "plan_rms_mrad": 0.8,
+     "cmd_max_mrad": 53.9,
+     "path_max_mrad": 1.4,
+     "overshoot_mrad": 0.21,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -130,
+     "arrive_after_start_ms": 2740,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.79,
+     "cmd_peak_rad_s": 0.698,
+     "plan_peak_rad_s": 0.698,
+     "cmd_acc_peak": 1.75,
+     "plan_acc_peak": 1.75
+    }
+   }
+  },
+  "so 1.0": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 73.5,
+     "plan_rms_mrad": 46.0,
+     "cmd_max_mrad": 73.5,
+     "path_max_mrad": 1.1,
+     "overshoot_mrad": 0.27,
+     "cmd_overshoot_mrad": 0.056,
+     "arrive_after_plan_end_ms": -30,
+     "arrive_after_start_ms": 2420,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.45,
+     "cmd_peak_rad_s": 0.95,
+     "plan_peak_rad_s": 0.95,
+     "cmd_acc_peak": 2.22,
+     "plan_acc_peak": 2.22
+    },
+    "on": {
+     "plan_max_mrad": 1.6,
+     "plan_rms_mrad": 0.7,
+     "cmd_max_mrad": 73.5,
+     "path_max_mrad": 1.1,
+     "overshoot_mrad": 0.26,
+     "cmd_overshoot_mrad": 0.055,
+     "arrive_after_plan_end_ms": -110,
+     "arrive_after_start_ms": 2420,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.45,
+     "cmd_peak_rad_s": 0.95,
+     "plan_peak_rad_s": 0.95,
+     "cmd_acc_peak": 2.22,
+     "plan_acc_peak": 2.22
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 62.8,
+     "plan_rms_mrad": 38.1,
+     "cmd_max_mrad": 62.8,
+     "path_max_mrad": 1.6,
+     "overshoot_mrad": 0.28,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -40,
+     "arrive_after_start_ms": 2370,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.41,
+     "cmd_peak_rad_s": 0.811,
+     "plan_peak_rad_s": 0.811,
+     "cmd_acc_peak": 2.34,
+     "plan_acc_peak": 2.34
+    },
+    "on": {
+     "plan_max_mrad": 2.0,
+     "plan_rms_mrad": 0.9,
+     "cmd_max_mrad": 62.8,
+     "path_max_mrad": 1.5,
+     "overshoot_mrad": 0.28,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -120,
+     "arrive_after_start_ms": 2370,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.41,
+     "cmd_peak_rad_s": 0.811,
+     "plan_peak_rad_s": 0.811,
+     "cmd_acc_peak": 2.34,
+     "plan_acc_peak": 2.34
+    }
+   }
+  },
+  "so 1.5": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 110.3,
+     "plan_rms_mrad": 58.2,
+     "cmd_max_mrad": 110.3,
+     "path_max_mrad": 1.2,
+     "overshoot_mrad": 0.39,
+     "cmd_overshoot_mrad": 0.046,
+     "arrive_after_plan_end_ms": -30,
+     "arrive_after_start_ms": 1930,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 1.96,
+     "cmd_peak_rad_s": 1.425,
+     "plan_peak_rad_s": 1.425,
+     "cmd_acc_peak": 3.26,
+     "plan_acc_peak": 3.26
+    },
+    "on": {
+     "plan_max_mrad": 2.0,
+     "plan_rms_mrad": 0.8,
+     "cmd_max_mrad": 110.3,
+     "path_max_mrad": 1.2,
+     "overshoot_mrad": 0.39,
+     "cmd_overshoot_mrad": 0.045,
+     "arrive_after_plan_end_ms": -100,
+     "arrive_after_start_ms": 1940,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 1.96,
+     "cmd_peak_rad_s": 1.425,
+     "plan_peak_rad_s": 1.425,
+     "cmd_acc_peak": 3.24,
+     "plan_acc_peak": 3.26
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 74.7,
+     "plan_rms_mrad": 44.7,
+     "cmd_max_mrad": 74.7,
+     "path_max_mrad": 1.8,
+     "overshoot_mrad": 0.44,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -30,
+     "arrive_after_start_ms": 1980,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 2.01,
+     "cmd_peak_rad_s": 0.962,
+     "plan_peak_rad_s": 0.962,
+     "cmd_acc_peak": 3.18,
+     "plan_acc_peak": 3.18
+    },
+    "on": {
+     "plan_max_mrad": 2.7,
+     "plan_rms_mrad": 1.1,
+     "cmd_max_mrad": 74.7,
+     "path_max_mrad": 1.8,
+     "overshoot_mrad": 0.44,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -100,
+     "arrive_after_start_ms": 1990,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 2.01,
+     "cmd_peak_rad_s": 0.962,
+     "plan_peak_rad_s": 0.962,
+     "cmd_acc_peak": 3.12,
+     "plan_acc_peak": 3.18
+    }
+   }
+  },
+  "so 2.0": {
+   "pick:reach": {
+    "off": {
+     "plan_max_mrad": 142.4,
+     "plan_rms_mrad": 67.3,
+     "cmd_max_mrad": 142.4,
+     "path_max_mrad": 1.3,
+     "overshoot_mrad": 0.52,
+     "cmd_overshoot_mrad": 0.04,
+     "arrive_after_plan_end_ms": -20,
+     "arrive_after_start_ms": 1680,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 1.7,
+     "cmd_peak_rad_s": 1.842,
+     "plan_peak_rad_s": 1.842,
+     "cmd_acc_peak": 4.27,
+     "plan_acc_peak": 4.27
+    },
+    "on": {
+     "plan_max_mrad": 2.3,
+     "plan_rms_mrad": 1.0,
+     "cmd_max_mrad": 142.3,
+     "path_max_mrad": 1.5,
+     "overshoot_mrad": 0.52,
+     "cmd_overshoot_mrad": 0.038,
+     "arrive_after_plan_end_ms": -90,
+     "arrive_after_start_ms": 1690,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 1.7,
+     "cmd_peak_rad_s": 1.842,
+     "plan_peak_rad_s": 1.842,
+     "cmd_acc_peak": 4.25,
+     "plan_acc_peak": 4.27
+    }
+   },
+   "discard:carry": {
+    "off": {
+     "plan_max_mrad": 84.2,
+     "plan_rms_mrad": 49.7,
+     "cmd_max_mrad": 84.2,
+     "path_max_mrad": 2.0,
+     "overshoot_mrad": 0.61,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -20,
+     "arrive_after_start_ms": 1760,
+     "mode": null,
+     "preroll_ticks": 0,
+     "plan_s": 1.78,
+     "cmd_peak_rad_s": 1.082,
+     "plan_peak_rad_s": 1.082,
+     "cmd_acc_peak": 4.16,
+     "plan_acc_peak": 4.16
+    },
+    "on": {
+     "plan_max_mrad": 3.2,
+     "plan_rms_mrad": 1.2,
+     "cmd_max_mrad": 84.1,
+     "path_max_mrad": 2.1,
+     "overshoot_mrad": 0.6,
+     "cmd_overshoot_mrad": 0.0,
+     "arrive_after_plan_end_ms": -100,
+     "arrive_after_start_ms": 1760,
+     "mode": "preroll",
+     "preroll_ticks": 8,
+     "plan_s": 1.78,
+     "cmd_peak_rad_s": 1.082,
+     "plan_peak_rad_s": 1.082,
+     "cmd_acc_peak": 4.11,
+     "plan_acc_peak": 4.16
+    }
+   }
+  }
+ },
+ "pick": {
+  "off": {
+   "ok": true,
+   "why": "done",
+   "in_bin": true,
+   "ticks": 2295,
+   "sim_s": 26.63,
+   "plan_max_mrad": 20.3,
+   "plan_p99_mrad": 20.3,
+   "plan_rms_mrad": 13.8,
+   "cmd_max_mrad": 20.3,
+   "measured_tube_max_mrad": 6.2,
+   "receipt_ok": true,
+   "violations": [],
+   "tube_max_mrad (commands+plan)": 7.1,
+   "top_speed_rad_s": 0.285,
+   "requested_top_speed_rad_s": 0.285,
+   "lookahead_streams": {
+    "warp": 0,
+    "preroll": 0,
+    "null": 0
+   },
+   "lookahead_not_why": [],
+   "receipt_lookahead": null,
+   "grip": "r:side10~"
+  },
+  "on": {
+   "ok": true,
+   "why": "done",
+   "in_bin": true,
+   "ticks": 2318,
+   "sim_s": 26.86,
+   "plan_max_mrad": 6.1,
+   "plan_p99_mrad": 6.1,
+   "plan_rms_mrad": 3.8,
+   "cmd_max_mrad": 20.3,
+   "measured_tube_max_mrad": 5.8,
+   "receipt_ok": true,
+   "violations": [],
+   "tube_max_mrad (commands+plan)": 7.1,
+   "top_speed_rad_s": 0.285,
+   "requested_top_speed_rad_s": 0.285,
+   "lookahead_streams": {
+    "warp": 3,
+    "preroll": 3,
+    "null": 0
+   },
+   "lookahead_not_why": [],
+   "receipt_lookahead": {
+    "mode": "uniform",
+    "ticks": 2318,
+    "lead_max_mrad": 22.2
+   },
+   "grip": "r:side10~"
+  }
+ }
+}

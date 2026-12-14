@@ -1,0 +1,837 @@
+{
+ "cube_1205/right": {
+  "wall": 8.6388453040272,
+  "ok": true,
+  "tries": [
+   {
+    "grip": "r:side25@f2~",
+    "ok": false,
+    "why": "too close: obj_4|table_work -0 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_4 to the bin: holding obj_4, holding still. (rehearsal gate: too close: obj_4|table_work -0 mm (needs 0) at discard:carry)"
+   },
+   {
+    "grip": "r:side25@f2^7~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "pieces": {
+   "GrabPlanner.plan": 3.307,
+   "plan_with": 3.048,
+   "rank_grips": 0.082,
+   "ServiceLegs.reach": 1.455,
+   "ServiceLegs.retreat": 0.125,
+   "_rrt_hook": 0.0,
+   "rehearse": 8.524,
+   "_keepout": 0.272,
+   "verify_in_scene": 0.772,
+   "chooser.choose": 0.316,
+   "_reach_miss": 1.616,
+   "_lines": 0.191,
+   "_unseen": 0.04,
+   "clear_options": 0.027,
+   "fit_fingers": 1.19,
+   "grab": 0.758,
+   "line_reach": 0.098,
+   "turn_on_the_way": 0.0,
+   "blend_corners": 0.047,
+   "joint_reach_clear": 0.054,
+   "reach_path": 0.0,
+   "plan_joint_path": 0.0,
+   "rehearse_poses": 0.096,
+   "straight_path": 0.41,
+   "ArmIK.solve": 1.226,
+   "ArmIK.step": 1.006,
+   "ArmIK.min_gap": 0.236,
+   "pick": 4.066,
+   "discard": 3.021,
+   "_release_at": 3.02,
+   "_transport": 1.637,
+   "_rise_and_retreat": 0.255,
+   "_retreat_path": 0.125,
+   "_planned_home": 0.0,
+   "_carry_path": 0.0,
+   "_home": 0.0,
+   "look": 0.001,
+   "SimRobot._step": 1.175,
+   "mj_step": 0.478,
+   "gate.on_step": 0.344,
+   "SplitRun._end_leg": 0.251,
+   "timing.stream": 0.953,
+   "SimRobot.__init__": 0.258,
+   "KeepOut.from_meas": 0.196,
+   "cuRobo asks": 1.42,
+   "path_clear": 0.111,
+   "gate trial": 0.046,
+   "socket recv": 1.447
+  },
+  "own": [
+   [
+    1.446506101,
+    "~:0:<method 'recv' of '_socket.socket' objects>"
+   ],
+   [
+    0.47822263000000004,
+    "~:0:<built-in method mujoco._functions.mj_step>"
+   ],
+   [
+    0.337854988,
+    "~:0:<built-in method mujoco._specs.compile>"
+   ],
+   [
+    0.266256431,
+    "fingers.py:87:_section"
+   ],
+   [
+    0.25979403500000003,
+    "fingers.py:326:_fit_at"
+   ],
+   [
+    0.24398334100000002,
+    "~:0:<built-in method mujoco._structs.__deepcopy__>"
+   ],
+   [
+    0.19472396800000003,
+    "daqp_.py:27:daqp_solve_problem"
+   ],
+   [
+    0.18838860000000002,
+    "~:0:<method 'reduce' of 'numpy.ufunc' objects>"
+   ],
+   [
+    0.184551561,
+    "~:0:<built-in method mujoco._functions.mj_geomDistance>"
+   ],
+   [
+    0.17931690800000002,
+    "fingers.py:299:_item_bands"
+   ],
+   [
+    0.16607016000000002,
+    "gate.py:252:_classify"
+   ],
+   [
+    0.153798604,
+    "~:0:<built-in method mujoco._functions.mj_collision>"
+   ],
+   [
+    0.128815171,
+    "collision_avoidance_limit.py:243:_broadphase_survivors"
+   ],
+   [
+    0.12495019400000001,
+    "ik.py:198:compute_qp_inequalities"
+   ],
+   [
+    0.108669159,
+    "copy.py:128:deepcopy"
+   ],
+   [
+    0.103128829,
+    "~:0:<method 'decompress' of 'zlib.Decompress' objects>"
+   ],
+   [
+    0.094202303,
+    "ik.py:374:min_gap"
+   ],
+   [
+    0.085192475,
+    "~:0:<built-in method mujoco._functions.mj_forward>"
+   ],
+   [
+    0.06821575,
+    "solve_ik.py:15:_compute_qp_objective"
+   ],
+   [
+    0.05910991300000001,
+    "~:0:<built-in method mujoco._functions.mj_kinematics>"
+   ],
+   [
+    0.058156744,
+    "ik.py:109:_projector"
+   ],
+   [
+    0.057292165000000006,
+    "velocity_limit.py:33:__init__"
+   ],
+   [
+    0.053298322,
+    "collision_avoidance_limit.py:25:compute_contact_normal_jacobian"
+   ],
+   [
+    0.050244919000000006,
+    "ik.py:150:compute_qp_inequalities"
+   ],
+   [
+    0.043405276,
+    "~:0:<built-in method marshal.loads>"
+   ]
+  ]
+ },
+ "cube_right_1641/right": {
+  "wall": 8.882361466996372,
+  "ok": false,
+  "tries": [
+   {
+    "grip": "r:side25@f1^12~",
+    "ok": false,
+    "why": "too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_2 to the bin: holding obj_2, holding still. (rehearsal gate: too close: obj_2|table_work -0 mm (needs 0) at discard:carry)"
+   },
+   {
+    "grip": "r:side25@f1~",
+    "ok": false,
+    "why": "touched: obj_2|table_work -6 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_2 to the bin: holding obj_2, holding still. (rehearsal gate: touched: obj_2|table_work -2 mm (needs 0) at discard:carry)"
+   },
+   {
+    "grip": "r:side25@f1^7~",
+    "ok": false,
+    "why": "too close: obj_2|table_work -0 mm (needs 0) at discard:carry (+1 more); drop failed: Let go of obj_2 but it missed the bin; the hand is empty."
+   }
+  ],
+  "pieces": {
+   "GrabPlanner.plan": 2.547,
+   "plan_with": 2.532,
+   "rank_grips": 0.214,
+   "ServiceLegs.reach": 0.873,
+   "ServiceLegs.retreat": 0.095,
+   "_rrt_hook": 0.0,
+   "rehearse": 8.882,
+   "_keepout": 0.186,
+   "verify_in_scene": 0.623,
+   "chooser.choose": 0.296,
+   "_reach_miss": 1.031,
+   "_lines": 0.272,
+   "_unseen": 0.046,
+   "clear_options": 0.034,
+   "fit_fingers": 0.769,
+   "grab": 1.174,
+   "line_reach": 0.049,
+   "turn_on_the_way": 0.0,
+   "blend_corners": 0.063,
+   "joint_reach_clear": 0.095,
+   "reach_path": 0.0,
+   "plan_joint_path": 0.0,
+   "rehearse_poses": 0.046,
+   "straight_path": 0.574,
+   "ArmIK.solve": 1.162,
+   "ArmIK.step": 1.576,
+   "ArmIK.min_gap": 0.277,
+   "pick": 3.722,
+   "discard": 3.832,
+   "_release_at": 3.831,
+   "_transport": 2.636,
+   "_rise_and_retreat": 0.226,
+   "_retreat_path": 0.095,
+   "_planned_home": 0.0,
+   "_carry_path": 0.0,
+   "_home": 0.0,
+   "look": 0.0,
+   "SimRobot._step": 1.833,
+   "mj_step": 0.949,
+   "gate.on_step": 0.554,
+   "SplitRun._end_leg": 0.23,
+   "timing.stream": 1.491,
+   "SimRobot.__init__": 0.337,
+   "KeepOut.from_meas": 0.186,
+   "cuRobo asks": 0.83,
+   "path_clear": 0.091,
+   "gate trial": 0.045,
+   "socket recv": 0.988
+  },
+  "own": [
+   [
+    0.988098946,
+    "~:0:<method 'recv' of '_socket.socket' objects>"
+   ],
+   [
+    0.9485545890000001,
+    "~:0:<built-in method mujoco._functions.mj_step>"
+   ],
+   [
+    0.437214233,
+    "~:0:<built-in method mujoco._specs.compile>"
+   ],
+   [
+    0.37431571900000005,
+    "~:0:<built-in method mujoco._structs.__deepcopy__>"
+   ],
+   [
+    0.260774345,
+    "daqp_.py:27:daqp_solve_problem"
+   ],
+   [
+    0.21525654100000002,
+    "gate.py:252:_classify"
+   ],
+   [
+    0.213444245,
+    "fingers.py:326:_fit_at"
+   ],
+   [
+    0.207672139,
+    "~:0:<built-in method mujoco._functions.mj_geomDistance>"
+   ],
+   [
+    0.184844204,
+    "~:0:<built-in method mujoco._functions.mj_collision>"
+   ],
+   [
+    0.178524293,
+    "fingers.py:299:_item_bands"
+   ],
+   [
+    0.17550544,
+    "~:0:<method 'reduce' of 'numpy.ufunc' objects>"
+   ],
+   [
+    0.1552753,
+    "~:0:<method 'decompress' of 'zlib.Decompress' objects>"
+   ],
+   [
+    0.15284992900000002,
+    "collision_avoidance_limit.py:243:_broadphase_survivors"
+   ],
+   [
+    0.143970344,
+    "ik.py:198:compute_qp_inequalities"
+   ],
+   [
+    0.112329013,
+    "ik.py:374:min_gap"
+   ],
+   [
+    0.10414090000000001,
+    "copy.py:128:deepcopy"
+   ],
+   [
+    0.098373392,
+    "~:0:<built-in method mujoco._functions.mj_forward>"
+   ],
+   [
+    0.092169261,
+    "velocity_limit.py:33:__init__"
+   ],
+   [
+    0.08747204500000001,
+    "solve_ik.py:15:_compute_qp_objective"
+   ],
+   [
+    0.07913146700000001,
+    "ik.py:109:_projector"
+   ],
+   [
+    0.063894111,
+    "~:0:<built-in method mujoco._functions.mj_kinematics>"
+   ],
+   [
+    0.062711665,
+    "ik.py:106:compute_jacobian"
+   ],
+   [
+    0.05603994,
+    "collision_avoidance_limit.py:25:compute_contact_normal_jacobian"
+   ],
+   [
+    0.054945802,
+    "ik.py:285:<listcomp>"
+   ],
+   [
+    0.053976739,
+    "ik.py:284:<lambda>"
+   ]
+  ]
+ },
+ "cube_left_1446/left": {
+  "wall": 6.89430787996389,
+  "ok": true,
+  "tries": [
+   {
+    "grip": "l:side50@f0^12",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "pieces": {
+   "GrabPlanner.plan": 3.807,
+   "plan_with": 3.251,
+   "rank_grips": 0.084,
+   "ServiceLegs.reach": 0.711,
+   "ServiceLegs.retreat": 0.095,
+   "_rrt_hook": 0.0,
+   "rehearse": 6.894,
+   "_keepout": 0.185,
+   "verify_in_scene": 0.602,
+   "chooser.choose": 0.161,
+   "_reach_miss": 2.257,
+   "_lines": 0.103,
+   "_unseen": 0.026,
+   "clear_options": 0.016,
+   "fit_fingers": 1.132,
+   "grab": 0.373,
+   "line_reach": 1.47,
+   "turn_on_the_way": 0.0,
+   "blend_corners": 0.035,
+   "joint_reach_clear": 0.059,
+   "reach_path": 0.0,
+   "plan_joint_path": 0.0,
+   "rehearse_poses": 1.466,
+   "straight_path": 0.225,
+   "ArmIK.solve": 2.259,
+   "ArmIK.step": 0.427,
+   "ArmIK.min_gap": 0.162,
+   "pick": 4.181,
+   "discard": 2.167,
+   "_release_at": 2.167,
+   "_transport": 1.211,
+   "_rise_and_retreat": 0.256,
+   "_retreat_path": 0.095,
+   "_planned_home": 0.0,
+   "_carry_path": 0.0,
+   "_home": 0.0,
+   "look": 0.0,
+   "SimRobot._step": 1.15,
+   "mj_step": 0.708,
+   "gate.on_step": 0.283,
+   "SplitRun._end_leg": 0.096,
+   "timing.stream": 1.004,
+   "SimRobot.__init__": 0.104,
+   "KeepOut.from_meas": 0.185,
+   "cuRobo asks": 0.747,
+   "path_clear": 0.039,
+   "gate trial": 0.016,
+   "socket recv": 0.793
+  },
+  "own": [
+   [
+    0.792850778,
+    "~:0:<method 'recv' of '_socket.socket' objects>"
+   ],
+   [
+    0.7075343620000001,
+    "~:0:<built-in method mujoco._functions.mj_step>"
+   ],
+   [
+    0.415206159,
+    "daqp_.py:27:daqp_solve_problem"
+   ],
+   [
+    0.269296605,
+    "fingers.py:87:_section"
+   ],
+   [
+    0.233081752,
+    "fingers.py:326:_fit_at"
+   ],
+   [
+    0.17863616100000002,
+    "fingers.py:299:_item_bands"
+   ],
+   [
+    0.173489047,
+    "~:0:<built-in method mujoco._functions.mj_geomDistance>"
+   ],
+   [
+    0.172418533,
+    "collision_avoidance_limit.py:243:_broadphase_survivors"
+   ],
+   [
+    0.16649192000000002,
+    "ik.py:198:compute_qp_inequalities"
+   ],
+   [
+    0.15683053900000002,
+    "~:0:<method 'reduce' of 'numpy.ufunc' objects>"
+   ],
+   [
+    0.13985440700000001,
+    "~:0:<built-in method mujoco._specs.compile>"
+   ],
+   [
+    0.12325889000000001,
+    "~:0:<built-in method mujoco._structs.__deepcopy__>"
+   ],
+   [
+    0.11726298700000001,
+    "solve_ik.py:15:_compute_qp_objective"
+   ],
+   [
+    0.111536387,
+    "gate.py:252:_classify"
+   ],
+   [
+    0.106681805,
+    "ik.py:106:compute_jacobian"
+   ],
+   [
+    0.09898715500000001,
+    "collision_avoidance_limit.py:25:compute_contact_normal_jacobian"
+   ],
+   [
+    0.093593852,
+    "~:0:<built-in method mujoco._functions.mj_collision>"
+   ],
+   [
+    0.08258849700000001,
+    "ik.py:109:_projector"
+   ],
+   [
+    0.06600056500000001,
+    "ik.py:374:min_gap"
+   ],
+   [
+    0.058475372000000005,
+    "~:0:<built-in method mujoco._functions.mj_forward>"
+   ],
+   [
+    0.055902529000000006,
+    "task.py:141:_weighted_residual"
+   ],
+   [
+    0.053144933000000005,
+    "ik.py:150:compute_qp_inequalities"
+   ],
+   [
+    0.051695501000000005,
+    "~:0:<method 'decompress' of 'zlib.Decompress' objects>"
+   ],
+   [
+    0.051006267,
+    "copy.py:128:deepcopy"
+   ],
+   [
+    0.045572264,
+    "~:0:<built-in method numpy._core._multiarray_umath.c_einsum>"
+   ]
+  ]
+ },
+ "cube_1205_snap/right": {
+  "wall": 7.167962498962879,
+  "ok": true,
+  "tries": [
+   {
+    "grip": "r:side25@f2~",
+    "ok": false,
+    "why": "too close: obj_4|table_work -0 mm (needs 0) at discard:carry (+1 more); drop stopped: Stopped carrying obj_4 to the bin: holding obj_4, holding still. (rehearsal gate: too close: obj_4|table_work -0 mm (needs 0) at discard:carry)"
+   },
+   {
+    "grip": "r:side25@f2^7~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "pieces": {
+   "GrabPlanner.plan": 2.424,
+   "plan_with": 2.566,
+   "rank_grips": 0.134,
+   "ServiceLegs.reach": 0.863,
+   "ServiceLegs.retreat": 0.126,
+   "_rrt_hook": 0.0,
+   "rehearse": 7.168,
+   "_keepout": 0.173,
+   "verify_in_scene": 0.789,
+   "chooser.choose": 0.35,
+   "_reach_miss": 1.029,
+   "_lines": 0.194,
+   "_unseen": 0.041,
+   "clear_options": 0.027,
+   "fit_fingers": 0.837,
+   "grab": 0.768,
+   "line_reach": 0.101,
+   "turn_on_the_way": 0.0,
+   "blend_corners": 0.048,
+   "joint_reach_clear": 0.056,
+   "reach_path": 0.0,
+   "plan_joint_path": 0.0,
+   "rehearse_poses": 0.099,
+   "straight_path": 0.417,
+   "ArmIK.solve": 1.253,
+   "ArmIK.step": 1.032,
+   "ArmIK.min_gap": 0.24,
+   "pick": 3.193,
+   "discard": 3.103,
+   "_release_at": 3.103,
+   "_transport": 1.668,
+   "_rise_and_retreat": 0.257,
+   "_retreat_path": 0.126,
+   "_planned_home": 0.0,
+   "_carry_path": 0.0,
+   "_home": 0.0,
+   "look": 0.0,
+   "SimRobot._step": 1.182,
+   "mj_step": 0.475,
+   "gate.on_step": 0.344,
+   "SplitRun._end_leg": 0.253,
+   "timing.stream": 0.964,
+   "SimRobot.__init__": 0.19,
+   "KeepOut.from_meas": 0.172,
+   "cuRobo asks": 0.827,
+   "path_clear": 0.113,
+   "gate trial": 0.046,
+   "socket recv": 0.913
+  },
+  "own": [
+   [
+    0.912629703,
+    "~:0:<method 'recv' of '_socket.socket' objects>"
+   ],
+   [
+    0.47531663900000004,
+    "~:0:<built-in method mujoco._functions.mj_step>"
+   ],
+   [
+    0.257614775,
+    "fingers.py:326:_fit_at"
+   ],
+   [
+    0.25175931700000004,
+    "~:0:<built-in method mujoco._specs.compile>"
+   ],
+   [
+    0.245676903,
+    "~:0:<built-in method mujoco._structs.__deepcopy__>"
+   ],
+   [
+    0.198012659,
+    "daqp_.py:27:daqp_solve_problem"
+   ],
+   [
+    0.18935823300000001,
+    "~:0:<built-in method mujoco._functions.mj_geomDistance>"
+   ],
+   [
+    0.18018346000000002,
+    "fingers.py:299:_item_bands"
+   ],
+   [
+    0.178322627,
+    "~:0:<method 'reduce' of 'numpy.ufunc' objects>"
+   ],
+   [
+    0.163280127,
+    "gate.py:252:_classify"
+   ],
+   [
+    0.152170415,
+    "~:0:<built-in method mujoco._functions.mj_collision>"
+   ],
+   [
+    0.131882448,
+    "collision_avoidance_limit.py:243:_broadphase_survivors"
+   ],
+   [
+    0.12762910700000002,
+    "ik.py:198:compute_qp_inequalities"
+   ],
+   [
+    0.103344395,
+    "~:0:<method 'decompress' of 'zlib.Decompress' objects>"
+   ],
+   [
+    0.10176573400000001,
+    "copy.py:128:deepcopy"
+   ],
+   [
+    0.09508163300000001,
+    "ik.py:374:min_gap"
+   ],
+   [
+    0.091857953,
+    "~:0:<built-in method mujoco._functions.mj_forward>"
+   ],
+   [
+    0.069227405,
+    "solve_ik.py:15:_compute_qp_objective"
+   ],
+   [
+    0.059098341000000006,
+    "~:0:<built-in method mujoco._functions.mj_kinematics>"
+   ],
+   [
+    0.059079241000000005,
+    "velocity_limit.py:33:__init__"
+   ],
+   [
+    0.058868187,
+    "ik.py:109:_projector"
+   ],
+   [
+    0.054054622000000004,
+    "collision_avoidance_limit.py:25:compute_contact_normal_jacobian"
+   ],
+   [
+    0.051265108000000004,
+    "ik.py:150:compute_qp_inequalities"
+   ],
+   [
+    0.042803518000000006,
+    "keepout.py:241:clearance"
+   ],
+   [
+    0.042219443,
+    "numeric.py:1230:roll"
+   ]
+  ]
+ },
+ "cube_1205_snap_probe/right": {
+  "wall": 7.282696294831112,
+  "ok": true,
+  "tries": [
+   {
+    "grip": "r:side25@f2^7~",
+    "ok": true,
+    "why": "done"
+   }
+  ],
+  "pieces": {
+   "GrabPlanner.plan": 3.136,
+   "plan_with": 2.347,
+   "rank_grips": 0.158,
+   "ServiceLegs.reach": 0.815,
+   "ServiceLegs.retreat": 0.272,
+   "_rrt_hook": 0.0,
+   "rehearse": 7.283,
+   "_keepout": 0.18,
+   "verify_in_scene": 0.33,
+   "chooser.choose": 0.234,
+   "_reach_miss": 1.414,
+   "_lines": 0.159,
+   "_unseen": 0.045,
+   "clear_options": 0.021,
+   "fit_fingers": 1.643,
+   "grab": 1.262,
+   "line_reach": 0.544,
+   "turn_on_the_way": 0.0,
+   "blend_corners": 0.033,
+   "joint_reach_clear": 0.001,
+   "reach_path": 0.048,
+   "plan_joint_path": 0.048,
+   "rehearse_poses": 0.543,
+   "straight_path": 0.388,
+   "ArmIK.solve": 1.23,
+   "ArmIK.step": 0.48,
+   "ArmIK.min_gap": 0.247,
+   "pick": 4.597,
+   "discard": 2.197,
+   "_release_at": 2.197,
+   "_transport": 0.927,
+   "_rise_and_retreat": 0.266,
+   "_retreat_path": 0.272,
+   "_planned_home": 0.0,
+   "_carry_path": 0.0,
+   "_home": 0.0,
+   "look": 0.0,
+   "SimRobot._step": 1.528,
+   "mj_step": 0.581,
+   "gate.on_step": 0.419,
+   "SplitRun._end_leg": 0.358,
+   "timing.stream": 1.302,
+   "SimRobot.__init__": 0.068,
+   "KeepOut.from_meas": 0.18,
+   "cuRobo asks": 0.854,
+   "path_clear": 0.158,
+   "gate trial": 0.065,
+   "socket recv": 0.955
+  },
+  "own": [
+   [
+    0.9546846010000001,
+    "~:0:<method 'recv' of '_socket.socket' objects>"
+   ],
+   [
+    0.581429321,
+    "~:0:<built-in method mujoco._functions.mj_step>"
+   ],
+   [
+    0.504608008,
+    "fingers.py:326:_fit_at"
+   ],
+   [
+    0.355999326,
+    "fingers.py:299:_item_bands"
+   ],
+   [
+    0.24645350100000002,
+    "~:0:<method 'reduce' of 'numpy.ufunc' objects>"
+   ],
+   [
+    0.211350529,
+    "gate.py:252:_classify"
+   ],
+   [
+    0.200701494,
+    "~:0:<built-in method mujoco._functions.mj_collision>"
+   ],
+   [
+    0.185283669,
+    "~:0:<built-in method mujoco._functions.mj_geomDistance>"
+   ],
+   [
+    0.131407425,
+    "collision_avoidance_limit.py:243:_broadphase_survivors"
+   ],
+   [
+    0.128772665,
+    "daqp_.py:27:daqp_solve_problem"
+   ],
+   [
+    0.128110508,
+    "~:0:<built-in method mujoco._functions.mj_forward>"
+   ],
+   [
+    0.12229819900000001,
+    "~:0:<built-in method mujoco._structs.__deepcopy__>"
+   ],
+   [
+    0.11734989000000001,
+    "ik.py:198:compute_qp_inequalities"
+   ],
+   [
+    0.10156217000000001,
+    "~:0:<built-in method mujoco._specs.compile>"
+   ],
+   [
+    0.100710033,
+    "ik.py:374:min_gap"
+   ],
+   [
+    0.09791807100000001,
+    "copy.py:128:deepcopy"
+   ],
+   [
+    0.08206669500000001,
+    "numeric.py:1230:roll"
+   ],
+   [
+    0.056906082000000004,
+    "keepout.py:241:clearance"
+   ],
+   [
+    0.051570166,
+    "~:0:<method 'decompress' of 'zlib.Decompress' objects>"
+   ],
+   [
+    0.05097184900000001,
+    "gate_traj.py:91:check_leg"
+   ],
+   [
+    0.049735216000000006,
+    "~:0:<built-in method mujoco._functions.mj_kinematics>"
+   ],
+   [
+    0.048975691,
+    "solve_ik.py:15:_compute_qp_objective"
+   ],
+   [
+    0.048911340000000005,
+    "_arraypad_impl.py:546:pad"
+   ],
+   [
+    0.048624484,
+    "gate.py:190:_check_keepout"
+   ],
+   [
+    0.047453417000000005,
+    "ik.py:109:_projector"
+   ]
+  ]
+ }
+}

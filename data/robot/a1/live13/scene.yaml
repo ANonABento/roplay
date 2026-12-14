@@ -1,0 +1,6 @@
+# From head frame live13 (scripts/see_table.py), 2026-12-01. Teal sock bundle lying flat: footprint
+# 5.5 x 7.3 cm (percentiles), top-face fit 5.6 x 8.3 cm (incl. 6 mm edge pad) turned +1 deg, 4.8 cm tall.
+table: {near_x: 0.481, height: 0.776, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 0.992, y: -0.282, size: [0.26, 0.34, 0.11], z: 0.776}
+items:
+  - {name: sock_0, kind: sock roll, shape: box, dims: [0.058, 0.080, 0.048], x: 0.766, y: -0.019, yaw: 0.02, mass: 0.05, friction: 1.0, rgba: [0.2, 0.6, 0.6, 1]}

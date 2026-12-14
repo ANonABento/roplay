@@ -1,0 +1,562 @@
+# Labels for the 12-05 real looks (~/roplay_data/thor_1205/roplay/eyes/<stamp>/<look>/): scripts/eyes_score.py.
+# Proposed from today's tidy (eyes_score.py --propose) and checked by eye on every look's picture.
+#   items      the things really on the work table that the robot could be asked for (demo items: the
+#              white cube, cans), x-y centre in the robot frame (m); `oid` = the saved mask that is it
+#   ignore_y_min  things at y >= this (the far-left end of the table: the clutter pile, a cup, a bag) are
+#              neither required nor counted as extra
+#   also       other real things not scored either way (e.g. the cube in the robot's hand)
+#   bin        the tub's centre; target = index into items of what the phrase means (null: nothing);
+#   ask_ok     asking instead of choosing counts right
+#   grasp      the centre a real grasp proved (A1 logs / a3 grips.jsonl): the TCP that closed on the item,
+#              less grasp_rel_item, good to about tol_m. Where only the commanded TCP is logged it equals
+#              the live eyes' estimate, so it measures drift from what the robot grasped successfully.
+#   unsure     a label I could not settle from the picture: check before trusting that look's score
+# Looks with raw frames only (never segmented, no masks) are not labelled: 20261201_172214,
+# 20261204_101114, 20261205_083548, 20261205_083613, 20261205_090026, 20261205_144224, 20261205_164348,
+# 20261205_170330, 20261205_170612.
+cube_size_m: [0.073, 0.076]
+bin_rim_m: [0.375, 0.275]
+ignore_y_min: 0.45
+looks:
+  '20261204_092558':
+    look: 20261204_092558/20261204_092634_850_look
+    phrase: the can
+    items:
+    - name: red can
+      kind: can
+      xy: [0.6817, -0.0583]
+      oid: obj_3
+    bin:
+      xy: [0.9296, -0.0451]
+      oid: obj_0
+    target: 0
+  '20261204_094341':
+    look: 20261204_094341/20261204_094419_364_look
+    phrase: the can
+    items:
+    - name: red can
+      kind: can
+      xy: [0.6817, -0.0583]
+    bin:
+      xy: [0.9285, -0.0455]
+      oid: obj_0
+    target: 0
+    unsure: can xy taken from 092558 (same pixel place); this look's mask split it into obj_2 (a sliver) and an over-long obj_8
+  '20261204_094433':
+    look: 20261204_094433/20261204_094511_067_look
+    phrase: the can
+    items:
+    - name: coke can
+      kind: can
+      xy: [0.6674, -0.0453]
+      oid: obj_2
+    bin:
+      xy: [0.9293, -0.045]
+      oid: obj_0
+    target: 0
+  '20261204_100427':
+    look: 20261204_100427/20261204_100503_580_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6663, -0.0231]
+    bin:
+      xy: [0.9382, -0.0437]
+    target: 0
+    unsure: cube and bin xy taken from 100515 (same pixel place); the look's cube mask (obj_1) takes in a grey patch by the bin, the
+      dark tub has no mask
+  '20261204_100515':
+    look: 20261204_100515/20261204_100552_120_look
+    phrase: the cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6663, -0.0231]
+      oid: obj_2
+    bin:
+      xy: [0.9382, -0.0437]
+      oid: obj_0
+    target: 0
+  '20261204_100739':
+    look: 20261204_100739/20261204_100820_400_look
+    phrase: the cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6722, -0.1779]
+      oid: obj_2
+    bin:
+      xy: [0.6834, 0.0765]
+      oid: obj_0
+    target: 0
+  '20261204_101125':
+    look: 20261204_101125/20261204_101205_238_look
+    phrase: the cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6724, -0.1782]
+      oid: obj_2
+    bin:
+      xy: [0.683, 0.0755]
+      oid: obj_0
+    target: 0
+  '20261204_102104':
+    look: 20261204_102104/20261204_102143_124_look
+    phrase: the cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6245, -0.1547]
+      oid: obj_2
+    bin:
+      xy: [0.9279, -0.0149]
+      oid: obj_0
+    target: 0
+  '20261204_115815':
+    look: 20261204_115815/20261204_115852_399_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6245, -0.1541]
+      oid: obj_2
+    bin:
+      xy: [0.9266, -0.0149]
+      oid: obj_0
+    target: 0
+  '20261204_124121':
+    look: 20261204_124121/20261204_124158_850_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6321, -0.1514]
+      oid: obj_2
+    bin:
+      xy: [0.9275, -0.0147]
+      oid: obj_0
+    target: 0
+    grasp:
+      xy: [0.6415, -0.1551]
+      tol_m: 0.01
+      source: 'a1/20261204_125919_obj_2.json real pick: done (measured TCP, 9.5 mm from the commanded one)'
+  '20261205_083621':
+    look: 20261205_083621/20261205_083705_456_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6236, -0.042]
+      oid: obj_3
+    bin:
+      xy: [0.9288, -0.0156]
+      oid: obj_1
+    target: 0
+  '20261205_084856':
+    look: 20261205_084856/20261205_084938_975_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6234, -0.0407]
+      oid: obj_3
+    bin:
+      xy: [0.9288, -0.0157]
+      oid: obj_1
+    target: 0
+  '20261205_085723':
+    look: 20261205_085723/20261205_085810_375_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6236, -0.0414]
+      oid: obj_4
+    bin:
+      xy: [0.9283, -0.0158]
+      oid: obj_1
+    target: 0
+  '20261205_085836':
+    look: 20261205_085836/20261205_085920_281_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6234, -0.0416]
+      oid: obj_4
+    bin:
+      xy: [0.9285, -0.0161]
+      oid: obj_1
+    target: 0
+  '20261205_085930':
+    look: 20261205_085930/20261205_090016_962_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6229, -0.0411]
+      oid: obj_4
+    bin:
+      xy: [0.9283, -0.0157]
+      oid: obj_1
+    target: 0
+  '20261205_090034':
+    look: 20261205_090034/20261205_090116_843_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.623, -0.0409]
+      oid: obj_3
+    bin:
+      xy: [0.9278, -0.0157]
+      oid: obj_1
+    target: 0
+  '20261205_090126':
+    look: 20261205_090126/20261205_090211_666_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.623, -0.0405]
+      oid: obj_4
+    bin:
+      xy: [0.9287, -0.0159]
+      oid: obj_1
+    target: 0
+    grasp:
+      xy: [0.6228, -0.0419]
+      tol_m: 0.01
+      source: 'a1/20261205_090543_obj_4.json real pick: held (measured TCP; slipped later on the way)'
+  '20261205_093505':
+    look: 20261205_093505/20261205_093548_778_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6296, -0.0333]
+      oid: obj_3
+    bin:
+      xy: [0.9282, -0.0156]
+      oid: obj_2
+    target: 0
+  '20261205_093944':
+    look: 20261205_093944/20261205_094029_347_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6297, -0.0336]
+      oid: obj_2
+    bin:
+      xy: [0.9279, -0.0154]
+      oid: obj_1
+    target: 0
+  '20261205_123907':
+    look: 20261205_123907/20261205_123953_342_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.8986, -0.0374]
+      oid: obj_3
+    bin:
+      xy: [0.9327, -0.0059]
+    target: 0
+    note: 'cube lying in the bin (dropped there); bin xy = its mask obj_2 (tidy: too big to hold)'
+  '20261205_124507':
+    look: 20261205_124507/20261205_124558_149_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.618, -0.0993]
+      oid: obj_3
+    bin:
+      xy: [0.9266, -0.0199]
+      oid: obj_0
+    target: 0
+    grasp:
+      xy: [0.6182, -0.0999]
+      tol_m: 0.01
+      source: 'a1/20261205_125019_obj_3.json real pick: done (measured TCP)'
+  '20261205_125244':
+    look: 20261205_125244/20261205_125329_947_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.7366, 0.1438]
+      oid: obj_2
+    bin:
+      xy: [0.9686, -0.0391]
+      oid: obj_1
+    target: 0
+  '20261205_125352':
+    look: 20261205_125352/20261205_125437_463_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.7376, 0.1439]
+      oid: obj_3
+    bin:
+      xy: [0.9696, -0.0385]
+      oid: obj_2
+    target: 0
+  '20261205_130518':
+    look: 20261205_130518/20261205_130602_712_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.7375, 0.1441]
+      oid: obj_2
+    bin:
+      xy: [0.9698, -0.0379]
+      oid: obj_0
+    target: 0
+  '20261205_140944':
+    look: 20261205_140944/20261205_141031_651_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.737, 0.1442]
+      oid: obj_3
+    bin:
+      xy: [0.9691, -0.0388]
+      oid: obj_1
+    target: 0
+  '20261205_143406':
+    look: 20261205_143406/20261205_143453_553_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.7366, 0.1439]
+      oid: obj_3
+    bin:
+      xy: [0.9696, -0.0381]
+      oid: obj_0
+    target: 0
+  '20261205_143820':
+    look: 20261205_143820/20261205_143906_233_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.7367, 0.1438]
+      oid: obj_4
+    bin:
+      xy: [0.9694, -0.0387]
+      oid: obj_0
+    target: 0
+  '20261205_144228':
+    look: 20261205_144228/20261205_144314_722_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.647, 0.1074]
+      oid: obj_4
+    bin:
+      xy: [0.93, 0.1]
+    target: 0
+    unsure: bin pushed left of centre and seen as three pieces (obj_1, obj_6, obj_8 its front wall); bin xy is my estimate between them
+  '20261205_144618':
+    look: 20261205_144618/20261205_144704_349_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.647, 0.1076]
+      oid: obj_4
+    bin:
+      xy: [0.9603, -0.0013]
+      oid: obj_1
+    target: 0
+  '20261205_151459':
+    look: 20261205_151459/20261205_151544_242_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6947, -0.1314]
+      oid: obj_4
+    bin:
+      xy: [0.9744, -0.0511]
+      oid: obj_2
+    target: 0
+  '20261205_151642':
+    look: 20261205_151642/20261205_151731_414_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6941, -0.1317]
+      oid: obj_3
+    bin:
+      xy: [0.9746, -0.0514]
+      oid: obj_0
+    target: 0
+  '20261205_152031':
+    look: 20261205_152031/20261205_152117_416_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6942, -0.1311]
+      oid: obj_3
+    bin:
+      xy: [0.9745, -0.051]
+      oid: obj_1
+    target: 0
+  '20261205_152928':
+    look: 20261205_152928/20261205_153014_846_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6409, -0.1321]
+      oid: obj_3
+    bin:
+      xy: [1.0011, -0.0488]
+      oid: obj_1
+    target: 0
+  '20261205_153237':
+    look: 20261205_153237/20261205_153323_805_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6408, -0.1324]
+      oid: obj_3
+    bin:
+      xy: [0.9986, -0.0497]
+      oid: obj_1
+    target: 0
+  '20261205_162334':
+    look: 20261205_162334/20261205_162431_988_look
+    phrase: the white jude
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6406, -0.1324]
+      oid: obj_3
+    bin:
+      xy: [0.9971, -0.048]
+      oid: obj_0
+    target: 0
+    ask_ok: true
+    unsure: 'phrase misheard (''white jude''): asking is counted right'
+  '20261205_162545':
+    look: 20261205_162545/20261205_162637_920_look
+    phrase: the white tube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6406, -0.1329]
+      oid: obj_5
+    bin:
+      xy: [0.9263, -0.0579]
+      oid: obj_2
+    target: 0
+    ask_ok: true
+    unsure: 'phrase misheard (''white tube''), a person''s hands on the table: asking is counted right'
+  '20261205_164130':
+    look: 20261205_164130/20261205_164216_957_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.641, -0.132]
+      oid: obj_2
+    bin:
+      xy: [0.9996, -0.0504]
+      oid: obj_0
+    target: 0
+    grasp:
+      xy: [0.641, -0.132]
+      tol_m: 0.015
+      source: a3/grips.jsonl 16:43:46 slipped (commanded TCP - grasp_rel_item; the next look 164352 shows it in the hand)
+  '20261205_164352':
+    look: 20261205_164352/20261205_164446_686_look
+    phrase: the white cube
+    items: []
+    bin:
+      xy: [1.0015, -0.0479]
+      oid: obj_0
+    target: null
+    ask_ok: true
+    also:
+    - name: white cube in the right gripper
+      xy: [0.6758, -0.1377]
+    unsure: 'the cube is in the robot''s right hand (grasp of 16:43:46), not on the table: the right answer is unclear (asked / ''I''m
+      holding it'')'
+  '20261205_164839':
+    look: 20261205_164839/20261205_164925_793_look
+    phrase: the white box or cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6333, -0.1295]
+      oid: obj_2
+    bin:
+      xy: [0.975, -0.0076]
+      oid: obj_0
+    target: 0
+  '20261205_165139':
+    look: 20261205_165139/20261205_165225_080_look
+    phrase: the white box or cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6335, -0.1293]
+      oid: obj_3
+    bin:
+      xy: [0.9743, -0.0082]
+      oid: obj_1
+    target: 0
+  '20261205_165715':
+    look: 20261205_165715/20261205_165801_817_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6595, -0.1563]
+      oid: obj_3
+    bin:
+      xy: [0.9905, -0.1082]
+      oid: obj_1
+    target: 0
+  '20261205_165958':
+    look: 20261205_165958/20261205_170043_659_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6596, -0.1571]
+      oid: obj_3
+    bin:
+      xy: [0.9908, -0.1075]
+      oid: obj_0
+    target: 0
+  '20261205_171028':
+    look: 20261205_171028/20261205_171114_567_look
+    phrase: the white cube
+    items:
+    - name: white cube
+      kind: cube
+      xy: [0.6491, -0.1037]
+      oid: obj_3
+    bin:
+      xy: [1.0184, -0.0641]
+      oid: obj_0
+    target: 0
+    grasp:
+      xy: [0.6492, -0.1037]
+      tol_m: 0.01
+      source: a3/grips.jsonl 17:13:54 held (commanded TCP - grasp_rel_item)

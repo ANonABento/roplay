@@ -1,0 +1,7 @@
+joint_cmd_latency_warn_count 1538653
+loop_interval_warn_count 0
+miss_joint_cmd_count 50344
+Mem:          123597       83415        3005        2130       41966       40181
+{"status":"ok"}
+    PID     ELAPSED   RSS CMD
+1173282       11:56 19532284 /data/roplay/llama.cpp-qwen4/build/bin/llama-server -m /data/roplay/bakeoff_models/Qwen4-35B-A3B-Q4_K_M-00001-of-00003.gguf --host 127.0.0.1 --port 18091 -ngl 99 -c 16384 

@@ -1,0 +1,25 @@
+{
+ "q": {
+  "idx61_arm_r_joint1": -1.736945476562564,
+  "idx62_arm_r_joint2": -0.24575943380040438,
+  "idx63_arm_r_joint3": 1.8908256297184076,
+  "idx64_arm_r_joint4": -1.9519968347574561,
+  "idx65_arm_r_joint5": 0.6278177400196793,
+  "idx66_arm_r_joint6": -0.3071298041671672,
+  "idx67_arm_r_joint7": 1.0102741577778236
+ },
+ "note": "run 5 library seed: most natural gate-cleared ready solve (stance + prior), U 0.74",
+ "posture": {
+  "idx01_body_joint1": -0.36,
+  "idx02_body_joint2": 0.72,
+  "idx03_body_joint3": 0.0,
+  "idx13_head_joint3": -0.36,
+  "idx21_arm_l_joint1": -2.018041395389246,
+  "idx22_arm_l_joint2": 1.4233778380107336,
+  "idx23_arm_l_joint3": 2.0166372076899504,
+  "idx24_arm_l_joint4": -1.3844542456794906,
+  "idx25_arm_l_joint5": -0.6642610666799439,
+  "idx26_arm_l_joint6": 0.045494173592672375,
+  "idx27_arm_l_joint7": 0.035307647968779256
+ }
+}

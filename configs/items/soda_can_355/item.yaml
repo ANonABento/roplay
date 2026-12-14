@@ -1,0 +1,11 @@
+source: standard US 355 ml (12 fl oz) aluminium can, 202/211 x 413 (66 mm body, 54 mm lid, 122 mm tall);
+  no vendor mesh of a drink can is in the repo or in YCB (its cans are food tins), so the shape is drawn
+  from the can industry's standard size (radius profile in parts/body.obj, one convex part)
+licence: own drawing (CC0)
+size_m:
+- 0.066
+- 0.066
+- 0.122
+parts: 1
+mass_kg: 0.369
+frame: origin at the bounding box centre, z up, metres

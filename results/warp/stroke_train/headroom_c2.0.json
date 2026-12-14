@@ -1,0 +1,21 @@
+{
+ "random_0.3": {
+  "any_returned": 0.8366533864541833,
+  "mean_returned": 0.662101593625498,
+  "used": 0.7233565737051793
+ },
+ "random_0.7": {
+  "any_returned": 0.848605577689243,
+  "mean_returned": 0.6466633466135459,
+  "used": 0.4987549800796813
+ },
+ "base_exact_return_rate": 0.6813,
+ "base_jitter_mean_returned": 0.6558764940239044,
+ "base_jitter_flip_share": 0.796812749003984,
+ "jitter": {
+  "pos_m": 0.002,
+  "vel_frac": 0.005,
+  "spin_frac": 0.05
+ },
+ "records": 251
+}

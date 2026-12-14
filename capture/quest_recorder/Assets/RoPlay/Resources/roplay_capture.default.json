@@ -1,0 +1,19 @@
+{
+  "video": {
+    "enabled": true,
+    "left": true,
+    "right": true,
+    "width": 1280,
+    "height": 1280,
+    "fps": 30,
+    "bitrateMbps": 20,
+    "keyframeIntervalS": 1,
+    "flipVertical": true
+  },
+  "hands": {
+    "enabled": true,
+    "unextrapolated": true,
+    "logHead": true
+  },
+  "clockSyncPeriodS": 0.5
+}

@@ -1,0 +1,49 @@
+{
+ "machine": "Apple M5, CPU only",
+ "key": "111_02_v0",
+ "frames": 75,
+ "sources": {
+  "mediapipe:lite": {
+   "model_ms_median": 17.6,
+   "model_ms_p90": 19.8,
+   "call_ms_median": 18.0,
+   "worker_rss_mb": 172.0,
+   "start_s": 0.52
+  },
+  "mediapipe:full": {
+   "model_ms_median": 17.3,
+   "model_ms_p90": 23.2,
+   "call_ms_median": 17.8,
+   "worker_rss_mb": 182.0,
+   "start_s": 0.46
+  },
+  "mediapipe:heavy": {
+   "model_ms_median": 29.2,
+   "model_ms_p90": 36.9,
+   "call_ms_median": 29.7,
+   "worker_rss_mb": 250.0,
+   "start_s": 0.45
+  },
+  "rtmpose-s": {
+   "model_ms_median": 25.1,
+   "model_ms_p90": 43.5,
+   "call_ms_median": 25.5,
+   "worker_rss_mb": 162.0,
+   "start_s": 0.24
+  },
+  "rtmpose-m": {
+   "model_ms_median": 33.7,
+   "model_ms_p90": 79.6,
+   "call_ms_median": 34.1,
+   "worker_rss_mb": 221.0,
+   "start_s": 0.14
+  },
+  "rtmw-l": {
+   "model_ms_median": 128.6,
+   "model_ms_p90": 542.3,
+   "call_ms_median": 129.1,
+   "worker_rss_mb": 561.0,
+   "start_s": 0.17
+  }
+ }
+}

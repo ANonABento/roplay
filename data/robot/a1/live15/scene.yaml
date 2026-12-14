@@ -1,0 +1,6 @@
+# From head frame live15 (scripts/see_table.py), 2026-12-01. Teal sock bundle standing (dropped back by the
+# last try): footprint 4.0 x 5.8 cm, top fit 4.9 x 6.7 cm (incl. pad), 7.9 cm tall -> round, r 2.8 cm.
+table: {near_x: 0.481, height: 0.776, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 0.992, y: -0.282, size: [0.26, 0.34, 0.11], z: 0.776}
+items:
+  - {name: sock_0, kind: sock roll, shape: cylinder, dims: [0.028, 0.079], x: 0.760, y: 0.024, mass: 0.05, friction: 1.0, rgba: [0.2, 0.6, 0.6, 1]}

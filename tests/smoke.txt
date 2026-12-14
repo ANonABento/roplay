@@ -1,0 +1,29 @@
+# The smoke set (scripts/quick_test.sh runs it after every change): one end-to-end real-path test per
+# area, < ~2 min together. Node ids or whole files; `#` starts a comment. Keep each under ~20 s.
+# safety: the gate, the one mover, the real arm's rules
+tests/test_motion_gate.py::test_lost_heartbeat_latches_stop
+tests/test_motion_gate.py::test_one_mover_at_a_time
+tests/test_real_g2.py::test_real_runs_the_rehearsed_grip_in_the_tube_and_says_unchecked
+tests/test_real_g2.py::test_a_request_over_the_speed_rule_is_refused_not_slowed
+tests/test_table_live_safety.py::test_each_real_pick_needs_the_look_fresh
+# voice -> eyes -> rehearsal -> real pick (robot-day look)
+tests/test_live_eyes.py::test_the_real_rehearsal_on_a_robot_day_look
+tests/test_brain_link.py::test_first_words_go_out_before_any_punctuation
+tests/test_system_state.py::test_ending_runs_finishers_within_the_deadline_then_exits
+# console session + warm hold
+tests/test_console_server.py::test_one_path_start_ready_go_live_end
+tests/test_warm.py::test_warm_reuse_resets_the_session_and_releases_the_robot
+tests/test_warm.py::test_eyes_worker_loads_once_and_answers_like_a_one_shot
+# twin: picks, recovery, the grab gates, the stance
+tests/test_sim_skills.py::test_a_blocked_step_mid_pick_is_a_failed_receipt_not_a_crash
+tests/test_a1.py::test_recover_retreats_up_then_home
+tests/test_grab_gates.py::test_a_transient_landing_retries_and_picks
+tests/test_stance.py::test_sim_robot_picks_up_a_far_item
+tests/test_rehearsal_gate.py::test_recover_is_rehearsed_arms_only_and_refused_when_the_way_up_is_blocked
+# eyes on a saved look, the base, the shelf, ping pong, demo 2
+tests/test_eyes_loop.py::test_saved_look_replays_and_keeps_its_result
+tests/test_navigation.py::test_arms_stay_out_for_a_short_clear_trip
+tests/test_real_drive.py::test_drive_cli_moves_and_prints_its_result_line
+tests/test_shelf.py::test_lidar_dock_with_cans_on_the_44cm_deck_never_crashes
+tests/test_rally_end_to_end.py::test_three_personas_play_a_point_through_the_brain
+tests/test_demo2_twin.py::test_random_booths_leave_room_to_turn

@@ -1,0 +1,29 @@
+# How arm moves are timed (roplay/motion/timing.py): time-optimal along each planned path (TOPP-RA),
+# with jerk-limited ramps. Every speed and acceleration LIMIT is the robot profile's (one source of truth:
+# control.max_joint_vel_rad_s = the NEAR cap, speed_classes = transit / approach / contact speeds and accels,
+# speed_classes.near_accel_rad_s2 = the accel at NEAR; roplay.robot.speed_policy), checked on every tick as
+# before; these only decide how close to them the plan runs. Environment overrides (same names, upper
+# case, ROPLAY_ prefix): ROPLAY_SPEED_SCALE, ROPLAY_VEL_MARGIN, ROPLAY_JERK_TIME_S.
+vel_margin: 0.95     # plans run each joint at most this share of its class's speed
+speed_scale: 1.0     # global, one knob: 0.5 = every move takes 2x as long (speed x0.5, accel x0.25).
+                     # The rehearsal and the real run read the same value (same process), so the
+                     # real run still replays exactly what was rehearsed
+jerk_time_s: 0.25    # the acceleration ramps in over this long (jerk <= accel / jerk_time_s)
+hand_speed_scale: 1.0  # x every hand-line speed limit (grasp lines 0.08, lift 0.08, carry 0.12, lines 0.10 m/s:
+                       # "slow until the arm's tracking is measured"; it is now). Twin bench first (safety review
+                       # 12-10 D5), then the user picks. Env: ROPLAY_HAND_SPEED_SCALE. Max 4 (timing.HAND_SCALE_MAX)
+lift_probe: off      # on: after the close, lift 1.5 cm, hold 0.3 s and watch the finger width reading; a fall
+                     # (> 0.5 mm, or down to the close command) puts the item back and the retry takes the next
+                     # grip family (roplay/motion/grab.py lift_probe). Off until the robot day checks it on the
+                     # robot (docs/robot_day_runbook.md). Env: ROPLAY_LIFT_PROBE=on|off
+                     # Audit 12-08 (MOT-06/07/08): still off -- a robot-day decision. Its 0.5 mm fall threshold is
+                     # below the real reading's plausible noise: measure the reading's sd in a still hold first
+                     # (the probe's own hold logs it) and set the fall to k x sd before turning it on
+weigh: on            # the real arm weighs what it lifts from its joint torques (roplay/motion/payload.py): READ-ONLY,
+                     # in holds the plan already has (the close's hold = reference, the lift probe's hold = loaded),
+                     # into the robot log / grips.jsonl / the item memory. The rehearsal twin doesn't weigh (`twin`:
+                     # it does too; bench and tests). off: never. Env: ROPLAY_WEIGH=on|twin|off
+weigh_hold_s: 0.0    # > 0: with the lift probe off, hold this long at the top of the pick's own lift to weigh (adds
+                     # that much to every pick; 0 = no hold of its own: the drop's start weighs it at rest instead,
+                     # ~80 ms of readings, grab.weigh_at_rest).
+                     # Env: ROPLAY_WEIGH_HOLD_S

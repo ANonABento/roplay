@@ -1,0 +1,22 @@
+# What the interrupt lane does with speech while the robot moves (roplay.orchestrator.next.interrupts).
+# Data, not code: a persona's change rule (configs/personas/*.yaml behaviour.on_change) picks a row.
+
+# When a voice is first detected (VAD, DETECT_S after onset) and nothing is sorted yet:
+#   pause = slow to a stop along the plan (soft pause, resumable); hold = today's hard hold; none = keep going
+on_voice: pause
+
+# A verdict of the sorter -> what the arm does. stop always halts. chat always resumes (the line is answered beside
+# the task). change depends on the persona's rule and on whether the hand holds the task's item:
+#   continue = the current task runs on (for the bin job its last step bins the item: the persona's rule says that
+#              is what happens to it); the brain gets the words when the task's receipt comes back
+#   halt     = hard hold now; the brain gets the words and does what the rule says (set it down, confirm, ...)
+on_change:
+  finish_current_first: {holding: continue, empty: halt}
+  stash_and_confirm: {holding: halt, empty: halt}
+  discard_in_bin: {holding: continue, empty: halt}
+
+# A line whose words never decide (no partial gives a verdict and the line ends unsure): treated as this.
+undecided: chat
+
+# A soft pause that has waited this long past the line's end with no verdict turns into a hold (s).
+pause_max_s: 3.0

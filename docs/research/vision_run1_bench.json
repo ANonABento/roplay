@@ -1,0 +1,962 @@
+{
+ "gate": {
+  "target_right_min": 0.92,
+  "items_recall_min": 0.96,
+  "bin_found_min": 0.92,
+  "extra_per_look_max": 0.1,
+  "table_err_max_m": 0.01,
+  "centre_err_max_m": 0.012,
+  "cube_size_err_mean_max_m": 0.004,
+  "bin_rim_err_mean_max_m": 0.012,
+  "target_iou_mean_min": 0.8
+ },
+ "runs": {
+  "replay": {
+   "what": "saved 12-05 masks (no model), geometry of today",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 1.0,
+    "target_iou_min": 1.0,
+    "items_recall": 1.0,
+    "item_iou_mean": 1.0,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9939,
+    "bin_rim_err_mean": 0.0096,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0029,
+    "cube_size_err_max": 0.0217,
+    "holes_mean": 0.0478,
+    "look_s_mean": 1.067,
+    "look_s_max": 1.22,
+    "stage_mean": {
+     "objects_replay": 0.5084,
+     "scene_robot_cut": 0.2881,
+     "scene_regions": 0.1876,
+     "scene_surfaces": 0.0348,
+     "scene_map": 0.0307,
+     "scene_cloud": 0.0071,
+     "scene_depth": 0.0057,
+     "scene_colour": 0.0049,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 0.0,
+     "load_depth": 0.0,
+     "load_robot": 8.32
+    },
+    "seg": "replay",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 0.0
+   },
+   "calls_mean": {}
+  },
+  "before": {
+   "what": "torch SAM 3 bf16, eyes code before this run (1112814)",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9937,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9938,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9885,
+    "bin_rim_err_mean": 0.0098,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0485,
+    "look_s_mean": 3.038,
+    "look_s_max": 3.583,
+    "stage_mean": {
+     "tabletop_obstacles": 0.7473,
+     "objects_bin": 0.6723,
+     "scene_robot_cut": 0.3219,
+     "scene_regions": 0.3108,
+     "objects_masks": 0.2185,
+     "objects_sweep": 0.1764,
+     "objects_tidy": 0.1523,
+     "objects_fuse": 0.1349,
+     "objects_encode": 0.0714,
+     "scene_surfaces": 0.0493,
+     "objects_people": 0.0477,
+     "scene_map": 0.0414,
+     "objects_merge": 0.0412,
+     "find": 0.0257,
+     "scene_cloud": 0.0093,
+     "scene_colour": 0.0072,
+     "scene_depth": 0.007,
+     "tabletop_items": 0.003,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 6.86,
+     "load_depth": 0.0,
+     "load_robot": 13.89,
+     "warm_up": 0.99
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 2.28
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0714
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.2176
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1558
+    }
+   }
+  },
+  "after": {
+   "what": "torch SAM 3 bf16, after the step-2 fixes (default engine)",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9937,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9938,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9885,
+    "bin_rim_err_mean": 0.0098,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0485,
+    "look_s_mean": 1.458,
+    "look_s_max": 1.959,
+    "stage_mean": {
+     "objects_masks": 0.2729,
+     "objects_bin": 0.2507,
+     "tabletop_obstacles": 0.223,
+     "objects_sweep": 0.164,
+     "objects_fuse": 0.1108,
+     "objects_tidy": 0.0854,
+     "scene_regions": 0.0611,
+     "objects_people": 0.06,
+     "objects_encode": 0.0536,
+     "scene_surfaces": 0.0353,
+     "objects_merge": 0.0344,
+     "find": 0.0321,
+     "scene_map": 0.0307,
+     "scene_robot_cut": 0.0226,
+     "scene_cloud": 0.0079,
+     "scene_depth": 0.0062,
+     "scene_colour": 0.0052,
+     "tabletop_items": 0.0022,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 2.51,
+     "load_depth": 0.0,
+     "load_robot": 0.7,
+     "warm_up": 0.78
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 2.28
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0537
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.2723
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1929
+    }
+   }
+  },
+  "torch_sync": {
+   "what": "after, segmenter calls synchronised (honest call times)",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9937,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9938,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9885,
+    "bin_rim_err_mean": 0.0098,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0485,
+    "look_s_mean": 1.463,
+    "look_s_max": 1.963,
+    "stage_mean": {
+     "objects_bin": 0.2644,
+     "tabletop_obstacles": 0.2295,
+     "objects_sweep": 0.1641,
+     "objects_encode": 0.1601,
+     "objects_masks": 0.1553,
+     "objects_fuse": 0.1124,
+     "objects_tidy": 0.0858,
+     "objects_people": 0.057,
+     "scene_regions": 0.0539,
+     "scene_surfaces": 0.0355,
+     "find": 0.0345,
+     "objects_merge": 0.0344,
+     "scene_map": 0.0312,
+     "scene_robot_cut": 0.0229,
+     "scene_cloud": 0.0079,
+     "scene_depth": 0.0062,
+     "scene_colour": 0.0053,
+     "tabletop_items": 0.0022,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 2.44,
+     "load_depth": 0.0,
+     "load_robot": 0.71,
+     "warm_up": 0.79
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 2.28
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.1601
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.1546
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1945
+    }
+   }
+  },
+  "torch_fp32": {
+   "what": "torch SAM 3 fp32 (reference)",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9936,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9936,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.985,
+    "bin_rim_err_mean": 0.0096,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0486,
+    "look_s_mean": 2.553,
+    "look_s_max": 2.963,
+    "stage_mean": {
+     "objects_masks": 0.5921,
+     "objects_bin": 0.4742,
+     "tabletop_obstacles": 0.3013,
+     "objects_sweep": 0.2442,
+     "objects_people": 0.179,
+     "objects_fuse": 0.1354,
+     "scene_regions": 0.1223,
+     "objects_tidy": 0.1194,
+     "objects_encode": 0.0895,
+     "find": 0.0891,
+     "scene_surfaces": 0.0513,
+     "scene_map": 0.0422,
+     "objects_merge": 0.0417,
+     "scene_robot_cut": 0.0391,
+     "scene_cloud": 0.0127,
+     "scene_colour": 0.0086,
+     "scene_depth": 0.0073,
+     "tabletop_items": 0.0031,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 3.11,
+     "load_depth": 0.0,
+     "load_robot": 0.97,
+     "warm_up": 1.0
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 5.66
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0895
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.5911
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.5369
+    }
+   }
+  },
+  "torch_fp16": {
+   "what": "torch SAM 3 fp16",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9935,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9935,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9845,
+    "bin_rim_err_mean": 0.0096,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0486,
+    "look_s_mean": 1.469,
+    "look_s_max": 1.854,
+    "stage_mean": {
+     "objects_bin": 0.2852,
+     "tabletop_obstacles": 0.2543,
+     "objects_masks": 0.1699,
+     "objects_sweep": 0.161,
+     "objects_fuse": 0.1263,
+     "objects_tidy": 0.1041,
+     "scene_regions": 0.0897,
+     "objects_encode": 0.0583,
+     "scene_surfaces": 0.0417,
+     "objects_merge": 0.0387,
+     "scene_map": 0.036,
+     "objects_people": 0.0339,
+     "scene_robot_cut": 0.0274,
+     "find": 0.0189,
+     "scene_cloud": 0.0082,
+     "scene_depth": 0.0066,
+     "scene_colour": 0.0057,
+     "tabletop_items": 0.0028,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 4.36,
+     "load_depth": 0.0,
+     "load_robot": 0.91,
+     "warm_up": 0.91
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 2.28
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0583
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.169
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1113
+    }
+   }
+  },
+  "torch_fp32head": {
+   "what": "bf16 ViT + fp32 tracker head, box prompts batched",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9933,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9934,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9844,
+    "bin_rim_err_mean": 0.0097,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0487,
+    "look_s_mean": 1.293,
+    "look_s_max": 1.439,
+    "stage_mean": {
+     "scene_robot_cut": 0.2984,
+     "objects_bin": 0.2334,
+     "objects_sweep": 0.1492,
+     "objects_masks": 0.1286,
+     "objects_fuse": 0.11,
+     "objects_tidy": 0.0834,
+     "objects_encode": 0.0597,
+     "scene_regions": 0.0595,
+     "scene_surfaces": 0.0358,
+     "objects_merge": 0.0344,
+     "objects_people": 0.032,
+     "scene_map": 0.0307,
+     "find": 0.0171,
+     "scene_cloud": 0.0077,
+     "scene_colour": 0.0066,
+     "scene_depth": 0.006,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 5.22,
+     "load_depth": 0.0,
+     "load_robot": 0.7,
+     "warm_up": 0.79
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 3.97
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0597
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.1279
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1035
+    }
+   }
+  },
+  "trt_fp16": {
+   "what": "TensorRT fp16 ViT engine (TrtSam3)",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9946,
+    "target_iou_min": 0.987,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9947,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9884,
+    "bin_rim_err_mean": 0.0096,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0034,
+    "cube_size_err_max": 0.0344,
+    "holes_mean": 0.0487,
+    "look_s_mean": 2.093,
+    "look_s_max": 2.44,
+    "stage_mean": {
+     "objects_bin": 0.4065,
+     "objects_masks": 0.3596,
+     "tabletop_obstacles": 0.2817,
+     "objects_sweep": 0.2123,
+     "objects_fuse": 0.1498,
+     "objects_tidy": 0.125,
+     "scene_regions": 0.1227,
+     "objects_people": 0.0873,
+     "objects_encode": 0.0742,
+     "scene_surfaces": 0.0558,
+     "find": 0.052,
+     "objects_merge": 0.0433,
+     "scene_map": 0.0425,
+     "scene_robot_cut": 0.0403,
+     "scene_cloud": 0.0161,
+     "scene_colour": 0.0127,
+     "scene_depth": 0.0077,
+     "tabletop_items": 0.0034,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 4.42,
+     "load_depth": 0.0,
+     "load_robot": 1.14,
+     "warm_up": 1.0
+    },
+    "seg": "trt",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 1.73
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0742
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.3578
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.2889
+    }
+   }
+  },
+  "trt_sync": {
+   "what": "TensorRT fp16, synchronised calls",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9946,
+    "target_iou_min": 0.987,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9947,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9884,
+    "bin_rim_err_mean": 0.0096,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0034,
+    "cube_size_err_max": 0.0344,
+    "holes_mean": 0.0487,
+    "look_s_mean": 1.628,
+    "look_s_max": 1.906,
+    "stage_mean": {
+     "objects_bin": 0.2835,
+     "objects_masks": 0.2701,
+     "tabletop_obstacles": 0.2229,
+     "objects_sweep": 0.1774,
+     "objects_encode": 0.1398,
+     "objects_fuse": 0.1126,
+     "objects_tidy": 0.0864,
+     "objects_people": 0.081,
+     "scene_regions": 0.0576,
+     "find": 0.0508,
+     "scene_surfaces": 0.0359,
+     "objects_merge": 0.0347,
+     "scene_map": 0.0309,
+     "scene_robot_cut": 0.0229,
+     "scene_cloud": 0.0081,
+     "scene_depth": 0.0061,
+     "scene_colour": 0.0054,
+     "tabletop_items": 0.0023,
+     "tabletop_keepout_views": 0.0,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 3.18,
+     "load_depth": 0.0,
+     "load_robot": 0.73,
+     "warm_up": 0.94
+    },
+    "seg": "trt",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 1.73
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.1397
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.2694
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.2631
+    }
+   }
+  },
+  "trt_bf16": {
+   "what": "TensorRT bf16 ViT engine",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9943,
+    "target_iou_min": 0.987,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9945,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.989,
+    "bin_rim_err_mean": 0.0096,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0034,
+    "cube_size_err_max": 0.0346,
+    "holes_mean": 0.0487,
+    "look_s_mean": 1.447,
+    "look_s_max": 1.792,
+    "stage_mean": {
+     "objects_bin": 0.2803,
+     "tabletop_obstacles": 0.2515,
+     "objects_masks": 0.1721,
+     "objects_sweep": 0.1585,
+     "objects_fuse": 0.1253,
+     "objects_tidy": 0.1006,
+     "scene_regions": 0.0879,
+     "scene_surfaces": 0.0467,
+     "scene_map": 0.0399,
+     "objects_merge": 0.0379,
+     "objects_people": 0.0357,
+     "objects_encode": 0.0351,
+     "scene_robot_cut": 0.0315,
+     "find": 0.0187,
+     "scene_cloud": 0.0086,
+     "scene_depth": 0.007,
+     "scene_colour": 0.0063,
+     "tabletop_items": 0.0029,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 7.07,
+     "load_depth": 0.0,
+     "load_robot": 0.96,
+     "warm_up": 1.65
+    },
+    "seg": "trt",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 1.73
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0351
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.1712
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1139
+    }
+   }
+  },
+  "sensor2": {
+   "what": "sensor depth (control run for LingBot, same session)",
+   "gate_failed": [],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9937,
+    "target_iou_min": 0.969,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9938,
+    "extra": 1,
+    "extra_per_look": 0.038,
+    "pieces": 1,
+    "objects_per_look": 2.2308,
+    "bin_found": 0.923,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9885,
+    "bin_rim_err_mean": 0.0098,
+    "bin_rim_err_max": 0.145,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0777,
+    "centre_err_max": 0.0014,
+    "cube_size_err_mean": 0.0022,
+    "cube_size_err_max": 0.0049,
+    "holes_mean": 0.0485,
+    "holes_image_mean": 0.1494,
+    "seen_boxes_mean": 40.9615,
+    "look_s_mean": 2.101,
+    "look_s_max": 2.467,
+    "stage_mean": {
+     "objects_masks": 0.4381,
+     "objects_bin": 0.3821,
+     "tabletop_obstacles": 0.2704,
+     "objects_sweep": 0.2075,
+     "objects_fuse": 0.1361,
+     "objects_tidy": 0.1154,
+     "scene_regions": 0.1147,
+     "objects_people": 0.108,
+     "objects_encode": 0.083,
+     "find": 0.0559,
+     "scene_surfaces": 0.0496,
+     "objects_merge": 0.0407,
+     "scene_map": 0.0406,
+     "scene_robot_cut": 0.0333,
+     "scene_cloud": 0.0091,
+     "scene_depth": 0.0071,
+     "scene_colour": 0.0065,
+     "tabletop_items": 0.0031,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 4.44,
+     "load_depth": 0.0,
+     "load_robot": 0.92,
+     "warm_up": 0.85
+    },
+    "seg": "torch",
+    "depth": "sensor",
+    "gpu_max_alloc_gb": 2.28
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.083
+    },
+    "seg_boxes": {
+     "n": 29.1,
+     "s": 0.4372
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.3309
+    }
+   }
+  },
+  "lingbot_small": {
+   "what": "LingBot-Depth: small enclosed holes filled",
+   "gate_failed": [
+    "extra_per_look 0.115 (gate <= 0.1)"
+   ],
+   "summary": {
+    "looks": 26,
+    "target_right": 1.0,
+    "target_iou_mean": 0.9912,
+    "target_iou_min": 0.951,
+    "items_recall": 1.0,
+    "item_iou_mean": 0.9916,
+    "extra": 3,
+    "extra_per_look": 0.115,
+    "pieces": 1,
+    "objects_per_look": 2.3077,
+    "bin_found": 0.962,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9868,
+    "bin_rim_err_mean": 0.0108,
+    "bin_rim_err_max": 0.1441,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0785,
+    "centre_err_max": 0.002,
+    "cube_size_err_mean": 0.0037,
+    "cube_size_err_max": 0.0373,
+    "holes_mean": 0.0,
+    "holes_image_mean": 0.1295,
+    "seen_boxes_mean": 40.6538,
+    "look_s_mean": 1.611,
+    "look_s_max": 1.91,
+    "stage_mean": {
+     "objects_bin": 0.2813,
+     "tabletop_obstacles": 0.2515,
+     "depth": 0.1915,
+     "objects_masks": 0.1599,
+     "objects_sweep": 0.1577,
+     "objects_fuse": 0.1239,
+     "objects_tidy": 0.0998,
+     "scene_regions": 0.077,
+     "objects_encode": 0.051,
+     "scene_surfaces": 0.0412,
+     "objects_merge": 0.0377,
+     "scene_map": 0.0358,
+     "objects_people": 0.0336,
+     "scene_robot_cut": 0.0268,
+     "find": 0.0185,
+     "scene_cloud": 0.009,
+     "scene_depth": 0.006,
+     "scene_colour": 0.0059,
+     "tabletop_items": 0.0026,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 2.51,
+     "load_depth": 5.33,
+     "load_robot": 0.73,
+     "warm_up": 0.73
+    },
+    "seg": "torch",
+    "depth": "lingbot",
+    "gpu_max_alloc_gb": 4.29
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.051
+    },
+    "seg_boxes": {
+     "n": 29.2,
+     "s": 0.159
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.1108
+    }
+   }
+  },
+  "lingbot_all_holes": {
+   "what": "LingBot-Depth: every hole filled",
+   "gate_failed": [
+    "target_right 0.077 (gate >= 0.92)",
+    "items_recall 0.0 (gate >= 0.96)"
+   ],
+   "summary": {
+    "looks": 26,
+    "target_right": 0.077,
+    "target_iou_mean": null,
+    "target_iou_min": null,
+    "items_recall": 0.0,
+    "item_iou_mean": null,
+    "extra": 0,
+    "extra_per_look": 0.0,
+    "pieces": 0,
+    "objects_per_look": 0.9615,
+    "bin_found": 0.962,
+    "bin_extra": 0,
+    "bin_iou_mean": 0.9864,
+    "bin_rim_err_mean": 0.0107,
+    "bin_rim_err_max": 0.1429,
+    "table_err_max": 0.0011,
+    "table_tilt_mean": 0.0788,
+    "centre_err_max": null,
+    "cube_size_err_mean": null,
+    "cube_size_err_max": null,
+    "holes_mean": null,
+    "holes_image_mean": 0.023,
+    "seen_boxes_mean": 41.6923,
+    "look_s_mean": 2.802,
+    "look_s_max": 3.146,
+    "stage_mean": {
+     "tabletop_obstacles": 0.5441,
+     "objects_masks": 0.4546,
+     "objects_bin": 0.4288,
+     "depth": 0.3574,
+     "objects_sweep": 0.2278,
+     "objects_fuse": 0.1709,
+     "scene_regions": 0.1073,
+     "objects_people": 0.0935,
+     "objects_encode": 0.0882,
+     "find": 0.0721,
+     "objects_merge": 0.0563,
+     "scene_surfaces": 0.049,
+     "scene_map": 0.0465,
+     "objects_tidy": 0.0459,
+     "scene_robot_cut": 0.0341,
+     "scene_cloud": 0.0098,
+     "scene_depth": 0.0067,
+     "scene_colour": 0.0067,
+     "tabletop_items": 0.0018,
+     "tabletop_keepout_views": 0.0001,
+     "scene_load": 0.0
+    },
+    "loads": {
+     "load_seg": 3.68,
+     "load_depth": 6.93,
+     "load_robot": 0.89,
+     "warm_up": 1.03
+    },
+    "seg": "torch",
+    "depth": "lingbot",
+    "gpu_max_alloc_gb": 4.29
+   },
+   "calls_mean": {
+    "seg_encode": {
+     "n": 1.0,
+     "s": 0.0882
+    },
+    "seg_boxes": {
+     "n": 33.4,
+     "s": 0.4536
+    },
+    "seg_text": {
+     "n": 6.0,
+     "s": 0.3308
+    }
+   }
+  }
+ }
+}

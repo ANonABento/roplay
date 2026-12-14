@@ -1,0 +1,152 @@
+# The social session (checkpoint 1.5, docs/roadmap.md "Plan 12-11"): voice, brain, sight lane, gestures and chat, no
+# table task. Code: roplay/social/session_live.py (SocialLive, the live session the console starts with scenario
+# `social`), roplay/social/speech_sight.py (speech turns see the newest head frame), roplay/social/gesture_seam.py
+# (who plays `act` on this robot). The job's own words (prompt, greeting, rules): configs/scenarios/social.yaml.
+# Evidence for the numbers below: docs/research/brain_skills_design.md, "Social session: speech turns that see"
+# (2026-12-11), results/social/speech_sight_1211.json.
+
+# --- what the brain may call -------------------------------------------------------------------------------------
+# Only `act` (a gesture): there is no table here, so no order / fetch / pick / place / look tool is offered. With no
+# gesture player on this robot (gesture_seam: nothing to play), `act` is not offered either: the brain then cannot
+# claim a move it did not make.
+tools: [act]
+
+# --- sight turns (the glance: roplay.orchestrator.sight, configs/social/sight.yaml) ---------------------------------
+# User decision 12-11: sight is ON in this mode only. $ROPLAY_SIGHT=0 still turns it off; every other session keeps
+# its own default (off on the real robot's voice path: roplay.voice.table_live).
+sight_default: true
+
+# --- speech turns see the newest head frame (roplay.social.speech_sight.SeeingDecider) -------------------------------
+speech_sight:
+  env: ROPLAY_SPEECH_SIGHT     # 1 / 0 over `default`
+  default: true                # ON in this mode (only): the bench below
+  # rule: which speech turns get the frame. `always` = every speech turn, all decisions of that turn (the same frame:
+  # the server's prefix cache keeps matching within the turn). `off` = none. (No keyword rule: the model decides what
+  # in the picture matters, user decision 12-11.) Chosen from the bench (results/social/speech_sight_1211.json):
+  # without the frame the model answered no visual question (0/28: "I can't see"), with it people's fingers 5/5 and
+  # held things / colours / people counted 6/6; the frame adds ~0.17 s per turn on the Thor (ESTIMATE: one image's
+  # published ViT + prefill; +0.96 s first words on this Mac), and a cheaper rule (the model asks for a look with a
+  # tool, then a second decision) costs a whole extra decision (0.46 s) on exactly the turns that need the picture.
+  rule: always
+  max_age_s: 1.5               # a frame older than this is not "now": none is attached (glance.yaml strip.span_s, the
+                               # glance's own look-back). The lane reads at near.rate_hz (10 Hz) while the head is free
+                               # and still, so a fresh frame is <= 0.1 s old; during a gesture or an eyes' look none is read
+  long_side_px: 640            # the head camera's own size (640 x 400): glance.yaml strip.long_side_px
+  jpeg_quality: 85             # glance.yaml strip.jpeg_quality
+  # the text that goes with the picture (before the person's words), and one line in the system prompt. Neither says
+  # what to do with it (no lean toward gestures or speech)
+  caption: "[camera] Your head camera's view as they finished speaking:"
+  system_line: "When the person speaks you also get a picture from your own head camera, taken as they finished."
+
+# --- gestures -------------------------------------------------------------------------------------------------------
+# The real robot's player is roplay.runtime.g2.real_gestures.attach_real_gestures (rehearse in the twin, then
+# gesture_player.play on the RealG2; numbers in configs/gestures/robot_play.yaml): only gestures CLEARED for the robot in
+# the console's Library are offered. The twin's is the body lane (roplay.orchestrator.sight.attach_gestures). No
+# player: no gestures offered (honest).
+gestures:
+  real_player: roplay.runtime.g2.real_gestures:attach_real_gestures
+  registry: ~/roplay_data/gestures/registry_modular_core_envelope   # the robot's (operator-mode timing; $ROPLAY_GESTURE_REGISTRY). The twin lanes (sight.yaml, glance.yaml) keep the NEAR-timed registry_modular_core
+
+# --- a gesture goes with the words (roplay.social.session_live.DeferredActs) -----------------------------------------
+# After one turn with a line + a gesture, Gemma 4 answered the next line with the gesture call alone (no words) 3 of 3
+# times (Mac, 12-11 repro), and the brain asked again for the words after the gesture had played: 12 s of silence in
+# the twin dry run. On: such a gesture is held back (its receipt below), the words are decided, and it plays as the
+# turn ends, while the voice speaks them. A gesture that comes with words plays as before.
+gesture_with_words: true
+deferred_receipt: "{clip} starts together with your words."
+# --- gestures off the turn (roplay.social.gesture_runner; character controller plan 12-12, M0) -----------------------
+# On: every gesture plays on its own thread; the brain's turn, the reply and the next turn never wait for it (robot
+# 12-12: a turn's LLM call started 5.7 s late behind an 8 s nod). A gesture asked while one plays waits for it
+# (body_language.yaml defer_max_s); the same one asked again while it is under way is not queued twice. Off: a gesture
+# plays inside the turn, as before.
+gesture_off_the_turn: true
+gesture_started_receipt: "{clip} is playing now, while you talk."
+gesture_queued_receipt: "{clip} plays next, {why}."
+gesture_dropped_receipt: "{clip} not played: {why}."
+# said at once when a gesture did not happen (refused, not cleared, failed): the words may have claimed it (robot
+# 12-12: "Can you bow?" -> "I just did!" while the bow was refused). Never when the person stopped it. No clip name in
+# the line: "Sorry, I couldn't {clip} just now." read "Sorry, I couldn't thinking just now." (12-12)
+gesture_not_done_line: "Sorry, I couldn't do that just now."
+# `act` with `rest` (roplay.runtime.g2.real_gestures: a rehearsed way from wherever the robot is to the console's start
+# pose): offered with the gestures, said in the prompt with this line (plan 12-12, decision 4: after a stop the robot
+# holds; the LLM may take it home). This rule goes on `act`'s clip argument (session_live.act_spec), next to the enum
+# the model picks from. Robot 12-12: the old prompt line ("... or whenever you want to settle") had the brain play
+# `rest` as a filler ("Can you bow?" -> rest while saying it can't; "So." -> rest; "Soft." -> rest). Kept a tool
+# argument, not a tool of its own: same schema cost, and tools.py / the dialects' act speech rule stay as they are.
+rest_rule: "rest = go back to your start pose; only when the person asks you to go back, reset or relax."
+
+# --- the idle layer (character controller M4; roplay.social.idle_layer, numbers in configs/gestures/character.yaml
+# `idle`): a small breathing-like torso and head motion around the rest pose, cleared in the twin first, while no
+# gesture plays and the glance does not need the head. ON in this session only (user 12-12: "default ON for the social
+# session only"); every other session leaves it off (character.yaml idle.enabled: false). $ROPLAY_IDLE=1 / 0 wins. Real
+# robot only (the rehearse-and-check player; the twin arm's body lane has none).
+idle_layer:
+  env: ROPLAY_IDLE
+  default: true
+  nice: 10                     # the idle thread's nice (Linux), = prerehearse.nice: the conversation and the arm first
+
+# --- the base: go_to / follow / remember_place (checkpoint 2, roplay.social.nav_lane; docs/research/
+# navigation_plan_1212.md §6, milestone N1) ------------------------------------------------------------------------------
+# Offered beside `act` only when a driver exists for this arm: the twin's kinematic base on `venue` (TwinDriver). The
+# real robot has none yet (g2base.navigate_to / velocity mode: robot-day N3, N7), so nothing is offered there (honest,
+# like gestures). The tools run off the turn (NavTools); a stop word / "no" / a correction stops the base (the gesture
+# runner's stop path), other speech is answered while it drives.
+nav:
+  env: ROPLAY_NAV              # 1 / 0 over `default`
+  default: false               # off until the user turns checkpoint 2 on (the twin tests turn it on)
+  # the base speed setting (base_limits.SPEEDS): `ceiling` = our 0.3 m/s / 0.5 rad/s until the robot-day stop tests
+  # (12-06 decision), `vendor` = normal_navi's own 0.7 m/s / 1.0 rad/s. Undecided (plan §10 q1): default ours
+  speed_env: ROPLAY_NAV_SPEED
+  speed: ceiling
+  venue: demo_booth_shelf      # the twin's floor (demo 2's booth with the wire shelf); its stations are places
+  # names people use for the venue's stations (places.PlaceMap aliases): names are matched loosely but never guessed,
+  # and "the drink shelf" names two stations' words (drinks, shelf) without an alias
+  place_aliases:
+    shelf: [drink shelf, soda shelf, wire shelf]
+    drinks: [drinks table, drink table]
+    burgers: [burger station, burger table]
+    fries: [fries station, fry station]
+    trash: [bin, trash can]
+  body_driving: "moving ({job}; it runs while you talk)"   # the state block's body line while the base is under way
+  speedup: 1.0                 # twin wall clock (1.0: a drive takes its real time, so a stop word lands mid-drive)
+  prompt_line: >-
+    You can also move your base with go_to (drive to a known place), follow (follow the person who asked) and
+    remember_place (name the spot you stand on). They run while you keep talking; a stop word stops the base.
+
+# --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
+# Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
+# ~6 s (Mac; more on the Thor) for its twin rehearsal. Uses the player's own reuse (RealGestures._cached).
+prerehearse:
+  on: true
+  nice: 10                     # the thread's nice (Linux): the conversation and the arm's stream come first (the voice
+                               # threads run at ROPLAY_VOICE_NICE 5, live.sh; the motion thread at 0)
+  settle_s: 0.5                # after a move, wait this before reading the joints: configs/social/head.yaml still.settle_s
+                               # (capture_view.py HEAD_SETTLE_S, "still after the move")
+  refresh_s: 450.0             # rehearse again this often even with no move: half of robot_play.yaml
+                               # rehearsal_max_age_s (900 s), so a kept rehearsal never ages out before it is used
+  log_over_s: 0.5              # a pass on a gesture longer than this was a real rehearsal (a cache hit is ~0 s): logged
+  join_s: 5.0                  # close(): wait at most this for a rehearsal in flight (= the voice's join on END SESSION,
+                               # run.py _close_on_exit join_s)
+
+# --- the system prompt's parts (roplay.social.session_live.social_system_prompt) ------------------------------------
+gestures_line: "Gestures you can play with `act`: {gestures}."
+no_gestures_line: "You cannot move your body in this session: no gestures are available."
+rules: |-
+  How you work:
+  - Speak by writing your short line as the reply text (never as a tool): one or two short sentences, each thing
+    said once. At most one tool call per reply, after the line.
+  - The gestures listed are the only ways you can move. If you are asked to do anything else with your body, say
+    honestly that you can't do that yet.
+  - Say only what you can really see; if the picture doesn't show it clearly, say so.
+  - Receipts tell you what really happened; trust them over what you expected.
+
+# --- the state block each request ends with (SocialBrain._state; a table session's is the order and the hand) ----
+# {body}: body_free / body_moving; {seen}: the sight notes' line when there is one (none since the near gate)
+state: "[state]\nYour body: {body}"
+body_free: "still (free to gesture)"
+body_moving: "moving (a gesture is playing)"
+
+# --- the real robot -------------------------------------------------------------------------------------------------
+# RealG2 needs a scene for its mirror (the twin a gesture is rehearsed in): the scenario's options.table_scene (run.py
+# --table-scene), the demo table: the counter in front of the robot is an obstacle a gesture must clear.
+arms: [right]                  # the skills' arm list (as TableLive); gestures name their own joints

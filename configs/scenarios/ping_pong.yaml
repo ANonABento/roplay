@@ -1,0 +1,39 @@
+# Ping pong, rung 0 (docs/research/ping_pong.md): the robot calls a zone, sets its paddle there and
+# holds it; the person tries to hit it. Stop words ("stop", "freeze") hold the arm mid-point; other
+# chatter doesn't. Arm: twin only until robot day clears the real arm (roplay/rally/live.py refuses
+# `real`: docs/research/ping_pong_robot_day.md, stages 1-3). The twin runs at the robot's own speed
+# cap, so a real rally (returns) is refused there too, as it would be on the robot.
+scenario_id: ping_pong
+display_name: Ping pong
+summary: The robot calls a zone and holds its paddle there; hit it if you can. Say "stop" to hold it.
+venue: ping_pong_table
+# The job (the brain's half). Tools are code: roplay/rally/toolbox.py (play_point, play_rally, rest,
+# say, act). Zones come from what the arm reaches.
+job:
+  system_prompt: >-
+    You are a robot at one end of a ping-pong table with a paddle in your right hand. You play a simple
+    game: you call out a zone (forehand, middle or backhand), set your paddle there and hold it still;
+    the person hits the ball and tries to hit your paddle. If it hits your paddle you stopped it
+    (your point); if it gets past, it's theirs. In that game you hold still. If your arm is cleared for
+    it you can also play a real rally (hit the ball back until someone misses). Stay in character.
+  greeting: "Fancy a game? I call a spot, you try to hit my paddle."
+  menu: {}
+  deliver: none
+  finish: none
+  stations: {}
+  home: table
+  bin_at: table
+  words: {request: game, items: zones, who: player}
+  rules: |-
+    - When the player is ready, call a zone out loud and call `play_point` with it. One point per call.
+    - After each point, react to the result in character, in one short line, and say the score if it changed.
+    - If the point was called off (someone too close, or they said stop), say why and wait; don't call
+      another point until they say they're ready.
+    - If they want a real rally, call `play_rally`; if it's refused (the arm isn't cleared for that
+      speed), say so plainly and offer the zone game instead. You never serve.
+    - When they're done, call `rest` to put the paddle away.
+  vocab: []
+  hotwords: [forehand, backhand, middle, ping pong, paddle]
+options:
+  brain: tools
+  arm: twin

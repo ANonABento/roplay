@@ -1,0 +1,132 @@
+"""Follow-me: keep a set gap to one person, by velocity (docs/research/navigation_plan_1212.md §5).
+
+Pure and stepped (no threads, no robot): each tick takes the time, the base pose (odom) and where the person was seen
+this tick (odom x, y, or None), and returns the twist to send (velocity mode), the head yaw that keeps the person in
+view, a state and, once, a line to say. The same object runs in the twin (`twin_drive.follow`) and, later, on the robot
+behind `g2base` (smart velocity mode, `request_chassis_control(2)`, every tick renewed within SMART_TIMEOUT_S).
+
+Rules, all from the vendor's own guarded navigation unless marked ours (`base_limits`):
+- **The gap.** Drive only once the person is beyond PED_RESUME; stop by PED_STOP (+ ARRIVE_POS). Between the two the robot keeps
+  rolling if it was rolling (hysteresis, no stop-go at the set point).
+- **Never closer than PED_STOP**, by construction: the speed is capped by what still stops before PED_STOP from the
+  person's last seen spot if they stopped dead (`Limits.v_for_room`), counting what the base covers in SENSE_LAG.
+- **Speed.** A gap term plus the person's own speed along the robot's heading (so it keeps up instead of lagging), under
+  the base ceiling (`Limits`): our 0.3 m/s until the stop tests, the vendor's 0.7 m/s once the user allows.
+- **Turning.** Toward the person; the forward speed falls with the bearing (cos), so a big turn is made mostly on the spot.
+- **One person.** A detection further than TRACK_GATE from the track's prediction is someone else: ignored.
+- **Lost.** Unseen: brake to a stop at once (never drive toward someone it can't see), keep turning toward where they
+  were heading for up to SEARCH_S, then LOST: stop and say LOST_LINE. Seen again in time: follow on.
+- **Stop.** `stop(why)`: brake now, STOPPED for good (a stop word, the gate, the brain).
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import Optional, Tuple
+
+from roplay.runtime.navigation.base_limits import (ARRIVE_POS, PED_ABORT_S, PED_RESUME, PED_STOP, TRACK_GATE, Limits)
+from roplay.runtime.navigation.places import wrap
+
+FOLLOWING, HOLDING, SEARCHING, LOST, STOPPED = "following", "holding", "searching", "lost", "stopped"
+SENSE_LAG = 0.1  # s, a person position is this old when it arrives: the head feed runs at 10 Hz (configs/social/head.yaml)
+SEARCH_S = PED_ABORT_S  # s, look for a lost person this long: the vendor's own hold-then-abort time
+K_GAP = 1.0  # 1/s, speed per metre of gap beyond PED_STOP (ours, tuned in the twin: 0.3 m over -> the 0.3 m/s ceiling)
+K_TURN = 1.5  # 1/s, turn rate per radian of bearing (ours, twin-tuned: 20 deg -> 0.5 rad/s, the turn ceiling)
+TRACK_ALPHA, TRACK_BETA = 0.6, 0.2  # alpha-beta filter gains on the person's floor position (ours, twin-tuned)
+HEAD_YAW_MAX = 1.2217  # rad, the head yaw command limit (vendor MC/model/head_yaw.yaml, vendor_assets_thor_1212 #1)
+LOST_LINE = "I lost you, so I'll wait here."
+
+
+@dataclass
+class FollowCmd:
+    v: float  # m/s forward
+    w: float  # rad/s
+    head_yaw: float  # rad, relative to the base
+    state: str
+    say: Optional[str] = None
+    gap: Optional[float] = None  # m to the person's estimate
+
+
+class PersonTrack:
+    """Constant-velocity (alpha-beta) track of one person on the floor, odom frame."""
+
+    def __init__(self, t: float, xy: Tuple[float, float]):
+        self.t, self.x, self.y, self.vx, self.vy = t, float(xy[0]), float(xy[1]), 0.0, 0.0
+        self.last_seen = t
+
+    def predict(self, t: float) -> Tuple[float, float]:
+        dt = t - self.t
+        return self.x + self.vx * dt, self.y + self.vy * dt
+
+    def update(self, t: float, xy: Optional[Tuple[float, float]]) -> bool:
+        """Fold in a detection (None: unseen). False: it was too far from the prediction (someone else), ignored."""
+        if xy is None:
+            return False
+        px, py = self.predict(t)
+        if math.hypot(xy[0] - px, xy[1] - py) > TRACK_GATE:
+            return False
+        dt = max(t - self.t, 1e-3)
+        rx, ry = xy[0] - px, xy[1] - py
+        self.x, self.y = px + TRACK_ALPHA * rx, py + TRACK_ALPHA * ry
+        self.vx += TRACK_BETA * rx / dt
+        self.vy += TRACK_BETA * ry / dt
+        self.t = self.last_seen = t
+        return True
+
+
+class FollowController:
+    def __init__(self, limits: Limits = Limits.ceiling()):
+        self.lim = limits
+        self.track: Optional[PersonTrack] = None
+        self.state = FOLLOWING
+        self.v = 0.0
+        self.moving = False
+        self.why: Optional[str] = None
+        self._said = False
+
+    def start(self, t: float, xy: Tuple[float, float]) -> None:
+        """Enrol the person (the one who said "follow me": the caller picks them)."""
+        self.track = PersonTrack(t, xy)
+        self.state, self.v, self.moving, self.why, self._said = FOLLOWING, 0.0, False, None, False
+
+    def stop(self, why: str) -> None:
+        self.state, self.why = STOPPED, why
+
+    def _ramp(self, want: float, dt: float) -> float:
+        rate = self.lim.accel if want > self.v else self.lim.brake
+        self.v = self.v + max(-rate * dt, min(rate * dt, want - self.v))
+        return self.v
+
+    def step(self, t: float, dt: float, pose: Tuple[float, float, float],
+             seen: Optional[Tuple[float, float]]) -> FollowCmd:
+        if self.track is None:
+            raise RuntimeError("follow: start() first")
+        if self.state in (STOPPED, LOST):
+            return FollowCmd(self._ramp(0.0, dt), 0.0, 0.0, self.state)
+        got = self.track.update(t, seen)
+        px, py = self.track.predict(t)
+        dx, dy = px - pose[0], py - pose[1]
+        gap, bearing = math.hypot(dx, dy), wrap(math.atan2(dy, dx) - pose[2])
+        head = max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, bearing))
+        if not got and t - self.track.last_seen > SENSE_LAG * 1.5:  # unseen past one frame: search, never drive blind
+            if t - self.track.last_seen > SEARCH_S:
+                self.state = LOST
+                say, self._said = (None if self._said else LOST_LINE), True
+                return FollowCmd(self._ramp(0.0, dt), 0.0, head, LOST, say, gap)
+            self.state, self.moving = SEARCHING, False
+            w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
+            return FollowCmd(self._ramp(0.0, dt), w, head, SEARCHING, None, gap)
+        if gap > PED_RESUME:
+            self.moving = True
+        elif gap <= PED_STOP + ARRIVE_POS:  # at the gap, within the arrival bar: stop (no creeping at the set point)
+            self.moving = False
+        want = 0.0
+        if self.moving:
+            ff = max(0.0, self.track.vx * math.cos(pose[2]) + self.track.vy * math.sin(pose[2]))
+            room = gap - PED_STOP - self.v * SENSE_LAG
+            want = min(self.lim.vx, K_GAP * (gap - PED_STOP) + ff, self.lim.v_for_room(room))
+            want *= max(0.0, math.cos(bearing))
+        self.state = FOLLOWING if self.moving else HOLDING
+        w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
+        return FollowCmd(self._ramp(max(0.0, want), dt), w, head, self.state, None, gap)

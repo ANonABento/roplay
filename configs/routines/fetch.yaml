@@ -1,0 +1,59 @@
+# The fetch routine as data (prototype; roplay/orchestrator/next/routine.py runs it). It reproduces
+# roplay/orchestrator/tools.py ToolBox._fetch step for step (tests/test_brain_next_routine.py compares the two).
+# Steps are tools from the brain's tool list, run through ToolBox.call, so every guard and receipt is the tool's own.
+# Names under bind / if / skip_if / only_if / effect / rule are the executor's small vocabulary (routine.py).
+name: fetch
+summary: Get an item from its station and take it where the job puts things.
+args: [item]
+bind: stocked_item        # item -> word, label, known, station, deliver, dest, dest_words
+refuse:                   # checked in order before anything moves
+  - {if: holding, say: "Already holding {holding}: place or discard it first."}
+  - {if: no_station, say: "Don't know where {item} is kept."}
+steps:
+  - id: go
+    tool: go_to
+    args: {place: $station}
+    skip_if: at_station
+  - id: look
+    tool: look
+    args: {place: $station}
+    skip_if: remembers            # the persona that takes shortcuts trusts its memory
+  - id: ready
+    effect: more_to_come          # more of the request after this one: the arm waits by the table
+  - id: pick
+    tool: pick
+    args: {item: $label}
+    keep: {held: holding}         # what is in the hand after the step and its fallbacks
+    on_fail:
+      - rule: other_candidate     # can't reach that one: the next one seen at the station
+        when: {stage: plan}
+      - rule: toolbox_pick_again  # robot policy: a fresh look and one more try (ToolBox._pick_again)
+  - id: discard
+    tool: discard
+    args: {item: $held}
+    only_if: to_bin
+    on_fail:
+      - rule: redo                # the drop check saw it back on the table: look, pick, once more
+        when: {stage: check, data.where: [spot, table]}
+        steps: [look, pick]
+        times: 1
+  - id: carry
+    tool: go_to
+    args: {place: $dest}
+    skip_if: to_bin
+  - id: place
+    tool: place
+    args: {item: $held, where: $deliver}
+    skip_if: to_bin
+# where receipts go: every step's "tool: status" is listed in data.steps; a step that does not finish ends the
+# routine with that step's receipt folded into one line; the last step's check fields are carried up.
+done:
+  say: "{held} {dest_words}"
+  notes:                          # the first that matches the last receipt's data
+    - {when: {checked: true}, add: " (checked: seen there)."}
+    - {when: {checked: partly}, add: " (should be: off the table and out of the hand, not seen in it)."}
+    - {has: truth, add: " ({truth})."}
+    - {add: "."}
+  carry: [checked, check, verdict, truth]
+failed: "Unsure: {routine} {item} stopped at {tool}: {say}"
+stopped: "{routine} {item} stopped at {tool}: {say}"

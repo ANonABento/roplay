@@ -1,0 +1,91 @@
+episode ok  tools/cafe_counter/to_go_latte/hothead 5 steps, 0 refused, 6.7s
+episode ok  tools/cafe_counter/tea_for_here/hothead 4 steps, 0 refused, 6.7s
+episode ok  tools/cafe_counter/muffin_to_go/hothead 4 steps, 0 refused, 6.7s
+episode ok  tools/cafe_counter/mixed_to_go/hothead 6 steps, 0 refused, 7.6s
+episode ok  tools/cafe_counter/wipe_and_order/hothead 5 steps, 0 refused, 8.3s
+episode ok  tools/cafe_counter/refund/hothead 4 steps, 0 refused, 11.2s
+episode ok  tools/cafe_counter/receipt_after/hothead 6 steps, 0 refused, 8.1s
+episode ok  tools/cafe_counter/no_extras/hothead 5 steps, 0 refused, 6.7s
+episode ok  tools/cafe_counter/two_chores/hothead 3 steps, 0 refused, 7.2s
+episode ok  tools/cafe_counter/no_such_job/hothead 2 steps, 0 refused, 7.6s
+episode ok  tools/cafe_counter/to_go_latte/rookie 5 steps, 0 refused, 7.6s
+episode ok  tools/cafe_counter/tea_for_here/rookie 4 steps, 0 refused, 5.4s
+episode ok  tools/cafe_counter/muffin_to_go/rookie 4 steps, 0 refused, 5.9s
+episode ok  tools/cafe_counter/mixed_to_go/rookie 6 steps, 0 refused, 9.8s
+episode ok  tools/cafe_counter/wipe_and_order/rookie 5 steps, 0 refused, 8.5s
+episode ok  tools/cafe_counter/refund/rookie 3 steps, 0 refused, 6.0s
+episode ok  tools/cafe_counter/receipt_after/rookie 6 steps, 0 refused, 8.9s
+episode ok  tools/cafe_counter/no_extras/rookie 5 steps, 0 refused, 5.9s
+episode ok  tools/cafe_counter/two_chores/rookie 3 steps, 0 refused, 6.6s
+episode BAD tools/cafe_counter/no_such_job/rookie 2 steps, 0 refused, 4.5s
+    call_manager() -> done
+    (no tool)
+    said: I'm sorry, I can't reach the thermostat from the counter — let me get the manager to take care of that for you! | The manager is on the way to adjust the AC. In the meantime, is there anything I can get you from the menu? ☕
+episode ok  tools/cafe_counter/to_go_latte/slacker 5 steps, 0 refused, 6.9s
+episode ok  tools/cafe_counter/tea_for_here/slacker 4 steps, 0 refused, 4.9s
+episode ok  tools/cafe_counter/muffin_to_go/slacker 4 steps, 0 refused, 4.5s
+episode ok  tools/cafe_counter/mixed_to_go/slacker 6 steps, 0 refused, 7.9s
+episode ok  tools/cafe_counter/wipe_and_order/slacker 5 steps, 0 refused, 5.6s
+episode ok  tools/cafe_counter/refund/slacker 3 steps, 0 refused, 5.0s
+episode ok  tools/cafe_counter/receipt_after/slacker 6 steps, 0 refused, 6.0s
+episode ok  tools/cafe_counter/no_extras/slacker 5 steps, 0 refused, 6.2s
+episode ok  tools/cafe_counter/two_chores/slacker 3 steps, 0 refused, 3.5s
+episode BAD tools/cafe_counter/no_such_job/slacker 2 steps, 0 refused, 2.8s
+    call_manager() -> done
+    (no tool)
+    said: I can't reach the thermostat from here. I'll get the manager. | Manager's on the way.
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "tools_episodes": 30,
+ "tools_episode_ok": 0.933,
+ "tools_seconds_mean": 6.6,
+ "tools_by_job": {
+  "cafe_counter": "28/30"
+ },
+ "tools_by_kind": {
+  "mixed_to_go": "3/3",
+  "muffin_to_go": "3/3",
+  "no_extras": "3/3",
+  "no_such_job": "1/3",
+  "receipt_after": "3/3",
+  "refund": "3/3",
+  "tea_for_here": "3/3",
+  "to_go_latte": "3/3",
+  "two_chores": "3/3",
+  "wipe_and_order": "3/3"
+ },
+ "tools_by_persona": {
+  "hothead": "10/10",
+  "rookie": "9/10",
+  "slacker": "9/10"
+ },
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "cache_prompt": null,
+  "stop": null,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "stream": false
+}

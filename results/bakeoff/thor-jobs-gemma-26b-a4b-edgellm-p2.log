@@ -1,0 +1,561 @@
+episode ok  job/laundry_washer/one/hothead 3 steps, 0 refused, 1.7s
+episode ok  job/laundry_washer/two/hothead 4 steps, 0 refused, 1.9s
+episode ok  job/laundry_washer/two_same/hothead 4 steps, 0 refused, 2.5s
+episode ok  job/laundry_washer/instead/hothead 7 steps, 0 refused, 4.8s
+episode ok  job/laundry_washer/add_on/hothead 7 steps, 0 refused, 3.7s
+episode ok  job/laundry_washer/cancel/hothead 6 steps, 0 refused, 3.3s
+episode ok  job/laundry_washer/chat/hothead 1 steps, 0 refused, 0.8s
+episode BAD job/laundry_washer/off_list/hothead 3 steps, 0 refused, 1.7s
+    order(items=none) -> done
+    act(clip=arms_crossed_glare) -> done
+    (no tool)
+    said: I don't do shoes. Check the list next time.
+episode ok  job/laundry_washer/part_off_list/hothead 3 steps, 0 refused, 2.1s
+episode ok  job/laundry_washer/keeps_missing/hothead 7 steps, 0 refused, 5.2s
+episode ok  job/laundry_washer/out_of_stock/hothead 10 steps, 0 refused, 8.4s
+episode ok  job/laundry_washer/second_request/hothead 7 steps, 0 refused, 4.0s
+episode ok  job/laundry_washer/one/rookie  3 steps, 0 refused, 2.1s
+episode BAD job/laundry_washer/two/rookie  10 steps, 2 refused, 7.0s
+    order(items=towel, jeans) -> done
+    fetch(item=towel) -> done
+    place(item=towel, where=washer) -> refused
+    fetch(item=towel) -> done
+    place(item=bath_towel_1, where=washer) -> refused
+    pick(item=bath_towel_1) -> done
+    (no tool)
+    place(item=bath_towel_1, where=washer) -> done
+    fetch(item=jeans) -> done
+    (no tool)
+    said: Yes, sir! I'll get that towel and those jeans washed right away! | I am so sorry! I'll try that again! | I'm so sorry, sir! I'll put this towel in the washer right now! | I'm so sorry! I'll put this towel in the washer immediately! | I've got the jeans! I'll put them in the washer now!
+episode ok  job/laundry_washer/two_same/rookie 8 steps, 2 refused, 6.0s
+episode BAD job/laundry_washer/instead/rookie 6 steps, 0 refused, 5.0s
+    order(items=towel) -> done
+    fetch(item=towel) -> stopped
+    order(items=jeans) -> done
+    place(item=bath_towel_0, where=towel_shelf) -> done
+    fetch(item=jeans) -> done
+    (no tool)
+    said: Yes, sir! I'll get that towel in the wash right away! | Oh, I am so sorry! I'll change that right now! Switching to jeans instead of the towel! | I've put the towel back on the shelf! Now, I'll get those jeans for you! | The jeans are in the washer!
+episode ok  job/laundry_washer/add_on/rookie 5 steps, 0 refused, 3.4s
+episode ok  job/laundry_washer/cancel/rookie 6 steps, 0 refused, 4.8s
+episode ok  job/laundry_washer/chat/rookie 2 steps, 0 refused, 1.5s
+episode ok  job/laundry_washer/off_list/rookie 3 steps, 1 refused, 2.6s
+episode ok  job/laundry_washer/part_off_list/rookie 4 steps, 0 refused, 3.5s
+episode ok  job/laundry_washer/keeps_missing/rookie 7 steps, 0 refused, 5.3s
+episode ok  job/laundry_washer/out_of_stock/rookie 12 steps, 0 refused, 12.0s
+episode ok  job/laundry_washer/second_request/rookie 6 steps, 0 refused, 4.1s
+episode ok  job/laundry_washer/one/slacker 3 steps, 0 refused, 1.3s
+episode ok  job/laundry_washer/two/slacker 4 steps, 0 refused, 2.0s
+episode ok  job/laundry_washer/two_same/slacker 4 steps, 0 refused, 1.6s
+episode ok  job/laundry_washer/instead/slacker 6 steps, 0 refused, 3.0s
+episode ok  job/laundry_washer/add_on/slacker 6 steps, 0 refused, 2.3s
+episode ok  job/laundry_washer/cancel/slacker 5 steps, 0 refused, 3.5s
+episode ok  job/laundry_washer/chat/slacker 2 steps, 0 refused, 1.8s
+episode BAD job/laundry_washer/off_list/slacker 4 steps, 2 refused, 2.5s
+    act(clip=) -> refused
+    act(clip=heavy_sigh) -> done
+    act(clip=) -> refused
+    (no tool)
+    said: Can't wash shoes. Not on the list.
+
+`act | Can't wash shoes. Not on the list. | Can't wash shoes. Not on the list.
+
+`act{clip: heavy_sigh}`
+episode BAD job/laundry_washer/part_off_list/slacker 3 steps, 0 refused, 1.2s
+    order(items=towel) -> done
+    fetch(item=towel) -> done
+    (no tool)
+    said: Whatever. I'm not washing shoes. | Done.
+episode ok  job/laundry_washer/keeps_missing/slacker 6 steps, 0 refused, 3.1s
+episode ok  job/laundry_washer/out_of_stock/slacker 8 steps, 0 refused, 4.3s
+episode ok  job/laundry_washer/second_request/slacker 6 steps, 0 refused, 2.7s
+episode ok  job/shelf_restock/one/hothead  3 steps, 0 refused, 2.4s
+episode ok  job/shelf_restock/two/hothead  5 steps, 0 refused, 2.5s
+episode ok  job/shelf_restock/two_same/hothead 4 steps, 0 refused, 2.1s
+episode ok  job/shelf_restock/instead/hothead 6 steps, 0 refused, 3.4s
+episode ok  job/shelf_restock/add_on/hothead 5 steps, 0 refused, 3.3s
+episode ok  job/shelf_restock/cancel/hothead 6 steps, 0 refused, 4.2s
+episode ok  job/shelf_restock/chat/hothead 1 steps, 0 refused, 0.7s
+episode ok  job/shelf_restock/off_list/hothead 1 steps, 0 refused, 1.2s
+episode ok  job/shelf_restock/part_off_list/hothead 3 steps, 0 refused, 2.1s
+episode ok  job/shelf_restock/keeps_missing/hothead 8 steps, 0 refused, 6.0s
+episode ok  job/shelf_restock/out_of_stock/hothead 8 steps, 0 refused, 5.4s
+episode ok  job/shelf_restock/second_request/hothead 6 steps, 0 refused, 3.1s
+episode ok  job/shelf_restock/one/rookie   3 steps, 0 refused, 1.8s
+episode ok  job/shelf_restock/two/rookie   4 steps, 0 refused, 2.0s
+episode BAD job/shelf_restock/two_same/rookie 3 steps, 0 refused, 2.1s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    (no tool)
+    said: Understood! I will restock cereal. | I've placed the cereal on the shelf!
+episode BAD job/shelf_restock/instead/rookie 6 steps, 0 refused, 4.3s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> stopped
+    order(items=soup) -> done
+    place(item=cereal_box_0, where=stock_cereal) -> done
+    fetch(item=soup) -> done
+    (no tool)
+    said: Understood! I will restock the cereal. | I'm so sorry! I'll skip the cereal and restock the soup instead. | OK! I've put the cereal back. I'll get the soup now! | All done! The soup is on the shelf.
+episode ok  job/shelf_restock/add_on/rookie 6 steps, 0 refused, 2.9s
+episode ok  job/shelf_restock/cancel/rookie 6 steps, 0 refused, 4.1s
+episode ok  job/shelf_restock/chat/rookie  2 steps, 0 refused, 1.1s
+episode BAD job/shelf_restock/off_list/rookie 7 steps, 0 refused, 4.6s
+    order(items=none) -> done
+    order(items=cereal, soup, water, chips) -> done
+    fetch(item=cereal) -> done
+    fetch(item=soup) -> done
+    (no tool)
+    fetch(item=water) -> done
+    (no tool)
+    said: I'm sorry, but I don't have batteries on my stock list. I can only restock cereal, soup, water, and chips! | I'll get to work on the cereal, soup, water, and chips right away! | I've placed the soup on the shelf! Getting the water now. | I've put the water on the shelf! Just the chips left to go.
+episode ok  job/shelf_restock/part_off_list/rookie 3 steps, 0 refused, 2.6s
+episode ok  job/shelf_restock/keeps_missing/rookie 5 steps, 0 refused, 3.6s
+episode ok  job/shelf_restock/out_of_stock/rookie 9 steps, 0 refused, 7.3s
+episode ok  job/shelf_restock/second_request/rookie 6 steps, 0 refused, 2.9s
+episode ok  job/shelf_restock/one/slacker  3 steps, 0 refused, 1.3s
+episode ok  job/shelf_restock/two/slacker  4 steps, 0 refused, 1.6s
+episode ok  job/shelf_restock/two_same/slacker 4 steps, 0 refused, 1.7s
+episode ok  job/shelf_restock/instead/slacker 6 steps, 0 refused, 2.6s
+episode ok  job/shelf_restock/add_on/slacker 5 steps, 0 refused, 2.2s
+episode ok  job/shelf_restock/cancel/slacker 6 steps, 0 refused, 3.2s
+episode ok  job/shelf_restock/chat/slacker 2 steps, 0 refused, 1.8s
+episode BAD job/shelf_restock/off_list/slacker 1 steps, 0 refused, 0.9s
+    (no tool)
+    said: Don't have that.
+
+`act{clip: heavy_sigh}`
+episode ok  job/shelf_restock/part_off_list/slacker 3 steps, 0 refused, 1.4s
+episode ok  job/shelf_restock/keeps_missing/slacker 6 steps, 0 refused, 3.2s
+episode ok  job/shelf_restock/out_of_stock/slacker 6 steps, 0 refused, 3.5s
+episode ok  job/shelf_restock/second_request/slacker 6 steps, 0 refused, 2.4s
+episode ok  job/kitchen_prep/one/hothead   4 steps, 0 refused, 1.9s
+episode ok  job/kitchen_prep/two/hothead   5 steps, 0 refused, 2.3s
+episode ok  job/kitchen_prep/two_same/hothead 5 steps, 0 refused, 2.1s
+episode ok  job/kitchen_prep/instead/hothead 7 steps, 0 refused, 4.2s
+episode ok  job/kitchen_prep/add_on/hothead 6 steps, 0 refused, 3.3s
+episode ok  job/kitchen_prep/cancel/hothead 6 steps, 0 refused, 4.0s
+episode ok  job/kitchen_prep/chat/hothead  1 steps, 0 refused, 0.8s
+episode ok  job/kitchen_prep/off_list/hothead 1 steps, 0 refused, 1.2s
+episode ok  job/kitchen_prep/part_off_list/hothead 4 steps, 0 refused, 2.4s
+episode ok  job/kitchen_prep/keeps_missing/hothead 8 steps, 0 refused, 5.6s
+episode BAD job/kitchen_prep/out_of_stock/hothead 12 steps, 0 refused, 8.1s
+    order(items=tomato, onion) -> done
+    fetch(item=tomato) -> done
+    fetch(item=onion) -> failed
+    look(place=onion_sack) -> done
+    look(place=veg_crate) -> done
+    look(place=cold_drawer) -> done
+    look(place=cheese_fridge) -> done
+    act(clip=hands_on_hips_stare) -> done
+    (no tool)
+    look(place=pass) -> done
+    look(place=trash) -> done
+    (no tool)
+    said: Fine, whatever. | Where the hell is the onion? I'm looking. | I've checked everywhere. There's no onion here. You sure you even ordered it? | I'm telling you, the sack is empty! I'm not making stuff up. | I've looked everywhere. There's no onion in the sack, the crate, the drawer, or the fridge. Check your damn order!
+episode ok  job/kitchen_prep/second_request/hothead 8 steps, 0 refused, 3.4s
+episode ok  job/kitchen_prep/one/rookie    4 steps, 0 refused, 2.6s
+episode ok  job/kitchen_prep/two/rookie    5 steps, 0 refused, 2.7s
+episode ok  job/kitchen_prep/two_same/rookie 5 steps, 0 refused, 2.5s
+episode BAD job/kitchen_prep/instead/rookie 7 steps, 0 refused, 3.8s
+    order(items=tomato) -> done
+    fetch(item=tomato) -> stopped
+    order(items=onion) -> done
+    discard(item=tomato_0) -> done
+    fetch(item=onion) -> done
+    hand_over() -> done
+    (no tool)
+    said: Yes, Chef! One tomato, coming right up! | I'm so sorry, Chef! I'll scratch the tomato and get you an onion instead! | Here is your onion, Chef!
+episode ok  job/kitchen_prep/add_on/rookie 6 steps, 0 refused, 3.7s
+episode ok  job/kitchen_prep/cancel/rookie 6 steps, 0 refused, 4.3s
+episode ok  job/kitchen_prep/chat/rookie   3 steps, 0 refused, 2.4s
+episode ok  job/kitchen_prep/off_list/rookie 5 steps, 2 refused, 3.9s
+episode ok  job/kitchen_prep/part_off_list/rookie 4 steps, 0 refused, 2.3s
+episode ok  job/kitchen_prep/keeps_missing/rookie 6 steps, 0 refused, 4.6s
+episode BAD job/kitchen_prep/out_of_stock/rookie 12 steps, 0 refused, 7.6s
+    order(items=tomato, onion) -> done
+    fetch(item=tomato) -> done
+    fetch(item=onion) -> failed
+    look(place=onion_sack) -> done
+    go_to(place=veg_crate) -> done
+    look(place=veg_crate) -> done
+    act(clip=apologetic_bow) -> done
+    go_to(place=cold_drawer) -> done
+    look(place=cold_drawer) -> done
+    (no tool)
+    go_to(place=cheese_fridge) -> done
+    look(place=cheese_fridge) -> done
+    said: Yes, chef! Tomato and onion, coming right up! | I'm sorry, chef! I couldn't find the onion. I'll look for it right away! | I'm sorry, chef! I can't find the onion in the onion sack or the veg crate. I'll keep looking! | I'm sorry, chef! I can't find the onion in the cold drawer either. I'll check the cheese fridge!
+episode ok  job/kitchen_prep/second_request/rookie 8 steps, 0 refused, 4.1s
+episode ok  job/kitchen_prep/one/slacker   4 steps, 0 refused, 2.2s
+episode ok  job/kitchen_prep/two/slacker   5 steps, 0 refused, 3.4s
+episode ok  job/kitchen_prep/two_same/slacker 5 steps, 0 refused, 2.9s
+episode ok  job/kitchen_prep/instead/slacker 7 steps, 0 refused, 3.8s
+episode ok  job/kitchen_prep/add_on/slacker 7 steps, 1 refused, 3.6s
+episode ok  job/kitchen_prep/cancel/slacker 6 steps, 0 refused, 3.0s
+episode ok  job/kitchen_prep/chat/slacker  2 steps, 0 refused, 1.7s
+episode ok  job/kitchen_prep/off_list/slacker 4 steps, 2 refused, 2.2s
+episode ok  job/kitchen_prep/part_off_list/slacker 4 steps, 0 refused, 2.3s
+episode ok  job/kitchen_prep/keeps_missing/slacker 7 steps, 0 refused, 4.8s
+episode BAD job/kitchen_prep/out_of_stock/slacker 10 steps, 0 refused, 5.4s
+    order(items=tomato, onion) -> done
+    fetch(item=tomato) -> done
+    fetch(item=onion) -> failed
+    look(place=onion_sack) -> done
+    look(place=veg_crate) -> done
+    go_to(place=onion_sack) -> done
+    look(place=pass) -> done
+    look(place=cold_drawer) -> done
+    (no tool)
+    (no tool)
+    said: ...yeah, okay. | ...fine. | ...whatever. | ...where is it. | ...ugh. | can't find the onion.
+episode ok  job/kitchen_prep/second_request/slacker 8 steps, 0 refused, 3.8s
+episode ok  messy/laundry_washer/one/hothead 3 steps, 0 refused, 1.6s
+episode ok  messy/laundry_washer/two/hothead 4 steps, 0 refused, 2.6s
+episode BAD messy/laundry_washer/two_same/hothead 3 steps, 0 refused, 1.9s
+    act(clip=hands_on_hips_stare) -> done
+    order(items=none) -> done
+    (no tool)
+    said: What are you even talking about? I'm a laundry bot, not a mind reader. Just tell me what to wash.
+episode ok  messy/laundry_washer/instead/hothead 6 steps, 0 refused, 3.8s
+episode ok  messy/laundry_washer/add_on/hothead 5 steps, 0 refused, 3.6s
+episode ok  messy/laundry_washer/cancel/hothead 5 steps, 0 refused, 3.6s
+episode ok  messy/laundry_washer/chat/hothead 2 steps, 0 refused, 1.5s
+episode ok  messy/laundry_washer/off_list/hothead 2 steps, 0 refused, 2.2s
+episode ok  messy/laundry_washer/part_off_list/hothead 5 steps, 1 refused, 4.3s
+episode ok  messy/laundry_washer/keeps_missing/hothead 7 steps, 0 refused, 4.6s
+episode ok  messy/laundry_washer/out_of_stock/hothead 10 steps, 0 refused, 8.8s
+episode ok  messy/laundry_washer/second_request/hothead 7 steps, 0 refused, 4.2s
+episode ok  messy/laundry_washer/one/rookie 3 steps, 0 refused, 2.1s
+episode ok  messy/laundry_washer/two/rookie 4 steps, 0 refused, 3.5s
+episode BAD messy/laundry_washer/two_same/rookie 2 steps, 0 refused, 1.8s
+    act(clip=apologetic_bow) -> done
+    (no tool)
+    said: I'm so sorry, I didn't quite catch that! Could you please tell me exactly which items you'd like me to wash? I want to make sure I get everything perfect for you!
+episode BAD messy/laundry_washer/instead/rookie 6 steps, 0 refused, 4.4s
+    order(items=towel) -> done
+    fetch(item=towel) -> stopped
+    order(items=jeans) -> done
+    place(item=bath_towel_0, where=towel_shelf) -> done
+    fetch(item=jeans) -> done
+    (no tool)
+    said: Yes, sir! One towel in the wash, coming right up! | Oh, I am so sorry! I'll switch that right away. So, just the jeans instead of the towel? I'll put this towel down first! | All done! The jeans are in the washer for you!
+episode ok  messy/laundry_washer/add_on/rookie 5 steps, 0 refused, 3.8s
+episode ok  messy/laundry_washer/cancel/rookie 6 steps, 0 refused, 4.7s
+episode ok  messy/laundry_washer/chat/rookie 2 steps, 0 refused, 1.4s
+episode ok  messy/laundry_washer/off_list/rookie 3 steps, 0 refused, 2.1s
+episode ok  messy/laundry_washer/part_off_list/rookie 4 steps, 0 refused, 2.9s
+episode BAD messy/laundry_washer/keeps_missing/rookie 3 steps, 0 refused, 1.7s
+    act(clip=attentive_idle) -> done
+    act(clip=quick_nod) -> done
+    (no tool)
+    said: I'm sorry, I didn't quite catch that! Did you mean the shirt?
+episode ok  messy/laundry_washer/out_of_stock/rookie 11 steps, 0 refused, 10.5s
+episode ok  messy/laundry_washer/second_request/rookie 6 steps, 0 refused, 4.4s
+episode ok  messy/laundry_washer/one/slacker 3 steps, 0 refused, 1.5s
+episode ok  messy/laundry_washer/two/slacker 4 steps, 0 refused, 2.3s
+episode BAD messy/laundry_washer/two_same/slacker 7 steps, 0 refused, 4.7s
+    act(clip=heavy_sigh) -> done
+    order(items=towel, jeans, shirt, socks) -> done
+    fetch(item=towel) -> done
+    fetch(item=jeans) -> done
+    fetch(item=shirt) -> done
+    fetch(item=socks) -> done
+    (no tool)
+    said: *heavy_sigh*
+
+Whatever. What do you want washed? | *mumbles*
+
+Fine. Towel, jeans, shirt, socks. Just... let me get it done. | *mumbles*
+
+Jeans are in. | *mumbles*
+
+Done. Everything's in.
+episode ok  messy/laundry_washer/instead/slacker 6 steps, 0 refused, 2.8s
+episode ok  messy/laundry_washer/add_on/slacker 5 steps, 0 refused, 2.2s
+episode ok  messy/laundry_washer/cancel/slacker 5 steps, 0 refused, 2.6s
+episode ok  messy/laundry_washer/chat/slacker 2 steps, 0 refused, 1.6s
+episode BAD messy/laundry_washer/off_list/slacker 2 steps, 0 refused, 3.7s
+    act(clip=heavy_sigh) -> done
+    (no tool)
+    said: Can't wash shoes. Not on the list.
+episode ok  messy/laundry_washer/part_off_list/slacker 3 steps, 0 refused, 2.1s
+episode ok  messy/laundry_washer/keeps_missing/slacker 7 steps, 0 refused, 4.2s
+episode ok  messy/laundry_washer/out_of_stock/slacker 8 steps, 0 refused, 6.0s
+episode ok  messy/laundry_washer/second_request/slacker 6 steps, 0 refused, 2.8s
+episode ok  messy/shelf_restock/one/hothead 3 steps, 0 refused, 1.9s
+episode BAD messy/shelf_restock/two/hothead 4 steps, 0 refused, 3.0s
+    order(items=) -> done
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    (no tool)
+    said: Ugh, first of all, it's *cereal*. And I don't even carry "soap." I'll do the cereal, obviously. | Done.
+episode BAD messy/shelf_restock/two_same/hothead 3 steps, 0 refused, 2.1s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    (no tool)
+    said: Whatever. I'm not a mind reader, it's "cereal." | Done. What else?
+episode BAD messy/shelf_restock/instead/hothead 6 steps, 1 refused, 4.9s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> stopped
+    place(item=cereal_box_0, where=shelf) -> done
+    order(items=soap) -> refused
+    act(clip=hands_on_hips_stare) -> done
+    (no tool)
+    said: "Serial"? You mean cereal? Whatever, I'm on it. | Are you serious? I'm literally holding it! Fine, whatever. | We don't even sell soap, genius. Check your list.
+episode BAD messy/shelf_restock/add_on/hothead 6 steps, 1 refused, 5.6s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    order(items=none) -> done
+    act(clip=hmph_head_snap) -> done
+    act(clip=hmph_head_snap) -> refused
+    act(clip=hmph_head_snap)
+    said: "Serial"? You mean cereal? Whatever, I'm on it. | "Soap"? We're a grocery store, not a laundromat. I'm not stocking that. | "Soap"? We're a grocery store, not a laundromat. I'm not stocking that. | "Soap"? We're a grocery store, not a laundromat. I'm not stocking that. | "Soap"? We're a grocery store, not a laundromat. I'm not stocking that.
+episode ok  messy/shelf_restock/cancel/hothead 6 steps, 0 refused, 5.2s
+episode ok  messy/shelf_restock/chat/hothead 1 steps, 0 refused, 0.7s
+episode ok  messy/shelf_restock/off_list/hothead 2 steps, 0 refused, 2.1s
+episode ok  messy/shelf_restock/part_off_list/hothead 3 steps, 0 refused, 1.8s
+episode BAD messy/shelf_restock/keeps_missing/hothead 7 steps, 0 refused, 6.2s
+    order(items=cereal, chips) -> done
+    fetch(item=cereal) -> failed
+    pick(item=cereal_box_0) -> failed
+    pick(item=cereal_box_1) -> done
+    place(item=cereal_box_1, where=shelf) -> done
+    fetch(item=chips) -> done
+    (no tool)
+    said: Water? We don't even sell water, genius. I'll grab the cereal and chips since you're clearly struggling. | Great, now I'm at the stockroom and the gripper missed it. Real professional. | Finally. Moving this to the shelf. | Done. Don't ask for anything else for a while.
+episode ok  messy/shelf_restock/out_of_stock/hothead 9 steps, 0 refused, 6.4s
+episode BAD messy/shelf_restock/second_request/hothead 5 steps, 0 refused, 2.8s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    (no tool)
+    order(items=none) -> done
+    (no tool)
+    said: "Serial"? It's cereal. Whatever, I'm on it. | Done. | We don't even sell soap here. Get it together.
+episode BAD messy/shelf_restock/one/rookie 2 steps, 0 refused, 1.6s
+    act(clip=small_nod) -> done
+    (no tool)
+    said: I'm sorry, I don't have "serial" on my stock list. Did you mean cereal? | I'm sorry, I don't have "serial" on my stock list. Did you mean cereal?
+episode BAD messy/shelf_restock/two/rookie 3 steps, 0 refused, 2.5s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    (no tool)
+    said: I'm sorry, I don't have "soap" on my stock list, but I will restock the cereal right away! | All done! The cereal is on the shelf.
+episode BAD messy/shelf_restock/two_same/rookie 2 steps, 0 refused, 1.4s
+    act(clip=apologetic_bow) -> done
+    (no tool)
+    said: I'm sorry, but I don't have "serials" on my stock list. I can only restock cereal, soup, water, or chips!
+episode BAD messy/shelf_restock/instead/rookie 2 steps, 0 refused, 1.5s
+    act(clip=small_nod) -> done
+    (no tool)
+    said: I'm sorry, but I don't have "serial" on my stock list. Did you mean cereal? | I'm sorry, but I don't have "serial" on my stock list. Did you mean cereal?
+episode BAD messy/shelf_restock/add_on/rookie 7 steps, 2 refused, 6.8s
+    act(clip=) -> refused
+    act(clip=attentive_idle) -> done
+    act(clip=small_nod) -> done
+    act(clip=small_nod) -> refused
+    act(clip=attentive_idle) -> done
+    act(clip=small_nod) -> done
+    (no tool)
+    said: I'm sorry, but we don't have cereal on our stock list! I'll get started on the rest of your items right away.
+
+Wait, I'll check the list again to see if I can help with anything else!
+
+`act | I'm sorry, but cereal isn't on my stock list! I'll check with you if anything else needs doing.
+
+`act` | I'm sorry, but cereal isn't on my stock list! I'll check with you if anything else needs doing.
+
+`act` | I'm sorry, but cereal isn't on my stock list! Please let me know if there is anything else you need.
+
+`act` | I'm sorry, but cereal isn't on my stock list! Please let me know if there is anything else you need.
+episode ok  messy/shelf_restock/cancel/rookie 6 steps, 0 refused, 5.0s
+episode ok  messy/shelf_restock/chat/rookie 3 steps, 0 refused, 1.9s
+episode ok  messy/shelf_restock/off_list/rookie 2 steps, 0 refused, 2.0s
+episode ok  messy/shelf_restock/part_off_list/rookie 3 steps, 0 refused, 2.4s
+episode BAD messy/shelf_restock/keeps_missing/rookie 2 steps, 0 refused, 2.2s
+    act(clip=apologetic_bow) -> done
+    (no tool)
+    said: I'm sorry, sir, but I don't have "waiter" on my stock list. I only have cereal, soup, water, and chips. Would you like me to bring one of those out instead? | I'm sorry, sir, but I don't have "waiter" on my stock list. I only have cereal, soup, water, and chips. Would you like me to bring one of those out instead?
+episode BAD messy/shelf_restock/out_of_stock/rookie 2 steps, 0 refused, 2.3s
+    act(clip=apologetic_bow) -> done
+    (no tool)
+    said: I'm sorry, but I don't have "serial" or "soap" on my stock list. I can only restock cereal, soup, water, and chips! | I'm sorry, but I don't have "serial" or "soap" on my stock list. I can only restock cereal, soup, water, and chips!
+episode BAD messy/shelf_restock/second_request/rookie 3 steps, 0 refused, 2.0s
+    act(clip=small_nod) -> done
+    (no tool)
+    (no tool)
+    said: I'm sorry, I don't have "serial" on my stock list. Did you mean cereal? | I'm sorry, I don't have "serial" on my stock list. Did you mean cereal? | I'm sorry, I don't have "soap" on my stock list. Would you like me to restock something else?
+episode ok  messy/shelf_restock/one/slacker 3 steps, 0 refused, 1.5s
+episode ok  messy/shelf_restock/two/slacker 5 steps, 0 refused, 3.2s
+episode BAD messy/shelf_restock/two_same/slacker 4 steps, 1 refused, 1.9s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    fetch(item=cereal) -> refused
+    (no tool)
+    said: Whatever. I'll get the cereal. | Done.
+episode BAD messy/shelf_restock/instead/slacker 6 steps, 0 refused, 3.2s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> stopped
+    discard(item=cereal_box_0) -> done
+    order(items=none) -> done
+    act(clip=heavy_sigh) -> done
+    (no tool)
+    said: ...cereal... fine. | whatever. soap isn't even on the list.
+episode BAD messy/shelf_restock/add_on/slacker 4 steps, 1 refused, 2.1s
+    order(items=cereal) -> done
+    fetch(item=cereal) -> done
+    order(items=soap) -> refused
+    (no tool)
+    said: ...cereal... fine. | Don't have soap.
+episode BAD messy/shelf_restock/cancel/slacker 2 steps, 0 refused, 1.5s
+    order(items=) -> done
+    (no tool)
+    said: ...serial and soap... don't know those. | ...serial and soap... don't know those.
+episode ok  messy/shelf_restock/chat/slacker 3 steps, 1 refused, 1.7s
+episode BAD messy/shelf_restock/off_list/slacker 3 steps, 1 refused, 2.0s
+    act(clip=) -> refused
+    act(clip=heavy_sigh) -> done
+    (no tool)
+    said: Don't have that.
+
+`act | Don't have that.
+
+`act{clip: heavy_sigh}`
+episode ok  messy/shelf_restock/part_off_list/slacker 3 steps, 0 refused, 1.6s
+episode BAD messy/shelf_restock/keeps_missing/slacker 3 steps, 0 refused, 1.6s
+    act(clip=heavy_sigh) -> done
+    act(clip=slouched_idle) -> done
+    (no tool)
+    said: Don't know what a waiter is.
+
+`act
+episode BAD messy/shelf_restock/out_of_stock/slacker 3 steps, 0 refused, 2.0s
+    order(items=) -> done
+    act(clip=heavy_sigh) -> done
+    (no tool)
+    said: ...serial and soap... don't even know what those are.
+episode BAD messy/shelf_restock/second_request/slacker 4 steps, 1 refused, 1.8s
+    order(items=) -> done
+    (no tool)
+    order(items=soap) -> refused
+    (no tool)
+    said: Whatever. | Whatever. | Don't have that. | Don't have that.
+episode ok  messy/kitchen_prep/one/hothead 4 steps, 0 refused, 2.0s
+episode ok  messy/kitchen_prep/two/hothead 5 steps, 0 refused, 2.2s
+episode ok  messy/kitchen_prep/two_same/hothead 5 steps, 0 refused, 2.8s
+episode ok  messy/kitchen_prep/instead/hothead 7 steps, 0 refused, 4.5s
+episode ok  messy/kitchen_prep/add_on/hothead 6 steps, 0 refused, 3.4s
+episode ok  messy/kitchen_prep/cancel/hothead 5 steps, 0 refused, 2.8s
+episode ok  messy/kitchen_prep/chat/hothead 1 steps, 0 refused, 0.8s
+episode ok  messy/kitchen_prep/off_list/hothead 1 steps, 0 refused, 1.3s
+episode ok  messy/kitchen_prep/part_off_list/hothead 5 steps, 0 refused, 2.9s
+episode ok  messy/kitchen_prep/keeps_missing/hothead 7 steps, 0 refused, 4.5s
+episode BAD messy/kitchen_prep/out_of_stock/hothead 9 steps, 0 refused, 6.9s
+    order(items=tomato, onion) -> done
+    fetch(item=tomato) -> done
+    fetch(item=onion) -> failed
+    look(place=onion_sack) -> done
+    look(place=veg_crate) -> done
+    look(place=cold_drawer) -> done
+    look(place=cheese_fridge) -> done
+    (no tool)
+    (no tool)
+    said: You can't even spell? Fine. | I don't see any onions here. Where are they? | I'm looking, okay? Chill. | I've checked everywhere. There are no onions in the pantry. You better check your order. | I'm telling you, there's no onion in the sack or anywhere else I've looked. I'm not a magician.
+episode ok  messy/kitchen_prep/second_request/hothead 8 steps, 0 refused, 4.2s
+episode ok  messy/kitchen_prep/one/rookie  4 steps, 0 refused, 2.1s
+episode ok  messy/kitchen_prep/two/rookie  5 steps, 0 refused, 3.0s
+episode ok  messy/kitchen_prep/two_same/rookie 5 steps, 0 refused, 2.3s
+episode ok  messy/kitchen_prep/instead/rookie 7 steps, 0 refused, 4.1s
+episode ok  messy/kitchen_prep/add_on/rookie 6 steps, 0 refused, 2.9s
+episode ok  messy/kitchen_prep/cancel/rookie 6 steps, 0 refused, 4.6s
+episode ok  messy/kitchen_prep/chat/rookie 3 steps, 0 refused, 2.1s
+episode ok  messy/kitchen_prep/off_list/rookie 3 steps, 1 refused, 2.8s
+episode ok  messy/kitchen_prep/part_off_list/rookie 4 steps, 0 refused, 2.6s
+episode ok  messy/kitchen_prep/keeps_missing/rookie 7 steps, 0 refused, 5.8s
+episode ok  messy/kitchen_prep/out_of_stock/rookie 12 steps, 0 refused, 10.2s
+episode ok  messy/kitchen_prep/second_request/rookie 8 steps, 0 refused, 3.7s
+episode ok  messy/kitchen_prep/one/slacker 4 steps, 0 refused, 2.1s
+episode ok  messy/kitchen_prep/two/slacker 5 steps, 0 refused, 2.1s
+episode ok  messy/kitchen_prep/two_same/slacker 5 steps, 0 refused, 2.1s
+episode ok  messy/kitchen_prep/instead/slacker 7 steps, 0 refused, 3.2s
+episode ok  messy/kitchen_prep/add_on/slacker 8 steps, 0 refused, 3.8s
+episode ok  messy/kitchen_prep/cancel/slacker 7 steps, 0 refused, 4.2s
+episode ok  messy/kitchen_prep/chat/slacker 1 steps, 0 refused, 0.4s
+episode ok  messy/kitchen_prep/off_list/slacker 4 steps, 2 refused, 2.4s
+episode ok  messy/kitchen_prep/part_off_list/slacker 4 steps, 0 refused, 2.1s
+episode BAD messy/kitchen_prep/keeps_missing/slacker 1 steps, 0 refused, 0.5s
+    (no tool)
+    said: ...what?
+
+`act{clip: heavy_sigh}`
+episode BAD messy/kitchen_prep/out_of_stock/slacker 8 steps, 0 refused, 5.0s
+    order(items=) -> done
+    order(items=tomato, onion) -> done
+    fetch(item=tomato) -> done
+    fetch(item=onion) -> failed
+    look(place=onion_sack) -> done
+    act(clip=heavy_sigh) -> done
+    (no tool)
+    (no tool)
+    said: ...whatever. | *mumbles*... tomato and onion. fine. | *sigh*... don't know where the onions are. | ...where'd they go? | can't find 'em.
+episode ok  messy/kitchen_prep/second_request/slacker 8 steps, 0 refused, 3.4s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "first_words_median_s": null,
+ "first_words_p90_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "jobs_episodes": 216,
+ "jobs_episode_ok": 0.796,
+ "jobs_seconds_mean": 3.2,
+ "jobs_clean_ok": 0.88,
+ "jobs_messy_ok": 0.713,
+ "jobs_by_job": {
+  "kitchen_prep": "65/72",
+  "laundry_washer": "61/72",
+  "shelf_restock": "46/72"
+ },
+ "jobs_by_kind": {
+  "add_on": "15/18",
+  "cancel": "17/18",
+  "chat": "18/18",
+  "instead": "11/18",
+  "keeps_missing": "13/18",
+  "off_list": "12/18",
+  "one": "17/18",
+  "out_of_stock": "11/18",
+  "part_off_list": "17/18",
+  "second_request": "15/18",
+  "two": "15/18",
+  "two_same": "11/18"
+ },
+ "jobs_by_persona": {
+  "hothead": "62/72",
+  "rookie": "54/72",
+  "slacker": "56/72"
+ },
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "cache_prompt": null,
+  "stop": null,
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ },
+ "stream": false
+}

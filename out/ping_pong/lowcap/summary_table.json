@@ -1,0 +1,393 @@
+[
+ {
+  "name": "cur_dm_c1.0",
+  "planner": "current",
+  "cap": 1.0,
+  "shots": "dm",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 6,
+  "rate": 0.067,
+  "per_seed": {
+   "2": 0.033,
+   "7": 0.033,
+   "11": 0.133
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.378,
+  "paddle_peak_play_ms": 0.002,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the a": 62,
+   "return_out: net or wide": 17,
+   "robot_missed: no swing: ball too fast (7.0 m/s > 6.5)": 2,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (8.1 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "cur_gentle_c0.3",
+  "planner": "current",
+  "cap": 0.3,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 3,
+  "rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.378,
+  "paddle_peak_play_ms": 0.0,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the a": 65,
+   "return_out: net or wide": 20,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 2
+  }
+ },
+ {
+  "name": "cur_gentle_c0.6",
+  "planner": "current",
+  "cap": 0.6,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 3,
+  "rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.378,
+  "paddle_peak_play_ms": 0.0,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the a": 65,
+   "return_out: net or wide": 20,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "cur_gentle_c1.0",
+  "planner": "current",
+  "cap": 1.0,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 3,
+  "rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.378,
+  "paddle_peak_play_ms": 0.002,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the a": 67,
+   "return_out: net or wide": 20
+  }
+ },
+ {
+  "name": "lc_dm_c0.3",
+  "planner": "lowcap",
+  "cap": 0.3,
+  "shots": "dm",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 6,
+  "rate": 0.067,
+  "per_seed": {
+   "2": 0.033,
+   "7": 0.033,
+   "11": 0.133
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.378,
+  "paddle_peak_play_ms": 0.0,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 66,
+   "return_out: net or wide": 17,
+   "robot_missed: no swing: ball too fast (7.9 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_dm_c0.6",
+  "planner": "lowcap",
+  "cap": 0.6,
+  "shots": "dm",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 6,
+  "rate": 0.067,
+  "per_seed": {
+   "2": 0.033,
+   "7": 0.033,
+   "11": 0.133
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.229,
+  "min_net_clear_m": 1.324,
+  "paddle_peak_play_ms": 0.863,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 63,
+   "return_out: net or wide": 17,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 3,
+   "robot_missed: no swing: ball too fast (7.0 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_dm_c1.0",
+  "planner": "lowcap",
+  "cap": 1.0,
+  "shots": "dm",
+  "spread": 0.15,
+  "ready_dy": 0,
+  "balls": 90,
+  "returned": 28,
+  "rate": 0.311,
+  "per_seed": {
+   "2": 0.333,
+   "7": 0.333,
+   "11": 0.267
+  },
+  "touched": 0.4,
+  "longest": 2,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.171,
+  "min_net_clear_m": 1.131,
+  "paddle_peak_play_ms": 1.867,
+  "contact_speed_median": 1.323,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 28,
+   "robot_missed: swung and missed": 23,
+   "return_out: net or wide": 8,
+   "robot_missed: no swing: ball too fast (7.0 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.2 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_gentle_c0.3",
+  "planner": "lowcap",
+  "cap": 0.3,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0,
+  "balls": 90,
+  "returned": 3,
+  "rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.267,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": Infinity,
+  "min_net_clear_m": 1.378,
+  "paddle_peak_play_ms": 0.0,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 65,
+   "return_out: net or wide": 20,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 2
+  }
+ },
+ {
+  "name": "lc_gentle_c0.6",
+  "planner": "lowcap",
+  "cap": 0.6,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0,
+  "balls": 90,
+  "returned": 3,
+  "rate": 0.033,
+  "per_seed": {
+   "2": 0.0,
+   "7": 0.067,
+   "11": 0.033
+  },
+  "touched": 0.289,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.204,
+  "min_net_clear_m": 1.313,
+  "paddle_peak_play_ms": 0.892,
+  "contact_speed_median": 0.0,
+  "ends": {
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 64,
+   "return_out: net or wide": 22,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_gentle_c1.0",
+  "planner": "lowcap",
+  "cap": 1.0,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0,
+  "balls": 90,
+  "returned": 28,
+  "rate": 0.311,
+  "per_seed": {
+   "2": 0.267,
+   "7": 0.433,
+   "11": 0.233
+  },
+  "touched": 0.456,
+  "longest": 4,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.147,
+  "paddle_peak_play_ms": 1.809,
+  "contact_speed_median": 1.346,
+  "ends": {
+   "robot_missed: swung and missed": 37,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 15,
+   "return_out: net or wide": 11,
+   "robot_missed: no swing: ball too fast (7.3 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_gentle_c1.0_dy-0.1",
+  "planner": "lowcap",
+  "cap": 1.0,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": -0.1,
+  "balls": 90,
+  "returned": 25,
+  "rate": 0.278,
+  "per_seed": {
+   "2": 0.333,
+   "7": 0.167,
+   "11": 0.333
+  },
+  "touched": 0.444,
+  "longest": 3,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.17,
+  "min_net_clear_m": 1.123,
+  "paddle_peak_play_ms": 1.699,
+  "contact_speed_median": 1.334,
+  "ends": {
+   "robot_missed: swung and missed": 34,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 15,
+   "return_out: net or wide": 14,
+   "robot_missed: no swing: ball too fast (9.1 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (6.6 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.2 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_gentle_c1.0_norep",
+  "planner": "lowcap",
+  "cap": 1.0,
+  "shots": "gentle",
+  "spread": 0.15,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 19,
+  "rate": 0.211,
+  "per_seed": {
+   "2": 0.267,
+   "7": 0.167,
+   "11": 0.2
+  },
+  "touched": 0.344,
+  "longest": 3,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.172,
+  "min_net_clear_m": 1.13,
+  "paddle_peak_play_ms": 1.837,
+  "contact_speed_median": 1.151,
+  "ends": {
+   "robot_missed: swung and missed": 37,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 22,
+   "return_out: net or wide": 11,
+   "robot_missed: no swing: ball too fast (6.8 m/s > 6.5)": 1,
+   "robot_missed: no swing: ball too fast (7.3 m/s > 6.5)": 1
+  }
+ },
+ {
+  "name": "lc_wide_c1.0",
+  "planner": "lowcap",
+  "cap": 1.0,
+  "shots": "gentle",
+  "spread": 0.45,
+  "ready_dy": 0.0,
+  "balls": 90,
+  "returned": 14,
+  "rate": 0.156,
+  "per_seed": {
+   "2": 0.167,
+   "7": 0.133,
+   "11": 0.167
+  },
+  "touched": 0.222,
+  "longest": 1,
+  "faults": 0,
+  "aborts": {},
+  "min_table_clear_m": 0.171,
+  "min_net_clear_m": 1.142,
+  "paddle_peak_play_ms": 1.798,
+  "contact_speed_median": 1.369,
+  "ends": {
+   "robot_missed: swung and missed": 35,
+   "robot_missed: no swing: no contact point in reach (ball path outside the w": 34,
+   "return_out: net or wide": 6,
+   "robot_missed: no swing: ball too fast (6.7 m/s > 6.5)": 1
+  }
+ }
+]

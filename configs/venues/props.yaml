@@ -1,0 +1,55 @@
+# The props the twin builds for the counter job, and where each number comes from (roadmap B0).
+#
+# source: guess    -- nobody has the real thing yet (sizes randomized +-10 %)
+#         listing  -- the shop's listed size for the item we mean to buy (+-4 %)
+#         measured -- measured on the real prop with calipers / a scale (+-2 %)
+# A prop without `dims` takes the nominal shape from its pick skill (configs/skills/pick_*.json).
+# dims: box [x, y, z] full sizes; cylinder [radius, height]; tray [x, y, base thickness] (the 2 cm
+# rim is scene.TRAY_RIM; x points toward the customer, so a 10 x 14 in tray is [0.254, 0.356]: with
+# its long side toward the robot its far half was ~0.94 m from the base, out of comfortable reach).
+# Metres, kilograms. When the real props arrive: measure, fill in, set source: measured, and re-run
+# scripts/grade_twin.py.
+#
+# Override for a what-if sweep: ROPLAY_PROPS=path/to/other.yaml (scripts/grade_twin.py --props).
+size_dr: {guess: 0.10, listing: 0.04, measured: 0.02}
+
+props:
+  burger_box:
+    source: listing        # pick_burger_box: 8.5 x 8.5 x 7 cm, the box the demo-2 sweeps use (inside the gripper's window)
+    note: "Standard 4 x 4 in clamshells (10.2 cm) and 4.5 in ones don't fit the OmniPicker's ~10 cm usable opening."
+  soda_cup:
+    source: guess          # pick_soda_cup: 8.8 cm across, 14.5 cm tall, 350 g (a filled 16 oz cup)
+  fry_carton:
+    source: guess          # pick_fry_carton: 9 x 4 x 11 cm, 120 g
+  tray:
+    source: guess
+    dims: [0.27, 0.36, 0.012]  # x = toward the customer: set down long side along the counter, as staff do
+    mass_kg: 0.35
+  # --- shelf drink (demo 2's first new action, 2026-12-02) -----------------------------------------
+  # Answer keys: these build the twin and grade it. Robot code never reads them -- it finds the decks
+  # and the cans by depth and reads the labels with its eyes (roadmap: generality rule).
+  drink_can:
+    source: listing        # standard US 355 ml can (202/211 x 413): 66 mm body, 54 mm lid, 122 mm tall
+    dims: [0.033, 0.122]   # cylinder: radius, height (collision: configs/items/soda_can_355, neck taper included)
+    mass_kg: 0.369         # 355 ml of soda + a 14 g can
+    mesh: soda_can_355
+    # look-alikes: same can, only the label differs (body colour, band colour). Menu word = label.
+    brands:
+      coke:            {body: [0.80, 0.05, 0.08], band: [0.97, 0.97, 0.97]}
+      diet coke:       {body: [0.78, 0.79, 0.80], band: [0.80, 0.05, 0.08]}
+      ginger ale:      {body: [0.10, 0.42, 0.22], band: [0.88, 0.80, 0.52]}
+      sprite:          {body: [0.12, 0.55, 0.30], band: [0.95, 0.85, 0.15]}
+      sparkling water: {body: [0.94, 0.94, 0.95], band: [0.35, 0.75, 0.80]}
+      tonic water:     {body: [0.85, 0.87, 0.90], band: [0.25, 0.55, 0.85]}
+      root beer:       {body: [0.35, 0.18, 0.10], band: [0.92, 0.88, 0.80]}
+  wire_shelf:
+    source: measured       # user, 2026-12-02: levels ~150 / 115 / 79 / 44 / 8 cm; deck 59 x 34 cm; posts 2 cm;
+    #                        deck wire spacing 2.1 cm (inner wires) / 2.8 cm (outer); band ("bend") 2 cm tall
+    size: [0.34, 0.59]     # depth, length (configs/venues/demo_booth*.yaml places it)
+    levels: [0.08, 0.44, 0.79, 1.15, 1.50]
+    post_d: 0.020          # posts
+    wire_d: 0.004          # deck wires, front to back (not measured)
+    wire_pitch: 0.021      # deck wires, centre to centre along the length (inner; outer gaps 0.028)
+    wire_pitch_outer: 0.028
+    truss_h: 0.020         # the front / back band under each deck
+    note: "Measure: deck heights (top of the wires), wire pitch and diameter, post diameter, footprint."

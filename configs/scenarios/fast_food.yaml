@@ -1,0 +1,68 @@
+# Demo 2: the fast-food counter. A customer orders burgers, fries and sodas off the tables (and a
+# drink off the wire shelf: demo_booth_shelf); the robot puts them on the tray and slides it over.
+scenario_id: fast_food
+display_name: Fast food
+summary: A customer orders at the counter; the robot fetches it onto the tray and hands it over.
+venue: demo_booth_shelf    # the booth, measured (configs/venues): tables, shelf, bin
+# what's on the tables for the sim (station -> item kind -> count); the shelf is stocked by the venue
+scene:
+  burgers: {burger_box: 2}
+  fries: {fry_carton: 2}
+  drinks: {soda_cup: 3}
+# The job (the brain's half). Same tools, routines and personas as every other scenario.
+job:
+  system_prompt: >-
+    You are a robot working the counter at a fast-food restaurant. Take orders, answer questions
+    about the menu and the order, and hand food over. Stay in character.
+  greeting: "Hi! Welcome in. What can I get you?"
+  # What the robot can actually serve today (menu word -> item label perception reports).
+  menu: {burger: burger box, fries: fry carton, soda: soda cup}
+  # How the job is done: ordered items go onto the counter tray, and sliding the tray
+  # over finishes the order.
+  deliver: tray
+  finish: hand_over
+  # Where things are kept (station -> item label); the robot works at the counter, the bin is "trash".
+  stations: {drinks: soda cup, fries: fry carton, burgers: burger box}
+  words: {request: order, items: menu, who: customer}
+  # The job's working rules, added to the brain's general ones.
+  rules: |-
+    - The moment the customer orders, write it down with `order` (don't just talk about it). Then
+      `fetch` each item onto the tray. When everything ordered is on the tray, `hand_over` right away
+      (don't ask if they want more -- they'll say). If the order changes, call `order` with the new one.
+    - Only order what the customer actually asked for. If they just chat, or ask only for things not
+      on the menu, answer in words without a tool. If part of it is on the menu, say what you don't
+      have and `order` the rest right away (don't wait for a yes).
+    - After a hand-over, a new order holds only the new items, not what they already got.
+  # Words the speech recognizer should favour: named lists from configs/vocab (core is always on),
+  # plus any inline hotwords for this job only. See configs/vocab/README.md.
+  vocab: [fast_food]
+  hotwords: []
+options:
+  brain: tools
+  greet: auto
+  filler_after_s: 1.5
+# Scripted customers for the sim and the bench (not Go live): each names the persona it was written for.
+tests:
+  - test_id: change_of_mind
+    summary: A burger, then "actually, a soda" while the burger is in hand. Shows each persona's way.
+    persona: hothead
+    scene: {burgers: {burger_box: 1}, drinks: {soda_cup: 2}, seed: 7}
+    customer:
+      - {at: 0.0, say: "A burger on a tray, please."}
+      - {at: "pick:lift", say: "Actually, a soda instead!"}
+    checks: {served: [[soda]], persona_way: true}
+  - test_id: rush
+    summary: Three orders back to back, one with a change. Load and latency.
+    persona: burnout
+    scene: {burgers: {burger_box: 3}, fries: {fry_carton: 3}, drinks: {soda_cup: 4}, seed: 11}
+    customer:
+      - {at: 0.0, say: "Two fries and a soda."}
+      - {at: "hand_over", say: "A burger, please."}
+      - {at: "pick:lift", say: "Make that a burger and fries."}
+      - {at: "hand_over", say: "Just a soda for me."}
+    checks: {served: [[fries, fries, soda], [burger, fries], [soda]], first_words_s: 1.5}
+  - test_id: shelf_drink
+    summary: A ginger ale off the wire shelf, then sparkling water instead (roplay/sim/shelf_drink.py; scripts/grade_twin.py --scenario shelf).
+    customer:
+      - {at: 0.0, say: "A ginger ale, please."}
+      - {at: "pick:lift", say: "Actually, sparkling water instead!"}

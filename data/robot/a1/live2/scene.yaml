@@ -1,0 +1,5 @@
+# From head frame live2 (scripts/see_table.py), 2026-12-01. Robot frame, metres.
+table: {near_x: 0.481, height: 0.776, depth: 0.80, length: 1.60, y: 0.0}
+bin: {x: 1.05, y: -0.35, size: [0.36, 0.25, 0.11], z: 0.776}   # dark bin, seen 36 x 21-25 cm, 11 cm tall
+items:
+  - {name: can_0, kind: can, shape: cylinder, dims: [0.033, 0.122], x: 0.84, y: -0.012, mass: 0.03}

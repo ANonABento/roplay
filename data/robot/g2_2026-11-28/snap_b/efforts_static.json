@@ -1,0 +1,112 @@
+{
+ "idx01_body_joint1": {
+  "position": -0.6950709860530412,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx02_body_joint2": {
+  "position": 1.5687266151921142,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx03_body_joint3": {
+  "position": -0.8693419904171882,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx04_body_joint4": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx05_body_joint5": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx11_head_joint1": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx12_head_joint2": {
+  "position": 0.0,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx13_head_joint3": {
+  "position": 0.08751893673512985,
+  "effort": 0.0,
+  "effort_std": 0.0
+ },
+ "idx21_arm_l_joint1": {
+  "position": 1.2903239286834016,
+  "effort": -19.47588,
+  "effort_std": 0.018558437434223633
+ },
+ "idx22_arm_l_joint2": {
+  "position": -1.5962050507415895,
+  "effort": -0.25275,
+  "effort_std": 0.025253960085499464
+ },
+ "idx23_arm_l_joint3": {
+  "position": -1.5677858966892062,
+  "effort": 0.3013,
+  "effort_std": 0.022357325421436258
+ },
+ "idx24_arm_l_joint4": {
+  "position": -1.569152716714422,
+  "effort": -12.34888,
+  "effort_std": 0.019328362579380542
+ },
+ "idx25_arm_l_joint5": {
+  "position": -0.004965869718202867,
+  "effort": 0.18608,
+  "effort_std": 0.012896635220087445
+ },
+ "idx26_arm_l_joint6": {
+  "position": -0.00020186468115080715,
+  "effort": -1.051216,
+  "effort_std": 0.011242764072949335
+ },
+ "idx27_arm_l_joint7": {
+  "position": -0.018046423502126364,
+  "effort": -0.245296,
+  "effort_std": 0.011183862660100938
+ },
+ "idx61_arm_r_joint1": {
+  "position": -1.3858458191513916,
+  "effort": 17.33013,
+  "effort_std": 0.01686173478619603
+ },
+ "idx62_arm_r_joint2": {
+  "position": -1.5473446247778773,
+  "effort": 0.7067399999999999,
+  "effort_std": 0.018562122723438736
+ },
+ "idx63_arm_r_joint3": {
+  "position": 1.5657367596126934,
+  "effort": 0.36674,
+  "effort_std": 0.0214390391575742
+ },
+ "idx64_arm_r_joint4": {
+  "position": -1.5669084644722255,
+  "effort": -12.485520000000001,
+  "effort_std": 0.014128326157050614
+ },
+ "idx65_arm_r_joint5": {
+  "position": 0.0008079620620492536,
+  "effort": 0.04967999999999999,
+  "effort_std": 0.011948958113576264
+ },
+ "idx66_arm_r_joint6": {
+  "position": -0.001143764837587307,
+  "effort": -1.2925280000000001,
+  "effort_std": 0.022510362413786254
+ },
+ "idx67_arm_r_joint7": {
+  "position": -0.011852158746899542,
+  "effort": 0.07539199999999999,
+  "effort_std": 0.02620268566387804
+ }
+}

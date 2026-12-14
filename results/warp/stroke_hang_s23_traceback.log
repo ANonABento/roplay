@@ -1,0 +1,17 @@
+Timeout (0:30:00)!
+Thread 0x00007a936cc33080 (most recent call first):
+  File "roplay/rally/twin.py", line 279 in <genexpr>
+  File "roplay/rally/twin.py", line 279 in _rally_person
+  File "roplay/rally/twin.py", line 252 in tick
+  File "scripts/rally_eval.py", line 292 in tick
+  File "scripts/rally_eval.py", line 313 in tick_dyn
+  File "scripts/rally_eval.py", line 325 in tick_nat
+  File "roplay/rally/routine.py", line 163 in _tick
+  File "roplay/rally/rally_play.py", line 196 in go
+  File "roplay/rally/rally_play.py", line 227 in follow
+  File "roplay/rally/rally_play.py", line 509 in _one_ball
+  File "roplay/rally/rally_play.py", line 282 in play_rally
+  File "scripts/rally_eval.py", line 333 in one_seed_lowcap
+  File "scripts/warp/seed_hang_check.py", line 25 in lowcap_inline
+  File "scripts/rally_eval.py", line 591 in main
+  File "scripts/warp/seed_hang_check.py", line 32 in <module>

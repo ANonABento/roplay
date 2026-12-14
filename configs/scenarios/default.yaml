@@ -1,0 +1,22 @@
+# The plain one: talk to the robot, nothing moves (voice and persona checks). Also the template for a
+# new scenario: copy it and fill in the job. Two choices make a run: this file (what the robot does)
+# and a persona (who it is, configs/personas); any persona works here (docs/persona_role_scenario.md).
+scenario_id: default
+display_name: Chat only
+summary: Talk to the robot, nothing moves. For voice and persona checks.
+# The job (the brain's half): its prompt, items, rules, boosted words. No menu, no job rules, no word
+# lists of its own (configs/vocab/core.yaml -- stop, wait, cancel... -- is always on).
+job:
+  system_prompt: >-
+    You are a friendly robot. Talk with the person in front of you and help with what they ask.
+  greeting: "Hi there! How can I help?"
+  menu: {}
+  deliver: none
+  finish: none
+  words: {request: request, items: things, who: person}
+  rules: ""
+  vocab: []
+  hotwords: []
+options:
+  brain: llm          # the chat brain, no tools
+  greet: off

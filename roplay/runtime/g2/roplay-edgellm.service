@@ -1,0 +1,27 @@
+# Edge-LLM (Gemma 4 26B + MTP on :18090), the tool brain's LLM, as a systemd *user* unit: starts at
+# boot (needs `loginctl enable-linger agi`), restarts if it dies. Engines are cached, so a start is
+# minutes, not the first build's hours. Install (on the Thor, no sudo):
+#   cp roplay/runtime/g2/edgellm_llm.sh /data/roplay/edgellm/
+#   mkdir -p ~/.config/systemd/user && cp roplay/runtime/g2/roplay-edgellm.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload && systemctl --user enable roplay-edgellm
+# Stop it for GPU-heavy work: systemctl --user stop roplay-edgellm (stays stopped until the next boot).
+[Unit]
+Description=roplay Edge-LLM (tool brain LLM on 127.0.0.1:18090)
+RequiresMountsFor=/data
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /data/roplay/edgellm/edgellm_llm.sh serve
+ExecStartPost=-/bin/bash /data/roplay/edgellm/edgellm_llm.sh warm
+StandardOutput=append:/data/roplay/edgellm/serve.log
+StandardError=append:/data/roplay/edgellm/serve.log
+Nice=5
+MemoryMax=60G
+MemorySwapMax=0
+Restart=on-failure
+RestartSec=30
+TimeoutStartSec=infinity
+TimeoutStopSec=30
+
+[Install]
+WantedBy=default.target

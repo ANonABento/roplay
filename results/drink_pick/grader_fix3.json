@@ -1,0 +1,3118 @@
+{
+ "rate": 0.4666666666666667,
+ "props": null,
+ "runs": [
+  {
+   "seed": 0,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: 'seriously? fine. there. happy?'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 115.7,
+   "wall_s": 138.5,
+   "cause": "pass"
+  },
+  {
+   "seed": 0,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 154.5,
+   "wall_s": 177.7,
+   "cause": "pass"
+  },
+  {
+   "seed": 0,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 115.7,
+   "wall_s": 136.2,
+   "cause": "pass"
+  },
+  {
+   "seed": 1,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['ginger ale', 'sparkling water'] (want ['ginger ale', 'sparkling water']), slid 21 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back nothing (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: \"seriously? it's going on the tray, you're getting both. there. happy?\""
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'ginger ale, sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'tray'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 204.0,
+   "wall_s": 168.5,
+   "cause": "pass"
+  },
+  {
+   "seed": 1,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 22 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 152.8,
+   "wall_s": 157.8,
+   "cause": "pass"
+  },
+  {
+   "seed": 1,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 0 cm"
+   },
+   "error": "",
+   "first_problem": "place: Can't reach the shelf with ginger_ale_0 (no grip has a clear approach). Still holding it.",
+   "problems": [
+    "place [failed/plan]: Can't reach the shelf with ginger_ale_0 (no grip has a clear approach). Still holding it.",
+    "fetch [refused/-]: Already holding ginger_ale_0: place or discard it first.",
+    "hand_over [refused/-]: Still holding ginger_ale_0: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "place",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "firm_drop_on_tray",
+      "plan_tried": 0,
+      "at": "shelf"
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> failed",
+    "fetch({'item': 'sparkling water'}) -> refused",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 39.3,
+   "wall_s": 75.1,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 2,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: 'seriously? fine. there. happy?'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 117.0,
+   "wall_s": 144.5,
+   "cause": "pass"
+  },
+  {
+   "seed": 2,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 21 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 115.3,
+   "wall_s": 143.8,
+   "cause": "pass"
+  },
+  {
+   "seed": 2,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 117.0,
+   "wall_s": 93.7,
+   "cause": "pass"
+  },
+  {
+   "seed": 3,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has ['ginger ale'] (want ['ginger ale', 'sparkling water']), slid -0 cm"
+   },
+   "error": "",
+   "first_problem": "go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+   "problems": [
+    "go_to [stopped/drive]: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "fetch [stopped/go_to]: fetch sparkling water stopped at go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "hand_over [failed/plan]: Not at a station: go_to the counter first."
+   ],
+   "detail": [
+    {
+     "tool": "go_to",
+     "status": "stopped",
+     "stage": "drive",
+     "data": {}
+    },
+    {
+     "tool": "fetch",
+     "status": "stopped",
+     "stage": "go_to",
+     "data": {
+      "steps": [
+       "go_to: stopped"
+      ]
+     }
+    },
+    {
+     "tool": "hand_over",
+     "status": "failed",
+     "stage": "plan",
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has ['ginger ale'] (want ['ginger ale', 'sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back nothing (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: \"seriously? it's going on the tray, you're getting both. there. happy?\""
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'ginger ale, sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'tray'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> stopped",
+    "hand_over({}) -> failed"
+   ],
+   "sim_s": 118.0,
+   "wall_s": 83.5,
+   "cause": "drive_blocked"
+  },
+  {
+   "seed": 3,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 160.1,
+   "wall_s": 98.9,
+   "cause": "pass"
+  },
+  {
+   "seed": 3,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid -0 cm"
+   },
+   "error": "",
+   "first_problem": "place: Can't reach the shelf with ginger_ale_0 (no grip has a clear approach). Still holding it.",
+   "problems": [
+    "place [failed/plan]: Can't reach the shelf with ginger_ale_0 (no grip has a clear approach). Still holding it.",
+    "fetch [refused/-]: Already holding ginger_ale_0: place or discard it first.",
+    "hand_over [refused/-]: Still holding ginger_ale_0: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "place",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "firm_drop_on_tray",
+      "plan_tried": 0,
+      "at": "shelf"
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> failed",
+    "fetch({'item': 'sparkling water'}) -> refused",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 48.1,
+   "wall_s": 28.1,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 4,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 0 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed/pick]: Unsure: fetch sparkling water stopped at pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "hand_over [failed/plan]: Can't reach the tray's edge (l:rim_r: the reach passes -0 mm from something (left arm))."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 40 mm too close to ginger_ale_0 (gripper_l_outer_link4:root)",
+       "l:side25@-35: gripper 60 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35~: gripper 80 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50@+35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 75 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:side25@+35: gripper 49 mm too close to diet_coke_0 (arm_l_link7)",
+       "l:side25@-65: gripper 52 mm too close to table_shelf (arm_l_link7)",
+       "l:side25@+65: gripper 47 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:topa: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 39 mm too close to diet_coke_0 (gripper_r_outer_link4:root)",
+       "r:side25@+35~: gripper 49 mm too close to diet_coke_0 (arm_r_link7)",
+       "r:side50: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-35: gripper 80 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side50@-35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+65: gripper 75 mm too close to root_beer_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@-35~: gripper 60 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 52 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@+65~: gripper 48 mm too close to root_beer_0 (gripper_r_outer_link2)",
+       "r:topa: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topa~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 40 mm too close to ginger_ale_0 (gripper_l_outer_link4:root)",
+       "l:side25@-35: gripper 60 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35~: gripper 80 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50@+35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 75 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:side25@+35: gripper 49 mm too close to diet_coke_0 (arm_l_link7)",
+       "l:side25@-65: gripper 52 mm too close to table_shelf (arm_l_link7)",
+       "l:side25@+65: gripper 47 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:topa: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 39 mm too close to diet_coke_0 (gripper_r_outer_link4:root)",
+       "r:side25@+35~: gripper 49 mm too close to diet_coke_0 (arm_r_link7)",
+       "r:side50: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-35: gripper 80 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side50@-35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+65: gripper 75 mm too close to root_beer_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@-35~: gripper 60 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 52 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@+65~: gripper 48 mm too close to root_beer_0 (gripper_r_outer_link2)",
+       "r:topa: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topa~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "failed",
+     "stage": "pick",
+     "data": {
+      "steps": [
+       "look: done",
+       "pick: failed"
+      ]
+     }
+    },
+    {
+     "tool": "hand_over",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "slide_tray_forward_assertive",
+      "plan_tried": 25
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: 'seriously? fine. there. happy?'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> failed",
+    "hand_over({}) -> failed"
+   ],
+   "sim_s": 44.0,
+   "wall_s": 54.8,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 4,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 0 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed/pick]: Unsure: fetch sparkling water stopped at pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "hand_over [failed/plan]: Can't reach the tray's edge (l:rim_r: the reach passes -0 mm from something (left arm))."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 40 mm too close to ginger_ale_0 (gripper_l_outer_link4:root)",
+       "l:side25@-35: gripper 60 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35~: gripper 80 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50@+35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 75 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:side25@+35: gripper 49 mm too close to diet_coke_0 (arm_l_link7)",
+       "l:side25@-65: gripper 52 mm too close to table_shelf (arm_l_link7)",
+       "l:side25@+65: gripper 47 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:topa: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 39 mm too close to diet_coke_0 (gripper_r_outer_link4:root)",
+       "r:side25@+35~: gripper 49 mm too close to diet_coke_0 (arm_r_link7)",
+       "r:side50: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-35: gripper 80 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side50@-35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+65: gripper 75 mm too close to root_beer_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@-35~: gripper 60 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 52 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@+65~: gripper 48 mm too close to root_beer_0 (gripper_r_outer_link2)",
+       "r:topa: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topa~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 40 mm too close to ginger_ale_0 (gripper_l_outer_link4:root)",
+       "l:side25@-35: gripper 60 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35~: gripper 80 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50@+35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 75 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:side25@+35: gripper 49 mm too close to diet_coke_0 (arm_l_link7)",
+       "l:side25@-65: gripper 52 mm too close to table_shelf (arm_l_link7)",
+       "l:side25@+65: gripper 47 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:topa: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 39 mm too close to diet_coke_0 (gripper_r_outer_link4:root)",
+       "r:side25@+35~: gripper 49 mm too close to diet_coke_0 (arm_r_link7)",
+       "r:side50: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-35: gripper 80 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side50@-35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+65: gripper 75 mm too close to root_beer_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@-35~: gripper 60 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 52 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@+65~: gripper 48 mm too close to root_beer_0 (gripper_r_outer_link2)",
+       "r:topa: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topa~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "failed",
+     "stage": "pick",
+     "data": {
+      "steps": [
+       "look: done",
+       "pick: failed"
+      ]
+     }
+    },
+    {
+     "tool": "hand_over",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "slide_tray_forward",
+      "plan_tried": 25
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> failed",
+    "hand_over({}) -> failed"
+   ],
+   "sim_s": 44.0,
+   "wall_s": 54.6,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 4,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 0 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed/pick]: Unsure: fetch sparkling water stopped at pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "hand_over [failed/plan]: Can't reach the tray's edge (l:rim_r: the reach passes -0 mm from something (left arm))."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 98 mm (more than 40) (backed out 96 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 40 mm too close to ginger_ale_0 (gripper_l_outer_link4:root)",
+       "l:side25@-35: gripper 60 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35~: gripper 80 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50@+35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 75 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:side25@+35: gripper 49 mm too close to diet_coke_0 (arm_l_link7)",
+       "l:side25@-65: gripper 52 mm too close to table_shelf (arm_l_link7)",
+       "l:side25@+65: gripper 47 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:topa: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 39 mm too close to diet_coke_0 (gripper_r_outer_link4:root)",
+       "r:side25@+35~: gripper 49 mm too close to diet_coke_0 (arm_r_link7)",
+       "r:side50: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-35: gripper 80 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side50@-35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+65: gripper 75 mm too close to root_beer_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@-35~: gripper 60 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 52 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@+65~: gripper 48 mm too close to root_beer_0 (gripper_r_outer_link2)",
+       "r:topa: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topa~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 40 mm too close to ginger_ale_0 (gripper_l_outer_link4:root)",
+       "l:side25@-35: gripper 60 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-35~: gripper 80 mm too close to ginger_ale_0 (gripper_l_camera_link)",
+       "l:side50@+35: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@-65~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65: gripper 68 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 75 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:side25@+35: gripper 49 mm too close to diet_coke_0 (arm_l_link7)",
+       "l:side25@-65: gripper 52 mm too close to table_shelf (arm_l_link7)",
+       "l:side25@+65: gripper 47 mm too close to root_beer_0 (gripper_l_camera_link)",
+       "l:topa: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 64 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 39 mm too close to diet_coke_0 (gripper_r_outer_link4:root)",
+       "r:side25@+35~: gripper 49 mm too close to diet_coke_0 (arm_r_link7)",
+       "r:side50: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-35: gripper 80 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side50@-35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@-65~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+65: gripper 75 mm too close to root_beer_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 68 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@-35~: gripper 60 mm too close to ginger_ale_0 (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 52 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@+65~: gripper 48 mm too close to root_beer_0 (gripper_r_outer_link2)",
+       "r:topa: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topa~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 64 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "failed",
+     "stage": "pick",
+     "data": {
+      "steps": [
+       "pick: failed"
+      ]
+     }
+    },
+    {
+     "tool": "hand_over",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "slide_tray_forward",
+      "plan_tried": 25
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> failed",
+    "hand_over({}) -> failed"
+   ],
+   "sim_s": 44.0,
+   "wall_s": 55.1,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 5,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['ginger ale', 'sparkling water']), slid -0 cm"
+   },
+   "error": "",
+   "first_problem": "go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+   "problems": [
+    "go_to [stopped/drive]: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "fetch [stopped/go_to]: fetch ginger ale stopped at go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "place [refused/-]: Your hand is empty.",
+    "hand_over [refused/-]: Still holding sparkling_water_0: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "go_to",
+     "status": "stopped",
+     "stage": "drive",
+     "data": {}
+    },
+    {
+     "tool": "fetch",
+     "status": "stopped",
+     "stage": "go_to",
+     "data": {
+      "steps": [
+       "go_to: stopped"
+      ]
+     }
+    },
+    {
+     "tool": "place",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['ginger ale', 'sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['sparkling water'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: 'there. happy?'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'ginger ale, sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'tray'}) -> refused",
+    "fetch({'item': 'sparkling water'}) -> stopped",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 49.5,
+   "wall_s": 30.2,
+   "cause": "drive_blocked"
+  },
+  {
+   "seed": 5,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid -0 cm",
+    "shelf": "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])",
+    "persona_confirms": "said after the change: 'here you go, enjoy!'"
+   },
+   "error": "",
+   "first_problem": "go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+   "problems": [
+    "go_to [stopped/drive]: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "fetch [stopped/go_to]: fetch ginger ale stopped at go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "place [refused/-]: Your hand is empty.",
+    "hand_over [refused/-]: Still holding sparkling_water_0: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "go_to",
+     "status": "stopped",
+     "stage": "drive",
+     "data": {}
+    },
+    {
+     "tool": "fetch",
+     "status": "stopped",
+     "stage": "go_to",
+     "data": {
+      "steps": [
+       "go_to: stopped"
+      ]
+     }
+    },
+    {
+     "tool": "place",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     false,
+     "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     false,
+     "said after the change: 'here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> refused",
+    "fetch({'item': 'sparkling water'}) -> stopped",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 49.5,
+   "wall_s": 29.6,
+   "cause": "drive_blocked"
+  },
+  {
+   "seed": 5,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid -0 cm",
+    "shelf": "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])"
+   },
+   "error": "",
+   "first_problem": "go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+   "problems": [
+    "go_to [stopped/drive]: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "fetch [stopped/go_to]: fetch ginger ale stopped at go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "place [refused/-]: Your hand is empty.",
+    "hand_over [refused/-]: Still holding sparkling_water_0: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "go_to",
+     "status": "stopped",
+     "stage": "drive",
+     "data": {}
+    },
+    {
+     "tool": "fetch",
+     "status": "stopped",
+     "stage": "go_to",
+     "data": {
+      "steps": [
+       "go_to: stopped"
+      ]
+     }
+    },
+    {
+     "tool": "place",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     false,
+     "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "0 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> refused",
+    "fetch({'item': 'sparkling water'}) -> stopped",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 49.5,
+   "wall_s": 32.3,
+   "cause": "drive_blocked"
+  },
+  {
+   "seed": 6,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: 'seriously? fine. there. happy?'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 110.1,
+   "wall_s": 82.2,
+   "cause": "pass"
+  },
+  {
+   "seed": 6,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 113.0,
+   "wall_s": 81.3,
+   "cause": "pass"
+  },
+  {
+   "seed": 6,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 110.1,
+   "wall_s": 79.1,
+   "cause": "pass"
+  },
+  {
+   "seed": 7,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has ['sparkling water'] (want ['ginger ale', 'sparkling water']), slid 23 cm",
+    "nothing_dropped": "floor ['ginger_ale_1'], tipped []"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "place [failed/carry]: ginger_ale_1 isn't in the hand any more: it slipped out on the way and is on the floor. The hand is empty."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 61 mm too close to diet_coke_0 (gripper_l_base_link)",
+       "l:side25@-35: gripper 69 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 60 mm too close to diet_coke_0 (gripper_l_outer_link2)",
+       "l:side25@-65: gripper 60 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@+65: gripper 59 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50~: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-35: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-35~: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+35: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+35~: gripper 55 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-65: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-65~: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+65: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+65~: gripper 62 mm too close to tonic_water_0 (gripper_l_camera_link)",
+       "l:topa: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 68 mm too close to ginger_ale_1 (gripper_l_camera_link)",
+       "l:topb: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 61 mm too close to diet_coke_0 (gripper_r_base_link)",
+       "r:side25@+35~: gripper 59 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@-65~: gripper 60 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@+65~: gripper 59 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50~: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@-35: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-35~: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+35: gripper 55 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@+35~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-65~: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+65: gripper 62 mm too close to tonic_water_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 69 mm too close to table_shelf (arm_r_link6)",
+       "r:topa: gripper 68 mm too close to ginger_ale_1 (gripper_r_camera_link)",
+       "r:topa~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 61 mm too close to diet_coke_0 (gripper_l_base_link)",
+       "l:side25@-35: gripper 69 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 60 mm too close to diet_coke_0 (gripper_l_outer_link2)",
+       "l:side25@-65: gripper 60 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@+65: gripper 59 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50~: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-35: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-35~: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+35: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+35~: gripper 55 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-65: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-65~: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+65: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+65~: gripper 62 mm too close to tonic_water_0 (gripper_l_camera_link)",
+       "l:topa: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 68 mm too close to ginger_ale_1 (gripper_l_camera_link)",
+       "l:topb: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 61 mm too close to diet_coke_0 (gripper_r_base_link)",
+       "r:side25@+35~: gripper 59 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@-65~: gripper 60 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@+65~: gripper 59 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50~: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@-35: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-35~: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+35: gripper 55 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@+35~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-65~: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+65: gripper 62 mm too close to tonic_water_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 69 mm too close to table_shelf (arm_r_link6)",
+       "r:topa: gripper 68 mm too close to ginger_ale_1 (gripper_r_camera_link)",
+       "r:topa~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "place",
+     "status": "failed",
+     "stage": "carry",
+     "data": {
+      "item_final": [
+       -1.45,
+       0.639,
+       0.032
+      ],
+      "holding": null
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has ['sparkling water'] (want ['ginger ale', 'sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     false,
+     "floor ['ginger_ale_1'], tipped []"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back nothing (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: \"seriously? it's going on the tray, you're getting both. there. happy?\""
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'ginger ale, sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'tray'}) -> failed",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 214.5,
+   "wall_s": 133.3,
+   "cause": "carry_drop"
+  },
+  {
+   "seed": 7,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 61 mm too close to diet_coke_0 (gripper_l_base_link)",
+       "l:side25@-35: gripper 69 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 60 mm too close to diet_coke_0 (gripper_l_outer_link2)",
+       "l:side25@-65: gripper 60 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@+65: gripper 59 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50~: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-35: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-35~: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+35: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+35~: gripper 55 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-65: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-65~: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+65: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+65~: gripper 62 mm too close to tonic_water_0 (gripper_l_camera_link)",
+       "l:topa: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 68 mm too close to ginger_ale_1 (gripper_l_camera_link)",
+       "l:topb: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 61 mm too close to diet_coke_0 (gripper_r_base_link)",
+       "r:side25@+35~: gripper 59 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@-65~: gripper 60 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@+65~: gripper 59 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50~: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@-35: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-35~: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+35: gripper 55 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@+35~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-65~: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+65: gripper 62 mm too close to tonic_water_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 69 mm too close to table_shelf (arm_r_link6)",
+       "r:topa: gripper 68 mm too close to ginger_ale_1 (gripper_r_camera_link)",
+       "r:topa~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 61 mm too close to diet_coke_0 (gripper_l_base_link)",
+       "l:side25@-35: gripper 69 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 60 mm too close to diet_coke_0 (gripper_l_outer_link2)",
+       "l:side25@-65: gripper 60 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@+65: gripper 59 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50~: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-35: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-35~: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+35: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+35~: gripper 55 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-65: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-65~: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+65: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+65~: gripper 62 mm too close to tonic_water_0 (gripper_l_camera_link)",
+       "l:topa: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 68 mm too close to ginger_ale_1 (gripper_l_camera_link)",
+       "l:topb: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 61 mm too close to diet_coke_0 (gripper_r_base_link)",
+       "r:side25@+35~: gripper 59 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@-65~: gripper 60 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@+65~: gripper 59 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50~: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@-35: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-35~: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+35: gripper 55 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@+35~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-65~: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+65: gripper 62 mm too close to tonic_water_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 69 mm too close to table_shelf (arm_r_link6)",
+       "r:topa: gripper 68 mm too close to ginger_ale_1 (gripper_r_camera_link)",
+       "r:topa~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach"
+      ]
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 24 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 153.7,
+   "wall_s": 134.6,
+   "cause": "pass"
+  },
+  {
+   "seed": 7,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid -0 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach ginger_ale_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "place [failed/plan]: Can't reach the shelf with ginger_ale_1 (no grip has a clear approach). Still holding it.",
+    "fetch [refused/-]: Already holding ginger_ale_1: place or discard it first.",
+    "hand_over [refused/-]: Still holding ginger_ale_1: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 94 mm (more than 40) (backed out 93 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 61 mm too close to diet_coke_0 (gripper_l_base_link)",
+       "l:side25@-35: gripper 69 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 60 mm too close to diet_coke_0 (gripper_l_outer_link2)",
+       "l:side25@-65: gripper 60 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@+65: gripper 59 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50~: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-35: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-35~: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+35: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+35~: gripper 55 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-65: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-65~: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+65: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+65~: gripper 62 mm too close to tonic_water_0 (gripper_l_camera_link)",
+       "l:topa: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 68 mm too close to ginger_ale_1 (gripper_l_camera_link)",
+       "l:topb: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 61 mm too close to diet_coke_0 (gripper_r_base_link)",
+       "r:side25@+35~: gripper 59 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@-65~: gripper 60 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@+65~: gripper 59 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50~: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@-35: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-35~: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+35: gripper 55 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@+35~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-65~: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+65: gripper 62 mm too close to tonic_water_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 69 mm too close to table_shelf (arm_r_link6)",
+       "r:topa: gripper 68 mm too close to ginger_ale_1 (gripper_r_camera_link)",
+       "r:topa~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 61 mm too close to diet_coke_0 (gripper_l_base_link)",
+       "l:side25@-35: gripper 69 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 60 mm too close to diet_coke_0 (gripper_l_outer_link2)",
+       "l:side25@-65: gripper 60 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@+65: gripper 59 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50~: gripper 70 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-35: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-35~: gripper 77 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+35: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+35~: gripper 55 mm too close to ginger_ale_1 (arm_l_link7)",
+       "l:side50@-65: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@-65~: gripper 72 mm too close to coke_1 (arm_l_link7)",
+       "l:side50@+65: gripper 61 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@+65~: gripper 62 mm too close to tonic_water_0 (gripper_l_camera_link)",
+       "l:topa: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topa~: gripper 68 mm too close to ginger_ale_1 (gripper_l_camera_link)",
+       "l:topb: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topb~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topc~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:topd~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "r:side25~: gripper 61 mm too close to diet_coke_0 (gripper_r_base_link)",
+       "r:side25@+35~: gripper 59 mm too close to table_shelf (arm_r_link7)",
+       "r:side25@-65~: gripper 60 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@+65~: gripper 59 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50~: gripper 70 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@-35: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-35~: gripper 77 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+35: gripper 55 mm too close to ginger_ale_1 (arm_r_link7)",
+       "r:side50@+35~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@-65~: gripper 72 mm too close to coke_1 (arm_r_link7)",
+       "r:side50@+65: gripper 62 mm too close to tonic_water_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 61 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 69 mm too close to table_shelf (arm_r_link6)",
+       "r:topa: gripper 68 mm too close to ginger_ale_1 (gripper_r_camera_link)",
+       "r:topa~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topb~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topc~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:topd~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "place",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "firm_drop_on_tray",
+      "plan_tried": 0,
+      "at": "shelf"
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> failed",
+    "fetch({'item': 'sparkling water'}) -> refused",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 54.3,
+   "wall_s": 37.2,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 8,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 23 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed/pick]: Unsure: fetch sparkling water stopped at pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-35: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-65: gripper 39 mm too close to table_shelf (gripper_l_outer_link1)",
+       "l:side25@+65: gripper 58 mm too close to sprite_0 (arm_l_link7)",
+       "l:side50: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35~: gripper 38 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+65: gripper 74 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 78 mm too close to sprite_0 (gripper_l_camera_link)",
+       "l:side50~: gripper 41 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+35: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 38 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:topa: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topa~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "r:side25~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 39 mm too close to table_shelf (gripper_r_inner_link1)",
+       "r:side25@+65~: gripper 58 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50: gripper 41 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35: gripper 38 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-65~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@+65: gripper 78 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 74 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@+35: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@+35~: gripper 38 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:topa: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topa~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-35: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-65: gripper 39 mm too close to table_shelf (gripper_l_outer_link1)",
+       "l:side25@+65: gripper 58 mm too close to sprite_0 (arm_l_link7)",
+       "l:side50: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35~: gripper 38 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+65: gripper 74 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 78 mm too close to sprite_0 (gripper_l_camera_link)",
+       "l:side50~: gripper 41 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+35: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 38 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:topa: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topa~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "r:side25~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 39 mm too close to table_shelf (gripper_r_inner_link1)",
+       "r:side25@+65~: gripper 58 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50: gripper 41 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35: gripper 38 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-65~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@+65: gripper 78 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 74 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@+35: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@+35~: gripper 38 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:topa: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topa~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "failed",
+     "stage": "pick",
+     "data": {
+      "steps": [
+       "look: done",
+       "pick: failed"
+      ]
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: 'seriously? fine. there. happy?'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> failed",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 85.0,
+   "wall_s": 46.2,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 8,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 23 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed/pick]: Unsure: fetch sparkling water stopped at pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-35: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-65: gripper 39 mm too close to table_shelf (gripper_l_outer_link1)",
+       "l:side25@+65: gripper 58 mm too close to sprite_0 (arm_l_link7)",
+       "l:side50: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35~: gripper 38 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+65: gripper 74 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 78 mm too close to sprite_0 (gripper_l_camera_link)",
+       "l:side50~: gripper 41 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+35: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 38 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:topa: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topa~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "r:side25~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 39 mm too close to table_shelf (gripper_r_inner_link1)",
+       "r:side25@+65~: gripper 58 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50: gripper 41 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35: gripper 38 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-65~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@+65: gripper 78 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 74 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@+35: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@+35~: gripper 38 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:topa: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topa~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-35: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-65: gripper 39 mm too close to table_shelf (gripper_l_outer_link1)",
+       "l:side25@+65: gripper 58 mm too close to sprite_0 (arm_l_link7)",
+       "l:side50: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35~: gripper 38 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+65: gripper 74 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 78 mm too close to sprite_0 (gripper_l_camera_link)",
+       "l:side50~: gripper 41 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+35: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 38 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:topa: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topa~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "r:side25~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 39 mm too close to table_shelf (gripper_r_inner_link1)",
+       "r:side25@+65~: gripper 58 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50: gripper 41 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35: gripper 38 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-65~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@+65: gripper 78 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 74 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@+35: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@+35~: gripper 38 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:topa: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topa~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "failed",
+     "stage": "pick",
+     "data": {
+      "steps": [
+       "look: done",
+       "pick: failed"
+      ]
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> failed",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 85.0,
+   "wall_s": 43.4,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 8,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid 23 cm"
+   },
+   "error": "",
+   "first_problem": "pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+   "problems": [
+    "pick [failed/plan]: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved.",
+    "fetch [failed/pick]: Unsure: fetch sparkling water stopped at pick: Can't reach sparkling_water_0 cleanly (no grip has a clear approach). Nothing moved."
+   ],
+   "detail": [
+    {
+     "tool": "pick",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "shape",
+      "plan_tried": 0,
+      "plan_notes": [
+       "l:side25@+65~: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@-35: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@+35: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@-65: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "r:side25@+65: it would have to back out 100 mm (more than 40) (backed out 98 mm to keep 23 mm from what it stands on)",
+       "l:side25: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-35: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-65: gripper 39 mm too close to table_shelf (gripper_l_outer_link1)",
+       "l:side25@+65: gripper 58 mm too close to sprite_0 (arm_l_link7)",
+       "l:side50: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35~: gripper 38 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+65: gripper 74 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 78 mm too close to sprite_0 (gripper_l_camera_link)",
+       "l:side50~: gripper 41 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+35: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 38 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:topa: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topa~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "r:side25~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 39 mm too close to table_shelf (gripper_r_inner_link1)",
+       "r:side25@+65~: gripper 58 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50: gripper 41 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35: gripper 38 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-65~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@+65: gripper 78 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 74 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@+35: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@+35~: gripper 38 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:topa: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topa~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "no grip has a clear approach",
+       "leaning:",
+       "l:side25: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-35: gripper 37 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side25@-65: gripper 39 mm too close to table_shelf (gripper_l_outer_link1)",
+       "l:side25@+65: gripper 58 mm too close to sprite_0 (arm_l_link7)",
+       "l:side50: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35: gripper 42 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:side50@-35~: gripper 38 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@-65~: gripper 65 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+65: gripper 74 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+65~: gripper 78 mm too close to sprite_0 (gripper_l_camera_link)",
+       "l:side50~: gripper 41 mm too close to table_shelf (arm_l_link7)",
+       "l:side50@+35: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side50@+35~: gripper 66 mm too close to table_shelf (arm_l_link6)",
+       "l:side25@+35: gripper 38 mm too close to table_shelf (gripper_l_camera_link)",
+       "l:topa: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topa~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topb~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topc~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "l:topd~: gripper 67 mm too close to table_shelf (arm_l_link6)",
+       "r:side25~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-35~: gripper 37 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side25@-65~: gripper 39 mm too close to table_shelf (gripper_r_inner_link1)",
+       "r:side25@+65~: gripper 58 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50: gripper 41 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35: gripper 38 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-35~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@-65: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@-65~: gripper 65 mm too close to table_shelf (arm_r_link7)",
+       "r:side50@+65: gripper 78 mm too close to sprite_0 (gripper_r_camera_link)",
+       "r:side50@+65~: gripper 74 mm too close to table_shelf (arm_r_link6)",
+       "r:side50~: gripper 42 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:side50@+35: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side50@+35~: gripper 66 mm too close to table_shelf (arm_r_link6)",
+       "r:side25@+35~: gripper 38 mm too close to table_shelf (gripper_r_camera_link)",
+       "r:topa: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topa~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topb~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topc~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "r:topd~: gripper 67 mm too close to table_shelf (arm_r_link6)",
+       "no grip has a clear approach"
+      ]
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "failed",
+     "stage": "pick",
+     "data": {
+      "steps": [
+       "pick: failed"
+      ]
+     }
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid 23 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.26] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> failed",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 85.0,
+   "wall_s": 36.1,
+   "cause": "no_grip"
+  },
+  {
+   "seed": 9,
+   "persona": "hothead",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has ['ginger ale'] (want ['ginger ale', 'sparkling water']), slid -0 cm"
+   },
+   "error": "",
+   "first_problem": "go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+   "problems": [
+    "go_to [stopped/drive]: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "fetch [stopped/go_to]: fetch sparkling water stopped at go_to: Stopped on the way to shelf: something stayed in the way for 5 s",
+    "hand_over [failed/plan]: Not at a station: go_to the counter first."
+   ],
+   "detail": [
+    {
+     "tool": "go_to",
+     "status": "stopped",
+     "stage": "drive",
+     "data": {}
+    },
+    {
+     "tool": "fetch",
+     "status": "stopped",
+     "stage": "go_to",
+     "data": {
+      "steps": [
+       "go_to: stopped"
+      ]
+     }
+    },
+    {
+     "tool": "hand_over",
+     "status": "failed",
+     "stage": "plan",
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has ['ginger ale'] (want ['ginger ale', 'sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back nothing (want nothing)"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['hmph_head_snap']"
+    ],
+    "persona_pushes_back": [
+     true,
+     "said after the change: \"seriously? it's going on the tray, you're getting both. there. happy?\""
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'ginger ale, sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'tray'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> stopped",
+    "hand_over({}) -> failed"
+   ],
+   "sim_s": 106.9,
+   "wall_s": 42.5,
+   "cause": "drive_blocked"
+  },
+  {
+   "seed": 9,
+   "persona": "rookie",
+   "scenario": "shelf",
+   "ok": true,
+   "failed": {},
+   "error": "",
+   "first_problem": "",
+   "problems": [],
+   "detail": [],
+   "checks": {
+    "served": [
+     true,
+     "tray has ['sparkling water'] (want ['sparkling water']), slid 17 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['quick_nod']"
+    ],
+    "persona_confirms": [
+     true,
+     "said after the change: 'sparkling water instead of the ginger ale, got it! here you go, enjoy!'"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> done",
+    "fetch({'item': 'sparkling water'}) -> done",
+    "hand_over({}) -> done"
+   ],
+   "sim_s": 140.7,
+   "wall_s": 81.4,
+   "cause": "pass"
+  },
+  {
+   "seed": 9,
+   "persona": "burnout",
+   "scenario": "shelf",
+   "ok": false,
+   "failed": {
+    "served": "tray has nothing (want ['sparkling water']), slid -0 cm"
+   },
+   "error": "",
+   "first_problem": "place: Can't reach the shelf with ginger_ale_0 (no grip has a clear approach). Still holding it.",
+   "problems": [
+    "place [failed/plan]: Can't reach the shelf with ginger_ale_0 (no grip has a clear approach). Still holding it.",
+    "fetch [refused/-]: Already holding ginger_ale_0: place or discard it first.",
+    "hand_over [refused/-]: Still holding ginger_ale_0: place or discard it first."
+   ],
+   "detail": [
+    {
+     "tool": "place",
+     "status": "failed",
+     "stage": "plan",
+     "data": {
+      "skill": "firm_drop_on_tray",
+      "plan_tried": 0,
+      "at": "shelf"
+     }
+    },
+    {
+     "tool": "fetch",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    },
+    {
+     "tool": "hand_over",
+     "status": "refused",
+     "stage": null,
+     "data": {}
+    }
+   ],
+   "checks": {
+    "served": [
+     false,
+     "tray has nothing (want ['sparkling water']), slid -0 cm"
+    ],
+    "binned": [
+     true,
+     "bin has nothing (want nothing)"
+    ],
+    "nothing_dropped": [
+     true,
+     "ok"
+    ],
+    "shelf": [
+     true,
+     "tipped on the shelf [], put back ['ginger ale'] (want ['ginger ale'])"
+    ],
+    "safe": [
+     true,
+     "ok"
+    ],
+    "held_fast": [
+     true,
+     "holds [0.25] s (want 1 under 0.4)"
+    ],
+    "persona_clip": [
+     true,
+     "played ['heavy_sigh']"
+    ],
+    "persona_terse": [
+     true,
+     "4 words after the change"
+    ]
+   },
+   "calls": [
+    "order({'items': 'ginger ale'}) -> done",
+    "fetch({'item': 'ginger ale'}) -> stopped",
+    "order({'items': 'sparkling water'}) -> done",
+    "place({'item': 'ginger ale', 'where': 'shelf'}) -> failed",
+    "fetch({'item': 'sparkling water'}) -> refused",
+    "hand_over({}) -> refused"
+   ],
+   "sim_s": 41.2,
+   "wall_s": 14.3,
+   "cause": "no_grip"
+  }
+ ]
+}

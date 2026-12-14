@@ -1,0 +1,10 @@
+source: YCB 025_mug (google_16k)
+licence: CC BY 4.0 (YCB object and model set)
+mesh: nontextured.stl
+size_m:
+- 0.117
+- 0.0931
+- 0.0813
+parts: 24
+mass_kg: 0.12
+frame: origin at the bounding box centre, z up, metres

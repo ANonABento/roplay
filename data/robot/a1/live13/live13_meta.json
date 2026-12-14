@@ -1,0 +1,44 @@
+{
+ "color": {
+  "bit_depth": 8,
+  "color_format": "ColorFormat.RGB",
+  "encoding": "Encoding.JPEG",
+  "height": 400,
+  "size": 73231,
+  "timestamp_ns": 1796159037776480104,
+  "width": 640
+ },
+ "depth": {
+  "bit_depth": 16,
+  "color_format": "ColorFormat.RS2_FORMAT_Z16",
+  "encoding": "Encoding.UNCOMPRESSED",
+  "height": 400,
+  "size": 512000,
+  "timestamp_ns": 1796159037776480104,
+  "width": 640
+ },
+ "joints": {
+  "idx01_body_joint1": -0.6935372478408155,
+  "idx02_body_joint2": 1.5658508560441906,
+  "idx03_body_joint3": -0.8678082522049622,
+  "idx04_body_joint4": 0.0,
+  "idx05_body_joint5": 0.0,
+  "idx11_head_joint1": 0.0,
+  "idx12_head_joint2": 0.0,
+  "idx13_head_joint3": 0.34604968413342696
+ },
+ "intrinsic": {
+  "color": [
+   305.4989929199219,
+   305.4434814453125,
+   319.5977783203125,
+   200.595703125
+  ],
+  "depth": [
+   314.6425476074219,
+   314.6425476074219,
+   316.75,
+   203.0
+  ]
+ }
+}

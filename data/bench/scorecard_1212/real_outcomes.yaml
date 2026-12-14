@@ -1,0 +1,33 @@
+# Real pick outcomes for the twin-vs-robot agreement score (scripts/scorecard.py, level "agree").
+#
+# Source logs: data/robot/thor_logs/a1/<name>.json (copied from the Thor's /data/roplay/a1/). Of the 62 pick logs
+# there, 22 ran on the real robot (`real`); these 14 are the ones whose outcome at the lift is KNOWN. Every label
+# says where it comes from. Nothing is guessed: a log that only says "done" is not taken as "held" (the 12-12 can
+# said "Holding" and had slipped), so a held label needs a person's note in the docs.
+#
+#   held: true / false   the item was in the hand after the lift (what the twin's pick verdict says)
+#   binned: true / false / null (not known)   it ended in the bin
+#   kind: what the item really was (the logs say "thing" from 12-04 on)
+#   joints: where the start joints come from when the log has none (null: the log's start_joints, else the nearest
+#           earlier live*_alljoints snapshot, roplay/sim/calib/tries.py)
+#
+# Left out (8 real runs, outcome at the lift unknown or never reached):
+#   20261201_112145_can_0   didn't close (hand 9 mm off the grasp point, backed off)
+#   20261202_065743_sock_0  crashed before the pick (OpenGL)
+#   20261205_094552_obj_2, 20261205_130855_obj_2   safety stop on the reach (left the rehearsed path), no close
+#   20261211_112255_obj_6, 115454_obj_6, 115846_obj_6, 20261212_113306_obj_3   --stop-at pregrasp reach checks
+tries:
+  20261201_111028_can_0: {kind: can, held: false, binned: false, source: "log: Missed can_0 at lift (gripper reading); sim_realism.md replay table"}
+  20261201_114939_can_0: {kind: can, held: false, binned: false, source: "log: Missed can_0 at lift; the close never stalled (steps settle at the command)"}
+  20261201_115850_can_0: {kind: can, held: false, binned: false, source: "log: Missed can_0 at lift; sim_realism.md"}
+  20261201_120802_can_0: {kind: can, held: false, binned: false, source: "log: Missed can_0 at lift; sim_realism.md (same grip as 121407, which held)"}
+  20261201_121407_can_0: {kind: can, held: true, binned: true, source: "log: pick done, drop 'in the bin'; sim_realism.md: the robot held 1 of the 6 12-01 cans (121407)"}
+  20261201_121727_can_0: {kind: can, held: false, binned: false, source: "log: Missed can_0 at lift (empty can, 0.015 kg)"}
+  20261202_043306_cube_0: {kind: white cube, held: false, binned: false, source: "log: Missed cube_0 at lift"}
+  20261202_061648_sock_0: {kind: sock, held: false, binned: false, source: "log: Missed sock_0 at lift"}
+  20261204_095301_obj_2: {kind: can, held: false, binned: false, joints: data/robot/grip_tries/can_1204_0953/start_joints.json, source: "log: Missed obj_2 at lift; roadmap 12-04/05: the 12-04 can squeeze-out (60 x 124 mm cylinder)"}
+  20261204_121228_obj_2: {kind: white cube, held: false, binned: false, source: "log: Missed obj_2 at lift; roadmap 12-04: try 1 slipped, the eyes 25 mm off"}
+  20261204_125919_obj_2: {kind: white cube, held: true, binned: true, source: "roadmap 12-04: first real white-cube pick-and-place PASSED"}
+  20261205_090543_obj_4: {kind: white cube, held: true, binned: true, source: "runbook 12-05 cube spot 1: picked, carried, landed in the bin; the log's 'slipped out on the way' was the carry check reading the mirror (roadmap 12-05, fixed 060a464)"}
+  20261205_125019_obj_3: {kind: white cube, held: true, binned: true, source: "runbook / roadmap 12-05 cube spot 2: PASS, cube in the bin"}
+  20261212_113747_obj_3: {kind: can, held: false, binned: false, source: "pick_fixes_1212.md: full can squeezed out at the lift, stayed on the table; the log says 'done (unchecked)'"}

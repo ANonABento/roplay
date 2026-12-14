@@ -1,0 +1,546 @@
+live10/right error servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.922 > 1.92
+live11/right: PASS grip r:side25@f0^12~ pick tried 1 drop tried 1 tries ['r:side25@f0^12~']
+     r:side0@f3^12: gripper 96 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f3^12~: gripper 22 mm too close to table_work (arm_r_link6)
+     r:side25@f3^12: gripper 35 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f3^8: gripper 101 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f3^8~: gripper 27 mm too close to table_work (arm_r_link6)
+     r:side25@f3^8: gripper 39 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f3: gripper 45 mm too close to table_work (gripper_r_camera_link)
+live13/right: FAIL grip None pick tried 4 drop tried None tries [None]
+     r:side0@f1: gripper 122 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1~: gripper 48 mm too close to table_work (arm_r_link6)
+     r:side25@f1: gripper 60 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1~: gripper 7 mm too close to table_work (gripper_r_outer_link4)
+     r:topa: waypoint 0: misses by 56.9 mm
+     r:topa~: waypoint 0: misses by 92.5 mm; rotated 3.4 deg off
+     r:side50@f1: waypoint 0: misses by 48.6 mm
+     r:side50@f1~: waypoint 0: misses by 47.7 mm
+live14/right: PASS grip r:side50@f0^13 pick tried 4 drop tried 1 tries ['r:side50@f0^8', 'r:side50@f0^13']
+     r:side0@f1^8: gripper 99 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^8~: gripper 25 mm too close to table_work (arm_r_link6)
+     r:side25@f1^8: gripper 38 mm too close to table_work (gripper_r_camera_link)
+     r:side50@f1: gripper 2 mm too close to table_work (gripper_r_camera_link)
+     r:side50@f1~: gripper 2 mm too close to sock_0 (gripper_r_inner_link2)
+     r:side25@f1^13~: waypoint 0: misses by 16.3 mm
+     r:side25@f1^8~: waypoint 0: misses by 16.9 mm
+     r:side25@f1~: waypoint 0: misses by 18.2 mm
+live15/right: PASS grip r:side10^10~ pick tried 3 drop tried 1 tries ['r:side10^10~']
+     r:side10@-65^14: gripper 75 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 89 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 8 mm too close to table_work (gripper_r_outer_link4:root)
+     r:side10@+65^14: gripper 75 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35^10~: waypoint 0: misses by 120.6 mm
+     r:side10@+35^14~: waypoint 0: misses by 123.6 mm
+live16/right: PASS grip r:side25@+65~ pick tried 1 drop tried 3 tries ['r:side25@+65~']
+     r:side50@-35: gripper 25 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side50@-35~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 24 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side50@-65~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+live17/right: PASS grip r:side10@+35~ pick tried 1 drop tried 3 tries ['r:side10@+35~']
+     r:side10: gripper 67 mm too close to table_work (gripper_r_camera_link)
+     r:side10~: gripper 27 mm too close to sock_roll_0 (gripper_r_inner_link4:root)
+     r:side10@-35: gripper 77 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side10@-35~: gripper 53 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side10@+35: gripper 67 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 67 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65~: gripper 25 mm too close to sock_roll_0 (gripper_r_outer_link4:root)
+     r:side10@+65: gripper 67 mm too close to table_work (gripper_r_camera_link)
+live18/right: FAIL grip None pick tried 2 drop tried None tries [None]
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 29 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25~: waypoint 1: misses by 17.0 mm
+     r:side25@+35~: waypoint 1: misses by 13.8 mm
+live2/right: PASS grip r:side10@+35~ pick tried 1 drop tried 3 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+live3/right: PASS grip r:side10@+35~ pick tried 1 drop tried 3 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+live4/right: PASS grip r:side10~ pick tried 2 drop tried 1 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 93.1 mm
+live5/right: PASS grip r:side10~ pick tried 1 drop tried 1 tries ['r:side10~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+live6/right: PASS grip r:side25@+35~ pick tried 1 drop tried 8 tries ['r:side25@+35~']
+     r:side50@-35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 25 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+live7/right: PASS grip r:side10@+35~ pick tried 1 drop tried 1 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+live9/right: PASS grip r:side10~ pick tried 2 drop tried 1 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 115.1 mm
+rand_000/right: FAIL grip None pick tried 2 drop tried None tries [None]
+     r:side50@-35~: gripper 19 mm too close to bin (gripper_r_outer_link4)
+     r:side50@+35: gripper 36 mm too close to bin (gripper_r_inner_link4:root)
+     r:side50@+35~: gripper 42 mm too close to bin (gripper_r_outer_link4:root)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 49 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 41 mm too close to bin (gripper_r_outer_link4:root)
+     r:topb: waypoint 0: misses by 126.1 mm; rotated 2.9 deg off
+rand_001/right: PASS grip r:side10^14~ pick tried 4 drop tried 1 tries ['r:side10^14~']
+     r:side10@-65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 89 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 8 mm too close to table_work (gripper_r_outer_link4:root)
+     r:side10@+65^14: gripper 75 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35^14~: waypoint 1: misses by 4.6 mm
+     r:side10@+35^10~: waypoint 1: misses by 9.2 mm
+     r:side10@+65^14~: waypoint 1: misses by 17.8 mm
+rand_002/right: PASS grip r:side10@+65~ pick tried 2 drop tried 7 tries ['r:side10@+65~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 125.7 mm
+rand_003/right: PASS grip r:side10@+65~ pick tried 2 drop tried 3 tries ['r:side10@+65~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 131.1 mm
+rand_004/right: FAIL grip None pick tried 3 drop tried None tries [None]
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25@+35~: waypoint 0: misses by 94.5 mm
+     r:side25~: waypoint 1: arm 21 mm from something
+     r:side25@+65~: waypoint 1: misses by 46.2 mm
+rand_005/right: PASS grip r:side25@+35~ pick tried 1 drop tried 1 tries ['r:side25@+35~']
+     r:side50@-35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+rand_006/right: PASS grip r:side10@+65^14~ pick tried 5 drop tried 1 tries ['r:side10@+65^14~']
+     r:side10@+65: gripper 89 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 8 mm too close to table_work (gripper_r_outer_link4:root)
+     r:side10@+65^14: gripper 75 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+     r:side10^10~: waypoint 1: misses by 6.9 mm
+     r:side10^14~: the straight move to the grasp point isn't reachable in one arm shape
+     r:side10@+35^10~: waypoint 1: misses by 12.7 mm
+     r:side10@+35^14~: waypoint 1: misses by 8.0 mm
+rand_007/right: PASS grip r:side10~ pick tried 2 drop tried 2 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 114.1 mm
+rand_008/right: FAIL grip None pick tried 1 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 22 mm too close to bin (gripper_r_inner_link4:root)
+     r:side50@+35~: gripper 28 mm too close to bin (gripper_r_outer_link4)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 31 mm too close to bin (gripper_r_inner_link4:root)
+     r:side50@+65~: gripper 42 mm too close to bin (gripper_r_outer_link4:root)
+     r:side25@-35~: waypoint 0: misses by 73.0 mm
+rand_009/right: PASS grip r:side10@+35^10~ pick tried 1 drop tried 1 tries ['r:side10@+35^10~']
+     r:side10@-65: gripper 89 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65~: gripper 8 mm too close to table_work (gripper_r_outer_link4:root)
+     r:side10@-65^14: gripper 75 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 89 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 8 mm too close to table_work (gripper_r_outer_link4:root)
+     r:side10@+65^14: gripper 75 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65^10: gripper 80 mm too close to table_work (gripper_r_camera_link)
+rand_010/right: PASS grip r:side10~ pick tried 2 drop tried 1 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 112.1 mm
+rand_011/right: FAIL grip None pick tried 7 drop tried None tries [None]
+     r:side25@f2: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f2~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side25@f2^7~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side25@f2^12~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side50@f2^12: waypoint 2: misses by 4.2 mm
+     r:side50@f2^12~: the reach takes the arm_r_link5 -0 mm into space the eyes didn't see
+     r:side50@f2^7: waypoint 2: misses by 3.3 mm
+     r:side50@f2^7~: the reach takes the arm_r_link5 -0 mm into space the eyes didn't see
+rand_012/right: FAIL grip None pick tried 1 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 43 mm too close to bin (gripper_r_camera_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 58 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25~: waypoint 1: misses by 45.3 mm
+rand_013/right: PASS grip r:side10~ pick tried 2 drop tried 2 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 117.1 mm
+rand_014/right: PASS grip r:side25@f1~ pick tried 1 drop tried 1 tries ['r:side25@f1~']
+     r:side0@f1^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^12~: gripper 19 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1^12: gripper 35 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7~: gripper 24 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1^7: gripper 40 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+rand_015/right: PASS grip r:side10@+35~ pick tried 1 drop tried 3 tries ['r:side10@+35~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 12 mm too close to bin (gripper_r_outer_link4:root)
+rand_016/right: FAIL grip None pick tried 1 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 42 mm too close to bin (gripper_r_inner_link4:root)
+     r:side50@+35~: gripper 47 mm too close to bin (gripper_r_outer_link4:root)
+     r:side50@-65: gripper 23 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 42 mm too close to bin (gripper_r_inner_link4:root)
+     r:side50@+65~: gripper 51 mm too close to bin (gripper_r_outer_link4:root)
+     r:topb~: waypoint 0: misses by 150.1 mm; rotated 5.5 deg off
+rand_017/right: PASS grip r:side10~ pick tried 2 drop tried 2 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: waypoint 0: misses by 121.8 mm
+rand_018/right: FAIL grip None pick tried 1 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 47 mm too close to bin (gripper_r_camera_link)
+     r:side50@+35~: gripper 32 mm too close to bin (gripper_r_outer_link4:root)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 42 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 30 mm too close to bin (gripper_r_outer_link4:root)
+     r:side25~: waypoint 1: misses by 10.4 mm
+rand_019/right: FAIL grip None pick tried 1 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 66 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25~: waypoint 1: misses by 47.2 mm
+rand_020/right: PASS grip r:side10~ pick tried 1 drop tried 2 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 35 mm too close to bin (gripper_r_outer_link4:root)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 36 mm too close to bin (gripper_r_outer_link4:root)
+rand_021/right: PASS grip r:side25@f0~ pick tried 1 drop tried 1 tries ['r:side25@f0~']
+     r:side0@f3^12: gripper 96 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f3^12~: gripper 22 mm too close to table_work (arm_r_link6)
+     r:side25@f3^12: gripper 35 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f3^8: gripper 101 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f3^8~: gripper 27 mm too close to table_work (arm_r_link6)
+     r:side25@f3^8: gripper 39 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f3: gripper 45 mm too close to table_work (gripper_r_camera_link)
+rand_022/right: PASS grip r:side10@+35~ pick tried 1 drop tried 1 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+rand_023/right: PASS grip r:side50@f2^12 pick tried 4 drop tried 1 tries ['r:side50@f2^12']
+     r:side0@f2^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f2^7: gripper 41 mm too close to table_work (gripper_r_camera_link)
+     r:topa: gripper 10 mm too close to bin (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f2: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f2~: the reach takes the arm_r_link5 20 mm into space the eyes didn't see
+     r:side25@f2^7~: the reach takes the arm_r_link5 -0 mm into space the eyes didn't see
+     r:side25@f2^12~: the reach takes the arm_r_link5 -0 mm into space the eyes didn't see
+rand_024/right: PASS grip r:side50@f0^13 pick tried 4 drop tried 1 tries ['r:side50@f0^8', 'r:side50@f0^13']
+     r:side0@f1^8: gripper 99 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^8~: gripper 25 mm too close to table_work (arm_r_link6)
+     r:side25@f1^8: gripper 38 mm too close to table_work (gripper_r_camera_link)
+     r:side50@f1: gripper 2 mm too close to table_work (gripper_r_camera_link)
+     r:side50@f1~: gripper 2 mm too close to sock_0 (gripper_r_inner_link2)
+     r:side25@f1^13~: waypoint 0: misses by 47.9 mm
+     r:side25@f1^8~: waypoint 0: misses by 48.6 mm
+     r:side25@f1~: waypoint 0: misses by 7.5 mm
+rand_025/right: FAIL grip None pick tried None drop tried None tries [None]
+rand_026/right: PASS grip r:side10~ pick tried 1 drop tried 1 tries ['r:side10~']
+     r:side0@+65~: gripper 15 mm too close to bin (gripper_r_outer_link4:root)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35~: gripper 4 mm too close to bin (gripper_r_outer_link4:root)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 16 mm too close to bin (gripper_r_outer_link4:root)
+rand_027/right: FAIL grip None pick tried 7 drop tried None tries [None]
+     r:side25@f2: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f2~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side25@f2^7~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side25@f2^12~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side50@f2^7: waypoint 0: misses by 86.9 mm; rotated 2.2 deg off
+     r:side50@f2^7~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side50@f2^12: waypoint 0: misses by 85.2 mm; rotated 2.2 deg off
+     r:side50@f2^12~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+rand_028/right: FAIL grip None pick tried 3 drop tried None tries [None]
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25@+35~: waypoint 1: misses by 8.7 mm
+     r:side25~: waypoint 1: misses by 11.7 mm
+     r:side25@+65~: waypoint 0: misses by 31.2 mm
+rand_029/right: PASS grip r:side10@+35~ pick tried 1 drop tried 1 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+rand_030/right: PASS grip r:side25@f1~ pick tried 1 drop tried 1 tries ['r:side25@f1~']
+     r:side0@f1^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^12~: gripper 19 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1^12: gripper 35 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7~: gripper 24 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1^7: gripper 40 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+rand_031/right: FAIL grip None pick tried 2 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 22 mm too close to sock_roll_0 (gripper_r_outer_link4)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 32 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 19 mm too close to sock_roll_0 (gripper_r_outer_link4)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:topa: waypoint 0: misses by 93.2 mm; rotated 3.2 deg off
+rand_032/right: FAIL grip None pick tried 1 drop tried None tries [None]
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 58 mm too close to bin (gripper_r_camera_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25~: the straight move to the grasp point isn't reachable in one arm shape
+rand_033/right: FAIL grip None pick tried 2 drop tried None tries [None]
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side25~: waypoint 1: misses by 30.2 mm
+     r:side25@+35~: waypoint 0: misses by 50.8 mm
+rand_034/right: PASS grip r:side50@f1^12~ pick tried 5 drop tried 1 tries ['r:side50@f1^12~']
+     r:topb~: gripper 11 mm too close to bin (gripper_r_inner_link4:root)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f0~: gripper 2 mm too close to bin (gripper_r_inner_link4)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1~: the reach takes the arm_r_link5 -0 mm into space the eyes didn't see
+     r:side25@f1^7~: the reach takes the arm_r_link5 -0 mm into space the eyes didn't see
+     r:side25@f1^12~: the reach takes the arm_r_link5 -8 mm into space the eyes didn't see
+     r:side50@f1^12: waypoint 0: misses by 82.6 mm; rotated 2.2 deg off
+rand_035/right: FAIL grip None pick tried 7 drop tried None tries [None]
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1^12~: waypoint 0: misses by 31.1 mm
+     r:side25@f1^7~: waypoint 0: misses by 31.7 mm
+     r:side25@f1~: waypoint 0: misses by 34.5 mm
+     r:side50@f1^7: waypoint 0: misses by 174.5 mm; rotated 7.9 deg off
+     r:side50@f1^7~: the reach ends on another arm shape 107 mm off
+     r:side50@f1^12: waypoint 0: misses by 172.6 mm; rotated 8.0 deg off
+     r:side50@f1^12~: the reach ends on another arm shape 106 mm off
+rand_036/right error servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 > 1.92
+items overlapping as seen: obj_14 / obj_15: 54 mm inside each other as seen: left (stacked?)
+rand_037/left: PASS grip l:side25@f0 pick tried 1 drop tried 1 tries ['l:side25@f0']
+     l:side0@f1~: gripper 109 mm too close to table_work (gripper_l_camera_link)
+     l:side0@f1^12: gripper 24 mm too close to table_work (arm_l_link6)
+     l:side0@f1^12~: gripper 97 mm too close to table_work (gripper_l_camera_link)
+     l:side25@f1^12~: gripper 35 mm too close to table_work (gripper_l_camera_link)
+     l:side0@f1^7: gripper 29 mm too close to table_work (arm_l_link6)
+     l:side0@f1^7~: gripper 102 mm too close to table_work (gripper_l_camera_link)
+     l:side25@f1^7~: gripper 40 mm too close to table_work (gripper_l_camera_link)
+     l:side25@f1~: gripper 45 mm too close to table_work (gripper_l_camera_link)
+rand_038/right error servo: sum|idx66_arm_r_joint6+idx67_arm_r_joint7|=1.921 > 1.92
+rand_039/right: PASS grip r:side10@+35~ pick tried 1 drop tried 1 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+rand_040/right: PASS grip r:side25@+35~ pick tried 1 drop tried 1 tries ['r:side25@+35~']
+     r:side50@-35: gripper 23 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side50@-35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 15 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 15 mm too close to can_0 (gripper_r_base_link)
+rand_041/right: PASS grip r:side10~ pick tried 1 drop tried 1 tries ['r:side10~']
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 23 mm too close to bin (gripper_r_outer_link4:root)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65~: gripper 23 mm too close to bin (gripper_r_outer_link4:root)
+rand_042/right: PASS grip r:side25@f2^7~ pick tried 1 drop tried 1 tries ['r:side25@f2~', 'r:side25@f2^7~']
+     r:side0@f2^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^12~: gripper 24 mm too close to table_work (arm_r_link6)
+     r:side25@f2^12: gripper 36 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f2^7: gripper 41 mm too close to table_work (gripper_r_camera_link)
+     r:topa: gripper 6 mm too close to bin (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+rand_043/right: FAIL grip None pick tried None drop tried None tries [None]
+rand_044/right: PASS grip r:side10@+35~ pick tried 1 drop tried 3 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+rand_045/right: PASS grip r:side10@+35~ pick tried 1 drop tried 1 tries ['r:side10@+35~']
+     r:side0@-65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side0@+65: gripper 85 mm too close to table_work (gripper_r_camera_link)
+     r:side0@+65~: gripper 11 mm too close to table_work (arm_r_link6)
+     r:side10: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+35: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@-65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+     r:side10@+65: gripper 68 mm too close to table_work (gripper_r_camera_link)
+rand_046/right: PASS grip r:side25@+35~ pick tried 1 drop tried 1 tries ['r:side25@+35~']
+     r:side50@-35: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-35~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+35~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@-65: gripper 23 mm too close to sock_roll_0 (gripper_r_camera_link)
+     r:side50@-65~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65: gripper 16 mm too close to can_0 (gripper_r_base_link)
+     r:side50@+65~: gripper 16 mm too close to can_0 (gripper_r_base_link)
+rand_047/right: PASS grip r:side25@f2^7~ pick tried 1 drop tried 2 tries ['r:side25@f2~', 'r:side25@f2^7~']
+     r:side0@f2~: gripper 36 mm too close to table_work (arm_r_link6)
+     r:side0@f2^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^12~: gripper 24 mm too close to table_work (arm_r_link6)
+     r:side25@f2^12: gripper 36 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f2^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f2^7: gripper 41 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+rand_048/right: FAIL grip r:side25@f1^12~ pick tried 1 drop tried 2 tries ['r:side25@f1^7~', 'r:side25@f1~', 'r:side25@f1^12~']
+     r:side0@f1: gripper 109 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1~: gripper 36 mm too close to table_work (arm_r_link6)
+     r:side0@f1^12: gripper 97 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^12~: gripper 24 mm too close to table_work (arm_r_link6)
+     r:side25@f1^12: gripper 35 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7: gripper 102 mm too close to table_work (gripper_r_camera_link)
+     r:side0@f1^7~: gripper 29 mm too close to table_work (arm_r_link6)
+     r:side25@f0: gripper 45 mm too close to table_work (gripper_r_camera_link)
+rand_049/right: FAIL grip None pick tried 7 drop tried None tries [None]
+     r:side25@f1: gripper 45 mm too close to table_work (gripper_r_camera_link)
+     r:side25@f1^12~: waypoint 0: misses by 28.4 mm
+     r:side25@f1^7~: waypoint 0: misses by 28.8 mm
+     r:side25@f1~: waypoint 0: misses by 31.3 mm
+     r:side50@f1^12: waypoint 0: misses by 44.7 mm
+     r:side50@f1^12~: the reach ends on another arm shape 132 mm off
+     r:side50@f1^7: waypoint 0: misses by 43.5 mm
+     r:side50@f1^7~: the reach ends on another arm shape 132 mm off

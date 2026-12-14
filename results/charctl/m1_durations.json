@@ -1,0 +1,926 @@
+{
+ "made": "2026-12-12 01:58",
+ "rest": "M0 start (demo crouch)",
+ "rows": [
+  {
+   "gesture": "nod",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 0,
+    "stroke_peak": 0,
+    "relax": 96,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 0.39,
+   "stroke_s": 4.8,
+   "hold_s": 0.0,
+   "way_out_s": 0.39,
+   "total_s": 5.58,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 2.1,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.78,
+    "clip_s": 2.75,
+    "lead_out_s": 0.85,
+    "total_s": 4.38
+   }
+  },
+  {
+   "gesture": "nod",
+   "class": "near",
+   "scene": "open",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 0,
+    "stroke_peak": 0,
+    "relax": 96,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 1.14,
+   "stroke_s": 16.33,
+   "hold_s": 0.0,
+   "way_out_s": 1.14,
+   "total_s": 18.61,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 3.4002,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 2.2,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 3.33,
+    "clip_s": 14.13,
+    "lead_out_s": 3.65,
+    "total_s": 21.11
+   }
+  },
+  {
+   "gesture": "wave",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_wave_one_hand",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 30,
+    "stroke_peak": 30,
+    "relax": 41,
+    "last": 84,
+    "source": "auto"
+   },
+   "way_in_s": 1.88,
+   "stroke_s": 1.05,
+   "hold_s": 0.0,
+   "way_out_s": 1.76,
+   "total_s": 4.69,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__stroke.",
+     "factor": 1.8933,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.5,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 1.14,
+    "clip_s": 2.53,
+    "lead_out_s": 1.0,
+    "total_s": 4.67
+   }
+  },
+  {
+   "gesture": "wave",
+   "class": "near",
+   "scene": "open",
+   "clip": "vendor_wave_one_hand",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 30,
+    "stroke_peak": 30,
+    "relax": 41,
+    "last": 84,
+    "source": "auto"
+   },
+   "way_in_s": 5.93,
+   "stroke_s": 6.16,
+   "hold_s": 0.0,
+   "way_out_s": 5.29,
+   "total_s": 17.38,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__stroke.",
+     "factor": 11.1818,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 2.1,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 4.17,
+    "clip_s": 11.58,
+    "lead_out_s": 3.51,
+    "total_s": 19.26
+   }
+  },
+  {
+   "gesture": "thinking",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_thinking",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 33,
+    "stroke_peak": 68,
+    "relax": 84,
+    "last": 132,
+    "source": "auto"
+   },
+   "way_in_s": 1.69,
+   "stroke_s": 3.71,
+   "hold_s": "0-20",
+   "way_out_s": 1.78,
+   "total_s": 7.18,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__stroke.",
+     "factor": 1.0894,
+     "binds": "speed"
+    },
+    "hold": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__hold.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.9,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.61,
+    "clip_s": 5.7,
+    "lead_out_s": 2.39,
+    "total_s": 8.7
+   }
+  },
+  {
+   "gesture": "thinking",
+   "class": "near",
+   "scene": "open",
+   "clip": "vendor_thinking",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 33,
+    "stroke_peak": 68,
+    "relax": 84,
+    "last": 132,
+    "source": "auto"
+   },
+   "way_in_s": 4.94,
+   "stroke_s": 18.52,
+   "hold_s": "0-20",
+   "way_out_s": 5.28,
+   "total_s": 28.74,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__stroke.",
+     "factor": 5.4469,
+     "binds": "speed"
+    },
+    "hold": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__hold.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 2.9,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.98,
+    "clip_s": 23.56,
+    "lead_out_s": 8.66,
+    "total_s": 33.2
+   }
+  },
+  {
+   "gesture": "bow",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "vendor_bow_v2",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 37,
+    "stroke_peak": 45,
+    "relax": 52,
+    "last": 104,
+    "source": "auto"
+   },
+   "way_in_s": 1.48,
+   "stroke_s": 1.23,
+   "hold_s": 0.0,
+   "way_out_s": 1.61,
+   "total_s": 4.32,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__stroke.",
+     "factor": 1.5309,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.1,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.84,
+    "clip_s": 6.1,
+    "lead_out_s": 0.86,
+    "total_s": 7.8
+   }
+  },
+  {
+   "gesture": "bow",
+   "class": "near",
+   "scene": "open",
+   "clip": "vendor_bow_v2",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 37,
+    "stroke_peak": 45,
+    "relax": 52,
+    "last": 104,
+    "source": "auto"
+   },
+   "way_in_s": 3.93,
+   "stroke_s": 4.75,
+   "hold_s": 0.0,
+   "way_out_s": 4.56,
+   "total_s": 13.24,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__stroke.",
+     "factor": 5.9328,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_bow_v2__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.7,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 1.59,
+    "clip_s": 23.9,
+    "lead_out_s": 1.63,
+    "total_s": 27.12
+   }
+  },
+  {
+   "gesture": "shake_head",
+   "class": "envelope",
+   "scene": "open",
+   "clip": "shake_head",
+   "verdict": "pass",
+   "why": null,
+   "phased": false,
+   "way_in_s": 0.37,
+   "stroke_s": 1.22,
+   "hold_s": 0.0,
+   "way_out_s": 0.38,
+   "total_s": 1.97,
+   "rehearse_wall_s": 0.5,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.37,
+    "clip_s": 1.22,
+    "lead_out_s": 0.38,
+    "total_s": 1.97
+   }
+  },
+  {
+   "gesture": "shake_head",
+   "class": "near",
+   "scene": "open",
+   "clip": "shake_head",
+   "verdict": "pass",
+   "why": null,
+   "phased": false,
+   "way_in_s": 1.26,
+   "stroke_s": 6.0,
+   "hold_s": 0.0,
+   "way_out_s": 1.31,
+   "total_s": 8.57,
+   "rehearse_wall_s": 0.8,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 1.26,
+    "clip_s": 6.0,
+    "lead_out_s": 1.31,
+    "total_s": 8.57
+   }
+  },
+  {
+   "gesture": "nod",
+   "class": "envelope",
+   "scene": "demo",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 0,
+    "stroke_peak": 0,
+    "relax": 96,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 0.39,
+   "stroke_s": 4.8,
+   "hold_s": 0.0,
+   "way_out_s": 0.39,
+   "total_s": 5.58,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.2,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.78,
+    "clip_s": 2.75,
+    "lead_out_s": 0.85,
+    "total_s": 4.38
+   }
+  },
+  {
+   "gesture": "nod",
+   "class": "near",
+   "scene": "demo",
+   "clip": "vendor_nod",
+   "verdict": "pass",
+   "why": null,
+   "phased": true,
+   "cut": {
+    "ready": 0,
+    "stroke_peak": 0,
+    "relax": 96,
+    "last": 96,
+    "source": "auto"
+   },
+   "way_in_s": 1.14,
+   "stroke_s": 16.33,
+   "hold_s": 0.0,
+   "way_out_s": 1.14,
+   "total_s": 18.61,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__stroke.",
+     "factor": 3.4002,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_nod__way_out.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.8,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 3.33,
+    "clip_s": 14.13,
+    "lead_out_s": 3.65,
+    "total_s": 21.11
+   }
+  },
+  {
+   "gesture": "wave",
+   "class": "envelope",
+   "scene": "demo",
+   "clip": "vendor_wave_one_hand",
+   "verdict": "refused",
+   "why": "its way out: the rehearsal did not pass (refused: Not started: no room for vendor_wave_one_hand__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Noth)",
+   "phased": true,
+   "cut": {
+    "ready": 30,
+    "stroke_peak": 30,
+    "relax": 41,
+    "last": 84,
+    "source": "auto"
+   },
+   "way_in_s": 1.88,
+   "stroke_s": 1.05,
+   "hold_s": 0.0,
+   "way_out_s": null,
+   "total_s": null,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__stroke.",
+     "factor": 1.8933,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "refused",
+     "scale": null,
+     "say": "Not started: no room for vendor_wave_one_hand__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 3.1,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 1.14,
+    "clip_s": 2.53,
+    "lead_out_s": 1.0,
+    "total_s": 4.67
+   }
+  },
+  {
+   "gesture": "wave",
+   "class": "near",
+   "scene": "demo",
+   "clip": "vendor_wave_one_hand",
+   "verdict": "refused",
+   "why": "its way out: the rehearsal did not pass (refused: Not started: no room for vendor_wave_one_hand__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Noth)",
+   "phased": true,
+   "cut": {
+    "ready": 30,
+    "stroke_peak": 30,
+    "relax": 41,
+    "last": 84,
+    "source": "auto"
+   },
+   "way_in_s": 5.93,
+   "stroke_s": 6.16,
+   "hold_s": 0.0,
+   "way_out_s": null,
+   "total_s": null,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_wave_one_hand__stroke.",
+     "factor": 11.1818,
+     "binds": "acc"
+    },
+    "way_out": {
+     "verdict": "refused",
+     "scale": null,
+     "say": "Not started: no room for vendor_wave_one_hand__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 3.6,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 4.17,
+    "clip_s": 11.58,
+    "lead_out_s": 3.51,
+    "total_s": 19.26
+   }
+  },
+  {
+   "gesture": "thinking",
+   "class": "envelope",
+   "scene": "demo",
+   "clip": "vendor_thinking",
+   "verdict": "refused",
+   "why": "its way out: the rehearsal did not pass (refused: Not started: no room for vendor_thinking__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing m)",
+   "phased": true,
+   "cut": {
+    "ready": 33,
+    "stroke_peak": 68,
+    "relax": 84,
+    "last": 132,
+    "source": "auto"
+   },
+   "way_in_s": 1.69,
+   "stroke_s": 3.71,
+   "hold_s": "0-20",
+   "way_out_s": null,
+   "total_s": null,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__stroke.",
+     "factor": 1.0894,
+     "binds": "speed"
+    },
+    "hold": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__hold.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "refused",
+     "scale": null,
+     "say": "Not started: no room for vendor_thinking__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 3.6,
+   "before": {
+    "verdict": "refused",
+    "lead_in_s": null,
+    "clip_s": null,
+    "lead_out_s": null,
+    "total_s": null
+   }
+  },
+  {
+   "gesture": "thinking",
+   "class": "near",
+   "scene": "demo",
+   "clip": "vendor_thinking",
+   "verdict": "refused",
+   "why": "its way out: the rehearsal did not pass (refused: Not started: no room for vendor_thinking__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing m)",
+   "phased": true,
+   "cut": {
+    "ready": 33,
+    "stroke_peak": 68,
+    "relax": 84,
+    "last": 132,
+    "source": "auto"
+   },
+   "way_in_s": 4.94,
+   "stroke_s": 18.52,
+   "hold_s": "0-20",
+   "way_out_s": null,
+   "total_s": null,
+   "pieces": {
+    "way_in": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__way_in.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "stroke": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__stroke.",
+     "factor": 5.4469,
+     "binds": "speed"
+    },
+    "hold": {
+     "verdict": "pass",
+     "scale": 1.0,
+     "say": "Did vendor_thinking__hold.",
+     "factor": 1.0,
+     "binds": "speed"
+    },
+    "way_out": {
+     "verdict": "refused",
+     "scale": null,
+     "say": "Not started: no room for vendor_thinking__way_out here even at 100% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 3.2,
+   "before": {
+    "verdict": "refused",
+    "lead_in_s": null,
+    "clip_s": null,
+    "lead_out_s": null,
+    "total_s": null
+   }
+  },
+  {
+   "gesture": "bow",
+   "class": "envelope",
+   "scene": "demo",
+   "clip": "vendor_bow_v2",
+   "verdict": "refused",
+   "why": "its way in: the rehearsal did not pass (refused: Not started: no room for vendor_bow_v2__way_in here even at 100% of its size: arm_r_link7|table_work would be -155.9 mm apart (23.0 needed) on the way in. Nothi)",
+   "phased": true,
+   "cut": {
+    "ready": 37,
+    "stroke_peak": 45,
+    "relax": 52,
+    "last": 104,
+    "source": "auto"
+   },
+   "way_in_s": null,
+   "stroke_s": null,
+   "hold_s": 0.0,
+   "way_out_s": null,
+   "total_s": null,
+   "pieces": {
+    "way_in": {
+     "verdict": "refused",
+     "scale": null,
+     "say": "Not started: no room for vendor_bow_v2__way_in here even at 100% of its size: arm_r_link7|table_work would be -155.9 mm apart (23.0 needed) on the way in. Nothing moved.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.2,
+   "before": {
+    "verdict": "refused",
+    "lead_in_s": null,
+    "clip_s": null,
+    "lead_out_s": null,
+    "total_s": null
+   }
+  },
+  {
+   "gesture": "bow",
+   "class": "near",
+   "scene": "demo",
+   "clip": "vendor_bow_v2",
+   "verdict": "refused",
+   "why": "its way in: the rehearsal did not pass (refused: Not started: no room for vendor_bow_v2__way_in here even at 100% of its size: arm_r_link7|table_work would be -155.9 mm apart (23.0 needed) on the way in. Nothi)",
+   "phased": true,
+   "cut": {
+    "ready": 37,
+    "stroke_peak": 45,
+    "relax": 52,
+    "last": 104,
+    "source": "auto"
+   },
+   "way_in_s": null,
+   "stroke_s": null,
+   "hold_s": 0.0,
+   "way_out_s": null,
+   "total_s": null,
+   "pieces": {
+    "way_in": {
+     "verdict": "refused",
+     "scale": null,
+     "say": "Not started: no room for vendor_bow_v2__way_in here even at 100% of its size: arm_r_link7|table_work would be -155.9 mm apart (23.0 needed) on the way in. Nothing moved.",
+     "factor": 1.0,
+     "binds": "speed"
+    }
+   },
+   "rehearse_wall_s": 1.2,
+   "before": {
+    "verdict": "refused",
+    "lead_in_s": null,
+    "clip_s": null,
+    "lead_out_s": null,
+    "total_s": null
+   }
+  },
+  {
+   "gesture": "shake_head",
+   "class": "envelope",
+   "scene": "demo",
+   "clip": "shake_head",
+   "verdict": "pass",
+   "why": null,
+   "phased": false,
+   "way_in_s": 0.37,
+   "stroke_s": 1.22,
+   "hold_s": 0.0,
+   "way_out_s": 0.38,
+   "total_s": 1.97,
+   "rehearse_wall_s": 0.4,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 0.37,
+    "clip_s": 1.22,
+    "lead_out_s": 0.38,
+    "total_s": 1.97
+   }
+  },
+  {
+   "gesture": "shake_head",
+   "class": "near",
+   "scene": "demo",
+   "clip": "shake_head",
+   "verdict": "pass",
+   "why": null,
+   "phased": false,
+   "way_in_s": 1.26,
+   "stroke_s": 6.0,
+   "hold_s": 0.0,
+   "way_out_s": 1.31,
+   "total_s": 8.57,
+   "rehearse_wall_s": 0.6,
+   "before": {
+    "verdict": "pass",
+    "lead_in_s": 1.26,
+    "clip_s": 6.0,
+    "lead_out_s": 1.31,
+    "total_s": 8.57
+   }
+  }
+ ]
+}

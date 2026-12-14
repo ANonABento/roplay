@@ -1,0 +1,20 @@
+# version_info = 3.12.3
+# include-system-site-packages = true
+# frozen 2026-12-01: uv pip freeze --python /data/roplay/brain-venv/bin/python
+annotated-types==0.8.0
+daqp==0.11.2
+glfw==2.11.0
+mink==1.4.0
+mujoco==4.0.1
+mujoco-core==4.0.1
+mujoco-studio==4.0.1
+mujoco-studio-wasm==4.0.1
+numpy==2.5.5
+pydantic==2.14.4
+pydantic-core==2.50.5
+pyopengl==3.1.10
+qpsolvers==4.13.0
+scipy==1.18.1
+typing-extensions==4.16.0
+typing-inspection==0.4.5
+websockets==17.4

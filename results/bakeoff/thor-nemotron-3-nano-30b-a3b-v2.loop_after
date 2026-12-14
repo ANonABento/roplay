@@ -1,0 +1,7 @@
+joint_cmd_latency_warn_count 14891346
+loop_interval_warn_count 2
+miss_joint_cmd_count 66008
+Mem:          123597       72116        3709        2319       52860       51480
+{"status":"ok"}
+    PID     ELAPSED   RSS CMD
+2171113       09:34 6221012 /data/roplay/llama.cpp/build/bin/llama-server -m /data/roplay/bakeoff_models/nvidia_Nemotron-3-Nano-30B-A3B-Q4_K_M.gguf --host 127.0.0.1 --port 18090 -ngl 99 -c 16384 -np 1

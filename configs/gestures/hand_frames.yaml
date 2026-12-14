@@ -1,0 +1,27 @@
+# A person's hand frame -> the robot's hand frame, per embodiment (roplay/factory/gesture/retarget.py: hand_frame).
+#
+# The person (roplay/factory/gesture/body.py): x = the hand's direction (wrist -> knuckles), z = out of the palm.
+# The robot: the hand's direction is its gripper's axis (the last arm joint's body -> the end effector's TCP site),
+# read from the model; which of the gripper's two other axes plays the palm is not in the model, so it is said here:
+#
+#   palm_axis      closing: the axis the fingers close along (fingertip to fingertip)
+#                  across:  the other one (normal to the plane of the fingers and the gripper's axis)
+#   faces          2: the gripper shows the same face either way round (a parallel gripper): the face nearer to the
+#                  person's palm where the gesture starts is kept for the whole gesture (no flip between key frames)
+#   roll_deg       a further turn about the hand's direction from the person's palm to the robot's palm axis
+#
+# The hand's direction needs no entry: the target is the person's hand direction in the chest's axes, and the
+# gripper's axis is read from the model, wherever its joints' zero puts it.
+#
+# The evidence for each number is beside it. Measured 2026-12-10 on the twin's model (scripts/factory/
+# gesture_hand_frames.py, docs/research/skill_factory_runner.md round 3).
+
+agibot_g2_omnipicker:
+  # The OmniPicker seen along its closing axis shows 337 cm2 (its flat side: 29.2 cm long, 17.7 cm across), along
+  # the other axis 258 cm2 (29.2 x 10.9 cm, the two fingers' edges): the flat of the hand, what a wave shows, faces
+  # along the closing axis
+  palm_axis: closing
+  faces: 2
+  # (and for the hand's direction: the gripper's axis is 3.3 deg off the forearm line with the wrist joints at zero,
+  # both arms, and the CMU skeleton's hand bone is along its forearm at rest: a straight hand is a straight gripper)
+  roll_deg: 0.0

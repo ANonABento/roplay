@@ -1,0 +1,359 @@
+{
+ "rows": [
+  {
+   "t": 0.0,
+   "who": "person",
+   "what": "starts walk",
+   "end": 4.617
+  },
+  {
+   "t": 4.7,
+   "who": "watcher",
+   "what": "event",
+   "kind": "approached",
+   "confidence": 1.0,
+   "began": 0.8,
+   "accepted": true,
+   "why": "ok",
+   "detail": "size 0.18"
+  },
+  {
+   "t": 5.45,
+   "who": "person",
+   "what": "says",
+   "text": "Hi there!",
+   "transcript_ready": 6.35
+  },
+  {
+   "t": 5.75,
+   "who": "speech lane",
+   "what": "idle_line",
+   "text": "Hi there!",
+   "detail": ""
+  },
+  {
+   "t": 6.81,
+   "who": "robot",
+   "what": "says",
+   "text": "Hi there,"
+  },
+  {
+   "t": 6.81,
+   "who": "robot",
+   "what": "says",
+   "text": "nice to meet you!"
+  },
+  {
+   "who": "body lane",
+   "t": 6.81,
+   "what": "request",
+   "asked": "wave",
+   "verdict": "play",
+   "gesture": "wave",
+   "why": "free",
+   "for": "brain act"
+  },
+  {
+   "who": "body lane",
+   "t": 6.81,
+   "what": "start",
+   "gesture": "wave",
+   "asked": "wave",
+   "for": "brain act"
+  },
+  {
+   "t": 6.81,
+   "who": "brain tool",
+   "what": "act",
+   "status": "done",
+   "args": {
+    "clip": "wave"
+   },
+   "end": 82.38
+  },
+  {
+   "who": "body lane",
+   "t": 82.38,
+   "what": "end",
+   "gesture": "wave",
+   "status": "done",
+   "say": "Did wave at 92% of its size (the space is tight).",
+   "lead_in_s": 4.23,
+   "clip_s": 69.8,
+   "lead_out_s": 1.54,
+   "scale": 0.917,
+   "t_start": 6.81
+  },
+  {
+   "t": 83.98,
+   "who": "person",
+   "what": "says",
+   "text": "Could you put the can in the bin, please?",
+   "transcript_ready": 86.98
+  },
+  {
+   "t": 84.28,
+   "who": "speech lane",
+   "what": "idle_line",
+   "text": "Could you put the can in the bin, please?",
+   "detail": ""
+  },
+  {
+   "t": 87.44,
+   "who": "robot",
+   "what": "says",
+   "text": "Sure."
+  },
+  {
+   "t": 87.44,
+   "who": "brain tool",
+   "what": "order",
+   "status": "done",
+   "args": {
+    "items": "can"
+   },
+   "end": 87.44
+  },
+  {
+   "t": 87.9,
+   "who": "person",
+   "what": "says",
+   "text": "How was the weather today?",
+   "transcript_ready": 89.7
+  },
+  {
+   "t": 87.9,
+   "who": "brain tool",
+   "what": "look",
+   "status": "done",
+   "args": {
+    "place": "table"
+   },
+   "end": 87.9
+  },
+  {
+   "t": 87.9,
+   "who": "brain tool",
+   "what": "pick",
+   "status": "done",
+   "args": {
+    "item": "can_0"
+   },
+   "end": 102.1
+  },
+  {
+   "t": 87.9,
+   "who": "brain tool",
+   "what": "fetch",
+   "status": "done",
+   "args": {
+    "item": "can"
+   },
+   "end": 118.29
+  },
+  {
+   "t": 88.15,
+   "who": "speech lane",
+   "what": "voice",
+   "text": "How was the weather today?",
+   "detail": "pause"
+  },
+  {
+   "t": 89.36,
+   "who": "speech lane",
+   "what": "verdict",
+   "text": "How was the weather today?",
+   "detail": "chat after 3 words (how)"
+  },
+  {
+   "t": 89.36,
+   "who": "speech lane",
+   "what": "resume",
+   "text": "How was the weather today?",
+   "detail": "chat"
+  },
+  {
+   "t": 90.16,
+   "who": "robot",
+   "what": "says",
+   "text": "I've been indoors all day, but it looks bright out there!"
+  },
+  {
+   "t": 102.1,
+   "who": "brain tool",
+   "what": "discard",
+   "status": "done",
+   "args": {
+    "item": "can_0"
+   },
+   "end": 118.29
+  },
+  {
+   "t": 118.75,
+   "who": "robot",
+   "what": "says",
+   "text": "Done,"
+  },
+  {
+   "t": 118.75,
+   "who": "robot",
+   "what": "says",
+   "text": "it's in the bin."
+  },
+  {
+   "t": 120.35,
+   "who": "person",
+   "what": "says",
+   "text": "Thank you so much!",
+   "transcript_ready": 121.85
+  },
+  {
+   "t": 120.65,
+   "who": "speech lane",
+   "what": "idle_line",
+   "text": "Thank you so much!",
+   "detail": ""
+  },
+  {
+   "t": 120.95,
+   "who": "person",
+   "what": "starts bow",
+   "end": 124.467
+  },
+  {
+   "t": 122.31,
+   "who": "robot",
+   "what": "says",
+   "text": "You're welcome!"
+  },
+  {
+   "t": 123.8,
+   "who": "watcher",
+   "what": "event",
+   "kind": "bowed",
+   "confidence": 0.71,
+   "began": 122.17,
+   "accepted": true,
+   "why": "ok",
+   "detail": "drop 0.40 torso, 4 frames down, 10 unseen"
+  },
+  {
+   "t": 123.8,
+   "who": "responses",
+   "what": "response",
+   "event": "bowed",
+   "asked": "bow",
+   "verdict": "play",
+   "gesture": "bow",
+   "why": "free"
+  },
+  {
+   "who": "body lane",
+   "t": 123.8,
+   "what": "request",
+   "asked": "bow",
+   "verdict": "play",
+   "gesture": "bow",
+   "why": "free",
+   "for": "the person bowed"
+  },
+  {
+   "who": "body lane",
+   "t": 123.81,
+   "what": "start",
+   "gesture": "bow",
+   "asked": "bow",
+   "for": "the person bowed"
+  },
+  {
+   "who": "body lane",
+   "t": 123.81,
+   "what": "end",
+   "gesture": "bow",
+   "status": "failed",
+   "say": "Not started: no room for bow here even at 33% of its size: arm_r_link7|can_0 would be 11.5 mm apart (23.0 needed) on the way in. Nothing moved.",
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "scale": null,
+   "t_start": 123.81
+  },
+  {
+   "who": "body lane",
+   "t": 123.81,
+   "what": "start",
+   "gesture": "bow_torso",
+   "asked": "bow",
+   "for": "the person bowed"
+  },
+  {
+   "who": "body lane",
+   "t": 123.81,
+   "what": "end",
+   "gesture": "bow_torso",
+   "status": "failed",
+   "say": "Not started: no room for bow_torso here even at 33% of its size: gripper_l_camera_link|table_work would be -172.5 mm apart (23.0 needed) on the gesture. Nothing",
+   "lead_in_s": null,
+   "clip_s": null,
+   "lead_out_s": null,
+   "scale": null,
+   "t_start": 123.81
+  },
+  {
+   "who": "body lane",
+   "t": 123.81,
+   "what": "start",
+   "gesture": "nod",
+   "asked": "bow",
+   "for": "the person bowed"
+  },
+  {
+   "who": "body lane",
+   "t": 164.49,
+   "what": "end",
+   "gesture": "nod",
+   "status": "done",
+   "say": "Did nod.",
+   "lead_in_s": 1.78,
+   "clip_s": 36.8,
+   "lead_out_s": 2.1,
+   "scale": 1.0,
+   "t_start": 123.81
+  }
+ ],
+ "latencies": {
+  "hi: onset -> robot's first word": 1.36,
+  "hi: onset -> wave starts (way in)": 1.36,
+  "wave: way in / clip / way out (s)": [
+   4.23,
+   69.8,
+   1.54
+  ],
+  "wave: scale at the table": 0.917,
+  "weather: onset -> sorted as chat": 1.46,
+  "weather: onset -> answer spoken": 2.26,
+  "weather: arm time added by the slow-down (s)": 1.38,
+  "weather: picks run (1 = no restart)": 1,
+  "bow: motion starts (torso 15 deg) at": 122.14,
+  "bow: motion start -> watcher event": 1.66,
+  "bow: watcher event -> answering gesture starts moving (way in)": 0.01,
+  "bow: watcher event -> its clip starts": 1.79,
+  "bow: robot answered with": "nod",
+  "bow: tried (gesture: status)": [
+   "bow: failed",
+   "bow_torso: failed",
+   "nod: done"
+  ],
+  "watcher: bows/waves acted on with none done": 0
+ },
+ "watcher_frames": {
+  "n": 181,
+  "model_ms_median": 37.3,
+  "with_person": 166
+ },
+ "wall_s": 250.4,
+ "twin_s": 164.49,
+ "pose": "mediapipe:heavy",
+ "video": "/Users/bentomac/roplay_data/social/greeting_1210/greeting.mp4",
+ "video_frames": 1640
+}

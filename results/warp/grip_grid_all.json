@@ -1,0 +1,2754 @@
+{
+ "summary": {
+  "segments": 14,
+  "draws": 240,
+  "pairs": 3360,
+  "cpu_checked": 70,
+  "same_verdict": 68,
+  "same_where": 68,
+  "cpu_held": 18,
+  "warp_held": 18,
+  "cpu_wall_s_checked": 11.416372220031917,
+  "cpu_wall_s_all_est": 547.985866561532,
+  "cpu_s_per_pair_median": 0.12701241206377745,
+  "warp_first_call_s": 74.25982442800887,
+  "warp_wall_s": 76.82118727499619,
+  "warp_timing": {
+   "groups": [
+    {
+     "n": 1680,
+     "setup_s": 1.0919708060100675,
+     "run_s": 41.74918676703237,
+     "checks_s": 3.009902193211019,
+     "steps": 4725,
+     "ms_per_step": 8.198790385993938,
+     "checks": 108,
+     "graphs": 18,
+     "nacon_max": 21841,
+     "naconmax": 161280,
+     "nefc_world_max": 92,
+     "njmax": 768,
+     "ncon_world_max": 16,
+     "nconmax": 96
+    },
+    {
+     "n": 1680,
+     "setup_s": 1.038023421075195,
+     "run_s": 32.720619464991614,
+     "checks_s": 2.3341071056202054,
+     "steps": 4725,
+     "ms_per_step": 6.431007906745272,
+     "checks": 108,
+     "graphs": 18,
+     "nacon_max": 15393,
+     "naconmax": 161280,
+     "nefc_world_max": 73,
+     "njmax": 768,
+     "ncon_world_max": 11,
+     "nconmax": 96
+    }
+   ]
+  },
+  "speedup_vs_cpu_1core": 7.13326474114376,
+  "noslip_override": null,
+  "determinism": 0,
+  "mismatches": [
+   {
+    "grip": "r:side25@f1^12~",
+    "draw": "mu0.45 30N tor2mm",
+    "steps": 2499,
+    "cpu": {
+     "held": false,
+     "lost_at": "lift",
+     "why": "reading",
+     "shift_mm": 10.1
+    },
+    "warp": {
+     "held": true,
+     "lost_at": null,
+     "why": "",
+     "shift_mm": 0.0
+    }
+   },
+   {
+    "grip": "r:topb",
+    "draw": "mu0.45 30N tor2mm",
+    "steps": 2054,
+    "cpu": {
+     "held": true,
+     "lost_at": null,
+     "why": "",
+     "shift_mm": 0.2
+    },
+    "warp": {
+     "held": false,
+     "lost_at": "lift",
+     "why": "reading",
+     "shift_mm": 19.0
+    }
+   }
+  ]
+ },
+ "rows": [
+  {
+   "grip": "l:side25@f0",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07159415397559908,
+    "end_width_m": 0.06886092174159286,
+    "shift_mm": 13.8,
+    "turn_deg": 10.1,
+    "squeeze_n": 13.3,
+    "wall_s": 0.15
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07159768044948578,
+    "end_width_m": 0.06886789351701736,
+    "shift_mm": 13.7,
+    "turn_deg": 10.0,
+    "squeeze_n": 13.4,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": -0.1,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side25@f0",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0715937120950132,
+    "end_width_m": 0.06876402649175563,
+    "shift_mm": 16.7,
+    "turn_deg": 16.5,
+    "squeeze_n": 13.3,
+    "wall_s": 0.14
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07159501612186432,
+    "end_width_m": 0.06875266134738922,
+    "shift_mm": 16.3,
+    "turn_deg": 16.9,
+    "squeeze_n": 13.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": -0.01,
+    "shift_mm": -0.4,
+    "turn_deg": 0.4
+   }
+  },
+  {
+   "grip": "l:side25@f0",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07159041047348952,
+    "end_width_m": 0.06895732253823514,
+    "shift_mm": 15.6,
+    "turn_deg": 18.3,
+    "squeeze_n": 13.3,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07158311158418655,
+    "end_width_m": 0.06882521510124207,
+    "shift_mm": 15.9,
+    "turn_deg": 18.2,
+    "squeeze_n": 13.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": -0.13,
+    "shift_mm": 0.3,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side25@f0",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07156192069259862,
+    "end_width_m": 0.06968283510737781,
+    "shift_mm": 15.9,
+    "turn_deg": 19.2,
+    "squeeze_n": 13.2,
+    "wall_s": 0.14
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0715697094798088,
+    "end_width_m": 0.06880381554365157,
+    "shift_mm": 23.7,
+    "turn_deg": 19.4,
+    "squeeze_n": 13.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": -0.88,
+    "shift_mm": 7.8,
+    "turn_deg": 0.2
+   }
+  },
+  {
+   "grip": "l:side25@f0",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07158227591603164,
+    "end_width_m": 0.06874855246343888,
+    "shift_mm": 23.0,
+    "turn_deg": 23.2,
+    "squeeze_n": 13.2,
+    "wall_s": 0.14
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07157083600759506,
+    "end_width_m": 0.06877387762069702,
+    "shift_mm": 22.6,
+    "turn_deg": 23.8,
+    "squeeze_n": 13.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.03,
+    "shift_mm": -0.4,
+    "turn_deg": 0.6
+   }
+  },
+  {
+   "grip": "l:side25@f0^12",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4570,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07245804512526303,
+    "end_width_m": 0.06881100979121933,
+    "shift_mm": 12.4,
+    "turn_deg": 8.0,
+    "squeeze_n": 15.6,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07245729267597198,
+    "end_width_m": 0.06881507188081741,
+    "shift_mm": 12.4,
+    "turn_deg": 8.0,
+    "squeeze_n": 15.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.0,
+    "shift_mm": 0.0,
+    "turn_deg": 0.0
+   }
+  },
+  {
+   "grip": "l:side25@f0^12",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4570,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07242657585471553,
+    "end_width_m": 0.06871624300290739,
+    "shift_mm": 14.7,
+    "turn_deg": 14.8,
+    "squeeze_n": 17.1,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07242381423711776,
+    "end_width_m": 0.06873123049736023,
+    "shift_mm": 14.5,
+    "turn_deg": 15.2,
+    "squeeze_n": 17.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": -0.2,
+    "turn_deg": 0.4
+   }
+  },
+  {
+   "grip": "l:side25@f0^12",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4570,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0724340116643099,
+    "end_width_m": 0.06881966524613584,
+    "shift_mm": 21.4,
+    "turn_deg": 17.5,
+    "squeeze_n": 17.1,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07242633998394012,
+    "end_width_m": 0.06969854235649109,
+    "shift_mm": 13.7,
+    "turn_deg": 16.6,
+    "squeeze_n": 17.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.88,
+    "shift_mm": -7.7,
+    "turn_deg": -0.9
+   }
+  },
+  {
+   "grip": "l:side25@f0^12",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4570,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07243960474804123,
+    "end_width_m": 0.06880346769551612,
+    "shift_mm": 19.4,
+    "turn_deg": 23.2,
+    "squeeze_n": 17.2,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07243989408016205,
+    "end_width_m": 0.06873069405555725,
+    "shift_mm": 19.4,
+    "turn_deg": 23.0,
+    "squeeze_n": 17.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": -0.07,
+    "shift_mm": 0.0,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "l:side25@f0^12",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4570,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07244760180678773,
+    "end_width_m": 0.06869851383031535,
+    "shift_mm": 25.7,
+    "turn_deg": 29.7,
+    "squeeze_n": 17.2,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07244668453931809,
+    "end_width_m": 0.06869254410266876,
+    "shift_mm": 25.5,
+    "turn_deg": 30.2,
+    "squeeze_n": 17.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": -0.01,
+    "shift_mm": -0.2,
+    "turn_deg": 0.5
+   }
+  },
+  {
+   "grip": "l:side50@f0^12",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 3445,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07320334998330506,
+    "end_width_m": 0.06873627910250847,
+    "shift_mm": 18.4,
+    "turn_deg": 5.0,
+    "squeeze_n": 16.2,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07320349216461182,
+    "end_width_m": 0.0687652051448822,
+    "shift_mm": 16.6,
+    "turn_deg": 6.1,
+    "squeeze_n": 16.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": 0.03,
+    "shift_mm": -1.8,
+    "turn_deg": 1.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^12",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 3445,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07307828539629516,
+    "end_width_m": 0.0730494588901204,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 20.8,
+    "wall_s": 0.31
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07307559996843338,
+    "end_width_m": 0.07305222004652023,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.8,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.0,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^12",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 3445,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07307771926471741,
+    "end_width_m": 0.07304464668326947,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 20.8,
+    "wall_s": 0.31
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07307433038949966,
+    "end_width_m": 0.07305199205875397,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.8,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^12",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 3445,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07305838199741746,
+    "end_width_m": 0.07302316011508703,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 20.7,
+    "wall_s": 0.27
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.0730552464723587,
+    "end_width_m": 0.07303095012903213,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^12",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 3445,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07304675624073287,
+    "end_width_m": 0.07301002119353073,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 20.6,
+    "wall_s": 0.27
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07304303795099258,
+    "end_width_m": 0.07301858961582183,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^12~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 3990,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07276745476444912,
+    "end_width_m": 0.06939108749588413,
+    "shift_mm": 6.6,
+    "turn_deg": 3.7,
+    "squeeze_n": 15.7,
+    "wall_s": 0.1
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07277910858392715,
+    "end_width_m": 0.06940045058727264,
+    "shift_mm": 6.6,
+    "turn_deg": 3.6,
+    "squeeze_n": 15.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^12~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 3990,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07258211133800159,
+    "end_width_m": 0.06873781080848353,
+    "shift_mm": 19.6,
+    "turn_deg": 3.3,
+    "squeeze_n": 17.8,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07256733030080795,
+    "end_width_m": 0.06874189674854278,
+    "shift_mm": 19.2,
+    "turn_deg": 3.0,
+    "squeeze_n": 17.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.0,
+    "shift_mm": -0.4,
+    "turn_deg": -0.3
+   }
+  },
+  {
+   "grip": "l:side50@f0^12~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 3990,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07250430063541027,
+    "end_width_m": 0.06969623397242793,
+    "shift_mm": 10.3,
+    "turn_deg": 10.1,
+    "squeeze_n": 17.4,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07251835763454437,
+    "end_width_m": 0.06872295588254929,
+    "shift_mm": 29.9,
+    "turn_deg": 3.5,
+    "squeeze_n": 17.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": -0.97,
+    "shift_mm": 19.6,
+    "turn_deg": -6.6
+   }
+  },
+  {
+   "grip": "l:side50@f0^12~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 3990,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07241372487961817,
+    "end_width_m": 0.06874885423945051,
+    "shift_mm": 21.8,
+    "turn_deg": 10.2,
+    "squeeze_n": 17.0,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.072427037358284,
+    "end_width_m": 0.06876136511564254,
+    "shift_mm": 22.6,
+    "turn_deg": 9.2,
+    "squeeze_n": 17.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.8,
+    "turn_deg": -1.0
+   }
+  },
+  {
+   "grip": "l:side50@f0^12~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 3990,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07235462731838566,
+    "end_width_m": 0.0686523226368676,
+    "shift_mm": 18.4,
+    "turn_deg": 15.0,
+    "squeeze_n": 16.7,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07235802412033081,
+    "end_width_m": 0.0686137318611145,
+    "shift_mm": 18.0,
+    "turn_deg": 16.2,
+    "squeeze_n": 16.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": -0.04,
+    "shift_mm": -0.4,
+    "turn_deg": 1.2
+   }
+  },
+  {
+   "grip": "l:side25@f0^7",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07204615415283382,
+    "end_width_m": 0.06882792235600377,
+    "shift_mm": 12.2,
+    "turn_deg": 7.1,
+    "squeeze_n": 15.4,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07205920815467834,
+    "end_width_m": 0.06963045001029967,
+    "shift_mm": 6.2,
+    "turn_deg": 6.8,
+    "squeeze_n": 15.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.8,
+    "shift_mm": -6.0,
+    "turn_deg": -0.3
+   }
+  },
+  {
+   "grip": "l:side25@f0^7",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07203835170251932,
+    "end_width_m": 0.06970885271627464,
+    "shift_mm": 14.2,
+    "turn_deg": 16.7,
+    "squeeze_n": 15.4,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07205908298492432,
+    "end_width_m": 0.0687704399228096,
+    "shift_mm": 14.6,
+    "turn_deg": 14.9,
+    "squeeze_n": 15.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": -0.94,
+    "shift_mm": 0.4,
+    "turn_deg": -1.8
+   }
+  },
+  {
+   "grip": "l:side25@f0^7",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07204261525513443,
+    "end_width_m": 0.06900032329542229,
+    "shift_mm": 20.0,
+    "turn_deg": 23.8,
+    "squeeze_n": 15.4,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0720580905675888,
+    "end_width_m": 0.06871432811021805,
+    "shift_mm": 20.2,
+    "turn_deg": 21.8,
+    "squeeze_n": 15.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": -0.29,
+    "shift_mm": 0.2,
+    "turn_deg": -2.0
+   }
+  },
+  {
+   "grip": "l:side25@f0^7",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07204866212351245,
+    "end_width_m": 0.06880382371920846,
+    "shift_mm": 25.8,
+    "turn_deg": 28.2,
+    "squeeze_n": 15.4,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07206214964389801,
+    "end_width_m": 0.0688213437795639,
+    "shift_mm": 25.8,
+    "turn_deg": 27.9,
+    "squeeze_n": 15.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.02,
+    "shift_mm": 0.0,
+    "turn_deg": -0.3
+   }
+  },
+  {
+   "grip": "l:side25@f0^7",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4575,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07204813934081453,
+    "end_width_m": 0.06869437958469692,
+    "shift_mm": 25.1,
+    "turn_deg": 30.1,
+    "squeeze_n": 15.4,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07206418365240097,
+    "end_width_m": 0.06870435923337936,
+    "shift_mm": 25.0,
+    "turn_deg": 29.6,
+    "squeeze_n": 15.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": 0.01,
+    "shift_mm": -0.1,
+    "turn_deg": -0.5
+   }
+  },
+  {
+   "grip": "l:side50@f0^7",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 3465,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07327540597761356,
+    "end_width_m": 0.0695632275319983,
+    "shift_mm": 6.4,
+    "turn_deg": 6.7,
+    "squeeze_n": 16.0,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07327446788549423,
+    "end_width_m": 0.06880027502775192,
+    "shift_mm": 17.6,
+    "turn_deg": 5.5,
+    "squeeze_n": 16.0,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": -0.76,
+    "shift_mm": 11.2,
+    "turn_deg": -1.2
+   }
+  },
+  {
+   "grip": "l:side50@f0^7",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 3465,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07314692233791527,
+    "end_width_m": 0.07310523924381065,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 21.0,
+    "wall_s": 0.31
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.0731453150510788,
+    "end_width_m": 0.07311260104179382,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 21.0,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^7",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 3465,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07314603813337894,
+    "end_width_m": 0.0731041702331109,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 21.0,
+    "wall_s": 0.31
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07313419729471206,
+    "end_width_m": 0.07311765253543853,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^7",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 3465,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07312050457964867,
+    "end_width_m": 0.07307282341877785,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 20.8,
+    "wall_s": 0.28
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07311327159404754,
+    "end_width_m": 0.07308086603879928,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.8,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^7",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 3465,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07310020053363799,
+    "end_width_m": 0.07304955456388398,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 20.7,
+    "wall_s": 0.28
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07309353500604629,
+    "end_width_m": 0.07305918037891387,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 20.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.0,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4000,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07270708457788275,
+    "end_width_m": 0.06926546325859925,
+    "shift_mm": 6.7,
+    "turn_deg": 3.6,
+    "squeeze_n": 15.6,
+    "wall_s": 0.1
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07271929532289505,
+    "end_width_m": 0.06935780793428421,
+    "shift_mm": 6.6,
+    "turn_deg": 3.5,
+    "squeeze_n": 15.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.09,
+    "shift_mm": -0.1,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4000,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07252629990500299,
+    "end_width_m": 0.0687192273376898,
+    "shift_mm": 18.0,
+    "turn_deg": 2.9,
+    "squeeze_n": 17.5,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07253737896680831,
+    "end_width_m": 0.06871220469474792,
+    "shift_mm": 18.3,
+    "turn_deg": 3.7,
+    "squeeze_n": 17.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": -0.01,
+    "shift_mm": 0.3,
+    "turn_deg": 0.8
+   }
+  },
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4000,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0724583377720455,
+    "end_width_m": 0.06907821616091384,
+    "shift_mm": 10.4,
+    "turn_deg": 9.3,
+    "squeeze_n": 17.2,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07247154861688614,
+    "end_width_m": 0.06909382939338683,
+    "shift_mm": 10.3,
+    "turn_deg": 9.4,
+    "squeeze_n": 17.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.02,
+    "shift_mm": -0.1,
+    "turn_deg": 0.1
+   }
+  },
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4000,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07238505816544674,
+    "end_width_m": 0.06870376280625357,
+    "shift_mm": 24.8,
+    "turn_deg": 6.3,
+    "squeeze_n": 16.8,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07239918261766433,
+    "end_width_m": 0.06871027797460556,
+    "shift_mm": 25.7,
+    "turn_deg": 5.5,
+    "squeeze_n": 16.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.9,
+    "turn_deg": -0.8
+   }
+  },
+  {
+   "grip": "l:side50@f0^7~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4000,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07232753810650583,
+    "end_width_m": 0.06878167527340284,
+    "shift_mm": 19.8,
+    "turn_deg": 12.6,
+    "squeeze_n": 16.6,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0723379209637642,
+    "end_width_m": 0.06877839714288711,
+    "shift_mm": 19.6,
+    "turn_deg": 12.6,
+    "squeeze_n": 16.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": -0.0,
+    "shift_mm": -0.2,
+    "turn_deg": 0.0
+   }
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4400,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07683057471793138,
+    "end_width_m": 0.0690557321488045,
+    "shift_mm": 9.9,
+    "turn_deg": 11.9,
+    "squeeze_n": 15.5,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07684940099716187,
+    "end_width_m": 0.06888012439012527,
+    "shift_mm": 11.2,
+    "turn_deg": 11.8,
+    "squeeze_n": 15.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": -0.18,
+    "shift_mm": 1.3,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4400,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07656037387760105,
+    "end_width_m": 0.06855983810251387,
+    "shift_mm": 5.7,
+    "turn_deg": 10.8,
+    "squeeze_n": 20.6,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07652286887168884,
+    "end_width_m": 0.06898603588342667,
+    "shift_mm": 8.3,
+    "turn_deg": 13.1,
+    "squeeze_n": 20.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.04,
+    "end_width_mm": 0.43,
+    "shift_mm": 2.6,
+    "turn_deg": 2.3
+   }
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4400,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07610299349967202,
+    "end_width_m": 0.0690527591531471,
+    "shift_mm": 6.7,
+    "turn_deg": 11.4,
+    "squeeze_n": 25.4,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07604396045207977,
+    "end_width_m": 0.06881732493638992,
+    "shift_mm": 8.6,
+    "turn_deg": 13.1,
+    "squeeze_n": 25.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.06,
+    "end_width_mm": -0.24,
+    "shift_mm": 1.9,
+    "turn_deg": 1.7
+   }
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4400,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0758702578497046,
+    "end_width_m": 0.06807967534432094,
+    "shift_mm": 3.8,
+    "turn_deg": 7.0,
+    "squeeze_n": 30.4,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0758749634027481,
+    "end_width_m": 0.0686861202120781,
+    "shift_mm": 11.9,
+    "turn_deg": 12.8,
+    "squeeze_n": 30.4,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": 0.61,
+    "shift_mm": 8.1,
+    "turn_deg": 5.8
+   }
+  },
+  {
+   "grip": "r:side25@f1~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4400,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07581858530164273,
+    "end_width_m": 0.07573589745274009,
+    "shift_mm": 0.6,
+    "turn_deg": 0.6,
+    "squeeze_n": 31.9,
+    "wall_s": 0.34
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07578696012496948,
+    "end_width_m": 0.07564665377140045,
+    "shift_mm": 0.5,
+    "turn_deg": 0.6,
+    "squeeze_n": 31.8,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.03,
+    "end_width_mm": -0.09,
+    "shift_mm": -0.1,
+    "turn_deg": 0.0
+   }
+  },
+  {
+   "grip": "r:side25@f1^12~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 2499,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07738373925495141,
+    "end_width_m": 0.0688161992598638,
+    "shift_mm": 14.7,
+    "turn_deg": 8.8,
+    "squeeze_n": 15.3,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07742643356323242,
+    "end_width_m": 0.0687780663371086,
+    "shift_mm": 14.6,
+    "turn_deg": 9.0,
+    "squeeze_n": 15.4,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.04,
+    "end_width_mm": -0.04,
+    "shift_mm": -0.1,
+    "turn_deg": 0.2
+   }
+  },
+  {
+   "grip": "r:side25@f1^12~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 2499,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0772271923769027,
+    "end_width_m": 0.06830284350647449,
+    "shift_mm": 7.9,
+    "turn_deg": 11.3,
+    "squeeze_n": 20.4,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.077237668633461,
+    "end_width_m": 0.06896601319313049,
+    "shift_mm": 9.7,
+    "turn_deg": 12.2,
+    "squeeze_n": 20.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.66,
+    "shift_mm": 1.8,
+    "turn_deg": 0.9
+   }
+  },
+  {
+   "grip": "r:side25@f1^12~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 2499,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07707252922481868,
+    "end_width_m": 0.06892269552623592,
+    "shift_mm": 9.6,
+    "turn_deg": 11.9,
+    "squeeze_n": 25.5,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07710852026939392,
+    "end_width_m": 0.06895194500684738,
+    "shift_mm": 10.0,
+    "turn_deg": 11.6,
+    "squeeze_n": 25.4,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.04,
+    "end_width_mm": 0.03,
+    "shift_mm": 0.4,
+    "turn_deg": -0.3
+   }
+  },
+  {
+   "grip": "r:side25@f1^12~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 2499,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07691432167934444,
+    "end_width_m": 0.06900769650375763,
+    "shift_mm": 10.1,
+    "turn_deg": 12.6,
+    "squeeze_n": 30.6,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07695016264915466,
+    "end_width_m": 0.07692689001560211,
+    "shift_mm": 0.0,
+    "turn_deg": 0.0,
+    "squeeze_n": 30.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": false,
+    "same_where": false,
+    "stall_mm": 0.04,
+    "end_width_mm": 7.92,
+    "shift_mm": -10.1,
+    "turn_deg": -12.6
+   }
+  },
+  {
+   "grip": "r:side25@f1^12~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 2499,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07674581180336416,
+    "end_width_m": 0.07671536024802474,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 36.3,
+    "wall_s": 0.21
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07678051292896271,
+    "end_width_m": 0.07676074504852294,
+    "shift_mm": 0.0,
+    "turn_deg": 0.0,
+    "squeeze_n": 36.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.03,
+    "end_width_mm": 0.05,
+    "shift_mm": -0.1,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "r:side50@f1^12~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4725,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07816682351421711,
+    "end_width_m": 0.06879338861781027,
+    "shift_mm": 23.2,
+    "turn_deg": 1.8,
+    "squeeze_n": 15.7,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07818304002285004,
+    "end_width_m": 0.06879659593105315,
+    "shift_mm": 22.8,
+    "turn_deg": 1.5,
+    "squeeze_n": 15.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": 0.0,
+    "shift_mm": -0.4,
+    "turn_deg": -0.3
+   }
+  },
+  {
+   "grip": "r:side50@f1^12~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4725,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07781878083345677,
+    "end_width_m": 0.06826680986155187,
+    "shift_mm": 10.0,
+    "turn_deg": 10.4,
+    "squeeze_n": 20.9,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07783910930156708,
+    "end_width_m": 0.06810691058635711,
+    "shift_mm": 10.0,
+    "turn_deg": 10.5,
+    "squeeze_n": 20.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": -0.16,
+    "shift_mm": 0.0,
+    "turn_deg": 0.1
+   }
+  },
+  {
+   "grip": "r:side50@f1^12~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4725,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07755134247345859,
+    "end_width_m": 0.06877428790525297,
+    "shift_mm": 15.5,
+    "turn_deg": 12.2,
+    "squeeze_n": 26.0,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07755505442619323,
+    "end_width_m": 0.06857662796974182,
+    "shift_mm": 13.4,
+    "turn_deg": 13.7,
+    "squeeze_n": 26.0,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": -0.2,
+    "shift_mm": -2.1,
+    "turn_deg": 1.5
+   }
+  },
+  {
+   "grip": "r:side50@f1^12~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4725,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07727747135813719,
+    "end_width_m": 0.07715599228697828,
+    "shift_mm": 0.2,
+    "turn_deg": 0.2,
+    "squeeze_n": 31.1,
+    "wall_s": 0.35
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.0772832840681076,
+    "end_width_m": 0.07718771696090698,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 31.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.03,
+    "shift_mm": -0.1,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "r:side50@f1^12~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4725,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07695958060336433,
+    "end_width_m": 0.07684100042894772,
+    "shift_mm": 0.2,
+    "turn_deg": 0.2,
+    "squeeze_n": 37.8,
+    "wall_s": 0.35
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07697235345840454,
+    "end_width_m": 0.07687743008136749,
+    "shift_mm": 0.2,
+    "turn_deg": 0.0,
+    "squeeze_n": 37.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.04,
+    "shift_mm": 0.0,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "r:side25@f1^7~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 2344,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07709745085270603,
+    "end_width_m": 0.06835090074694752,
+    "shift_mm": 9.2,
+    "turn_deg": 8.4,
+    "squeeze_n": 15.3,
+    "wall_s": 0.13
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0770853817462921,
+    "end_width_m": 0.06887982487678528,
+    "shift_mm": 9.2,
+    "turn_deg": 8.0,
+    "squeeze_n": 15.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.01,
+    "end_width_mm": 0.53,
+    "shift_mm": 0.0,
+    "turn_deg": -0.4
+   }
+  },
+  {
+   "grip": "r:side25@f1^7~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 2344,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07693909580760534,
+    "end_width_m": 0.06898232435449433,
+    "shift_mm": 9.4,
+    "turn_deg": 12.1,
+    "squeeze_n": 20.4,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07694107890129089,
+    "end_width_m": 0.06871997863054276,
+    "shift_mm": 9.7,
+    "turn_deg": 11.2,
+    "squeeze_n": 20.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": -0.26,
+    "shift_mm": 0.3,
+    "turn_deg": -0.9
+   }
+  },
+  {
+   "grip": "r:side25@f1^7~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 2344,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07676834154022616,
+    "end_width_m": 0.06893729078615544,
+    "shift_mm": 10.0,
+    "turn_deg": 12.0,
+    "squeeze_n": 25.3,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07674490213394165,
+    "end_width_m": 0.068694569170475,
+    "shift_mm": 10.4,
+    "turn_deg": 11.6,
+    "squeeze_n": 25.3,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.02,
+    "end_width_mm": -0.24,
+    "shift_mm": 0.4,
+    "turn_deg": -0.4
+   }
+  },
+  {
+   "grip": "r:side25@f1^7~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 2344,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07660549213275526,
+    "end_width_m": 0.07649938149723044,
+    "shift_mm": 0.1,
+    "turn_deg": 0.3,
+    "squeeze_n": 30.3,
+    "wall_s": 0.2
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07660795748233795,
+    "end_width_m": 0.07653557360172271,
+    "shift_mm": 0.2,
+    "turn_deg": 0.2,
+    "squeeze_n": 30.4,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": 0.04,
+    "shift_mm": 0.1,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "r:side25@f1^7~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 2344,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07644789868217243,
+    "end_width_m": 0.07641213831022188,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 34.7,
+    "wall_s": 0.2
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07645263075828553,
+    "end_width_m": 0.07642626464366913,
+    "shift_mm": 0.0,
+    "turn_deg": 0.0,
+    "squeeze_n": 34.8,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": 0.01,
+    "shift_mm": -0.1,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "r:side50@f1^7~",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 4705,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07811205973395553,
+    "end_width_m": 0.06872420962433304,
+    "shift_mm": 20.7,
+    "turn_deg": 2.0,
+    "squeeze_n": 15.7,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0781261146068573,
+    "end_width_m": 0.06873300522565841,
+    "shift_mm": 20.6,
+    "turn_deg": 1.8,
+    "squeeze_n": 15.7,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.01,
+    "shift_mm": -0.1,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "r:side50@f1^7~",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 4705,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07776365892565094,
+    "end_width_m": 0.06809277546125217,
+    "shift_mm": 10.2,
+    "turn_deg": 11.1,
+    "squeeze_n": 20.8,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07776660919189453,
+    "end_width_m": 0.06825691312551498,
+    "shift_mm": 9.9,
+    "turn_deg": 11.0,
+    "squeeze_n": 20.8,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": 0.16,
+    "shift_mm": -0.3,
+    "turn_deg": -0.1
+   }
+  },
+  {
+   "grip": "r:side50@f1^7~",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 4705,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07748729452180844,
+    "end_width_m": 0.06883826935454283,
+    "shift_mm": 19.0,
+    "turn_deg": 10.0,
+    "squeeze_n": 26.0,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07749607264995574,
+    "end_width_m": 0.06880861669778823,
+    "shift_mm": 19.1,
+    "turn_deg": 9.8,
+    "squeeze_n": 25.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": -0.03,
+    "shift_mm": 0.1,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "r:side50@f1^7~",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 4705,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07722959936023278,
+    "end_width_m": 0.0771097480848252,
+    "shift_mm": 0.2,
+    "turn_deg": 0.2,
+    "squeeze_n": 31.1,
+    "wall_s": 0.29
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.0772384375333786,
+    "end_width_m": 0.07714477479457856,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 31.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.04,
+    "shift_mm": -0.1,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "r:side50@f1^7~",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 4705,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07691688452142754,
+    "end_width_m": 0.07679741672448705,
+    "shift_mm": 0.2,
+    "turn_deg": 0.2,
+    "squeeze_n": 37.6,
+    "wall_s": 0.3
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.0769279271364212,
+    "end_width_m": 0.07683895826339722,
+    "shift_mm": 0.1,
+    "turn_deg": 0.0,
+    "squeeze_n": 37.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.01,
+    "end_width_mm": 0.04,
+    "shift_mm": -0.1,
+    "turn_deg": -0.2
+   }
+  },
+  {
+   "grip": "r:topa",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 1779,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07733178332620187,
+    "end_width_m": 0.06871890121828621,
+    "shift_mm": 19.1,
+    "turn_deg": 0.3,
+    "squeeze_n": 15.3,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07730584144592285,
+    "end_width_m": 0.06872132420539856,
+    "shift_mm": 19.1,
+    "turn_deg": 0.4,
+    "squeeze_n": 15.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.03,
+    "end_width_mm": 0.0,
+    "shift_mm": 0.0,
+    "turn_deg": 0.1
+   }
+  },
+  {
+   "grip": "r:topa",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 1779,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07694589930446455,
+    "end_width_m": 0.0688658303463884,
+    "shift_mm": 13.9,
+    "turn_deg": 8.8,
+    "squeeze_n": 20.2,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0769762247800827,
+    "end_width_m": 0.06887023597955703,
+    "shift_mm": 13.8,
+    "turn_deg": 9.3,
+    "squeeze_n": 20.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.03,
+    "end_width_mm": 0.0,
+    "shift_mm": -0.1,
+    "turn_deg": 0.5
+   }
+  },
+  {
+   "grip": "r:topa",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 1779,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0768249013608399,
+    "end_width_m": 0.06888284776791795,
+    "shift_mm": 13.5,
+    "turn_deg": 10.2,
+    "squeeze_n": 25.2,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07685236036777496,
+    "end_width_m": 0.06888680756092071,
+    "shift_mm": 13.4,
+    "turn_deg": 9.8,
+    "squeeze_n": 25.2,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.03,
+    "end_width_mm": 0.0,
+    "shift_mm": -0.1,
+    "turn_deg": -0.4
+   }
+  },
+  {
+   "grip": "r:topa",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 1779,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0766962149842635,
+    "end_width_m": 0.0688805826690043,
+    "shift_mm": 13.5,
+    "turn_deg": 10.1,
+    "squeeze_n": 30.2,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07673333287239074,
+    "end_width_m": 0.06883991360664367,
+    "shift_mm": 13.3,
+    "turn_deg": 10.3,
+    "squeeze_n": 30.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.04,
+    "end_width_mm": -0.04,
+    "shift_mm": -0.2,
+    "turn_deg": 0.2
+   }
+  },
+  {
+   "grip": "r:topa",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 1779,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0765716862606095,
+    "end_width_m": 0.06883662040055274,
+    "shift_mm": 13.1,
+    "turn_deg": 10.5,
+    "squeeze_n": 34.9,
+    "wall_s": 0.12
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07660042941570282,
+    "end_width_m": 0.06884761601686477,
+    "shift_mm": 13.2,
+    "turn_deg": 10.7,
+    "squeeze_n": 35.1,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.03,
+    "end_width_mm": 0.01,
+    "shift_mm": 0.1,
+    "turn_deg": 0.2
+   }
+  },
+  {
+   "grip": "r:topb",
+   "draw": "mu0.35 15N tor2mm",
+   "multiccd": true,
+   "steps": 2054,
+   "cpu": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07328215517063137,
+    "end_width_m": 0.06951641802177008,
+    "shift_mm": 4.7,
+    "turn_deg": 6.1,
+    "squeeze_n": 15.9,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.35 15N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.0733058899641037,
+    "end_width_m": 0.06948780566453934,
+    "shift_mm": 4.7,
+    "turn_deg": 6.2,
+    "squeeze_n": 15.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.02,
+    "end_width_mm": -0.03,
+    "shift_mm": 0.0,
+    "turn_deg": 0.1
+   }
+  },
+  {
+   "grip": "r:topb",
+   "draw": "mu0.4 20N tor2mm",
+   "multiccd": true,
+   "steps": 2054,
+   "cpu": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07309851562555818,
+    "end_width_m": 0.06877331916864528,
+    "shift_mm": 11.1,
+    "turn_deg": 4.7,
+    "squeeze_n": 20.3,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.4 20N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07310096025466918,
+    "end_width_m": 0.06876916140317917,
+    "shift_mm": 10.9,
+    "turn_deg": 4.9,
+    "squeeze_n": 20.5,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": 0.0,
+    "end_width_mm": -0.0,
+    "shift_mm": -0.2,
+    "turn_deg": 0.2
+   }
+  },
+  {
+   "grip": "r:topb",
+   "draw": "mu0.425 25N tor2mm",
+   "multiccd": true,
+   "steps": 2054,
+   "cpu": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07305763202033191,
+    "end_width_m": 0.0687823804423655,
+    "shift_mm": 10.9,
+    "turn_deg": 4.8,
+    "squeeze_n": 20.1,
+    "wall_s": 0.11
+   },
+   "warp": {
+    "draw": "mu0.425 25N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07301341742277145,
+    "end_width_m": 0.06878297924995422,
+    "shift_mm": 10.7,
+    "turn_deg": 4.9,
+    "squeeze_n": 19.9,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.04,
+    "end_width_mm": 0.0,
+    "shift_mm": -0.2,
+    "turn_deg": 0.1
+   }
+  },
+  {
+   "grip": "r:topb",
+   "draw": "mu0.45 30N tor2mm",
+   "multiccd": true,
+   "steps": 2054,
+   "cpu": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07296147007226984,
+    "end_width_m": 0.07284707104326917,
+    "shift_mm": 0.2,
+    "turn_deg": 0.2,
+    "squeeze_n": 19.5,
+    "wall_s": 0.17
+   },
+   "warp": {
+    "draw": "mu0.45 30N tor2mm",
+    "held": false,
+    "lost_at": "lift",
+    "why": "reading",
+    "stall_m": 0.07296479791402817,
+    "end_width_m": 0.06903580874204636,
+    "shift_mm": 19.0,
+    "turn_deg": 9.0,
+    "squeeze_n": 19.6,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": false,
+    "same_where": false,
+    "stall_mm": 0.0,
+    "end_width_mm": -3.81,
+    "shift_mm": 18.8,
+    "turn_deg": 8.8
+   }
+  },
+  {
+   "grip": "r:topb",
+   "draw": "mu0.475 40N tor2mm",
+   "multiccd": true,
+   "steps": 2054,
+   "cpu": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07286489373527545,
+    "end_width_m": 0.07278213384110428,
+    "shift_mm": 0.1,
+    "turn_deg": 0.1,
+    "squeeze_n": 19.1,
+    "wall_s": 0.18
+   },
+   "warp": {
+    "draw": "mu0.475 40N tor2mm",
+    "held": true,
+    "lost_at": null,
+    "why": "",
+    "stall_m": 0.07282486706972122,
+    "end_width_m": 0.0727944865822792,
+    "shift_mm": 0.0,
+    "turn_deg": 0.0,
+    "squeeze_n": 19.0,
+    "wall_s": 42.84
+   },
+   "diff": {
+    "same_verdict": true,
+    "same_where": true,
+    "stall_mm": -0.04,
+    "end_width_mm": 0.01,
+    "shift_mm": -0.1,
+    "turn_deg": -0.1
+   }
+  }
+ ]
+}

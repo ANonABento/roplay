@@ -1,0 +1,196 @@
+# Object library: everyday CATEGORIES, hardware-agnostic (docs/library.md). What a thing is, not
+# what our gripper does with it (that's configs/library/actions/). Never put the demo's answer keys
+# here: configs/venues/props.yaml is the twin's answer key and no robot code reads it.
+#
+# Per category:
+#   names      phrases that mean it (lower case; the eyes strip plurals / colours / sizes). Words two
+#              categories share are told apart by size (geometry.nominal_dims).
+#   geometry   primitive + nominal dims (cylinder [radius, height]; box [x, y, z] full), optional mesh
+#   mass_kg, friction  bands: {value} or {range: [lo, hi]} (+ optional std), each with a provenance
+#              (literature | vlm | bench | robot_log | estimate) and a source. Uncertainty: std, else
+#              (hi - lo) / 4 for a range, else estimation.yaml catalogue.mass_rel_std / friction_std.
+#   states     discrete states (can: empty | full). A bimodal category keeps both states and the
+#              wide range; nothing narrows them automatically.
+#   rigidity   rigid | deformable | soft;  contents: solid | hollow | liquid | varies
+#   affordances  semantic parts (rim, handle, flat_faces, ...), not grasp poses
+#
+# Migrated 2026-12-03 from configs/item_physics.yaml (commit 1e9af75): same numbers; friction values
+# are MuJoCo sliding mu priors (estimate). Changes go through a reviewed promotion (docs/library.md).
+
+categories:
+  can:
+    names: [can, soda can, drink can, beer can, pop can, tin can, tin, soda, coke, cola, drink, beverage, soft drink, pop, seltzer, sparkling water, tonic, tonic water, beer, ale, lager, cider, lemonade, energy drink, iced tea]
+    geometry: {primitive: cylinder, nominal_dims: [0.033, 0.122], mesh: configs/items/soda_can_355}
+    mass_kg: {range: [0.015, 0.385], provenance: literature, source: empty 355 ml aluminium can ~15 g; full ~385 g (355 ml + can)}
+    friction: {value: 0.4, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    states:
+      empty: {contents: hollow, mass_kg: {value: 0.015, provenance: literature}}
+      full: {contents: liquid, mass_kg: {value: 0.385, provenance: literature}}
+    affordances: [curved_side, rim, flat_top, flat_bottom]
+  paper_cup:
+    names: [cup, paper cup, coffee cup, plastic cup, disposable cup]
+    geometry: {primitive: cylinder, nominal_dims: [0.04, 0.095]}
+    mass_kg: {range: [0.008, 0.3], provenance: estimate}
+    friction: {value: 0.55, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    states:
+      empty: {contents: hollow, mass_kg: {value: 0.008, provenance: estimate}}
+      full: {contents: liquid, mass_kg: {value: 0.3, provenance: estimate}}
+    affordances: [curved_side, rim, open_top, flat_bottom]
+  soda_cup:
+    names: [cup, soda cup, drink cup, fountain cup, cup with lid, drink, beverage]
+    geometry: {primitive: cylinder, nominal_dims: [0.044, 0.145]}
+    mass_kg: {range: [0.02, 0.4], provenance: estimate}
+    friction: {value: 0.55, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    states:
+      empty: {contents: hollow, mass_kg: {value: 0.02, provenance: estimate}}
+      full: {contents: liquid, mass_kg: {value: 0.4, provenance: estimate}}
+    affordances: [curved_side, lid, rim, flat_bottom]
+  mug:
+    names: [mug, coffee mug, tea mug]
+    geometry: {primitive: cylinder, nominal_dims: [0.042, 0.095], mesh: configs/items/ycb_mug}
+    mass_kg: {range: [0.12, 0.6], provenance: estimate}
+    friction: {value: 0.5, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    affordances: [handle, curved_side, rim, open_top, flat_bottom]
+  bottle:
+    names: [bottle, water bottle, plastic bottle, soda bottle, drink bottle, drink, beverage, water, beer, ale, lager, cider, soda]
+    geometry: {primitive: cylinder, nominal_dims: [0.033, 0.21]}
+    mass_kg: {range: [0.02, 0.55], provenance: estimate}
+    friction: {value: 0.45, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    states:
+      empty: {contents: hollow, mass_kg: {value: 0.02, provenance: estimate}}
+      full: {contents: liquid, mass_kg: {value: 0.55, provenance: estimate}}
+    affordances: [curved_side, neck, cap, flat_bottom]
+  cube:
+    names: [cube, block, toy block, wooden block, building block, foam block, die, dice]
+    geometry: {primitive: box, nominal_dims: [0.06, 0.06, 0.06]}
+    mass_kg: {range: [0.01, 0.2], provenance: estimate}
+    friction: {value: 0.55, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [flat_faces, edges]
+  box:
+    names: [box, small box, carton, cardboard box, package, packet]
+    geometry: {primitive: box}
+    mass_kg: {range: [0.03, 0.5], provenance: estimate}
+    friction: {value: 0.55, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: hollow, provenance: estimate}
+    affordances: [flat_faces, edges]
+  sock_roll:
+    names: [sock, sock roll, rolled sock, sock ball, pair of sock]
+    geometry: {primitive: cylinder, nominal_dims: [0.035, 0.08]}
+    mass_kg: {range: [0.03, 0.09], provenance: estimate}
+    friction: {value: 0.9, provenance: estimate}
+    rigidity: {value: soft, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [squashable]
+  burger_box:
+    names: [burger box, clamshell, burger, hamburger, sandwich box]
+    geometry: {primitive: box, nominal_dims: [0.085, 0.085, 0.07], mesh: configs/items/clamshell_burger}
+    mass_kg: {range: [0.03, 0.3], provenance: estimate}
+    friction: {value: 0.5, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    affordances: [flat_faces, lid, edges]
+  fry_carton:
+    names: [fry, fries, french fry, fry carton, fry box]
+    geometry: {primitive: box, nominal_dims: [0.09, 0.04, 0.11]}
+    mass_kg: {range: [0.01, 0.15], provenance: estimate}
+    friction: {value: 0.5, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    affordances: [flat_faces, open_top]
+  tennis_ball:
+    names: [tennis ball]
+    mass_kg: {value: 0.058, provenance: literature, source: 'ITF rules: 56.0-59.4 g'}
+    friction: {value: 0.8, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: hollow, provenance: estimate}
+    affordances: [round, rolls]
+  ping_pong_ball:
+    names: [ping pong ball, table tennis ball]
+    mass_kg: {value: 0.0027, provenance: literature, source: 'ITTF: 2.7 g'}
+    friction: {value: 0.4, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: hollow, provenance: estimate}
+    affordances: [round, rolls]
+  ball:
+    names: [ball]
+    mass_kg: {range: [0.003, 0.4], provenance: estimate}
+    friction: {value: 0.6, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    affordances: [round, rolls]
+  apple:
+    names: [apple]
+    mass_kg: {value: 0.18, provenance: estimate}
+    friction: {value: 0.55, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [round, stem]
+  orange:
+    names: [orange, lemon, lime]
+    mass_kg: {value: 0.14, provenance: estimate}
+    friction: {value: 0.65, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [round]
+  banana:
+    names: [banana]
+    mass_kg: {value: 0.12, provenance: estimate}
+    friction: {value: 0.6, provenance: estimate}
+    rigidity: {value: deformable, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [elongated, curved]
+  pen:
+    names: [pen, pencil, marker, highlighter]
+    mass_kg: {value: 0.015, provenance: estimate}
+    friction: {value: 0.45, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [elongated, thin]
+  phone:
+    names: [phone, smartphone, cell phone, mobile phone]
+    mass_kg: {value: 0.19, provenance: estimate}
+    friction: {value: 0.5, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [flat_faces, thin, fragile]
+  sponge:
+    names: [sponge]
+    mass_kg: {range: [0.005, 0.05], provenance: estimate}
+    friction: {value: 0.9, provenance: estimate}
+    rigidity: {value: soft, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [flat_faces, squashable]
+  tape:
+    names: [tape, roll of tape, tape roll, duct tape]
+    mass_kg: {range: [0.03, 0.25], provenance: estimate}
+    friction: {value: 0.6, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [ring, hole, flat_faces]
+  toy:
+    names: [toy, plush, stuffed toy, stuffed animal, figurine, dog toy]
+    mass_kg: {range: [0.02, 0.3], provenance: estimate}
+    friction: {value: 0.75, provenance: estimate}
+    rigidity: {value: soft, provenance: estimate}
+    contents: {value: varies, provenance: estimate}
+    affordances: []
+  book:
+    names: [book, notebook]
+    mass_kg: {range: [0.1, 0.8], provenance: estimate}
+    friction: {value: 0.5, provenance: estimate}
+    rigidity: {value: rigid, provenance: estimate}
+    contents: {value: solid, provenance: estimate}
+    affordances: [flat_faces, spine, edges]

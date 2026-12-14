@@ -1,0 +1,509 @@
+{
+ "rows": [
+  {
+   "clip": "20261208_005640_8a4fa535",
+   "dur_s": 12.6,
+   "picks": 4,
+   "to_tub": 4,
+   "seen_in_tub": 3,
+   "order": "red can (R) > white cup (L) > black can (R) > white cube (L)",
+   "reach_s": 1.15,
+   "grasp_s": 0.6,
+   "transport_s": 2.75,
+   "head_p90": 0.149,
+   "cam_inliers": 0.93,
+   "runtime_s": {
+    "decode": 7.38,
+    "stt": 32.35,
+    "hands": 6.27,
+    "objects": 327.4,
+    "events": 1.18
+   },
+   "score": {
+    "true": 4,
+    "found": 3,
+    "missed": 1,
+    "false": 1,
+    "hand_ok": 3,
+    "release_ok": 2,
+    "grasp_err_s": [
+     0.2,
+     0.1,
+     0.3
+    ],
+    "match": [
+     [
+      "red can",
+      "red can"
+     ],
+     [
+      "black can",
+      "black sock roll"
+     ],
+     [
+      "white cube",
+      "white cube"
+     ]
+    ]
+   },
+   "gt_note": "",
+   "bimanual_overlap_s": 9.0
+  },
+  {
+   "clip": "20261208_005716_af3c1dee",
+   "dur_s": 9.5,
+   "picks": 4,
+   "to_tub": 4,
+   "seen_in_tub": 4,
+   "order": "white can (R) > red can (L) > white can (R) > teal can (L)",
+   "reach_s": 0.35,
+   "grasp_s": 0.35,
+   "transport_s": 1.5,
+   "head_p90": 0.197,
+   "cam_inliers": 0.96,
+   "runtime_s": {
+    "decode": 5.59,
+    "stt": 3.42,
+    "hands": 2.78,
+    "objects": 218.26,
+    "events": 0.85
+   },
+   "score": {
+    "true": 4,
+    "found": 3,
+    "missed": 1,
+    "false": 1,
+    "hand_ok": 3,
+    "release_ok": 3,
+    "grasp_err_s": [
+     0.1,
+     0.4,
+     0.1
+    ],
+    "match": [
+     [
+      "white can",
+      "silver can"
+     ],
+     [
+      "red can",
+      "red can"
+     ],
+     [
+      "teal can",
+      "teal sock roll"
+     ]
+    ]
+   },
+   "gt_note": "",
+   "bimanual_overlap_s": 4.3
+  },
+  {
+   "clip": "20261208_005905_781bf169",
+   "dur_s": 11.0,
+   "picks": 4,
+   "to_tub": 4,
+   "seen_in_tub": 3,
+   "order": "white cube (L) > red can (R) > white can (L) > black marker (R)",
+   "reach_s": 0.2,
+   "grasp_s": 0.65,
+   "transport_s": 1.65,
+   "head_p90": 0.182,
+   "cam_inliers": 0.93,
+   "runtime_s": {
+    "decode": 6.39,
+    "stt": 7.63,
+    "hands": 3.03,
+    "objects": 278.97,
+    "events": 1.2
+   },
+   "score": {
+    "true": 4,
+    "found": 4,
+    "missed": 0,
+    "false": 0,
+    "hand_ok": 4,
+    "release_ok": 1,
+    "grasp_err_s": [
+     0.2,
+     0.1,
+     0.0,
+     0.6
+    ],
+    "match": [
+     [
+      "white cube",
+      "white cube"
+     ],
+     [
+      "red can",
+      "red can"
+     ],
+     [
+      "white can",
+      "white sock roll"
+     ],
+     [
+      "black marker",
+      "black marker"
+     ]
+    ]
+   },
+   "gt_note": "",
+   "bimanual_overlap_s": 4.3
+  },
+  {
+   "clip": "20261208_005939_1615fd6e",
+   "dur_s": 9.2,
+   "picks": 4,
+   "to_tub": 4,
+   "seen_in_tub": 2,
+   "order": "white cube (R) > white toy (L) > teal toy (R) > rubik's cube (L)",
+   "reach_s": 0.35,
+   "grasp_s": 0.9,
+   "transport_s": 1.5,
+   "head_p90": 0.176,
+   "cam_inliers": 0.92,
+   "runtime_s": {
+    "decode": 4.89,
+    "stt": 5.1,
+    "hands": 2.35,
+    "objects": 265.18,
+    "events": 0.93
+   },
+   "score": {
+    "true": 4,
+    "found": 4,
+    "missed": 0,
+    "false": 0,
+    "hand_ok": 4,
+    "release_ok": 3,
+    "grasp_err_s": [
+     0.1,
+     0.5,
+     0.6,
+     0.7
+    ],
+    "match": [
+     [
+      "white cube",
+      "white cube"
+     ],
+     [
+      "white toy",
+      "white sock roll"
+     ],
+     [
+      "teal toy",
+      "teal sock roll"
+     ],
+     [
+      "rubik's cube",
+      "rubik's cube"
+     ]
+    ]
+   },
+   "gt_note": "",
+   "bimanual_overlap_s": 5.1
+  },
+  {
+   "clip": "20261208_010015_df4f8805",
+   "dur_s": 15.4,
+   "picks": 6,
+   "to_tub": 6,
+   "seen_in_tub": 6,
+   "order": "white can (R) > white can (L) > white can (R) > grey can (L) > red can (L) > red can (L)",
+   "reach_s": 0.4,
+   "grasp_s": 0.8,
+   "transport_s": 1.5,
+   "head_p90": 0.195,
+   "cam_inliers": 0.97,
+   "runtime_s": {
+    "decode": 9.05,
+    "stt": 5.96,
+    "hands": 3.66,
+    "objects": 385.98,
+    "events": 1.27
+   },
+   "score": {
+    "true": 7,
+    "found": 6,
+    "missed": 1,
+    "false": 0,
+    "hand_ok": 6,
+    "release_ok": 4,
+    "grasp_err_s": [
+     0.1,
+     0.6,
+     0.0,
+     0.8,
+     0.3,
+     0.2
+    ],
+    "match": [
+     [
+      "white can",
+      "silver can"
+     ],
+     [
+      "white can",
+      "dark green can"
+     ],
+     [
+      "white can",
+      "purple can"
+     ],
+     [
+      "grey can",
+      "silver can 2"
+     ],
+     [
+      "red can",
+      "purple can 2"
+     ],
+     [
+      "red can",
+      "red can 2"
+     ]
+    ]
+   },
+   "gt_note": "7 cans, all into the tub; hands alternate R/L at first, later picks are left-handed reaching across; per-pick order/hand only medium-low confidence",
+   "bimanual_overlap_s": 5.2
+  },
+  {
+   "clip": "20261208_010104_8356c1db",
+   "dur_s": 16.1,
+   "picks": 7,
+   "to_tub": 6,
+   "seen_in_tub": 4,
+   "order": "white toy (L) > teal can (R) > red toy (L) > white cube (R) > teal toy (R) > green toy (L) > white cup (R)",
+   "reach_s": 0.4,
+   "grasp_s": 0.9,
+   "transport_s": 1.45,
+   "head_p90": 0.592,
+   "cam_inliers": 0.93,
+   "runtime_s": {
+    "decode": 10.02,
+    "stt": 6.99,
+    "hands": 3.75,
+    "objects": 448.25,
+    "events": 1.62
+   },
+   "score": {
+    "true": 6,
+    "found": 4,
+    "missed": 2,
+    "false": 3,
+    "hand_ok": 3,
+    "release_ok": 0,
+    "grasp_err_s": [
+     0.7,
+     1.0,
+     0.2,
+     0.4
+    ],
+    "match": [
+     [
+      "white toy",
+      "rubik's cube"
+     ],
+     [
+      "teal can",
+      "teal sock roll"
+     ],
+     [
+      "white cube",
+      "white basket"
+     ],
+     [
+      "white cup",
+      "paper cup"
+     ]
+    ]
+   },
+   "gt_note": "6 items (rubik's cube, teal roll, white basket, mushroom toy, black jar, paper cup), all end in the tub; big head turns (to another table and to the wall); order / hands low confidence",
+   "bimanual_overlap_s": 9.0
+  },
+  {
+   "clip": "20261208_010155_1378ed7d",
+   "dur_s": 14.1,
+   "picks": 4,
+   "to_tub": 4,
+   "seen_in_tub": 3,
+   "order": "black marker (L) > orange can (R) > black marker (L) > white cup (R)",
+   "reach_s": 0.05,
+   "grasp_s": 0.75,
+   "transport_s": 1.95,
+   "head_p90": 0.253,
+   "cam_inliers": 0.93,
+   "runtime_s": {
+    "decode": 7.84,
+    "stt": 8.6,
+    "hands": 3.46,
+    "objects": 355.73,
+    "events": 1.3
+   },
+   "score": {
+    "true": 4,
+    "found": 3,
+    "missed": 1,
+    "false": 1,
+    "hand_ok": 3,
+    "release_ok": 1,
+    "grasp_err_s": [
+     0.0,
+     0.3,
+     0.1
+    ],
+    "match": [
+     [
+      "black marker",
+      "black sock roll"
+     ],
+     [
+      "orange can",
+      "red can"
+     ],
+     [
+      "black marker",
+      "black marker"
+     ]
+    ]
+   },
+   "gt_note": "",
+   "bimanual_overlap_s": 2.5
+  },
+  {
+   "clip": "20261208_010226_8e348d4a",
+   "dur_s": 2.7,
+   "picks": 2,
+   "to_tub": 2,
+   "seen_in_tub": 1,
+   "order": "teal item (L) > white can (R)",
+   "reach_s": 0.05,
+   "grasp_s": 0.35,
+   "transport_s": 0.2,
+   "head_p90": 0.226,
+   "cam_inliers": 0.88,
+   "runtime_s": {
+    "decode": 1.59,
+    "stt": 6.72,
+    "hands": 0.62,
+    "objects": 58.68,
+    "events": 0.23
+   },
+   "score": {
+    "true": 2,
+    "found": 2,
+    "missed": 0,
+    "false": 0,
+    "hand_ok": 2,
+    "release_ok": 2,
+    "grasp_err_s": [
+     0.0,
+     0.0
+    ],
+    "match": [
+     [
+      "teal item",
+      "teal sock roll"
+     ],
+     [
+      "white can",
+      "white sock roll"
+     ]
+    ]
+   },
+   "gt_note": "",
+   "bimanual_overlap_s": 0.5
+  }
+ ],
+ "total": {
+  "true": 35,
+  "found": 29,
+  "missed": 6,
+  "false": 6,
+  "hand_ok": 28,
+  "release_ok": 16
+ },
+ "priors": {
+  "reach_s": {
+   "n": 35,
+   "median": 0.3,
+   "p25": 0.1,
+   "p75": 0.5
+  },
+  "grasp_s": {
+   "n": 35,
+   "median": 0.6,
+   "p25": 0.35,
+   "p75": 1.1
+  },
+  "transport_s": {
+   "n": 34,
+   "median": 1.6,
+   "p25": 1.23,
+   "p75": 2.15
+  },
+  "approach_heading_deg": {
+   "n": 28,
+   "median": -36.5,
+   "p25": -79.25,
+   "p75": 20.5
+  },
+  "approach_from": {
+   "from the near side (straight out)": 6,
+   "from the far side (moving back toward the person)": 3,
+   "from the right (moving left)": 14,
+   "?": 7,
+   "from the left (moving right)": 5
+  },
+  "palm": {
+   "palm to the table (top/front)": 17,
+   "oblique, turned inward": 11,
+   "palm sideways (side wrap), turned inward": 5,
+   "palm sideways (side wrap), turned outward": 2
+  },
+  "aperture_at_grasp_cm": {
+   "n": 35,
+   "median": 6.2,
+   "p25": 4.5,
+   "p75": 7.2
+  },
+  "aperture_max_reach_cm": {
+   "n": 35,
+   "median": 6.8,
+   "p25": 6.0,
+   "p75": 8.05
+  },
+  "hand": {
+   "right": 17,
+   "left": 18
+  },
+  "lean_at_grasp": {
+   "n": 35,
+   "median": 1.13,
+   "p25": 1.04,
+   "p75": 1.18
+  }
+ },
+ "merged": {
+  "items_in_every_take": [],
+  "invariants": {
+   "before": [],
+   "ends_on": {},
+   "must_place": [],
+   "steps_in_every_take": []
+  },
+  "variants": [
+   "pick cup -> pick can -> place can grey tub -> place cup grey tub -> pick can -> place can grey tub -> pick cube -> place cube grey tub  [ABBABBAA]",
+   "pick can -> pick can -> place can grey tub -> place can grey tub -> pick can -> pick can -> place can grey tub -> place can grey tub  [ABBABABA]",
+   "pick can -> pick cube -> place cube grey tub -> place can grey tub -> pick can -> place can grey tub -> pick marker -> place marker grey tub  [ABBABBAA]",
+   "pick toy -> pick cube -> place cube grey tub -> place toy grey tub -> pick toy -> pick cube -> place toy grey tub -> place cube grey tub  [ABBABABA]",
+   "pick can -> pick can -> place can grey tub -> place can grey tub -> pick can -> place can grey tub -> pick can -> place can grey tub -> pick can -> place can grey tub -> pick can -> place can grey tub  [ABBABBAAAAAA]",
+   "pick toy -> place toy grey tub -> pick can -> pick toy -> pick cube -> place toy grey tub -> pick toy -> place can grey tub -> pick toy -> place toy grey tub -> place toy grey tub -> pick cup -> place cup grey tub  [AABABABBABABB]",
+   "pick marker -> pick can -> place marker grey tub -> place can grey tub -> pick marker -> place marker grey tub -> pick cup -> place cup grey tub  [ABABAABB]",
+   "pick item -> pick can -> place item grey tub -> place can grey tub  [ABAB]"
+  ]
+ }
+}

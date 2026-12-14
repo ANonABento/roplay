@@ -1,0 +1,191 @@
+# Typical properties of everyday things by their standard form: the eyes' "typical" physics tier
+# (roplay/perception/eyes/physics.py), for items the robot has not weighed yet. Shipped offline: nothing
+# here is looked up live, on the robot or anywhere else.
+#
+# Unlike categories.yaml (broad bands, mostly `estimate`), each entry is ONE standard form with a cited
+# number: a sports body's rule, a standard's dimensions, a reference database's household weight, or a
+# derivation from a stated volume. Numbers are facts (not copyrightable); the source says where each came
+# from. Entries were written from those references on 2026-12-08 without a live check: re-check a number
+# against its source before using it as ground truth (the kitchen-scale weighings on robot day are the
+# real check, and the measured tier overrides this one anyway).
+#
+# Per entry:
+#   names       phrases that mean this form (matched as words, like categories.yaml)
+#   volume_ml   optional: the form's volume; a name that says a volume ("330 ml can") matches only an entry
+#               with that volume (+-5 %), and then wins over the catalogue's broader kind
+#   shape, dims nominal size: cylinder [radius, height], box [x, y, z] full, sphere [radius] (taken as a
+#               cylinder of that radius and height 2r for the size check)
+#   size_tol    the worst side ratio to the seen size that still matches (default 1.3)
+#   mass_kg     {value} | {range: [lo, hi]} | {states: {full: x, empty: y}} (+ optional std; default std:
+#               rel_std x value, (hi - lo) / 4 for a range)
+#   rel_std     default 0.05 for a ruled / standard mass, more for produce
+#   friction    optional (MuJoCo sliding mu prior); default: the matched catalogue kind's, else 0.6
+#   source      where the numbers come from
+#
+# Precedence (physics.item_physics): measured (item memory) > typical > catalogue > VLM > default, but a
+# typical entry answers before the catalogue only when it is at least as specific: its phrase is longer than
+# the catalogue's match, or it matched on a stated volume, or the catalogue's band for that kind is only an
+# `estimate` and the size fits. Otherwise the catalogue answers as before.
+
+items:
+  ping_pong_ball:
+    names: [ping pong ball, table tennis ball]
+    shape: sphere
+    dims: [0.020]
+    mass_kg: {value: 0.0027}
+    rel_std: 0.03
+    friction: 0.5
+    source: "ITTF Handbook / Technical Leaflet T3 (the ball): 40 mm diameter, 2.7 g"
+  tennis_ball:
+    names: [tennis ball]
+    shape: sphere
+    dims: [0.0335]
+    mass_kg: {range: [0.056, 0.0594]}
+    friction: 0.7
+    source: "ITF Rules of Tennis, Appendix I (the ball): 56.0-59.4 g, 6.54-6.86 cm diameter"
+  golf_ball:
+    names: [golf ball]
+    shape: sphere
+    dims: [0.0214]
+    mass_kg: {value: 0.0459}
+    rel_std: 0.02
+    source: "R&A / USGA Equipment Rules, Part 4 (the ball): at most 45.93 g, at least 42.67 mm diameter"
+  baseball:
+    names: [baseball]
+    shape: sphere
+    dims: [0.0370]
+    mass_kg: {range: [0.142, 0.149]}
+    source: "MLB Official Baseball Rules 3.01: 5 to 5-1/4 oz, 9 to 9-1/4 in circumference"
+  soccer_ball:
+    names: [soccer ball, football, size 5 ball]
+    shape: sphere
+    dims: [0.110]
+    mass_kg: {range: [0.41, 0.45]}
+    source: "IFAB Laws of the Game, Law 2: 410-450 g, 68-70 cm circumference (size 5)"
+  aa_battery:
+    names: [aa battery, double a battery, aa cell]
+    shape: cylinder
+    dims: [0.00725, 0.0505]
+    mass_kg: {value: 0.023}
+    rel_std: 0.08
+    source: "IEC 60086-2 LR6 size (14.5 mm x 50.5 mm); ~23 g, alkaline maker datasheets (e.g. Energizer E91)"
+  aaa_battery:
+    names: [aaa battery, triple a battery, aaa cell]
+    shape: cylinder
+    dims: [0.00525, 0.0445]
+    mass_kg: {value: 0.0115}
+    rel_std: 0.1
+    source: "IEC 60086-2 LR03 size (10.5 mm x 44.5 mm); ~11.5 g, alkaline maker datasheets (e.g. Energizer E92)"
+  us_can_355:
+    names: [can, soda can, drink can, beer can, pop can, soda, cola, coke]
+    volume_ml: 355
+    shape: cylinder
+    dims: [0.033, 0.122]
+    size_tol: 1.2
+    mass_kg: {states: {full: 0.375, empty: 0.0135}}
+    rel_std: 0.03
+    source: "12 US fl oz = 355 ml; full = 355 ml x 1.00-1.04 g/ml (diet / sugared) + a 13-14 g aluminium can (can makers' 211/202 can specs: ~66 mm body, ~122 mm tall)"
+  eu_can_330:
+    names: [can, soda can, drink can, beer can, soda, cola, coke]
+    volume_ml: 330
+    shape: cylinder
+    dims: [0.033, 0.115]
+    size_tol: 1.2
+    mass_kg: {states: {full: 0.348, empty: 0.013}}
+    rel_std: 0.03
+    source: "330 ml standard can (66 mm, ~115 mm tall); full = 330 ml x 1.00-1.04 g/ml + ~13 g can"
+  slim_can_250:
+    names: [can, slim can, energy drink, energy drink can]
+    volume_ml: 250
+    shape: cylinder
+    dims: [0.0265, 0.134]
+    size_tol: 1.2
+    mass_kg: {states: {full: 0.265, empty: 0.0115}}
+    rel_std: 0.04
+    source: "250 ml slim can (53 mm, ~134 mm tall); full = 250 ml x 1.00-1.06 g/ml + ~11 g can"
+  water_bottle_500:
+    names: [water bottle, bottle, plastic bottle, bottle of water, water]
+    volume_ml: 500
+    shape: cylinder
+    dims: [0.033, 0.205]
+    size_tol: 1.25
+    mass_kg: {states: {full: 0.515, empty: 0.015}}
+    rel_std: 0.04
+    source: "500 ml PET water bottle: 500 g of water + a 10-20 g bottle (lightweight PET bottles are ~10-20 g)"
+  bottle_1000:
+    names: [bottle, water bottle, plastic bottle]
+    volume_ml: 1000
+    shape: cylinder
+    dims: [0.042, 0.28]
+    size_tol: 1.25
+    mass_kg: {states: {full: 1.03, empty: 0.03}}
+    rel_std: 0.04
+    source: "1 l PET bottle: 1000 g of water + a 25-35 g bottle"
+  apple:
+    names: [apple]
+    shape: sphere
+    dims: [0.038]
+    mass_kg: {value: 0.182}
+    rel_std: 0.2
+    friction: 0.6
+    source: "USDA FoodData Central (SR Legacy 'Apples, raw, with skin'): 1 medium (3 in dia) = 182 g"
+  orange:
+    names: [orange, navel orange]
+    shape: sphere
+    dims: [0.0365]
+    mass_kg: {value: 0.14}
+    rel_std: 0.2
+    friction: 0.6
+    source: "USDA FoodData Central (SR Legacy 'Oranges, raw, navels'): 1 fruit (2-7/8 in dia) = 140 g"
+  lemon:
+    names: [lemon]
+    shape: sphere
+    dims: [0.027]
+    mass_kg: {value: 0.058}
+    rel_std: 0.2
+    source: "USDA FoodData Central (SR Legacy 'Lemons, raw, without peel'): 1 fruit (2-1/8 in dia) = 58 g"
+  lime:
+    names: [lime]
+    shape: sphere
+    dims: [0.0254]
+    mass_kg: {value: 0.067}
+    rel_std: 0.2
+    source: "USDA FoodData Central (SR Legacy 'Limes, raw'): 1 fruit (2 in dia) = 67 g"
+  banana:
+    names: [banana]
+    shape: box
+    dims: [0.19, 0.037, 0.037]
+    size_tol: 1.4
+    mass_kg: {value: 0.118}
+    rel_std: 0.2
+    source: "USDA FoodData Central (SR Legacy 'Bananas, raw'): 1 medium (7 to 7-7/8 in long) = 118 g"
+  potato:
+    names: [potato]
+    shape: box
+    dims: [0.10, 0.07, 0.065]
+    size_tol: 1.4
+    mass_kg: {value: 0.213}
+    rel_std: 0.25
+    source: "USDA FoodData Central (SR Legacy 'Potatoes, flesh and skin, raw'): 1 medium (2-1/4 to 3-1/4 in dia) = 213 g"
+  tomato:
+    names: [tomato]
+    shape: sphere
+    dims: [0.033]
+    mass_kg: {value: 0.123}
+    rel_std: 0.2
+    source: "USDA FoodData Central (SR Legacy 'Tomatoes, red, ripe, raw'): 1 medium whole (2-3/5 in dia) = 123 g"
+  egg:
+    names: [egg, large egg]
+    shape: box
+    dims: [0.044, 0.044, 0.057]
+    mass_kg: {value: 0.057}
+    rel_std: 0.08
+    friction: 0.4
+    source: "USDA AMS egg grading: Large = 24 oz per dozen minimum (56.7 g each in the shell)"
+  rubiks_cube:
+    names: [rubik cube, rubiks cube, puzzle cube, speed cube]
+    shape: box
+    dims: [0.057, 0.057, 0.057]
+    size_tol: 1.2
+    mass_kg: {range: [0.075, 0.105]}
+    source: "the standard 3x3x3 is 57 mm a side; retail and speed cubes ~75-105 g (maker listings)"

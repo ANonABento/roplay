@@ -1,0 +1,134 @@
+{
+ "cap": 2.0,
+ "balls": 60,
+ "planned": 60,
+ "library_seed": {
+  "from": "docs/research/ping_pong_natural_1207/lib_ready.json"
+ },
+ "U_libseed": 0.7366149527140672,
+ "u_max": 0.9866149527140672,
+ "pick": "blend0.5",
+ "pick_reach_in_time": 0.35,
+ "pick_median_slack_s": 0.10197909214381412,
+ "pick_U": 0.964005403279161,
+ "pick_features": {
+  "elbow_flex": 98.60149099708298,
+  "upper_arm_elev": 81.70317636506068,
+  "forearm_pitch": -15.788216577470072,
+  "wrist_dev": 75.86924404897226,
+  "tip_elev": -34.92231603443421,
+  "paddle_height": 0.21331128583987158,
+  "paddle_fwd": 0.27277985802194626,
+  "torso_lean": 20.623350996798212,
+  "free_elbow_flex": 72.50319114135247,
+  "free_hand_fwd": 0.3240057471711737,
+  "free_hand_drop": 0.3517736151305,
+  "trunk_yaw_deg": 9.041532439953646e-05
+ },
+ "q": {
+  "idx61_arm_r_joint1": -1.8179354987181184,
+  "idx62_arm_r_joint2": -0.15331886045994256,
+  "idx63_arm_r_joint3": 1.8704499026468417,
+  "idx64_arm_r_joint4": -1.8408185668543053,
+  "idx65_arm_r_joint5": 0.7150151340413906,
+  "idx66_arm_r_joint6": -0.2503437316790259,
+  "idx67_arm_r_joint7": 1.2736441660001518
+ },
+ "q_lib": {
+  "idx61_arm_r_joint1": -1.736945476562564,
+  "idx62_arm_r_joint2": -0.24575943380040438,
+  "idx63_arm_r_joint3": 1.8908256297184076,
+  "idx64_arm_r_joint4": -1.9519968347574561,
+  "idx65_arm_r_joint5": 0.6278177400196793,
+  "idx66_arm_r_joint6": -0.3071298041671672,
+  "idx67_arm_r_joint7": 1.0102741577778236
+ },
+ "blade_table": [
+  -1.427,
+  0.117,
+  0.213
+ ],
+ "face_table": [
+  0.984,
+  0.136,
+  0.111
+ ],
+ "posture": {
+  "idx01_body_joint1": -0.36,
+  "idx02_body_joint2": 0.72,
+  "idx03_body_joint3": 0.0,
+  "idx13_head_joint3": -0.36,
+  "idx21_arm_l_joint1": -2.018041395389246,
+  "idx22_arm_l_joint2": 1.4233778380107336,
+  "idx23_arm_l_joint3": 2.0166372076899504,
+  "idx24_arm_l_joint4": -1.3844542456794906,
+  "idx25_arm_l_joint5": -0.6642610666799439,
+  "idx26_arm_l_joint6": 0.045494173592672375,
+  "idx27_arm_l_joint7": 0.035307647968779256
+ },
+ "contact_U_median": 1.2043907206962263,
+ "fails": {},
+ "wall_s": 15.9,
+ "tradeoff_top": [
+  {
+   "name": "stroke50",
+   "reach": 0.433,
+   "slack": 0.042,
+   "U": 1.571
+  },
+  {
+   "name": "stroke28",
+   "reach": 0.417,
+   "slack": 0.055,
+   "U": 1.194
+  },
+  {
+   "name": "stroke24",
+   "reach": 0.417,
+   "slack": 0.073,
+   "U": 1.595
+  },
+  {
+   "name": "stroke10",
+   "reach": 0.383,
+   "slack": 0.065,
+   "U": 1.096
+  },
+  {
+   "name": "stroke35",
+   "reach": 0.383,
+   "slack": 0.196,
+   "U": 1.687
+  },
+  {
+   "name": "stroke47",
+   "reach": 0.383,
+   "slack": 0.217,
+   "U": 1.877
+  },
+  {
+   "name": "blend0.75",
+   "reach": 0.367,
+   "slack": 0.073,
+   "U": 1.094
+  },
+  {
+   "name": "stroke54",
+   "reach": 0.367,
+   "slack": 0.28,
+   "U": 1.868
+  },
+  {
+   "name": "blend0.5",
+   "reach": 0.35,
+   "slack": 0.102,
+   "U": 0.964
+  },
+  {
+   "name": "stroke4",
+   "reach": 0.35,
+   "slack": 0.142,
+   "U": 1.066
+  }
+ ]
+}

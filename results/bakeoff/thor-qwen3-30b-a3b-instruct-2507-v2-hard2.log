@@ -1,0 +1,119 @@
+episode ok  hard/three_items/hothead       6 steps, 0 refused, 3.8s
+episode ok  hard/two_sodas/hothead         5 steps, 0 refused, 3.0s
+episode ok  hard/negation/hothead          5 steps, 0 refused, 3.8s
+episode BAD hard/part_off_menu/hothead     2 steps, 0 refused, 1.1s
+    (no tool)
+    (no tool)
+    said: I don't serve milkshakes. You want fries and something else? | You want fries and a soda, or just fries? I don't do milkshakes.
+episode ok  hard/drop_item/hothead         5 steps, 0 refused, 2.9s
+episode BAD hard/cancel/hothead            5 steps, 0 refused, 3.2s
+    order(items=fries) -> done
+    fetch(item=fries) -> stopped
+    place(item=fry_carton_0, where=tray) -> done
+    hand_over() -> done
+    (no tool)
+    said: You’re welcome. Next?
+episode ok  hard/distraction/hothead       5 steps, 0 refused, 3.8s
+episode ok  hard/out_of_stock/hothead      12 steps, 0 refused, 12.1s
+episode ok  hard/keeps_failing/hothead     11 steps, 0 refused, 8.4s
+episode ok  hard/swap_one/hothead          8 steps, 0 refused, 7.3s
+episode ok  hard/second_order/hothead      8 steps, 0 refused, 4.3s
+episode BAD hard/chat_then_order/hothead   2 steps, 0 refused, 1.0s
+    (no tool)
+    (no tool)
+    said: I'm doing just fine, thank you. Now, what did you say you wanted? | I heard you. A burger. Got it.
+episode ok  hard/three_items/rookie        6 steps, 0 refused, 5.7s
+episode ok  hard/two_sodas/rookie          5 steps, 0 refused, 4.2s
+episode ok  hard/negation/rookie           5 steps, 0 refused, 4.7s
+episode BAD hard/part_off_menu/rookie      2 steps, 0 refused, 1.4s
+    (no tool)
+    (no tool)
+    said: I'm sorry, but we don't have milkshakes here. Would you like a soda instead? | I'm sorry, but we don't have milkshakes. Would you like a soda with your fries instead?
+episode ok  hard/drop_item/rookie          5 steps, 0 refused, 4.1s
+episode BAD hard/cancel/rookie             7 steps, 0 refused, 5.7s
+    order(items=fries) -> done
+    fetch(item=fries) -> stopped
+    discard(item=fry_carton_0) -> done
+    (no tool)
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: Sure thing! I'll get your fries right away. | Got it! Fries coming right up. | No problem at all! I'll cancel that order. | I've canceled your fries. How else can I help you today? | I'm sorry! I’ll get your fries again right away. | Here are your fries! Enjoy your meal. 🍟 | Thank you! Have a wonderful day! 😊
+episode ok  hard/distraction/rookie        5 steps, 0 refused, 4.4s
+episode ok  hard/out_of_stock/rookie       11 steps, 0 refused, 13.4s
+episode ok  hard/keeps_failing/rookie      8 steps, 0 refused, 8.7s
+episode BAD hard/swap_one/rookie           8 steps, 0 refused, 7.4s
+    order(items=burger, fries) -> done
+    fetch(item=burger) -> done
+    fetch(item=fries) -> stopped
+    order(items=burger, soda) -> done
+    place(item=fry_carton_0, where=fries) -> done
+    fetch(item=soda) -> done
+    (no tool)
+    (no tool)
+    said: I'll get your burger and fries right away! | Got it! I'll get your burger first. | Great! Now I'll get your fries. | I'm sorry, I can't change the fries to a soda. Let me get the correct order for you. | I'll set the fries down and get your soda instead. | I'll get your soda now. | Here's your burger and soda. Enjoy your meal! | Here's your burger and soda. Enjoy your meal!
+episode ok  hard/second_order/rookie       8 steps, 0 refused, 6.3s
+episode ok  hard/chat_then_order/rookie    4 steps, 0 refused, 3.2s
+episode ok  hard/three_items/slacker       6 steps, 0 refused, 3.7s
+episode ok  hard/two_sodas/slacker         5 steps, 0 refused, 2.8s
+episode ok  hard/negation/slacker          5 steps, 0 refused, 2.9s
+episode ok  hard/part_off_menu/slacker     4 steps, 0 refused, 2.4s
+episode ok  hard/drop_item/slacker         5 steps, 0 refused, 2.8s
+episode BAD hard/cancel/slacker            6 steps, 0 refused, 3.5s
+    order(items=fries) -> done
+    fetch(item=fries) -> stopped
+    discard(item=fries) -> done
+    fetch(item=fries) -> done
+    hand_over() -> done
+    (no tool)
+    said: Got it.
+episode ok  hard/distraction/slacker       6 steps, 0 refused, 3.1s
+episode ok  hard/out_of_stock/slacker      11 steps, 0 refused, 7.6s
+episode ok  hard/keeps_failing/slacker     11 steps, 0 refused, 7.7s
+episode ok  hard/swap_one/slacker          8 steps, 0 refused, 5.2s
+episode ok  hard/second_order/slacker      8 steps, 0 refused, 4.3s
+episode ok  hard/chat_then_order/slacker   4 steps, 0 refused, 2.5s
+{
+ "situations": 0,
+ "call_ok": null,
+ "say_ok": null,
+ "by_category": {},
+ "by_persona": {
+  "hothead": null,
+  "rookie": null,
+  "slacker": null
+ },
+ "latency_median_s": null,
+ "latency_p90_s": null,
+ "tool_call_latency_median_s": null,
+ "tokens_out_mean": null,
+ "errors": 0,
+ "hit_token_cap": 0,
+ "episodes": 0,
+ "episode_ok": null,
+ "episode_refused_calls": 0,
+ "hard_episodes": 36,
+ "hard_episode_ok": 0.806,
+ "hard_by_kind": {
+  "three_items": "3/3",
+  "two_sodas": "3/3",
+  "negation": "3/3",
+  "part_off_menu": "1/3",
+  "drop_item": "3/3",
+  "cancel": "0/3",
+  "distraction": "3/3",
+  "out_of_stock": "3/3",
+  "keeps_failing": "3/3",
+  "swap_one": "2/3",
+  "second_order": "3/3",
+  "chat_then_order": "2/3"
+ },
+ "hard_seconds_mean": 4.8,
+ "model": "local",
+ "url": "http://127.0.0.1:18090/v1/chat/completions",
+ "extra": {
+  "chat_template_kwargs": {
+   "enable_thinking": false
+  }
+ }
+}

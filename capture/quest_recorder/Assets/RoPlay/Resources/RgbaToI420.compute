@@ -1,0 +1,72 @@
+// RoPlay addition to QuestRealityCapture (MIT).
+// RGBA render texture -> I420 (planar Y, then U, then V; BT.601 limited range, what MediaCodec's
+// encoders expect by default), packed 4 bytes per uint, row 0 = top of the image when _FlipY = 1
+// (the texture's row 0 is its bottom). _Width must be a multiple of 8, _Height of 2.
+
+#pragma kernel LumaKernel
+#pragma kernel ChromaKernel
+
+Texture2D<float4> _Src;
+RWStructuredBuffer<uint> _Dst;
+uint _Width;
+uint _Height;
+uint _FlipY;
+uint _EncodeSrgb;  // 1: _Src holds linear values decoded from an sRGB texture: encode them back
+
+float3 LinearToSrgb(float3 c)
+{
+    float3 lo = 12.92 * c;
+    float3 hi = 1.055 * pow(max(c, 1e-6), 1.0 / 2.4) - 0.055;
+    return lerp(hi, lo, step(c, 0.0031308));
+}
+
+float3 Rgb(uint x, uint y)
+{
+    uint sy = _FlipY ? (_Height - 1 - y) : y;
+    float3 c = saturate(_Src[uint2(x, sy)].rgb);
+    return _EncodeSrgb ? LinearToSrgb(c) : c;
+}
+
+uint Y8(float3 c) { return (uint)round(16.0 + 65.481 * c.r + 128.553 * c.g + 24.966 * c.b); }
+uint U8(float3 c) { return (uint)round(128.0 - 37.797 * c.r - 74.203 * c.g + 112.0 * c.b); }
+uint V8(float3 c) { return (uint)round(128.0 + 112.0 * c.r - 93.786 * c.g - 18.214 * c.b); }
+
+// one thread = 4 luma bytes of one row
+[numthreads(8, 8, 1)]
+void LumaKernel(uint3 id : SV_DispatchThreadID)
+{
+    uint x = id.x * 4;
+    uint y = id.y;
+    if (x >= _Width || y >= _Height) return;
+    uint packed = 0;
+    for (uint i = 0; i < 4; ++i)
+    {
+        packed |= (Y8(Rgb(x + i, y)) & 0xFF) << (8 * i);
+    }
+    _Dst[(y * _Width + x) / 4] = packed;
+}
+
+// one thread = 4 chroma samples (8 pixels wide, 2 rows) of U and of V
+[numthreads(8, 8, 1)]
+void ChromaKernel(uint3 id : SV_DispatchThreadID)
+{
+    uint cw = _Width / 2;
+    uint ch = _Height / 2;
+    uint cx = id.x * 4;
+    uint cy = id.y;
+    if (cx >= cw || cy >= ch) return;
+    uint pu = 0;
+    uint pv = 0;
+    for (uint i = 0; i < 4; ++i)
+    {
+        uint x = (cx + i) * 2;
+        uint y = cy * 2;
+        float3 c = 0.25 * (Rgb(x, y) + Rgb(x + 1, y) + Rgb(x, y + 1) + Rgb(x + 1, y + 1));
+        pu |= (U8(c) & 0xFF) << (8 * i);
+        pv |= (V8(c) & 0xFF) << (8 * i);
+    }
+    uint ySize = _Width * _Height;
+    uint cSize = cw * ch;
+    _Dst[(ySize + cy * cw + cx) / 4] = pu;
+    _Dst[(ySize + cSize + cy * cw + cx) / 4] = pv;
+}
