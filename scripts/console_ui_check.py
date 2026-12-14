@@ -39,6 +39,7 @@ import sys
 import tempfile
 import time
 import urllib.request
+import urllib.parse
 
 import aiohttp
 
@@ -46,7 +47,7 @@ CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr
            "/usr/bin/chromium-browser")
 CHROME = os.environ.get("CONSOLE_CHROME") or next((c for c in CHROMES if os.path.exists(c)), CHROMES[0])
 SIZES = [(1280, 720), (1440, 900)]
-SCREENS = ["operate", "setup", "places", "system", "factory"]
+SCREENS = ["operate", "setup", "places", "runs", "system", "factory"]
 
 # what must be fully on screen, per screen
 MEASURE = r"""(() => {
@@ -1219,6 +1220,146 @@ async def check_factory(port: int, cdp: int, out: str) -> list:
     return problems
 
 
+RUNS_STATE = r"""(() => ({
+  rows: [...document.querySelectorAll('.rn-row')].map(r => r.dataset.run),
+  days: [...document.querySelectorAll('.rn-dayh')].map(h => h.firstChild.textContent.trim()),
+  sel: document.querySelector('.rn-row.on')?.dataset.run || null,
+  kind: document.querySelector('.rn-run')?.dataset.kind || null,
+  ok: document.querySelector('.rn-run')?.dataset.ok ?? null,
+  replay: document.querySelector('.rn-3dtag2')?.dataset.replay || null,
+  replayText: document.querySelector('.rn-3dtag2')?.textContent || null,
+  canvas: !!document.querySelector('.rn-view canvas'),
+  path: +(document.querySelector('.rn-view')?.dataset.path || 0),
+  rows3: [...document.querySelectorAll('.rn-kv')].map(e => e.textContent),
+  now: document.querySelector('.rn-now')?.dataset.t ?? null,
+  marks: +(document.querySelector('.rn-track')?.dataset.marks || 0),
+  lines: +(document.querySelector('.rn-around')?.dataset.lines || 0),
+  evs: [...document.querySelectorAll('.rn-ev')].map(e => e.textContent),
+  notes: [...document.querySelectorAll('.rn-noterow')].map(e => e.textContent),
+  detail: [...document.querySelectorAll('.rn-kv[data-line]')].map(e => e.dataset.line + ':' + e.querySelector('b').textContent.split(' ')[0]),
+  hash: location.hash,
+}))()"""
+
+
+def seed_runs(data: str) -> dict:
+    """M9's fake robot day: a live session's pick with its trajectory (fake_live, the real format), today's session log
+    with a refusal and a fault in the event day file (the spine itself writes it), a play the player refused, a rally
+    stage that did not pass."""
+    from pathlib import Path
+    from roplay.runtime.g2.console import events as E, fake_live
+
+    out = fake_live.write_session(Path(data))
+    t0 = float(int(time.time() - 900))  # (the log is named by the second)
+    name = time.strftime("%Y%m%d_%H%M%S", time.localtime(t0)) + "_mateo.log"
+    os.makedirs(os.path.join(data, "sessions"), exist_ok=True)
+    ts = lambda dt: time.strftime("%H:%M:%S", time.localtime(t0 + dt)) + ".000"  # noqa: E731
+    with open(os.path.join(data, "sessions", name), "w") as f:
+        f.write(f"{ts(3)} INFO  voice   heard: grab me the red can\n{ts(4)} INFO  voice   tool fetch(red can)\n"
+                f"{ts(30)} WARN  console FETCH refused: system PAUSE (console)\n{ts(70)} INFO  voice   said: sorry, my arm stopped\n")
+    os.utime(os.path.join(data, "sessions", name), (t0 + 120, t0 + 120))
+    clock = [t0 + 30]
+    sp = E.Spine(data, clock=lambda: clock[0])
+    sp.make("refusal", cmd="fetch", why="system PAUSE (console)", fix={"label": "Resume (hold Space)", "key": "space"}, source="tool", by_page=None)
+    clock[0] = t0 + 60
+    sp.make("fault", what="raised", id="arm_l_estop", text="left arm e-stop pressed", code=None, state="new", by_page=None)
+    clock[0] = t0 + 62
+    sp.make("command", cmd="stop", args={}, by_page="p1")
+    clock[0] = t0 + 95
+    sp.make("fault", what="cleared", id="arm_l_estop", text="left arm e-stop pressed", code=None, state="gone", by_page=None)
+    sp.flush(); sp.close()
+    os.makedirs(os.path.join(data, "bench"), exist_ok=True)
+    with open(os.path.join(data, "bench", "plays.jsonl"), "a") as f:
+        f.write(json.dumps({"at": t0 + 300, "skill": "wave", "ok": False, "why": "robot moved: rehearse again", "times": {"played_s": 4.0}}) + "\n")
+    rd = os.path.join(data, "ping_pong", time.strftime("%Y%m%d_%H%M%S", time.localtime(t0 + 400)) + "_glide")
+    os.makedirs(rd, exist_ok=True)
+    with open(os.path.join(rd, "summary.json"), "w") as f:
+        json.dump({"pass": False, "lines": {"stop: person": {"value": 1, "need": 0, "ok": False}, "watch_ready": {"value": 1, "need": 1, "ok": True}}}, f)
+    return {"session": "session:" + name, "pick": "pick:" + out["pick"]}
+
+
+async def check_runs(port: int, cdp: int, out: str, seeded: dict) -> list:
+    """M9: every kind listed by day; a pick replayed in 3-D on the time cursor (drag, play, step mark to mark with the
+    arrow keys); a session's lines and events around the cursor; a note added at the cursor and kept (the run opened
+    again from its link); a rally stage's failed line in its record. Nothing here sends a command."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#live")
+            await asyncio.sleep(2)
+            await key(c, "u")
+            v, dt = await c.until(RUNS_STATE, lambda v: v and len(v.get("rows") or []) >= 5, 10, 0.2)
+            kinds = sorted({r.split(":")[0] for r in (v or {}).get("rows") or []})
+            want(dt is not None and {"session", "pick", "play", "rally", "fault"} <= set(kinds) and v["hash"] == "#runs", "U opens Runs: every kind listed", (kinds, v and v.get("hash")))
+            want(v and "Today" in v["days"] and any(d.endswith("12-08") for d in v["days"]), "grouped by day (today, and the pick's day)", v and v.get("days"))
+            await c.shot(f"runs_list_{w}x{h}")
+            await c.click(f"document.querySelector('.rn-row[data-run=\"{seeded['pick']}\"]')")
+            v, dt = await c.until(RUNS_STATE, lambda v: v.get("replay") == "on", 10, 0.2)
+            want(dt is not None and v["canvas"] and v["kind"] == "pick" and v["ok"] == "true", "a pick: the 3-D replay of its trajectory, its verdict", (v.get("replayText"), v.get("ok")))
+            want(v["hash"].startswith("#runs/pick"), "the run is in the link", v["hash"])
+            v, _ = await c.until(RUNS_STATE, lambda v: v.get("path", 0) > 10, 5, 0.2)
+            want(v["path"] > 10 and any("rehearsal why" in r for r in v["rows3"]) and any("real verdict" in r for r in v["rows3"]),
+                 "the flange's path drawn; the pick's record (rehearsal, real) beside the replay", (v["path"], v["rows3"]))
+            await asyncio.sleep(1.5)
+            await c.shot(f"runs_pick_start_{w}x{h}")
+            r = await c.ev("(() => { const r = document.querySelector('.rn-track').getBoundingClientRect(); return [r.left, r.top + r.height / 2, r.width] })()")
+            x0, y, tw = r
+            await c.call("Input.dispatchMouseEvent", type="mousePressed", x=x0 + tw * 0.2, y=y, button="left", clickCount=1)
+            await c.call("Input.dispatchMouseEvent", type="mouseMoved", x=x0 + tw * 0.45, y=y, button="left")
+            await c.call("Input.dispatchMouseEvent", type="mouseReleased", x=x0 + tw * 0.45, y=y, button="left", clickCount=1)
+            v, _ = await c.until(RUNS_STATE, lambda v: float(v.get("now") or 0) > 5, 3, 0.1)
+            want(6.0 < float(v["now"]) < 8.5 and ("pick:" in (v["replayText"] or "") or "discard:" in (v["replayText"] or "")), "drag the cursor: the robot posed there, its stage named", (v["now"], v["replayText"]))
+            await asyncio.sleep(0.8)
+            await c.shot(f"runs_pick_cursor_{w}x{h}")
+            before = float(v["now"])
+            await c.click("document.querySelector('[data-act=runs-play]')")
+            await asyncio.sleep(1.2)
+            v = await c.ev(RUNS_STATE)
+            want(float(v["now"]) > before + 0.6, "Play moves the cursor (on the laptop)", (before, v["now"]))
+            await c.click("document.querySelector('[data-act=runs-play]')")
+            # a session: its lines and events around the cursor, the arrow keys step mark to mark
+            await c.click(f"document.querySelector('.rn-row[data-run=\"{seeded['session']}\"]')")
+            v, dt = await c.until(RUNS_STATE, lambda v: v.get("kind") == "session" and v.get("marks", 0) >= 4, 6, 0.2)
+            want(dt is not None and v["replay"] is None and any("FETCH refused" in e for e in v["evs"]) and any("ROBOT FAULT" in e for e in v["evs"]),
+                 "a session: no 3-D, its refusal and fault on the timeline and in the list", v and v.get("evs"))
+            await c.call("Input.dispatchKeyEvent", type="keyDown", key="ArrowRight", code="ArrowRight", windowsVirtualKeyCode=39)
+            await c.call("Input.dispatchKeyEvent", type="keyUp", key="ArrowRight", code="ArrowRight", windowsVirtualKeyCode=39)
+            v, _ = await c.until(RUNS_STATE, lambda v: float(v.get("now") or 0) > 1, 2, 0.1)
+            want(abs(float(v["now"]) - 30) < 0.6 and v["lines"] >= 2, "→ steps to the first mark (the refusal, 30 s): the lines up to it shown", (v["now"], v["lines"]))
+            await c.call("Input.dispatchKeyEvent", type="keyDown", key="ArrowRight", code="ArrowRight", windowsVirtualKeyCode=39)
+            await c.call("Input.dispatchKeyEvent", type="keyUp", key="ArrowRight", code="ArrowRight", windowsVirtualKeyCode=39)
+            v, _ = await c.until(RUNS_STATE, lambda v: float(v.get("now") or 0) > 40, 2, 0.1)
+            want(abs(float(v["now"]) - 60) < 0.6, "→ again: the fault (60 s; the warning line and the STOP command are short ticks)", v["now"])
+            await c.shot(f"runs_session_fault_{w}x{h}")
+            await c.click("document.getElementById('rn-text')")
+            await c.call("Input.insertText", text="e-stop pressed by the visitor: not a robot fault")
+            await c.click("document.querySelector('[data-act=runs-note]')")
+            v, dt = await c.until(RUNS_STATE, lambda v: v.get("notes"), 4, 0.2)
+            want(dt is not None and v["notes"][0].startswith("1:00.0") and "visitor" in v["notes"][0], "a note at the cursor, kept on the robot", v.get("notes"))
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#runs/" + urllib.parse.quote(seeded["session"]))
+            v, dt = await c.until(RUNS_STATE, lambda v: v.get("sel") == seeded["session"] and v.get("notes"), 8, 0.2)
+            want(dt is not None, "the run's link opens it again, with the note", v and v.get("notes"))
+            await c.shot(f"runs_session_note_{w}x{h}")
+            rally = next((r for r in v["rows"] if r.startswith("rally:")), None)
+            await c.click(f"document.querySelector('.rn-row[data-run=\"{rally}\"]')")
+            v, dt = await c.until(RUNS_STATE, lambda v: v.get("kind") == "rally", 5, 0.2)
+            want(dt is not None and v["ok"] == "false" and v["detail"][:1] == ["stop: person:FAIL"], "a rally stage: FAIL, the failed line first", v and v.get("detail"))
+            await c.shot(f"runs_rally_{w}x{h}")
+            await c.click("document.querySelector('.rn-chip[data-kind=fault]')")
+            v = await c.ev(RUNS_STATE)
+            want(not any(r.startswith("fault:") for r in v["rows"]), "a kind chip off: its runs leave the list", [r for r in v["rows"] if r.startswith("fault")])
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -1235,6 +1376,7 @@ def main() -> int:
     ap.add_argument("--live", action="store_true", help="task-driven Live layouts, the sticky refusal card, cameras (M8, fake_live)")
     ap.add_argument("--factory", action="store_true", help="Factory: run a stub job from the Jobs page to done (M11)")
     ap.add_argument("--rally", action="store_true", help="the Rally layout: a fake stage's flight, stroke, person stop, NOT PASSED (M11, fake_rally)")
+    ap.add_argument("--runs", action="store_true", help="Runs: every kind by day, the 3-D replay on the time cursor, a note (M9)")
     ap.add_argument("--places", action="store_true", help="Places + the Nav layout: teach on the map, hold to go, stop, PAUSE (M10, twin nav lane)")
     a = ap.parse_args()
     if a.size:
@@ -1260,6 +1402,7 @@ def main() -> int:
         env["ROPLAY_FACTORY_ROOT"] = os.path.join(tmp, "factory")
         subprocess.run([sys.executable, "scripts/factory/job.py", "--root", env["ROPLAY_FACTORY_ROOT"], "new",
                         "scripts/factory/example_stack_cups.json", "--id", "ui_check_job"], check=True, capture_output=True)
+    seeded = seed_runs(tmp) if a.runs else {}
     if a.places:  # Navigation on: the fake voice runs the real twin nav lane (its clock 2x: a drive takes seconds)
         cmd.append("--fake-voice")
         env["ROPLAY_FAKE_NAV_SPEEDUP"] = "2"
@@ -1289,7 +1432,8 @@ def main() -> int:
         def start_rally() -> None:  # a fake ping-pong stage (fake_rally: the zone game's shape, one line fails)
             fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_rally", "--data", tmp, "--points", "3",
                                            "--secs-per-point", "3", "--fail"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        problems = asyncio.run(check_factory(port, cdp, a.out) if a.factory else
+        problems = asyncio.run(check_runs(port, cdp, a.out, seeded) if a.runs else
+                               check_factory(port, cdp, a.out) if a.factory else
                                check_rally(port, cdp, a.out, start_rally) if a.rally else
                                check_places(port, cdp, a.out) if a.places else
                                check_live(port, cdp, a.out, os.path.join(tmp, "live.log"), start_fake) if a.live else

@@ -10,7 +10,7 @@ import type { FactoryRuns } from '../pages/factory/format'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
-export type Screen = 'Setup' | 'Operate' | 'Places' | 'System' | 'Factory'  // the pages (App.tsx PAGES; 'System' is labelled Robot)
+export type Screen = 'Setup' | 'Operate' | 'Places' | 'Runs' | 'System' | 'Factory'  // the pages (App.tsx PAGES; 'System' is labelled Robot)
 export type RobotTab = 'settings' | 'health'  // Robot's two halves: every setting (M2) | health, logs, ramp
 export type Level = 'ok' | 'warn' | 'bad'
 
@@ -100,12 +100,12 @@ export const set = useStore.setState
 
 function screenFromHash(): Screen {
   const h = location.hash.slice(1).split('/')[0]
-  return h === 'setup' ? 'Setup' : h === 'places' || h === 'navigation' ? 'Places' : h === 'robot' || h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' || h === 'skills' || h === 'objects' || h === 'safety' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Places)
+  return h === 'setup' ? 'Setup' : h === 'places' || h === 'navigation' ? 'Places' : h === 'runs' ? 'Runs' : h === 'robot' || h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' || h === 'skills' || h === 'objects' || h === 'safety' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Places)
 }
 function robotTabFromHash(): RobotTab {
   return /^#(robot|system)\/settings/.test(location.hash) ? 'settings' : 'health'
 }
-const HASH: Record<Screen, string> = { Setup: 'setup', Operate: 'live', Places: 'places', System: 'robot', Factory: 'factory' }  // (#operate still opens Live)
+const HASH: Record<Screen, string> = { Setup: 'setup', Operate: 'live', Places: 'places', Runs: 'runs', System: 'robot', Factory: 'factory' }  // (#operate still opens Live)
 export function go(s: Screen, tab?: RobotTab) {
   set(tab ? { screen: s, robotTab: tab } : { screen: s })
   const t = s === 'System' ? '/' + get().robotTab : ''
@@ -121,7 +121,7 @@ export function goSkills() {
 export function goTo(where: string) {
   const [p, t, key] = where.split('/')
   if (p === 'skills') return goSkills()
-  const s: Screen | undefined = p === 'robot' ? 'System' : p === 'setup' ? 'Setup' : p === 'places' ? 'Places' : p === 'factory' ? 'Factory' : p === 'live' || p === 'operate' ? 'Operate' : undefined
+  const s: Screen | undefined = p === 'robot' ? 'System' : p === 'setup' ? 'Setup' : p === 'places' ? 'Places' : p === 'runs' ? 'Runs' : p === 'factory' ? 'Factory' : p === 'live' || p === 'operate' ? 'Operate' : undefined
   if (!s) return
   if (key) set({ settingFocus: key })
   if (s === 'Setup' && t) set({ sheetFocus: t })  // a Session side sheet ("setup/skills")

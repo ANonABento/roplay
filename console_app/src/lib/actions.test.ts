@@ -143,3 +143,13 @@ describe('the base in the palette (M10): go to a place is a held, server-checked
     expect(byId(s, 'nav_go:shelf', { nav: undefined })).toBeUndefined()
   })
 })
+
+describe('Runs (M9) in the palette', () => {
+  it('is a page to go to (U), safe in every state: it reads saved runs and never moves the robot', () => {
+    for (const s of STATES) {
+      const a = byId(s, 'go:runs')!
+      expect(a).toMatchObject({ group: 'navigate', key: 'U', run: { kind: 'goto', to: 'runs' }, blocked: null })
+      expect(movesRobot(a)).toBe(false)
+    }
+  })
+})

@@ -2337,6 +2337,9 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     from roplay.runtime.g2.console import rallydesk  # the Rally layout: a stage's live status, its runs (M11, read only)
 
     rallydesk.install(app, c)
+    from roplay.runtime.g2.console import runsdesk  # Runs: every saved run by day, one run's window + notes (M9, GET only)
+
+    runsdesk.install(app, c, origin_ok)
 
     async def start(app):
         c.boot_gate()

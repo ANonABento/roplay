@@ -160,6 +160,7 @@ export function buildActions(c: ActionCtx): Action[] {
     ['go:skillsets', 'Session → Skill sets', 'setup/skills', undefined, ['persona', 'scenario', 'allow']], ['go:skills', 'Skills (gestures and actions)', 'skills', 'K', ['library', 'bench', 'gesture', 'rehearse']],
     ['go:robot-settings', 'Robot → Settings', 'robot/settings', 'Y'], ['go:robot-health', 'Robot → Health, logs, ramp', 'robot/health', undefined, ['logs', 'ramp', 'faults']],
     ['go:factory', 'Factory', 'factory', 'J', ['jobs']], ['go:places', 'Places', 'places', 'P', ['map', 'nav', 'navigation', 'teach', 'step pad']],
+    ['go:runs', 'Runs', 'runs', 'U', ['review', 'replay', 'history', 'debug', 'notes', 'timeline']],
   ]
   for (const [id, label, to, key, kw] of nav) out.push({ id, label, group: 'navigate', key, run: { kind: 'goto', to }, blocked: null, hint: 'open ' + label, keywords: kw })
   // ---- view

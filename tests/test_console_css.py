@@ -99,3 +99,12 @@ def test_the_places_pages_own_classes_are_prefixed():
     assert bare and not {c for c in bare if c != "pl" and not c.startswith("pl-")}
     others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
     assert not bare & others
+
+
+def test_the_runs_pages_own_classes_are_prefixed():
+    """pages/runs/runs.css (Runs, plan console_redesign_1213 M9) loads into the same page: every class it defines on its
+    own is rn-* (or the page root, .rn), and no other sheet styles them."""
+    bare = _bare(_read("pages/runs/runs.css"))
+    assert bare and not {c for c in bare if c != "rn" and not c.startswith("rn-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others
