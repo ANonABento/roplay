@@ -1,0 +1,16 @@
+before | test_interlock_off_at_play_after_a_vendor_limits_pre_rehearsal_never_plays_the_vendor_plan | 1 passed in 1.08s
+before | test_in_the_twin_thinking_carries_nod_and_shake_head_as_its_precheck_says_and_the_plan_stays_valid[envelope] | 1 passed in 4.48s
+before | test_good_motion_passes_a_bell_and_catches_a_stop_and_a_plateau | 1 passed in 0.55s
+before | test_twin_items_found_with_shape_place_and_size[5] | 1 passed in 5.41s
+before | test_find_says_a_named_thing_on_the_table_is_out_of_reach | 1 passed in 2.48s
+before | test_robot_chains_split_a_rotation_over_the_robots_own_joints | 1 passed in 0.78s
+before | test_fallback_order_scenario_then_persona_then_off | 1 passed in 0.27s
+before | test_the_real_moves_between_the_start_poses_are_clear | 1 passed in 0.61s
+before | test_adversarial_points_keep_every_invariant | 1 passed in 60.80s (0:01:00)
+before | test_a_request_over_the_speed_rule_is_refused_not_slowed | 1 passed, 1 error in 0.60s
+before | test_every_grip_the_search_approves_lands_at_the_grasp_point[can_0-3] | 1 passed in 11.00s
+before | test_shelf_leaves_the_other_draws_alone | 1 passed in 0.30s
+before | test_a_blocked_step_mid_pick_is_a_failed_receipt_not_a_crash | 1 passed in 8.00s
+before | test_burnout_bins_the_burger | 1 passed in 44.75s
+before | test_split_rehearsal_gives_the_golden_verdicts | 1 passed in 7.44s
+before | test_handmade_draft_picks_a_can_in_the_twin | 1 passed in 19.12s
