@@ -39,6 +39,18 @@ def geo_family(name: str) -> str:
     n = re.sub(r"@f\d", "", n)
     n = re.sub(r"^top[a-d]", "top", n)
     n = re.sub(r"\^\d+", "^", n)
+    # the grasp search's sampled grips ('side10@+50^23') to the planner's families, as the search asks by them
+    # (grasp_search._legacy: tilts 0/25/50, turns 0/+-35/+-65). 12-15: the trials logged sampled names, the search
+    # asked for rounded ones, so a side grip's real holds never counted (only the top grip's slips did)
+    m = re.fullmatch(r"side(\d+)(@[+-]\d+)?(\^?)", n)
+    if m:
+        tilt = min((0, 25, 50), key=lambda v: abs(v - int(m.group(1))))
+        turn = ""
+        if m.group(2):
+            v = float(m.group(2)[1:])
+            u = min((0, 35, -35, 65, -65), key=lambda w: abs(w - v))
+            turn = "" if u == 0 else f"@{u:+d}"
+        n = f"side{tilt}{turn}{m.group(3)}"
     return n
 
 

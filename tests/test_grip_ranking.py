@@ -74,6 +74,11 @@ def test_geometry_families_ignore_per_look_labels():
     assert geo_family("r:topa") == geo_family("l:topb~") == "top"
     assert geo_family("r:side0@+35") == "side0@+35"
     assert geo_family("r:side50@f2") == "side50"
+    # the search's sampled names round to the families it asks by (grasp_search._legacy), 12-15
+    from roplay.motion.grasp_search import _legacy
+    for n in ("r:side10@+50^23~", "r:side20@+35^35", "r:side25@-35~", "r:side30@+80^12~", "r:side50@+35^5~", "r:side10@+65"):
+        assert geo_family(n) == geo_family("r:" + _legacy(n)), n
+    assert geo_family("r:side10@+50^23~") == "side0@+35^"
 
 
 def _rec(grip, result, shape="box", kind="cube"):
