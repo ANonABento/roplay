@@ -125,6 +125,9 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--arm", choices=["twin", "real"], default="twin",
                     help="--brain tools, cleanup / ping_pong (demo 1): the table job on a simulated robot, or the "
                          "real arm (motion gate open; each pick rehearsed first) -- roplay.voice.table_live")
+    ap.add_argument("--arms", choices=["right", "left", "both"], default="right",
+                    help="cleanup: the arms each pick is planned with (right: the left only as the fallback when the right is "
+                         "refused; both: the better arm per item; console Settings 'Arms (cleanup)', user 12-15)")
     ap.add_argument("--ready-plans", choices=["on", "off"], default=None,
                     help="cleanup: keep a look fresh and every item's pick rehearsed in the background while idle "
                          "(roplay.runtime.g2.ready_plans; $ROPLAY_READY_PLANS; default off)")
@@ -630,6 +633,7 @@ def _build_brain(args, prof, face, ending=None):
                 if args.speed == "operator":  # read once when the arm is made (speed_policy.operator_only: loud)
                     os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
+                                       arms=("left", "right") if args.arms == "both" else (args.arms,),
                                        eyes=None if eyes == "off" else eyes)
             except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)

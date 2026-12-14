@@ -9,7 +9,7 @@ export interface ContactInfo { need: number; checkout_ms: number; names: Record<
 export interface Contact { enabled?: boolean; sensitivity?: number; checkout_timeout_ms?: number; at?: number; err?: string }
 
 /** The settings the Motion section edits as a choice (the rest have their own panes: start pose, brain, voice). */
-export const MOTION_KEYS = ['speed', 'ready_plans', 'nav', 'nav_speed'] as const
+export const MOTION_KEYS = ['speed', 'arms', 'ready_plans', 'nav', 'nav_speed'] as const
 
 export const appliesText = (inf?: SettingInfo) => inf ? 'applies: ' + inf.applies.join(' · ') : ''
 

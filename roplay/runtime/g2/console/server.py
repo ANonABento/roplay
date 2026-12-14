@@ -142,10 +142,11 @@ LOOK_NOW_TIMEOUT_S = 120.0  # s: a one-shot look loads SAM 3 (~10 s) and takes ~
 # 1.5 rad/s, arm points under 1.0 m/s) with only the operator, at the console with the e-stop, near the robot -- the
 # supervised default until a live obstacle watch sets the speed from separation; "near" = the old NEAR caps
 SPEEDS = ("operator", "near")
+ARM_SETS = ("right", "both")  # the arms a real cleanup session picks with (voice run --arms; user 12-15: cleanup with both)
 READY_PLANS = ("off", "on")  # ready plans (roplay.runtime.g2.ready_plans): off until the robot's eyes can name a kept frame
 NAV_SPEED_ENV = "ROPLAY_NAV_SPEED"  # the base speed a session's nav lane drives at (roplay.social.nav_lane.nav_limits)
 NAV_MODES = ("off", "on")  # the social session's base tools (go_to / follow / remember_place; session.yaml nav, $ROPLAY_NAV)
-SETTINGS = {"speed": "operator", "ready_plans": "off", "nav": "off", "nav_speed": NAV_DEFAULT, "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
+SETTINGS = {"speed": "operator", "arms": "right", "ready_plans": "off", "nav": "off", "nav_speed": NAV_DEFAULT, "start_pose": None, "brain": "local", "volume": 50, "endpoint": _model("turn"),
             "local_model": None, "edge_model": None}  # $ROPLAY_DATA/console.json; None: the CLI's / the script's
 EDGE_DIR = os.environ.get("EDGELLM_DIR", "/data/roplay/edgellm")
 ENDPOINTS = {"smart": "Smart Turn (answers ~250 ms after a finished sentence)", "silence": "700 ms of silence"}
@@ -156,6 +157,9 @@ SETTING_INFO = {
     "speed": {"label": "Arm speed mode", "applies": [NEXT_SESSION, NEXT_PLAY], "choices": list(SPEEDS),
               "help": "operator: the class speeds (reaching up to 1.5 rad/s) with only the operator near the robot, at the "
                       "console with the e-stop; near: the slow NEAR caps"},
+    "arms": {"label": "Arms (cleanup)", "applies": [NEXT_SESSION], "choices": list(ARM_SETS),
+             "help": "right: the right arm first, the left only when the right's rehearsal is refused (as before 12-15); "
+                     "both: each pick is planned with both arms and the better one moves (an item on the left, the left)"},
     "ready_plans": {"label": "Ready plans", "applies": [NEXT_SESSION], "choices": list(READY_PLANS),
                     "help": "pre-planned picks (cleanup, real arm): off until the eyes can name a kept frame"},
     "nav": {"label": "Navigation (base tools in the session)", "applies": [NEXT_SESSION], "choices": list(NAV_MODES),
@@ -777,6 +781,8 @@ class Console:
                 out["speed"] = d["speed"]
             if d.get("ready_plans") in READY_PLANS:
                 out["ready_plans"] = d["ready_plans"]
+            if d.get("arms") in ARM_SETS:
+                out["arms"] = d["arms"]
             if d.get("nav_speed") in NAV_SPEEDS:
                 out["nav_speed"] = d["nav_speed"]
             if d.get("nav") in NAV_MODES:
@@ -875,7 +881,7 @@ class Console:
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans", "--skill-set") \
+                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans", "--skill-set", "--arms") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -898,7 +904,8 @@ class Console:
                     out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
                     if (arm or opts.get("arm") or "twin") == "real":  # a fresh eyes look per pick, for the person's words
                         out += ["--eyes", "local", "--speed", self.settings.get("speed", "operator"),
-                                "--ready-plans", self.settings.get("ready_plans", "off")]
+                                "--ready-plans", self.settings.get("ready_plans", "off"),
+                                "--arms", self.settings.get("arms", "right")]
                 elif sc["id"] == "social":  # the real robot's mirror (gestures rehearsed against the counter), Setup's speed
                     out += ["--table-scene", table_scene or opts.get("table_scene") or "data/robot/a4/demo_table.yaml"]
                     if (arm or opts.get("arm") or "twin") == "real":
@@ -950,6 +957,9 @@ class Console:
             elif k == "speed":
                 if v not in SPEEDS:
                     return await self.refuse(ws, cmd, f"speed is one of {', '.join(SPEEDS)}")
+            elif k == "arms":
+                if v not in ARM_SETS:
+                    return await self.refuse(ws, cmd, f"arms is one of {', '.join(ARM_SETS)}")
             elif k == "ready_plans":
                 if v not in READY_PLANS:
                     return await self.refuse(ws, cmd, f"ready_plans is one of {', '.join(READY_PLANS)}")

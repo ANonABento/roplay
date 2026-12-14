@@ -1133,6 +1133,30 @@ def test_a_real_arm_session_runs_at_operator_speed_by_default_and_can_be_set_bac
     assert c.settings["speed"] == "near" and c.load_settings()["speed"] == "near"  # saved in console.json
 
 
+def test_the_cleanup_arms_setting_reaches_a_real_session(console):
+    """User 12-15: cleanup with both arms. Settings 'arms' (right by default), checked, saved, and passed to a real
+    cleanup session as --arms; the twin session is unchanged."""
+    c, ws, gate, run = console
+    assert c.settings["arms"] == "right"
+    run({"cmd": "set", "key": "arms", "value": "three"})
+    assert refused(ws, "set") and c.settings["arms"] == "right"
+    a = c.go_args("rookie", c.scenario_for("cleanup"), "real")
+    assert a[a.index("--arms") + 1] == "right"
+    run({"cmd": "set", "key": "arms", "value": "both"})
+    assert c.settings["arms"] == "both" and c.load_settings()["arms"] == "both"
+    c.session, c.busy = None, None
+    a = c.go_args("rookie", c.scenario_for("cleanup"), "real")
+    assert a.count("--arms") == 1 and a[a.index("--arms") + 1] == "both"
+    assert "--arms" not in c.go_args("rookie", c.scenario_for("cleanup"), "twin")
+
+
+def test_voice_run_passes_the_arms_to_the_table_session():
+    from roplay.runtime.g2.voice import run as R
+    src = open(R.__file__).read()
+    assert 'ap.add_argument("--arms", choices=["right", "left", "both"], default="right"' in src
+    assert 'arms=("left", "right") if args.arms == "both" else (args.arms,)' in src
+
+
 def test_helper_may_beat_only_while_a_page_was_heard_within_3_s():
     from roplay.runtime.g2.console.server import PAGE_QUIET_S, helper_may_beat
     assert PAGE_QUIET_S == 3.0  # user 12-15
