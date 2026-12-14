@@ -74,6 +74,19 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
     return bool(host) and o.netloc == host and (o.hostname or "") in LOCAL_HOSTS
 
 
+# The Mac's heartbeat helper (scripts/console_beater.py, user 12-15): browsers throttle a hidden tab's timers (Firefox,
+# Safari, macOS Low Power Mode: 3.2 s gaps stopped two grip-trial runs), so a plain process on the laptop beats the
+# dead-man on its own socket (/hb). The gate's 0.5 s rule is unchanged: the link to the laptop still stops the robot
+# within 0.5 s. Its beats count only while a console page was heard within PAGE_QUIET_S: a page that froze, closed or
+# crashed stops the robot within PAGE_QUIET_S (+0.5 s), not 0.5 s (user 12-15: "3 sec for now").
+PAGE_QUIET_S = 3.0
+
+
+def helper_may_beat(page_beats: Dict[str, float], now: float) -> bool:
+    """The helper's beat counts: some open page sent a heartbeat within PAGE_QUIET_S (monotonic times)."""
+    return bool(page_beats) and now - max(page_beats.values()) <= PAGE_QUIET_S
+
+
 START_TIMEOUT_S = 300.0  # Starting: the voice process's "ready" must come within this of its start
 HOME_CHECK_TIMEOUT_S = 30.0  # home.py check (reads the joints): as RESET's way-home check
 HOME_GO_TIMEOUT_S = 300.0  # home.py go (moves the arms; a PAUSE mid-way counts against it)
@@ -490,6 +503,7 @@ class Console:
         self.page_ids: Dict[Any, str] = {}  # page socket -> its id ("p3"), given on connect
         self.page_n = 0
         self.beats: Dict[str, float] = {}  # page id -> monotonic time of its last heartbeat (the dead-man chip)
+        self.helpers = 0  # heartbeat helpers connected on /hb (hb_ws)
         self.owner: Dict[str, str] = events.owner_of(None, None, False, False)
         self.watched: Optional[Tuple[Any, ...]] = None  # (gate, session state) last seen by watch()
         # the robot's own faults as alarms (faultdesk.py / faults.py, plan M3): fed by the feed's health as it arrives
@@ -1983,6 +1997,41 @@ class Console:
             raise web.HTTPNotFound()
         return web.FileResponse(os.path.join(p, "marked.png"), headers={"Cache-Control": "no-store"})
 
+    async def hb_ws(self, request: web.Request) -> web.StreamResponse:
+        """The laptop's heartbeat helper (PAGE_QUIET_S above): {"cmd": "hb", "ts"} -> the dead-man, only while a page
+        was heard within PAGE_QUIET_S; never a page (no lease, no commands, not in the page list)."""
+        if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
+            return web.Response(status=403, text="console: other origins may not connect")
+        ws = web.WebSocketResponse(heartbeat=None, max_msg_size=1 << 12)
+        await ws.prepare(request)
+        self.helpers += 1
+        await self.send_all(self.note(f"heartbeat helper connected ({self.helpers}): pages may go quiet up to "
+                                      f"{PAGE_QUIET_S:.0f} s"))
+        quiet = False
+        try:
+            async for msg in ws:
+                if msg.type != WSMsgType.TEXT:
+                    continue
+                try:
+                    m = json.loads(msg.data)
+                except ValueError:
+                    continue
+                if not isinstance(m, dict) or m.get("cmd") != "hb":
+                    continue
+                ok = helper_may_beat(self.beats, time.monotonic())
+                if ok:
+                    motion_gate.heartbeat()
+                    if (warn := self.hb_stats.beat()):
+                        await self.send_all(self.note(warn, "warn"))
+                elif not quiet:
+                    log.warning("[console] heartbeat helper: no page heard in %.0f s -- its beats don't count", PAGE_QUIET_S)
+                quiet = not ok
+                await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts"), "counted": ok}))
+        finally:
+            self.helpers -= 1
+            await self.send_all(self.note(f"heartbeat helper disconnected ({self.helpers} left)"))
+        return ws
+
     async def ws(self, request: web.Request) -> web.StreamResponse:
         if not origin_ok(request.headers.get("Origin"), request.headers.get("Host")):
             return web.Response(status=403, text="console: other origins may not connect")
@@ -2322,6 +2371,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     app.router.add_get("/looks/{stamp}", c.look)
     app.router.add_get("/looks/{stamp}/marked.png", c.look_png)
     app.router.add_get("/ws", c.ws)
+    app.router.add_get("/hb", c.hb_ws)
     app.router.add_get("/feed", c.feed_ws)
     app.router.add_get("/static/{name}", c.static)
     app.router.add_get("/replies/{name}", c.reply_wav)

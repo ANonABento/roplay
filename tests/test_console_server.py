@@ -1131,3 +1131,56 @@ def test_a_real_arm_session_runs_at_operator_speed_by_default_and_can_be_set_bac
     assert refused(ws, "set") and c.settings["speed"] == "operator"
     run({"cmd": "set", "key": "speed", "value": "near"})
     assert c.settings["speed"] == "near" and c.load_settings()["speed"] == "near"  # saved in console.json
+
+
+def test_helper_may_beat_only_while_a_page_was_heard_within_3_s():
+    from roplay.runtime.g2.console.server import PAGE_QUIET_S, helper_may_beat
+    assert PAGE_QUIET_S == 3.0  # user 12-15
+    assert not helper_may_beat({}, 100.0)  # no page open: the helper alone never keeps the robot going
+    assert helper_may_beat({"p1": 98.0}, 100.0)  # a throttled page heard 2 s ago
+    assert not helper_may_beat({"p1": 96.9}, 100.0)  # quiet 3.1 s: frozen, closed or crashed
+    assert helper_may_beat({"p1": 90.0, "p2": 99.5}, 100.0)  # any open page will do
+
+
+def test_the_heartbeat_helper_socket_beats_only_while_a_page_is_heard(console, monkeypatch):
+    """/hb (scripts/console_beater.py): its beats arm the dead-man while a page beat within PAGE_QUIET_S, never
+    otherwise; it is no page (no lease, not in the page list)."""
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from roplay.runtime.g2 import motion_gate
+    from roplay.runtime.g2.console import server as srv
+
+    c, ws, gate, run = console
+    beats = []
+    monkeypatch.setattr(motion_gate, "heartbeat", lambda: beats.append(time.monotonic()))
+
+    async def hb(sock, ts):
+        await sock.send_str(json.dumps({"cmd": "hb", "ts": ts}))
+        while True:
+            m = json.loads((await asyncio.wait_for(sock.receive(), 5)).data)
+            if m.get("t") == "pong" and m.get("ts") == ts:
+                return m
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/ws", c.ws)
+        app.router.add_get("/hb", c.hb_ws)
+        async with TestClient(TestServer(app)) as client:
+            n0 = len(c.pages())
+            helper = await client.ws_connect("/hb")
+            out = [(await hb(helper, 1))["counted"], len(beats)]  # no page yet: not counted
+            page = await client.ws_connect("/ws")
+            await hb(page, 2)
+            n = len(beats)
+            out += [(await hb(helper, 3))["counted"], len(beats) - n]  # page heard just now: counted
+            for pid in list(c.beats):
+                c.beats[pid] = time.monotonic() - srv.PAGE_QUIET_S - 0.5  # the page went quiet 3.5 s ago
+            n = len(beats)
+            out += [(await hb(helper, 4))["counted"], len(beats) - n]
+            out.append(len(c.pages()) - n0)  # only the page is a page
+            await page.close()
+            await asyncio.sleep(0.1)
+            out.append((await hb(helper, 5))["counted"])  # the page closed: not counted
+            return out
+
+    assert asyncio.run(go()) == [False, 0, True, 1, False, 0, 1, False]
