@@ -658,7 +658,8 @@ class SimSkills:
                 data["squeeze"] = sq.to_dict()
             out = grab(r, self.gp.iks, plan.stance, opt, chk, bp, base_z, opt.width, item=(obj.object_id,),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, on_stage=on_stage,
-                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m, squeeze_m=None if sq is None else sq.depth_m,
+                       max_grasp_err=GRASP_TOL, stall_m=opt.stall_m, squeeze_m=None if sq is None or sq.effort is not None else sq.depth_m,
+                       squeeze_effort=None if sq is None else sq.effort,
                        replay_reach=None if reach is None else
                        (lambda on_stage=None: self._replay(reach, plan.stance.arm, "reach_replay", on_stage=on_stage)),
                        replay_line=None if reach is None or not lines or not any(lines.values()) else

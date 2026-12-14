@@ -20,7 +20,8 @@ class EndEffector(Protocol):
     def pre_shape(self, object_width_m: float, open_m: Optional[float] = None) -> None: ...
 
     def grasp(self, object_width_m: float, max_force_n: Optional[float] = None, expect_m: Optional[float] = None,
-              width_std: Optional[float] = None, squeeze_m: Optional[float] = None) -> None: ...
+              width_std: Optional[float] = None, squeeze_m: Optional[float] = None,
+              squeeze_effort: Optional[float] = None) -> None: ...
 
     def release(self) -> None: ...
 
@@ -68,6 +69,16 @@ class ParallelGripper:
     # past the command the stall already has
     SQUEEZE_SHARE_MAX = 0.25
     SQUEEZE_MIN_EXTRA_M = 0.0005
+    # The squeeze to an effort (grasp's squeeze_effort; roplay.motion.squeeze effort mode): a target at or over
+    # EFFORT_FULL_SHARE of the spec's squeeze_effort commands fully closed in one go (the vendor teleop trigger's grip:
+    # the drive pushes as hard as it can, ~22.4 on a full can, 12-14). Under it: a first step EFFORT_FIRST_M inside the
+    # stall, then up to EFFORT_STEPS more, each sized from the effort the last one read (effort ~ depth), until the
+    # settled effort reaches EFFORT_DONE_SHARE of the target. The effort is read only settled: moving fingers read ~22
+    EFFORT_FULL_SHARE = 0.9
+    EFFORT_FIRST_M = 0.004
+    EFFORT_STEPS = 3
+    EFFORT_DONE_SHARE = 0.9
+    EFFORT_STEP_MIN_M = 0.002
 
     def __init__(self, robot: "Robot", name: str, spec: ParallelGripperSpec, holding_tol_m: float = 0.001):
         self.robot, self.name, self.spec = robot, name, spec
@@ -75,12 +86,53 @@ class ParallelGripper:
         self._grasp_target: Optional[float] = None
         self.steps: list = []  # (commanded, settled) widths of the last grasp, for receipts
         self.contact_m: Optional[float] = None  # the reading the last grasp stalled at on the item (None: no stall)
+        self.efforts: list = []  # (commanded width, settled effort) of the last grasp's squeeze, for receipts
 
     def _send_width(self, width_m: float) -> None:
         self.robot.command_end_effector(self.name, [self.spec.command_for_width(width_m)])
 
     def width(self) -> float:
         return self.spec.width_for_command(self.robot.end_effector_state(self.name).position[0])
+
+    def effort(self) -> Optional[float]:
+        """The gripper's effort reading (its own units; the spec's squeeze_effort = as hard as it can). Meaningful
+        only with the fingers settled: they read ~22 while moving. None when the backend gives none."""
+        e = self.robot.end_effector_state(self.name).effort
+        return float(e[0]) if e else None
+
+    def _squeeze_to_effort(self, contact: float, target: float, want: float) -> float:
+        """After the stall at `contact` (the last command `target`): close on until the settled effort reads `want`.
+        Returns the last commanded width."""
+        full = float(self.spec.squeeze_effort or 0.0)
+        if full and want >= self.EFFORT_FULL_SHARE * full:
+            self._send_width(0.0)  # fully closed: the drive pushes as hard as it can
+            got = self._settled_width()
+            self.steps.append((0.0, round(got, 4)))
+            self.efforts.append((0.0, self.effort()))
+            return 0.0
+        # the stall already squeezes by its lag (the last command sits inside where the fingers stopped): enough? done
+        e0 = self.effort()
+        self.efforts.append((round(target, 4), None if e0 is None else round(e0, 3)))
+        if e0 is None or e0 >= self.EFFORT_DONE_SHARE * want:
+            return target
+        lag = max(contact - target, 1e-4)
+        # effort ~ depth past the contact: the first step from what the stall's lag gave, never past EFFORT_FIRST_M
+        depth = min(self.EFFORT_FIRST_M, max(lag + self.EFFORT_STEP_MIN_M, lag * want / max(e0, 0.5)))
+        for _ in range(1 + self.EFFORT_STEPS):
+            cmd = max(0.0, contact - depth)
+            if cmd >= target - self.SQUEEZE_MIN_EXTRA_M:
+                cmd = max(0.0, target - self.EFFORT_STEP_MIN_M)
+            self._send_width(cmd)
+            got = self._settled_width()
+            e = self.effort()
+            self.steps.append((round(cmd, 4), round(got, 4)))
+            self.efforts.append((round(cmd, 4), None if e is None else round(e, 3)))
+            target = cmd
+            if e is None or e >= self.EFFORT_DONE_SHARE * want or cmd <= 0.0:
+                break
+            # effort ~ depth past the stall: size the next depth from what this one gave (at least a little deeper)
+            depth = max(contact - cmd + self.EFFORT_STEP_MIN_M, (contact - cmd) * want / max(e, 0.5))
+        return target
 
     def _settled_width(self) -> float:
         """Wait until the fingers stop moving, then the width."""
@@ -118,8 +170,11 @@ class ParallelGripper:
             self.robot.wait(self.RAMP_DT_S)
 
     def grasp(self, object_width_m: float, max_force_n: Optional[float] = None, expect_m: Optional[float] = None,
-              width_std: Optional[float] = None, squeeze_m: Optional[float] = None) -> None:
-        """Close in steps until the fingers stall. `expect_m`: the reading the finger model says they
+              width_std: Optional[float] = None, squeeze_m: Optional[float] = None,
+              squeeze_effort: Optional[float] = None) -> None:
+        """Close in steps until the fingers stall. `squeeze_effort`: after the stall, close on until the gripper's
+        settled effort reads this (roplay.motion.squeeze effort mode; replaces squeeze_m; at or near the spec's
+        squeeze_effort: fully closed, the drive's hardest). `expect_m`: the reading the finger model says they
         stall at on this item (the width reading is not the gap between the pads: twin tip gap ~
         reading + 7 mm, and the faces taper); the first command goes just inside the nearer of it and
         the item's width. `width_std`: the width's spread (1 sigma): the floor is never above
@@ -134,7 +189,7 @@ class ParallelGripper:
         meet = object_width_m if expect_m is None else min(object_width_m, expect_m)
         floor = max(0.0, meet - max(self.MAX_SQUEEZE_M, 3.0 * float(width_std or 0.0)))
         target = max(floor, meet - self.START_INSIDE_M)
-        self.steps = []
+        self.steps, self.efforts = [], []
         near = max(target, object_width_m, expect_m or 0.0) + self.FAST_TO_M + 3.0 * float(width_std or 0.0)
         if self.width() - near > 2 * self.RAMP_STEP_M:
             self._send_width(near)
@@ -150,13 +205,16 @@ class ParallelGripper:
             target = max(floor, target - self.STEP_M)
         if got > target + self.CONTACT_LAG_M:
             self.contact_m = got  # the reading the fingers stalled at, on the item
-            # the squeeze: on from the stall by the item's depth (beyond the lag the stall already has)
-            depth = min(float(squeeze_m or 0.0), self.SQUEEZE_SHARE_MAX * got)
-            deeper = got - depth
-            if deeper < target - self.SQUEEZE_MIN_EXTRA_M:
-                self._send_width(deeper)
-                self.steps.append((round(deeper, 4), round(self._settled_width(), 4)))
-                target = deeper
+            if squeeze_effort is not None and self.spec.squeeze_effort:
+                target = self._squeeze_to_effort(got, target, float(squeeze_effort))
+            else:
+                # the squeeze: on from the stall by the item's depth (beyond the lag the stall already has)
+                depth = min(float(squeeze_m or 0.0), self.SQUEEZE_SHARE_MAX * got)
+                deeper = got - depth
+                if deeper < target - self.SQUEEZE_MIN_EXTRA_M:
+                    self._send_width(deeper)
+                    self.steps.append((round(deeper, 4), round(self._settled_width(), 4)))
+                    target = deeper
         self._grasp_target = target
 
     def release(self) -> None:

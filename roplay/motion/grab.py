@@ -1048,13 +1048,22 @@ def reversed_line(seg, ik: ArmIK, pos, now: Optional[Dict[str, float]] = None, t
     return [{j: v for j, v in w.items() if not j.startswith("_")} for w in reversed(seg[k0:k1 + 1])]
 
 
+def _effort_now(tool) -> Optional[float]:
+    """The gripper's effort reading now, for receipts (None when the tool or backend gives none; never raises)."""
+    try:
+        e = tool.effort() if hasattr(tool, "effort") else None
+        return None if e is None else round(float(e), 3)
+    except Exception:  # noqa: BLE001 -- a receipt field
+        return None
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: Optional[float] = None,
          sync=None, speed: float = GRAB_SPEED_M_S, on_stage=None, max_grasp_err: Optional[float] = None,
          stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
          replay_reach=None, lift: bool = True, replay_line=None, replay_back=None,
-         squeeze_m: Optional[float] = None) -> Dict[str, float]:
+         squeeze_m: Optional[float] = None, squeeze_effort: Optional[float] = None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
@@ -1073,7 +1082,8 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     finger roots, not the pads -> open, back off, abort (errs["off_pads"]); narrower than stall_m - (STALL_MISS_K
     sigma + STALL_MISS_TOL_M): the pads aren't on it where the plan put them -> open, back off, abort
     (errs["stall_miss"]). `squeeze_m`: how far past the stall the fingers keep closing (roplay.motion.squeeze, from
-    the item's weight and rigidity; ParallelGripper.grasp); None: stop at the stall.
+    the item's weight and rigidity; ParallelGripper.grasp); None: stop at the stall. `squeeze_effort`: instead, close
+    on past the stall until the gripper's settled effort reads this (squeeze effort mode, roplay.motion.squeeze).
     `replay_reach()`: the real run's reach -- streams the rehearsal's own reach and returns its last
     joints, or None (nothing moved: then the reach is planned here as usual). `replay_line(label)`: the same for
     the rehearsal's own line to the pre-grasp / into the grasp ("pre" / "grasp") when it was a move of its own (a
@@ -1273,9 +1283,13 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
             kw = {"expect_m": want} if want is not None else {}
             if squeeze_m:
                 kw["squeeze_m"] = float(squeeze_m)
+            if squeeze_effort is not None:
+                kw["squeeze_effort"] = float(squeeze_effort)
             tool.grasp(object_width_m, **kw)
             rec("grasp_steps", item_width_m=round(object_width_m, 4), steps=list(getattr(tool, "steps", [])),
-                **({"squeeze_m": round(float(squeeze_m), 4)} if squeeze_m else {}))
+                efforts=list(getattr(tool, "efforts", [])), effort_now=_effort_now(tool),
+                **({"squeeze_m": round(float(squeeze_m), 4)} if squeeze_m else {}),
+                **({"squeeze_effort": round(float(squeeze_effort), 3)} if squeeze_effort is not None else {}))
             if stall_m is not None:
                 # the pads on the item stall where the finger model says; much wider = an edge or the
                 # finger roots (real 12:59: 92.7 mm on a 75 mm cube), which a lift drops or tips.
@@ -1403,6 +1417,12 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         else:
             robot.advance(hold_s)
     errs["holding"] = float(tool.is_holding())
+    try:  # the hold's reading and effort at the top of the lift, every pick (12-14: we'd never logged the effort)
+        rec("hold_reading", reading_m=round(float(tool.width()), 4), effort=_effort_now(tool),
+            holding=bool(errs["holding"]),
+            close_cmd_m=None if getattr(tool, "_grasp_target", None) is None else round(float(tool._grasp_target), 4))
+    except Exception:  # noqa: BLE001 -- a receipt
+        pass
     if not errs["holding"] and hold_check_log_only() and float(tool.width()) >= 0.005:
         rec("holding_logged", reading_m=round(float(tool.width()), 4),
             close_cmd_m=None if getattr(tool, "_grasp_target", None) is None else round(float(tool._grasp_target), 4),

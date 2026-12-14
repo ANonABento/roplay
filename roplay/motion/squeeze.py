@@ -61,6 +61,45 @@ FORCE_FULL_SCALE_N = 30.0  # ending_range.yaml omnipicker force_full_scale (its 
 FORCE_MU = 0.40  # the fitted pad x item friction band's low end (12-05 grip fit: 0.40-0.45)
 FORCE_MIN_N = 3.0  # never less than this (an empty can's ~1 N would read as no grip at all; twin guess)
 
+# Effort mode (default on; ROPLAY_GRIP_EFFORT=0 goes back to the depth above). The squeeze is a target for the
+# gripper's own effort reading after the stall, not a depth of command lag: the depth the twin's drive model asks for
+# (~5.6 mm for a full can) squeezed far too little on the real pads (12-14 grip trials: the full can never lifted;
+# the pads squash ~10 mm). Vendor Pico teleop 12-14 (docs/research/teleop_vendor_1214.md): the trigger commands
+# fully closed, the drive pushes as hard as it can and the settled effort reads ~22.4 (the spec's squeeze_effort);
+# at that the full can (3 of 3), the pickleball and the plastic bottle held and were binned; the half-empty can
+# crushed (27 mm reading on a 66 mm can) and at ~6-9 it slipped out. Moving fingers read ~22 too: effort is read
+# only once they've settled.
+EFFORT_PER_N = 1.0  # effort reading per newton of the needed squeeze: ASSUMED 1 (the reading saturates at ~22 with
+# the vendor's 30 N full scale; unmeasured: a force gauge at the pads would set it)
+EFFORT_FULL_SHARE = 0.9  # a target at or over this share of squeeze_effort: command fully closed (the trigger's grip)
+# the most of squeeze_effort a rigidity may ask for. rigid and deformable: all of it (the 12-14 teleop bottle, tagged
+# deformable, held at full and wasn't hurt); soft: a guess, nothing soft has been gripped on the robot yet
+RIGIDITY_EFFORT_SHARE = {"rigid": 1.0, "deformable": 1.0, "soft": 0.35}
+EFFORT_MIN = 3.0  # never a target under this (the empty hand settles at 0-3)
+
+
+def effort_mode() -> bool:
+    import os
+
+    return os.environ.get("ROPLAY_GRIP_EFFORT", "1").strip().lower() not in ("0", "off", "false", "no")
+
+
+def full_effort(profile=None, end_effector: Optional[str] = None) -> Optional[float]:
+    """The gripper's settled effort when it pushes as hard as it can (the spec's squeeze_effort), or None."""
+    specs = getattr(profile, "end_effectors", {}) or {}
+    spec = specs.get(end_effector) if end_effector else next(iter(specs.values()), None)
+    v = getattr(spec, "squeeze_effort", None)
+    return float(v) if v else None
+
+
+def effort_target(need_n: float, rigidity: str, full: Optional[float]) -> Optional[float]:
+    """The effort the fingers squeeze to after the stall: the needed squeeze in effort units, at least EFFORT_MIN,
+    at most the rigidity's share of the full effort. None without a full effort (no effort reading to close on)."""
+    if not full:
+        return None
+    cap = RIGIDITY_EFFORT_SHARE.get(rigidity, RIGIDITY_EFFORT_SHARE[UNKNOWN_RIGIDITY]) * full
+    return round(min(max(need_n * EFFORT_PER_N, EFFORT_MIN), cap), 3)
+
 
 def force_mode() -> bool:
     """The grip as a commanded force (plan_force): only with env ROPLAY_GRIP_FORCE 1 / on. Off by default."""
@@ -105,6 +144,9 @@ class Squeeze:
     # force mode (ROPLAY_GRIP_FORCE, off): the grip force to command, as the HAL's 0..1 share of its full scale
     # (uniform_*_config default_force_data 0.5; ending_range force_full_scale 30 N). None: position-only (as now)
     force_cmd: Optional[float] = None
+    # effort mode (ROPLAY_GRIP_EFFORT, on): the settled effort reading to squeeze to after the stall (the gripper's
+    # own units; squeeze_effort = as hard as it can). None: the depth above
+    effort: Optional[float] = None
 
     def to_dict(self) -> Dict[str, Any]:
         d = asdict(self)
@@ -172,8 +214,11 @@ def plan_squeeze(mass_kg: float, mu: float, rigidity: str, rigidity_src: str = "
     share = ParallelGripper.SQUEEZE_SHARE_MAX
     if stall_m is not None and depth > share * stall_m:
         depth, capped = share * stall_m, "thin item"
-    return Squeeze(depth_m=depth, force_n=min(depth * per_m, most), need_n=need, mass_kg=float(mass_kg), mu=mu,
-                   rigidity=rigidity, rigidity_src=rigidity_src, capped_by=capped)
+    sq = Squeeze(depth_m=depth, force_n=min(depth * per_m, most), need_n=need, mass_kg=float(mass_kg), mu=mu,
+                 rigidity=rigidity, rigidity_src=rigidity_src, capped_by=capped)
+    if effort_mode():
+        sq.effort = effort_target(need, rigidity, full_effort(profile, end_effector))
+    return sq
 
 
 def for_item(item, profile=None, end_effector: Optional[str] = None, stall_m: Optional[float] = None) -> Squeeze:

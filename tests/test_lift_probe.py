@@ -174,6 +174,9 @@ def test_realg2_on_twin_slip_puts_back_inside_the_rehearsed_tube(tmp_path, monke
 
     monkeypatch.setattr(_fingers, "reading_offset", lambda profile, real=False: 0.0)
     monkeypatch.setenv("ROPLAY_LIFT_PROBE", "on")
+    # the depth squeeze (12-12): the effort squeeze (12-14, default) holds even the forced-slippery cube, and this test
+    # is about the put-back after a slip, not the squeeze
+    monkeypatch.setenv("ROPLAY_GRIP_EFFORT", "0")
     # the probe's put-back mechanics, on the grip the worst-case physics picks (the default before 12-10): the
     # best guess picks a firmer family that the forced slip below doesn't move
     monkeypatch.setenv("ROPLAY_FAIL_SAFE_PHYSICS", "1")

@@ -102,7 +102,11 @@ def test_the_pick_squeezes_by_the_item_and_drops_it_low_in_the_bin():
     pk = out["pick"]["data"]
     assert pk["squeeze"]["rigidity"] == "rigid" and pk["squeeze"]["mass_kg"] == pytest.approx(0.08, abs=1e-3)
     steps = [e for e in out["grasp_log"] if e["kind"] == "grasp_steps"][-1]
-    assert steps["squeeze_m"] == pytest.approx(pk["squeeze"]["depth_m"], abs=1e-4)
+    if pk["squeeze"].get("effort") is not None:  # effort mode (default, 12-14): squeezed to the item's effort
+        assert steps["squeeze_effort"] == pytest.approx(pk["squeeze"]["effort"], abs=1e-3)
+        assert steps["efforts"] and steps["efforts"][-1][1] >= 0.9 * pk["squeeze"]["effort"]
+    else:
+        assert steps["squeeze_m"] == pytest.approx(pk["squeeze"]["depth_m"], abs=1e-4)
     dr = out["drop"]["data"]
     b = r.venue.bin
     floor = float(r.d.body("bin").xpos[2]) + b.wall
