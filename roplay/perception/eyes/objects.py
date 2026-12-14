@@ -679,6 +679,13 @@ def fit_shape(p: np.ndarray, surface_z: float, eye: Optional[np.ndarray] = None,
         sq = fit_superquadric(p, surface_z, top, eye, yaw0=_rect_yaw(top_xy) if outline == "box" else None)
         if sq is not None:
             fits["superquadric"] = round(float(sq["fit_rms"]), 5)
+    # A superquadric wider than the footprint the points cover is the corner-on box again (DIAGONAL, as the cylinder's
+    # veto above): the mirror completion took the diagonal of a cube seen corner-on for a side (12-11 mat, L03: the
+    # 5.6 cm cube at 0.92 m a 5.7 x 7.2 superquadric at 2.4 mm against the 5.6 x 5.6 box's 3.2; the 12-12 robot cube a
+    # rounded 64-77 mm shape). The box's rectangle holds the points, so a shape past 1.15 x its longer side isn't them
+    if sq is not None and "box" in tried and max(sq["extents"][:2]) > DIAGONAL * max(tried["box"]["extents"][:2]):
+        fits["superquadric_vetoed"] = fits.pop("superquadric", None)
+        sq = None
     if choose_superquadric(sq, min(surf_rms.values(), default=None), tol):
         res = dict(shape="superquadric", pose=sq["pose"], extents=sq["extents"], rms=sq["fit_rms"], roundness=sq["roundness"])
     elif kind is not None:
