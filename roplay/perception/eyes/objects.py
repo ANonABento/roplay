@@ -1222,8 +1222,13 @@ TIE = 0.15  # two candidates closer than this in score: ask, don't guess
 LINKS = {"on", "at", "to", "in", "of", "side", "hand", "most"}  # 'the can on the right', 'on the left-hand side': no noun
 
 
+COMMAND_WORDS = {"pick", "up", "grab", "take", "get", "give", "bring", "fetch", "me", "you", "could", "would"}
+#  'pick that up', 'grab the cup', 'bring me the can': the asking, not the thing (SAM 3 was asked for "pick up")
+
+
 def _words(phrase: str) -> List[str]:
-    return [w for w in re.findall(r"[a-z']+", phrase.lower()) if w not in ("the", "a", "an", "please")]
+    return [w for w in re.findall(r"[a-z']+", phrase.lower()) if w not in ("the", "a", "an", "please")
+            and w not in COMMAND_WORDS]
 
 
 def _noun(words: List[str]) -> Tuple[Optional[str], str]:
@@ -1293,8 +1298,13 @@ def find(ov: ObjectView, seg: Segmenter, phrase: str, allow_new: bool = False, v
                     scored[o.oid] = (m.score * 0.9, f"'{noun}' {m.score:.2f}, {why}")
                 mark_occlusions(ov.objects, ov.scene.T_color[:3, 3])  # a new object may hide, or be hidden
         cands = [ov.get(k) for k in scored]
-        if not cands and far:  # nothing within reach is it, something past it is: "I see it, it's too far" (no pick)
-            return [_far_hit(ov, max(far, key=far.get), far, noun)]
+        near_best = max((v[0] for v in scored.values()), default=0.0)
+        if far and (not cands or max(far.values()) - TIE > near_best):
+            # nothing within reach is it, something past it is: "I see it, it's too far" (no pick). Also when the
+            # words fit a thing out of reach clearly better than anything within reach (a cup 0.88 far vs a sock
+            # roll 0.42 near): the near one is a lookalike, not what was named. Every far match within TIE of the
+            # best comes back (several cans out of reach: the caller still answers "too far", never picks)
+            return _far_hits(ov, far, noun)
         if not cands and vlm is not None and not sup:
             # a name the text head doesn't know (a toy mushroom, a sock roll): the VLM picks a number
             return _vlm_named(ov, vlm, phrase, noun)
@@ -1349,7 +1359,14 @@ def _vlm_named(ov: ObjectView, vlm, phrase: str, noun: str) -> List[Hit]:
     beyond = [o for o, why in getattr(ov, "scenery", None) or []
               if why == "out of reach" and o.mask is not None and o.mask.any()]
     hits = choose(ov, vlm, phrase, beyond) if beyond else []
-    return [_far_hit(ov, hits[0].oid, {hits[0].oid: hits[0].score}, noun)] if hits else []
+    return _far_hits(ov, {h.oid: h.score for h in hits}, noun) if hits else []
+
+
+def _far_hits(ov: ObjectView, far: Dict[str, float], noun: str) -> List[Hit]:
+    """The far hits for the things out of reach the words name ({oid: score}): every one within TIE of the best,
+    best first (one thing: one hit, as before; two cans out of reach: both, so the grade / the caller sees a tie)."""
+    top = max(far.values())
+    return [_far_hit(ov, k, far, noun) for k in sorted(far, key=lambda k: -far[k]) if far[k] >= top - TIE]
 
 
 def _far_hit(ov: ObjectView, oid: str, far: Dict[str, float], noun: str) -> Hit:
