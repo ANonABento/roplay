@@ -1,5 +1,8 @@
-/* Library -> Skills: every skill once (left), shown in the console's 3-D view (middle), its settings and what happened
-   (right). Picking a skill plays it at once, in real time: a gesture's saved tape when the settings are the saved ones
+/* Library -> Skills (Skills v2, plan M6): every skill once (left, with its status matrix row: the robot's newest
+   rehearsal, its last play), shown in the console's 3-D view (middle), its status for the robot now, its settings and
+   what happened (right). The settings start as WHAT THE ROBOT USES NOW (logic.ts robotDefaults: its speed setting, from
+   where it stands, its latest look); changing one (under Advanced) marks it "custom: not what the session uses".
+   Picking a skill plays it at once, in real time: a gesture's saved tape when the settings are the saved ones
    (the empty space, the speed it was saved at, its default parameters, no box), else a twin run, started by itself a
    moment after the last change (the space, the speed, a parameter, a box) and kept by its settings, so going back is
    instant. Until a twin run of exactly these settings has finished, a gesture's view is a PREVIEW that follows the
@@ -10,13 +13,14 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { feed } from '../../../lib/feed'
 import { useJson } from '../../../lib/http'
 import { send } from '../../../lib/link'
-import { useStore } from '../../../lib/store'
+import { goTo, useStore } from '../../../lib/store'
+import { contactView } from '../../../lib/settings'
 import { robotView } from '../../../lib/robot3d'
 import { useWant } from '../../../ui/util'
-import { BENCH, PLAY_POLL_MS, RUN_POLL_MS, postJson, type Catalog, type Entry, type Frames, type PlayState, type RunView, type SceneMsg, type SkillDetail, type Tape } from './api'
+import { BENCH, PLAY_POLL_MS, RUN_POLL_MS, STATUS_POLL_MS, postJson, type Catalog, type Entry, type Frames, type PlayState, type RunView, type SceneMsg, type SkillDetail, type Tape } from './api'
 import { bench3, Player } from './benchview'
-import { CHIPS, boxNames, chipCount, chipOf, defaults, filterEntries, fmt, freeName, isSavedTape, limitedBy, liveJoints, pairNames, rateText, retimeFrames, sameButSpeed, specKey, specOf, type Chip, type Settings } from './logic'
-import { AboutBox, Obstacles, OutcomeBox, ParamsBox, PlayBox, SpaceBox, SpeedBox, toneOf, type Shown } from './Panels'
+import { CHIPS, boxNames, chipCount, chipOf, customOf, filterEntries, fmt, freeName, isSavedTape, limitedBy, liveJoints, pairNames, playCell, rateText, retimeFrames, robotCell, robotDefaults, sameButSpeed, specKey, specOf, type BenchStatus, type Cell, type Chip, type Settings } from './logic'
+import { AboutBox, Obstacles, OutcomeBox, ParamsBox, PlayBox, SpaceBox, SpeedBox, StatusBox, toneOf, type Shown, type StatusLine } from './Panels'
 
 const SETTLE_MS = 600             // a twin run starts this long after the last change of a setting
 const TAPE_BASE = [0, 0, 0, 1, 0, 0, 0]  // a saved tape has no twin: no scene bodies to place (x y z qw qx qy qz)
@@ -38,11 +42,16 @@ const showRun = (skill: string | null, x: Slot): Showing => ({ skill, id: x.view
 const tapeScene = (t: Tape): SceneMsg => ({ bodies: [], names: t.names, q0: t.q0, base: TAPE_BASE, items: [], start: { pose: 'tape' } })
 
 /* ---- the list ---------------------------------------------------------------------------------------------- */
-function EntryRow({ e, on, pick }: { e: Entry; on: boolean; pick: () => void }) {
+/** One skill's row of the status matrix: the robot (newest rehearsal), its last play. */
+export interface MatrixRow { robot: Cell; play: Cell }
+function EntryRow({ e, on, pick, m }: { e: Entry; on: boolean; pick: () => void; m?: MatrixRow }) {
   const v = e.versions[0], chip = chipOf(e)
-  return <button className={'bz-job bz-bench-skill' + (on ? ' on' : '')} onClick={pick} title={e.error || e.summary} aria-pressed={on}>
+  return <button className={'bz-job bz-bench-skill' + (on ? ' on' : '')} onClick={pick} title={e.error || e.summary} aria-pressed={on} data-skill={e.name}>
     <span className="bz-job-top"><b>{e.name}</b>{e.brain && <span className="bz-pill ok" title={`The brain can call it (${e.tool})`}>brain</span>}</span>
     <span className="bz-job-req">{e.summary}</span>
+    {m && e.twin && <span className="bz-bench-status" data-matrix={e.name}>
+      <span className={m.robot.level} title={'Robot: ' + m.robot.title}>robot {m.robot.text}</span>
+      {m.play.level !== 'none' && <span className={m.play.level} title={'Last play: ' + m.play.title}>· {m.play.text}</span>}</span>}
     <span className="bz-bench-facts">
       <span className={'bz-k-' + chip}>{KIND_WORDS[chip]}</span>
       {e.error ? <span className="bad">does not load</span> : e.twin ? null : <span className="quiet">no twin run</span>}
@@ -53,7 +62,7 @@ function EntryRow({ e, on, pick }: { e: Entry; on: boolean; pick: () => void }) 
   </button>
 }
 
-function SkillList({ entries, picked, pick }: { entries: Entry[]; picked: string | null; pick: (id: string) => void }) {
+function SkillList({ entries, picked, pick, matrix }: { entries: Entry[]; picked: string | null; pick: (id: string) => void; matrix: (e: Entry) => MatrixRow | undefined }) {
   const [chip, setChip] = useState<Chip>('all'), [q, setQ] = useState('')
   const shown = filterEntries(entries, chip, q)
   return <aside className="bz-side bz-bench-list" aria-label="Skills">
@@ -61,7 +70,7 @@ function SkillList({ entries, picked, pick }: { entries: Entry[]; picked: string
       <button key={c} role="tab" aria-selected={chip === c} className={'bz-chip' + (chip === c ? ' on' : '')} title={title} onClick={() => setChip(c)}>
         {label}<small>{chipCount(entries, c)}</small></button>)}</div>
     <input className="bz-search" type="search" placeholder="Filter" value={q} onChange={e => setQ(e.target.value)} aria-label="Filter the skills" />
-    {shown.map(e => <EntryRow key={e.id} e={e} on={picked === e.id} pick={() => pick(e.id)} />)}
+    {shown.map(e => <EntryRow key={e.id} e={e} on={picked === e.id} pick={() => pick(e.id)} m={matrix(e)} />)}
     {!shown.length && <p className="hint bz-empty">No skill matches.</p>}
   </aside>
 }
@@ -95,6 +104,16 @@ export function Skills({ initial }: { initial?: string | null }) {
   const playingNow = !!(prog && PLAYING.includes(prog.state) && Date.now() / 1000 - prog.at < PROGRESS_STALE_S) || /^playing /.test(homing || '')
   useWant(() => ({ hz: playingNow ? LIVE_HZ : JOINTS_HZ }), [playingNow])
   const live = liveJoints(feed.names, feed.q)
+  const liveRef = useRef(live)
+  liveRef.current = live
+  const status = useJson<BenchStatus>(BENCH.status, STATUS_POLL_MS)
+  const contact = useStore(x => ((x.health.robot || {}) as any).power?.contact), contactInfo = useStore(x => x.setup.contact as any)
+  const matrix = useCallback((e: Entry): MatrixRow | undefined => {
+    const st = status.data
+    if (!st) return undefined
+    const id = e.skill || e.id
+    return { robot: robotCell(st.skills[id]?.rehearsal, st.now, st.max_age_s), play: playCell(st.plays[e.name], st.now) }
+  }, [status.data])
 
   // the view: the console's one renderer, solo while the viewer is open
   useEffect(() => {
@@ -104,11 +123,16 @@ export function Skills({ initial }: { initial?: string | null }) {
   }, [player])
   useEffect(() => { if (model) robotView.load(model).then(() => { bench3.home(); robotView.markDirty() }) }, [model])
 
-  // a new skill (or version): its starting settings
+  // a new skill (or version): its starting settings are what the robot uses now (M6)
   useEffect(() => {
     if (!skill || !cat.data) { setS(null); return }
-    setS(defaults(skill, cat.data.speed)); pickBox(null); setErr(null)
+    setS(robotDefaults(skill, cat.data.speed, cat.data.scenes, liveRef.current)); pickBox(null); setErr(null)
   }, [skill, cat.data])
+  // from where the robot stands: its joints, taken once, when the feed first has them
+  useEffect(() => { if (s?.start === 'robot' && !s.joints && live) set({ joints: live }) }, [s?.start, !!s?.joints, !!live])  // eslint-disable-line react-hooks/exhaustive-deps
+  const robotNow = useMemo(() => skill && cat.data && s ? { ...robotDefaults(skill, cat.data.speed, cat.data.scenes, s.joints || null) } : null, [skill, cat.data, s])
+  const custom = s && robotNow ? customOf(s, robotNow) : []
+  const backToRobot = () => skill && cat.data && setS(robotDefaults(skill, cat.data.speed, cat.data.scenes, liveRef.current))
 
   const spec = useMemo(() => skill && cat.data && s ? specOf(skill, cat.data.scenes, s) : null, [skill, cat.data, s])
   const key = specKey(spec)
@@ -222,8 +246,23 @@ export function Skills({ initial }: { initial?: string | null }) {
   const label = view?.preview ? `preview at ${fmt(speedNow, 2)} rad/s · not rehearsed${shown.kind === 'running' ? ' · rehearsing in the twin…' : ''}`
     : shown.kind === 'running' ? 'running in the twin…' : shown.kind === 'tape' ? 'saved tape' : shown.kind === 'run' ? 'twin run'
       : shown.kind === 'none' && entry && !entry.twin ? 'no twin run for this skill yet' : ''
+  // this skill's status for the robot now (M6): this settings' checks when rehearsed, else the newest rehearsal on disk
+  const stRow = entry && status.data ? matrix(entry) : undefined
+  const failed = play.data?.checks.find(c => !c.ok)
+  const cv = contactView(contact, contactInfo)
+  const statusLines: StatusLine[] = !entry || !entry.twin ? [] : [
+    { k: 'rehearsed', cell: done && play.data ? { level: failed && ['rehearsed', 'passed', 'robot caps', 'from here'].includes(failed.name) ? 'warn' : 'ok',
+        text: failed && ['rehearsed', 'passed', 'robot caps', 'from here'].includes(failed.name) ? `${failed.name}: ${failed.why}` : 'these settings, passed, fresh',
+        title: 'The twin rehearsal Play on robot asks for' }
+      : stRow?.robot || { level: 'none', text: '—', title: '' },
+      fix: custom.length ? { label: 'use what the robot uses', act: backToRobot } : undefined },
+    { k: 'speed', cell: { level: 'ok', text: cat.data?.speed.mode ? `${cat.data.speed.mode} · ${fmt(cat.data.speed.robot, 2)} rad/s` : '—', title: 'The console\'s speed setting: what the robot runs at' },
+      fix: { label: 'change', act: () => goTo('robot/settings/speed') } },
+    { k: 'contact', cell: { level: cv.level === 'ok' ? 'ok' : 'warn', text: cv.text, title: cv.title }, fix: cv.level === 'ok' ? undefined : { label: 'Robot → Settings', act: () => goTo('robot/settings/contact') } },
+    ...(stRow && stRow.play.level !== 'none' ? [{ k: 'last play', cell: stRow.play }] : []),
+  ]
   return <div className="bz-body bz-bench">
-    <SkillList entries={entries} picked={entryId} pick={setEntryId} />
+    <SkillList entries={entries} picked={entryId} pick={setEntryId} matrix={matrix} />
     <div className="bz-bench-mid">
       <div className="bz-bench-view" ref={host} onDoubleClick={() => bench3.home()}>
         {!robotView.model && <div className="wmsg">{model ? 'Loading the robot model…' : 'Waiting for the console…'}</div>}
@@ -247,15 +286,19 @@ export function Skills({ initial }: { initial?: string | null }) {
       {!entry ? <p className="hint">{cat.err || 'Loading the skills…'}</p> : <>
         <header className="bz-bench-title"><div><small>{KIND_WORDS[chipOf(entry)]}{entry.brain ? ' · the brain can call it' : ''}</small><h3>{entry.name}</h3></div></header>
         {entry.summary && <p className="bz-reason">{entry.summary}</p>}
+        {statusLines.length > 0 && <StatusBox lines={statusLines} />}
         <OutcomeBox shown={shown} onTwin={tapeNow ? () => setTwinFor(x => new Set(x).add(key)) : undefined} />
         {skill && s && cat.data && <>
-          <SpaceBox kind={skill.kind === 'gesture' ? 'gesture' : 'action'} scenes={cat.data.scenes} s={s} set={set} live={live} />
-          <SpeedBox skill={skill} scale={cat.data.speed} s={s} set={set} />
-          <ParamsBox skill={skill} s={s} set={set} />
           <PlayBox play={play.data} why={playWhy} lost={lost} onPlay={() => done && spec && send({ cmd: 'skill_play', run: done.view.id, spec })}
-            live={playingNow ? `Playing on the robot${prog ? `: ${prog.state}, ${fmt(prog.t_plan, 1)} of ${fmt(prog.duration_s, 1)} s planned` : ''}. The view is the real robot; the ghost is the twin's plan. PAUSE / STOP as always.` : null}
-            onClear={skill.kind === 'gesture' ? (who, ok) => done && spec && send({ cmd: 'skill_clear', run: done.view.id, spec, who, ok }) : undefined}
-            canClear={playWhy} />
+            live={playingNow ? `Playing on the robot${prog ? `: ${prog.state}, ${fmt(prog.t_plan, 1)} of ${fmt(prog.duration_s, 1)} s planned` : ''}. The view is the real robot; the ghost is the twin's plan. PAUSE / STOP as always.` : null} />
+          <p className={'bz-reason bz-bench-custom' + (custom.length ? ' warn' : '')} data-custom={custom.length ? 'yes' : 'no'}>{custom.length
+            ? <>custom: not what the session uses ({custom.join(', ')}) <button className="bz-link" onClick={backToRobot}>back to what the robot uses</button></>
+            : <span className="hint">What the robot uses now: {cat.data.speed.mode || 'its'} speed {fmt(cat.data.speed.robot, 2)} rad/s{skill.kind === 'gesture' ? ', from where it stands' : ''}, {s.space === 'around' ? 'its latest look' : 'the empty space (no look yet)'}.</span>}</p>
+          <details className="bz-bench-adv" open={custom.length > 0}><summary>Advanced: space, speed, parameters</summary>
+            <SpaceBox kind={skill.kind === 'gesture' ? 'gesture' : 'action'} scenes={cat.data.scenes} s={s} set={set} live={live} />
+            <SpeedBox skill={skill} scale={cat.data.speed} s={s} set={set} />
+            <ParamsBox skill={skill} s={s} set={set} />
+          </details>
         </>}
         <AboutBox entry={entry} version={skillId} pickVersion={setVersion} open={id => setEntryId(entries.find(e => e.id === id || e.name === id)?.id || entryId)} />
       </>}

@@ -8,6 +8,7 @@
     .venv/bin/python scripts/console_ui_check.py --faults     # robot faults: chip, toast, ack, shelve, vendor log (M3)
     .venv/bin/python scripts/console_ui_check.py --clear      # ... then the guided Clear fault and contact ON (M4)
     .venv/bin/python scripts/console_ui_check.py --session    # the Session stepper through every flow state (M5)
+    .venv/bin/python scripts/console_ui_check.py --skills     # Skills v2: robot defaults, custom, status matrix, hold to play (M6)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -596,6 +597,102 @@ async def check_session(port: int, cdp: int, out: str) -> list:
     return problems
 
 
+SKILLS_STATE = r"""(() => ({
+  status: [...document.querySelectorAll('.bz-bench-panel .bz-bench-box')].find(b => b.querySelector('h4')?.textContent.startsWith('STATUS'))?.innerText || null,
+  custom: document.querySelector('[data-custom]')?.dataset.custom || null,
+  customText: document.querySelector('[data-custom]')?.textContent || '',
+  play: document.querySelector('[data-play=robot]')?.getAttribute('aria-disabled') || null,
+  tick: !!document.querySelector('.bz-bench-tools input[type=checkbox]'),
+  clear: [...document.querySelectorAll('.bz-bench-panel button')].some(b => /Clear for the robot|Take back/.test(b.textContent)),
+  matrix: [...document.querySelectorAll('[data-matrix]')].map(m => m.dataset.matrix + ': ' + m.textContent),
+  state: document.querySelector('.bz-bench-state')?.textContent || '',
+}))()"""
+
+
+# a gesture's detail as /bench/skill answers it, for a desk where the twin model can't be built (the detail needs it):
+# the page's own logic (what the robot uses now, custom, the hold) is what --skills checks; the server side is pytest's
+SKILL_FIXTURE = r"""(() => { const real = window.fetch; window.fetch = async (u, o) => {
+  const url = String(u); const m = url.match(/\/bench\/skill\/(.+)$/);
+  if (!m) return real(u, o);
+  const r = await real(u, o); if (r.ok) return r;
+  const id = decodeURIComponent(m[1]);
+  const info = { joints: ['idx21_arm_l_joint1'], peaks: { vel: [0.2], acc: 0.4, link: 0.1 }, time_scale: 1, duration_s: 4,
+    tape_class: 'near', classes: [], robot_class: 'near', saved_speed_rad_s: 0.3, track_limit_rad_s: {} };
+  return new Response(JSON.stringify({ id, name: id.split('/').pop(), source: 'fixture', file: '', kind: 'gesture', group: 'gestures',
+    runnable: true, error: null, params: {}, speed_info: info }), { status: 200, headers: { 'Content-Type': 'application/json' } }) } })()"""
+
+
+def seed_rehearsal(data: str, skill: str, name: str) -> None:
+    """A finished, passing twin rehearsal of `skill` as the bench keeps it on disk (bench.py save_run)."""
+    import uuid
+
+    d = os.path.join(data, "bench", "runs")
+    os.makedirs(d, exist_ok=True)
+    rid = uuid.uuid4().hex[:12]
+    meta = {"id": rid, "mode": "run", "spec": {"skill": skill, "scene": "open", "start": "robot", "speed_class": "near"},
+            "key": "uicheck", "file": None, "digest": None, "state": "done", "progress": {},
+            "result": {"verdict": "pass", "ran": True, "name": name, "kind": "gesture", "timing": {}},
+            "error": None, "started": time.time() - 30, "ended": time.time() - 20, "plan": None}
+    with open(os.path.join(d, rid + ".json"), "w") as f:
+        json.dump(meta, f)
+    with open(os.path.join(d, rid + ".frames.json"), "w") as f:
+        json.dump({"scene": None, "frames": {"time": [], "q": [], "base": [], "b": []}}, f)
+
+
+async def check_skills(port: int, cdp: int, out: str, restart=None, data: str = "") -> list:
+    """M6 on the fake console: the first skill opens at what the robot uses now (no 'custom'), with its status box; Play
+    is a 1 s hold (no tick, no clear step); a speed change marks it custom and 'back' undoes it. Then a rehearsal kept on
+    disk is seeded, the console RESTARTED, and the list's matrix row must show it (rehearsals persist)."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await c.call("Page.enable")
+            r = await c.call("Page.addScriptToEvaluateOnNewDocument", source=SKILL_FIXTURE)
+            if "error" in r:
+                print("fixture not installed:", r["error"])
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#skills")
+            v, _ = await c.until(SKILLS_STATE, lambda v: v and v.get("status") and v.get("custom"), 60, 0.5)
+            if not v or not v.get("custom"):
+                print("fetch:", (await c.ev("String(window.fetch).slice(0, 60)")), "| what happened:",
+                      (await c.ev("document.querySelector('.bz-bench-panel')?.innerText.slice(0, 400)")))
+            want(v and v.get("status"), "the status box for the robot now", (v or {}).get("status"))
+            want(v and v.get("custom") == "no", "it opens at what the robot uses now", (v or {}).get("customText"))
+            want(v and not v.get("tick") and not v.get("clear"), "no 'space is clear' tick, no clear step", v)
+            want(v and v.get("play") is not None, "Play on robot is a hold button (blocked until every check passes)", (v or {}).get("play"))
+            await c.shot(f"skills_robot_defaults_{w}x{h}")
+            await c.ev("document.querySelector('.bz-bench-adv').open = true")
+            await c.ev("""(() => { const r = document.querySelector('.bz-bench-speed input[type=range]'); if (!r) return;
+              const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(r, String(+r.min + 0.1));
+              r.dispatchEvent(new Event('input', { bubbles: true })) })()""")
+            v, _ = await c.until(SKILLS_STATE, lambda v: v.get("custom") == "yes", 3)
+            want(v.get("custom") == "yes" and "speed" in v.get("customText", ""), "a speed change: custom, not what the session uses", v.get("customText"))
+            await c.shot(f"skills_custom_{w}x{h}")
+            await c.click("document.querySelector('[data-custom] .bz-link')")
+            v, _ = await c.until(SKILLS_STATE, lambda v: v.get("custom") == "no", 3)
+            want(v.get("custom") == "no", "back to what the robot uses", v.get("customText"))
+            if restart is not None:
+                cat = await (await s.get(f"http://127.0.0.1:{port}/bench/skills")).json()
+                e = next(x for x in cat["entries"] if x.get("twin") and x["kind"] == "gesture")
+                seed_rehearsal(data, e["skill"] or e["id"], e["name"])
+                restart()
+                await c.call("Page.reload")
+                v, dt = await c.until(SKILLS_STATE, lambda v: any(m.startswith(e["name"] + ": robot passed") for m in v.get("matrix") or []), 60, 0.5)
+                want(dt is not None, "a rehearsal kept on disk shows in the matrix after a console restart",
+                     [m for m in v.get("matrix") or [] if m.startswith(e["name"])])
+                await c.shot(f"skills_matrix_{w}x{h}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -606,6 +703,7 @@ def main() -> int:
     ap.add_argument("--faults", action="store_true", help="faults: red chip in 1 s, ack, shelve, the vendor log (M3)")
     ap.add_argument("--clear", action="store_true", help="--faults, then the guided Clear fault and contact on (M4)")
     ap.add_argument("--session", action="store_true", help="the Session stepper through every flow state (M5, --fake-voice)")
+    ap.add_argument("--skills", action="store_true", help="Skills v2: robot defaults, custom, status matrix, hold to play (M6)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -624,15 +722,23 @@ def main() -> int:
     if a.session:  # a fake voice process walks Start session's steps, failing once at the arm (a retry passes)
         cmd.append("--fake-voice")
         env["ROPLAY_FAKE_VOICE_FAIL"] = "arm:1"
-    con = subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd], env=env,
-                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    start = lambda: subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd],  # noqa: E731
+                                     env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    con = start()
+
+    def restart() -> None:  # the same console (port, data, gate dir) started again: what survives a restart
+        nonlocal con
+        con.terminate()
+        con.wait(5)
+        con = start()
+        wait_http(f"http://127.0.0.1:{port}/")
     chrome = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={cdp}", f"--user-data-dir={tmp}/chrome",
                                "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "about:blank"],
                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
+        problems = asyncio.run(check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
                                else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()

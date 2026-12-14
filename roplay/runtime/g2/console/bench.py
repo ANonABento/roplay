@@ -11,6 +11,14 @@
     GET  /bench/runs/{id}?from=N       its state, its scene, its frames from N on (they come as the twin runs), result
     POST /bench/runs/{id}/stop         end it
     GET  /bench/play/{id}              may that rehearsed run be played on the robot now: every check, ok or why not
+    GET  /bench/status                 the status matrix (plan M6): per skill, its newest finished rehearsal (verdict, speed,
+                                       from where, age) and its last robot play
+
+**Rehearsals persist** (plan M6, user Q25): a finished run is written to $ROPLAY_DATA/bench/runs/ (<id>.json: the run
+without its frames; <id>.frames.json: its scene and frames) and read back when the console starts, so "rehearsed" and
+the page's cache survive a restart. A run still counts only for the same spec on the same manifest bytes, and Play's
+`rehearsed` check still wants it at most REHEARSAL_MAX_AGE_S old. The newest KEEP_DISK are kept. Robot plays are
+appended to $ROPLAY_DATA/bench/plays.jsonl (the matrix's "last play").
 
 Every twin run and catalog read is a subprocess (`python -m roplay.factory.bench.run`, roplay/factory/bench): no
 MuJoCo, no planner and no heavy import in this process, whose event loop reads the safety socket's heartbeats.
@@ -86,6 +94,10 @@ CLEARANCES = "clearances.jsonl"  # $ROPLAY_DATA/bench/: every clearance given or
 WHO_MAX = 40  # characters of the name a clearance is logged under
 FROM_HERE = ("robot", "look")  # spec.LIVE, spec.AT_LOOK: the starts that are where the robot stood
 OPERATOR_ENV = "ROPLAY_OPERATOR_ONLY"  # (roplay.robot.speed_policy.OPERATOR_ENV) the player's speed, as a session's
+STORE = "runs"  # $ROPLAY_DATA/bench/runs/: finished runs (module doc)
+KEEP_DISK = 48  # finished runs kept on disk (a 100 s gesture's frames ~1 MB: ~50 MB at most)
+PLAYS = "plays.jsonl"  # $ROPLAY_DATA/bench/: one line per robot play
+META_KEYS = ("id", "mode", "spec", "key", "file", "digest", "state", "progress", "result", "error", "started", "ended", "plan")
 
 
 class Run:
@@ -106,6 +118,32 @@ class Run:
         self.started, self.ended = time.time(), None
         self.proc: Optional[asyncio.subprocess.Process] = None
         self.plan: Optional[Dict[str, Any]] = None  # a gesture's commanded ticks (run.py plan_of): the player's, not the page's
+        self.frames_file: Optional[str] = None  # a run read back from disk: its scene and frames, read on first view
+
+    def meta(self) -> Dict[str, Any]:
+        """The run as it is kept on disk, without its scene and frames."""
+        return {k: getattr(self, k) for k in META_KEYS}
+
+    @classmethod
+    def from_disk(cls, meta: Dict[str, Any], frames_file: str) -> "Run":
+        r = cls(str(meta.get("mode") or "run"), meta.get("spec") or {})
+        for k in META_KEYS:
+            if k in meta:
+                setattr(r, k, meta[k])
+        r.frames_file = frames_file
+        return r
+
+    def load_frames(self) -> None:
+        """A run read back from disk: its scene and frames (a file read: off the event loop)."""
+        if self.frames_file is None:
+            return
+        try:
+            with open(self.frames_file) as f:
+                d = json.load(f)
+            self.scene, self.frames = d.get("scene"), {k: d.get("frames", {}).get(k) or [] for k in self.frames}
+        except (OSError, ValueError):
+            self.error = self.error or "its frames on disk could not be read"
+        self.frames_file = None
 
     def take(self, msg: Dict[str, Any]) -> None:
         t = msg.get("t")
@@ -240,6 +278,90 @@ class Bench:
         self.skill_cmd = os.environ.get(SKILL_CMD_ENV, "").strip()
         self._query: Optional[asyncio.Lock] = None
         self.last_play: Optional[Dict[str, Any]] = None
+        self.plays: Dict[str, Dict[str, Any]] = {}  # skill name -> its last robot play (plays.jsonl)
+        self.load_disk()
+
+    # --- what persists (module doc) -----------------------------------------------------------------------------
+    def store(self) -> Optional[str]:
+        """Where finished runs are kept; None for a console with no data folder (nothing persists, nothing is read)."""
+        data = getattr(self.c, "data", None)
+        return os.path.join(str(data), "bench", STORE) if isinstance(data, str) and data else None
+
+    def load_disk(self) -> None:
+        """The newest KEEP_RUNS finished runs (their frames stay on disk until viewed) and every skill's last play.
+        Once, when the console starts (before it serves)."""
+        d = self.store()
+        if d is None:
+            return
+        metas = []
+        try:
+            names = [n for n in os.listdir(d) if n.endswith(".json") and not n.endswith(".frames.json")]
+        except OSError:
+            names = []
+        for n in names:
+            try:
+                with open(os.path.join(d, n)) as f:
+                    m = json.load(f)
+            except (OSError, ValueError):
+                continue
+            if isinstance(m, dict) and m.get("state") == "done" and m.get("id"):
+                metas.append(m)
+        for m in sorted(metas, key=lambda m: m.get("ended") or 0)[-KEEP_RUNS:]:
+            self.runs[m["id"]] = Run.from_disk(m, os.path.join(d, f"{m['id']}.frames.json"))
+        try:
+            with open(os.path.join(os.path.dirname(d), PLAYS)) as f:
+                for ln in f:
+                    try:
+                        e = json.loads(ln)
+                    except ValueError:
+                        continue
+                    if isinstance(e, dict) and e.get("skill"):
+                        self.plays[str(e["skill"])] = e
+        except OSError:
+            pass
+        if self.plays:
+            self.last_play = max(self.plays.values(), key=lambda e: e.get("at") or 0)
+
+    @staticmethod
+    def _write(path: str, data: Any) -> None:
+        tmp = f"{path}.{os.getpid()}.tmp"
+        with open(tmp, "w") as f:
+            json.dump(data, f, separators=(",", ":"), default=str)
+        os.replace(tmp, path)
+
+    def save_run(self, run: Run, frames: bool = True) -> None:
+        """A finished run to disk (a file write: off the event loop), the oldest past KEEP_DISK removed."""
+        d = self.store()
+        if d is None:
+            return
+        try:
+            os.makedirs(d, exist_ok=True)
+            if frames:
+                self._write(os.path.join(d, f"{run.id}.frames.json"), {"scene": run.scene, "frames": run.frames})
+            self._write(os.path.join(d, f"{run.id}.json"), run.meta())
+            metas = sorted((os.path.getmtime(os.path.join(d, n)), n[:-5]) for n in os.listdir(d)
+                           if n.endswith(".json") and not n.endswith(".frames.json") and n[:-5] != run.id)
+            for _, rid in metas[:max(0, len(metas) + 1 - KEEP_DISK)]:  # (+1: the run just saved always stays)
+                for suffix in (".json", ".frames.json"):
+                    try:
+                        os.unlink(os.path.join(d, rid + suffix))
+                    except OSError:
+                        pass
+        except OSError as e:
+            import logging
+
+            logging.getLogger("roplay.console").warning("bench run %s not saved: %r", run.id, e)
+
+    def save_play(self, entry: Dict[str, Any]) -> None:
+        if self.store() is None:
+            return
+        try:
+            path = os.path.join(os.path.dirname(self.store()), PLAYS)
+            os.makedirs(os.path.dirname(path), exist_ok=True)
+            with open(path, "a") as f:
+                f.write(json.dumps(entry, default=str) + "\n")
+        except OSError:
+            pass
 
     # --- subprocesses ---------------------------------------------------------------------------------------
     async def _spawn(self) -> asyncio.subprocess.Process:
@@ -336,6 +458,8 @@ class Bench:
                 if run.state == "error" and not run.error:
                     run.error = f"the bench run ended without a result (exit {run.proc.returncode})"
                 run.ended = time.time()
+            if run.state == "done":  # kept on disk: it survives a console restart (module doc)
+                await asyncio.get_running_loop().run_in_executor(None, self.save_run, run)
 
         t = asyncio.create_task(go())
         self.c.tasks.add(t)
@@ -467,7 +591,29 @@ class Bench:
             since = int(request.query.get("from", "0"))
         except ValueError:
             since = 0
-        return self._json(self._run(request).view(since))
+        run = self._run(request)
+        if run.frames_file is not None:  # read back from disk: its frames on first view, off the loop
+            await asyncio.get_running_loop().run_in_executor(None, run.load_frames)
+        return self._json(run.view(since))
+
+    def status(self) -> Dict[str, Any]:
+        """The status matrix's data (plan M6): per skill (its spec's id), the newest finished rehearsal and the last
+        robot play; ages from `now` (the page shows freshness apart from pass / fail)."""
+        out: Dict[str, Dict[str, Any]] = {}
+        for r in sorted((r for r in self.runs.values() if r.mode == "run" and r.state == "done"), key=lambda r: r.ended or 0):
+            res, sp = r.result or {}, r.spec or {}
+            out.setdefault(str(sp.get("skill")), {})["rehearsal"] = {
+                "id": r.id, "verdict": res.get("verdict"), "ran": bool(res.get("ran")), "ended": r.ended,
+                "name": res.get("name"), "speed_rad_s": self.run_speed(r), "speed_class": sp.get("speed_class"),
+                "from_here": sp.get("start") in FROM_HERE, "scene": sp.get("scene"),
+                "manifest_same": file_digest(r.file) == r.digest}
+        plays = {}
+        for name, e in self.plays.items():
+            plays[name] = {k: e.get(k) for k in ("ok", "why", "at", "speed_mode", "key")}
+        return {"skills": out, "plays": plays, "now": time.time(), "max_age_s": REHEARSAL_MAX_AGE_S}
+
+    async def status_h(self, request: web.Request) -> web.StreamResponse:
+        return self._json(await asyncio.get_running_loop().run_in_executor(None, self.status))
 
     async def stop_h(self, request: web.Request) -> web.StreamResponse:
         self._origin(request)
@@ -493,6 +639,7 @@ class Bench:
         app.router.add_get(f"{BENCH}/runs/{{id}}", self.run_h)
         app.router.add_post(f"{BENCH}/runs/{{id}}/stop", self.stop_h)
         app.router.add_get(f"{BENCH}/play/{{id}}", self.play_h)
+        app.router.add_get(f"{BENCH}/status", self.status_h)
 
     # --- the robot path -----------------------------------------------------------------------------------------
     def checks(self, run: Optional[Run], spec: Optional[Dict[str, Any]]) -> List[Dict[str, Any]]:
@@ -617,6 +764,8 @@ class Bench:
         for r in self.runs.values():  # the same skill, only real_ok changed: its rehearsals still stand
             if r.file == path and r.digest == before:
                 r.digest = after
+                if r.state == "done":
+                    self.save_run(r, frames=False)
         entry = {"at": time.time(), "when": at, "who": who, "peer": peer, "ok": bool(ok), "skill": run.spec.get("skill"),
                  "name": (run.result or {}).get("name"), "file": path, "run": run.id, "run_key": run.key,
                  "speed_rad_s": v, "link_m_s": link, "speed_mode": use["mode"], "spec": run.spec,
@@ -765,6 +914,8 @@ class Bench:
                 motion_gate.start("after a skill" + ("" if res.get("ok") else ": " + str(res.get("why"))))
         self.last_play = {**res, "skill": name, "run": run.id, "key": run.key, "at": time.time(), "speed_mode": use["mode"],
                           "speed_now": use}
+        self.plays[name] = self.last_play
+        await loop.run_in_executor(None, self.save_play, self.last_play)
         await c.send_all(c.note(f"SKILL {name}: {res.get('why')}", "info" if res.get("ok") else
                                 "error" if res.get("fatal") else "warn"))
         if not res.get("ok"):  # the player said no (or failed): a refusal every page sees, with its fix (plan g1)

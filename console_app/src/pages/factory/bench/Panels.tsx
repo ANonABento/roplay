@@ -1,11 +1,12 @@
 /* The skill viewer's right-hand panel and the obstacles over the 3-D view, one box per concern, the same shape each
-   (a heading, the controls, the numbers): what happened (one line, the numbers folded), the space, the speed (one
-   slider in rad/s), the skill's own parameters, Play on robot, and the skill's details (versions, gate, guards). */
-import { useState } from 'react'
+   (a heading, the controls, the numbers): the status for the robot now (M6: the matrix row of this skill), what
+   happened (one line, the numbers folded), the space, the speed (one slider in rad/s) and the skill's own parameters
+   (under Advanced: the defaults are what the robot uses), Play on robot (a 1 s hold: the hold is the confirmation, user
+   12-13 Q27; no clear step, Q29), and the skill's details (versions, gate, guards). */
 import { Seg } from '../../../ui/util'
-import { prefs } from '../../../lib/store'
+import { HoldButton } from '../../../ui/HoldButton'
 import type { Check, Entry, Obstacle, ParamDecl, PlayState, Result, Scenes, SkillDetail, SpeedScale, Version } from './api'
-import { LIMIT_WORDS, SPACES, clamp, fmt, latestLook, limitedBy, onRobot, outcomeLine, pairWords, rateText, shortVersion, type Settings, type Start, type Tone } from './logic'
+import { LIMIT_WORDS, SPACES, clamp, fmt, latestLook, limitedBy, onRobot, outcomeLine, pairWords, rateText, shortVersion, type Cell, type Settings, type Start, type Tone } from './logic'
 
 export function Box({ title, note, children, tone }: { title: string; note?: React.ReactNode; children: React.ReactNode; tone?: string }) {
   return <section className={'bz-block bz-bench-box' + (tone ? ' ' + tone : '')}>
@@ -144,17 +145,27 @@ function ParamRow({ name, d, v, set }: { name: string; d: ParamDecl; v: number; 
   </Row>
 }
 
+/* ---- the status for the robot now (M6: this skill's row of the matrix, one line per use) ---------------------- */
+export interface StatusLine { k: string; cell: Cell; fix?: { label: string; act: () => void } }
+export function StatusBox({ lines }: { lines: StatusLine[] }) {
+  const worst = lines.some(l => l.cell.level === 'bad') ? 'bad' : lines.some(l => l.cell.level === 'warn') ? 'warn' : undefined
+  return <Box title="STATUS FOR THE ROBOT NOW" tone={worst}>
+    <div className="bz-bench-rows">{lines.map(l => <Row key={l.k} k={l.k} title={l.cell.title}>
+      <span className={'bz-bench-cell ' + l.cell.level}>{l.cell.text}</span>
+      {l.fix && <> <button className="bz-link" onClick={l.fix.act}>{l.fix.label}</button></>}</Row>)}</div>
+  </Box>
+}
+
 /* ---- Play on robot -------------------------------------------------------------------------------------------- */
 const SPEED_WORDS: Record<string, string> = { near: 'near (people may be near)', operator: 'operator (only you, at the e-stop)' }
-export function PlayBox({ play, why, lost, onPlay, onClear, canClear, live }: { play: PlayState | null; why: string | null; lost: boolean
-  onPlay: () => void; onClear?: (who: string, ok: boolean) => void; canClear?: string | null; live?: string | null }) {
-  const [sure, setSure] = useState(false)
+export function PlayBox({ play, why, lost, onPlay, live }: { play: PlayState | null; why: string | null; lost: boolean
+  onPlay: () => void; live?: string | null }) {
   const checks: Check[] = [{ name: 'this page', ok: !why && !lost, why: lost ? 'the safety link is lost' : why || '' },
     ...(play?.checks || [{ name: 'rehearsed', ok: false, why: 'no finished twin run of these settings' }])]
   const bad = checks.find(c => !c.ok), ok = !bad
   const sp = play?.speed, last = play?.last
   return <Box title="PLAY ON ROBOT" tone={ok ? 'warn' : undefined} note={sp ? `${sp.mode} speed` : undefined}>
-    {sp && <p className={'hint' + (sp.mode === 'operator' ? ' warn' : '')} title="The console's speed setting (Setup): what the robot runs at">
+    {sp && <p className={'hint' + (sp.mode === 'operator' ? ' warn' : '')} title="The console's speed setting (Robot → Settings): what the robot runs at">
       Robot speed now: {SPEED_WORDS[sp.mode] || sp.mode}, joints up to {fmt(sp.cap_rad_s, 2)} rad/s, arm points under {fmt(sp.link_m_s, 2)} m/s
       {play?.rehearsed != null ? ` · rehearsed at ${fmt(play.rehearsed, 2)} rad/s` : ''}</p>}
     {live && <p className="bz-reason warn">{live}</p>}
@@ -163,38 +174,15 @@ export function PlayBox({ play, why, lost, onPlay, onClear, canClear, live }: { 
       <ul className="bz-bench-checks">{checks.map(c => <li key={c.name} className={c.ok ? 'ok' : 'bad'}><b>{c.ok ? '✓' : '✗'}</b> {c.name}{!c.ok && c.why && <span className="hint"> · {c.why}</span>}</li>)}</ul>
     </details>
     <div className="bz-bench-tools">
-      <label className="hint"><input type="checkbox" checked={sure} disabled={!ok} onChange={e => setSure(e.target.checked)} /> the space is clear and I am at the stop</label>
-      <button className="bz-bench-play" disabled={!ok || !sure} onClick={() => { setSure(false); onPlay() }}
-        title={ok ? 'Run exactly the twin run shown on the robot (the gate opens for it and closes after)' : 'Disabled: every check must pass'}>Play on robot</button>
+      <HoldButton className="bz-bench-play" data-play="robot" onFire={onPlay} blocked={ok ? null : bad!.why}
+        title="Hold 1 s: run exactly the twin run shown on the robot (the gate opens for it and closes after); the hold is the confirmation">Play on robot</HoldButton>
     </div>
     {last && <div className={'bz-reason ' + (last.ok ? '' : 'warn')}>Last: {last.skill}: {last.why}
       {(last.tracking?.arm || last.tracking?.head) && <span className="hint"> · tracking{last.tracking.arm ? ` arm ${fmt(last.tracking.arm.max_mrad, 0)} mrad (${last.tracking.arm.worst_joint})` : ''}
         {last.tracking.head ? ` head ${fmt(last.tracking.head.path_max_mrad, 0)} mrad off its path` : ''}</span>}
       {last.speed_mode && <span className="hint"> · at {last.speed_mode} speed</span>}
       {last.record && <span className="hint mono" title="The playback record on the robot: commanded vs measured joints"> · {last.record.split('/').pop()}</span>}</div>}
-    {onClear && <ClearBox play={play} onClear={onClear} canClear={canClear || null} />}
   </Box>
-}
-
-/** Clearing a gesture for the robot (its manifest's real_ok), after watching its twin run: who, logged with the time
- *  and the speed of the run watched (console/bench.py skill_clear). */
-function ClearBox({ play, onClear, canClear }: { play: PlayState | null; onClear: (who: string, ok: boolean) => void; canClear: string | null }) {
-  const [who, setWho] = useState<string>(() => prefs.get('bench_who', ''))
-  const cl = play?.clearance, cleared = !!play?.real_ok
-  const name = who.trim()
-  return <div className="bz-bench-clear">
-    <p className="hint">{cleared
-      ? cl?.ok ? `Cleared for the robot by ${cl.who} (${cl.when}) up to ${fmt(cl.speed_rad_s, 2)} rad/s.` : 'Cleared for the robot (in its manifest).'
-      : 'Not cleared for the robot yet: watch its twin run, then clear it.'}</p>
-    <div className="bz-bench-tools">
-      <input className="bz-search" value={who} placeholder="your name" aria-label="Who clears it" maxLength={40}
-        onChange={e => { setWho(e.target.value); prefs.set('bench_who', e.target.value) }} />
-      {!cleared ? <button disabled={!name || !!canClear} title={canClear || 'Set real_ok for this gesture: logged with your name, the time and this run\'s speed'}
-        onClick={() => onClear(name, true)}>Clear for the robot</button>
-        : <button className="ghost" disabled={!name} onClick={() => onClear(name, false)} title="Take the clearance back (logged)">Take back</button>}
-    </div>
-    {!cleared && canClear && <p className="hint">{canClear}</p>}
-  </div>
 }
 
 /* ---- the skill itself: versions, gate, guards, where it is ------------------------------------------------------ */
@@ -210,7 +198,7 @@ export function AboutBox({ entry, version, pickVersion, open }: { entry: Entry; 
       <select value={v?.id} onChange={e => pickVersion(e.target.value)} aria-label="Version">{entry.versions.map((x, i) =>
         <option key={x.id} value={x.id}>{versionLabel(x)}{i === 0 ? ' (newest)' : ''}</option>)}</select></Row>}
     {v && <>
-      <Row k="gate">{rateText(v.rates) ? `${rateText(v.rates)} in the twin` : 'no rate'} · {v.real_ok ? 'cleared for the robot' : 'twin only'}</Row>
+      <Row k="gate">{rateText(v.rates) ? `${rateText(v.rates)} in the twin` : 'no rate'}</Row>
       {v.saved_speed_rad_s != null && <Row k="saved at">{fmt(v.saved_speed_rad_s, 2)} rad/s{v.duration_s != null ? ` · ${fmt(v.duration_s, 0)} s` : ''}</Row>}
       <Row k="from"><span className="mono">{v.source}</span> · {v.made || '—'} · v {shortVersion(v.version)}</Row>
     </>}

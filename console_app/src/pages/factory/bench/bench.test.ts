@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Entry, Frames, Result, RunSpec, Scenes, SkillDetail, SpeedInfo, SpeedScale } from './api'
 import { boxNames, chipOf, defaults, filterEntries, frameAt, freeName, isSavedTape, lerpRow, limitedBy, limitsAt, liveJoints, normSpec, onRobot,
-  outcomeLine, pairWords, rateText, retimeFrames, sameButSpeed, sameSpec, specKey, specOf } from './logic'
+  outcomeLine, pairWords, rateText, retimeFrames, sameButSpeed, sameSpec, specKey, specOf, robotDefaults, customOf, robotCell, playCell } from './logic'
 
 // the G2 profile's numbers (catalog.speed_scale): near 0.3 rad/s, 0.5 rad/s², 0.25 m/s; transit 1.5, 2.0, 1.0
 const scale: SpeedScale = { min: 0.2, max: 2.0, robot: 0.3, margin: 0.95, link_share: 0.98, measured_stops: [],
@@ -123,5 +123,32 @@ describe('frames and boxes', () => {
   it('names new boxes and finds the person\'s boxes among body names', () => {
     expect(freeName([{ name: 'box_1', x: 0, y: 0, z: 0, size: [1, 1, 1] }], 'box')).toBe('box_2')
     expect(boxNames(['arm_r_link5', 'obstacle_bench_box_1', 'bench_pillar_2', 'obstacle_pillar_0'])).toEqual(['box_1', 'pillar_2'])
+  })
+})
+
+describe('Skills v2 (M6): what the robot uses now, custom, the status matrix', () => {
+  const live = { idx21_arm_l_joint1: 0.1 }
+  it('the defaults are what the robot uses: its speed now, from where it stands, the latest look', () => {
+    const d = robotDefaults(skill(), scale, scenes, live)
+    expect(d).toMatchObject({ space: 'around', speed: 0.3, start: 'robot', joints: live, obstacles: [], params: { amplitude: 0.5 } })
+    expect(robotDefaults(skill(), scale, { ...scenes, looks: [] }, null)).toMatchObject({ space: 'empty', start: 'robot', joints: null })
+    expect(robotDefaults(skill({ kind: 'action' }), scale, scenes, live)).toMatchObject({ speed: null, start: 'made', joints: null })
+    expect(specOf(skill(), scenes, d)?.start).toBe('robot')  // the rehearsal Play on robot needs
+  })
+  it('custom: what differs from what the robot uses, in words (a new joint reading is the same choice)', () => {
+    const d = robotDefaults(skill(), scale, scenes, live)
+    expect(customOf({ ...d, joints: { idx21_arm_l_joint1: 0.2 } }, d)).toEqual([])
+    expect(customOf({ ...d, speed: 0.6, start: 'made', space: 'empty' }, d)).toEqual(['space: empty', 'speed 0.60 (robot 0.30)', 'start: as made'])
+    expect(customOf({ ...d, params: { amplitude: 0.9 }, obstacles: [{ name: 'box_1', x: 0, y: 0, z: 0, size: [0.1, 0.1, 0.1] }] }, d)).toEqual(['parameters', '1 box'])
+  })
+  it('the robot column: pass / fail apart from freshness', () => {
+    const r = { id: 'a', verdict: 'pass', ran: true, ended: 1000, speed_rad_s: 0.3, from_here: true, manifest_same: true }
+    expect(robotCell(r, 1060, 900)).toMatchObject({ level: 'ok', text: 'passed · 60 s ago' })
+    expect(robotCell(r, 1000 + 1200, 900)).toMatchObject({ level: 'warn', text: 'passed · 20 min ago' })
+    expect(robotCell({ ...r, from_here: false }, 1060, 900).level).toBe('warn')
+    expect(robotCell({ ...r, manifest_same: false }, 1060, 900).title).toContain('manifest changed')
+    expect(robotCell({ ...r, verdict: 'refused', ran: false }, 1060, 900)).toMatchObject({ level: 'bad', text: 'refused · 60 s ago' })
+    expect(robotCell(undefined, 0, 900).level).toBe('none')
+    expect(playCell({ ok: false, why: 'the robot moved', at: 0 }, 7200)).toMatchObject({ level: 'warn', text: 'not played · 2 h ago' })
   })
 })

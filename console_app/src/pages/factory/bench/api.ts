@@ -9,9 +9,11 @@ export const BENCH = {
   run: (id: string, from = 0) => `/bench/runs/${id}?from=${from}`,
   stop: (id: string) => `/bench/runs/${id}/stop`,
   play: (id: string) => `/bench/play/${id}`,
+  status: '/bench/status',
 }
 export const RUN_POLL_MS = 400    // a running twin run is read again this often (its frames come in as they are made)
 export const PLAY_POLL_MS = 1000  // the robot checks (gate, dead-man) are read again this often while a passing run is shown
+export const STATUS_POLL_MS = 5000  // the status matrix (rehearsals on disk, last plays): a GET of what the server keeps, no robot read
 
 export interface ParamDecl { min: number; max: number; default: number; step: number | null; unit: string; doc: string }
 export interface Rate { successes: number | null; n: number | null; scope: string; by_category: Record<string, [number, number]> }
