@@ -51,8 +51,11 @@ def test_catalogue_mass_band_and_empty_full():
     e = item_physics(["empty can"], {}, *CAN)
     f = item_physics(["full can"], {}, *CAN)
     assert e.mass == pytest.approx(0.015) and f.mass == pytest.approx(0.385) and e.mass_std < p.mass_std
-    # the VLM saying it holds liquid picks the full end of a catalogue band
-    assert item_physics(["can"], {"hollow_or_liquid": "liquid"}, *CAN).mass == pytest.approx(0.385)
+    # the VLM's hollow / liquid is a guess from the outside (12-15: it called the full can hollow -> 15 g): it
+    # never narrows a band; only the words do
+    for hl in ("liquid", "hollow"):
+        g = item_physics(["can"], {"hollow_or_liquid": hl}, *CAN)
+        assert g.mass == pytest.approx(p.mass) and g.mass_std == pytest.approx(p.mass_std)
     s = item_physics(["tennis ball"], {}, "cylinder", [0.033, 0.066])  # a single value: modest relative spread
     assert s.mass == pytest.approx(0.058) and s.mass_std == pytest.approx(0.15 * 0.058)
 

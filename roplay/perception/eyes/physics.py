@@ -309,7 +309,10 @@ def _unmeasured(names: Sequence[str], about: Dict[str, Any], shape: str, dims: S
             return typ
         if hit is not None:
             k, e, why = hit
-            m, ms, f, fs = _catalogue(e, _fill(words(n) + re.findall(r"[a-z]+", str(n).lower()), about), cfg)
+            # empty / full only from the words (12-15, user): the VLM's hollow_or_liquid is a guess from the outside
+            # (a sealed can looks the same full or empty: it called the full can "hollow" -> 15 g, and the payload
+            # was bound at 15 g); a guess keeps the whole band (the squeeze sizes for its heavy end)
+            m, ms, f, fs = _catalogue(e, _fill(words(n) + re.findall(r"[a-z]+", str(n).lower()), {}), cfg)
             return Physics(round(m, 4), round(ms, 4), round(f, 3), round(fs, 3), "catalogue", why)
     return _vlm(about, shape, dims, cfg) or default_physics(shape, dims, cfg)
 
@@ -415,7 +418,7 @@ def _typical(name: str, shape: str, dims: Sequence[float], about: Dict[str, Any]
             return None  # the catalogue's match is as specific and sourced: it answers, as before
     mk = e["mass_kg"]
     rel = float(e.get("rel_std", 0.05))
-    fill = _fill(ws + re.findall(r"[a-z]+", str(name).lower()), about)
+    fill = _fill(ws + re.findall(r"[a-z]+", str(name).lower()), {})  # the words only, as the catalogue (12-15)
     if "states" in mk:
         stt = mk["states"]
         if fill in stt:
