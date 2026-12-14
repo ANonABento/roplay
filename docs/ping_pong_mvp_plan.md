@@ -338,6 +338,42 @@ numbers `results/pingpong/returns_1214.json`, runbook `docs/ping_pong_session_12
   rallies of 3+ 2.3 %; R1 (acc 22) 51.3 %, **10.1 %**. Bars: gentle 60 % (met only planning-free with acc 22), rallies
   of 3+ 25 % (best 20.9 %, planning-free).
 
+**Learn step (12-14, step 4 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_learn_REPORT.md`,
+numbers `results/pingpong/learn_1214.json`, policy `docs/research/ping_pong_learned_1214/residual_ppo_1214.npz`, 58 KB):**
+- **The question: is training / RL what's needed?** Answer: **in the planning-free twin, a learned stroke residual is a
+  real gain; on the robot path (link limit + planning time), it is not. It stays off (`--residual`, default none).**
+- **GPU env on today's base** (`roplay/rally/stroke_rebuild.py`, `warp_stroke_env`): strokes recorded on the base
+  (`rally_eval --record`, seeds 100-127, 4 caps, 6725 balls), rebuilt from the run's own setup with the command-lead
+  delta, replayed through the arm's per-joint dead time (`apply_dead_time` = the CPU twin's hold per tick, tested).
+  Agreement with the CPU twin: **99.6 / 98.8 % same touches, 98.6 / 97.0 % same clean returns at 1.5 / 2.0** (without
+  the dead time: 88-89 %). The Warp arm now carries the mounted paddle's mass (`warp_rally.CARRY_MOUNT_MASS`).
+- **Training:** numpy PPO (`roplay/rally/np_policy.py`; no torch on this machine), 36 -> 64 -> 64 -> 7, paired advantage
+  (the planner's own stroke on the same randomised ball), domain randomisation per stroke: arm dead time +-10 ms common
+  + 3 ms per joint (the 12-08 fit's spread), launch / eye errors (4 mm, 1 %, spin 15 %), eye noise on the policy's
+  input, ball-table friction 0.2-0.3 (per world). 80 iterations x 8192 worlds, 15 min. Held-out seeds (GPU): +2 to +8
+  points on planned strokes. Robust in the GPU twin across the range and past it (dead time +20 ms: +5.0; errors x2:
+  +5.4; friction 0.2 / 0.3: +3.7 / +4.6). What it does: ~1 deg face tilt, a few mm sideways, +-6 ms per ball, pushes ~5 %
+  gentler.
+- **Headroom first:** on strokes the planner already plays, the best of 16 random nudges (picked on half the randomised
+  replays, judged on the other half) returns 76.7 vs 74.2 % (1.5) and 76.5 vs 73.2 % (2.0); 1 stroke in 4 flips
+  return / miss from the randomisation alone.
+- **CPU gate (planning free, the base `s3_F_acc22_full`):** residual on every build (`--residual-scope all`): **+6.7
+  (SE 0.7), every cell up, PASS**, mean 52.3 -> 59.0 %; only on strokes the planner built (`accepted`): **+6.7 (SE 1.2),
+  every cell up, PASS**, gentle 1.5 **65.3 %**, rallies of 3+ **23.8 %** (bar 25 %). Fresh seeds (1.5 / 2.0, scope all):
+  **+5.9 (SE 1.4), PASS**, rallies of 3+ up in every cell. 0 faults. More aborts (paddle near the table) at 3.0 / 3.6
+  (gentle 31 -> 44-45), unchanged at 1.5.
+- **Robot settings (R1: link 1.5, 45 ms planning, acc 22; base `s3_E6_acc22`):** residual with its planning time *not*
+  charged **-0.8 (SE 2.0)**: no gain; charged (the residual adds per plan p90 **27.5 ms** accepted / **41 ms** all):
+  **-8.5 (SE 2.0) / -8.7 (SE 2.4): FAIL**. Once per plan (`final`, the GPU trainer's semantics): 3-seed smoke 52.2 vs
+  56.7 % and still +12-16 ms per use. Robot code path dry run (10 feeds): 4/10 vs 5/10, both ALL PASS.
+- **Latency:** the forward pass is 13.9 kFLOPs: **0.008 ms** p90 on this CPU (GPU kernel 0.095 ms), Thor ~0.016 ms
+  (ASSUMED 2x) -- under the 2 ms budget by 100x. The cost is the planning it triggers (an extra stroke build +
+  check_plan): 27-41 ms p90 per plan, against the ~0.35 points / ms the robot path loses.
+- Found: seed 73 can't set up the base (no "middle" zone pose after the ready pose follows the mount): pre-existing.
+- **Next if RL is pursued:** a bank recorded under robot settings (link limit, planning budget), the link limit in the
+  GPU rebuild, and a residual whose check shares `_plan`'s (no second check_plan): the gain must beat ~10 points of
+  planning cost at today's p90, or the residual must cost < 3 ms.
+
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
   (procedural strokes, DM-aligned shots, video-lifted pose) by IK on its joints.

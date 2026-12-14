@@ -1223,6 +1223,13 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    if a.residual:  # 12-14 (learn step, opt-in): the GPU-trained stroke residual (roplay.rally.stroke_residual). It only
+        # moves the planner's contact target; every stroke it changes is built by the planner and must pass check_plan,
+        # else the planner's own stroke is played. Its planning time is inside the plan jobs (R3's plan_ms measures it)
+        from roplay.rally import stroke_residual as SR
+
+        SR.install(lc, SR.ResidualPolicy.load(a.residual), scope=a.residual_scope)
+        cfg.update(residual=a.residual, residual_scope=a.residual_scope)
     # 12-14: planning beside the control loop (roplay.rally.plan_async): the loop streams hold / glide / swing every
     # tick; a plan / re-plan / re-aim is applied plan_budget s after it was asked, if it was done by then. The robot: a
     # worker thread. The twin: "wall" (a job slower than the budget on this machine is dropped, as on the robot) or,
@@ -1433,6 +1440,11 @@ def main(argv=None) -> int:
                        "planning fit its budget")
         p.add_argument("--twin-no-stance", action="store_true", help="--twin: start in the default posture (as if "
                        "`stance` hadn't run) instead of the stance")
+        p.add_argument("--residual", default=None, help="(12-14, opt-in) a learned stroke residual .npz "
+                       "(docs/research/ping_pong_learned_1214/residual_ppo_1214.npz); default off: the planner alone")
+        p.add_argument("--residual-scope", choices=["final", "accepted", "all"], default="final", help="with --residual: once per "
+                       "plan on the planner's accepted plan (final, the cheapest), on every stroke it built (accepted) or on "
+                       "every build try (all)")
         p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
     p = sub.add_parser("points")

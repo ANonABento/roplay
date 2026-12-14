@@ -899,7 +899,7 @@ def main():
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--record-horizon", type=int, default=None, help="run 8, with --record: servo ticks kept after each launch (default 190)")
-    ap.add_argument("--residual-scope", choices=["all", "accepted"], default=None, help="lowcap (12-14, with --residual): "
+    ap.add_argument("--residual-scope", choices=["all", "accepted", "final"], default=None, help="lowcap (12-14, with --residual): "
                     "the residual on every build try (all, default: 12-08) or only on the strokes the planner itself built "
                     "(accepted: what the GPU trainer learns on; far less planning time)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")

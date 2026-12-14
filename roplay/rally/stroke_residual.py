@@ -160,7 +160,7 @@ class ConstantPolicy:
         return self.a
 
 
-RESIDUAL_SCOPES = ("all", "accepted")
+RESIDUAL_SCOPES = ("all", "accepted", "final")
 
 
 def install(lc, policy, log: Optional[List[dict]] = None, scope: str = "all"):
@@ -172,10 +172,14 @@ def install(lc, policy, log: Optional[List[dict]] = None, scope: str = "all"):
       also tries the residual on the many choices the planner itself cannot build (no time), at a planning cost.
     scope "accepted" (12-14): the planner builds its own stroke first; only when that succeeds is the residual tried
       (modified, built, `check_plan`), and the planner's own stroke stands if it is refused. This is what the GPU
-      trainer learns on (the planner's accepted plan, modified), at a fraction of the planning time."""
-    from roplay.rally.swing import check_plan
-
+      trainer learns on (the planner's accepted plan, modified), at a fraction of the planning time.
+    scope "final" (12-14): once per planner call, on the plan it returns (fully accepted by `_plan`): modified, built,
+      `check_plan` + the planner's reach rule; the planner's plan stands if refused. One extra build + check per plan:
+      the cheapest, and exactly the GPU trainer's semantics (the last accepted plan, modified)."""
     import time
+
+    from roplay.rally.lowcap import plan_reach
+    from roplay.rally.swing import check_plan
 
     if scope not in RESIDUAL_SCOPES:
         raise ValueError(f"residual scope {scope!r} not in {RESIDUAL_SCOPES}")
@@ -211,7 +215,15 @@ def install(lc, policy, log: Optional[List[dict]] = None, scope: str = "all"):
         lc.residual_ms["added"].append((time.perf_counter() - t0) * 1e3)
         return (plan if ok else None), why
 
+    pending = {}
+
     def build(ch, t_go, state, lim, pre=None, shaped=False, **kw):
+        if scope == "final":  # remember the last stroke built: the one `_plan` returns is the last that built
+            out = build0(ch, t_go, state, lim, pre, shaped, **kw)
+            pending.clear()
+            if out[0] is not None:
+                pending.update(args=(ch, t_go, state, lim, pre, shaped, kw), plan=out[0])
+            return out
         if scope == "accepted":
             own = build0(ch, t_go, state, lim, pre, shaped, **kw)
             if own[0] is None:
@@ -227,7 +239,16 @@ def install(lc, policy, log: Optional[List[dict]] = None, scope: str = "all"):
 
     def plan_(*args, **kw):  # 12-14: the residual's added compute summed over each planner call's builds
         k = len(lc.residual_ms["added"])
+        pending.clear()
         out = plan0(*args, **kw)
+        if scope == "final" and out[0] is not None and pending.get("plan") is out[0]:
+            ch, t_go, state, lim, pre, shaped, kw2 = pending["args"]
+            plan, why = residual(ch, t_go, state, lim, pre, shaped, kw2)
+            if plan is not None and getattr(r, "reach_limit_m", None) is not None and plan_reach(plan, r) > r.reach_limit_m:
+                note("fallback: reach")
+                plan = None
+            if plan is not None:
+                out = (plan, out[1])
         lc.residual_ms.setdefault("per_plan", []).append(float(sum(lc.residual_ms["added"][k:])))
         return out
 

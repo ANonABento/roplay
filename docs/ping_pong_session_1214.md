@@ -36,6 +36,10 @@ rad/s^2 (profile `gesture_envelope.used`: bow_v1, 11 arm joints at 21.1-22.6). T
   (at 17.4: 4/10, 2). Shorter stops too (the smooth stop brakes at the plan's acceleration).
 The command refuses more than 22 (`robot_play.MAX_PLAY_ACC_RAD_S2`). The default stays 17.4 until you choose.
 
+**Not in this session: the learned stroke residual** (`--residual`, 12-14 learn step, default off). In the twin with
+planning free it returns +6.7 points, but at robot settings (link 1.5, 45 ms) it gains nothing (-0.8, SE 2.0), and
+its extra planning (+27-41 ms p90 per plan) costs -8.5 (`pp_learn_REPORT.md`). Leave it off.
+
 ## What changed overnight (12-14, step `returns`)
 
 - **The planner runs beside the control loop** (`roplay/rally/plan_async.py`, a worker thread): the 100 Hz loop keeps
