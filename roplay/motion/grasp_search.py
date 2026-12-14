@@ -733,12 +733,16 @@ class RehearsedGrip:
     back_m: float = 0.0
     side_m: Optional[float] = None
     width_std: Optional[float] = None
+    # the arm joints the rehearsal's plan reached the pre-grasp with (its stance's seed): the real run solves from these,
+    # so it lands on the rehearsed arm shape (robot 12-14: the ball's rehearsed grip, solved again from the parked arm,
+    # came out another elbow 22 mm from something and the real run refused it, 3 tries in a row)
+    seed: Optional[Dict[str, float]] = None
 
     def __str__(self) -> str:  # (said and logged as the grip's name)
         return self.name
 
     @classmethod
-    def of(cls, opt, centre_base) -> Optional["RehearsedGrip"]:
+    def of(cls, opt, centre_base, seed: Optional[Mapping[str, float]] = None) -> Optional["RehearsedGrip"]:
         """From a planned GripOption (base_link waypoints) and the item's centre (base_link); None without axes."""
         a = opt.waypoints[1].approach if len(opt.waypoints) > 1 else None
         if a is None or opt.finger is None or opt.arm is None or len(opt.waypoints) != 3:
@@ -747,7 +751,8 @@ class RehearsedGrip:
         r6 = lambda v: [round(float(x), 6) for x in v]  # noqa: E731
         return cls(name=opt.name, arm=opt.arm, rel=[r6(np.asarray(w.pos, float) - c) for w in opt.waypoints],
                    approach=r6(a), finger=r6(opt.finger), width=opt.width, open_m=opt.open_m, stall_m=opt.stall_m,
-                   back_m=float(opt.back_m or 0.0), side_m=opt.side_m, width_std=opt.width_std)
+                   back_m=float(opt.back_m or 0.0), side_m=opt.side_m, width_std=opt.width_std,
+                   seed=None if not seed else {j: round(float(v), 6) for j, v in seed.items()})
 
     @classmethod
     def from_dict(cls, d: Mapping) -> Optional["RehearsedGrip"]:
@@ -1318,6 +1323,13 @@ class GraspSearch:
         ch = chains[g.arm]
         tl = leans[0]  # (a real run holds the torso as rehearsed: leans are off for `only`)
         P3 = np.array([np.asarray(w.pos, float) for w in o.waypoints])
+        if g.seed and all(j in g.seed for j in ch.arm_joints):  # the rehearsed arm shape, as the rehearsal reached it
+            rep["kept"] = [o.name]
+            rep["only"] = "rehearsed geometry + arm shape"
+            rep["ms"] = {"total": round((time.perf_counter() - t0) * 1e3, 1)}
+            self.last = rep
+            return Proposal([o], [{j: float(g.seed[j]) for j in ch.arm_joints}],
+                            [dict(zip(ch.torso_joints, map(float, tl)))], [0.0], rep, None)
         qg, pe, re = self._solve(ch, P3[1:2], R[None], tl[None], ch.q_now[ch.nt:])
         q, pe0, re0 = self._along(ch, P3[1:2], P3[0:1], R[None], qg, tl[None])
         ok_ = self._err(pe, re)[0] <= 1.0 and self._err(pe0, re0)[0] <= 1.0

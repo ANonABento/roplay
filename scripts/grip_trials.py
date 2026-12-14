@@ -177,6 +177,9 @@ def main(argv=None) -> int:
     ap.add_argument("--deadman-wait", type=float, default=600.0)
     ap.add_argument("--dry", action="store_true", help="look + rehearse only (pick_place without --real)")
     ap.add_argument("--per-item", type=int, default=3, help="tries in a row on one item (each look checks the last)")
+    ap.add_argument("--payload", action="store_true",
+                    help="ROPLAY_PICK_TRIP=payload: the held item's estimated mass is bound as the GDK payload during the "
+                         "carry (0 kg after), so the vendor's contact detection doesn't read a full can as a collision")
     args = ap.parse_args(argv)
 
     import motion_gate
@@ -188,6 +191,8 @@ def main(argv=None) -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     rows_f = out_dir / "trials.jsonl"
     env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log", ROPLAY_HOLD_CHECK="log")
+    if args.payload:
+        env["ROPLAY_PICK_TRIP"] = "payload"
     eyes = EyesProcess()
     fails_in_row, k, stop, recovers, pending, block, in_block = 0, 0, None, 0, None, 0, 0
 

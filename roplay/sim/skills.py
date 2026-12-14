@@ -637,7 +637,8 @@ class SimSkills:
                     fit_back_m=round(opt.back_m, 4))
         from roplay.motion.grasp_search import RehearsedGrip
 
-        geom = RehearsedGrip.of(opt, ctr)  # the grip as planned (fitted): a real run replays this, not the name
+        geom = RehearsedGrip.of(opt, ctr, seed=plan.stance.seed)  # the grip as planned (fitted) and the arm shape it was
+        # reached with: a real run replays this, not the name
         if geom is not None:
             data["grip_geom"] = geom.to_dict()
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
