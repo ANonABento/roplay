@@ -89,3 +89,15 @@ def test_effort_mode_off_goes_back_to_the_depth(monkeypatch):
     monkeypatch.setenv("ROPLAY_GRIP_EFFORT", "0")
     sq = S.plan_squeeze(0.385, 0.4, "rigid", profile=PROFILE, end_effector="right_tool")
     assert sq.effort is None and sq.depth_m > 0
+
+
+def test_the_real_miss_check_judges_the_stall_against_the_items_own_width():
+    """12-14 refit: the red can's confirmed holds stalled 8-10 mm under the model's reading (66-67 mm on a 66-68 mm
+    can): not misses on the robot any more; a stall ~20 mm inside the item still is. The twin keeps its rule."""
+    from roplay.motion.grab import miss_allowance
+
+    sig = 0.005
+    want, width = 0.0761, 0.0679  # a 12-14 red can try: expected 76.1 mm, the eyes' width 67.9 mm
+    assert want - 0.0663 <= miss_allowance(want, width, sig, real=True)  # got 66.3: a hold
+    assert want - 0.0663 > miss_allowance(want, width, sig, real=False)  # (the twin's rule would have let go)
+    assert want - 0.046 > miss_allowance(want, width, sig, real=True)  # 22 mm inside the can: a miss

@@ -52,6 +52,14 @@ LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this ma
 STALL_MISS_K = 1.0
 
 STALL_MISS_TOL_M = 0.003
+# The real robot, refit 12-14 (docs/research/grip_trials_1214.md, 25 real stalls): the stall reading sits at the item's
+# measured width +-7 mm on grips the eyes confirmed, and the finger model's expected reading runs 3-10 mm wider than
+# that (the real pads squash ~10 mm), so "want - (sigma + 3 mm)" let go of confirmed holds at -8..-10 mm (the red can
+# 3 of 3). The ~-17 mm stalls were one real miss, one crush, one cube the eyes read 13 mm wide: the stall can't tell
+# them apart. On the robot a miss is a stall past the item's own width less this squash (and the same sigma + tol);
+# whether it's in the hand is the hold at the top of the lift (with the effort squeeze a grip closed on nothing
+# reads shut). The twin keeps the model's rule
+REAL_MISS_SQUASH_M = 0.010
 STALL_K = 3.0  # fingers stalled wider than the predicted pad-contact reading + this many sigma = not on the pads
 # Self-check S6 (per pick): the running mean of the stall's got - want over a session's real picks. The applied
 # reading offset (+4.7 mm, gripper calib) should leave it near 0; drifting past this = the offset (or the finger
@@ -1305,7 +1313,7 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                     width_std_m=None if wstd is None else round(float(wstd), 4))
                 errs["stall_off"] = got - want
                 _stall_drift(robot, got - want, real, rec)
-                miss = STALL_MISS_K * sig + STALL_MISS_TOL_M
+                miss = miss_allowance(want, object_width_m, sig, real)
                 if got < want - miss and stall_miss_log_only():
                     # robot-day probe (ROPLAY_STALL_MISS=log, one run, owner's OK): the can stall model reads ~10 mm
                     # wide on real cans (12-12/12-14: 65.8-66.3 mm got vs ~76 mm wanted at three depths) -- log it
@@ -1443,6 +1451,16 @@ def stall_gate_sigma(profile, real: bool, width_std: Optional[float] = None,
     from roplay.motion.fingers import stall_sigma
 
     return stall_sigma(profile, width_std, real=real)
+
+
+def miss_allowance(want_m: float, object_width_m: float, sigma_m: float, real: bool) -> float:
+    """How much narrower than `want_m` (the expected stall reading) the fingers may stall before it's a miss. The
+    twin: STALL_MISS_K sigma + STALL_MISS_TOL_M. The real robot (12-14 refit): at least down to the item's own width
+    less REAL_MISS_SQUASH_M and the same sigma + tol (its stall sits at the item's width, not at the model's)."""
+    miss = STALL_MISS_K * sigma_m + STALL_MISS_TOL_M
+    if real:
+        miss = max(miss, want_m - (object_width_m - REAL_MISS_SQUASH_M - STALL_MISS_K * sigma_m - STALL_MISS_TOL_M))
+    return miss
 
 
 def stall_expected(profile, stall_m: float, real: bool) -> float:
