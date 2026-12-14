@@ -205,6 +205,8 @@ def main(argv=None) -> int:
     ap.add_argument("--per-item", type=int, default=3, help="tries in a row on one item (each look checks the last)")
     ap.add_argument("--side-tilt-max", type=float, default=None,
                     help="ROPLAY_SIDE_TILT_MAX (deg): side grips steeper than this aren't sampled (a probe)")
+    ap.add_argument("--stop-on-drop", action="store_true",
+                    help="stop when the check look finds the item off its spot (an A/B on one item: reset it first)")
     ap.add_argument("--payload", action="store_true",
                     help="ROPLAY_PICK_TRIP=payload: the held item's estimated mass is bound as the GDK payload during the "
                          "carry (0 kg after), so the vendor's contact detection doesn't read a full can as a collision")
@@ -231,12 +233,14 @@ def main(argv=None) -> int:
             f.write(json.dumps(rec) + "\n")
 
     def verify_with(look) -> None:
-        nonlocal pending
+        nonlocal pending, stop
         if pending is not None:
             v = _verify(pending, look)
             write(v)
             print(f"[trials] verify {v['verify_of']} {v['phrase']!r}: back {v.get('back')} "
                   f"moved {v.get('moved_m')} ({v.get('why', '')})", flush=True)
+            if args.stop_on_drop and v.get("back") is False:
+                stop = stop or f"{v['phrase']} isn't back on its spot (try {v['verify_of']}): reset it"
             pending = None
     print(f"[trials] {args.n} tries of {phrases} -> {rows_f}", flush=True)
     while k < args.n and stop is None:
@@ -268,6 +272,8 @@ def main(argv=None) -> int:
         t0 = time.time()
         look = eyes.look(phrase)
         verify_with(look)  # (the same item: this look is also the last try's check)
+        if stop:
+            break
         in_block += 1
         row: dict = {"k": k, "t": time.strftime("%H:%M:%S"), "phrase": phrase, "look": look.kind,
                      "look_s": round(look.secs, 1)}
