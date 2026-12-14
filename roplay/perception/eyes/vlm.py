@@ -88,8 +88,9 @@ class ChatVlm:
     unknown up front: `check()` says "images" (it saw a test picture), "text" (it answers but an image
     request fails, or the picture is ignored) or "down"; with "text" the eyes use `choose_text`."""
 
-    def __init__(self, url: str = EDGE_URL, model: str = "local", timeout: float = 30.0):
+    def __init__(self, url: str = EDGE_URL, model: str = "local", timeout: float = 30.0, extra: Optional[Dict] = None):
         url = url.rstrip("/")
+        self.extra = dict(extra or {})  # more request fields, e.g. {"reasoning_effort": "none"} on a server that thinks
         self.url = url if url.endswith("/chat/completions") else url + "/chat/completions"
         self.model, self.timeout = model, timeout
         self.last: Dict = {}
@@ -101,7 +102,7 @@ class ChatVlm:
         import urllib.request
 
         body = {"model": self.model, "max_tokens": max_tokens, "temperature": 0.0,
-                "messages": [{"role": "user", "content": content}]}
+                "messages": [{"role": "user", "content": content}], **self.extra}
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         t0 = time.perf_counter()
         with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
