@@ -50,6 +50,7 @@ LAND_RETRIES = 1  # back off to the pre-grasp and come in again (slower) this ma
 # cylinders +4 mm wide on average (sd ~5, physics.WIDTH_STD), so a real can read wide can trip it -- the robot's
 # stall_check records (got - want per pick) say how often; widen K or fix the eyes' bias if it refuses good grips
 STALL_MISS_K = 1.0
+
 STALL_MISS_TOL_M = 0.003
 STALL_K = 3.0  # fingers stalled wider than the predicted pad-contact reading + this many sigma = not on the pads
 # Self-check S6 (per pick): the running mean of the stall's got - want over a session's real picks. The applied
@@ -71,6 +72,13 @@ LIFT_PROBE_SAMPLE_S = 0.05  # s between width readings in the hold
 LIFT_PROBE_FALL_M = 0.0005  # m: the reading fell more than this from before the lift = slipping
 LIFT_PROBE_AT_CMD_M = 0.001  # m: the reading within this of the close command = the fingers closed on air
 LIFT_PROBE_SPEED = 0.08  # m/s mean hand speed of the probe and its put-back (the lift's own)
+
+
+def stall_miss_log_only() -> bool:
+    """ROPLAY_STALL_MISS=log (real-robot probe only): a stall far narrower than planned is logged, not a let-go."""
+    import os
+
+    return os.environ.get("ROPLAY_STALL_MISS", "").strip().lower() == "log"
 
 
 def _in_range(robot: Robot, names: Sequence[str], values: Sequence[float]) -> list:
@@ -1274,7 +1282,14 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
                 errs["stall_off"] = got - want
                 _stall_drift(robot, got - want, real, rec)
                 miss = STALL_MISS_K * sig + STALL_MISS_TOL_M
-                if got < want - miss:  # the pads aren't on it where the plan put them: a miss, not a hold to carry
+                if got < want - miss and stall_miss_log_only():
+                    # robot-day probe (ROPLAY_STALL_MISS=log, one run, owner's OK): the can stall model reads ~10 mm
+                    # wide on real cans (12-12/12-14: 65.8-66.3 mm got vs ~76 mm wanted at three depths) -- log it
+                    # and carry on, so the lift shows whether the grip holds
+                    rec("stall_miss_logged", expected_m=round(want, 4), got_m=round(got, 4),
+                        narrow_by_m=round(want - got, 4), allowed_m=round(miss, 4),
+                        note="ROPLAY_STALL_MISS=log: not letting go")
+                elif got < want - miss:  # the pads aren't on it where the plan put them: a miss, not a hold to carry
                     rec("stall_miss", expected_m=round(want, 4), got_m=round(got, 4), narrow_by_m=round(want - got, 4),
                         allowed_m=round(miss, 4), note="fingers stalled much narrower than the pads on the item would")
                     tool.open_to(gripper_open_m)
