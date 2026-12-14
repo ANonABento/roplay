@@ -6,7 +6,8 @@ only the asking page could see (12-12: "Clear kept refusing with no visible reas
     {"t": "event", "kind": <KIND>, "seq": n, "boot": <server start>, "at": <robot time>, ...}
 
 kinds and their own fields:
-    refusal   cmd, why, fix {label, key? | cmd? | page?}, source, by_page
+    refusal   cmd, why, fix {label, key? | cmd? | page?}, source, by_page   (source: console / bench / player / brain:
+              a call the voice session refused because it is outside the persona x scenario skill set, M6b)
     command   cmd, args, by_page                         (every command a page sent, but the heartbeat)
     state     what ("gate" | "session"), was, now, why
     owner     owner {kind, label}, was                   (who moves the robot: owner_of)

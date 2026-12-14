@@ -15,6 +15,8 @@ import { useJson } from '../../../lib/http'
 import { send } from '../../../lib/link'
 import { goTo, useStore } from '../../../lib/store'
 import { contactView } from '../../../lib/settings'
+import { setsOf } from '../../../lib/skills'
+import { pickedPersona, short, usePicks } from '../../../lib/picks'
 import { robotView } from '../../../lib/robot3d'
 import { useWant } from '../../../ui/util'
 import { BENCH, PLAY_POLL_MS, RUN_POLL_MS, STATUS_POLL_MS, postJson, type Catalog, type Entry, type Frames, type PlayState, type RunView, type SceneMsg, type SkillDetail, type Tape } from './api'
@@ -107,6 +109,10 @@ export function Skills({ initial }: { initial?: string | null }) {
   const liveRef = useRef(live)
   liveRef.current = live
   const status = useJson<BenchStatus>(BENCH.status, STATUS_POLL_MS)
+  const setsN = useStore(x => x.skillsetsN)
+  const setIndex = useJson<Record<string, { persona: string[]; scenario: string[] }>>('/skillsets/index')
+  useEffect(() => { if (setsN) setIndex.reload() }, [setsN])  // eslint-disable-line react-hooks/exhaustive-deps
+  const nextPersona = useStore(x => pickedPersona(x, usePicks.getState()))
   const contact = useStore(x => ((x.health.robot || {}) as any).power?.contact), contactInfo = useStore(x => x.setup.contact as any)
   const matrix = useCallback((e: Entry): MatrixRow | undefined => {
     const st = status.data
@@ -261,6 +267,17 @@ export function Skills({ initial }: { initial?: string | null }) {
     { k: 'contact', cell: { level: cv.level === 'ok' ? 'ok' : 'warn', text: cv.text, title: cv.title }, fix: cv.level === 'ok' ? undefined : { label: 'Robot → Settings', act: () => goTo('robot/settings/contact') } },
     ...(stRow && stRow.play.level !== 'none' ? [{ k: 'last play', cell: stRow.play }] : []),
   ]
+  // the reverse link (M6b): which persona / scenario skill sets offer this gesture to the brain, and add it to the
+  // persona the next session uses (the full drawer: Session -> Skills)
+  if (entry && entry.kind === 'gesture') {
+    const id = `gesture:${entry.name}`, sets = setsOf(setIndex.data, id)
+    const inNext = !!nextPersona && sets.persona.includes(nextPersona.id)
+    statusLines.push({ k: 'in sets', cell: { level: sets.persona.length && sets.scenario.length ? 'ok' : 'none',
+      text: sets.persona.length || sets.scenario.length ? `persona: ${sets.persona.join(', ') || '—'} · scenario: ${sets.scenario.join(', ') || '—'}` : 'in no skill set',
+      title: 'The brain is offered a gesture only when the scenario and the persona both have it (Session → Skills)' },
+      fix: nextPersona && !inNext ? { label: `add to ${short(nextPersona.name)}`, act: () => send({ cmd: 'skillset_edit', side: 'persona', id: nextPersona.id, add: [id], watched: { [id]: false } }) }
+        : { label: 'Session → Skills', act: () => goTo('setup/skills') } })
+  }
   return <div className="bz-body bz-bench">
     <SkillList entries={entries} picked={entryId} pick={setEntryId} matrix={matrix} />
     <div className="bz-bench-mid">

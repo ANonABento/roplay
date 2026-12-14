@@ -48,6 +48,7 @@ worker.onmessage = e => {
     case 'event': set({ events: addEvents(get().events, [m]), ...(m.kind === 'owner' ? { owner: m.owner } : {}) }); break
     case 'lease': set({ lease: { holder: m.holder ?? null, pages: m.pages || [] } }); break
     case 'faults': set({ faults: m }); break  // the robot's faults as alarms (faults.ts)
+    case 'skillsets': set({ skillsetsN: get().skillsetsN + 1 }); break  // a skill set changed (skills.ts): read it again
   }
   tickLost()
 }

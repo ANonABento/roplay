@@ -54,7 +54,8 @@ export function describe(ev: Ev, myPage: string | null = null): string {
     case 'command': return `${(ev.cmd || '').toUpperCase()}${argText(ev.args)} from ${who(ev.by_page)}`
     case 'state': return ev.what === 'gate'
       ? `gate ${ev.now ? ev.now[0] : 'open'}${ev.now && ev.now[1] ? ' · ' + ev.now[1] : ''}`
-      : `session ${ev.was || '?'} → ${ev.now}${ev.why ? ' · ' + ev.why : ''}`
+      : ev.what === 'session' ? `session ${ev.was || '?'} → ${ev.now}${ev.why ? ' · ' + ev.why : ''}`
+        : `${String(ev.what || 'state').replace(/_/g, ' ')}: ${ev.now}${ev.why ? ' · ' + ev.why : ''}`  // (contact, skill_set, ...)
     case 'owner': return `moving the robot: ${ev.owner?.label || 'none'}${ev.was ? ` (was ${ev.was.label})` : ''}`
     case 'fault': return FAULT_WORD[ev.what || ''] ? `${FAULT_WORD[ev.what || '']}: ${ev.text}${ev.by_page ? ' · ' + who(ev.by_page) : ''}` : `fault ${ev.what}: ${ev.text}`
     case 'lease': return ev.holder ? `${who(ev.holder)} has control${ev.forced ? ` (taken from ${who(ev.was)})` : ''}` : `${who(ev.was)} let go of control`

@@ -49,7 +49,7 @@ from roplay.runtime.g2.console import events, faultdesk
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
-from roplay.runtime.g2.console import run_history, voicelog
+from roplay.runtime.g2.console import run_history, skillview, voicelog
 from roplay.runtime.g2.console.flow import ERROR, READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
@@ -834,11 +834,16 @@ class Console:
                 out += ["--voices", vpath] + (["--persona-file", ppath] if ppath else [])
             except Exception as e:  # noqa: BLE001 -- the configs still work
                 log.warning("persona edits not written: %r", e)
+            if sc:  # the persona x scenario skill set, as shown on the Session page: the brain gets exactly it (M6b)
+                try:
+                    out += ["--skill-set", skillview.session_file(self, persona, sc["id"])]
+                except Exception as e:  # noqa: BLE001 -- the session computes the same set from the configs itself
+                    log.warning("skill set not written: %r", e)
         i = 0
         while i < len(a):
             if a[i] in ("--brain", "--llm-url", "--volume", "--llm-model", "--endpoint", "--voices", "--persona-prompt",
                         "--persona-file", "--decider-url", "--greet", "--filler-after", "--scenario", "--arm",
-                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans") \
+                        "--table-scene", "--role", "--eyes", "--speed", "--ready-plans", "--skill-set") \
                     and i + 1 < len(a):
                 i += 2
                 continue
@@ -1648,6 +1653,8 @@ class Console:
             else:
                 await self.send_all(self.note("voice loop listening"))
             await self.send_all(self.session_msg())
+        if ev and ev["k"] == "skillset":  # what the brain was offered, or a call outside the skill set (skillview.py)
+            await skillview.on_voice(self, ev)
         if ev and ev["k"] == "system" and self.session is not None:
             # the voice follows the motion gate (roplay.voice.system_state): show its side of the one state
             voice = {"pause": "paused", "run": "live", "stop": "ending", "over": "ending",
@@ -1991,7 +1998,7 @@ class Console:
                 # look_now: a whole eyes look (8-40 s); awaited here it held this page's heartbeats -- and its STOP --
                 # unread until the look ended (12-11 profiling pass)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
-                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "skill_clear",
+                                    "persona_edit", "persona_copy", "persona_remove", "skill_play", "skill_clear", "skillset_edit",
                                     "look_now", "fault_clear", "contact_set") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
@@ -2111,6 +2118,8 @@ class Console:
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
             return await self.setup_cmd(ws, m)
+        if cmd == "skillset_edit":  # a persona's or a scenario's skill set (skillview.py): moves nothing
+            return await skillview.edit_cmd(self, ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
         if cmd == "look_now":
@@ -2291,6 +2300,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     from roplay.runtime.g2.console import bench  # the skill bench: twin runs as subprocesses, Play on robot
 
     bench.install(app, c, origin_ok)
+    skillview.install(app)  # the persona x scenario skill sets (GET; edits are the skillset_edit command)
 
     async def start(app):
         c.boot_gate()

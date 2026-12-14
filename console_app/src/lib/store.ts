@@ -56,6 +56,8 @@ export interface State {
   settingFocus: string | null  // the setting a chip or a fix pointed at (Robot -> Settings scrolls to it)
   faults: FaultsMsg | null  // the robot's own faults as alarms (server: faults.py FaultWatch; null: not heard yet)
   faultsOpen: boolean  // the fault drawer (the faults chip, Clear fault) is open
+  skillsetsN: number  // bumped when a persona's or scenario's skill set changed (the server's skillsets message)
+  sheetFocus: string | null  // a Session side sheet a fix pointed at ('setup/skills': the skill-set drawer)
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
 export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
@@ -80,7 +82,7 @@ export const useStore = create<State>(() => ({
   llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
   skillProgress: null, skillPlay: null, skillClear: null,
   page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
-  faults: null, faultsOpen: false,
+  faults: null, faultsOpen: false, skillsetsN: 0, sheetFocus: null,
 }))
 export const get = useStore.getState
 export const set = useStore.setState
@@ -104,6 +106,7 @@ export function goTo(where: string) {
   const s: Screen | undefined = p === 'robot' ? 'System' : p === 'setup' ? 'Setup' : p === 'factory' ? 'Factory' : p === 'live' || p === 'operate' ? 'Operate' : undefined
   if (!s) return
   if (key) set({ settingFocus: key })
+  if (s === 'Setup' && t) set({ sheetFocus: t })  // a Session side sheet ("setup/skills")
   go(s, s === 'System' && (t === 'settings' || t === 'health') ? t : undefined)
 }
 addEventListener('hashchange', () => set({ screen: screenFromHash(), robotTab: robotTabFromHash() }))

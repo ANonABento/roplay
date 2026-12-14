@@ -9,6 +9,7 @@
     .venv/bin/python scripts/console_ui_check.py --clear      # ... then the guided Clear fault and contact ON (M4)
     .venv/bin/python scripts/console_ui_check.py --session    # the Session stepper through every flow state (M5)
     .venv/bin/python scripts/console_ui_check.py --skills     # Skills v2: robot defaults, custom, status matrix, hold to play (M6)
+    .venv/bin/python scripts/console_ui_check.py --skillsets  # skill sets: Session drawer, add, not watched, refusal toast (M6b)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -481,13 +482,18 @@ CLEAR_STATE = r"""(() => ({
 }))()"""
 
 
+CLEAR_ESTOP_S = 8
+
+
 async def check_clear(c: "Cdp", vendor, want, w: int, h: int) -> list:
     """M4 on the fake robot: the 12-12 trip (e-stop held 4 s, a latched joint fault and a motion-control error); the
     checklist asks for STOP, then for the e-stop's release; the 1 s hold runs both clears with their read-backs; the
     faults go and the primary becomes RESET. Then contact detection ON from Robot -> Settings, read back."""
     from roplay.runtime.g2 import vendor_faults as VF
 
-    vendor.add(VF.parse_schedule(f"estop:left_arm@0+4,{FAULT_JOINT}=0xFF22@0,mc=0x0103040000000002@0", time.time()))
+    # (the e-stop held CLEAR_ESTOP_S: long enough that it is still pressed when STOP is pressed on a busy desk -- 4 s
+    # flaked here 12-14, the page and the fake feed taking ~4 s to show it)
+    vendor.add(VF.parse_schedule(f"estop:left_arm@0+{CLEAR_ESTOP_S},{FAULT_JOINT}=0xFF22@0,mc=0x0103040000000002@0", time.time()))
     await c.call("Page.navigate", url=f"http://127.0.0.1:{c.port}/#operate")
     await asyncio.sleep(3)
     if not await c.ev("!!document.querySelector('.cx-fdrawer')"):  # (still open from the M3 part: a hash change keeps it)
@@ -499,7 +505,7 @@ async def check_clear(c: "Cdp", vendor, want, w: int, h: int) -> list:
     v, _ = await c.until(CLEAR_STATE, lambda v: (v.get("checks") or {}).get("stop") == "ok", 2)
     want((v.get("checks") or {}).get("estop") == "no", "clear: then the e-stop must be released", v.get("checks"))
     await c.shot(f"clear_estop_held_{w}x{h}")
-    v, _ = await c.until(CLEAR_STATE, lambda v: v.get("go") == "false", 8)
+    v, _ = await c.until(CLEAR_STATE, lambda v: v.get("go") == "false", CLEAR_ESTOP_S + 4)
     want(v.get("go") == "false", "clear: ready once the e-stop is released", v)
     await c.press("document.querySelector('[data-clear=go]')", 1.3)
     v, _ = await c.until(CLEAR_STATE, lambda v: v.get("run") in ("done", "failed", "refused"), 10)
@@ -693,6 +699,77 @@ async def check_skills(port: int, cdp: int, out: str, restart=None, data: str = 
     return problems
 
 
+SETS_STATE = r"""(() => ({
+  row: document.querySelector('[data-row=skills] .ss-val')?.textContent || null,
+  sheet: document.querySelector('.ss-sheet')?.getAttribute('aria-label') || null,
+  cards: Object.fromEntries([...document.querySelectorAll('.ss-card')].map(c => [c.dataset.skill, c.className.split(' s-')[1]?.split(' ')[0] + (c.querySelector('.ss-unw') ? ' unwatched' : '')])),
+  picked: document.querySelector('.ss-pick')?.dataset.picked || null,
+  toasts: [...document.querySelectorAll('.cx-toast')].map(t => t.textContent),
+}))()"""
+
+
+async def check_skillsets(port: int, cdp: int, out: str, log_path: str) -> list:
+    """M6b on the fake console: Session -> the Skills row counts the persona x scenario set; its drawer opens beside the
+    steps with cards by state; adding a skill the persona removed (before its preview played to the end) makes it in
+    and marks it "not watched"; Skills shows the reverse link; a call the voice session refused (its log line) is a
+    toast on every page whose fix opens the drawer."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+            await asyncio.sleep(0.5)
+            for k, v in SESSION_PICKS.items():
+                await c.ev(f"localStorage.setItem({json.dumps(k)}, {json.dumps(json.dumps(v))})")
+            await c.ev("location.reload()")
+            v, _ = await c.until(SETS_STATE, lambda v: v and v.get("row") and "gestures" in v["row"], 15)
+            # (the safe default's 5 gestures: `rest` needs a saved start pose, and the nav tools are off here: both
+            # "unavailable now")
+            want(v and "4 gestures" in (v.get("row") or "") and "removed by Mateo" in (v.get("row") or ""),
+                 "the Skills row: the safe default's gestures, the rest removed by the persona", (v or {}).get("row"))
+            await c.click("document.querySelector('[data-row=skills] .ss-fix')")
+            v, _ = await c.until(SETS_STATE, lambda v: v.get("sheet") == "Skills" and v.get("cards"), 8)
+            want(v.get("sheet") == "Skills", "the drawer opens beside the steps", v.get("sheet"))
+            want(v["cards"].get("gesture:gangnam") == "removed_by_persona" and v["cards"].get("gesture:wave") == "in",
+                 "cards by state (in / removed by the persona)", {k: v["cards"].get(k) for k in ("gesture:wave", "gesture:gangnam", "tool:act")})
+            await c.click("document.querySelector('.ss-card[data-skill=\"gesture:gangnam\"]')")
+            await asyncio.sleep(1.0)
+            await c.shot(f"skillsets_drawer_{w}x{h}")
+            await c.click("document.querySelector('.ss-pick [data-side=persona]')")
+            v, _ = await c.until(SETS_STATE, lambda v: (v.get("cards") or {}).get("gesture:gangnam", "").startswith("in"), 5)
+            want(v["cards"].get("gesture:gangnam") == "in unwatched", "Add: in the set, marked not watched", v["cards"].get("gesture:gangnam"))
+            v, _ = await c.until(SETS_STATE, lambda v: "5 gestures" in (v.get("row") or ""), 3)
+            want("5 gestures" in (v.get("row") or ""), "the Skills row follows", v.get("row"))
+            await c.shot(f"skillsets_added_{w}x{h}")
+            ts = time.strftime("%Y-%m-%d %H:%M:%S")
+            with open(log_path, "a") as f:  # (a new log's first lines are history to the console, not live: one first)
+                f.write(f"{ts},400 [voice] lag     ui check\n")
+            await asyncio.sleep(0.5)
+            with open(log_path, "a") as f:
+                f.write(f'{ts},500 [voice] skillset {{"refused": "gesture:shake_head", "side": "persona", "tool": "act", '
+                        f'"why": "shake_head is not in mateo\'s skill set"}}\n')
+            v, _ = await c.until(SETS_STATE, lambda v: any("shake_head" in t for t in v.get("toasts") or []), 5)
+            want(any("shake_head" in t and "Add shake_head" in t for t in v.get("toasts") or []),
+                 "an out-of-set call is a toast with its fix", v.get("toasts"))
+            await c.shot(f"skillsets_refusal_{w}x{h}")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#skills")
+            await c.call("Page.enable")
+            row, _ = await c.until("[...document.querySelectorAll('.bz-bench-row')].find(r => r.textContent.startsWith('in sets'))?.textContent || ''",
+                                   lambda t: "persona" in (t or ""), 40, 0.5)
+            want("persona" in (row or "") and "social" in (row or ""), "Skills: the reverse link (which sets have it)", row)
+            await c.shot(f"skillsets_reverse_{w}x{h}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -704,6 +781,7 @@ def main() -> int:
     ap.add_argument("--clear", action="store_true", help="--faults, then the guided Clear fault and contact on (M4)")
     ap.add_argument("--session", action="store_true", help="the Session stepper through every flow state (M5, --fake-voice)")
     ap.add_argument("--skills", action="store_true", help="Skills v2: robot defaults, custom, status matrix, hold to play (M6)")
+    ap.add_argument("--skillsets", action="store_true", help="skill sets: Session drawer, add, not watched, refusal toast (M6b)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -738,7 +816,8 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
+        problems = asyncio.run(check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
+                               check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
                                else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()

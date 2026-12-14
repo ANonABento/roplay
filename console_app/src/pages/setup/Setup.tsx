@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react'
 import { send } from '../../lib/link'
 import { cancelHold, press } from '../../lib/safety'
 import { primaryNow, startSession, toggleFaults } from '../../lib/chrome'
-import { get, goTo, robotToLocal, useStore } from '../../lib/store'
+import { get, goTo, robotToLocal, set, useStore } from '../../lib/store'
 import { goMode, goScenario, hasArm, pickedPersona, picks, short, usePicks, type Tab } from '../../lib/picks'
 import { onKey } from '../../lib/safety'
 import { FIX, preflight } from '../../lib/status'
@@ -17,10 +17,13 @@ import { blockers, robotStep, runsStep, safeFixes, startStep, whoStep, type Fix,
 import { useTick, useWant } from '../../ui/util'
 import { Scenarios } from './Scenarios'
 import { Personas } from './Personas'
+import { SkillSets } from './SkillSets'
+import { useJson } from '../../lib/http'
+import { skillsLine, type SkillView } from '../../lib/skills'
 import './session.css'
 
 
-const SHEETS: Partial<Record<Tab, [string, () => JSX.Element]>> = { sc: ['Scenario', Scenarios], per: ['Persona', Personas] }
+const SHEETS: Partial<Record<Tab, string>> = { sc: 'Scenario', per: 'Persona', skills: 'Skills' }
 
 /** One fix button. A hold (RESET) goes through its safety key's slot, exactly as the key does (safety.ts makeHolds). */
 function FixButton({ f }: { f: Fix }) {
@@ -84,6 +87,8 @@ function StartFoot({ s }: { s: ReturnType<typeof useStore.getState> }) {
   </div>
 }
 
+const liveSession = (s: ReturnType<typeof useStore.getState>) => !!(s.session.live || s.session.busy) && !!s.session.persona && !!s.session.scenario
+
 export function Setup() {
   const s = useStore(), pk = usePicks(), tab = pk.tab
   useTick(1000)
@@ -95,12 +100,20 @@ export function Setup() {
     if (n) picks.persona(P[((i < 0 ? 0 : i + (k === 'arrowdown' || k === 'arrowright' ? 1 : -1)) + n) % n].id)
     return true
   }), [])
+  useEffect(() => { if (s.sheetFocus) { picks.tab(s.sheetFocus as Tab); set({ sheetFocus: null }) } }, [s.sheetFocus])
   const sc = goScenario(s, pk.go), persona = pickedPersona(s, pk), mode = goMode(sc)
+  // the skill set: the live session's own (what it was offered: set at its start), else the next one's
+  const live = liveSession(s), sp = live ? s.session.persona as string : persona?.id, ssc = live ? s.session.scenario as string : sc?.id
+  const sv = useJson<SkillView>(sp && ssc ? `/skillsets?persona=${encodeURIComponent(sp)}&scenario=${encodeURIComponent(ssc)}` : null)
+  useEffect(() => { if (s.skillsetsN) sv.reload() }, [s.skillsetsN])  // eslint-disable-line react-hooks/exhaustive-deps -- (read again, the old answer stays on screen)
+  const pname = short((s.personas.find(p => p.id === sp) || persona)?.name || sp || '')
+  const sk = skillsLine(sv.data, pname)
   const S = s.setup.settings || {}, m = s.session, locked = m.live || !!m.busy
   const brain = mode === 'tools' ? 'edge' : mode === 'echo' ? 'echo' : S.brain
   const robot = robotStep(preflight(s, mode), { gate: s.gate, startPoseSaved: !!(s.setup.poses || {})[S.start_pose], brain, llmJob: s.setup.llm_job || null, fix: FIX })
   const who = whoStep({ scenario: sc ? { id: sc.id, name: sc.name } : null, persona: persona ? { id: persona.id, name: short(persona.name) } : null,
-    arm: hasArm(sc) ? pk.arm : null })
+    arm: hasArm(sc) ? pk.arm : null,
+    skills: sp && ssc ? { id: 'skills', label: 'Skills', level: sk.level, text: sk.text, help: sk.help, fix: { label: live ? 'See' : 'Change', kind: 'sheet', sheet: 'skills', safe: false } } : null })
   const runs = runsStep(runningWith({ settings: S, info: s.setup.info as any, speedText: (s.health.speed as any)?.cap_rad_s?.toFixed?.(2) ?? null,
     contact: ((s.health.robot || {}) as any).power?.contact, contactInfo: s.setup.contact as any, who: null }))
   const start = startStep(m as any)
@@ -118,10 +131,10 @@ export function Setup() {
           <StepCard st={runs} locked={locked} />
           <StepCard st={start} locked={locked}><StartFoot s={s} /></StepCard>
         </div>
-        {sheet && <div className="ss-sheet" role="dialog" aria-label={sheet[0]}>
-          <div className="ss-sheethead"><b>{sheet[0]}</b><span className="hint">{locked ? 'a session runs: read only until END SESSION' : 'the pick applies to the next Start session'}</span>
+        {sheet && <div className="ss-sheet" role="dialog" aria-label={sheet}>
+          <div className="ss-sheethead"><b>{sheet}</b><span className="hint">{locked ? 'a session runs: read only until END SESSION' : 'the pick applies to the next Start session'}</span>
             <button className="btn hit" onClick={() => picks.tab('pre')} aria-label="Close">Close ✕</button></div>
-          <div className="stage">{(() => { const B = sheet[1]; return <B /> })()}</div>
+          <div className="stage">{tab === 'sc' ? <Scenarios /> : tab === 'per' ? <Personas /> : sp && ssc ? <SkillSets persona={sp} scenario={ssc} personaName={pname} /> : null}</div>
         </div>}
       </div>
     </div>

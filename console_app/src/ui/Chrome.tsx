@@ -209,6 +209,11 @@ export function ActivityButton() {
 
 /* ---- "Running with" (plan e1, Q3: always shown): every setting the current or next session uses, each a link to its
    one control on Robot -> Settings (no mirrored controls, Q21). Redrawn once a second (the speed cap's age). */
+/** What the live session's brain was offered (M6b: the persona x scenario skill set, as the voice process logged it). */
+const offeredCount = (sess: Record<string, unknown>) => {
+  const o = sess.skills_offered as { gestures?: string[]; tools?: string[] } | undefined
+  return o ? ` · ${(o.gestures || []).length} gestures, ${(o.tools || []).length} tools` : ''
+}
 export function RunningWith() {
   useTick(1000)
   const s = get(), pk = usePicks.getState()
@@ -219,7 +224,7 @@ export function RunningWith() {
   const chips = runningWith({
     settings: { ...(s.setup.settings || {}) }, info: s.setup.info as any, speedText: sp?.cap_rad_s != null ? sp.cap_rad_s.toFixed(2) : null,
     contact: ((s.health.robot || {}) as any).power?.contact, contactInfo: s.setup.contact as any,
-    who: sc || per ? `${sc || '?'} / ${short(per || '?')}` : null,
+    who: sc || per ? `${sc || '?'} / ${short(per || '?')}${offeredCount(sess)}` : null,
   })
   return <div className="cx-run" aria-label="Running with">
     <span className="cx-k">{live ? 'Running with' : 'Next session'}</span>

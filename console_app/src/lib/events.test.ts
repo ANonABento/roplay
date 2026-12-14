@@ -45,6 +45,7 @@ suite('breadcrumbs, toasts, words', () => {
     expect(describe(ev(2, 'command', { cmd: 'set', args: { key: 'speed', value: 'near' }, by_page: 'p1' }), 'p1')).toBe('SET key=speed value=near from this page')
     expect(describe(ev(3, 'state', { what: 'gate', now: ['stop', 'console STOP'] }))).toBe('gate stop · console STOP')
     expect(describe(ev(3, 'state', { what: 'gate', now: null }))).toBe('gate open')
+    expect(describe(ev(3, 'state', { what: 'skill_set', now: 'persona mateo: +gangnam', why: 'from the next Start session' }))).toBe('skill set: persona mateo: +gangnam · from the next Start session')
     expect(describe(ev(4, 'owner', { owner: { kind: 'skill', label: 'skill: wave' }, was: { kind: 'none', label: 'none' } }))).toBe('moving the robot: skill: wave (was none)')
     expect(describe(ev(5, 'lease', { holder: 'p2', was: 'p1', forced: true }), 'p1')).toBe('page p2 has control (taken from this page)')
   })
