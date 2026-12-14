@@ -83,6 +83,7 @@ FLOOR_LABEL_M = 0.10  # m: a plane this close to the floor frame's z = 0 is the 
 # PATCH_GAP_FLOOR: this share of the gap's cells showing the floor keeps them apart (two tables with floor between)
 PATCH_MIN = 0.02
 PATCH_GAP_FLOOR = 0.10
+PATCH_GAP_OTHER = 0.25  # share of a gap's cells holding another, already-found surface: that surface splits them (12-14)
 PATCH_CELL = 0.02  # m, the patch grid (as before)
 # the near edge as a line (EYE-20 / EYE-09): the table's yaw relative to the robot, from the straightest near edge
 EDGE_YAW_MAX = np.deg2rad(25.0)  # searched over +-this (the operator parks it at an angle; demo 2 drives up)
@@ -510,12 +511,15 @@ def _noise_c(dist: np.ndarray, r: np.ndarray) -> Optional[float]:
 
 
 def _patches(cloud: np.ndarray, inl: np.ndarray, n: np.ndarray, d: float, origin: Optional[np.ndarray],
-             merge: bool) -> Tuple[np.ndarray, Dict[str, Any]]:
+             merge: bool, other: Optional[np.ndarray] = None) -> Tuple[np.ndarray, Dict[str, Any]]:
     """A plane's inliers -> its biggest connected patch (PATCH_CELL cells, closed twice) plus, with `merge`, every
     other coplanar patch (>= PATCH_MIN of the main one) whose gap to the kept ones shows no floor: fewer than
     PATCH_GAP_FLOOR of the gap's cells hold floor points (points below the plane by obstacles.BELOW, moved to
     where their camera ray crosses the plane). A row of items, a shadow, a seam or a stripe of depth holes splits
-    a table; a strip of floor between two tables does not join them (EYE-27). Returns (inliers kept, note)."""
+    a table; a strip of floor between two tables does not join them (EYE-27). Nor does another surface found before
+    this one (`other`: a bool mask over the cloud) filling >= PATCH_GAP_OTHER of the gap: robot 12-14, the table
+    cloth's front hem (0.70 m), a far desk and a conveyor at the same height joined across the real 0.78 m table
+    into one "surface" whose outline held the table's items. Returns (inliers kept, note)."""
     xy = cloud[inl, :2]
     lo = xy.min(0)
     ij = np.floor((xy - lo) / PATCH_CELL).astype(int)
@@ -549,6 +553,13 @@ def _patches(cloud: np.ndarray, inl: np.ndarray, n: np.ndarray, d: float, origin
             ok = (qi >= 0).all(1) & (qi < g.shape).all(1)
             np.add.at(floor, (qi[ok, 0], qi[ok, 1]), 1)
         floor_cell = floor >= 3
+        other_cell = np.zeros(g.shape, bool)
+        if other is not None and other.any():
+            oq = np.floor((cloud[other, :2] - lo) / PATCH_CELL).astype(int)
+            ok = (oq >= 0).all(1) & (oq < g.shape).all(1)
+            cnt = np.zeros(g.shape, int)
+            np.add.at(cnt, (oq[ok, 0], oq[ok, 1]), 1)
+            other_cell = cnt >= 3
         main = lab == big
         centres = np.argwhere(np.ones(g.shape, bool)) + 0.5
         for c in others:
@@ -560,8 +571,10 @@ def _patches(cloud: np.ndarray, inl: np.ndarray, n: np.ndarray, d: float, origin
                 inside = both
             gap = inside & ~both
             share = float((gap & floor_cell).sum() / max(1, gap.sum()))
-            rec = dict(points=int(counts[c]), centre=centre(c), gap_floor_share=round(share, 3))
-            if share < PATCH_GAP_FLOOR:
+            oshare = float((gap & other_cell).sum() / max(1, gap.sum()))
+            rec = dict(points=int(counts[c]), centre=centre(c), gap_floor_share=round(share, 3),
+                       gap_other_share=round(oshare, 3))
+            if share < PATCH_GAP_FLOOR and oshare < PATCH_GAP_OTHER:
                 keep.add(c)
                 main = main | comp
                 note["merged"].append(rec)
@@ -661,7 +674,7 @@ def find_surfaces(cloud: np.ndarray, seed: int = 0, origin: Optional[np.ndarray]
             inl = cand[np.abs(dc) < tol]
             if not len(inl):
                 break
-            inl, pnote = _patches(cloud, inl, n, d, origin, merge=not floorish)
+            inl, pnote = _patches(cloud, inl, n, d, origin, merge=not floorish, other=taken)
             if not len(inl):
                 break
             n, d = _fit_plane(cloud[inl])
@@ -834,6 +847,11 @@ def find_regions(cloud: np.ndarray, colors: np.ndarray, surfaces: Sequence[Suppo
         if not len(sel):
             continue
         sel = sel[s.over(cloud[sel, :2])]
+        # a point that also stands on a higher surface under it is that surface's, not this one's (robot 12-14: the
+        # table cloth's hem, 8 cm under the table top, had an outline around the whole table and took its items)
+        for t in surfaces:
+            if len(sel) and t is not s and t.label != "floor" and t.height > s.height + RAISED[0]:
+                sel = sel[~(t.over(cloud[sel, :2]) & (t.above(cloud[sel]) > -PLANE_TOL))]
         if not len(sel):
             continue
         p = cloud[sel]
