@@ -121,6 +121,19 @@ def zones_for(kin: PaddleKin, gate: SafetyGate, table: TableFrame, seed: Dict[st
     return zones, qs
 
 
+def arm_body_gap(kin, q: Dict[str, float]) -> float:
+    """Rally.body_gap for a PaddleKin (also the planner pool's processes, roplay.rally.plan_pool)."""
+    ik = kin.ik
+    d = None
+    if getattr(kin, "fast_ok", False):  # 12-14: the same geoms posed on fk's private MjData (mj_kinematics alone:
+        d = kin.posed(q)  # the IK model's update also builds com / constraints the gaps don't read; identical gaps)
+    else:
+        ik.cfg.update(kin.q0_full)
+        ik.set_joints(q)
+    if getattr(kin, "paddle_geoms", None):  # run 6: the rigid paddle also keeps off its own arm's links
+        return float(min(ik.min_gap((), data=d), kin.paddle_arm_gap(data=d)))
+    return float(ik.min_gap((), data=d))
+
 class Rally:
     def __init__(self, robot, kin: PaddleKin, gate: SafetyGate, cfg: RallyConfig, tracker,
                  table: TableFrame, persons=None, on_tick: Optional[Callable[[float], None]] = None,
@@ -235,7 +248,7 @@ class Rally:
     def table_distance(self, q: Dict[str, float]) -> float:
         """Closest paddle corner to the table's body (m) at arm joints q."""
         pos, R = self.kin.fk(q)
-        return table_distance(np.array([self.table.to_table(c) for c in paddle_corners(pos, R, self.cfg)]))
+        return table_distance(paddle_corners(pos, R, self.cfg) @ self.table.R.T + self.table.t)
 
     def leg_distance(self, q0: Dict[str, float], q1: Dict[str, float]) -> float:
         """The least table_distance on the straight joint line q0 -> q1 (how the arm glides)."""
@@ -246,12 +259,7 @@ class Rally:
     def body_gap(self, q: Dict[str, float]) -> float:
         """The arm's gap to the robot's own body / other arm at joints q (the IK's min_gap, the same
         check every IK solution passes)."""
-        ik = self.kin.ik
-        ik.cfg.update(self.kin.q0_full)
-        ik.set_joints(q)
-        if getattr(self.kin, "paddle_geoms", None):  # run 6: the rigid paddle also keeps off its own arm's links
-            return float(min(ik.min_gap(()), self.kin.paddle_arm_gap()))
-        return float(ik.min_gap(()))
+        return arm_body_gap(self.kin, q)
 
     def leg(self, q0: Dict[str, float], q1: Dict[str, float], need: float) -> GateResult:
         """One straight joint-space leg of a glide route: the rally gate (table / net), every pose

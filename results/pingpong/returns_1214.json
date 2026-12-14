@@ -1,0 +1,1206 @@
+{
+ "date": "2026-12-14",
+ "step": "returns (3 of 4)",
+ "protocol": "scripts/rally_scorecard_base.sh, 10 seeds x 30, paired per seed",
+ "runs": {
+  "s1_base_H3": {
+   "what": "base H3 (step 1): planning free, no link limit, acc 17.4",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 46.0,
+     "se": 2.9,
+     "rallies3_pct": 4.6,
+     "longest": 6,
+     "faults_aborts": "0 / 11",
+     "top_misses": "no_swing 54, too_fast 32, missed 29",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "dm_2.0": {
+     "returns_pct": 44.0,
+     "se": 2.9,
+     "rallies3_pct": 3.3,
+     "longest": 5,
+     "faults_aborts": "0 / 19",
+     "top_misses": "no_swing 64, too_fast 38, missed 29",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "dm_3.0": {
+     "returns_pct": 42.0,
+     "se": 2.8,
+     "rallies3_pct": 3.7,
+     "longest": 5,
+     "faults_aborts": "0 / 22",
+     "top_misses": "no_swing 58, missed 38, too_fast 36",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "dm_3.6": {
+     "returns_pct": 39.0,
+     "se": 2.8,
+     "rallies3_pct": 3.6,
+     "longest": 4,
+     "faults_aborts": "0 / 24",
+     "top_misses": "no_swing 72, missed 33, too_fast 32",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 57.3,
+     "se": 2.9,
+     "rallies3_pct": 17.5,
+     "longest": 6,
+     "faults_aborts": "0 / 5",
+     "top_misses": "no_swing 64, net_or_wide 23, too_fast 23",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_2.0": {
+     "returns_pct": 53.3,
+     "se": 2.9,
+     "rallies3_pct": 9.0,
+     "longest": 4,
+     "faults_aborts": "0 / 29",
+     "top_misses": "no_swing 55, too_fast 36, net_or_wide 27",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_3.0": {
+     "returns_pct": 49.7,
+     "se": 2.9,
+     "rallies3_pct": 7.6,
+     "longest": 4,
+     "faults_aborts": "0 / 30",
+     "top_misses": "no_swing 66, net_or_wide 28, too_fast 24",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_3.6": {
+     "returns_pct": 49.0,
+     "se": 2.9,
+     "rallies3_pct": 8.2,
+     "longest": 6,
+     "faults_aborts": "0 / 26",
+     "top_misses": "no_swing 72, net_or_wide 32, missed 20",
+     "paired_vs_base": "+0.0 (0.0)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 8 cells: +0.0 points (SE 0.0, +0.0 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": null
+  },
+  "s3_G0_jac_analytic": {
+   "what": "compute cuts + analytic Jacobian (identity check)",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 46.0,
+     "se": 2.9,
+     "rallies3_pct": 4.6,
+     "longest": 6,
+     "faults_aborts": "0 / 11",
+     "top_misses": "no_swing 54, too_fast 32, missed 29",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 57.3,
+     "se": 2.9,
+     "rallies3_pct": 17.5,
+     "longest": 6,
+     "faults_aborts": "0 / 5",
+     "top_misses": "no_swing 64, net_or_wide 23, too_fast 23",
+     "paired_vs_base": "+0.0 (0.0)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +0.0 points (SE 0.0, +0.0 SE) -> merge rule (paired, 2 SE): PASS [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1d_async001": {
+   "what": "async planner, budget 1 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 60.3,
+     "se": 2.8,
+     "rallies3_pct": 19.8,
+     "longest": 6,
+     "faults_aborts": "0 / 4",
+     "top_misses": "no_swing 66, missed 17, net_or_wide 16",
+     "paired_vs_base": "+3.0 (3.1)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: +3.0 points (SE 3.1, +1.0 SE) -> merge rule (paired, 2 SE): PASS [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_async015": {
+   "what": "async 15 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 60.3,
+     "se": 2.8,
+     "rallies3_pct": 19.1,
+     "longest": 8,
+     "faults_aborts": "0 / 10",
+     "top_misses": "no_swing 64, net_or_wide 24, too_fast 14",
+     "paired_vs_base": "+3.0 (2.6)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: +3.0 points (SE 2.6, +1.2 SE) -> merge rule (paired, 2 SE): PASS [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_async030": {
+   "what": "async 30 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 54.3,
+     "se": 2.9,
+     "rallies3_pct": 13.9,
+     "longest": 7,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 86, net_or_wide 18, too_fast 15",
+     "paired_vs_base": "-3.0 (2.4)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -3.0 points (SE 2.4, -1.2 SE) -> merge rule (paired, 2 SE): PASS [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_async045": {
+   "what": "async 45 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 50.3,
+     "se": 2.9,
+     "rallies3_pct": 9.4,
+     "longest": 7,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 92, net_or_wide 20, too_fast 18",
+     "paired_vs_base": "-7.0 (2.5)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -7.0 points (SE 2.5, -2.8 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_async065": {
+   "what": "async 65 ms",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 27.0,
+     "se": 2.6,
+     "rallies3_pct": 0.9,
+     "longest": 4,
+     "faults_aborts": "0 / 3",
+     "top_misses": "no_swing 114, net_or_wide 41, missed 24",
+     "paired_vs_base": "-19.0 (2.6)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 43.0,
+     "se": 2.9,
+     "rallies3_pct": 6.7,
+     "longest": 5,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 112, net_or_wide 24, missed 18",
+     "paired_vs_base": "-14.3 (2.8)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -16.7 points (SE 1.9, -8.9 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_async100": {
+   "what": "async 100 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 31.7,
+     "se": 2.7,
+     "rallies3_pct": 2.4,
+     "longest": 5,
+     "faults_aborts": "0 / 5",
+     "top_misses": "no_swing 121, net_or_wide 45, missed 23",
+     "paired_vs_base": "-25.7 (3.9)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -25.7 points (SE 3.9, -6.6 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_async130": {
+   "what": "async 130 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 21.7,
+     "se": 2.4,
+     "rallies3_pct": 0.4,
+     "longest": 3,
+     "faults_aborts": "0 / 2",
+     "top_misses": "no_swing 158, net_or_wide 39, missed 23",
+     "paired_vs_base": "-35.7 (2.6)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -35.7 points (SE 2.6, -13.6 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_p065_u001": {
+   "what": "first plan 65 ms, updates 1 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 43.7,
+     "se": 2.9,
+     "rallies3_pct": 5.6,
+     "longest": 5,
+     "faults_aborts": "0 / 6",
+     "top_misses": "no_swing 109, net_or_wide 28, missed 14",
+     "paired_vs_base": "-13.7 (1.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -13.7 points (SE 1.7, -8.1 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G1_p001_u065": {
+   "what": "first plan 1 ms, updates 65 ms",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 51.3,
+     "se": 2.9,
+     "rallies3_pct": 10.2,
+     "longest": 6,
+     "faults_aborts": "0 / 11",
+     "top_misses": "no_swing 62, missed 37, net_or_wide 25",
+     "paired_vs_base": "-6.0 (3.3)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -6.0 points (SE 3.3, -1.8 SE) -> merge rule (paired, 2 SE): PASS [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_K_ex4": {
+   "what": "max exact 4 (15 ms)",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 45.0,
+     "se": 2.9,
+     "rallies3_pct": 7.4,
+     "longest": 4,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 114, net_or_wide 18, too_fast 15",
+     "paired_vs_base": "-12.3 (3.0)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -12.3 points (SE 3.0, -4.1 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_K_cand7": {
+   "what": "7 candidates (15 ms)",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 54.0,
+     "se": 2.9,
+     "rallies3_pct": 9.4,
+     "longest": 7,
+     "faults_aborts": "0 / 14",
+     "top_misses": "no_swing 61, net_or_wide 33, missed 22",
+     "paired_vs_base": "-3.3 (3.5)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -3.3 points (SE 3.5, -1.0 SE) -> merge rule (paired, 2 SE): PASS [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_K_sc7": {
+   "what": "7 push speeds (15 ms)",
+   "cells": {
+    "gentle_1.5": {
+     "returns_pct": 57.0,
+     "se": 2.9,
+     "rallies3_pct": 16.2,
+     "longest": 7,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 73, net_or_wide 25, missed 16",
+     "paired_vs_base": "-0.3 (2.1)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 1 cells: -0.3 points (SE 2.1, -0.2 SE) -> merge rule (paired, 2 SE): PASS [only 1 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s2_link1.0": {
+   "what": "link 1.0, planning free (step 2)",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 25.3,
+     "se": 2.5,
+     "rallies3_pct": 0.9,
+     "longest": 3,
+     "faults_aborts": "0 / 8",
+     "top_misses": "net_or_wide 89, no_swing 64, missed 40",
+     "paired_vs_base": "-20.7 (3.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 23.7,
+     "se": 2.5,
+     "rallies3_pct": 2.6,
+     "longest": 4,
+     "faults_aborts": "0 / 9",
+     "top_misses": "net_or_wide 143, no_swing 49, missed 25",
+     "paired_vs_base": "-33.7 (3.1)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -27.2 points (SE 1.8, -15.3 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s2_link1.5": {
+   "what": "link 1.5, planning free (step 2)",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 48.3,
+     "se": 2.9,
+     "rallies3_pct": 8.5,
+     "longest": 6,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 58, net_or_wide 33, missed 30",
+     "paired_vs_base": "+2.3 (3.7)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 56.0,
+     "se": 2.9,
+     "rallies3_pct": 13.8,
+     "longest": 7,
+     "faults_aborts": "0 / 12",
+     "top_misses": "no_swing 69, missed 23, net_or_wide 22",
+     "paired_vs_base": "-1.3 (2.1)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +0.5 points (SE 1.9, +0.3 SE) -> merge rule (paired, 2 SE): PASS [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_R_l10_b045": {
+   "what": "link 1.0 + 45 ms",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 17.3,
+     "se": 2.2,
+     "rallies3_pct": 0.4,
+     "longest": 3,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 94, net_or_wide 88, missed 30",
+     "paired_vs_base": "-28.7 (2.8)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 19.3,
+     "se": 2.3,
+     "rallies3_pct": 0.4,
+     "longest": 5,
+     "faults_aborts": "0 / 7",
+     "top_misses": "net_or_wide 134, no_swing 77, missed 19",
+     "paired_vs_base": "-38.0 (2.4)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -33.3 points (SE 2.0, -16.3 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_R_l15_b045": {
+   "what": "R0: link 1.5 + 45 ms (robot settings, desktop planning)",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 37.7,
+     "se": 2.8,
+     "rallies3_pct": 2.5,
+     "longest": 5,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 81, net_or_wide 37, missed 27",
+     "paired_vs_base": "-8.3 (2.7)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 50.7,
+     "se": 2.9,
+     "rallies3_pct": 10.8,
+     "longest": 7,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 94, net_or_wide 20, missed 18",
+     "paired_vs_base": "-6.7 (3.3)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -7.5 points (SE 1.7, -4.3 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_R_l15_b090": {
+   "what": "link 1.5 + 90 ms (Thor at 2x, ASSUMED)",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 27.7,
+     "se": 2.6,
+     "rallies3_pct": 2.7,
+     "longest": 4,
+     "faults_aborts": "0 / 2",
+     "top_misses": "no_swing 117, net_or_wide 39, missed 25",
+     "paired_vs_base": "-18.3 (2.8)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 36.0,
+     "se": 2.8,
+     "rallies3_pct": 3.0,
+     "longest": 5,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 115, net_or_wide 35, missed 33",
+     "paired_vs_base": "-21.3 (2.3)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -19.8 points (SE 1.9, -10.3 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_G2_l15_async065": {
+   "what": "link 1.5 + 65 ms",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 25.7,
+     "se": 2.5,
+     "rallies3_pct": 0.4,
+     "longest": 3,
+     "faults_aborts": "0 / 6",
+     "top_misses": "no_swing 115, net_or_wide 41, too_fast 25",
+     "paired_vs_base": "-20.3 (2.6)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 39.7,
+     "se": 2.8,
+     "rallies3_pct": 4.2,
+     "longest": 6,
+     "faults_aborts": "0 / 5",
+     "top_misses": "no_swing 105, net_or_wide 38, missed 25",
+     "paired_vs_base": "-17.7 (3.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -19.0 points (SE 2.3, -8.1 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 2 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_E1_vsig12": {
+   "what": "R0 + first plan at track sigma 1.2",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 31.7,
+     "se": 2.7,
+     "rallies3_pct": 1.4,
+     "longest": 3,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 79, net_or_wide 38, missed 35",
+     "paired_vs_base": "-6.0 (2.8)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 46.3,
+     "se": 2.9,
+     "rallies3_pct": 5.3,
+     "longest": 7,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 85, net_or_wide 30, too_fast 20",
+     "paired_vs_base": "-4.3 (2.2)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -5.2 points (SE 2.0, -2.6 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_E3_fwd08": {
+   "what": "R0 + contact window from 8 cm",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 36.0,
+     "se": 2.8,
+     "rallies3_pct": 3.0,
+     "longest": 5,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 81, net_or_wide 38, missed 31",
+     "paired_vs_base": "-1.7 (1.1)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 51.7,
+     "se": 2.9,
+     "rallies3_pct": 10.9,
+     "longest": 7,
+     "faults_aborts": "0 / 12",
+     "top_misses": "no_swing 80, net_or_wide 24, missed 17",
+     "paired_vs_base": "+1.0 (1.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -0.3 points (SE 1.0, -0.3 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_E4_minlead08": {
+   "what": "R0 + min stroke lead 80 ms",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 37.7,
+     "se": 2.8,
+     "rallies3_pct": 2.5,
+     "longest": 5,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 81, net_or_wide 37, missed 27",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 50.7,
+     "se": 2.9,
+     "rallies3_pct": 10.8,
+     "longest": 7,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 94, net_or_wide 20, missed 18",
+     "paired_vs_base": "+0.0 (0.0)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +0.0 points (SE 0.0, +0.0 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_E5_b035_u050": {
+   "what": "R0 with 35 ms first plan / 50 ms updates",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 37.0,
+     "se": 2.8,
+     "rallies3_pct": 2.6,
+     "longest": 5,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 81, missed 39, net_or_wide 31",
+     "paired_vs_base": "-0.7 (2.4)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 51.7,
+     "se": 2.9,
+     "rallies3_pct": 8.9,
+     "longest": 7,
+     "faults_aborts": "0 / 13",
+     "top_misses": "no_swing 95, net_or_wide 20, missed 15",
+     "paired_vs_base": "+1.0 (1.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +0.2 points (SE 1.4, +0.1 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_E6_acc22": {
+   "what": "R1 = R0 + acc 22",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 39.3,
+     "se": 2.8,
+     "rallies3_pct": 5.8,
+     "longest": 5,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 82, net_or_wide 35, missed 27",
+     "paired_vs_base": "+1.7 (3.1)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 54.7,
+     "se": 2.9,
+     "rallies3_pct": 13.4,
+     "longest": 6,
+     "faults_aborts": "0 / 11",
+     "top_misses": "no_swing 83, net_or_wide 23, missed 12",
+     "paired_vs_base": "+4.0 (1.5)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +2.8 points (SE 1.9, +1.5 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_C1_apex05": {
+   "what": "R0 + contact at / after the peak",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 33.0,
+     "se": 2.7,
+     "rallies3_pct": 2.4,
+     "longest": 4,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 91, net_or_wide 48, missed 30",
+     "paired_vs_base": "-4.7 (3.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 48.7,
+     "se": 2.9,
+     "rallies3_pct": 9.5,
+     "longest": 8,
+     "faults_aborts": "0 / 12",
+     "top_misses": "no_swing 93, net_or_wide 26, missed 18",
+     "paired_vs_base": "-2.0 (2.5)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -3.3 points (SE 1.8, -1.9 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_C2_landx095": {
+   "what": "R0 + aim deep 0.95",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 31.7,
+     "se": 2.7,
+     "rallies3_pct": 2.4,
+     "longest": 4,
+     "faults_aborts": "0 / 2",
+     "top_misses": "no_swing 94, net_or_wide 44, missed 34",
+     "paired_vs_base": "-6.0 (1.6)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 49.7,
+     "se": 2.9,
+     "rallies3_pct": 9.2,
+     "longest": 7,
+     "faults_aborts": "0 / 10",
+     "top_misses": "no_swing 94, net_or_wide 25, missed 19",
+     "paired_vs_base": "-1.0 (1.2)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -3.5 points (SE 0.6, -5.5 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_C3_net10": {
+   "what": "R0 + net margin 10 cm",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 37.7,
+     "se": 2.8,
+     "rallies3_pct": 2.5,
+     "longest": 5,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 81, net_or_wide 37, missed 27",
+     "paired_vs_base": "+0.0 (0.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 51.0,
+     "se": 2.9,
+     "rallies3_pct": 12.7,
+     "longest": 7,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 88, net_or_wide 22, missed 21",
+     "paired_vs_base": "+0.3 (1.0)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +0.2 points (SE 0.5, +0.3 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_C4_push05": {
+   "what": "R0 + slower pushes",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 38.7,
+     "se": 2.8,
+     "rallies3_pct": 4.7,
+     "longest": 4,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 79, net_or_wide 40, missed 29",
+     "paired_vs_base": "+1.0 (3.1)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 49.0,
+     "se": 2.9,
+     "rallies3_pct": 8.5,
+     "longest": 7,
+     "faults_aborts": "0 / 17",
+     "top_misses": "no_swing 95, net_or_wide 22, missed 19",
+     "paired_vs_base": "-1.7 (2.1)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -0.3 points (SE 1.9, -0.2 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_P_y020": {
+   "what": "R0 + robot 10 cm right",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 40.3,
+     "se": 2.8,
+     "rallies3_pct": 5.3,
+     "longest": 4,
+     "faults_aborts": "0 / 10",
+     "top_misses": "no_swing 84, net_or_wide 40, too_fast 25",
+     "paired_vs_base": "+2.7 (3.4)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 52.3,
+     "se": 2.9,
+     "rallies3_pct": 10.8,
+     "longest": 8,
+     "faults_aborts": "0 / 10",
+     "top_misses": "no_swing 81, net_or_wide 28, missed 17",
+     "paired_vs_base": "+1.7 (3.5)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +2.2 points (SE 2.4, +0.9 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_P_y025": {
+   "what": "R0 + robot 5 cm right",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 36.0,
+     "se": 2.8,
+     "rallies3_pct": 4.5,
+     "longest": 7,
+     "faults_aborts": "0 / 3",
+     "top_misses": "no_swing 80, net_or_wide 39, missed 37",
+     "paired_vs_base": "-1.7 (3.7)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 53.7,
+     "se": 2.9,
+     "rallies3_pct": 15.4,
+     "longest": 7,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 82, net_or_wide 25, missed 15",
+     "paired_vs_base": "+3.0 (1.8)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +0.7 points (SE 1.6, +0.4 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_RP_c10": {
+   "what": "R0 + run 8 cap-1.0 ready pose",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 23.3,
+     "se": 2.4,
+     "rallies3_pct": 0.4,
+     "longest": 4,
+     "faults_aborts": "0 / 4",
+     "top_misses": "no_swing 84, net_or_wide 80, missed 29",
+     "paired_vs_base": "-14.3 (2.4)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 35.0,
+     "se": 2.8,
+     "rallies3_pct": 2.8,
+     "longest": 5,
+     "faults_aborts": "0 / 15",
+     "top_misses": "no_swing 91, net_or_wide 75, missed 16",
+     "paired_vs_base": "-15.7 (3.3)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -15.0 points (SE 2.5, -5.9 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_RP_c20": {
+   "what": "R0 + run 8 cap-2.0 ready pose",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 29.7,
+     "se": 2.6,
+     "rallies3_pct": 1.7,
+     "longest": 3,
+     "faults_aborts": "0 / 28",
+     "top_misses": "no_swing 89, net_or_wide 44, missed 29",
+     "paired_vs_base": "-8.0 (2.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 38.7,
+     "se": 2.8,
+     "rallies3_pct": 4.7,
+     "longest": 4,
+     "faults_aborts": "0 / 37",
+     "top_misses": "no_swing 114, net_or_wide 30, missed 21",
+     "paired_vs_base": "-12.0 (2.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -10.0 points (SE 1.7, -5.9 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_L_R0_landing": {
+   "what": "R0, person hits from where the return is",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 34.0,
+     "se": 2.7,
+     "rallies3_pct": 2.4,
+     "longest": 4,
+     "faults_aborts": "0 / 7",
+     "top_misses": "no_swing 78, cap_bound 32, missed 30",
+     "paired_vs_base": "-3.7 (4.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 43.7,
+     "se": 2.9,
+     "rallies3_pct": 2.3,
+     "longest": 3,
+     "faults_aborts": "0 / 5",
+     "top_misses": "no_swing 101, cap_bound 20, net_or_wide 20",
+     "paired_vs_base": "-7.0 (3.1)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -5.3 points (SE 1.7, -3.1 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)",
+   "base": "s3_R_l15_b045 (R0)"
+  },
+  "s3_L_R0acc22_landing": {
+   "what": "R1, person hits from where the return is",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 36.7,
+     "se": 2.8,
+     "rallies3_pct": 2.5,
+     "longest": 4,
+     "faults_aborts": "0 / 12",
+     "top_misses": "no_swing 81, cap_bound 31, missed 29",
+     "paired_vs_base": "-2.7 (4.0)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 51.3,
+     "se": 2.9,
+     "rallies3_pct": 10.1,
+     "longest": 6,
+     "faults_aborts": "0 / 12",
+     "top_misses": "no_swing 83, cap_bound 21, net_or_wide 18",
+     "paired_vs_base": "-3.3 (3.5)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -3.0 points (SE 2.7, -1.1 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_E6_acc22 (R1)"
+  },
+  "s3_X1_ex18": {
+   "what": "R1 + 18 exact solves",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 41.3,
+     "se": 2.8,
+     "rallies3_pct": 5.9,
+     "longest": 5,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 79, net_or_wide 34, missed 31",
+     "paired_vs_base": "+2.0 (2.5)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 55.0,
+     "se": 2.9,
+     "rallies3_pct": 16.3,
+     "longest": 8,
+     "faults_aborts": "0 / 13",
+     "top_misses": "no_swing 77, net_or_wide 30, missed 12",
+     "paired_vs_base": "+0.3 (3.4)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: +1.2 points (SE 2.2, +0.5 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_E6_acc22 (R1)"
+  },
+  "s3_X2_frac10": {
+   "what": "R1 + plan at the full cap",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 39.7,
+     "se": 2.8,
+     "rallies3_pct": 1.6,
+     "longest": 4,
+     "faults_aborts": "0 / 15",
+     "top_misses": "no_swing 78, net_or_wide 31, missed 26",
+     "paired_vs_base": "+0.3 (3.1)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 51.3,
+     "se": 2.9,
+     "rallies3_pct": 12.2,
+     "longest": 8,
+     "faults_aborts": "0 / 13",
+     "top_misses": "no_swing 85, net_or_wide 26, too_fast 16",
+     "paired_vs_base": "-3.3 (2.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -1.5 points (SE 2.5, -0.6 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_E6_acc22 (R1)"
+  },
+  "s3_X3_push10": {
+   "what": "R1 + push share 1.0",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 32.0,
+     "se": 2.7,
+     "rallies3_pct": 3.3,
+     "longest": 4,
+     "faults_aborts": "0 / 12",
+     "top_misses": "no_swing 89, net_or_wide 45, missed 29",
+     "paired_vs_base": "-7.3 (3.7)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 46.7,
+     "se": 2.9,
+     "rallies3_pct": 8.9,
+     "longest": 7,
+     "faults_aborts": "0 / 5",
+     "top_misses": "no_swing 83, net_or_wide 37, missed 24",
+     "paired_vs_base": "-8.0 (1.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -7.7 points (SE 2.5, -3.0 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE)",
+   "base": "s3_E6_acc22 (R1)"
+  },
+  "s3_X4_cand20": {
+   "what": "R1 + 20 candidates",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 37.7,
+     "se": 2.8,
+     "rallies3_pct": 4.6,
+     "longest": 5,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 85, net_or_wide 38, missed 27",
+     "paired_vs_base": "-1.7 (1.3)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 55.0,
+     "se": 2.9,
+     "rallies3_pct": 16.9,
+     "longest": 8,
+     "faults_aborts": "0 / 9",
+     "top_misses": "no_swing 81, net_or_wide 25, missed 13",
+     "paired_vs_base": "+0.3 (1.8)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 2 cells: -0.7 points (SE 1.1, -0.6 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s3_E6_acc22 (R1)"
+  },
+  "s3_S_b045_a174": {
+   "what": "speed sweep, 45 ms, acc 17.4, no link limit",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 30.0,
+     "se": 2.6,
+     "rallies3_pct": 1.4,
+     "longest": 3,
+     "faults_aborts": "0 / 3",
+     "top_misses": "no_swing 91, missed 40, net_or_wide 35",
+     "paired_vs_base": "-16.0 (2.4)"
+    },
+    "dm_2.0": {
+     "returns_pct": 31.7,
+     "se": 2.7,
+     "rallies3_pct": 1.4,
+     "longest": 5,
+     "faults_aborts": "0 / 17",
+     "top_misses": "no_swing 95, net_or_wide 39, missed 36",
+     "paired_vs_base": "-12.3 (2.5)"
+    },
+    "dm_3.0": {
+     "returns_pct": 29.7,
+     "se": 2.6,
+     "rallies3_pct": 0.5,
+     "longest": 4,
+     "faults_aborts": "0 / 11",
+     "top_misses": "no_swing 103, net_or_wide 48, missed 27",
+     "paired_vs_base": "-12.3 (3.0)"
+    },
+    "dm_4.7": {
+     "returns_pct": 24.0,
+     "se": 2.5,
+     "rallies3_pct": 0.4,
+     "longest": 3,
+     "faults_aborts": "0 / 13",
+     "top_misses": "no_swing 116, net_or_wide 46, too_fast 30",
+     "paired_vs_base": null
+    },
+    "gentle_1.5": {
+     "returns_pct": 50.3,
+     "se": 2.9,
+     "rallies3_pct": 9.4,
+     "longest": 7,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 92, net_or_wide 20, too_fast 18",
+     "paired_vs_base": "-7.0 (2.5)"
+    },
+    "gentle_2.0": {
+     "returns_pct": 46.0,
+     "se": 2.9,
+     "rallies3_pct": 6.8,
+     "longest": 5,
+     "faults_aborts": "0 / 21",
+     "top_misses": "no_swing 94, net_or_wide 22, missed 20",
+     "paired_vs_base": "-7.3 (2.1)"
+    },
+    "gentle_3.0": {
+     "returns_pct": 39.3,
+     "se": 2.8,
+     "rallies3_pct": 4.4,
+     "longest": 4,
+     "faults_aborts": "0 / 32",
+     "top_misses": "no_swing 100, net_or_wide 26, missed 24",
+     "paired_vs_base": "-10.3 (2.0)"
+    },
+    "gentle_4.7": {
+     "returns_pct": 33.3,
+     "se": 2.7,
+     "rallies3_pct": 0.9,
+     "longest": 3,
+     "faults_aborts": "0 / 25",
+     "top_misses": "no_swing 118, net_or_wide 39, missed 17",
+     "paired_vs_base": null
+    }
+   },
+   "paired": "Paired change over 10 seeds x 6 cells: -10.9 points (SE 1.2, -9.2 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 6 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_S_b045_a22": {
+   "what": "speed sweep, 45 ms, acc 22, no link limit",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 38.0,
+     "se": 2.8,
+     "rallies3_pct": 3.1,
+     "longest": 4,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 78, net_or_wide 36, too_fast 30",
+     "paired_vs_base": "-8.0 (2.2)"
+    },
+    "dm_2.0": {
+     "returns_pct": 41.7,
+     "se": 2.8,
+     "rallies3_pct": 3.1,
+     "longest": 3,
+     "faults_aborts": "0 / 18",
+     "top_misses": "no_swing 71, net_or_wide 35, too_fast 35",
+     "paired_vs_base": "-2.3 (1.4)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 52.0,
+     "se": 2.9,
+     "rallies3_pct": 9.7,
+     "longest": 6,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 87, too_fast 19, net_or_wide 19",
+     "paired_vs_base": "-5.3 (2.3)"
+    },
+    "gentle_2.0": {
+     "returns_pct": 53.0,
+     "se": 2.9,
+     "rallies3_pct": 8.6,
+     "longest": 5,
+     "faults_aborts": "0 / 24",
+     "top_misses": "no_swing 71, net_or_wide 29, too_fast 23",
+     "paired_vs_base": "-0.3 (1.7)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 4 cells: -4.0 points (SE 0.9, -4.4 SE) -> merge rule (paired, 2 SE): FAIL (drop beyond 2 SE) [only 4 of the base's 8 cells]",
+   "base": "s1_base_H3"
+  },
+  "s3_F_acc22_full": {
+   "what": "base H3 + acc 22 (full scorecard, planning free)",
+   "cells": {
+    "dm_1.5": {
+     "returns_pct": 48.0,
+     "se": 2.9,
+     "rallies3_pct": 8.4,
+     "longest": 4,
+     "faults_aborts": "0 / 11",
+     "top_misses": "no_swing 64, net_or_wide 27, missed 24",
+     "paired_vs_base": "+2.0 (2.7)"
+    },
+    "dm_2.0": {
+     "returns_pct": 48.3,
+     "se": 2.9,
+     "rallies3_pct": 8.1,
+     "longest": 4,
+     "faults_aborts": "0 / 22",
+     "top_misses": "no_swing 53, too_fast 33, net_or_wide 30",
+     "paired_vs_base": "+4.3 (2.3)"
+    },
+    "dm_3.0": {
+     "returns_pct": 46.3,
+     "se": 2.9,
+     "rallies3_pct": 3.7,
+     "longest": 4,
+     "faults_aborts": "0 / 31",
+     "top_misses": "no_swing 52, net_or_wide 43, too_fast 34",
+     "paired_vs_base": "+4.3 (2.3)"
+    },
+    "dm_3.6": {
+     "returns_pct": 45.7,
+     "se": 2.9,
+     "rallies3_pct": 7.8,
+     "longest": 5,
+     "faults_aborts": "0 / 28",
+     "top_misses": "no_swing 48, net_or_wide 39, too_fast 32",
+     "paired_vs_base": "+6.7 (3.1)"
+    },
+    "gentle_1.5": {
+     "returns_pct": 60.7,
+     "se": 2.8,
+     "rallies3_pct": 20.9,
+     "longest": 6,
+     "faults_aborts": "0 / 8",
+     "top_misses": "no_swing 59, too_fast 24, net_or_wide 19",
+     "paired_vs_base": "+3.3 (1.6)"
+    },
+    "gentle_2.0": {
+     "returns_pct": 55.7,
+     "se": 2.9,
+     "rallies3_pct": 11.6,
+     "longest": 8,
+     "faults_aborts": "0 / 24",
+     "top_misses": "too_fast 39, no_swing 35, net_or_wide 31",
+     "paired_vs_base": "+2.3 (2.1)"
+    },
+    "gentle_3.0": {
+     "returns_pct": 56.3,
+     "se": 2.9,
+     "rallies3_pct": 11.6,
+     "longest": 5,
+     "faults_aborts": "0 / 31",
+     "top_misses": "no_swing 44, net_or_wide 44, too_fast 23",
+     "paired_vs_base": "+6.7 (2.3)"
+    },
+    "gentle_3.6": {
+     "returns_pct": 57.3,
+     "se": 2.9,
+     "rallies3_pct": 13.8,
+     "longest": 5,
+     "faults_aborts": "0 / 34",
+     "top_misses": "no_swing 48, net_or_wide 33, missed 20",
+     "paired_vs_base": "+8.3 (1.9)"
+    }
+   },
+   "paired": "Paired change over 10 seeds x 8 cells: +4.7 points (SE 0.7, +6.3 SE) -> merge rule (paired, 2 SE): PASS",
+   "base": "s1_base_H3"
+  },
+  "s3_S_b045_a22_hi": {
+   "what": "speed sweep, 45 ms, acc 22, no link limit (3.0 / 4.7)",
+   "cells": {
+    "dm_3.0": {
+     "returns_pct": 35.7,
+     "rallies3_pct": 2.3,
+     "longest": 3
+    },
+    "dm_4.7": {
+     "returns_pct": 35.3,
+     "rallies3_pct": 2.9,
+     "longest": 4
+    },
+    "gentle_3.0": {
+     "returns_pct": 47.7,
+     "rallies3_pct": 5.0,
+     "longest": 5
+    },
+    "gentle_4.7": {
+     "returns_pct": 47.7,
+     "rallies3_pct": 6.7,
+     "longest": 4
+    }
+   },
+   "base": "s1_base_H3"
+  }
+ },
+ "robot_path_dry_runs": {
+  "note": "twin, play_rally_robot --twin, real planning time charged (wall mode), desktop",
+  "link1.0_b060_one_process": {
+   "returns": "2/10 (pool) / 1/10 (one process)",
+   "rally_best": 1
+  },
+  "link1.5_b050_pool_acc17.4": {
+   "returns": "4/10",
+   "rally_best": 2,
+   "plan_p90_ms": "33-42",
+   "shadow_swung": "3/10"
+  },
+  "link1.5_b050_pool_acc22": {
+   "returns": "5/10",
+   "rally_best": 3,
+   "plan_p90_ms": "38-49",
+   "shadow_swung": "4/10",
+   "min_table_distance_m": 0.123
+  }
+ },
+ "plan_time_ms": {
+  "before_step2": {
+   "p50": 144,
+   "p90": 260
+  },
+  "one_process": {
+   "p50": 34,
+   "p90": 57
+  },
+  "pool_3": {
+   "p50": 23,
+   "p90": 42,
+   "first_plan_p90": "28-35"
+  },
+  "realtime_probe": {
+   "ticks": 1999,
+   "gap_ms_max": 11.74,
+   "over_15ms": 0,
+   "jobs": 521
+  },
+  "pool_identity": "48/48 plans identical"
+ }
+}

@@ -201,6 +201,50 @@ def fly(p0, v0, w0, t_end, c, dt, max_bounces):
     return ts[:k].copy(), ps[:k].copy(), vs[:k].copy(), ws[:k].copy(), bounces[:nb].copy()
 
 
+@njit(cache=True)
+def landing(P, V, W, c, dt, n_steps, net_min):
+    """ball_physics.landing's flight loop per ball (no spin decay, no bounce; the same arithmetic in the same
+    order): (cleared the net, landing xy or nan). `net_min` = NET_H + radius + net_margin. 12-14: the planner's
+    screen calls this for every (contact, face, push) row -- the numpy loop was ~40 % of a plan's time."""
+    n = P.shape[0]
+    cleared = np.zeros(n, np.bool_)
+    land = np.full((n, 2), np.nan)
+    r = c[RADIUS]
+    for i in range(n):
+        px, py, pz = P[i, 0], P[i, 1], P[i, 2]
+        vx, vy, vz = V[i, 0], V[i, 1], V[i, 2]
+        wx, wy, wz = W[i, 0], W[i, 1], W[i, 2]
+        wn = _norm3(wx, wy, wz)
+        cm = c[CM0] + c[CM_SLOPE] * wn
+        if cm < 0.0:
+            cm = 0.0
+        f = cm * c[MAGC]
+        cx_ok = False
+        for _ in range(n_steps):
+            sp = _norm3(vx, vy, vz)
+            k = -c[KD] * sp
+            ax, ay, az = k * vx, k * vy, k * vz
+            az -= G
+            ax = ax + f * (wy * vz - wz * vy)
+            ay = ay + f * (wz * vx - wx * vz)
+            az = az + f * (wx * vy - wy * vx)
+            vx = vx + ax * dt
+            vy = vy + ay * dt
+            vz = vz + az * dt
+            nx, ny, nz = px + vx * dt, py + vy * dt, pz + vz * dt
+            if px < 0.0 and nx >= 0.0:  # crossing the net plane: over it, or dead
+                if nz >= net_min:
+                    cx_ok = True
+                else:
+                    break
+            if nz <= r:
+                land[i, 0], land[i, 1] = nx, ny
+                break
+            px, py, pz = nx, ny, nz
+        cleared[i] = cx_ok
+    return cleared, land
+
+
 def warm() -> float:
     """Compile (or load from the cache) every entry point; returns the seconds it took."""
     import time
@@ -214,4 +258,5 @@ def warm() -> float:
         fly_batch(P, V, W, np.array([0.0, 0.1]), c, 0.004)
         fly(P[0], V[0], W[0], 0.05, c, 0.002, 2)
         step(P, V, W, 0.002, c)
+        landing(P, V, W, c, 0.01, 3, 0.2)
     return time.perf_counter() - t0

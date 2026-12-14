@@ -13,6 +13,7 @@ from roplay.rally.config import RallyConfig
 from roplay.rally.geometry import paddle_corners
 
 TILTED = {"tilt": -45.0, "twist": 0.0, "offset": 0.05, "model": "body"}
+BARE = {"tilt": 0.0, "twist": 0.0, "offset": 0.0, "model": "site", "grip": "handle"}  # the pre-12-13 profile paddle
 
 
 def _old_corners(pos, R, cfg):
@@ -56,9 +57,10 @@ def test_tilted_mount_geometry_adapter_and_mass():
 def test_twin_mount_is_in_every_check_and_carries_the_mass():
     from roplay.rally.twin import RallyTwin
 
-    base = RallyTwin(seed=0, stand_name="rally_stand", contact="published")
+    # 12-13: the profile is grip B in the sleeve (paddle_model body), so the massless bare-handle twin is asked for
+    base = RallyTwin(seed=0, stand_name="rally_stand", contact="published", mount=BARE)
     tw = RallyTwin(seed=0, stand_name="rally_stand", contact="published", mount=TILTED)
-    assert base.kin.paddle_geoms == [] and base.mount_info is None  # today's twin: untouched
+    assert base.kin.paddle_geoms == [] and base.mount_info is None  # the bare handle's site: no body, no mass
     assert tw.kin.paddle_geoms == ["paddle_blade", "paddle_neck", "paddle_grip"]
     gid = tw.robot.m.body("gripper_r_base_link").id
     gid0 = base.robot.m.body("gripper_r_base_link").id
@@ -147,3 +149,41 @@ def test_route_fallback_tries_the_blade_point_then_a_via_pose_and_counts():
     legs, bad = r.route({"j": 1.0}, "middle")
     assert bad is None and [x["j"] for x in legs] == [0.0, 1.0]
     assert r.route_stats == {"retried at the ready blade point: refused": 1, "via a ready / zone pose: ok": 1}
+
+
+def test_profile_twin_is_grip_b_in_the_sleeve_with_its_mass():
+    """12-13: the profile's paddle (grip B in the TPU sleeve, run 8) is the default twin's: its boxes in the self-body
+    check, its mass on the gripper, and a default ready pose whose face is READY_FACE for that mount."""
+    from roplay.rally.twin import RallyTwin
+    import roplay.rally.rally_play as rp
+
+    tw = RallyTwin(seed=0, stand_name="rally_stand", contact="published")
+    assert tuple(tw.cfg.paddle_mount_deg) == (0.0, 90.0) and tw.cfg.paddle_grip == "sleeve"
+    assert "paddle_blade" in tw.kin.paddle_geoms and tw.mount_info["added_kg"] > 0.1
+    _, n = mnt.face_table(tw.rally, rp.ready_pose(tw.rally))
+    assert mnt.face_angle_deg(n, rp.READY_FACE) < 5.0
+
+
+def test_bare_handle_ready_pose_follows_grip_b():
+    """12-13: a ready pose picked for the bare handle holds grip B's face 90 deg off; ready_follows_mount re-solves it
+    to the same blade point and face, cleared by the gate, so the swing library can start from it."""
+    import json
+    from pathlib import Path
+
+    from roplay.rally.swing import FAST_MARGIN
+    from roplay.rally.twin import RallyTwin
+
+    d = json.loads((Path(__file__).resolve().parents[1] / "docs/research/ping_pong_run2_1206/ready_p2_c1.0.json").read_text())
+    q = {k: float(v) for k, v in d["q"].items()}
+    tw = RallyTwin(seed=0, stand_name="rally_stand", contact="published")
+    r = tw.rally
+    _, n0 = mnt.face_table(r, q)
+    assert mnt.face_angle_deg(n0, d["face_table"]) > mnt.READY_FACE_TOL_DEG  # the old pose, the new paddle: off
+    q2, note = mnt.ready_follows_mount(r, q, d["blade_table"], d["face_table"])
+    assert q2 is not None and "re-solved" in note
+    p2, n2 = mnt.face_table(r, q2)
+    assert mnt.face_angle_deg(n2, d["face_table"]) < 5.0 and np.linalg.norm(p2 - d["blade_table"]) < 0.02
+    assert r.gate.pose(q2, FAST_MARGIN).ok
+    # a pose already right for the mount is returned as it is
+    q3, note3 = mnt.ready_follows_mount(r, q2, d["blade_table"], d["face_table"])
+    assert q3 is q2 and note3 is None

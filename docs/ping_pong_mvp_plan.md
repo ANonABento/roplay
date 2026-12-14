@@ -233,6 +233,147 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
   **H3 = H2 + `--correct-partial 0.6 0.35`**. J2, K2, K3 and M pass but gain nothing, so they stay off. `rally_play`'s
   own default stays off (CORRECT_PARTIAL = None): turning it on for the robot is a decision for when you're at it.
 
+**Setup step (12-13/14, step 1 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_setup_REPORT.md`):**
+- **Grip B fix.** Since the profile became grip B in the sleeve (twist 90), a ready pose picked for the bare handle held
+  the face 90 deg off and the swing library came out empty (3 rally tests failed). The ready pose now follows the mount
+  (`mount.ready_follows_mount`: same blade point and face, re-solved, gate-cleared; `READY_FACE` unchanged). Tests green.
+- **The base, re-measured** (`scripts/rally_scorecard_base.sh s1_base_H3`: H3 = H2 + N, grip B, 10 seeds, caps
+  1.5-3.6): **identical cell for cell to `p2_N_partial`** (the twin is deterministic per seed, and N already ran grip B
+  as a twin mount). Mean 47.5 %; gentle / DM: 1.5 **57.3 / 46.0**, 2.0 53.3 / 44.0, 3.0 49.7 / 42.0, 3.6 49.0 / 39.0.
+  This is every later step's "before" (the "61 %" was H2's single run on these seeds).
+- **A. Auto setup at a table** (`roplay/rally/table_setup.py`, `play_rally_robot.py setup`): three head looks merged,
+  the existing depth table fit, the robot's pose, the torso crouch for the table's height, the head pose, reach and
+  view checks, spoken advice, a session file the stages read (`--session`). Twin test (`scripts/rally_setup_eval.py`,
+  10 random tables 0.73-0.79 m in four colours, robot +-40 cm / 0-40 cm back / +-20 deg, a person's 2 cm / 1 deg roll
+  error): **10/10 placed within 5 cm / 3 deg in 2 rounds (median); table pose error median 2.9 mm / 0.14 deg (max
+  4.9 mm / 0.25 deg), height 2.3 mm, net 1.1 mm; reach 10/10; 1.4 s a round in the twin** (~10-12 s on the robot: the
+  head's 0.3 rad/s rule). `results/pingpong/setup_1213.json`.
+  - Scorecard from the self-calibrated state (each seed: the setup's final placement, table height, crouch, and its
+    *believed* table) vs the hand-entered base, caps 1.5 / 2.0: **-0.4 points paired (SE 1.5): PASS, within noise**
+    (`s1_A2_selfcal`; gentle / DM 1.5 55.0 / 44.7, 2.0 54.3 / 45.0; 0 faults). Split (gentle 1.5): calibration error
+    alone +2.0 (SE 2.6), placement + height + crouch alone +1.7 (2.8), the null session = the base exactly.
+  - A first run lost 7 points: the crouch moves the shoulder 6-11 cm along x for +-3 cm of table and the advice moved
+    the base *with* it (sign bug, fixed `22f1323`; seed 7 ended 9 cm too close).
+- **B. The head.** The twin's eye had **no field of view** before 12-13 (it saw the ball wherever the head looked).
+  `rally_eval --head fixed|lead` (`roplay/rally/head_view.py`): a frame holds the ball only inside both stereo images at
+  the head's joints at that frame's time. Caps 1.5 / 2.0, 10 seeds:
+
+  | config | paired vs | change (SE) | verdict | in view: flight / last 45 cm | pred. error at contact, median |
+  |---|---|---|---|---|---|
+  | B0 fixed head -0.20, view on | base (no view) | -0.7 (0.9) | PASS (the cost of the view) | 85-86 % / 55-56 % | 10.9-12.2 cm |
+  | B1 head leads the ball (EKF, vendor head 2.5 rad/s / 40 rad/s^2 under the arm cap, 0.105 s lag) | B0 | **-2.5 (1.0)** | **FAIL** | 98-99 % / 96-99 % | 10.6-13.2 cm |
+  | B2 as B1, head at today's robot rule 0.3 rad/s | B0 | **-5.4 (1.2)** | **FAIL** | 88-92 % / 86-90 % | 10.2-13.2 cm |
+  | B3 as B1 + 5 ms camera / joint stamp offset (ball error 19-24 mm p90 while the head turns) | B1 | -0.5 (1.0) | PASS (no further cost) | 98-99 % / 96-99 % | 11.2-13.8 cm |
+  | D1 fixed head + the head / torso lag model (diagnostic) | B0 | +0.0 (0.0) | identical | 85-86 % / 55-56 % | |
+  | D2 B1 without the lag model (diagnostic) | B1 | +0.5 (1.3) | (vs B0: -2.0 (1.3)) | 96-99 % / 94-99 % | 10.9-14.7 cm |
+  | T torso yaw with the stroke (run 5's waist turn) at the vendor waist limits 1.21 rad/s / 2 rad/s^2, 0.15 s lag | base | **-36.0 (1.1)** | **FAIL** | (no view model) | |
+
+  - Seeing the whole flight doesn't lower the prediction error at contact (~11-13 cm either way): the late frames
+    don't become better plans (the arm refuses most late re-plans: P2's finding). The tracking head adds net / wide
+    contacts (gentle 1.5: 16 -> 33). Diagnostics: the head / torso lag model changes nothing with a still head (D1 = B0 exactly) and isn't the cause with a moving one (D2, tracking without the lag: +0.5 (1.3) vs B1, -2.0 (1.3) vs B0). The exact mechanism of the drop isn't pinned down; what is clear is that the tracking head doesn't buy returns.
+  - The tracker costs 0.19-0.29 ms a control tick (median) beside the planner: no latency on the camera -> plan path.
+  - Both flags stay off (defaults unchanged). The fixed head at -0.20 stays; the setup's head pick lands on -0.21.
+- Zone game: out of the plan (user 12-13); its code stays.
+
+**Robot step (12-14, step 2 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_robot_REPORT.md`,
+numbers `results/pingpong/robot_1214.json`, runbook `docs/ping_pong_session_1214.md`):**
+- **The real path exists.** `play_rally_robot.py stance / shadow / returns / rally / points` (roplay/rally/robot_play.py,
+  point_log.py). It refuses before anything moves at a cap above a passing stop test (`speed_caps.measured_stops`; 1.5
+  is covered), above 0.3 without `ROPLAY_OPERATOR_ONLY=1`, or without the vendor's contact detection on at MEDIUM+. It
+  plays without the two-cap governor (its clear radius at 1.5 rad/s is 6.8 m, past the 3 m watch), under the rally
+  gate's person rule (1.1 m), with the stop words, the dead-man and the vendor trip watch (RealG2's pick span: a trip
+  latches STOP and ends the stage). The table comes from the setup, calibrated before the stance: in the stance the head
+  can't see the near edge (twin: the fit failed or locked 0.44 m off). Every point is logged (P5) and `points` fits the
+  arm lag and the ball pipeline.
+- **Blocker 1: planner compute.** On the robot code path the planner takes **p50 144 / p90 260 ms** per plan (desktop,
+  alone). The robot drops plans over 50 ms and the plan runs inside the 100 Hz command loop (15 ms HAL watchdog): twin
+  dry run, 0 of 26 feeds returned (22 no swing). With the budget charged in simulated time (as the scorecard twin), the
+  same path returned 5/10, made a 4-hit rally, swung at 7/10 software balls. Async planning at today's compute (twin, 0.26 s budget, link 1.5): gentle **37.7 %**
+  (-19.7, SE 3.4), DM 26.7 % (-19.3, SE 2.8): async alone isn't enough; the planner must also get faster. **Next step's
+  first job.**
+- **Blocker 2: the link-point limit.** Operator-only caps every link point at `operator_link_speed_m_s` (1.0 m/s); the
+  twin never applied it at raised caps. On RealG2's own mirror measure 73 % of the base's strokes exceed it (peak 2.0).
+  Twin (`rally_eval --link-limit`), paired vs base, cap 1.5: 1.0 -> gentle 23.7 % (-33.7, SE 3.1), DM 25.3 % (-20.7);
+  **1.5 -> 56.0 / 48.3 % (-1.3 / +2.3, within noise)**; 2.0 -> identical. The user's call: raise it to 1.5.
+- Twin dry run of the runbook on the robot code path: sensors, stance pass; shadow / returns / rally 0 faults, every
+  clearance (paddle >= 18 cm from the table), stop word mid-swing passes; the returns lines fail on blocker 1 (as above).
+- Speed target stays **1.5 rad/s** (the base's best cell, inside the 12-08 stops). Higher caps return less in the twin
+  today (57.3 / 53.3 / 49.7 / 49.0 % at 1.5 / 2.0 / 3.0 / 3.6): the R2 ramp above 2.0 is an optional later block (the
+  ramp already reaches 4.7 rad/s; evidence -> `measured_stops` + the code ceiling in the same change).
+- Vendor contact detection at MEDIUM during strokes: not measurable in the twin (the vendor's observer and its model
+  are not ours). Estimate from the twin's grip load (0.195 kg paddle, up to 5.3 N at the grip): up to ~3 N m at J1-J3
+  from the undeclared paddle, against MEDIUM's 4.2 (J1-2) / 1.7 (J3-7) N m on >= 3 joints -> a false trip is possible.
+  R3 measures it (the trip watch's `peak_disturbance_nm`); declaring the paddle as the vendor payload is the fix if so.
+
+**Returns step (12-14, step 3 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_returns_REPORT.md`,
+numbers `results/pingpong/returns_1214.json`, runbook `docs/ping_pong_session_1214.md`, morning `pp_morning_READY.md`):**
+- **Planning beside the loop** (`roplay/rally/plan_async.py`): one job at a time (first plan / re-plan / re-aim), computed
+  as if applied at t + budget and applied then only if done, unchanged and still ahead of the arm. Thread on the robot;
+  real-time probe: 2000 ticks at 100 Hz with 521 plans beside them, tick gap max 11.7 ms (watchdog 15 ms).
+- **Planner compute, same plans:** p50 / p90 144 / 260 ms -> one process 34 / 57 ms (FK on a private MjData, cached
+  paddle corners, numba landing, scalar library lookup, array screen rows, analytic blade Jacobian; scorecard identical
+  +0.0, SE 0.0) -> 3 processes (`roplay/rally/plan_pool.py`: screen, exact solves, plan checks; 48 / 48 plans
+  identical) 23 / 42 ms. Thor: not measured (repo hint ~2x the Mac); R3 measures it, `--plan-budget` follows it.
+- **The plan budget is now the main cost on the robot path** (twin, gentle 1.5, no link limit, base 57.3 %): 15 ms
+  60.3, 30 ms 54.3, 45 ms 50.3, 65 ms 43.0, 100 ms 31.7, 130 ms 21.7. Mostly the first plan's delay (65 ms on first plans
+  only: -13.7; on re-plans / re-aims only: -6.0). Robot settings R0 = link 1.5 + 45 ms: gentle 50.7 / DM 37.7 (-7.5).
+- **Diagnosis at R0:** the top miss is no swing (gentle 94 / 300): no candidate in time (the in-window points too soon:
+  344 + 171 tries vs 141 outside the window) and ~38k build tries out of time (chain / run-up). Time is the constraint.
+- **Adopted (gate passed, real gain): acceleration 22 rad/s^2** (the vendor's own gestures on this arm: 21-25). Full
+  scorecard (planning free) **+4.7 points (SE 0.7), every cell up: gentle 60.7 / 55.7 / 56.3 / 57.3, DM 48.0 / 48.3 /
+  46.3 / 45.7 at 1.5 / 2.0 / 3.0 / 3.6**; R0 + acc 22 = R1: +2.8 (SE 1.9). Robot: `--acc 22`, the user's call (default
+  17.4). Dry run on the robot code path (real planning time, link 1.5, 50 ms, 3 processes): **returns 5/10, best rally 3**.
+- **Not adopted** (paired vs R0 or R1): first plan on a looser track -5.2 FAIL; window from 8 cm -0.3; min stroke lead
+  80 ms +0.0; split budgets 35 / 50 ms +0.2; contact at / after the peak -3.3; aim deep 0.95 -3.5 FAIL; net margin
+  10 cm +0.2; slower pushes -0.3; robot 5 / 10 cm right +0.7 / +2.2 (noise); run 8's cap-1.0 / 2.0 ready poses -15.0 /
+  -10.0 FAIL; 18 exact solves +1.2; plan at the full cap -1.5; push share 1.0 -7.7 FAIL; 20 candidates -0.7. The
+  planner already holds the coaching rules (spin-aware face, middle target, slow pushes): the losses are time, not choice.
+- **Speed** (45 ms budget, no link limit): returns stop rising at 1.5. Acc 17.4: gentle 50.3 / 46.0 / 39.3 / 33.3, DM
+  30.0 / 31.7 / 29.7 / 24.0 at 1.5 / 2.0 / 3.0 / 4.7; acc 22: gentle 52.0 / 53.0, DM 38.0 / 41.7 at 1.5 / 2.0 (higher caps:
+  the report). Paddle at contact ~2.0-2.2 m/s median at every cap; the stop's blade travel at 25 rad/s^2 0.08 / 0.13 /
+  0.18 / 0.31 m. Head tracking and the torso failed step 1: not swept.
+- **Movement (numbers only):** a side-step has ~57 ms between reading the shot and the stroke's run-up: < 1 mm at 0.3
+  or 0.7 m/s. No gain. (Return rate by lane: 13 % at y -0.225 to 66 % at +0.125; re-placing the robot 5-10 cm: noise.)
+- **Rally loop:** with the twin person hitting the return from where it is (`--person-from-landing`): R0 gentle 43.7 %,
+  rallies of 3+ 2.3 %; R1 (acc 22) 51.3 %, **10.1 %**. Bars: gentle 60 % (met only planning-free with acc 22), rallies
+  of 3+ 25 % (best 20.9 %, planning-free).
+
+**Learn step (12-14, step 4 of 4 of the "real rally" chain; twin only; report `~/roplay_agents/pp_learn_REPORT.md`,
+numbers `results/pingpong/learn_1214.json`, policy `docs/research/ping_pong_learned_1214/residual_ppo_1214.npz`, 58 KB):**
+- **The question: is training / RL what's needed?** Answer: **in the planning-free twin, a learned stroke residual is a
+  real gain; on the robot path (link limit + planning time), it is not. It stays off (`--residual`, default none).**
+- **GPU env on today's base** (`roplay/rally/stroke_rebuild.py`, `warp_stroke_env`): strokes recorded on the base
+  (`rally_eval --record`, seeds 100-127, 4 caps, 6725 balls), rebuilt from the run's own setup with the command-lead
+  delta, replayed through the arm's per-joint dead time (`apply_dead_time` = the CPU twin's hold per tick, tested).
+  Agreement with the CPU twin: **99.6 / 98.8 % same touches, 98.6 / 97.0 % same clean returns at 1.5 / 2.0** (without
+  the dead time: 88-89 %). The Warp arm now carries the mounted paddle's mass (`warp_rally.CARRY_MOUNT_MASS`).
+- **Training:** numpy PPO (`roplay/rally/np_policy.py`; no torch on this machine), 36 -> 64 -> 64 -> 7, paired advantage
+  (the planner's own stroke on the same randomised ball), domain randomisation per stroke: arm dead time +-10 ms common
+  + 3 ms per joint (the 12-08 fit's spread), launch / eye errors (4 mm, 1 %, spin 15 %), eye noise on the policy's
+  input, ball-table friction 0.2-0.3 (per world). 80 iterations x 8192 worlds, 15 min. Held-out seeds (GPU): +2 to +8
+  points on planned strokes. Robust in the GPU twin across the range and past it (dead time +20 ms: +5.0; errors x2:
+  +5.4; friction 0.2 / 0.3: +3.7 / +4.6). What it does: ~1 deg face tilt, a few mm sideways, +-6 ms per ball, pushes ~5 %
+  gentler.
+- **Headroom first:** on strokes the planner already plays, the best of 16 random nudges (picked on half the randomised
+  replays, judged on the other half) returns 76.7 vs 74.2 % (1.5) and 76.5 vs 73.2 % (2.0); 1 stroke in 4 flips
+  return / miss from the randomisation alone.
+- **CPU gate (planning free, the base `s3_F_acc22_full`):** residual on every build (`--residual-scope all`): **+6.7
+  (SE 0.7), every cell up, PASS**, mean 52.3 -> 59.0 %; only on strokes the planner built (`accepted`): **+6.7 (SE 1.2),
+  every cell up, PASS**, gentle 1.5 **65.3 %**, rallies of 3+ **23.8 %** (bar 25 %). Fresh seeds (1.5 / 2.0, scope all):
+  **+5.9 (SE 1.4), PASS**, rallies of 3+ up in every cell. 0 faults. More aborts (paddle near the table) at 3.0 / 3.6
+  (gentle 31 -> 44-45), unchanged at 1.5.
+- **Robot settings (R1: link 1.5, 45 ms planning, acc 22; base `s3_E6_acc22`):** residual with its planning time *not*
+  charged **-0.8 (SE 2.0)**: no gain; charged (the residual adds per plan p90 **27.5 ms** accepted / **41 ms** all):
+  **-8.5 (SE 2.0) / -8.7 (SE 2.4): FAIL**. Once per plan (`final`, the GPU trainer's semantics): 3-seed smoke 52.2 vs
+  56.7 % and still +12-16 ms per use. Robot code path dry run (10 feeds): 4/10 vs 5/10, both ALL PASS.
+- **Latency:** the forward pass is 13.9 kFLOPs: **0.008 ms** p90 on this CPU (GPU kernel 0.095 ms), Thor ~0.016 ms
+  (ASSUMED 2x) -- under the 2 ms budget by 100x. The cost is the planning it triggers (an extra stroke build +
+  check_plan): 27-41 ms p90 per plan, against the ~0.35 points / ms the robot path loses.
+- Found: seed 73 can't set up the base (no "middle" zone pose after the ready pose follows the mount): pre-existing.
+- **Next if RL is pursued:** a bank recorded under robot settings (link limit, planning budget), the link limit in the
+  GPU rebuild, and a residual whose check shares `_plan`'s (no second check_plan): the gain must beat ~10 points of
+  planning cost at today's p90, or the residual must cost < 3 ms.
+
 ### P3. Human opponent (1-2 days, parallel with P1/P2)
 - Replace the capsule hitter with a real human model (options below; your pick), driven from the same clips
   (procedural strokes, DM-aligned shots, video-lifted pose) by IK on its joints.
@@ -243,13 +384,15 @@ existing gate / safety-receipt rules (`roplay/robot/safety.py`, motion gate, sto
 ### P4. Robot bring-up (2-3 robot sessions; each step needs your go)
 | step | what | pass |
 |---|---|---|
+| RS setup (12-13) | `play_rally_robot.py setup`: the table found from head looks, where to roll the robot, the session file | placed within 5 cm / 3 deg; reach + view lines pass; <= 15 s |
 | R0 sensors | `play_rally_robot.py check / sensors`: stereo calibration, ball eye on real frames, real latency camera -> plan | ball seen in >= 90 % of frames in flight; latency measured |
 | R1 table + ball | 20 tosses: bounce fit of the real table, rubber | twin bounce model refitted |
 | R2 speed | stop-test ramp to the P1 cap (`stop_test.py --ramp`, 2.5 / 3.0 / ...), evidence entered, ceiling raised in code with it | every stop <= 0.4 s |
-| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (run 8 list), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms |
-| R4 zone game | rung 0 with balls (20 points) | ball stopped >= 90 %, 0 faults |
+| R3 paddle | TPU sleeve on, shadow swings at the P1 cap (12-14: `play_rally_robot.py shadow`, a software ball, detection on), lag measured vs twin | paddle turn < 5 deg; twin lag within 10 ms; plan p90 <= the plan budget (12-14: 50 ms on the desktop with 3 processes; the Thor's sets `--plan-budget`); 0 vendor trips |
 | R5 returns | gentle aimed feed, 50 balls | >= 50 % clean returns |
 | R6 rally | free gentle rally | MVP bar |
+
+(12-13, user: the zone game (old R4) is out of the plan -- not demo-worthy. Its code stays for the twin rehearsals.)
 
 Every robot point goes straight into the twin (P5) the same evening: the gaps found are the next P1 / P2 work.
 

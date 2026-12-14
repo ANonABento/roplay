@@ -161,7 +161,11 @@ class HeadDepthRenderer:
     itself isn't drawn. extra_xml: more worldbody content (run 3: animated people, roplay.rally.human.HumanMocap:
     pose them on self.m / self.d before render)."""
 
-    def __init__(self, table, joints, seed: int = 0, extra_xml: str = ""):
+    def __init__(self, table, joints, seed: int = 0, extra_xml: str = "", table_h: Optional[float] = None,
+                 table_rgba: Optional[str] = None):
+        """table_h / table_rgba (12-13, the setup step's twin test): a table top table_h m over the floor (the floor
+        moves; default the scene's 0.76) and its top's colour ("r g b a"); `table` must carry the matching base
+        height (TableFrame.behind_end base_z)."""
         from roplay.rally.head_depth import _robot
         from roplay.sim.ping_pong_scene import _mjcf
 
@@ -187,7 +191,14 @@ class HeadDepthRenderer:
       <geom type="sphere" pos="0 0 0.9" size="0.11" {skin}/>
       <geom type="capsule" fromto="0 0 0.5 -0.4 0 0.2" size="0.04" {skin}/>
     </body>"""
-        xml = _mjcf().replace("  </worldbody>", f"    {cam}\n    {person}\n    {extra_xml}\n  </worldbody>")
+        xml = _mjcf()
+        if table_h is not None:
+            from roplay.sim.ping_pong_scene import TABLE_H
+
+            xml = xml.replace(f'type="plane" size="4 3 0.1" pos="0 0 {-TABLE_H}"', f'type="plane" size="4 3 0.1" pos="0 0 {-table_h}"')
+        if table_rgba is not None:
+            xml = xml.replace('pos="0 0 -0.0125" rgba=".05 .2 .45 1"', f'pos="0 0 -0.0125" rgba="{table_rgba}"')
+        xml = xml.replace("  </worldbody>", f"    {cam}\n    {person}\n    {extra_xml}\n  </worldbody>")
         xml = xml.replace("<worldbody>", f'<visual><global offwidth="{w}" offheight="{h}"/></visual>\n  <worldbody>', 1)
         self.m = mujoco.MjModel.from_xml_string(xml)
         self.d = mujoco.MjData(self.m)
@@ -204,6 +215,20 @@ class HeadDepthRenderer:
         self.ren.enable_depth_rendering()
         self._p = self.m.body_mocapid[self.m.body("person").id]
         self.rng = np.random.default_rng(seed)
+
+    def set_view(self, table, joints) -> None:
+        """12-13: move the depth camera to where the robot's joints put it now (the setup's head looks)."""
+        from roplay.rally.head_depth import _robot
+        from roplay.perception.camera import image_camera
+
+        R = _robot()
+        T_tb = np.eye(4)
+        T_tb[:3, :3], T_tb[:3, 3] = table.R, table.t
+        T = T_tb @ R.geo.pose(image_camera(R.P, "head_depth"), joints)
+        q = np.zeros(4)
+        mujoco.mju_mat2Quat(q, (T[:3, :3] @ _R_MJ).flatten())
+        cid = self.m.camera("depth").id
+        self.m.cam_pos[cid], self.m.cam_quat[cid] = T[:3, 3], q
 
     def render(self, person_xy=None, ball=None, paddle=None, paddle_R=None) -> np.ndarray:
         """uint16 mm, like the robot's Z16 stream. person_xy: where the stand-in stands (table frame);

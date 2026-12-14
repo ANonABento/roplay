@@ -7,3 +7,4 @@ table: {length: 2.74, width: 1.525, height: 0.76}
 net: {height: 0.1525, overhang: 0.1525}
 twin_stand: {standoff: 0.46, y: 0.30}   # base_link 0.46 m behind the robot's end line (the G2's front is 0.40 m ahead of it), 0.30 m to its left
 rally_stand: {standoff: 0.60, y: 0.30}  # for rallies (returns): further back, so a deep ball has risen when it reaches the paddle (0.46 / 0.60 / 0.70 m compared, docs/research/ping_pong.md section 9)
+setup_stand: {standoff: 0.764, y: 0.30}  # 12-13, the setup stage's target spot (roplay.rally.table_setup): the leaned player's stance (run 5: 0.764 puts its shoulder where the upright stance's is at 0.60) -- the scorecard's spot

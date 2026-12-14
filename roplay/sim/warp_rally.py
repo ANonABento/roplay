@@ -38,6 +38,9 @@ CHUNK = 0.002
 # 12-13 (as roplay.rally.twin.PADDLE_STEP_FIX): no re-pose after the chunks (it read as a blade at rest for the
 # next tick's first chunk), the rotation interpolated with the position. False = the old stepping.
 PADDLE_STEP_FIX = True
+# 12-14: arm_model copies the live twin's body inertials (the mounted paddle's mass on the gripper). False = the bare
+# model's bodies (before 12-14).
+CARRY_MOUNT_MASS = True
 
 
 def _axis_quat(axis, ang) -> np.ndarray:
@@ -111,6 +114,18 @@ def arm_model(tw) -> tuple:
         for f in ("actuator_gainprm", "actuator_biasprm", "actuator_ctrlrange", "actuator_forcerange",
                   "actuator_forcelimited", "actuator_ctrllimited"):
             getattr(m, f)[am] = getattr(live_m, f)[al]
+    if CARRY_MOUNT_MASS:
+        # 12-14: the arm's bodies carry the live twin's inertials (RallyTwin(mount=) adds the paddle + sleeve to the
+        # gripper body: roplay.rally.mount); a fresh load_model() has the bare gripper
+        for b in range(1, m.nbody):
+            name = m.body(b).name
+            try:
+                bl = live_m.body(name).id
+            except KeyError:
+                continue
+            for f in ("body_mass", "body_ipos", "body_iquat", "body_inertia"):
+                getattr(m, f)[b] = getattr(live_m, f)[bl]
+        mujoco.mj_setConst(m, mujoco.MjData(m))
     return m, keep, "paddle"
 
 

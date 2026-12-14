@@ -59,7 +59,7 @@ def one_seed(args):
             "faults": tw.robot.health(), "min_table_clear_m": tw.min_table_clear, "plan_rejections": tw.rally.plan_stats}
 
 
-def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None):
+def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None, start=None):
     """A DeepMind human hit (its speed and spin, relative to its direction) aimed at the robot's zone:
     the real shot distribution attacking the called zone. Tries rows until one can reach (None if none);
     `skips` (a list) collects the kinds of the rows that couldn't be aimed there."""
@@ -73,7 +73,8 @@ def dm_shot_at(target, rng, rows, prm, sigma: float = 0.03, skips=None):
         sp = float(np.linalg.norm(sh.vel))
         loc = local_spin(sh)
         t = np.asarray(target, float) + np.array([0.0, *rng.normal(0, sigma, 2)])
-        s = aim(t, rng, (sp - 0.25, sp + 0.25), spin_kind="local", spin_mag=tuple(loc), kind="dm_" + spin_class(loc), prm=prm)
+        s = aim(t, rng, (sp - 0.25, sp + 0.25), spin_kind="local", spin_mag=tuple(loc), kind="dm_" + spin_class(loc), prm=prm,
+                start=start)
         if s is not None:
             return s
         if skips is not None:
@@ -213,8 +214,27 @@ def one_seed_lowcap(args):
         from roplay.rally.natural import stance_posture
 
         posture = stance_posture(_lp("agibot_g2_omnipicker"))
+    if a.get("head"):  # 12-13 (twin): the head's pose at the start (fixed: for the whole run) -- the session's -0.20 yaw
+        from roplay.rally.head_view import HEAD_YAW
+
+        posture = {**(posture or {}), HEAD_YAW: float(a["head_yaw"])}
+    place = {"standoff": a.get("standoff")}
+    if a.get("y_off") is not None:  # 12-14 (twin placement what-if): the base this far left of the centre line (m)
+        place["y_off"] = float(a["y_off"])
+    if a.get("session_dir"):  # 12-13 (twin): this seed's self-calibrated state (scripts/rally_setup_eval.py): where the
+        # robot really stands after the setup's advice, the table it believes in, the setup's stance for the table's height
+        from roplay.rally.table_setup import load_session, session_table
+
+        f = Path(a["session_dir"]) / f"cal_s{seed}.json"
+        sess = load_session(f)
+        if sess is None:
+            raise SystemExit(f"--session-dir: no {f}")
+        tr = sess["truth"]
+        place = {"standoff": tr["standoff"], "y_off": tr["y"], "table_yaw": tr["yaw"], "table_h": tr["table_h"],
+                 "believed_table": session_table(f)}
+        posture = {**(posture or {}), **{k: float(v) for k, v in sess["posture"].items()}}
     tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
-                   camera_hz=a.get("camera_hz"), posture=posture, standoff=a.get("standoff"), mount=mount_arg(a))
+                   camera_hz=a.get("camera_hz"), posture=posture, mount=mount_arg(a), **place)
     if a.get("prior"):  # run 5: the paddle IK's human posture prior (null space of the blade's position + face)
         from roplay.rally.natural import use_natural_kin
 
@@ -247,17 +267,38 @@ def one_seed_lowcap(args):
         import roplay.rally.twin as _tw
 
         _tw.PADDLE_STEP_FIX = False
+    if a.get("plan_latency") is not None:  # 12-14 (twin): the plan budget the twin charges (rally_play.PLAN_LATENCY_S,
+        # 0.05): a planner running beside the control loop that takes this long (the robot path's measured compute)
+        import roplay.rally.rally_play as _rp
+
+        _rp.PLAN_LATENCY_S = float(a["plan_latency"])
+    if a.get("link_limit") is not None:  # 12-14 (twin): the robot's link-point limit as RealG2 enforces it for an
+        # operator-only play (its mirror's measure, no paddle body; the rally Drive clips each tick to 0.98 of it)
+        from roplay.rally.robot_play import use_robot_link_limit
+
+        use_robot_link_limit(tw.robot, float(a["link_limit"]))
     tw.rally_mode, tw.rally_spread = True, a["spread"]
+    tw.person_from_landing = bool(a.get("person_from_landing"))  # 12-14 (twin option): the person hits where the return is
     eye = EYES[a.get("eye") or "colour"]  # twin what-if: the tracker's noise model (sigma0 + k r^2 per axis)
     tw.tracker.sigma0, tw.tracker.k = eye
     r = tw.rally
     if a.get("spin_prior"):
         r.spin_prior_kind = a["spin_prior"]
     if a.get("ready"):  # a given ready pose (e.g. scripts/analysis/lowcap_ready.py): cleared by the gate here
-        q_r = {k: float(v) for k, v in json.loads(Path(a["ready"]).read_text())["q"].items()}
+        d_r = json.loads(Path(a["ready"]).read_text())
+        q_r = {k: float(v) for k, v in d_r["q"].items()}
+        from roplay.rally import mount as _mnt
         from roplay.rally.swing import FAST_MARGIN
         from roplay.robot.safety import position_violations
 
+        # 12-13: a ready file picked for another mount (e.g. the bare handle under grip B's quarter turn) holds the
+        # face far from where it was picked: the pose follows today's mount (same blade point + face, re-solved)
+        q_f, note = _mnt.ready_follows_mount(r, q_r, d_r.get("blade_table"), d_r.get("face_table"))
+        if note:
+            print(f"--ready {a['ready']}: {note}")
+        if q_f is None:
+            raise SystemExit(f"--ready {a['ready']}: {note}")
+        q_r = q_f
         if position_violations(r.kin.profile, q_r) or not r.gate.pose(q_r, FAST_MARGIN).ok:
             raise SystemExit(f"--ready {a['ready']}: refused by the gate / position rules")
         r._q_rally_ready = q_r
@@ -272,7 +313,12 @@ def one_seed_lowcap(args):
         _mnt.install_route_fallback(r)
     if a.get("lib_ready"):  # run 4: the swing library (a reach map) from this pose; the arm still waits at --ready
         q_l = {k: float(v) for k, v in json.loads(Path(a["lib_ready"]).read_text())["q"].items()}
-        r.swing_lib = SwingLibrary.build_or_load(r, q_l)
+        from roplay.rally import mount as _mnt
+
+        q_lf, note = _mnt.ready_follows_mount(r, q_l)  # the library's flood fill starts at READY_FACE (12-13)
+        if note:
+            print(f"--lib-ready {a['lib_ready']}: {note}")
+        r.swing_lib = SwingLibrary.build_or_load(r, q_lf if q_lf is not None else q_l)
     else:
         r.swing_lib = SwingLibrary.build_or_load(r, rp.ready_pose(r))
     waist = None
@@ -281,7 +327,15 @@ def one_seed_lowcap(args):
         # pose the planner uses is re-solved by the waist-coupled IK and checked by the gate / check_plan with it
         from roplay.rally.natural import WaistTurn
 
-        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r)).install()
+        wl = {}
+        if a.get("waist_limits") == "vendor":  # 12-13: the waist's vendor speed / acceleration + its measured lag
+            from roplay.embodiment.profile import vendor_joint_limits
+            from roplay.rally.natural import WAIST
+
+            lim_w = vendor_joint_limits(tw.robot.profile)[WAIST]
+            wl = {"vmax": float(lim_w.vel_rad_s), "amax": float(lim_w.accel_rad_s2)}
+            tw.robot.use_measured_body_response()  # the torso's 0.15 s command dead time (and the head's)
+        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r), **wl).install()
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
@@ -305,6 +359,21 @@ def one_seed_lowcap(args):
             # (profile rally.max_safe_ball_speed_ms, 6.5: faster balls get no stroke); the profile is untouched
             r.cfg = r.cfg.model_copy(update={"max_safe_ball_speed_ms": float(a["ball_speed_rule"])})
             tw.cfg = r.cfg
+        if a.get("jacobian"):  # 12-14: the screen's / exact pose's blade Jacobian (lowcap.JACOBIAN)
+            lc.jacobian = a["jacobian"]
+        for k in ("apex_weight", "land_x", "net_margin", "push_weight"):  # 12-14 coaching options (lowcap's score)
+            if a.get(k) is not None:
+                setattr(lc, k, float(a[k]))
+        if a.get("fwd"):  # 12-14 (twin option): the contact window in front of the shoulder (lowcap.FWD)
+            lc.fwd = tuple(float(x) for x in a["fwd"])
+        if a.get("max_exact"):  # 12-14 (planner size, twin option; defaults lowcap.MAX_EXACT / MAX_CANDIDATES / SCALES)
+            lc.max_exact = int(a["max_exact"])
+        if a.get("max_candidates"):
+            lc.max_candidates = int(a["max_candidates"])
+        if a.get("push_scales"):
+            import numpy as _np
+
+            lc.scales = _np.linspace(0.25, 1.0, int(a["push_scales"]))
         lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
         lc.chain = bool(a.get("chain"))  # run 5: kinetic-chain timing (proximal joints lead, follow through longer)
         # run 7 (twin options): contact prediction -- uncertainty-aware contact choice, a first plan that waits for a
@@ -341,11 +410,39 @@ def one_seed_lowcap(args):
             pol = sr.ConstantPolicy([float(x) for x in a["residual"].split(",")]) if "," in a["residual"] \
                 else sr.ResidualPolicy.load(a["residual"])
             residual_log = []
-            sr.install(lc, pol, residual_log)
+            sr.install(lc, pol, residual_log, scope=a.get("residual_scope") or "all")
     elif a["lever"] is not None:
         import roplay.rally.swing as sw
 
         sw.LEVER = a["lever"]
+    hv = None
+    if a.get("head"):  # 12-13 (twin): the head stereo's field of view at the head's pose per frame (fixed head or the
+        # head tracker, roplay.rally.head_view) + the contact-prediction probe; read-only apart from the head itself
+        from roplay.rally import head_view
+
+        hv = head_view.install_view(tw, a["head"], sync_s=float(a.get("head_sync_ms") or 0.0) / 1e3,
+                               lead=a.get("head_lead"), cap=cap, vmax=a.get("head_vmax"),
+                               body_lag=None if a.get("body_lag") is None else a["body_lag"] == "measured")
+    if a.get("plan_vsig") is not None or a.get("plan_after") is not None:  # 12-14 (twin option): when the first plan
+        # is asked (rally_play.PLAN_VSIG: the track's velocity sigma; PLAN_AFTER: frames)
+        import roplay.rally.rally_play as _rp
+
+        if a.get("plan_vsig") is not None:
+            _rp.PLAN_VSIG = float(a["plan_vsig"])
+        if a.get("plan_after") is not None:
+            _rp.PLAN_AFTER = int(a["plan_after"])
+    if a.get("min_lead") is not None:  # 12-14 (twin option): lowcap.MIN_LEAD_S, the shortest stroke start -> contact
+        import roplay.rally.lowcap as _lcm
+
+        _lcm.MIN_LEAD_S = float(a["min_lead"])
+    worker = None
+    if a.get("plan_async") is not None:  # 12-14 (twin): planning beside the loop (roplay.rally.plan_async): every plan /
+        # re-plan / re-aim applied `plan_async` s after it was asked ("fixed": deterministic; "wall": dropped when this
+        # machine's wall time was over it, as the robot would)
+        from roplay.rally import plan_async
+
+        worker = plan_async.install(r, float(a["plan_async"]), a.get("plan_async_mode") or "fixed",
+                                    a.get("plan_async_update"))
     pred_log = None
     if a.get("pred_log"):  # run 7 (read-only): the predictor's state at every plan + the true ball (roplay.rally.pred_probe)
         from roplay.rally.pred_probe import PredLog
@@ -379,9 +476,9 @@ def one_seed_lowcap(args):
         rng = np.random.default_rng(seed + 100)
         gentle = tw.human.shot_at
 
-        def dm_shot(target):
-            s = dm_shot_at(target, rng, rows, tw.human.prm, skips=dm_skips)
-            return s if s is not None else gentle(target)
+        def dm_shot(target, start=None):
+            s = dm_shot_at(target, rng, rows, tw.human.prm, skips=dm_skips, start=start)
+            return s if s is not None else (gentle(target) if start is None else gentle(target, start=start))
 
         tw.human.shot_at = dm_shot
     lim = Limits(cap * a["plan_frac"], a["acc"], a["jerk"])
@@ -449,6 +546,8 @@ def one_seed_lowcap(args):
             grip.tick(now)
 
         r.on_tick = tick_grip
+    if a.get("_setup_only"):  # 12-14 (stroke learning, roplay.rally.stroke_rebuild): this run's twin + planner, unplayed
+        return {"tw": tw, "lc": lc, "lim": lim}
     rallies = []
     ends = {}  # truth index -> how the rally that ended on that ball ended
     t0 = time.time()
@@ -478,6 +577,7 @@ def one_seed_lowcap(args):
             "contact_paddle_speeds": [round(t.paddle_speed, 3) for t in tw.truths if t.paddle_contact is not None],
             "planner_stats": lc.stats if lc else r.plan_stats, "decisions": lc.decisions if lc else [],
             "correct_stats": getattr(r, "correct_stats", {}), "dm_unaimable": dm_skips,
+            "plan_worker": worker.stats.summary() if worker is not None else None,
             "miss_offsets_cm": {k: np.round(v * 100, 1).tolist() for k, v in near.items()
                                 if tw.truths[k].paddle_contact is None},
             "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),
@@ -488,7 +588,27 @@ def one_seed_lowcap(args):
             "waist": waist.summary() if waist is not None else None,
             "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)], "mount": tw.mount_info,
             "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "zone_shifts": getattr(r, "zone_shifts", None), "split_stats": split.stats if split is not None else None,
-            "residual_stats": getattr(lc, "residual_stats", None) if lc else None}
+            "residual_stats": getattr(lc, "residual_stats", None) if lc else None,
+            "residual_ms": _ms_summary(getattr(lc, "residual_ms", None)) if lc else None,
+            "view": hv["fov"].summary() if hv else None,
+            "contact_pred": _pred_rows(hv["probe"].errors(), balls) if hv else None,
+            "head_track": hv["tracker"].summary() if hv and hv["tracker"] is not None else None}
+
+
+def _ms_summary(d):
+    """12-14: {name: {n, p50, p90, max}} of per-call times (ms), e.g. the stroke residual's added compute."""
+    if not d:
+        return None
+    import numpy as np
+
+    return {k: {"n": len(v), "p50": round(float(np.percentile(v, 50)), 3), "p90": round(float(np.percentile(v, 90)), 3),
+                "max": round(float(np.max(v)), 3)} for k, v in d.items() if v}
+
+
+def _pred_rows(errs, balls):
+    """12-13: each planned ball's last-plan prediction error at contact, with whether it came back."""
+    ret = {i: b["returned"] for i, b in enumerate(balls)}
+    return [{**e, "returned": bool(ret.get(e["ball"], False))} for e in errs if e["ball"] in ret]
 
 
 def diagnose(tw, r, balls, ends, cap):
@@ -585,6 +705,7 @@ def main_lowcap(a):
                "command_cap_rad_s": res[0]["command_cap"], "plan_vel_rad_s": res[0]["plan_vel"],
                "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
                "residual_stats": dict(sum((Counter(s["residual_stats"] or {}) for s in res), Counter())),
+               "residual_ms_per_seed": [s.get("residual_ms") for s in res if s.get("residual_ms")],
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
     if a.get("diag"):
@@ -620,6 +741,33 @@ def main_lowcap(a):
                                 "rate_bound_ticks": sum(w["rate_bound_ticks"] for w in ws),
                                 "servo_ticks": sum(w["servo_ticks"] for w in ws),
                                 "shoulder_shift_max_m": max(w["shoulder_shift_max_m"] for w in ws)}
+    if res[0].get("view"):  # 12-13: the head stereo's view of each incoming flight, and the prediction error at contact
+        import numpy as np
+
+        vs = [s["view"] for s in res]
+        tot = {k: sum(v[k] for v in vs) for k in ("incoming", "incoming_seen", "near", "near_seen")}
+        pe = [x for s in res for x in s["contact_pred"] or []]
+
+        def emed(rows, q=50):
+            v = [x["err_m"] for x in rows]
+            return round(float(np.percentile(v, q)) * 100, 1) if v else None
+
+        summary["view"] = {"incoming_in_view": round(tot["incoming_seen"] / max(1, tot["incoming"]), 4),
+                           "near_in_view": round(tot["near_seen"] / max(1, tot["near"]), 4), **tot,
+                           "per_seed_in_view": {s["seed"]: s["view"]["incoming_in_view"] for s in res},
+                           "sync_ms": vs[0]["sync_ms"],
+                           "sync_err_mm_p90_head_moving": max((v["sync_err_mm_p90_head_moving"] or 0.0) for v in vs)}
+        summary["contact_pred_cm"] = {"n": len(pe), "median": emed(pe), "p90": emed(pe, 90),
+                                      "returned_median": emed([x for x in pe if x["returned"]]),
+                                      "missed_median": emed([x for x in pe if not x["returned"]]),
+                                      "age_s_median": round(float(np.median([x["age_s"] for x in pe])), 3) if pe else None}
+        hts = [s["head_track"] for s in res if s.get("head_track")]
+        if hts:
+            summary["head_track"] = {"cost_us_median": round(float(np.median([h["cost_us_median"] for h in hts])), 1),
+                                     "cost_us_p99_max": max(h["cost_us_p99"] for h in hts),
+                                     "peak_head_vel_rad_s": max(h["peak_head_vel_rad_s"] for h in hts),
+                                     "vmax": hts[0]["vmax"], "amax": hts[0]["amax"], "lead_s": hts[0]["lead_s"],
+                                     "modes": dict(sum((Counter(h["modes"]) for h in hts), Counter()))}
     dec = [x for s in res for x in s.get("decisions", []) if x.get("back_deg") is not None]
     if dec:
         import numpy as np
@@ -751,6 +899,9 @@ def main():
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--record-horizon", type=int, default=None, help="run 8, with --record: servo ticks kept after each launch (default 190)")
+    ap.add_argument("--residual-scope", choices=["all", "accepted", "final"], default=None, help="lowcap (12-14, with --residual): "
+                    "the residual on every build try (all, default: 12-08) or only on the strokes the planner itself built "
+                    "(accepted: what the GPU trainer learns on; far less planning time)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")
@@ -760,6 +911,14 @@ def main():
     ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
     ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
     ap.add_argument("--off-centre", type=float, default=None, help="lowcap mode (P2, twin): meet the ball up to this far (m) off the blade centre in the face plane (default: the centre)")
+    ap.add_argument("--waist-limits", choices=["cap", "vendor"], default="cap", help="--waist (12-13): 'vendor' = the waist command under the vendor waist model's speed / acceleration (1.21 rad/s, 2.0 rad/s^2) with its measured 0.15 s lag; 'cap' = run 5's (the arm's cap per tick only)")
+    ap.add_argument("--session-dir", default=None, help="lowcap mode (12-13, twin): run each seed from its self-calibrated state, DIR/cal_s<seed>.json (scripts/rally_setup_eval.py --session-dir): the true placement, the believed table, the setup's stance")
+    ap.add_argument("--head", choices=["fixed", "lead"], default=None, help="lowcap mode (12-13, twin): the head stereo's field of view at the head's pose per frame (roplay.rally.head_view); 'fixed' = the head held at --head-yaw, 'lead' = the head tracker (leads the ball with the EKF, the head's measured lag and vendor limits). Default: today's eye with no field of view")
+    ap.add_argument("--head-yaw", type=float, default=-0.20, help="--head: the head's yaw at the start / fixed (rad, + = left; the 12-13 session's -0.20)")
+    ap.add_argument("--head-sync-ms", type=float, default=0.0, help="--head: the camera / joint stamp mismatch (ms) the robot's table-frame ball carries while the head moves (ASSUMED until R0)")
+    ap.add_argument("--head-vmax", type=float, default=None, help="--head lead: the head's speed cap (rad/s; default the vendor head's 2.5 under the arm cap; 0.3 = the robot's head rule today)")
+    ap.add_argument("--body-lag", choices=["none", "measured"], default=None, help="--head (12-13, a diagnostic): the head / torso command dead times (0.105 / 0.15 s, SimRobot.use_measured_body_response) on or off; default on with 'lead', off with 'fixed'")
+    ap.add_argument("--head-lead", type=float, default=None, help="--head lead: how far ahead the head aims at the ball (s; default the head's dead time 0.105 + the eye's latency)")
     ap.add_argument("--correct-partial", type=float, nargs="+", default=None, help="lowcap mode (P2, twin): a late re-aim refused whole (speed / acceleration / gate) is tried again at these shares of the move, largest first, through the same checks (default: all or nothing)")
     ap.add_argument("--replan-near", type=float, default=None, help="lowcap mode (P2, twin): a re-plan ranks options by score + this x the contact pose's joint change from the current plan's (per 0.3 rad; default 0 = by score)")
     ap.add_argument("--off-mode", choices=["fallback", "always"], default=None, help="lowcap mode (P2): off-centre points only where the centre is out of reach (fallback, default) or always tried")
@@ -778,6 +937,35 @@ def main():
     ap.add_argument("--params", default=None, help="BallParams JSON for the spin predictor")
     ap.add_argument("--lever", type=float, default=None, help="planner push pre-screen, m/s per rad/s (swing.LEVER, default 0.6)")
     ap.add_argument("--max-hits", type=int, default=8)
+    ap.add_argument("--plan-latency", type=float, default=None, help="lowcap mode, twin (12-14): the plan budget (s) "
+                    "the twin charges in simulated time (default rally_play.PLAN_LATENCY_S 0.05)")
+    ap.add_argument("--plan-async", type=float, default=None, help="lowcap mode, twin (12-14): plan beside the loop "
+                    "(roplay.rally.plan_async) with this budget (s): every job applied this long after it was asked")
+    ap.add_argument("--plan-async-update", type=float, default=None, help="--plan-async: the re-plan / re-aim jobs' "
+                    "budget (s) when it differs from the first plan's")
+    ap.add_argument("--plan-async-mode", choices=["fixed", "wall"], default="fixed", help="--plan-async: fixed "
+                    "(deterministic) or wall (drop a job whose wall time here was over the budget)")
+    ap.add_argument("--person-from-landing", action="store_true", help="lowcap (12-14, twin): in a rally the person "
+                    "hits the robot's return from where it is when they meet it (twin.PERSON_HIT_*), not a random spot")
+    ap.add_argument("--apex-weight", type=float, default=None, help="lowcap (12-14 coaching): score weight per m/s of the "
+                    "ball's vertical speed at contact away from lowcap.APEX_VZ (meet it at / just after its peak)")
+    ap.add_argument("--land-x", type=float, default=None, help="lowcap (12-14 coaching): the landing target, m past the net (lowcap.LAND_X 0.75)")
+    ap.add_argument("--net-margin", type=float, default=None, help="lowcap (12-14 coaching): clear the net by this much (m; lowcap.NET_MARGIN 0.03)")
+    ap.add_argument("--push-weight", type=float, default=None, help="lowcap (12-14 coaching): score weight on the push speed (lowcap.PUSH_WEIGHT 0.2)")
+    ap.add_argument("--y-off", type=float, default=None, help="lowcap (12-14, twin placement): the robot's base this far "
+                    "left of the table's centre line (m; default the venue stand's y)")
+    ap.add_argument("--plan-vsig", type=float, default=None, help="(12-14) the first plan waits for this track velocity sigma (m/s; rally_play.PLAN_VSIG 0.8)")
+    ap.add_argument("--plan-after", type=int, default=None, help="(12-14) ... and this many frames (rally_play.PLAN_AFTER 2)")
+    ap.add_argument("--min-lead", type=float, default=None, help="lowcap (12-14): shortest stroke start -> contact (s; lowcap.MIN_LEAD_S 0.12)")
+    ap.add_argument("--fwd", type=float, nargs=2, default=None, help="lowcap (12-14): the contact window, m in front of the shoulder (lowcap.FWD 0.15 0.62)")
+    ap.add_argument("--max-exact", type=int, default=None, help="lowcap (12-14): screened options solved exactly per plan (default 12)")
+    ap.add_argument("--max-candidates", type=int, default=None, help="lowcap (12-14): contact candidates per plan (default 14)")
+    ap.add_argument("--push-scales", type=int, default=None, help="lowcap (12-14): push speeds in the screen's grid (default 13)")
+    ap.add_argument("--jacobian", choices=["fd", "analytic"], default=None, help="lowcap mode (12-14): the planner's "
+                    "blade Jacobian (default lowcap.JACOBIAN)")
+    ap.add_argument("--link-limit", type=float, default=None, help="lowcap mode, twin (12-14): the robot's link-point "
+                    "limit (m/s) as RealG2 enforces it in an operator-only play (profile operator_link_speed_m_s, 1.0); "
+                    "default: none (the twin's raised-cap runs drop it)")
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: <= 3)")
     ap.add_argument("--out", default="out/ping_pong/rally_eval.json")
     a = vars(ap.parse_args())

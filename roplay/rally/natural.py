@@ -764,8 +764,14 @@ class WaistTurn:
     ~r * limit. `shoulder_shift_max` reports how far; the robot needs the person rule to follow the shoulder
     (or that margin added) and real_g2 to stream the waist with the arm -- both for the safety / arm owners."""
 
-    def __init__(self, tw, gain: float, limit: float = 0.5, q_ref: Optional[Dict[str, float]] = None):
+    def __init__(self, tw, gain: float, limit: float = 0.5, q_ref: Optional[Dict[str, float]] = None,
+                 vmax: Optional[float] = None, amax: Optional[float] = None):
+        """vmax / amax (12-13, opt-in): the waist's own speed / acceleration limits (the vendor waist model: 1.21 rad/s,
+        2.0 rad/s^2) on its command; None: only the arm's cap per tick (run 5, unchanged)."""
         self.tw, self.gain, self.limit = tw, float(gain), float(limit)
+        self.vmax_w = None if vmax is None else float(vmax)
+        self.amax_w = None if amax is None else float(amax)
+        self.vel_w = 0.0
         kin = tw.kin
         self.kin = kin
         self.m = kin.m
@@ -889,7 +895,16 @@ class WaistTurn:
                 if wt.cmd is None:
                     wt.cmd = float(robot.commanded_positions([WAIST])[0])
                 step = float(np.clip(want - wt.cmd, -vmax, vmax))
-                wt.rate_bound += int(abs(want - wt.cmd) > vmax + 1e-9)
+                if wt.amax_w is not None:  # 12-13: the waist's own limits (discrete-time stop at amax, as head_view)
+                    dt = 1.0 / robot.profile.control.joint_servo_rate_hz
+                    e, dv, h = want - wt.cmd, wt.amax_w * dt, 0.5 * wt.amax_w * dt
+                    vlim = min(vmax / dt, wt.vmax_w if wt.vmax_w is not None else vmax / dt)
+                    v_stop = math.copysign(min(vlim, math.sqrt(h * h + 2.0 * wt.amax_w * abs(e)) - h), e)
+                    v = wt.vel_w + float(np.clip(v_stop - wt.vel_w, -dv, dv))
+                    if abs(e) < abs(v) * dt and abs(e / dt - wt.vel_w) <= dv:
+                        v = e / dt
+                    wt.vel_w, step = v, v * dt
+                wt.rate_bound += int(abs(want - wt.cmd) > abs(step) + 1e-9)
                 wt.ticks += 1
                 wt.cmd += step
                 wt.w_log.append((robot.now(), wt.cmd))

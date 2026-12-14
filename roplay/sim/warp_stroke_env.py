@@ -31,6 +31,8 @@ from typing import Dict, List, Optional, Sequence
 import numpy as np
 import warp as wp
 
+# (12-14: pad / targets_of / apply_dead_time live in roplay.rally.stroke_rebuild, warp-free for the CPU tests)
+from roplay.rally.stroke_rebuild import apply_dead_time, pad, targets_of  # noqa: F401
 from roplay.sim.warp_rally import WarpRally
 
 
@@ -96,6 +98,35 @@ class StrokeEnv:
         """(H, n, 7) the recorded commands of each world's record."""
         return np.ascontiguousarray(np.stack([pad(self.bank[i]["cmd"], self.H) for i in self.idx], 1), np.float32)
 
+    def recorded_targets(self) -> np.ndarray:
+        """(n, TGT_PRE + H, 7) each world's recorded *sent* targets with their pre-launch history (12-14 banks)."""
+        return np.stack([targets_of(self.bank[i], self.H) for i in self.idx])
+
+    def set_table_mu(self, mu) -> None:
+        """Ball-table sliding friction per world (`mu` scalar or (n,); domain randomisation). The ball scene's
+        ball x table_top contact pair (ping_pong_scene: 0.25) is a batched mujoco_warp model field: expanded to one
+        row per world on first use (the CUDA graphs are re-captured once), then written in place."""
+        ball = self.env.ball
+        mjm = ball.mjm
+        if not hasattr(self, "_pair_tab"):
+            g_ball, g_tab = mjm.geom("ball").id, mjm.geom("table_top").id
+            self._pair_tab = next(i for i in range(mjm.npair) if {int(mjm.pair_geom1[i]), int(mjm.pair_geom2[i])} == {g_ball, g_tab})
+            base = np.asarray(mjm.pair_friction, np.float32)
+            self._pair_fr = np.ascontiguousarray(np.tile(base[None], (self.n, 1, 1)))
+            ball.m.pair_friction = wp.array(self._pair_fr, dtype=ball.m.pair_friction.dtype)
+            ball._graphs = {}
+            self.env._graph = None
+        mu = np.broadcast_to(np.asarray(mu, np.float32), (self.n,))
+        self._pair_fr[:, self._pair_tab, 0] = mu
+        self._pair_fr[:, self._pair_tab, 1] = mu
+        ball.m.pair_friction.assign(self._pair_fr)
+
+    def table_mu(self) -> np.ndarray:
+        """(n,) the ball-table sliding friction per world."""
+        if not hasattr(self, "_pair_tab"):
+            return np.full(self.n, float(self.env.ball.mjm.pair_friction[0][0]))
+        return self._pair_fr[:, self._pair_tab, 0].astype(float)
+
     def run(self, cmds=None) -> Dict[str, np.ndarray]:
         """Play H ticks with `cmds` (H, n, 7) (default: the recorded ones) and score each world."""
         t0 = time.perf_counter()
@@ -142,15 +173,6 @@ class StrokeEnv:
                         break
         return {"touched": touched, "returned": returned, "returned_any": returned_any, "net": net, "land": land, "t_contact": t_contact,
                 "clipped": self.env.clipped.numpy().astype(int)}
-
-
-def pad(cmd: np.ndarray, H: int) -> np.ndarray:
-    """The first H commands; past the recording the arm holds its last command (the ball is long gone: every
-    recorded contact is within 1.2 s of the launch, the horizon covers the return's landing)."""
-    cmd = np.asarray(cmd)
-    if len(cmd) >= H:
-        return cmd[:H]
-    return np.concatenate([cmd, np.repeat(cmd[-1:], H - len(cmd), 0)])
 
 
 REHIT_AFTER = 0.35  # s: RallyTwin._rally_person hits the robot's return back this long after it bounces on their half

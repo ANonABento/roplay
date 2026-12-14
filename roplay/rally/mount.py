@@ -192,16 +192,33 @@ def parts(cfg) -> List[Part]:
     return out
 
 
-def corners(pos: np.ndarray, R_blade: np.ndarray, cfg) -> np.ndarray:
-    """Every part's 8 box corners, same frame as pos / R_blade."""
+_CORNER_CACHE: dict = {}
+
+
+def _mount_key(cfg) -> tuple:
+    """Every config field `parts` reads (the corner table is a function of these alone)."""
+    return (tuple(cfg.paddle_blade_box_m), tuple(cfg.paddle_handle_box_m), tuple(cfg.paddle_mount_deg),
+            float(getattr(cfg, "paddle_mount_offset_m", 0.0) or 0.0), grip_of(cfg), float(cfg.paddle_out_m))
+
+
+def local_corners(cfg) -> np.ndarray:
+    """(8 x parts, 3): every part's box corners in the blade frame, in `corners`' order; cached per mount (12-14:
+    `parts` rebuilt per call was ~60 % of the gate's time -- the planner checks ~4,000 poses a plan)."""
     import itertools
 
-    out = []
-    for p in parts(cfg):
-        A = R_blade @ p.R
-        for a, b, c in itertools.product((-0.5, 0.5), repeat=3):
-            out.append(pos + R_blade @ p.centre + A @ (np.array([a, b, c]) * np.array(p.size)))
-    return np.array(out)
+    key = _mount_key(cfg)
+    L = _CORNER_CACHE.get(key)
+    if L is None:
+        rows = [p.centre + p.R @ (np.array([a, b, c]) * np.array(p.size))
+                for p in parts(cfg) for a, b, c in itertools.product((-0.5, 0.5), repeat=3)]
+        L = _CORNER_CACHE[key] = np.array(rows)
+        L.setflags(write=False)
+    return L
+
+
+def corners(pos: np.ndarray, R_blade: np.ndarray, cfg) -> np.ndarray:
+    """Every part's 8 box corners, same frame as pos / R_blade (pos + R_blade (centre + R_part (corner * size)))."""
+    return np.asarray(pos, float) + local_corners(cfg) @ np.asarray(R_blade, float).T
 
 
 def inertia_about(cfg, origin_blade: np.ndarray) -> Tuple[float, np.ndarray, np.ndarray]:
@@ -374,3 +391,48 @@ def install_route_fallback(rally) -> None:
         return legs, bad
 
     r.route = route
+
+
+# --- the ready pose follows the mount (12-13) ----------------------------------------------------------------------
+# A ready pose is a joint vector picked for one paddle mount. Under another (grip B's quarter turn about the handle)
+# the same joints hold the face 90 deg away, and the swing library's flood fill -- which starts at the face nearest
+# READY_FACE -- solves nothing (swing_lib "library empty"). The pose must follow the mount: the same blade point and
+# face, re-solved for today's paddle.
+READY_FACE_TOL_DEG = 30.0  # = scripts/analysis/natural_ready.py LIB_FACE_DEG: the faces a library can start from
+
+
+def face_table(rally, q) -> Tuple[np.ndarray, np.ndarray]:
+    """(blade centre, face normal) in the table frame at joints q, for the rally's current paddle."""
+    pos, R = rally.kin.fk(q)
+    return rally.table.to_table(pos), rally.table.rot_to_table(R)[:, 2]
+
+
+def face_angle_deg(a: np.ndarray, b: np.ndarray) -> float:
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    return float(np.degrees(np.arccos(np.clip(a @ b / (np.linalg.norm(a) * np.linalg.norm(b)), -1.0, 1.0))))
+
+
+def ready_follows_mount(rally, q, blade=None, face=None, tol_deg: float = READY_FACE_TOL_DEG):
+    """The ready pose `q` for the rally's current paddle mount. `blade` / `face` (table frame): what the pose was
+    picked to hold (a ready file's blade_table / face_table); default: q's own blade point and READY_FACE.
+
+    Returns (q', note). q' = q when its face under today's mount is within tol_deg of `face`; else q re-solved to
+    the same blade point and face (seeded at q, then at the middle zone pose: the default ready pose's seed),
+    cleared by the position rules and the rally gate; None when no seed solves (the caller falls back to the
+    default ready pose, `rally_play.ready_pose`)."""
+    from roplay.rally.rally_play import READY_FACE
+    from roplay.rally.swing import FAST_MARGIN
+    from roplay.robot.safety import position_violations
+
+    p_now, n_now = face_table(rally, q)
+    want_p = p_now if blade is None else np.asarray(blade, float)
+    want_n = READY_FACE if face is None else np.asarray(face, float) / np.linalg.norm(face)
+    off = face_angle_deg(n_now, want_n)
+    if off <= tol_deg:
+        return q, None
+    for name, seed in (("its own joints", q), ("the middle zone pose", rally.zone_q("middle"))):
+        ok, qs, pe, ae, *_ = rally.kin.solve(rally.table.to_base(want_p), rally.table.dir_to_base(want_n), seed, rounds=3)
+        if ok and not position_violations(rally.kin.profile, qs) and rally.gate.pose(qs, FAST_MARGIN).ok:
+            return qs, (f"ready pose re-solved for this mount: its face was {off:.0f} deg off (> {tol_deg:.0f}); "
+                        f"same blade point and face, seeded at {name} (pos err {pe * 1000:.1f} mm, face err {ae:.1f} deg)")
+    return None, f"ready pose face {off:.0f} deg off for this mount and no re-solve cleared the gate"

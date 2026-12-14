@@ -160,45 +160,109 @@ class ConstantPolicy:
         return self.a
 
 
-def install(lc, policy, log: Optional[List[dict]] = None):
-    """Put `policy` between the low-cap planner's choice and its stroke builder. Every (re-)plan: the choice is
-    modified, built by the planner and checked by `check_plan` here; if either fails, the planner's own stroke is
-    built instead (and `_plan` checks that one as always). Returns `lc`; lc.residual_stats counts what happened."""
+RESIDUAL_SCOPES = ("all", "accepted", "final")
+
+
+def install(lc, policy, log: Optional[List[dict]] = None, scope: str = "all"):
+    """Put `policy` between the low-cap planner's choice and its stroke builder. Returns `lc`; lc.residual_stats
+    counts what happened, lc.residual_ms what it cost.
+
+    scope "all" (12-08): every build try: the choice is modified, built by the planner and checked by `check_plan`
+      here; if either fails, the planner's own stroke is built instead (and `_plan` checks that one as always). This
+      also tries the residual on the many choices the planner itself cannot build (no time), at a planning cost.
+    scope "accepted" (12-14): the planner builds its own stroke first; only when that succeeds is the residual tried
+      (modified, built, `check_plan`), and the planner's own stroke stands if it is refused. This is what the GPU
+      trainer learns on (the planner's accepted plan, modified), at a fraction of the planning time.
+    scope "final" (12-14): once per planner call, on the plan it returns (fully accepted by `_plan`): modified, built,
+      `check_plan` + the planner's reach rule; the planner's plan stands if refused. One extra build + check per plan:
+      the cheapest, and exactly the GPU trainer's semantics (the last accepted plan, modified)."""
+    import time
+
+    from roplay.rally.lowcap import plan_reach
     from roplay.rally.swing import check_plan
 
+    if scope not in RESIDUAL_SCOPES:
+        raise ValueError(f"residual scope {scope!r} not in {RESIDUAL_SCOPES}")
     build0 = lc._build
     lc.residual_stats = {}
+    # 12-14: what the residual adds to each build's compute (ms): the policy's forward pass, and all of it (forward,
+    # the pose step, the extra build + check_plan; not the planner's own build)
+    lc.residual_ms = {"policy": [], "added": []}
     r = lc.rally
 
     def note(k):
         lc.residual_stats[k] = lc.residual_stats.get(k, 0) + 1
 
-    def build(ch, t_go, state, lim, pre=None, shaped=False, **kw):
+    def residual(ch, t_go, state, lim, pre, shaped, kw):
+        """(the residual's checked plan or None, why), its time logged."""
+        t0 = time.perf_counter()
         cap = float(r.robot.profile.control.max_joint_vel_rad_s)
         n = lc._normal(ch)
         o = obs_of(ch, t_go, state, cap, n, bool(kw.get("chain")), pre is not None)
         a = np.asarray(policy(o), float)
+        lc.residual_ms["policy"].append((time.perf_counter() - t0) * 1e3)
         ch2 = modify(ch, a, n, jacobian(r.kin, r.table, ch.q_hit), lim.vel * lc.plan_use, r.kin.profile)
         plan, why = build0(ch2, t_go, state, lim, pre, shaped, **kw)
+        ok = False
         if plan is not None:
             g = check_plan(plan, r, lim)
-            if g.ok:
-                note("residual stroke")
-                if log is not None:
-                    log.append({"t_c": round(ch.t_c, 3), "a": np.round(a, 3).tolist(), "used": True})
-                return plan, why
-            note("fallback: check_plan " + g.reason)
+            ok = g.ok
+            note("residual stroke" if ok else "fallback: check_plan " + g.reason)
         else:
             note("fallback: build " + why[:40])
         if log is not None:
-            log.append({"t_c": round(ch.t_c, 3), "a": np.round(a, 3).tolist(), "used": False})
+            log.append({"t_c": round(ch.t_c, 3), "a": np.round(a, 3).tolist(), "used": ok})
+        lc.residual_ms["added"].append((time.perf_counter() - t0) * 1e3)
+        return (plan if ok else None), why
+
+    pending = {}
+
+    def build(ch, t_go, state, lim, pre=None, shaped=False, **kw):
+        if scope == "final":  # remember the last stroke built: the one `_plan` returns is the last that built
+            out = build0(ch, t_go, state, lim, pre, shaped, **kw)
+            pending.clear()
+            if out[0] is not None:
+                pending.update(args=(ch, t_go, state, lim, pre, shaped, kw), plan=out[0])
+            return out
+        if scope == "accepted":
+            own = build0(ch, t_go, state, lim, pre, shaped, **kw)
+            if own[0] is None:
+                return own
+            plan, why = residual(ch, t_go, state, lim, pre, shaped, kw)
+            return (plan, why) if plan is not None else own
+        plan, why = residual(ch, t_go, state, lim, pre, shaped, kw)
+        if plan is not None:
+            return plan, why
         return build0(ch, t_go, state, lim, pre, shaped, **kw)
 
-    lc._build = build
+    plan0 = lc._plan
+
+    def plan_(*args, **kw):  # 12-14: the residual's added compute summed over each planner call's builds
+        k = len(lc.residual_ms["added"])
+        pending.clear()
+        out = plan0(*args, **kw)
+        if scope == "final" and out[0] is not None and pending.get("plan") is out[0]:
+            ch, t_go, state, lim, pre, shaped, kw2 = pending["args"]
+            plan, why = residual(ch, t_go, state, lim, pre, shaped, kw2)
+            if plan is not None and getattr(r, "reach_limit_m", None) is not None and plan_reach(plan, r) > r.reach_limit_m:
+                note("fallback: reach")
+                plan = None
+            if plan is not None:
+                out = (plan, out[1])
+        lc.residual_ms.setdefault("per_plan", []).append(float(sum(lc.residual_ms["added"][k:])))
+        return out
+
+    lc._build, lc._plan = build, plan_
     return lc
 
 
 # --- recording (CPU twin -> the Warp trainer's stroke bank) -------------------------------------------
+# servo ticks of target history kept before each launch: covers the longest arm dead time (arm_dyn
+# ARM_RESPONSE_FAST_1208, 70 ms) plus the dead-time randomisation (stroke_learn: +-10 ms common, 3 ms per joint)
+# at 10 ms ticks
+TGT_PRE = 10
+
+
 class Recorder:
     """Read-only hooks on a RallyTwin + LowCapStroke: every servo tick's arm state and command, every launch, and
     every accepted plan's builder arguments. `balls()` assembles one record per incoming ball."""
@@ -214,6 +278,9 @@ class Recorder:
         self.q: List[np.ndarray] = []
         self.qd: List[np.ndarray] = []
         self.ctrl: List[np.ndarray] = []
+        # 12-14: the servo targets as sent (before the twin's arm dead time, --arm-response): the GPU env replays these
+        # through its own per-joint dead time (warp_stroke_env DeadTime), so the dead time can be randomised
+        self.tgt: List[np.ndarray] = []
         self.launches: List[tuple] = []  # (tick index, truth index)
         self.plans: List[dict] = []
         self._pending = None
@@ -226,6 +293,7 @@ class Recorder:
             self.q.append(d.qpos[self.qadr].copy())
             self.qd.append(d.qvel[self.dadr].copy())
             self.ctrl.append(d.ctrl[self.acts].copy())
+            self.tgt.append(np.array(tw.robot.commanded_positions(self.joints), float))
             tick0(now)
 
         r.on_tick = on_tick
@@ -285,6 +353,8 @@ class Recorder:
                 t0=float(T[k - 1]), q0=self.q[k - 1], qd0=self.qd[k - 1], c0=self.ctrl[k - 1],
                 t=T[k:k + horizon].copy(), cmd=np.array(self.ctrl[k:k + horizon]),
                 q=np.array(self.q[k:k + horizon]),  # run 8: the measured joints too (shadow_swings' loads)
+                # 12-14: targets as sent, TGT_PRE ticks before the launch tick on (the dead time's history)
+                tgt=np.array(self.tgt[max(0, k - TGT_PRE):k + horizon]), tgt_pre=min(TGT_PRE, k),
                 plan=mine[-1] if mine else None, n_plans=len(mine),
                 cpu=dict(touched=bool(hit), returned=bool(ret), contact_t=float(tr.contact_t) if hit else None,
                          counted=s.kind not in ("net", "long"), land_t=None if land is None else float(land[0]),
