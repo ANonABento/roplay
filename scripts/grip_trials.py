@@ -39,6 +39,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "roplay" / "runtime" / "g2"))
 
 DATA = Path(os.environ.get("ROPLAY_DATA", "/data/roplay"))
+STOP_FILE = DATA / "grip_trials" / "STOP"
 LOST_FRACTION = 0.5  # as SimSkills: a reading under half the item's width = closed past it, the hand is empty
 
 
@@ -164,6 +165,10 @@ def main(argv=None) -> int:
             stop = "no phrase left that the eyes find"
             break
         phrase = live[k % len(live)]
+        if STOP_FILE.exists():  # a clean stop between tries: `touch $ROPLAY_DATA/grip_trials/STOP`
+            STOP_FILE.unlink()
+            stop = "STOP file"
+            break
         if (st := motion_gate.state()) is not None:
             stop = f"gate closed ({st[0]}: {st[1]})"
             break
