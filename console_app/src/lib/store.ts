@@ -2,10 +2,12 @@
    socket (/feed) write into it; components only read it and send commands. */
 import { create } from 'zustand'
 import type { ArmLive } from './arm'
+import type { Ev, Owner } from './events'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
-export type Screen = 'Setup' | 'Operate' | 'System' | 'Factory'  // the pages (App.tsx PAGES)
+export type Screen = 'Setup' | 'Operate' | 'System' | 'Factory'  // the pages (App.tsx PAGES; 'System' is labelled Robot)
+export type RobotTab = 'settings' | 'health'  // Robot's two halves: every setting (M2) | health, logs, ramp
 export type Level = 'ok' | 'warn' | 'bad'
 
 export interface Persona { id: string; name: string; base?: string; mood?: string; greet?: string; words?: string[]; words_by_scenario?: Record<string, string[]>; [k: string]: unknown }
@@ -46,7 +48,13 @@ export interface State {
   skillProgress: SkillProgress | null
   skillPlay: Record<string, any> | null
   skillClear: Record<string, any> | null
+  // the event spine (events.ts): this page's id, the events so far, who moves the robot, who has control
+  page: string | null; events: Ev[]; owner: Owner | null; lease: Lease | null
+  drawer: boolean  // the Activity drawer is open
+  robotTab: RobotTab
 }
+/** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
+export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
 export interface SkillProgress { gesture: string; k: number; n: number; t_plan: number; duration_s: number; state: string; at: number }
 
 /** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
@@ -67,19 +75,31 @@ export const useStore = create<State>(() => ({
   pfields: { groups: [], fields: [] }, ttsSize: null,
   llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
   skillProgress: null, skillPlay: null, skillClear: null,
+  page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(),
 }))
 export const get = useStore.getState
 export const set = useStore.setState
 
 function screenFromHash(): Screen {
-  const h = location.hash.slice(1)
-  return h === 'setup' ? 'Setup' : h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' || h === 'skills' || h === 'objects' || h === 'safety' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Operate)
+  const h = location.hash.slice(1).split('/')[0]
+  return h === 'setup' ? 'Setup' : h === 'robot' || h === 'system' || h === 'ramp' ? 'System' : h === 'factory' || h === 'library' || h === 'bench' || h === 'skills' || h === 'objects' || h === 'safety' ? 'Factory' : 'Operate'  // (old links: #ramp is on System, #navigation on Operate)
 }
-export function go(s: Screen) {
-  set({ screen: s })
-  try { history.replaceState(null, '', '#' + s.toLowerCase()) } catch { /* file:// */ }
+function robotTabFromHash(): RobotTab {
+  return /^#(robot|system)\/settings/.test(location.hash) ? 'settings' : 'health'
 }
-addEventListener('hashchange', () => set({ screen: screenFromHash() }))
+const HASH: Record<Screen, string> = { Setup: 'setup', Operate: 'operate', System: 'robot', Factory: 'factory' }
+export function go(s: Screen, tab?: RobotTab) {
+  set(tab ? { screen: s, robotTab: tab } : { screen: s })
+  const t = s === 'System' ? '/' + get().robotTab : ''
+  try { history.replaceState(null, '', '#' + HASH[s] + t) } catch { /* file:// */ }
+}
+/** A place a fix or a chip points to ("robot/settings", "setup", "factory"). */
+export function goTo(where: string) {
+  const [p, t] = where.split('/')
+  const s: Screen | undefined = p === 'robot' ? 'System' : p === 'setup' ? 'Setup' : p === 'factory' ? 'Factory' : p === 'live' || p === 'operate' ? 'Operate' : undefined
+  if (s) go(s, s === 'System' && (t === 'settings' || t === 'health') ? t : undefined)
+}
+addEventListener('hashchange', () => set({ screen: screenFromHash(), robotTab: robotTabFromHash() }))
 
 /* Robot clock - laptop clock. A message that arrived late reads too low, so take the highest of the
    last 30 s. now() is the robot's clock (its log timestamps). */

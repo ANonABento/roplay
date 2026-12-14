@@ -636,21 +636,21 @@ class Bench:
         spec = normal_spec(self.vendor_spec(m.get("spec") or {}))
         res = (run.result or {}) if run is not None else {}
         if not who:
-            return await c.refuse(ws, CLEAR, "say who clears it (a name, logged with the clearance)")
+            return await c.refuse(ws, CLEAR, source="bench", why="say who clears it (a name, logged with the clearance)")
         if run is None or run.state != "done" or spec is None or _canon(spec) != _canon(run.spec):
-            return await c.refuse(ws, CLEAR, "watch a finished twin run of these settings first")
+            return await c.refuse(ws, CLEAR, source="bench", why="watch a finished twin run of these settings first")
         if ok:
             if res.get("kind", "gesture") != "gesture" or res.get("verdict") != "pass" or not res.get("ran"):
-                return await c.refuse(ws, CLEAR, "only a gesture whose twin run passed whole can be cleared")
+                return await c.refuse(ws, CLEAR, source="bench", why="only a gesture whose twin run passed whole can be cleared")
             if file_digest(run.file) != run.digest:
-                return await c.refuse(ws, CLEAR, "the manifest changed since that twin run: watch it again")
+                return await c.refuse(ws, CLEAR, source="bench", why="the manifest changed since that twin run: watch it again")
             if why := self.speed_fits(run, speed_now(self.mode())):
-                return await c.refuse(ws, CLEAR, why)
+                return await c.refuse(ws, CLEAR, source="bench", why=why)
         try:
             entry = await asyncio.get_running_loop().run_in_executor(None, self.clear, run, who, ok,
                                                                      getattr(ws, "peer", None))
         except (OSError, ValueError) as e:
-            return await c.refuse(ws, CLEAR, f"the manifest could not be changed: {e}"[:300])
+            return await c.refuse(ws, CLEAR, source="bench", why=f"the manifest could not be changed: {e}"[:300])
         word = f"cleared for the robot up to {entry['speed_rad_s']:g} rad/s" if ok else "no longer cleared for the robot"
         await c.send_all(c.note(f"CLEARED: {entry['name']} {word} by {who}", "warn" if ok else "info"))
         await c.send_all({"t": CLEAR, **{k: entry[k] for k in ("ok", "who", "when", "name", "skill", "speed_rad_s",
@@ -715,13 +715,13 @@ class Bench:
         run = self.runs.get(str(m.get("run") or ""))
         bad = [x for x in self.checks(run, normal_spec(self.vendor_spec(m.get("spec") or {}))) if not x["ok"]]
         if bad:
-            return await c.refuse(ws, PLAY, f"{bad[0]['name']}: {bad[0]['why']}")
+            return await c.refuse(ws, PLAY, source="bench", why=f"{bad[0]['name']}: {bad[0]['why']}")
         name = str(run.result.get("name") or run.spec.get("skill"))
         loop = asyncio.get_running_loop()
         try:
             path = await loop.run_in_executor(None, self.record, run)
         except OSError as e:
-            return await c.refuse(ws, PLAY, f"the rehearsal could not be written for the player: {e}")
+            return await c.refuse(ws, PLAY, source="bench", why=f"the rehearsal could not be written for the player: {e}")
         played = float((run.result.get("times") or {}).get("played_s") or run.result.get("sim_s") or 0.0)
         use = speed_now(self.mode())
         env = {OPERATOR_ENV: "1" if use["mode"] == "operator" else "0"}
@@ -767,6 +767,11 @@ class Bench:
                           "speed_now": use}
         await c.send_all(c.note(f"SKILL {name}: {res.get('why')}", "info" if res.get("ok") else
                                 "error" if res.get("fatal") else "warn"))
+        if not res.get("ok"):  # the player said no (or failed): a refusal every page sees, with its fix (plan g1)
+            from roplay.runtime.g2.console import events
+
+            await c.emit("refusal", cmd=PLAY, why=f"{name}: {res.get('why')}", fix=events.fix_for(str(res.get("why")), "bench"),
+                         source="player", by_page=c.page_of(ws))
         await c.send_all({"t": PLAY, **self.last_play})
         await c.send_all(gate_msg())
         await c.send_all(c.session_msg())

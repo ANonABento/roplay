@@ -45,6 +45,7 @@ from aiohttp import WSMsgType, web
 
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import motion_gate
+from roplay.runtime.g2.console import events
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
@@ -451,6 +452,14 @@ class Console:
         self.arm = rampmod.ArmStatus()
         self.speed = rampmod.Speed(data, arm=self.arm)
         self.ramp = rampmod.Ramp(data)  # the Ramp screen: the robot-day checklist from the logs
+        # the event spine (events.py, plan M0): refusals, commands, state and owner changes to every page + a day file
+        self.spine = events.Spine(data)
+        self.lease = events.Lease()  # which page may command (STOP / PAUSE / END from any page)
+        self.page_ids: Dict[Any, str] = {}  # page socket -> its id ("p3"), given on connect
+        self.page_n = 0
+        self.beats: Dict[str, float] = {}  # page id -> monotonic time of its last heartbeat (the dead-man chip)
+        self.owner: Dict[str, str] = events.owner_of(None, None, False, False)
+        self.watched: Optional[Tuple[Any, ...]] = None  # (gate, session state) last seen by watch()
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
@@ -495,6 +504,71 @@ class Console:
         return {"t": "log", "line": {"at": t, "ts": time.strftime("%H:%M:%S", time.localtime(t)) + f".{int(t % 1 * 1e3):03d}",
                                      "src": "console", "lvl": lvl, "msg": text, "ev": None}}
 
+    async def emit(self, kind: str, **fields: Any) -> Dict[str, Any]:
+        """One event (events.py) to every page and to the day file."""
+        ev = self.spine.make(kind, **fields)
+        await self.send_all(ev)
+        return ev
+
+    def background(self, coro) -> None:
+        """Run `coro` beside the caller (kept referenced until done; its failure is logged, never raised)."""
+        t = asyncio.ensure_future(coro)
+        self.tasks.add(t)
+        t.add_done_callback(self.tasks.discard)
+        t.add_done_callback(lambda f: f.cancelled() or not f.exception() or log.warning("background send: %r", f.exception()))
+
+    def page_of(self, ws) -> str:
+        pid = self.page_ids.get(ws)
+        if pid is None:
+            self.page_n += 1
+            pid = self.page_ids[ws] = f"p{self.page_n}"
+        return pid
+
+    def pages(self) -> List[Dict[str, Any]]:
+        """Every open page: its id, how long since its last heartbeat (ms; None: none yet), whether it has control."""
+        now = time.monotonic()
+        out = []
+        for ws in list(self.clients):
+            pid = self.page_of(ws)
+            t = self.beats.get(pid)
+            out.append({"id": pid, "hb_ms": None if t is None else round(1e3 * (now - t)),
+                        "holder": pid == self.lease.holder})
+        return out
+
+    def lease_msg(self) -> Dict[str, Any]:
+        return {"t": "lease", "holder": self.lease.holder, "pages": self.pages()}
+
+    async def lease_to(self, ws, forced: bool) -> None:
+        pid = self.page_of(ws)
+        was = self.lease.holder
+        if was == pid:
+            return
+        self.lease.take(pid)
+        await self.emit("lease", holder=pid, was=was, by_page=pid, forced=bool(forced and was))
+        if forced and was:
+            await self.send_all(self.note(f"control taken by page {pid} from page {was}", "warn"))
+        await self.send_all(self.lease_msg())
+
+    async def watch(self, gate: Dict[str, Any]) -> None:
+        """State and owner changes as events (from the gate loop: within 100 ms with a page open)."""
+        st = tuple(gate["state"]) if gate["state"] else None
+        key = (st, self.flow.state)
+        if self.watched is None or key != self.watched:
+            was = self.watched
+            self.watched = key
+            if was is None or st != was[0]:
+                await self.emit("state", what="gate", was=list(was[0]) if was and was[0] else None,
+                                now=list(st) if st else None, why=st[1] if st else "open")
+            if was is not None and self.flow.state != was[1]:
+                err = getattr(self.flow, "error", None)
+                await self.emit("state", what="session", was=was[1], now=self.flow.state,
+                                why=(err or {}).get("why") if isinstance(err, dict) else None)
+        lock = motion_gate.owner() if not (self.homing or gate["active"]) else None
+        own = events.owner_of(self.homing, gate["active"], self.session is not None, st is None, self.looking_now, lock)
+        if own != self.owner:
+            was_o, self.owner = self.owner, own
+            await self.emit("owner", owner=own, was=was_o)
+
     async def gate_loop(self) -> None:
         last, sent = None, 0.0
         while True:  # polling also latches a lost heartbeat when no motion loop is running
@@ -508,6 +582,7 @@ class Console:
                     await self.send_all(self.note(f"motion {m['active'] + ' running' if m['active'] else 'idle'}"))
                 last, sent = key, time.time()
                 await self.send_all(m)
+            await self.watch(m)
             # 10 Hz for open pages; 2 Hz with none (motion loops check the gate every tick themselves,
             # and a lost heartbeat still latches within a second)
             await asyncio.sleep(0.1 if self.clients else 0.5)
@@ -547,6 +622,8 @@ class Console:
             except Exception as e:  # noqa: BLE001 -- a status read is never a reason to stop the health loop
                 self.last_health["speed"] = {"error": f"{type(e).__name__}: {e}"}
         await self.send_all({"t": "health", **self.last_health})
+        if self.clients:  # the dead-man chip: every page's heartbeat age and who has control, once a second
+            await self.send_all(self.lease_msg())
         voice = self.last_health["procs"]["voice"]
         self.parked = self.voice_parked() if voice else None
         if self.parked is not None:  # (its session is over: muted, deaf, released from the robot)
@@ -1234,10 +1311,10 @@ class Console:
         finally:
             self.homing = None
         if not ok:
-            await self.send_all(self.note(f"GO refused: {why}", "warn"))
+            await self.refuse(ws, "go", why)
             return await self.send_all(self.session_msg())
         if motion_gate.state() != s or self.flow.state != READY:  # STOP / END ... while checking
-            return await self.send_all(self.note("GO dropped: the gate or the session changed while checking", "warn"))
+            return await self.refuse(ws, "go", "dropped: the gate or the session changed while checking")
         motion_gate.rearm()
         motion_gate.heartbeat()
         self.unhold()  # the voice hears it within 50 ms: unmuted, it greets
@@ -1342,6 +1419,9 @@ class Console:
                 motion_gate.start("after a base move" + ("" if res.get("ok") else ": " + str(res.get("why"))))
         self.last_drive = {**res, "what": what, "at": time.time()}
         await self.send_all(self.note(f"DRIVE {what}: {res.get('why')}", "info" if res.get("ok") else "error" if res.get("fatal") else "warn"))
+        if not res.get("ok"):  # the base said no (readiness, clearance): a refusal every page sees, with its fix
+            await self.emit("refusal", cmd="drive", why=str(res.get("why")), fix=events.fix_for(str(res.get("why")), "base"),
+                            source="base", by_page=self.page_of(ws))
         await self.send_all({"t": "drive", **self.last_drive})
         await self.send_all(gate_msg())
         await self.send_all(self.session_msg())
@@ -1819,7 +1899,8 @@ class Console:
         await self.post(ws, json.dumps({**gate_msg(), "t": "hello", "personas": self.personas,
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
-                                      "model": model_name()}))
+                                      "model": model_name(), "page": self.page_of(ws), "events": self.spine.recent(),
+                                      "owner": self.owner}))
         await self.post(ws, json.dumps(self.setup_msg()))
         if self.last_health:
             await self.post(ws, json.dumps({"t": "health", **self.last_health}))
@@ -1831,6 +1912,10 @@ class Console:
         self.clients.add(ws)
         self.feed.pages = len(self.clients)
         await self.send_all(self.note(f"console connected ({len(self.clients)} open)"))
+        if self.lease.holder is None:  # the first page has control (until it closes or another takes it)
+            await self.lease_to(ws, forced=False)
+        else:
+            await self.post(ws, json.dumps(self.lease_msg()))
         try:
             async for msg in ws:
                 if msg.type != WSMsgType.TEXT:
@@ -1858,7 +1943,12 @@ class Console:
             if box is not None:
                 box.close()
             self.feed.pages = len(self.clients)
+            pid = self.page_ids.pop(ws, None)
+            self.beats.pop(pid, None)
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
+            if pid is not None and self.lease.drop(pid):  # released on disconnect: the next page to command takes it
+                await self.emit("lease", holder=None, was=pid, by_page=pid, forced=False)
+                await self.send_all(self.lease_msg())
         return ws
 
     async def feed_ws(self, request: web.Request) -> web.StreamResponse:
@@ -1914,11 +2004,16 @@ class Console:
             raise web.HTTPNotFound()
         return web.FileResponse(path, headers={"Cache-Control": "public, max-age=86400"})
 
-    async def refuse(self, ws, cmd: str, why: str) -> None:
+    async def refuse(self, ws, cmd: str, why: str, fix: Optional[Dict[str, Any]] = None, source: str = "console") -> None:
+        """A refused command, seen by every page (an event with the reason and the fix, and a log line) and in the
+        day file; the asking page also gets the gate and session as they are (events.py, plan g1)."""
         log.warning("[console] %s refused: %s", cmd.upper(), why)  # (in the log too: 12-12 a CLEAR refusal showed only on the page)
-        await self.post(ws, json.dumps(self.note(f"{cmd.upper()} refused: {why}", "warn")))
-        await self.post(ws, json.dumps(gate_msg()))
-        await self.post(ws, json.dumps(self.session_msg()))
+        await self.send_all(self.note(f"{cmd.upper()} refused: {why}", "warn"))
+        await self.emit("refusal", cmd=cmd, why=why, fix=fix or events.fix_for(why, source), source=source,
+                        by_page=self.page_of(ws) if ws is not None else None)
+        if ws is not None:
+            await self.post(ws, json.dumps(gate_msg()))
+            await self.post(ws, json.dumps(self.session_msg()))
 
     async def command(self, ws, m: Dict[str, Any]) -> None:
         """golive {persona, scenario, arm, tts} = Start session (Off / Ended / Error -> Starting -> Ready) /
@@ -1933,7 +2028,22 @@ class Console:
             if (warn := self.hb_stats.beat()):  # (several pages: their beats interleave, the gaps only shrink)
                 await self.send_all(self.note(warn, "warn"))
             await self.post(ws, json.dumps({"t": "pong", "ts": m.get("ts")}))
+            self.beats[self.page_of(ws)] = time.monotonic()
             return
+        pid = self.page_of(ws)
+        # sent beside the command, never before it: a STOP must not wait on a broadcast (pages order events by seq)
+        self.background(self.send_all(self.spine.make("command", cmd=cmd, args=events.command_args(m), by_page=pid)))
+        if cmd == "lease_take":  # this page takes control (from another page: a force-take, logged)
+            return await self.lease_to(ws, forced=True)
+        if cmd == "lease_release":
+            if self.lease.drop(pid):
+                await self.emit("lease", holder=None, was=pid, by_page=pid, forced=False)
+                await self.send_all(self.lease_msg())
+            return
+        if (why := self.lease.check(pid, cmd)) is not None:
+            return await self.refuse(ws, cmd, why, fix=dict(events.TAKE))
+        if cmd in events.LEASED_CMDS and self.lease.holder is None:  # a free lease: the page that commands takes it
+            await self.lease_to(ws, forced=False)
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
             return await self.setup_cmd(ws, m)
@@ -1983,10 +2093,10 @@ class Console:
             finally:
                 self.homing = None
             if not ok:
-                await self.send_all(self.note(f"START refused: {why}", "warn"))
+                await self.refuse(ws, "start", why)
                 return await self.send_all(self.session_msg())
             if motion_gate.state() != s:  # pressed STOP / RESET... while checking
-                return await self.send_all(self.note("START dropped: the gate changed while checking", "warn"))
+                return await self.refuse(ws, "start", "dropped: the gate changed while checking")
             motion_gate.rearm()
             motion_gate.heartbeat()
         elif cmd == "reset":
@@ -2120,6 +2230,7 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
         for t in app["tasks"]:
             t.cancel()
         await c.feed.stop("console stopping")
+        c.spine.close()
 
     async def close_clients(app):  # don't hold a restart for open pages (they reconnect)
         for ws in list(c.clients) + [x.ws for x in c.feed.clients]:
