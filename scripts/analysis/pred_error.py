@@ -18,6 +18,11 @@ Error at contact: |pred - true| at the plan's contact time; `across` = the part 
 blade miss), `along` = along the face normal (timing: the stroke's cruise absorbs some); `plane_miss` = across-face
 offset when the true ball crosses the predicted contact plane (the blade sweeps along its normal).
 
+P2 (12-13): with `rally_eval --diag`, each ball also carries the scorecard's reason it wasn't returned (`why`:
+no_swing / missed / net_or_wide / too_fast / ...; `returned` otherwise) and its aim: a touched ball's contact point
+off the blade centre (across the last plan's face, cm), a missed ball's closest pass (`miss_off_cm`). `by_why`
+splits the last plan's error and the aim by that reason, with the balls that never got a plan counted apart.
+
     python scripts/analysis/pred_error.py DIR [DIR ...] --out results/ping_pong_run7_1208/pred_error.json
 """
 
@@ -119,6 +124,13 @@ def outcome(c):
     return "touched"
 
 
+def _rk(why: str) -> str:
+    """A refusal's reason without its numbers: 're-plan refused: run-up: ...' -> 're-plan: run-up'."""
+    if why.startswith("re-plan refused: "):
+        return "re-plan: " + why[len("re-plan refused: "):].split(":")[0][:40]
+    return why.split(":")[0][:40]
+
+
 def one_file(path):
     from roplay.rally.ball_physics import BallParams
 
@@ -133,6 +145,15 @@ def one_file(path):
     for row in d["truth"]:
         truth_by[row[0]].append(row)
     contacts = {c["ball"]: c for c in d["contacts"]}
+    diag = {}  # truth index -> the eval's ball row (rally_eval: one row per truth that isn't a net / long serve)
+    brows = (d.get("extra") or {}).get("balls") or []
+    j = 0
+    for c in d["contacts"]:
+        if c["kind"] in (None, "net", "long"):
+            continue
+        if j < len(brows):
+            diag[c["ball"]] = brows[j]
+        j += 1
     plans = defaultdict(list)
     for e in d["plans"]:
         plans[e["ball"]].append(e)
@@ -158,11 +179,18 @@ def one_file(path):
         for e in evs:
             t_c, n, p_pred = e["t_contact"], e["n"], e["p"]
             p_true = interp(T, P, t_c)
+            b = diag.get(k) or {}
             row = {"file": Path(path).name, "ball": k, "now": e["now"], "lead": t_c - e["now"], "replan": e["replan"],
+                   "why": ("returned" if b.get("returned") else b.get("why", "?")) if b else "?",
+                   "miss_off_cm": b.get("miss_off_cm"), "n_plans": len(evs),
                    "last": e["now"] == last_now, "outcome": outcome(c) if c else "?", "kind": c["kind"] if c else None,
                    "replay_err_mm": None if replay_err is None else round(1000 * replay_err, 2)}
             row["err"], row["along"], row["across"] = components(p_pred - p_true, n)
             row["plane_miss"], row["plane_dt"] = plane_miss(T, P, p_pred, n, t_c)
+            if c and c.get("paddle_contact") is not None and c.get("blade_centre") is not None:
+                off = np.asarray(c["paddle_contact"], float) - np.asarray(c["blade_centre"], float)
+                row["contact_off_across"] = float(np.linalg.norm(off - (off @ n) * n))  # m, in the last plan's face
+                row["paddle_speed"] = c.get("paddle_speed")
             row["dz"], row["z_pred"] = float(p_pred[2] - p_true[2]), float(p_pred[2])  # signed: predicted above the truth > 0
             # bounce status at plan time / contact: did the true ball bounce on our half before now?
             st = e["pred"]
@@ -207,9 +235,27 @@ def one_file(path):
         for r in rows:
             if r["ball"] == k and r["file"] == Path(path).name and r["last"]:
                 r["refused_after_last"] = sum(1 for now, _ in ref if now > last_now)
-                r["refused_after_why"] = dict(sorted(((w.split(":")[0][:40], sum(1 for now, w2 in ref if now > last_now and w2.split(":")[0][:40] == w.split(":")[0][:40]))
+                r["refused_after_why"] = dict(sorted(((_rk(w), sum(1 for now, w2 in ref if now > last_now and _rk(w2) == _rk(w)))
                                                       for now, w in ref if now > last_now), key=lambda x: -x[1])[:3])
-    return rows
+    planned = {r["ball"] for r in rows}
+    noplan = [{"file": Path(path).name, "ball": k, "why": "returned" if b.get("returned") else b.get("why", "?"),
+               "miss_off_cm": b.get("miss_off_cm"), "refused": len(refused.get(k, [])),
+               "refused_why": dict(sorted(((_rk(w), sum(1 for _, w2 in refused.get(k, []) if _rk(w2) == _rk(w)))
+                                           for _, w in refused.get(k, [])), key=lambda x: -x[1])[:3])}
+              for k, b in diag.items() if k not in planned]
+    return rows, noplan
+
+
+def aim(rows):
+    """The aim part per reason: touched balls' contact off the blade centre across the face, missed balls' closest pass."""
+    c = [100 * r["contact_off_across"] for r in rows if r.get("contact_off_across") is not None]
+    m = [float(np.linalg.norm(r["miss_off_cm"])) for r in rows if r.get("miss_off_cm")]
+    out = {}
+    if c:
+        out["contact_off_cm"] = {"n": len(c), "median": round(float(np.median(c)), 1), "p90": round(float(np.percentile(c, 90)), 1)}
+    if m:
+        out["miss_pass_cm"] = {"n": len(m), "median": round(float(np.median(m)), 1), "p90": round(float(np.percentile(m, 90)), 1)}
+    return out
 
 
 def summarize(rows, keys=("err", "across", "along", "plane_miss", "replica", "no_noise", "no_latency", "true_spin", "true_state",
@@ -238,14 +284,39 @@ def main():
     a = ap.parse_args()
     files = sorted(f for d in a.dirs for f in glob.glob(str(Path(d) / "*.pkl")))
     with mp.Pool(min(a.workers, len(files))) as pool:
-        rows = [r for rs in pool.map(one_file, files) for r in rs]
+        got = pool.map(one_file, files)
+    rows = [r for rs, _ in got for r in rs]
+    noplan = [r for _, nps in got for r in nps]
     last = [r for r in rows if r["last"]]
     res = {"files": [Path(f).name for f in files], "all_plans": summarize(rows), "last_plan": summarize(last),
            "last_by_outcome": {o: summarize([r for r in last if r["outcome"] == o]) for o in ("returned", "touched", "missed")},
            "last_by_bounce": {"planned_before_bounce": summarize([r for r in last if not r["after_bounce_at_plan"]]),
                               "planned_after_bounce": summarize([r for r in last if r["after_bounce_at_plan"]])},
+           "by_why": {}, "no_plan_by_why": {},
            "return_rate_by_err_cm": {}, "return_rate_by_plane_miss_cm": {},
            "replay_check_mm_max": max((r["replay_err_mm"] or 0) for r in rows) if rows else None}
+    for w in sorted({r["why"] for r in last}):
+        sel = [r for r in last if r["why"] == w]
+        s = summarize(sel, keys=("err", "across", "along", "plane_miss", "no_noise", "no_latency", "true_spin", "true_state",
+                                 "later_0.3", "later_0.15", "later_0.1"))
+        s["aim"] = aim(sel)
+        s["n_plans_median"] = float(np.median([r["n_plans"] for r in sel]))
+        s["replan_share"] = round(float(np.mean([r["replan"] for r in sel])), 3)
+        s["refused_after_last_median"] = float(np.median([r.get("refused_after_last", 0) for r in sel]))
+        why_ref = defaultdict(int)
+        for r in sel:
+            for k2, v in (r.get("refused_after_why") or {}).items():
+                why_ref[k2] += v
+        s["refused_after_why"] = dict(sorted(why_ref.items(), key=lambda x: -x[1])[:4])
+        res["by_why"][w] = s
+    for w in sorted({r["why"] for r in noplan}):
+        sel = [r for r in noplan if r["why"] == w]
+        why_ref = defaultdict(int)
+        for r in sel:
+            for k2, v in r["refused_why"].items():
+                why_ref[k2] += v
+        res["no_plan_by_why"][w] = {"n": len(sel), "aim": aim(sel), "refused_median": float(np.median([r["refused"] for r in sel])),
+                                    "refused_why": dict(sorted(why_ref.items(), key=lambda x: -x[1])[:4])}
     for name, key in (("return_rate_by_err_cm", "err"), ("return_rate_by_plane_miss_cm", "plane_miss")):
         for lo, hi in ((0, 3), (3, 5), (5, 10), (10, 1000)):
             sel = [r for r in last if r.get(key) is not None and lo <= 100 * r[key] < hi]
@@ -253,7 +324,7 @@ def main():
     Path(a.out).parent.mkdir(parents=True, exist_ok=True)
     Path(a.out).write_text(json.dumps(res, indent=1))
     Path(a.out).with_suffix(".rows.json").write_text(json.dumps(rows, default=float))
-    print(json.dumps({k: res[k] for k in ("last_plan", "last_by_outcome", "return_rate_by_err_cm")}, indent=1))
+    print(json.dumps({k: res[k] for k in ("last_plan", "last_by_outcome", "by_why", "no_plan_by_why", "return_rate_by_err_cm")}, indent=1))
 
 
 if __name__ == "__main__":
