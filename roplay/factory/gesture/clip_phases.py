@@ -271,6 +271,26 @@ def relative_joints(knots: np.ndarray, names: Sequence[str], profile) -> List[st
     return out
 
 
+def body_cols(names: Sequence[str], profile) -> List[int]:
+    """The columns of `names` on the torso (the profile's `body` group) and the head."""
+    body = set(profile.groups.get("body", [])) | set(profile.groups.get("head", []))
+    return [c for c, j in enumerate(names) if j in body]
+
+
+def body_share(knots: np.ndarray, names: Sequence[str], profile, share: float) -> np.ndarray:
+    """The tape with the torso's and the head's excursion from its first knot times `share` (0 < share <= 1), the arms'
+    columns as they are: a bow made smaller where its torso pitch would carry the arms into what is in front, the arms'
+    own part of it kept (roplay.runtime.g2.real_gestures: the body-share fit of a phased gesture). The same rhythm: the
+    smaller excursion over the same clock is never faster."""
+    if not 0.0 < float(share) <= 1.0:
+        raise ValueError(f"a body share is in (0, 1], got {share}")
+    K = np.array(knots, float)
+    cols = body_cols(names, profile)
+    if cols:
+        K[:, cols] = K[0, cols] + float(share) * (K[:, cols] - K[0, cols])
+    return K
+
+
 def piece_knots(knots: np.ndarray, tape_hz: float, cut: PhaseCut, phase: str) -> np.ndarray:
     """A phase's knots, played rest to rest along the tape's own path (timing.ease_part: a cut at a speed minimum
     eases little). The hold: its still pose twice (one knot interval)."""

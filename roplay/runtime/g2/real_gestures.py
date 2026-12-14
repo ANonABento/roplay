@@ -65,6 +65,15 @@ What `act(clip)` does for a registered gesture (any other clip: the skills' own 
    in the tube, every row through RealG2's per-tick checks). Asked while that gesture plays and before its hold ends
    (`layer`, from the gesture runner), it plays over the hold and the hold goes on. An unchecked or failed pair, or one
    asked too late, plays after the hold, as before M3 (`requeue`).
+9. The body-share fit (12-15: a bow in front of a real table bows less, not refused). A phased gesture a piece of which
+   finds no room at full size (the fit refused it, or the twin touched or came too close: `_no_room`) and that moves
+   the torso or head is made again with the torso's and head's excursion from the rest pose at a smaller share, the
+   arms' part as it is (clip_phases.body_share: the torso's pitch is what carries the arms toward what is in front),
+   and rehearsed and chained whole again -- every piece through check_rehearsal, the chain through its join check,
+   the plan through play's checks, nothing loosened. The largest share that passes is played (found as the gesture
+   skill finds its own: full size, then skill.MIN_SCALE, then halving to SCALE_STEP; the share found last for that
+   gesture, scene and class is tried first), so it grows back to full size in the open. None passes: refused as
+   before. The receipt says the share ("with its torso and head at 60%").
 
 Numbers: configs/gestures/robot_play.yaml, configs/gestures/character.yaml.
 """
@@ -133,7 +142,8 @@ class RealGestures:
         self.char = char_cfg if char_cfg is not None else load_character_config()
         self.pieces: "OrderedDict[Tuple, Tuple[Dict[str, Any], Dict[str, Any]]]" = OrderedDict()  # piece rehearsals
         self._piece_manifests: Dict[str, Any] = {}  # piece name -> its manifest (made from the clip and the rest pose)
-        self._phased: Dict[Tuple, Any] = {}  # (gesture, file, rest pose) -> Phased, or None for a phase-less clip
+        self._phased: Dict[Tuple, Any] = {}  # (gesture, file, rest pose, share) -> Phased, or None for a phase-less clip
+        self._body_share: Dict[Tuple, float] = {}  # (gesture, scene, class) -> the body share that fit last (module doc, 9)
         self.events = None  # roplay.social.voice_events.VoiceEvents (SocialLive sets it): what a hold waits on
         self.log: List[Dict[str, Any]] = []
         self._moved_end: Optional[float] = None  # robot clock when the last play that moved ended (settle)
@@ -358,12 +368,14 @@ class RealGestures:
             self._moved_end = self.r.now()
         self._note_stop(plan, rec, res.get("_at"), meas)
         path = GP.write_record({**rec, "skill": f"{SESSION_SOURCE}/{name}", "rehearsal": {
-            k: res.get(k) for k in ("verdict", "scale", "form", "times", "clearance")}}, self.cfg)
+            k: res.get(k) for k in ("verdict", "scale", "form", "times", "clearance", "body_share")}}, self.cfg)
         small = {"record": path, "speed": rec.get("speed"), "tracking": rec.get("tracking"), "abort": rec.get("abort"),
                  "start": rec.get("start")}
         if rec.get("ok"):
             scale = res.get("scale")
-            smaller = "" if scale is None or float(scale) >= 1.0 else f" at {float(scale):.0%} of its size"
+            smaller = "" if scale is None or float(scale) >= 1.0 else (
+                f" with its torso and head at {float(scale):.0%} (the space in front is tight)"
+                if res.get("body_share") else f" at {float(scale):.0%} of its size")
             if rec.get("preempted"):
                 small["preempted"] = rec["preempted"]
             return answer("done", f"Did {name}{smaller}.", **small)
@@ -417,9 +429,10 @@ class RealGestures:
                     pass
 
     # --- phased gestures: rehearsed pieces, chained (character controller M1; roplay.runtime.g2.chain) --------------
-    def phased(self, name: str) -> Optional["Phased"]:
+    def phased(self, name: str, share: float = 1.0) -> Optional["Phased"]:
         """The pieces `name` plays as (module doc, 6), or None: a phase-less clip (one stroke with its ways, as before
-        M1), `rest`, or no rest pose saved to anchor the pieces at (the clip then plays as before M1)."""
+        M1), `rest`, or no rest pose saved to anchor the pieces at (the clip then plays as before M1). share < 1: its
+        torso and head at that share of their excursion (module doc, 9)."""
         from roplay.factory.gesture.clip_phases import NONE, phases_of
         from roplay.factory.gesture.skill import GestureParams
 
@@ -434,7 +447,9 @@ class RealGestures:
             rest = None
         f = self._files.get(name)
         st = f.stat() if f is not None and f.exists() else None
-        key = (name, m.name, None if st is None else (st.st_mtime_ns, st.st_size), json.dumps(rest, sort_keys=True))
+        share = round(float(share), 3)
+        key = (name, m.name, None if st is None else (st.st_mtime_ns, st.st_size), json.dumps(rest, sort_keys=True),
+               share)
         if key in self._phased:
             return self._phased[key]
         p = GestureParams.model_validate(m.params)
@@ -445,12 +460,12 @@ class RealGestures:
 
             cut = with_cycles(cut, decode(p.knots), float(p.tape_hz), int(n))  # character.yaml `cycles`
         ph = None if cut.source == NONE or not rest else make_phased(name, m, cut, rest, self.r.profile,
-                                                                      (self.char.get("holds") or {}).get(name))
+                                                                      (self.char.get("holds") or {}).get(name), share)
         if ph is not None:
             for pm in ph.manifests():
                 self._piece_manifests[pm.name] = pm
-            _log.info("[voice] gesture %s plays as pieces (%s cut: ready %d, relax %d of %d knots)", name, cut.source,
-                      cut.ready, cut.relax, cut.last)
+            _log.info("[voice] gesture %s plays as pieces (%s cut: ready %d, relax %d of %d knots%s)", name, cut.source,
+                      cut.ready, cut.relax, cut.last, "" if share >= 1.0 else f"; torso and head at {share:.0%}")
         self._phased[key] = ph
         return ph
 
@@ -568,6 +583,58 @@ class RealGestures:
 
     def _chained(self, name: str, ph: "Phased", meas, joints: Dict[str, float], klass: str, reuse: bool = True,
                  check_layers: bool = False):
+        """`_chain_once` of `ph`; when a piece found no room (a fit refusal, a touch, too close: `_no_room`) and the clip
+        moves the torso or head, the body-share fit (module doc, 9): the largest share of the torso's and head's
+        excursion, the arms' kept, whose pieces all pass and join -- found as the gesture skill finds its share
+        (skill.GestureSkill.fit: full size, then MIN_SCALE, then halving to SCALE_STEP), the share found last for this
+        gesture, scene and class tried first. None fits: the full-size refusal, saying so."""
+        from roplay.factory.gesture.skill import MIN_SCALE, SCALE_STEP
+
+        got = self._chain_once(name, ph, meas, joints, klass, reuse, check_layers)
+        if not got[2] or ph.share < 1.0 or ph.body_rad <= 0.0 or not _no_room(got[0]):
+            return got
+        key = (name, self._scene_key(meas), klass)
+
+        def at(s: float):
+            ps = self.phased(name, s)
+            return None if ps is None else self._chain_once(name, ps, meas, joints, klass, reuse, check_layers)
+
+        def ok(r) -> bool:
+            return r is not None and not r[2]
+
+        best, tried = None, []
+        if (last := self._body_share.get(key)) is not None:
+            r = at(last)
+            tried.append(last)
+            if ok(r):
+                best = (last, r)
+        if best is None:
+            lo, hi = float(MIN_SCALE), 1.0
+            r = at(lo)
+            tried.append(round(lo, 3))
+            if ok(r):
+                best = (lo, r)
+                while hi - lo > SCALE_STEP:
+                    mid = 0.5 * (lo + hi)
+                    r = at(mid)
+                    tried.append(round(mid, 3))
+                    if ok(r):
+                        lo, best = mid, (mid, r)
+                    else:
+                        hi = mid
+        if best is None:
+            res, plan, bad = got
+            res["body_share"] = {"tried": tried, "found": None}
+            return res, plan, [f"{bad[0]} (and with its torso and head at {MIN_SCALE:.0%})"]
+        s, (res, plan, bad) = best
+        self._body_share[key] = round(s, 3)
+        res.update(scale=round(s, 3), body_share={"tried": tried, "found": round(s, 3)})
+        _log.info("[voice] gesture %s: no room at full size here; its torso and head at %.0f%% (arms as they are)",
+                  name, 100 * s)
+        return res, plan, bad
+
+    def _chain_once(self, name: str, ph: "Phased", meas, joints: Dict[str, float], klass: str, reuse: bool = True,
+                    check_layers: bool = False):
         """(summary, the chained Plan or None, what is wrong: [] when it may be played). Each piece rehearsed (or
         found rehearsed, the piece cache) from where the pieces before it leave the robot -- the way in from `joints`
         (afresh unless `reuse`) -- and checked by check_rehearsal like a whole gesture; then chain.chain, which refuses
@@ -872,6 +939,14 @@ class RealGestures:
 
 # --- character controller M1 -------------------------------------------------------------------------------------------
 HOLD_PIECE = "hold"
+SHARE_SEP = "_at"  # a phased clip at a body share: <clip>_at<percent> (its pieces <clip>_at<percent>__<phase>)
+NO_ROOM = "no room for"  # skill.GestureSkill._run's fit refusal ("no room for <name> here even at ...")
+
+
+def _no_room(res: Dict[str, Any]) -> bool:
+    """Did a rehearsal fail for want of space (the fit found no clear run, or the twin touched or came too close)? Only
+    then is a smaller body share tried (module doc, 9); any other refusal stands as it is."""
+    return NO_ROOM in str(res.get("say") or "") or bool(res.get("contacts")) or bool(res.get("clearance_violations"))
 # What a head layer may move (M3): the head only (the arms and torso hold). = the body lane's layer parts
 # (configs/social/body_language.yaml layer_parts: the head is the one part a gesture may go beside another on).
 LAYER_PARTS = ("head",)
@@ -923,6 +998,8 @@ class Phased:
     hold: Any  # None: it does not hold
     way_out: Any
     hold_s: float = 0.0
+    share: float = 1.0  # the share of the clip's torso and head excursion the pieces play (module doc, 9)
+    body_rad: float = 0.0  # the clip's largest torso / head joint excursion (rad): 0 -> a smaller share changes nothing
 
     def sequence(self) -> List[Tuple[str, Any]]:
         from roplay.runtime.g2 import chain as CH
@@ -939,18 +1016,27 @@ class Phased:
         return int(round(self.hold_s / float(dt))) if self.hold is not None else 0
 
 
-def make_phased(name: str, m, cut, rest: Dict[str, float], profile, hold: Optional[Dict[str, Any]] = None) -> Phased:
+def make_phased(name: str, m, cut, rest: Dict[str, float], profile, hold: Optional[Dict[str, Any]] = None,
+                share: float = 1.0) -> Phased:
     """The pieces of manifest `m` cut at `cut` (module doc, 6): its torso, head and idle arm anchored at the rest pose
     (clip_phases.anchored, relative_joints), the stroke rest to rest (clip_phases.piece_knots), the ways in and out and the hold as
     poses (skill.pose_manifest; their poses read back from the stroke manifest's own knots, so every join is the
-    exact pose the pieces hold). hold: character.yaml `holds` for this gesture, or None."""
+    exact pose the pieces hold). hold: character.yaml `holds` for this gesture, or None. share < 1: the torso's and
+    the head's excursion from the rest pose times `share`, the arms' as they are (clip_phases.body_share; module doc,
+    9); the pieces are then named <clip>_at<percent>__<phase>, apart from the full-size ones in every cache."""
     from roplay.factory.gesture import clip_phases as C
     from roplay.factory.gesture.skill import GestureParams, PIECE_SEP, piece_manifest, pose_manifest
     from roplay.factory.gesture.timing import decode
 
     p = GestureParams.model_validate(m.params)
     K0 = decode(p.knots)
-    K = C.anchored(K0, p.joints, rest, C.relative_joints(K0, p.joints, profile), profile)
+    share = float(share)
+    # (the share of the clip's own torso / head motion, about its first knot; then anchored at the rest pose as the
+    # full clip is, so the smaller excursion is one from the rest pose, kept in range the same way)
+    Ks = C.body_share(K0, p.joints, profile, share) if share < 1.0 else K0
+    K = C.anchored(Ks, p.joints, rest, C.relative_joints(K0, p.joints, profile), profile)
+    if share < 1.0:
+        m = m.model_copy(update={"name": f"{m.name}{SHARE_SEP}{int(round(share * 100))}"})
     stroke = piece_manifest(m, C.STROKE, C.piece_knots(K, p.tape_hz, cut, C.STROKE))
     S = decode(stroke.params["knots"])
     first, last = dict(zip(p.joints, S[0])), dict(zip(p.joints, S[-1]))
@@ -961,7 +1047,8 @@ def make_phased(name: str, m, cut, rest: Dict[str, float], profile, hold: Option
     held = pose(C.HOLD, last) if hold else None
     return Phased(name, cut, pose("way_in", first), stroke, held,
                   pose("way_out", {j: float(rest[j]) for j in p.joints if j in rest}),
-                  float((hold or {}).get("max_hold_s") or 0.0))
+                  float((hold or {}).get("max_hold_s") or 0.0), share,
+                  float(np.ptp(K0[:, C.body_cols(p.joints, profile)], axis=0).max(initial=0.0)))
 
 
 def settle(robot, names: List[str], speed_rad_s: float, sample_s: float, timeout_s: float) -> Dict[str, Any]:
