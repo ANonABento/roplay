@@ -42,7 +42,7 @@ class SafetyGate:
         """Paddle box corners vs the table top and the net, for arm joints q. `extra`: more room on
         both, for fast moves (a fast arm cuts corners and trails its commands)."""
         pos, R = self.kin.fk(q)
-        corners = np.array([self.table.to_table(c) for c in paddle_corners(pos, R, self.cfg)])
+        corners = paddle_corners(pos, R, self.cfg) @ self.table.R.T + self.table.t  # to_table, every corner at once
         tc, nc = clearances(corners)
         if tc < self.cfg.table_clearance_m + extra:
             return GateResult(False, "too_close_to_table", f"paddle {tc * 100:.0f} cm over the table "

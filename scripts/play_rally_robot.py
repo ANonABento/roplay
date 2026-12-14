@@ -1222,9 +1222,16 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
-    if rig.twin_mode and a.twin_charge_latency:  # diagnostic: as the scorecard twin, charge PLAN_LATENCY_S (simulated)
-        rally.plan_wall_guard = False  # instead of dropping plans by this machine's wall time
-    timer = P.PlanTimer(rally)  # wall time of every plan / re-plan (the robot drops a plan over PLAN_LATENCY_S)
+    # 12-14: planning beside the control loop (roplay.rally.plan_async): the loop streams hold / glide / swing every
+    # tick; a plan / re-plan / re-aim is applied plan_budget s after it was asked, if it was done by then. The robot: a
+    # worker thread. The twin: "wall" (a job slower than the budget on this machine is dropped, as on the robot) or,
+    # with --twin-charge-latency, "fixed" (the scorecard twin's deterministic charge)
+    from roplay.rally import plan_async
+
+    wmode = "thread" if not rig.twin_mode else ("fixed" if a.twin_charge_latency else "wall")
+    worker = plan_async.install(rally, a.plan_budget, wmode)
+    cfg.update(plan_budget_s=a.plan_budget, plan_worker_mode=wmode)
+    timer = P.PlanTimer(rally)  # wall time of every plan / re-plan call (in the worker)
     lim = P.limits(a.cap)
     vb = None
     if mode == "shadow":
@@ -1301,12 +1308,13 @@ def cmd_play(a) -> int:
         sense.stop()
         if src is not None:
             src.stop()
+        plan_async.uninstall(rally)
     faults = [r for r in rows if r["outcome"] == "aborted" and r["abort"] in ENDS_STAGE]
     lines["no_faults"] = line(ended or len(faults), "0 (no refusal, trip or safety stop)", not faults and ended is None)
     swung = [r for r in rows if r["outcome"] not in ("aborted", "timeout") and "no swing" not in r["notes"]]
     extra = {"points": rows, "config": cfg, "cap": a.cap, "link_limit_m_s": lv, "operator_only": op,
              "planner_stats": dict(lc.stats), "rally_plan_stats": dict(getattr(rally, "plan_stats", {}) or {}),
-             "plan_ms": timer.summary(), "plog_tick_ms_p99": round(float(np.percentile(tick_ms, 99)), 3) if tick_ms else None,
+             "plan_ms": timer.summary(), "plan_jobs": worker.stats.summary(), "plog_tick_ms_p99": round(float(np.percentile(tick_ms, 99)), 3) if tick_ms else None,
              "sense_errors": sense.errors[:10], "ended": ended,
              "vendor_trip_watch": getattr(getattr(rig.arm, "guard", None), "summary", lambda: None)()}
     if mode == "shadow":
@@ -1331,9 +1339,11 @@ def cmd_play(a) -> int:
         best = max([(r["verdict"] or {}).get("hits", r["hits"]) if not rig.twin_mode else r["hits"] for r in rows] or [0])
         lines["rally_hits"] = line(f"best rally {best} robot hits", f">= {PLAY_PASS['rally_hits']} in one rally",
                                    best >= PLAY_PASS["rally_hits"])
-    pm = timer.summary()
-    lines["plan_ms_p90"] = line(pm, f"p90 <= {rp.PLAN_LATENCY_S * 1e3:.0f} ms (rally_play.PLAN_LATENCY_S: a slower plan is dropped)",
-                                pm.get("n", 0) > 0 and pm["p90"] <= rp.PLAN_LATENCY_S * 1e3)
+    pj = worker.stats.summary()  # every job's wall time (plans, re-plans, re-aims), in the worker
+    budget_ms = a.plan_budget * 1e3
+    lines["plan_ms_p90"] = line({k: pj.get(k) for k in ("jobs", "p50", "p90", "max", "late")},
+                                f"p90 <= {budget_ms:.0f} ms (the plan budget, --plan-budget: a job over it is dropped)",
+                                pj.get("jobs", 0) > 0 and pj["p90"] <= budget_ms)
     lines.update(clearance_lines(clear))
     lines["robot_receipt"] = receipt_line(rig)
     return report(d, lines, extra)
@@ -1366,6 +1376,7 @@ def main(argv=None) -> int:
             p.add_argument("--secs-walk", type=float, default=20.0)
         if name == "zone":
             p.add_argument("--points", type=int, default=20)
+    from roplay.rally.plan_async import PLAN_BUDGET_S
     from roplay.rally.robot_play import MORNING_CAP_RAD_S, MAX_HITS
 
     p = sub.add_parser("stance")  # 12-14: the twin base's body posture, before R3
@@ -1388,6 +1399,9 @@ def main(argv=None) -> int:
         p.add_argument("--seed", type=int, default=2, help="twin seed / the shadow's software feeds")
         p.add_argument("--twin-link", type=float, default=None, help="--twin: the link limit (m/s) to emulate "
                        "(default: the profile's operator_link_speed_m_s, as the robot)")
+        p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
+                       "applied this long after it was asked, if it was done by then (roplay.rally.plan_async; set it to "
+                       "the R3 shadow's plan_ms p90 on this machine; the twin's cost per budget is in the runbook)")
         p.add_argument("--twin-charge-latency", action="store_true", help="--twin diagnostic: charge the plan budget "
                        "in simulated time as the scorecard twin does (no wall-clock drop): what the path returns if "
                        "planning fit its budget")

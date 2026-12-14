@@ -201,26 +201,34 @@ class SwingLibrary:
         if f is None:
             return None
         u = (np.asarray(p_table, float) - self.origin) / STEP
-        i0 = np.floor(u).astype(int)
-        if np.any(i0 < 0) or np.any(i0 + 1 >= np.array(self.shape)):
+        if not np.isfinite(u).all():
             return None
-        w = u - i0
+        # 12-14: scalar arithmetic in place of itertools / np.prod per corner (the planner's screen looks up ~500
+        # poses a plan; 30 -> ~8 us each); the same products in the same order, so bit-identical
+        ux, uy, uz = u.tolist()
+        ix, iy, iz = math.floor(ux), math.floor(uy), math.floor(uz)
+        sx, sy, sz = self.shape
+        if ix < 0 or iy < 0 or iz < 0 or ix + 1 >= sx or iy + 1 >= sy or iz + 1 >= sz:
+            return None
+        wx, wy, wz = ux - ix, uy - iy, uz - iz
         q, wsum = np.zeros(len(self.names)), 0.0
-        for d in itertools.product((0, 1), repeat=3):
-            c = tuple(i0 + np.array(d))
-            wd = float(np.prod([w[a] if d[a] else 1 - w[a] for a in range(3)]))
-            if not self.ok[(f, *c)]:
-                if not partial or not self.loose[(f, *c)]:
+        ok, loose, Q = self.ok, self.loose, self.Q
+        for dx, dy, dz in _CORNERS:
+            c = (f, ix + dx, iy + dy, iz + dz)
+            wd = (wx if dx else 1 - wx) * (wy if dy else 1 - wy) * (wz if dz else 1 - wz)
+            if not ok[c]:
+                if not partial or not loose[c]:
                     if not partial:
                         return None
                     continue
-            q += wd * self.Q[(f, *c)]
+            q += wd * Q[c]
             wsum += wd
         if wsum < 0.5:
             return None
         return dict(zip(self.names, (q / wsum).tolist()))
 
 
+_CORNERS = tuple(itertools.product((0, 1), repeat=3))  # lookup's 8 grid corners, in its summation order
 REFINE_ITERS = 8  # IK iterations from the library pose (it starts ~1-3 cm / a few deg off: converges in a few)
 SEED_FACE_DEG = 8.0  # a library face this close to the wanted one is a good enough start
 

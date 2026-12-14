@@ -9,6 +9,7 @@ frozen at the pose given (`body_q`), as during a rally.
 from __future__ import annotations
 
 import math
+import threading
 from typing import Dict, Optional, Tuple
 
 import mink
@@ -62,6 +63,11 @@ class PaddleKin:
             self.ik.set_joints(body_q)
         self.q0_full = self.ik.cfg.q.copy()
         self.joints = list(self.ik.joints)
+        self._fk_local = threading.local()  # fk's private MjData per thread (made on first use)
+        self._fk_adr: Dict[str, int] = {}
+        self._fk_dof: Dict[str, int] = {}
+        self._fk_site = self.m.site("paddle").id
+        self._fk_base = self.m.body(profile.base_frame).id
         self._pos = mink.FrameTask("paddle", "site", position_cost=1.0, orientation_cost=0.0, lm_damping=1.0)
         self._align = mink.AxisAlignTask("paddle", "site", axis=(1.0, 0.0, 0.0), cost=0.5)
         self.natural = False  # True: the repo's natural-elbow pull in the null space. It can't move the elbow
@@ -75,13 +81,53 @@ class PaddleKin:
 
     # --- FK --------------------------------------------------------------------------
     def fk(self, q: Dict[str, float]) -> Tuple[np.ndarray, np.ndarray]:
-        """Blade centre and blade rotation (columns x, y, normal) in the base frame."""
-        self.ik.cfg.update(self.q0_full)
-        self.ik.set_joints(q)
-        T = self.ik.cfg.get_transform_frame_to_world("paddle", "site")
-        base = self.ik._base()
-        Tb = base.inverse() @ T
-        return Tb.translation().copy(), blade_rotation(Tb.rotation().as_matrix())
+        """Blade centre and blade rotation (columns x, y, normal) in the base frame.
+        12-14: a private MjData and mj_kinematics alone (the frame poses need nothing more), in matrix form. Before,
+        two mink Configuration.update calls (kinematics + com + constraints each) and quaternion SE3 algebra: 21 vs
+        5.9 us a call on the 5090 desktop, positions bit-identical, rotations within 3e-15 (2000 random poses,
+        out/ping_pong/returns_step/tools/fk_check.py). The planner's screen, gate and per-tick watch are FK-bound.
+        Unlike before, it leaves the IK model's state alone (every other method here sets its own)."""
+        d = getattr(self._fk_local, "d", None)
+        if d is None:  # one per thread: the async planner (roplay.rally.plan_async) and the control loop both call fk
+            d = self._fk_local.d = mujoco.MjData(self.m)
+        qp = d.qpos
+        qp[:] = self.q0_full
+        adr = self._fk_adr
+        for n, v in q.items():
+            a = adr.get(n)
+            if a is None:
+                a = adr[n] = int(self.m.jnt_qposadr[self.m.joint(n).id])
+            qp[a] = v
+        mujoco.mj_kinematics(self.m, d)
+        Rb = d.xmat[self._fk_base].reshape(3, 3)
+        Rs = d.site_xmat[self._fk_site].reshape(3, 3)
+        return Rb.T @ (d.site_xpos[self._fk_site] - d.xpos[self._fk_base]), blade_rotation(Rb.T @ Rs)
+
+    def jacobian(self, q: Dict[str, float]) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+        """12-14: (blade centre, blade rotation, d centre / dq, d normal / dq), base frame, columns in q's joint order:
+        MuJoCo's analytic site Jacobian (one kinematics pass) in place of block.task_jacobian's central differences
+        (15 FK). Agrees with them to their own truncation error (tests/test_rally_plan_async.py)."""
+        d = getattr(self._fk_local, "d", None)
+        if d is None:
+            d = self._fk_local.d = mujoco.MjData(self.m)
+        names = list(q)
+        self.fk(q)  # sets the thread's data at q (mj_kinematics)
+        mujoco.mj_comPos(self.m, d)  # mj_jac reads cdof / subtree_com
+        jp, jr = np.zeros((3, self.m.nv)), np.zeros((3, self.m.nv))
+        mujoco.mj_jacSite(self.m, d, jp, jr, self._fk_site)
+        dof = self._fk_dof
+        cols = []
+        for n in names:
+            a = dof.get(n)
+            if a is None:
+                a = dof[n] = int(self.m.jnt_dofadr[self.m.joint(n).id])
+            cols.append(a)
+        Rb = d.xmat[self._fk_base].reshape(3, 3)
+        Rs = d.site_xmat[self._fk_site].reshape(3, 3)
+        n_w = Rs[:, 0]  # the face normal: the paddle site's x (blade_rotation's third column)
+        Jp = Rb.T @ jp[:, cols]
+        Jn = Rb.T @ np.cross(jr[:, cols].T, n_w).T
+        return Rb.T @ (d.site_xpos[self._fk_site] - d.xpos[self._fk_base]), blade_rotation(Rb.T @ Rs), Jp, Jn
 
     # --- IK --------------------------------------------------------------------------
     def solve(self, pos_base, normal_base, seed: Dict[str, float], iters: int = 300, rounds: int = 4,

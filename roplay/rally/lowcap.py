@@ -66,6 +66,10 @@ BLADE_OFF = bl.BALL_R + 0.006  # the ball's centre meets the face this far out f
 OFF_DIRS = 6  # P2 off-centre contact: directions tried around the blade centre (in the face plane)
 OFF_COST = 0.10  # P2: score added per off_centre of offset (prefer the centre: the same landing, less error)
 STOP_S_MIN = 0.10  # s: the quintic stop after the cruise, at least
+JACOBIAN = "fd"  # 12-14: the blade Jacobian of the screen and the exact pose: "fd" (block.task_jacobian's central
+# differences, 15 FK) or "analytic" (PaddleKin.jacobian, MuJoCo's site Jacobian: within 2e-9 of fd, ~5x faster).
+# The planner's screen computes ~250 a plan (docs/ping_pong_session_1214.md: plan time)
+JAC_CACHE_MAX = 20000  # Jacobians kept per planner (~3.5 MB); cleared past this
 
 
 # --- trajectory pieces (the SwingPlan contract: t0, t1, nodes, at(t, names)) -------------------------
@@ -270,22 +274,30 @@ class LowCapStroke:
     def _prm(self) -> bp.BallParams:
         return self.prm or getattr(self.rally, "ball_prm", None) or bp.BallParams()
 
-    def _jac(self, q: Dict[str, float]) -> np.ndarray:
+    def _task_jac(self, q: Dict[str, float]):
+        """(Jp, Jn, [p, n]) in the table frame: block.task_jacobian's contract, by self.jacobian (JACOBIAN)."""
+        if getattr(self, "jacobian", JACOBIAN) == "analytic":
+            r = self.rally
+            pos, R, Jp, Jn = r.kin.jacobian(q)
+            return r.table.R @ Jp, r.table.R @ Jn, np.stack([r.table.to_table(pos), r.table.R @ R[:, 2]])
         from roplay.rally.block import task_jacobian
 
+        return task_jacobian(self.rally.kin, self.rally.table, q)[:3]
+
+    def _jac(self, q: Dict[str, float]) -> np.ndarray:
         key = tuple(np.round([q[j] for j in self.rally.names], 3))
         if key not in self._J:
-            self._J[key] = task_jacobian(self.rally.kin, self.rally.table, q)[0]
+            if len(self._J) > JAC_CACHE_MAX:  # (a session plans thousands of times: bounded memory)
+                self._J.clear()
+            self._J[key] = self._task_jac(q)[0]
         return self._J[key]
 
     def _jac_at(self, q: Dict[str, float], o: np.ndarray) -> np.ndarray:
         """P2: the Jacobian of a blade point o (face plane, table frame) off the centre: the centre's plus the
         blade's turn across the face (w_perp = n x dn) crossed with o -- along the normal, the push's own axis."""
-        from roplay.rally.block import task_jacobian
-
         key = ("full",) + tuple(np.round([q[j] for j in self.rally.names], 3))
         if key not in self._J:
-            Jp, Jn, pn, _ = task_jacobian(self.rally.kin, self.rally.table, q)
+            Jp, Jn, pn = self._task_jac(q)
             self._J[key] = (Jp, Jn, pn[1])
         Jp, Jn, n = self._J[key]
         W = np.cross(n[:, None], Jn, axis=0)  # w_perp per joint (3, k)
@@ -334,8 +346,9 @@ class LowCapStroke:
             out.append((t_c, p.copy(), v.copy(), np.asarray(spins[i], float).copy()))
         if not out:
             return None, "no contact point in reach (ball path outside the window)"
-        if len(out) > MAX_CANDIDATES:
-            out = [out[k] for k in np.linspace(0, len(out) - 1, MAX_CANDIDATES).round().astype(int)]
+        mc = getattr(self, "max_candidates", MAX_CANDIDATES)
+        if len(out) > mc:
+            out = [out[k] for k in np.linspace(0, len(out) - 1, mc).round().astype(int)]
         self._cand_cov = None
         if (self.unc_weight > 0 or self.defer_sigma is not None) and hasattr(ekf, "spread_at"):
             C = ekf.spread_at([c[0] for c in out])  # run 7: the prediction's spread at each candidate
@@ -390,13 +403,14 @@ class LowCapStroke:
     def _evaluate(self, items, cands, vmax: float) -> List[Choice]:
         """Every (item, direction, speed) whose return lands (spin-aware rubber, the blade's full velocity)."""
         r, lib, prm = self.rally, self.rally.swing_lib, self._prm()
-        rows = []  # (cand index, face, q, dq, u, n)
         ref = getattr(self, "push_ref", None)  # P1 (12-12), opt-in: a cap-independent push grid (None: today's)
         if ref:  # the grid at min(cap, ref) always included, the cap's own grid added: a higher cap only adds pushes
-            speeds = np.unique(np.round(np.concatenate([SCALES * min(vmax, ref), SCALES * vmax]), 6))
+            sc = getattr(self, "scales", SCALES)
+            speeds = np.unique(np.round(np.concatenate([sc * min(vmax, ref), sc * vmax]), 6))
             norm = float(ref)
         else:
-            speeds, norm = SCALES * vmax, vmax
+            speeds, norm = getattr(self, "scales", SCALES) * vmax, vmax
+        heads = []  # per (item, direction): (cand index, face, q, d, g, n, o); a row per speed below
         for it in items:
             ci, f, q = it[:3]
             o = it[3] if len(it) > 3 else None
@@ -407,15 +421,19 @@ class LowCapStroke:
                 g = Jc @ d  # blade velocity per rad/s of the busiest joint
                 if float(g @ n) <= 0.05:
                     continue
-                for s in speeds:
-                    rows.append((ci, f, q, d * s, g * s, n, o))
-        if not rows:
+                heads.append((ci, f, q, d, g, n, o))
+        if not heads:
             return []
-        P = np.array([cands[c][1] for c, *_ in rows])
-        V = np.array([cands[c][2] for c, *_ in rows])
-        W = np.array([cands[c][3] for c, *_ in rows])
-        N = np.array([x[5] for x in rows])
-        U = np.array([x[4] for x in rows])
+        # 12-14: the rows (head-major, speed-minor: the order the per-row loop had, so ties sort as before) as arrays;
+        # every element is the same product (d * s, g * s) as before, so the results are bit-identical
+        m = len(speeds)
+        DQ = (np.array([h[3] for h in heads])[:, None, :] * speeds[None, :, None]).reshape(len(heads) * m, -1)
+        U = (np.array([h[4] for h in heads])[:, None, :] * speeds[None, :, None]).reshape(len(heads) * m, 3)
+        hc = np.array([h[0] for h in heads])
+        P = np.repeat(np.array([cands[c][1] for c in hc]), m, axis=0)
+        V = np.repeat(np.array([cands[c][2] for c in hc]), m, axis=0)
+        W = np.repeat(np.array([cands[c][3] for c in hc]), m, axis=0)
+        N = np.repeat(np.array([h[5] for h in heads]), m, axis=0)
         approach = np.sum((V - U) * N, 1) < 0
         V2, W2 = bp.impact(V, W, N, prm.paddle_e0, prm.paddle_e_slope, prm, surface_v=U, et0=prm.paddle_et0,
                            et_slope=prm.paddle_et_slope)
@@ -423,10 +441,14 @@ class LowCapStroke:
         ok &= approach & (land[:, 0] >= 0.15) & (land[:, 0] <= bl.TABLE_X - LAND_MARGIN) \
             & (np.abs(land[:, 1]) <= bl.TABLE_Y - LAND_MARGIN)
         out = []
+        turns = {}
         for k in np.flatnonzero(ok):
-            ci, f, q, dq, u, n, o = rows[k]
+            ci, f, q, _, _, n, o = heads[k // m]
+            dq, u = DQ[k].copy(), U[k].copy()
             t_c, p, v, w = cands[ci]
-            turn = math.acos(min(1.0, max(-1.0, float(n[0]))))
+            turn = turns.get(f)
+            if turn is None:
+                turn = turns[f] = math.acos(min(1.0, max(-1.0, float(n[0]))))
             score = abs(land[k, 0] - LAND_X) + 0.5 * abs(land[k, 1]) + 0.3 * turn + 0.2 * float(np.abs(dq).max()) / max(norm, 1e-9)
             if o is not None:
                 score += OFF_COST * float(np.linalg.norm(o)) / max(self.off_centre, 1e-9)
@@ -607,7 +629,7 @@ class LowCapStroke:
                 np.abs(np.array([c.q_hit[j] for j in self.rally.names]) - q_old).max()) / 0.3)
         posture = dict(zip(self.rally.names, np.asarray(state[0], float).tolist()))
         why = "no plan"
-        for ch in opts[:MAX_EXACT]:
+        for ch in opts[:getattr(self, "max_exact", MAX_EXACT)]:
             ex = self._exact(ch, cands, lim, posture)
             if ex is None:
                 why = "contact pose / push off at the exact pose"

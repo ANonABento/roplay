@@ -192,16 +192,33 @@ def parts(cfg) -> List[Part]:
     return out
 
 
-def corners(pos: np.ndarray, R_blade: np.ndarray, cfg) -> np.ndarray:
-    """Every part's 8 box corners, same frame as pos / R_blade."""
+_CORNER_CACHE: dict = {}
+
+
+def _mount_key(cfg) -> tuple:
+    """Every config field `parts` reads (the corner table is a function of these alone)."""
+    return (tuple(cfg.paddle_blade_box_m), tuple(cfg.paddle_handle_box_m), tuple(cfg.paddle_mount_deg),
+            float(getattr(cfg, "paddle_mount_offset_m", 0.0) or 0.0), grip_of(cfg), float(cfg.paddle_out_m))
+
+
+def local_corners(cfg) -> np.ndarray:
+    """(8 x parts, 3): every part's box corners in the blade frame, in `corners`' order; cached per mount (12-14:
+    `parts` rebuilt per call was ~60 % of the gate's time -- the planner checks ~4,000 poses a plan)."""
     import itertools
 
-    out = []
-    for p in parts(cfg):
-        A = R_blade @ p.R
-        for a, b, c in itertools.product((-0.5, 0.5), repeat=3):
-            out.append(pos + R_blade @ p.centre + A @ (np.array([a, b, c]) * np.array(p.size)))
-    return np.array(out)
+    key = _mount_key(cfg)
+    L = _CORNER_CACHE.get(key)
+    if L is None:
+        rows = [p.centre + p.R @ (np.array([a, b, c]) * np.array(p.size))
+                for p in parts(cfg) for a, b, c in itertools.product((-0.5, 0.5), repeat=3)]
+        L = _CORNER_CACHE[key] = np.array(rows)
+        L.setflags(write=False)
+    return L
+
+
+def corners(pos: np.ndarray, R_blade: np.ndarray, cfg) -> np.ndarray:
+    """Every part's 8 box corners, same frame as pos / R_blade (pos + R_blade (centre + R_part (corner * size)))."""
+    return np.asarray(pos, float) + local_corners(cfg) @ np.asarray(R_blade, float).T
 
 
 def inertia_about(cfg, origin_blade: np.ndarray) -> Tuple[float, np.ndarray, np.ndarray]:

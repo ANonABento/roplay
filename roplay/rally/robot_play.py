@@ -50,6 +50,9 @@ REACH_MARGIN_M = 0.05  # --reach-margin 0.05: plans keep every paddle corner thi
 SPIN_PRIOR = "dm"  # --predictor spin --spin-prior dm
 TWIN_SPREAD_M = 0.15  # --spread 0.15: the twin person's rally-mode aim spread across the table (twin dry runs)
 MAX_HITS = 8  # rally_eval --max-hits default: a rally stops after this many robot hits (the scorecard's rule)
+# 12-14 (step returns): the planner's blade Jacobian on the robot (lowcap.JACOBIAN; "analytic" ~5x faster than "fd",
+# within 2e-9 of it). Gated alone on the twin scorecard (s3_G0, docs/ping_pong_mvp_plan.md 12-14 returns block)
+JACOBIAN = "analytic"
 # the ready pose on the robot: re-solved to the file's blade point and face when the arm's body (torso, head, the
 # other arm: frozen where they stand) puts it further off than this (the setup's stance tolerance is 2-3 cm)
 READY_POS_TOL_M = 0.02
@@ -174,11 +177,26 @@ def configure_returns(rally, ready_file: Path = READY_FILE, ball_params: Optiona
     rp.LAG_S, rp.CORRECT_PARTIAL, rp.TABLE_WATCH = LEAD_S, CORRECT_PARTIAL, TABLE_WATCH
     lc = LowCapStroke(rally, replan=True, plan_use=PUSH_USE).install()
     lc.chain = True
-    return {"ready_file": str(ready_file), "ready_note": note, "lib_note": lnote, "lead_s": LEAD_S,
+    lc.jacobian = JACOBIAN
+    jit_s = _warm_jit()
+    return {"jacobian": JACOBIAN, "jit_warm_s": jit_s, "ready_file": str(ready_file), "ready_note": note, "lib_note": lnote, "lead_s": LEAD_S,
             "correct_partial": CORRECT_PARTIAL, "table_watch": TABLE_WATCH, "plan_frac": PLAN_FRAC,
             "acc": ACC_RAD_S2, "jerk": JERK_RAD_S3, "push_use": PUSH_USE, "reach_margin_m": REACH_MARGIN_M,
             "predictor": "spin", "spin_prior": SPIN_PRIOR, "ball_params": ball_params or "BallParams() defaults",
             "planner": lc}
+
+
+def _warm_jit() -> Optional[float]:
+    """Compile / load the numba flight model before play (its first call otherwise takes ~2 s inside a plan)."""
+    try:
+        from roplay.rally import ball_physics as bp
+        from roplay.rally import flight_jit
+
+        if not (bp.USE_JIT and flight_jit.AVAILABLE):
+            return None
+        return round(flight_jit.warm(), 2)
+    except Exception:  # noqa: BLE001 -- the numpy reference runs instead (slower plans, same results)
+        return None
 
 
 class PlanTimer:

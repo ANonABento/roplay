@@ -288,6 +288,20 @@ def landing(P, V, W, prm: BallParams, dt: float = 0.005, net_margin: float = 0.0
     In = crosses the net plane `net_margin` over the net top, then first touches down on the person's half."""
     P, V, W = (np.array(x, float) for x in (P, V, W))
     n = len(P)
+    J = _jit()
+    if J is not None and n:  # compiled: the same loop per ball (roplay.rally.flight_jit.landing)
+        cleared, land = J.landing(np.ascontiguousarray(P), np.ascontiguousarray(V), np.ascontiguousarray(W),
+                                  _packed(prm), float(dt), int(t_end / dt), float(NET_H + prm.radius + net_margin))
+        ok = cleared & ~np.isnan(land[:, 0]) & (land[:, 0] > 0) & (land[:, 0] <= TABLE_X) & (np.abs(land[:, 1]) <= TABLE_Y)
+        return ok, land
+    return landing_np(P, V, W, prm, dt, net_margin, t_end)
+
+
+def landing_np(P, V, W, prm: BallParams, dt: float = 0.005, net_margin: float = 0.0,
+               t_end: float = 2.0) -> Tuple[np.ndarray, np.ndarray]:
+    """`landing`'s numpy reference."""
+    P, V, W = (np.array(x, float) for x in (P, V, W))
+    n = len(P)
     cleared, alive = np.zeros(n, bool), np.ones(n, bool)
     land = np.full((n, 2), np.nan)
     for _ in range(int(t_end / dt)):

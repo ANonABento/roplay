@@ -17,6 +17,7 @@ Safety layers, all kept from rung 0 and extended for a moving arm:
 
 from __future__ import annotations
 
+import copy
 import logging
 import time
 from typing import Dict, Optional
@@ -221,11 +222,14 @@ class Drive:
         return {j: float(a[i] + k * (b[i] - a[i])) for i, j in enumerate(names)}
 
     def follow(self, fn, t: float) -> None:
-        """One tick along a path q = fn(t); t = the time this tick's command takes effect."""
+        """One tick along a path q = fn(t); t = the time this tick's command takes effect. `t_path`: the path time
+        this command was taken at (with no feedforward the command leads the path by LAG_S)."""
         if self.ff:
+            self.t_path = t
             q, qd, qdd = derivs(lambda x: fn(x), t, self.rally.names)
             self.go(q, qd, qdd)
         else:
+            self.t_path = t + LAG_S
             self.go(fn(t + LAG_S))
 
     def vel(self) -> Dict[str, float]:
@@ -312,6 +316,9 @@ def play_rally(rally: Rally, lim: Limits, max_hits: int = 20) -> RallyReceipt:
         return rally._receipt("aborted", "robot_refused", READY_ZONE, peak, notes=str(e), hits=hits)
     finally:
         rally.robot.end_servo()
+        worker = getattr(rally, "plan_worker", None)
+        if worker is not None:  # (a late job may still be solving IK: the next route / glide needs the IK model)
+            worker.wait_idle()
         rally.robot.reflex = prev_reflex
         rally._set(RallyPhase.INTERMISSION)
 
@@ -561,7 +568,47 @@ def dead_ball(frames, now: float) -> Optional[str]:
 def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None):
     """Wait for the ball (gliding back to ready first, if asked, while already watching), swing,
     re-aim the swing as the prediction firms up, judge the return.
-    Returns (outcome, notes, last_q, peak speed)."""
+    Returns (outcome, notes, last_q, peak speed). With `rally.plan_worker` (roplay.rally.plan_async) the planning
+    runs beside this loop; a job still in flight when the ball's loop ends is dropped."""
+    worker = getattr(rally, "plan_worker", None)
+    if worker is not None:
+        worker.drop()
+    try:
+        return _one_ball_loop(rally, lim, drive, first, back_to, worker)
+    finally:
+        if worker is not None:
+            worker.drop()
+
+
+def _job_plan(rally: Rally, lim: Limits, drive: Drive, ekf, bounced: bool, q0, glide_t1: float, planner):
+    """The first plan's job (plan_async): the loop's own formula for the start, from the time it will be applied."""
+    snap = copy.deepcopy(ekf)
+
+    def job(t_apply: float):
+        start = max(t_apply + 1.0 / rally.rate + (0.0 if drive.ff else LAG_S), t_apply + PLAN_LATENCY_S, glide_t1)
+        return (planner or plan_swing)(rally, snap, t_apply, lim, start - t_apply, bounced=bounced, q0=q0)
+
+    return job
+
+
+def _job_update(rally: Rally, lim: Limits, ekf, plan: SwingPlan, off):
+    """The re-plan / re-aim job (plan_async): rally.refine's re-plan, else the across-the-face re-aim, as the loop
+    does them, from the time it will be applied. ("plan", new plan) / ("off", offset) / ("none", None)."""
+    snap = copy.deepcopy(ekf)
+    refine = getattr(rally, "refine", None)
+
+    def job(t_apply: float):
+        if t_apply >= plan.t_contact:
+            return "none", None
+        new = refine(rally, snap, t_apply, lim, plan, off) if refine is not None else None
+        if new is not None:
+            return "plan", new
+        return "off", _correct(rally, lim, plan, off, snap, t_apply)
+
+    return job
+
+
+def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to, worker):
     ekf = make_predictor(rally)
     rally.live_ekf = ekf  # read-only for watchers (12-13: the head tracker, roplay.rally.head_view) -- this ball's EKF
     t0 = rally.robot.now()
@@ -584,6 +631,8 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     # half (the clean return rule); "loose" = the judge before run 7 (to reproduce older numbers)
     dead_rule = getattr(rally, "judge", "clean") == "clean"
 
+    version = 0  # plan_async: bumped whenever what a job was computed from (plan, offset, hold, glide) changes
+
     def path(t):
         if plan is not None and t >= plan.t_start:
             q = plan.at(t, rally.names)
@@ -598,6 +647,27 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     while True:
         _check_stop(rally, lim, drive)
         now = rally.robot.now()
+        if worker is not None and not contact:
+            job = worker.poll(now, version)
+            if job is not None:  # (polled before this tick's command: a plan applied now is in it)
+                if job.kind == "plan":
+                    p_new, why = job.result
+                    if p_new is None:
+                        last_why = why
+                    elif p_new.t_start > getattr(drive, "t_path", -np.inf) + 1e-9:  # its start still ahead of the arm
+                        plan, last_why, version = p_new, why, version + 1
+                        worker.applied(job)
+                    else:
+                        last_why = "plan came back after its start"
+                        worker.stats.bump(worker.stats.late, "plan (start passed)")
+                else:
+                    what, val = job.result
+                    if what == "plan":
+                        plan, off, version = val, None, version + 1
+                        worker.applied(job)
+                    elif what == "off" and val is not off:
+                        off, version = val, version + 1
+                        worker.applied(job)
         drive.follow(path, now + 1.0 / rally.rate)
         q = drive.des
         now = rally.robot.now()
@@ -615,6 +685,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                     seg = Segment(t0s, t0s + max(0.15, lim.min_time(dist)), [dict(hold), dict(q_s)])
                     glide = _Chain(glide, seg) if glide is not None and now < glide.t1 else seg
                     hold = dict(q_s)
+                    version += 1
         fresh = False
         for obs in rally.tracker.poll(now):
             if obs.stamp_s < t0:
@@ -652,6 +723,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
             smooth_stop(rally, lim, drive)
             plan, off, glide, early = None, None, None, False
             hold = dict(drive.des)
+            version += 1
             last_why = f"ball too fast ({peak:.1f} m/s > {rally.cfg.max_safe_ball_speed_ms}): early plan stopped"
             st = rally.__dict__.setdefault("read_stats", {})
             st["early plan stopped: ball too fast"] = st.get("early plan stopped: ball too fast", 0) + 1
@@ -673,6 +745,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                 seg = Segment(t0s, t0s + max(0.06, lim.min_time(dist)), [dict(hold), dict(q_s)])
                 glide = _Chain(glide, seg) if glide is not None and now < glide.t1 else seg
                 hold = dict(q_s)
+                version += 1
         if not contact and v[0] < -0.5:
             if rally.phase != RallyPhase.POINT:
                 rally._set(RallyPhase.POINT)
@@ -688,6 +761,12 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
             planner = getattr(rally, "planner", None)
             if plan is None and planner is None and peak > rally.cfg.max_safe_ball_speed_ms:
                 last_why = f"ball too fast ({peak:.1f} m/s > {rally.cfg.max_safe_ball_speed_ms})"
+            elif plan is None and fresh and ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG \
+                    and worker is not None:
+                if not worker.busy:
+                    rally.ball_peak = peak
+                    worker.submit("plan", version, now, _job_plan(rally, lim, drive, ekf, robot_bounce, dict(hold),
+                                                                   glide.t1 if glide else 0.0, planner))
             elif plan is None and fresh and ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG:
                 # the plan starts where the glide back ends (or now): its first command is where the
                 # arm already is (no step over the speed cap)
@@ -702,6 +781,10 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
                     st = getattr(rally, "plan_stats", None)
                     if st is not None:
                         st["over the latency budget"] = st.get("over the latency budget", 0) + 1
+            elif plan is not None and fresh and now < plan.t_contact and worker is not None and \
+                    (not early or (ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG)):
+                if not worker.busy:
+                    worker.submit("update", version, now, _job_update(rally, lim, ekf, plan, off))
             elif plan is not None and fresh and now < plan.t_contact and \
                     (not early or (ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG)):
                 # (an early plan from swing reading waits for a settled track before re-planning / re-aiming)

@@ -235,7 +235,7 @@ class Rally:
     def table_distance(self, q: Dict[str, float]) -> float:
         """Closest paddle corner to the table's body (m) at arm joints q."""
         pos, R = self.kin.fk(q)
-        return table_distance(np.array([self.table.to_table(c) for c in paddle_corners(pos, R, self.cfg)]))
+        return table_distance(paddle_corners(pos, R, self.cfg) @ self.table.R.T + self.table.t)
 
     def leg_distance(self, q0: Dict[str, float], q1: Dict[str, float]) -> float:
         """The least table_distance on the straight joint line q0 -> q1 (how the arm glides)."""

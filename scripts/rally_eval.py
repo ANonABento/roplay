@@ -355,6 +355,16 @@ def one_seed_lowcap(args):
             # (profile rally.max_safe_ball_speed_ms, 6.5: faster balls get no stroke); the profile is untouched
             r.cfg = r.cfg.model_copy(update={"max_safe_ball_speed_ms": float(a["ball_speed_rule"])})
             tw.cfg = r.cfg
+        if a.get("jacobian"):  # 12-14: the screen's / exact pose's blade Jacobian (lowcap.JACOBIAN)
+            lc.jacobian = a["jacobian"]
+        if a.get("max_exact"):  # 12-14 (planner size, twin option; defaults lowcap.MAX_EXACT / MAX_CANDIDATES / SCALES)
+            lc.max_exact = int(a["max_exact"])
+        if a.get("max_candidates"):
+            lc.max_candidates = int(a["max_candidates"])
+        if a.get("push_scales"):
+            import numpy as _np
+
+            lc.scales = _np.linspace(0.25, 1.0, int(a["push_scales"]))
         lc.measure_shape = True  # run 3: every accepted plan's blade path vs a human stroke's (decisions)
         lc.chain = bool(a.get("chain"))  # run 5: kinetic-chain timing (proximal joints lead, follow through longer)
         # run 7 (twin options): contact prediction -- uncertainty-aware contact choice, a first plan that waits for a
@@ -404,6 +414,14 @@ def one_seed_lowcap(args):
         hv = head_view.install_view(tw, a["head"], sync_s=float(a.get("head_sync_ms") or 0.0) / 1e3,
                                lead=a.get("head_lead"), cap=cap, vmax=a.get("head_vmax"),
                                body_lag=None if a.get("body_lag") is None else a["body_lag"] == "measured")
+    worker = None
+    if a.get("plan_async") is not None:  # 12-14 (twin): planning beside the loop (roplay.rally.plan_async): every plan /
+        # re-plan / re-aim applied `plan_async` s after it was asked ("fixed": deterministic; "wall": dropped when this
+        # machine's wall time was over it, as the robot would)
+        from roplay.rally import plan_async
+
+        worker = plan_async.install(r, float(a["plan_async"]), a.get("plan_async_mode") or "fixed",
+                                    a.get("plan_async_update"))
     pred_log = None
     if a.get("pred_log"):  # run 7 (read-only): the predictor's state at every plan + the true ball (roplay.rally.pred_probe)
         from roplay.rally.pred_probe import PredLog
@@ -536,6 +554,7 @@ def one_seed_lowcap(args):
             "contact_paddle_speeds": [round(t.paddle_speed, 3) for t in tw.truths if t.paddle_contact is not None],
             "planner_stats": lc.stats if lc else r.plan_stats, "decisions": lc.decisions if lc else [],
             "correct_stats": getattr(r, "correct_stats", {}), "dm_unaimable": dm_skips,
+            "plan_worker": worker.stats.summary() if worker is not None else None,
             "miss_offsets_cm": {k: np.round(v * 100, 1).tolist() for k, v in near.items()
                                 if tw.truths[k].paddle_contact is None},
             "command_cap": r.robot.profile.control.max_joint_vel_rad_s, "plan_vel": lim.vel, "wall_s": round(time.time() - t0, 1),
@@ -882,6 +901,17 @@ def main():
     ap.add_argument("--max-hits", type=int, default=8)
     ap.add_argument("--plan-latency", type=float, default=None, help="lowcap mode, twin (12-14): the plan budget (s) "
                     "the twin charges in simulated time (default rally_play.PLAN_LATENCY_S 0.05)")
+    ap.add_argument("--plan-async", type=float, default=None, help="lowcap mode, twin (12-14): plan beside the loop "
+                    "(roplay.rally.plan_async) with this budget (s): every job applied this long after it was asked")
+    ap.add_argument("--plan-async-update", type=float, default=None, help="--plan-async: the re-plan / re-aim jobs' "
+                    "budget (s) when it differs from the first plan's")
+    ap.add_argument("--plan-async-mode", choices=["fixed", "wall"], default="fixed", help="--plan-async: fixed "
+                    "(deterministic) or wall (drop a job whose wall time here was over the budget)")
+    ap.add_argument("--max-exact", type=int, default=None, help="lowcap (12-14): screened options solved exactly per plan (default 12)")
+    ap.add_argument("--max-candidates", type=int, default=None, help="lowcap (12-14): contact candidates per plan (default 14)")
+    ap.add_argument("--push-scales", type=int, default=None, help="lowcap (12-14): push speeds in the screen's grid (default 13)")
+    ap.add_argument("--jacobian", choices=["fd", "analytic"], default=None, help="lowcap mode (12-14): the planner's "
+                    "blade Jacobian (default lowcap.JACOBIAN)")
     ap.add_argument("--link-limit", type=float, default=None, help="lowcap mode, twin (12-14): the robot's link-point "
                     "limit (m/s) as RealG2 enforces it in an operator-only play (profile operator_link_speed_m_s, 1.0); "
                     "default: none (the twin's raised-cap runs drop it)")
