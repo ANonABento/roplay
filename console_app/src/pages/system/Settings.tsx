@@ -5,7 +5,9 @@
 import { useEffect, useState } from 'react'
 import { send } from '../../lib/link'
 import { set, useStore } from '../../lib/store'
-import { appliesText, contactView, MOTION_KEYS, type ContactInfo, type SettingInfo } from '../../lib/settings'
+import { appliesText, contactBlock, contactView, MOTION_KEYS, type ContactInfo, type SettingInfo } from '../../lib/settings'
+import { linkLost } from '../../lib/link'
+import { HoldButton } from '../../ui/HoldButton'
 import { useWant } from '../../ui/util'
 import { Pose } from '../setup/Pose'
 import { Llm } from '../setup/Llm'
@@ -62,9 +64,22 @@ function Motion() {
       <div id="set-contact" className={'rs-row' + (focus === 'contact' ? ' rs-focus' : '')}>
         <div className="rs-head"><b>Vendor contact detection</b><span className="rs-when">read-back (every 10 s while robot data runs)</span></div>
         <div className={'rs-read ' + cv.level}><i className={'dot ' + cv.level} />{cv.text}</div>
-        <span className="hint">{cv.title}. On / off from here comes later (plan Q20; it needs the GDK on the robot): until then, on the Thor:
-          <code> python -m roplay.runtime.g2.vendor_safety on | off | show</code></span>
+        <ContactSet on={!!contact?.enabled} />
+        <span className="hint">{cv.title}. ON sets the vendor's MEDIUM sensitivity, checkout 10 (what its own gestures use; vendor-limit
+          plays need it); OFF goes back to what it was before (off after every boot). Logged in Activity. Same as
+          <code> python -m roplay.runtime.g2.vendor_safety on | off</code> on the Thor.</span>
       </div>
     </div>
   </section>
+}
+
+/** Contact detection on / off (user 12-13 Q20): a 1 s hold, only at START or STOPPED with nothing moving; the robot
+ *  checks again, runs vendor_safety on | off and reads it back; every page's read-back and strip follow. */
+function ContactSet({ on }: { on: boolean }) {
+  const gate = useStore(s => s.gate), owner = useStore(s => s.owner), homing = useStore(s => s.session.homing)
+  const blocked = contactBlock({ gate, lost: linkLost(), owner, homing })
+  return <div className="rs-seg rs-contact">
+    <HoldButton data-contact="on" blocked={on ? 'already on (read back)' : blocked} title="Contact detection ON at MEDIUM" onFire={() => send({ cmd: 'contact_set', on: true })}>Hold: turn ON</HoldButton>
+    <HoldButton data-contact="off" blocked={!on ? 'already off (read back)' : blocked} title="Contact detection OFF (vendor-limit plays fall back to the operator caps)" onFire={() => send({ cmd: 'contact_set', on: false })}>Hold: turn OFF</HoldButton>
+  </div>
 }

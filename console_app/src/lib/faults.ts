@@ -9,13 +9,17 @@
 
 export type FaultState = 'unack' | 'acked' | 'rtn_unack' | 'normal'
 export interface FaultRec {
-  id: string; kind: string; code: number; text: string; prio: 'high' | 'medium' | string; state: FaultState; present: boolean
+  // hex: the code exactly (a 64-bit vendor code is past what a JS number holds)
+  id: string; kind: string; code: number; hex?: string; text: string; prio: 'high' | 'medium' | string; state: FaultState; present: boolean
   source: 'robot' | 'vendor log' | string; first_at: number; raised_at: number; last_at: number; cleared_at: number | null
   count: number; acked_at: number | null; acked_by: string | null; shelved_until: number | null; shelved_by: string | null
   file?: string; level?: string
 }
 export interface LogScan { at: number; since: number; read: string[]; partial: boolean; err: string | null; dir: string; found: number }
-export interface FaultsMsg { t: 'faults'; list: FaultRec[]; history: FaultRec[]; nodata: boolean; data_at: number | null; shelve_min: number[]; log_scan: LogScan | null }
+/** One step of the guided clear (fault_clear.py STEP lines), as it ran. */
+export interface ClearStep { id: string; label: string; state: 'running' | 'ok' | 'fail' | 'skip' | string; detail: string; at: number; read?: { id: string; text: string; kind: string }[] }
+export interface ClearRun { state: 'running' | 'done' | 'failed' | 'refused'; by: string; at: number; ended?: number; steps: ClearStep[]; result: { ok: boolean; why: string; left?: { text: string }[] } | null }
+export interface FaultsMsg { t: 'faults'; list: FaultRec[]; history: FaultRec[]; nodata: boolean; data_at: number | null; shelve_min: number[]; log_scan: LogScan | null; clear?: ClearRun | null }
 
 export const CHIME_EVERY_S = 30  // an unacknowledged fault chimes again this often
 export const ESCALATE_S = 120  // unacknowledged this long: louder (Q19): the chip pulses, the chime comes every CHIME_LOUD_S
@@ -74,4 +78,23 @@ export function rowWhen(r: FaultRec, now: number): string {
   return parts.join(' · ')
 }
 
-export const codeText = (c: number) => c > 9 ? '0x' + c.toString(16).toUpperCase() : String(c)
+export const codeText = (r: Pick<FaultRec, 'code' | 'hex'>) => r.hex ? '0x' + r.hex.slice(2).toUpperCase() : r.code > 9 ? '0x' + r.code.toString(16).toUpperCase() : String(r.code)
+
+/* ---- the guided Clear fault (M4; server: faultdesk.clear_block + fault_clear.py). The page shows the interlocks as a
+   checklist and offers the hold only when they read true; the robot checks every one again, twice. */
+export const CLEAR_HOLD_MS = 1000  // the hold that runs it (as every robot-changing button: the 1 s hold is the confirmation)
+export interface ClearCheck { id: 'control' | 'stop' | 'idle' | 'data' | 'estop' | 'fault'; ok: boolean; text: string }
+export interface ClearInput { gate: [string, string] | null | undefined; lost: boolean; mine: boolean; owner?: { kind: string; label: string } | null; homing?: string | null; faults: FaultsMsg | null }
+export function clearChecks(s: ClearInput): ClearCheck[] {
+  const m = s.faults, held = (m?.list || []).filter(r => r.present && r.kind === 'estop'), todo = (m?.list || []).filter(clearable)
+  const stop = !!s.gate && s.gate[0] === 'stop', busy = s.homing || (s.owner && s.owner.kind !== 'none' ? s.owner.label : null)
+  return [
+    { id: 'control', ok: s.mine && !s.lost, text: s.lost ? 'no link to the robot' : s.mine ? 'this page has control' : 'another page has control: take it (control chip)' },
+    { id: 'stop', ok: stop, text: stop ? 'the gate is at STOP' : 'press STOP first: a clear must not let a waiting task move on' },
+    { id: 'idle', ok: !busy, text: busy ? `wait: ${busy}` : 'nothing holds the arm' },
+    { id: 'data', ok: !!m && !m.nodata, text: m && !m.nodata ? 'the robot is reporting (fresh)' : 'no fresh robot report: open Live (robot data)' },
+    { id: 'estop', ok: !held.length, text: held.length ? held.map(r => r.text).join(', ') + ' pressed: release it (a person)' : 'no e-stop pressed' },
+    { id: 'fault', ok: todo.length > 0, text: todo.length ? `${todo.length} fault(s) to clear` : 'the robot reports nothing to clear' },
+  ]
+}
+export const clearReady = (c: ClearCheck[]) => c.every(x => x.ok)

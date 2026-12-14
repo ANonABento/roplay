@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { appliesText, contactView, runningWith } from './settings'
+import { appliesText, contactBlock, contactView, runningWith } from './settings'
 
 const INFO = { need: 2, checkout_ms: 10, names: { '1': 'low', '2': 'medium', '3': 'high' } }
 
@@ -11,7 +11,7 @@ describe('contact detection read-back', () => {
   it('off is amber and says how to turn it on; on at the vendor sensitivity is OK; on but too low is amber', () => {
     const off = contactView({ enabled: false, sensitivity: 3, checkout_timeout_ms: 5 }, INFO)
     expect([off.text, off.level]).toEqual(['OFF', 'warn'])
-    expect(off.title).toContain('vendor_safety on')
+    expect(off.title).toContain('Robot → Settings → Motion & safety')  // (M4: the control is on the console now)
     expect(contactView({ enabled: true, sensitivity: 2, checkout_timeout_ms: 10 }, INFO)).toMatchObject({ text: 'ON · medium · 10 ms', level: 'ok' })
     expect(contactView({ enabled: true, sensitivity: 1, checkout_timeout_ms: 10 }, INFO).level).toBe('warn')
   })
@@ -37,5 +37,18 @@ describe('the Running-with strip', () => {
   it('an unknown value shows as ?, not as a default', () => {
     expect(runningWith({ settings: {}, info: null, speedText: null, contact: null, contactInfo: null, who: null }).map(c => c.value))
       .toEqual(['?', 'no read-back', '?', '?', '?', '?', 'none picked'])
+  })
+})
+
+describe('contact on / off (Q20) is offered only with nothing running', () => {
+  it('at START or STOPPED with nothing moving; never open, paused, busy or without a link', () => {
+    const none = { kind: 'none' }
+    expect(contactBlock({ gate: ['start', 'x'], lost: false, owner: none })).toBeNull()
+    expect(contactBlock({ gate: ['stop', 'x'], lost: false, owner: none })).toBeNull()
+    expect(contactBlock({ gate: null, lost: false, owner: none })).toMatch(/STOP it first/)
+    expect(contactBlock({ gate: ['pause', 'x'], lost: false, owner: none })).toMatch(/paused/)
+    expect(contactBlock({ gate: ['start', 'x'], lost: false, owner: none, homing: 'checking the pose' })).toMatch(/busy/)
+    expect(contactBlock({ gate: ['start', 'x'], lost: false, owner: { kind: 'script' } })).toMatch(/moving/)
+    expect(contactBlock({ gate: ['start', 'x'], lost: true, owner: none })).toMatch(/no link/)
   })
 })

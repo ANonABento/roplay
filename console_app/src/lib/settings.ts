@@ -20,9 +20,20 @@ export function contactView(c: Contact | null | undefined, info: ContactInfo | n
   if (!c) return { text: 'no read-back', level: 'warn', title: 'Contact detection: no read-back (no robot data: the feed runs only while a page is open)' }
   if (c.err) return { text: 'read failed', level: 'warn', title: 'Contact detection: the getter failed: ' + c.err }
   const what = `${name(c.sensitivity)} · ${c.checkout_timeout_ms ?? '?'} ms`
-  if (!c.enabled) return { text: 'OFF', level: 'warn', title: `Contact detection is OFF (read back; ${what} when on). Vendor-limit plays need it on at ${name(info?.need)} or higher: python -m roplay.runtime.g2.vendor_safety on (on the Thor)` }
+  if (!c.enabled) return { text: 'OFF', level: 'warn', title: `Contact detection is OFF (read back; ${what} when on). Vendor-limit plays need it on at ${name(info?.need)} or higher: turn it on in Robot → Settings → Motion & safety` }
   const low = info && c.sensitivity != null && c.sensitivity < info.need
   return { text: 'ON · ' + what, level: low ? 'warn' : 'ok', title: `Contact detection ON (read back): sensitivity ${what}${low ? `; vendor-limit plays need ${name(info!.need)} or higher` : ''}` }
+}
+
+/** Why contact detection may not be switched now, as the page sees it (null: offer it). The robot checks again
+ *  (faultdesk.contact_block): only at START or STOPPED (not open, not paused mid-task), nothing moving, nothing busy. */
+export function contactBlock(s: { gate: [string, string] | null | undefined; lost: boolean; owner?: { kind: string } | null; homing?: string | null }): string | null {
+  if (s.lost || s.gate === undefined) return 'no link to the robot'
+  if (s.homing) return 'busy: ' + s.homing
+  if (s.gate === null) return 'a task is running: STOP it first'
+  if (s.gate[0] === 'pause') return 'paused mid-task: STOP or RESET first'
+  if (s.owner && s.owner.kind !== 'none') return `${s.owner.kind} is moving the robot`
+  return null
 }
 
 export interface Chip { key: string; label: string; value: string; level: Level; title: string; to: string }

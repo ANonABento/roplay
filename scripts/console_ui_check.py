@@ -6,6 +6,7 @@
     .venv/bin/python scripts/console_ui_check.py --gates      # the chrome in each gate state (writes its own gate dir)
     .venv/bin/python scripts/console_ui_check.py --settings   # each Running-with chip opens its control (M2)
     .venv/bin/python scripts/console_ui_check.py --faults     # robot faults: chip, toast, ack, shelve, vendor log (M3)
+    .venv/bin/python scripts/console_ui_check.py --clear      # ... then the guided Clear fault and contact ON (M4)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -401,7 +402,7 @@ class Cdp:
 FAULT_CHIP_S = 1.0  # plan M3: a fault the robot reports is a red chip within 1 s (the feed reports health every 0.5 s)
 
 
-async def check_faults(port: int, cdp: int, out: str) -> list:
+async def check_faults(port: int, cdp: int, out: str, clear: bool = False) -> list:
     """M3: the vendor log read on page open; an injected fault -> red chip within FAULT_CHIP_S, toast, primary = Clear
     fault; acknowledge (steady red), shelve; a fault that comes and goes stays listed as gone-not-seen."""
     from roplay.runtime.g2 import vendor_faults as VF
@@ -417,6 +418,7 @@ async def check_faults(port: int, cdp: int, out: str) -> list:
         tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
         async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
             c = Cdp(ws, out)
+            c.port = port
             w, h = SIZES[0]
             await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
             await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#operate")
@@ -462,7 +464,58 @@ async def check_faults(port: int, cdp: int, out: str) -> list:
             v, _ = await c.until("document.querySelectorAll('#faults .cx-fl-row').length", lambda n: (n or 0) >= 2, 8)
             want((v or 0) >= 2, "Robot -> Health lists the faults", v)
             await c.shot(f"faults_robot_health_{w}x{h}")
+            if clear:
+                problems += await check_clear(c, vendor, want, w, h)
     return problems
+
+
+CLEAR_STATE = r"""(() => ({
+  checks: Object.fromEntries([...document.querySelectorAll('.cx-clr-checks li')].map(l => [l.dataset.check, l.className])),
+  go: document.querySelector('[data-clear=go]')?.getAttribute('aria-disabled'),
+  run: document.querySelector('.cx-clr-run')?.dataset.clearState || null,
+  steps: [...document.querySelectorAll('.cx-clr-step')].map(s => s.dataset.step + ':' + s.className.split(' s-')[1]),
+  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || null,
+  level: document.querySelector('.cx-faults')?.dataset.level || null,
+}))()"""
+
+
+async def check_clear(c: "Cdp", vendor, want, w: int, h: int) -> list:
+    """M4 on the fake robot: the 12-12 trip (e-stop held 4 s, a latched joint fault and a motion-control error); the
+    checklist asks for STOP, then for the e-stop's release; the 1 s hold runs both clears with their read-backs; the
+    faults go and the primary becomes RESET. Then contact detection ON from Robot -> Settings, read back."""
+    from roplay.runtime.g2 import vendor_faults as VF
+
+    vendor.add(VF.parse_schedule(f"estop:left_arm@0+4,{FAULT_JOINT}=0xFF22@0,mc=0x0103040000000002@0", time.time()))
+    await c.call("Page.navigate", url=f"http://127.0.0.1:{c.port}/#operate")
+    await asyncio.sleep(3)
+    if not await c.ev("!!document.querySelector('.cx-fdrawer')"):  # (still open from the M3 part: a hash change keeps it)
+        await c.click("document.querySelector('.cx-faults')")
+    v, _ = await c.until(CLEAR_STATE, lambda v: v and (v.get("checks") or {}).get("stop") == "no", 3)
+    want((v.get("checks") or {}).get("stop") == "no" and v.get("go") == "true", "clear: asks for STOP first (hold disabled)", v)
+    await c.shot(f"clear_needs_stop_{w}x{h}")
+    await c.click("document.querySelector('.cx-fix-stop')")
+    v, _ = await c.until(CLEAR_STATE, lambda v: (v.get("checks") or {}).get("stop") == "ok", 2)
+    want((v.get("checks") or {}).get("estop") == "no", "clear: then the e-stop must be released", v.get("checks"))
+    await c.shot(f"clear_estop_held_{w}x{h}")
+    v, _ = await c.until(CLEAR_STATE, lambda v: v.get("go") == "false", 8)
+    want(v.get("go") == "false", "clear: ready once the e-stop is released", v)
+    await c.press("document.querySelector('[data-clear=go]')", 1.3)
+    v, _ = await c.until(CLEAR_STATE, lambda v: v.get("run") in ("done", "failed", "refused"), 10)
+    want(v.get("run") == "done" and v.get("steps") == ["check:ok", "hal:ok", "hal_read:ok", "mc:ok", "mc_read:ok"],
+         "clear: both clears ran, each read back", v)
+    await c.shot(f"clear_done_{w}x{h}")
+    v, _ = await c.until(CLEAR_STATE, lambda v: v.get("primary") == "reset", 3)
+    want(v.get("primary") == "reset", "after the clear the primary is Reset to start pose (nothing moved)", v.get("primary"))
+    await c.call("Page.navigate", url=f"http://127.0.0.1:{c.port}/#robot/settings/contact")
+    await asyncio.sleep(1.5)
+    await c.press("document.querySelector('[data-contact=on]')", 1.3)
+    rd = "document.querySelector('#set-contact .rs-read')?.textContent || ''"
+    v, _ = await c.until(rd, lambda t: (t or "").startswith("ON"), 6)
+    want((v or "").startswith("ON"), "contact detection ON from the console, read back", v)
+    strip, _ = await c.until("document.querySelector('[data-chip=run-contact]')?.textContent", lambda t: "ON" in (t or ""), 2)
+    want("ON" in (strip or ""), "the Running-with strip follows", strip)
+    await c.shot(f"contact_on_{w}x{h}")
+    return []
 
 
 def main() -> int:
@@ -473,6 +526,7 @@ def main() -> int:
     ap.add_argument("--gates", action="store_true", help="the chrome in each gate state (M1), not every screen")
     ap.add_argument("--settings", action="store_true", help="each Running-with chip opens its control (M2)")
     ap.add_argument("--faults", action="store_true", help="faults: red chip in 1 s, ack, shelve, the vendor log (M3)")
+    ap.add_argument("--clear", action="store_true", help="--faults, then the guided Clear fault and contact on (M4)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -483,6 +537,7 @@ def main() -> int:
     port, cdp, tmp = free_port(), free_port(), tempfile.mkdtemp(prefix="console_ui_")
     env = {**os.environ, "ROPLAY_GATE_DIR": tmp, "ROPLAY_ARM_STATUS": os.path.join(tmp, "arm_live.json"),  # its own gate:
            "ROPLAY_VENDOR_LOG_DIR": os.path.join(tmp, "vendor_logs")}  # (and its own vendor logs: --faults writes one)
+    a.faults = a.faults or a.clear
     if a.faults:
         vendor_log_fixture(env["ROPLAY_VENDOR_LOG_DIR"])
     os.environ["ROPLAY_GATE_DIR"] = tmp  # never the robot's or another console's (--gates writes it from here)
@@ -496,7 +551,7 @@ def main() -> int:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
         problems = asyncio.run(check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
-                               else check_faults(port, cdp, a.out) if a.faults else check(port, cdp, a.page or ["/"], a.out))
+                               else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()
         con.terminate()

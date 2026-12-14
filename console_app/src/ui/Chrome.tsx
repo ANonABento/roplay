@@ -152,7 +152,7 @@ export function FixButton({ fix }: { fix?: Fix }) {
 }
 
 export function Toasts() {
-  const events = useStore(s => s.events), me = useStore(s => s.page)
+  const events = useStore(s => s.events), me = useStore(s => s.page), faultsOpen = useStore(s => s.faultsOpen)
   const seen = useRef<number | null>(null)
   const [shown, setShown] = useState<{ ev: Ev; until: number }[]>([])
   const [hover, setHover] = useState(false)
@@ -164,9 +164,10 @@ export function Toasts() {
   }, [events, me])
   useTick(TICK_MS * 5)
   useEffect(() => { if (!hover) setShown(v => v.filter(x => x.until > Date.now())) })
-  if (!shown.length) return null
+  const vis = faultsOpen ? shown.filter(x => x.ev.kind !== 'fault') : shown  // (the open fault list shows them already)
+  if (!vis.length) return null
   return <div className="cx-toasts" onPointerEnter={() => setHover(true)} onPointerLeave={() => { setHover(false); setShown(v => v.map(x => ({ ...x, until: Date.now() + TOAST_MS / 2 }))) }}>
-    {shown.map(({ ev }) => <div key={ev.boot + ':' + ev.seq} className={'cx-toast k-' + ev.kind} role="status">
+    {vis.map(({ ev }) => <div key={ev.boot + ':' + ev.seq} className={'cx-toast k-' + ev.kind} role="status">
       <div className="cx-tt"><b>{describe(ev, me)}</b><button className="cx-x" aria-label="Dismiss" onClick={() => setShown(v => v.filter(x => x.ev !== ev))}>×</button></div>
       <div className="cx-tm">{ev.source ? ev.source + ' · ' : ''}{ev.by_page ? (ev.by_page === me ? 'this page' : 'page ' + ev.by_page) : ''}</div>
       <div className="cx-ta"><FixButton fix={ev.fix} /><button className="cx-link" onClick={() => toggleDrawer(true)}>Activity <kbd>`</kbd></button></div>

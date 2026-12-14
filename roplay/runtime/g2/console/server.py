@@ -1973,7 +1973,7 @@ class Console:
                 # unread until the look ended (12-11 profiling pass)
                 if m.get("cmd") in ("reset", "start", "go", "end", "golive", "pose_save", "words", "drive", "llm_test", "say",
                                     "persona_edit", "persona_copy", "persona_remove", "skill_play", "skill_clear",
-                                    "look_now") \
+                                    "look_now", "fault_clear", "contact_set") \
                         or (m.get("cmd") == "stop" and self.flow.state == STARTING):  # take seconds: keep reading heartbeats meanwhile
                     t = asyncio.create_task(self.command(ws, m))
                     self.tasks.add(t)
@@ -2087,7 +2087,7 @@ class Console:
             return await self.refuse(ws, cmd, why, fix=dict(events.TAKE))
         if cmd in events.LEASED_CMDS and self.lease.holder is None:  # a free lease: the page that commands takes it
             await self.lease_to(ws, forced=False)
-        if cmd in ("fault_ack", "fault_shelve", "fault_unshelve"):  # the fault list (faultdesk.py)
+        if cmd in ("fault_ack", "fault_shelve", "fault_unshelve", "fault_clear", "contact_set"):  # faultdesk.py
             return await self.faults.command(ws, m)
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
@@ -2304,6 +2304,9 @@ def main(argv=None) -> None:
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
     from roplay.runtime.g2.console.feedlink import fake_cmd
+
+    if a.fake_feed:  # the guided clear and contact on / off against the fake robot too (vendor_faults.FakeVendor)
+        faultdesk.fake_cmds()
 
     web.run_app(make_app(a.log, a.llm, a.voice_args, a.start_pose, fake_cmd() if a.fake_feed else FEED_CMD, a.data),
                 host="127.0.0.1", port=a.port, print=None, access_log=None,

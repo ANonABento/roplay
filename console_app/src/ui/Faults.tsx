@@ -6,7 +6,9 @@ import { useEffect, useRef, useState } from 'react'
 import { send } from '../lib/link'
 import { now, useStore } from '../lib/store'
 import { toggleFaults } from '../lib/chrome'
-import { alarming, alarmIds, chimeDue, codeText, faultChip, rowWhen, shelved, STATE_WORD, type FaultRec, type FaultsMsg } from '../lib/faults'
+import { alarming, alarmIds, chimeDue, clearable, clearChecks, clearReady, CLEAR_HOLD_MS, codeText, faultChip, rowWhen, shelved, STATE_WORD, type ClearRun, type FaultRec, type FaultsMsg } from '../lib/faults'
+import { linkLost } from '../lib/link'
+import { HoldButton } from './HoldButton'
 import { chime } from './chime'
 import { useTick } from './util'
 
@@ -32,7 +34,7 @@ export function FaultDrawer() {
   return <aside className="cx-drawer cx-fdrawer" aria-label="Robot faults">
     <div className="cx-dh"><b>Robot faults</b><span className="cx-note">the robot's own report; acknowledged, shelved and cleared from any page, logged</span>
       <button className="cx-x" aria-label="Close the fault list" onClick={() => toggleFaults(false)}>×</button></div>
-    <div className="cx-dl"><FaultList /></div>
+    <div className="cx-dl"><ClearFault /><FaultList /></div>
   </aside>
 }
 
@@ -51,7 +53,7 @@ export function FaultList() {
     {m.log_scan && <ScanLine s={m.log_scan} />}
     {m.history.length > 0 && <details className="cx-fl-hist"><summary>Back to normal ({m.history.length})</summary>
       {m.history.map((r, i) => <div key={r.id + i} className="cx-fl-h"><span className="cx-tm">{new Date((r.cleared_at || r.acked_at || r.raised_at) * 1000).toTimeString().slice(0, 8)}</span>
-        {r.text}{r.code ? ` (${codeText(r.code)})` : ''}{r.acked_by ? ` · acked by ${r.acked_by}` : ''}</div>)}
+        {r.text}{r.code ? ` (${codeText(r)})` : ''}{r.acked_by ? ` · acked by ${r.acked_by}` : ''}</div>)}
     </details>}
   </div>
 }
@@ -73,7 +75,7 @@ function FaultRow({ r, t, shelveMin }: { r: FaultRec; t: number; shelveMin: numb
   const [pick, setPick] = useState(false)
   const sh = shelved(r, t)
   return <div className={'cx-fl-row s-' + r.state + (alarming(r, t) ? ' alarm' : '') + (sh ? ' shelved' : '')} data-fault={r.id}>
-    <div className="cx-fl-l1"><span className="cx-fl-st">{sh ? 'SHELVED' : STATE_WORD[r.state]}</span><b>{r.text}</b>{r.code ? <code>{codeText(r.code)}</code> : null}</div>
+    <div className="cx-fl-l1"><span className="cx-fl-st">{sh ? 'SHELVED' : STATE_WORD[r.state]}</span><b>{r.text}</b>{r.code && r.kind !== 'estop' ? <code>{codeText(r)}</code> : null}</div>
     <div className="cx-fl-l2"><span className="cx-tm">{r.source === 'robot' ? r.kind : r.source}{r.prio === 'high' ? ' · high' : ''}</span>{rowWhen(r, t)}</div>
     <div className="cx-fl-act">
       {(r.state === 'unack' || r.state === 'rtn_unack') && <button className="cx-fix" onClick={() => send({ cmd: 'fault_ack', id: r.id })}>Acknowledge</button>}
@@ -83,5 +85,48 @@ function FaultRow({ r, t, shelveMin }: { r: FaultRec; t: number; shelveMin: numb
           : <button className="cx-link" title="Silence it for a while (logged): no chime, no flash; it still blocks until cleared" onClick={() => setPick(true)}>Shelve…</button>}
       {r.kind === 'estop' && r.present && <span className="cx-note">Release the e-stop: software cannot clear it</span>}
     </div>
+  </div>
+}
+
+/* ---- M4: the guided Clear fault. The interlocks as a checklist (each with its fix), one 1 s hold, then the robot's own
+   steps as they run, each with what it read back. Nothing moves; RESET is the next, separate, primary action. */
+const STEP_ICON: Record<string, string> = { running: '…', ok: '✓', fail: '✗', skip: '–' }
+
+export function ClearFault() {
+  const m = useStore(s => s.faults), gate = useStore(s => s.gate), owner = useStore(s => s.owner)
+  const homing = useStore(s => s.session.homing), lease = useStore(s => s.lease), me = useStore(s => s.page)
+  const run = m?.clear || null
+  const todo = (m?.list || []).filter(r => r.present && r.source === 'robot')
+  if (!todo.length && !run) return null
+  const checks = clearChecks({ gate, lost: linkLost(), mine: !!me && lease?.holder === me, owner, homing, faults: m })
+  const ready = clearReady(checks), running = run?.state === 'running'
+  const first = checks.find(c => !c.ok)
+  return <section className="cx-clr" aria-label="Clear fault">
+    <div className="cx-clr-h"><b>Clear fault</b><span className="cx-note">clear_hal_error → read back → clear_motion_control_error → read back · nothing moves</span></div>
+    {!running && todo.length > 0 && <>
+      <ol className="cx-clr-checks">{checks.map(c => <li key={c.id} className={c.ok ? 'ok' : 'no'} data-check={c.id}>
+        <span>{c.ok ? '✓' : '✗'}</span>{c.text}
+        {!c.ok && c.id === 'stop' && <button className="cx-fix cx-fix-stop" onClick={() => send('stop')}>STOP <kbd>Esc</kbd></button>}
+        {!c.ok && c.id === 'control' && !linkLost() && <button className="cx-fix" onClick={() => send('lease_take')}>Take control</button>}
+      </li>)}</ol>
+      <HoldButton className="cx-clr-go" data-clear="go" ms={CLEAR_HOLD_MS} blocked={ready ? null : first?.text || 'not ready'}
+        title="Clear the robot's fault: two vendor clears, each read back; the arms stay where they are"
+        onFire={() => send({ cmd: 'fault_clear' })}>Hold: clear {todo.filter(clearable).length} fault(s)</HoldButton>
+    </>}
+    {run && <ClearSteps run={run} />}
+  </section>
+}
+
+function ClearSteps({ run }: { run: ClearRun }) {
+  const r = run.result
+  return <div className={'cx-clr-run s-' + run.state} data-clear-state={run.state}>
+    <div className="cx-note">{run.state === 'running' ? 'Running' : 'Last clear'} · page {run.by} · {new Date(run.at * 1000).toTimeString().slice(0, 8)}</div>
+    {run.steps.map(st => <div key={st.id} className={'cx-clr-step s-' + st.state} data-step={st.id}>
+      <span className="cx-clr-i">{STEP_ICON[st.state] || '·'}</span><b>{st.label}</b>
+      {st.detail && <span className="cx-clr-d">{st.detail}</span>}
+      {st.read && <span className="cx-clr-d">read back: {st.read.length ? st.read.map(f => f.text).join('; ') : 'no fault'}</span>}
+    </div>)}
+    {r && <div className={'cx-clr-res ' + (r.ok ? 'ok' : 'no')}>{r.ok ? '✓ ' : '✗ '}{r.why}
+      {r.ok && <span className="cx-note"> The primary action is now Reset to start pose (hold R).</span>}</div>}
   </div>
 }

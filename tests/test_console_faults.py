@@ -10,7 +10,7 @@ import pytest
 from roplay.runtime.g2 import vendor_faults as VF
 from roplay.runtime.g2.console import faults as F
 
-J = {"id": "joint:idx21_arm_l_joint1", "kind": "joint", "code": 0xFF57, "text": "idx21_arm_l_joint1 error 65367"}
+J = {"id": "joint:idx21_arm_l_joint1", "kind": "joint", "code": 0xFF57, "text": "idx21_arm_l_joint1 error 65367 (0xFF57)"}
 E = {"id": "estop:left_arm", "kind": "estop", "code": 1, "text": "left arm e-stop"}
 
 
@@ -152,7 +152,7 @@ def test_vendor_faults_read_matches_the_old_health_words():
                  [{"name": "idx21_arm_l_joint1", "error_code": 65367}, {"name": "x", "error_code": 0}],
                  {"left_end_state": {"end_states": [{"err_code": 3}]}})
     assert [f["id"] for f in fs] == ["mc", "wb:left_arm_error", "joint:idx21_arm_l_joint1", "gripper:left", "estop:left_arm"]
-    assert VF.errors_of(fs) == ["motion control 7 boom", "left_arm_error=5", "idx21_arm_l_joint1 error 65367",
+    assert VF.errors_of(fs) == ["motion control 0x7 boom", "left_arm_error=5", "idx21_arm_l_joint1 error 65367 (0xFF57)",
                                 "left gripper error 3"]
     assert VF.estops_of(fs) == {"left_arm": True, "right_arm": False}
 

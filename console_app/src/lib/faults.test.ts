@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { alarmIds, chimeDue, CHIME_EVERY_S, CHIME_LOUD_S, clearable, ESCALATE_S, faultActive, faultChip, type FaultRec, type FaultsMsg } from './faults'
+import { alarmIds, chimeDue, clearChecks, clearReady, codeText, CHIME_EVERY_S, CHIME_LOUD_S, clearable, ESCALATE_S, faultActive, faultChip, type FaultRec, type FaultsMsg } from './faults'
 
 const T = 1000
 const rec = (o: Partial<FaultRec> = {}): FaultRec => ({
@@ -55,5 +55,29 @@ describe('what the primary action and the clear look at', () => {
     expect(clearable(rec())).toBe(true)
     expect(clearable(rec({ kind: 'estop' }))).toBe(false)
     expect(clearable(rec({ source: 'vendor log', present: false }))).toBe(false)
+  })
+})
+
+describe('the guided clear\'s checklist mirrors the robot\'s interlocks', () => {
+  const base = { gate: ['stop', 'x'] as [string, string], lost: false, mine: true, owner: { kind: 'none', label: 'none' }, homing: null, faults: msg([rec()]) }
+  const bad = (o: object) => clearChecks({ ...base, ...o }).filter(c => !c.ok).map(c => c.id)
+  it('ready only at STOP, with control, nothing holding the arm, fresh data, no e-stop and something to clear', () => {
+    expect(clearReady(clearChecks(base))).toBe(true)
+    expect(bad({ gate: ['start', 'x'] })).toEqual(['stop'])
+    expect(bad({ gate: null })).toEqual(['stop'])
+    expect(bad({ mine: false })).toEqual(['control'])
+    expect(bad({ owner: { kind: 'script', label: 'script: rally_play' } })).toEqual(['idle'])
+    expect(bad({ homing: 'clearing a fault' })).toEqual(['idle'])
+    expect(bad({ faults: msg([rec()], true) })).toEqual(['data'])
+    expect(bad({ faults: msg([rec(), rec({ id: 'estop:left_arm', kind: 'estop', text: 'left arm e-stop' })]) })).toEqual(['estop'])
+    expect(bad({ faults: msg([rec({ state: 'rtn_unack', present: false })]) })).toEqual(['fault'])
+  })
+})
+
+describe('codes', () => {
+  it('a 64-bit vendor code is shown exactly from its hex string (a JS number would round it)', () => {
+    expect(codeText({ code: 72906417014571010, hex: '0x103040000000002' })).toBe('0x103040000000002')
+    expect(codeText({ code: 0xFF57 })).toBe('0xFF57')
+    expect(codeText({ code: 3 })).toBe('3')
   })
 })

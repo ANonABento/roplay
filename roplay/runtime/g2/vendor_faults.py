@@ -48,12 +48,12 @@ def kind_of(fid: str) -> str:
 def text_of(fid: str, code: int, msg: str = "") -> str:
     """The health row's words for a fault (the same words feed.py always sent)."""
     head, _, name = fid.partition(":")
-    if head == "mc":
-        return f"motion control {code} {msg}".strip()
+    if head == "mc":  # (the vendor's fault table writes these in hex: 0x0103040000000002 = external collision)
+        return f"motion control {int(code):#x} {msg}".strip()
     if head == "wb":
         return f"{name}={code}"
-    if head == "joint":
-        return f"{name} error {code}"
+    if head == "joint":  # (decimal as the GDK gives it, hex as the vendor's tables and our notes write it: 0xFF57)
+        return f"{name} error {int(code)} ({int(code):#X})".replace("0X", "0x")
     if head == "gripper":
         return f"{name} gripper error {code}"
     if head == "estop":
@@ -183,7 +183,7 @@ class FakeVendor:
                 pass
             elif kind in CAUSE_KINDS:
                 continue  # an e-stop reads only while pressed
-            elif float(cleared.get(kind, 0)) >= cause_end:
+            elif cleared.get(kind) is not None and float(cleared[kind]) >= cause_end:
                 continue  # latched, and cleared after its cause went
             code = int(f.get("code") or 1)
             out.append(fault(f["id"], kind, code, f.get("text") or text_of(f["id"], code, "fake fault")))

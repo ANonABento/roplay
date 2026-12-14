@@ -73,7 +73,8 @@ class FaultWatch:
                 out.append(("raised", r))
             elif not r["present"]:
                 r.update(present=True, state=UNACK if r["state"] == RTN_UNACK else r["state"], raised_at=now,
-                         count=r["count"] + 1, cleared_at=None, code=int(f.get("code") or 0), text=f.get("text") or fid)
+                         count=r["count"] + 1, cleared_at=None, code=int(f.get("code") or 0), text=f.get("text") or fid,
+                         hex=f"{int(f.get('code') or 0):#x}")
                 out.append(("raised", r))
             r["last_at"] = now
         for fid, r in list(self.recs.items()):
@@ -88,7 +89,8 @@ class FaultWatch:
 
     def _new(self, f: Dict[str, Any], now: float, old: Optional[Dict[str, Any]], source: str = "robot") -> Dict[str, Any]:
         kind = f.get("kind") or "body"
-        return {"id": str(f.get("id")), "kind": kind, "code": int(f.get("code") or 0), "text": f.get("text") or f.get("id"),
+        code = int(f.get("code") or 0)
+        return {"id": str(f.get("id")), "kind": kind, "code": code, "hex": f"{code:#x}", "text": f.get("text") or f.get("id"),
                 "prio": PRIO.get(kind, "medium"), "state": UNACK, "present": True, "source": source,
                 "first_at": now, "raised_at": now, "last_at": now, "cleared_at": None, "count": (old or {}).get("count", 0) + 1,
                 "acked_at": None, "acked_by": None, "shelved_until": None, "shelved_by": None}

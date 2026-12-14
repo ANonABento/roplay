@@ -12,7 +12,8 @@ kinds and their own fields:
     owner     owner {kind, label}, was                   (who moves the robot: owner_of)
     lease     holder, was, by_page, forced               (which page may command: Lease)
     fault     what, id, text, code, state, by_page        (the robot's own faults: faults.FaultWatch, M3)
-              what: raised / cleared (the robot stopped reporting it) / ack / shelve / unshelve / expired / logged
+              what: raised / cleared (the robot stopped reporting it) / ack / shelve / unshelve / expired / logged /
+                    clear_run (the guided Clear fault, M4: ok, why, left)
 
 A fix never moves the robot by itself: `key` names the safety key to hold, `page` a place to open, `cmd` only a
 non-motion command (lease_take). The page draws the button; the server still decides.
@@ -69,8 +70,13 @@ SETTINGS = {"label": "Open Robot → Settings", "page": "robot/settings"}
 SESSION = {"label": "Open Session", "page": "setup"}
 SKILLS = {"label": "Open the skill's checks", "page": "factory"}
 NOTHING = {"label": "Nothing to do: the robot is not moving"}
+STOP_FIRST = {"label": "Press STOP (Esc) first", "key": "Esc"}  # STOP only ever makes things safer
 FIXES = [
     (re.compile(r"held by|has control|take control", re.I), TAKE),
+    (re.compile(r"not at STOP", re.I), STOP_FIRST),
+    (re.compile(r"e-stop pressed", re.I), {"label": "Release the e-stop on the robot (a person, not software)"}),
+    (re.compile(r"holds the motion lock", re.I), {"label": "Let it finish, or hold E: END SESSION", "key": "E"}),
+    (re.compile(r"no fresh robot report", re.I), {"label": "Open a page that shows robot data (Live), then retry"}),
     (re.compile(r"RESET first|RESET instead|stopped: RESET", re.I), KEY_RESET),
     (re.compile(r"PAUSE first", re.I), KEY_PAUSE),
     (re.compile(r"END SESSION first|already live", re.I), KEY_END),
@@ -100,6 +106,8 @@ OWNER_HOMING = [  # Console.homing text -> (kind, label)
     (re.compile(r"start pose|way home"), "reset", "RESET"),
     (re.compile(r"checking the pose"), "check", "checking the pose"),
     (re.compile(r"saving a pose"), "pose", "saving a pose"),
+    (re.compile(r"^clearing a fault"), "clear", "Clear fault (nothing moves)"),
+    (re.compile(r"^contact detection"), "contact", "contact detection on / off"),
 ]
 SCRIPT_RX = re.compile(r"\.py$")
 
@@ -132,7 +140,9 @@ def owner_of(homing: Optional[str], active: Optional[str], session_live: bool, g
 # any page, any time (acknowledging or shelving a fault only changes what the pages show, never the robot)
 FREE_CMDS = frozenset({"hb", "stop", "pause", "end", "lease_take", "lease_release", "fault_ack", "fault_shelve",
                        "fault_unshelve"})
-LEASED_CMDS = frozenset({"start", "go", "resume", "reset", "golive", "drive", "skill_play", "look_now"})  # move or start
+# move or start, or change the robot's own safety layer (the guided clear, contact detection on / off: M4)
+LEASED_CMDS = frozenset({"start", "go", "resume", "reset", "golive", "drive", "skill_play", "look_now", "fault_clear",
+                         "contact_set"})
 
 
 class Lease:
