@@ -304,6 +304,8 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
     t["looks_s"] = time.perf_counter() - t0
     t1 = time.perf_counter()
     fit = table_from_depth(pts, brd, base_z=base_z) if len(pts) else None
+    if fit is None and len(pts):  # the merged cloud can blur an edge one look sees cleanly: each look, each pair
+        fit = _best_subset_fit(pts, brd, counts, base_z)
     t["fit_s"] = time.perf_counter() - t1
     if fit is None:
         return SetupResult(False, None, fit_detail=f"no table: {LAST_WHY[0]}", say="I can't see a ping pong table. "
@@ -330,6 +332,23 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
     t["total_s"] = time.perf_counter() - t0
     res.timing = {k: round(v, 2) for k, v in t.items()}
     return res
+
+
+def _best_subset_fit(pts: np.ndarray, brd: np.ndarray, counts: Sequence[int], base_z: float):
+    """The table from single looks and pairs of looks (merged_looks' order), the fit with the most end-line points."""
+    import itertools
+
+    from roplay.rally.head_depth import table_from_depth
+
+    edges = np.cumsum([0] + list(counts))
+    best = None
+    for k in (1, 2):
+        for idx in itertools.combinations(range(len(counts)), k):
+            sel = np.concatenate([np.arange(edges[i], edges[i + 1]) for i in idx])
+            f = table_from_depth(pts[sel], brd[sel], base_z=base_z) if len(sel) else None
+            if f is not None and (best is None or f.edge_points > best.edge_points):
+                best = f
+    return best
 
 
 def write_session(path, res: SetupResult, extra: Optional[dict] = None) -> None:

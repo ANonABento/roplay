@@ -6,6 +6,7 @@ depth and LiDAR, SimRobot, no motion gate), which is how it was tested.
     python scripts/play_rally_robot.py check                    # 0a: every source delivers; stereo calibration saved. No motion.
     python scripts/play_rally_robot.py sensors                  # 0b: guided recording + live pass lines. No motion.
     python scripts/play_rally_robot.py analyse RUN_DIR          # 0c (Mac or Thor): replay; noise numbers for the twin
+    python scripts/play_rally_robot.py setup                    # 12-13: calibrate to the table (head looks; says where to roll it)
     python scripts/play_rally_robot.py paddle                   # 1a: paddle on: model vs tape, < 1 cm. No motion.
     python scripts/play_rally_robot.py glide                    # 1b: paddle on, 0.3 rad/s, every stop tested
     python scripts/play_rally_robot.py zone --points 20         # 2: the zone game (rung 0)
@@ -369,6 +370,110 @@ def cmd_check(a) -> int:
     return report(d, lines, {"calib_source": calib["source"], "stamp_clock": clock, "gate": rig.gate_state()})
 
 
+# --- setup: calibrate to the table it was wheeled to (head moves only) ------------------------------------
+SETUP_MAX_S = 15.0  # the setup is a one-off: seconds are fine, under this (the brief's budget)
+HEAD_NAMES = ("idx11_head_joint1", "idx12_head_joint2", "idx13_head_joint3")
+
+
+def speak(msg: str) -> None:
+    """Said to the people at the table: printed (and logged by the caller). The voice loop doesn't run in these
+    stages (as the stop word): the operator reads it out, or a later stage pipes it to the TTS."""
+    print(f"\n  SAY: {msg}", flush=True)
+
+
+def head_mover(rig: "Rig"):
+    """head_to(q) for the setup's looks: the twin moves its head joints at the vendor head's speed; the robot uses
+    the vendor head move through the motion gate and the dead-man (capture_view._head_to, the robot's 0.3 rad/s head
+    rule). Only the head moves."""
+    if rig.twin_mode:
+        from roplay.rally.head_view import head_limits
+
+        vel, _ = head_limits(rig.tw.robot.profile, rig.tw.robot.profile.control.max_joint_vel_rad_s)
+
+        def head_to(q):
+            names = [n for n in HEAD_NAMES if n in q]
+            rig.tw.robot.move_joints(names, [q[n] for n in names], vel)
+        return head_to
+    import capture_view  # noqa: E402 -- roplay/runtime/g2 (on sys.path for the robot rig)
+
+    def head_to(q):
+        now = rig.sensors.joints()
+        capture_view._head_to(rig.gdk_robot, [q.get(n, now[n]) for n in HEAD_NAMES], capture_view.HEAD_VEL)
+    return head_to
+
+
+def cmd_setup(a) -> int:
+    """Calibrate to whatever table the robot was wheeled to (roplay.rally.table_setup): three head looks, the table
+    (top, edges, corners, height, net), the robot's pose, the stance for this table, the head pose for play, reach and
+    view checks; where to roll it if it's off the spot (spoken + logged); the session file the later stages read
+    (`--session`). MOVES THE HEAD ONLY (gate + dead-man on the robot); the torso posture is reported, not commanded."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.rally import table_setup as ts
+    from roplay.rally.head_depth import _robot
+    from roplay.rally.robot_rig import head_pose_table
+    from roplay.rally.routine import READY_X
+
+    d = out_dir("setup")
+    rig = Rig(a.twin, arm=False)
+    if a.twin:
+        rig.tw.table = ts.TableFrame.behind_end(standoff=a.twin_standoff, y=a.twin_y, base_z=rig.tw.table.t[2],
+                                                yaw=np.radians(a.twin_yaw_deg))
+        rig.sensors.r = type(rig.sensors.r)(rig.tw.table, rig.sensors.joints())  # the moved robot's scene
+    else:
+        ask("SETUP: the head turns left, centre, right and to its play pose (no arm motion). Console page open?", a.yes)
+    prof = load_profile("agibot_g2_omnipicker")
+    if a.twin:
+        from roplay.rally.stereo_sim import sim_rig
+
+        stereo = sim_rig()
+    else:
+        from roplay.rally.stereo import StereoRig
+
+        c = latest_calib(rig)
+        stereo = StereoRig.from_robot(c["intrinsics"], c["extrinsics"])
+    j0 = rig.sensors.joints()
+    head_to = head_mover(rig)
+
+    def reach(table, posture):
+        cfg, kin, gate = geometry({**rig.sensors.joints(), **posture}, table)
+        return ts.reach_check(kin, gate, table, {n: j0[n] for n in kin.joints})
+
+    def wait(dt):
+        rig.wait(dt)
+
+    res = ts.run_setup(rig.sensors, head_to, prof, float(_robot().base_z), stereo,
+                       lambda q, table: head_pose_table({**rig.sensors.joints(), **q}, table),
+                       float(j0[HEAD_NAMES[2]]), reach=reach, contact_x=READY_X, wait=wait)
+    speak(res.say)
+    lines = {"table_found": line(res.fit_detail, "a table fit from the head depth looks", res.table is not None)}
+    if res.table is not None:
+        head_to({HEAD_NAMES[0]: res.head[HEAD_NAMES[0]], HEAD_NAMES[2]: res.head[HEAD_NAMES[2]]})
+        ts.write_session(d / "session_cal.json", res, extra={"twin": bool(a.twin)})
+        lines["placement"] = line(f"pose {({k: round(v, 3) for k, v in res.pose.items()})}, move {({k: round(v, 3) for k, v in res.move.items()})}",
+                                  f"within {ts.PLACE_TOL_M * 100:.0f} cm / {ts.PLACE_TOL_DEG:.0f} deg of the spot", res.placement_ok)
+        lines["table_height"] = line(f"{res.table_h:.3f} m (crouch {res.crouch_dz * 100:+.1f} cm), net {res.net_h}",
+                                     "0.73-0.79 m", 0.72 <= res.table_h <= 0.80)
+        lines["reach"] = line(res.reach, "3 zones along the end line", bool(res.reach.get("ok")))
+        blind = [k for k, m in res.view.items() if m < 0 and k.startswith(ts.PLAY_POINTS)]
+        lines["view"] = line(f"head {({k: round(v, 3) for k, v in res.head.items()})}; can't see {blind or 'nothing'}",
+                             "the person's hit, the net and the contact window in both images", not blind)
+    lines["time"] = line(res.timing, f"<= {SETUP_MAX_S:.0f} s", res.timing.get("total_s", 1e9) <= SETUP_MAX_S)
+    return report(d, lines, {"say": res.say, "posture": res.posture, "session": str(d / "session_cal.json")})
+
+
+def session_path(arg) -> "Path | None":
+    """--session: a file, or "latest" (the newest *_setup/session_cal.json), or None (each stage fits the table
+    itself, as before)."""
+    if not arg:
+        return None
+    if arg == "latest":
+        runs = sorted((DATA / "ping_pong").glob("*_setup/session_cal.json"))
+        if not runs:
+            raise SystemExit("--session latest: no setup run yet (run `setup` first)")
+        return runs[-1]
+    return Path(arg)
+
+
 # --- 1a: paddle mount check (no motion) ---------------------------------------------------------------
 def cmd_paddle(a) -> int:
     """Where the model puts the blade centre now, in tape-measurable terms; the operator measures and
@@ -595,6 +700,20 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft"):
     if fit is None:
         return d, rig, None, None, None, lines, None
     table = fit.table
+    sp = session_path(getattr(a, "session", None))
+    if sp is not None:  # 12-13: the setup's calibration in place of this stage's own fit; this fit checks it held
+        from roplay.rally.config import load_rally
+        from roplay.rally.table_cal import check_drift
+        from roplay.rally.table_setup import session_table
+
+        table = session_table(sp)
+        hx, hy = 1.37, 0.7625
+        cs = np.array([table.to_base(c) for c in ([-hx, -hy, 0], [-hx, hy, 0], [hx, hy, 0], [hx, -hy, 0])])
+        dr = check_drift(cs, fit.corners, load_rally())
+        lines["session_held"] = line(f"{sp.name}: moved {dr.shift_m * 100:.1f} cm / {max(dr.tilt_deg, dr.yaw_deg):.2f} deg",
+                                     "the table where the setup found it (drift rule)", dr.ok)
+        if not dr.ok:
+            return d, rig, None, None, None, lines, None
     save_table(d, fit, rig.sensors.joints())
 
     class NoBall:
@@ -859,8 +978,14 @@ def cmd_zone(a) -> int:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for name in ("check", "sensors", "paddle", "glide", "zone"):
+    for name in ("check", "sensors", "setup", "paddle", "glide", "zone"):
         p = sub.add_parser(name)
+        if name in ("glide", "zone"):
+            p.add_argument("--session", default=None, help="the setup's session file (or 'latest') in place of this stage's own table fit (that fit then checks it held)")
+        if name == "setup":
+            p.add_argument("--twin-standoff", type=float, default=0.95, help="--twin: where the twin robot was wheeled (m behind the end line)")
+            p.add_argument("--twin-y", type=float, default=0.05, help="--twin: m left of the centre line")
+            p.add_argument("--twin-yaw-deg", type=float, default=-8.0, help="--twin: turned (deg, + = left)")
         p.add_argument("--twin", action="store_true", help="rehearse on the twin (Mac): no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
         if name == "sensors":
@@ -874,7 +999,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if getattr(a, "twin", False):
         a.yes = True
-    return {"check": cmd_check, "sensors": cmd_sensors, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
+    return {"check": cmd_check, "sensors": cmd_sensors, "setup": cmd_setup, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
             "zone": cmd_zone}[a.cmd](a)
 
 

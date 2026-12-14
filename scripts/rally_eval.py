@@ -313,7 +313,15 @@ def one_seed_lowcap(args):
         # pose the planner uses is re-solved by the waist-coupled IK and checked by the gate / check_plan with it
         from roplay.rally.natural import WaistTurn
 
-        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r)).install()
+        wl = {}
+        if a.get("waist_limits") == "vendor":  # 12-13: the waist's vendor speed / acceleration + its measured lag
+            from roplay.embodiment.profile import vendor_joint_limits
+            from roplay.rally.natural import WAIST
+
+            lim_w = vendor_joint_limits(tw.robot.profile)[WAIST]
+            wl = {"vmax": float(lim_w.vel_rad_s), "amax": float(lim_w.accel_rad_s2)}
+            tw.robot.use_measured_body_response()  # the torso's 0.15 s command dead time (and the head's)
+        waist = WaistTurn(tw, gain=a["waist"], limit=a.get("waist_limit") or 0.5, q_ref=rp.ready_pose(r), **wl).install()
     if a["ready_dy"]:  # wait sideways of the middle (the arm's joint-space centre of the feed is off its middle)
         q_s = rp.shifted_ready(r, float(r.zones["middle"][1]) + a["ready_dy"])
         if q_s is not None:
@@ -835,6 +843,7 @@ def main():
     ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
     ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
     ap.add_argument("--off-centre", type=float, default=None, help="lowcap mode (P2, twin): meet the ball up to this far (m) off the blade centre in the face plane (default: the centre)")
+    ap.add_argument("--waist-limits", choices=["cap", "vendor"], default="cap", help="--waist (12-13): 'vendor' = the waist command under the vendor waist model's speed / acceleration (1.21 rad/s, 2.0 rad/s^2) with its measured 0.15 s lag; 'cap' = run 5's (the arm's cap per tick only)")
     ap.add_argument("--session-dir", default=None, help="lowcap mode (12-13, twin): run each seed from its self-calibrated state, DIR/cal_s<seed>.json (scripts/rally_setup_eval.py --session-dir): the true placement, the believed table, the setup's stance")
     ap.add_argument("--head", choices=["fixed", "lead"], default=None, help="lowcap mode (12-13, twin): the head stereo's field of view at the head's pose per frame (roplay.rally.head_view); 'fixed' = the head held at --head-yaw, 'lead' = the head tracker (leads the ball with the EKF, the head's measured lag and vendor limits). Default: today's eye with no field of view")
     ap.add_argument("--head-yaw", type=float, default=-0.20, help="--head: the head's yaw at the start / fixed (rad, + = left; the 12-13 session's -0.20)")

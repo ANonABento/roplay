@@ -166,3 +166,23 @@ def test_stereo_tracker_prediction_survives_a_head_turn():
     pred_table = tr.T_cam_table[:3, :3] @ pred_cam + tr.T_cam_table[:3, 3]
     want = p + v * 0.03 + 0.5 * np.array([0, 0, -9.81]) * 0.03 ** 2
     assert np.allclose(pred_table, want, atol=1e-9)
+
+
+def test_play_rally_robot_setup_stage_on_the_twin(tmp_path, monkeypatch):
+    """`play_rally_robot.py setup --twin`: on the spot it passes every line and writes the session file; wheeled off
+    the spot it says where to roll it."""
+    import json
+    import sys
+    from pathlib import Path
+
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
+    import play_rally_robot as prr
+
+    monkeypatch.setattr(prr, "DATA", tmp_path)
+    assert prr.main(["setup", "--twin", "--twin-standoff", "0.764", "--twin-y", "0.30", "--twin-yaw-deg", "0"]) == 0
+    run = sorted(tmp_path.glob("ping_pong/*_setup"))[-1]
+    assert (run / "session_cal.json").exists() and json.loads((run / "summary.json").read_text())["pass"]
+    assert prr.session_path("latest") == run / "session_cal.json"
+    assert prr.main(["setup", "--twin", "--twin-standoff", "0.95", "--twin-y", "0.05", "--twin-yaw-deg", "-8"]) == 1
+    s = json.loads((sorted(tmp_path.glob("ping_pong/*_setup"))[-1] / "summary.json").read_text())
+    assert "roll me" in s["say"] and "left" in s["say"]

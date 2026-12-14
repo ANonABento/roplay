@@ -172,6 +172,7 @@ class TwinSensors:
 
     def head_depth(self):
         p, R = self._paddle()
+        self.r.set_view(self.twin.table, self.joints())  # 12-13: the head may have moved (the setup's looks)
         return self.twin.robot.now(), self.r.render(self.person_xy, ball=self.twin.scene.ball_pos(), paddle=p, paddle_R=R)
 
     def lidar(self, name: str):
