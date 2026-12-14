@@ -433,7 +433,8 @@ class RealG2:
         - no table, or a table top outside profile scene_checks.table_height_m, a near edge outside table_near_x_m,
           or narrower than table_min_size_m (the 12-08 failure class: a clipped / wrong surface);
         - an item whose centre is off the table rectangle by more than item_off_table_m (it would float in the
-          mirror), (an item beyond every arm's reach, arm_reach + reach_margin_m, is only a warning since 12-09: real
+          mirror) -- not an item the session knows is in the bin (`binned_*`, 12-15: it stands in the bin, and
+          blocked every look after the first drop), (an item beyond every arm's reach, arm_reach + reach_margin_m, is only a warning since 12-09: real
           tables hold far items; the planner reach-checks the chosen item);
         - the bin a placeholder (rim narrower than bin_min_opening_m: the eyes' "none seen" stand-in) while one is
           needed: "I can't see the bin" (need_bin=False adopts it, marked absent: `bin_absent`);
@@ -442,6 +443,8 @@ class RealG2:
         - a scene whose robot_start isn't the robot (the base doesn't drive here: RT-51).
         Warnings (logged, kept): the table top / near edge moved more than table_jump_warn_m since the last adopted
         look while the base stood still."""
+        from roplay.sim.scene import is_binned
+
         c, problems, warnings = self.scene_checks, [], []
         bin_absent = None
         tables = getattr(scene.venue, "tables", None) or {}
@@ -462,6 +465,8 @@ class RealG2:
             cy, sy = math.cos(tb.pose.yaw), math.sin(tb.pose.yaw)
             off_m = float(c["item_off_table_m"])
             for it in scene.items:
+                if is_binned(it.name):
+                    continue  # (known to be in the bin: it stands on the bin's floor, not on the table)
                 dx, dy = it.pos[0] - tb.pose.x, it.pos[1] - tb.pose.y
                 u, v = cy * dx + sy * dy, -sy * dx + cy * dy
                 off = max(abs(u) - depth / 2, abs(v) - length / 2)
@@ -486,6 +491,8 @@ class RealG2:
             warnings.append(f"reach not checked ({type(e).__name__}: {e})")
         margin = float(c["reach_margin_m"])
         for it in scene.items if reach else ():
+            if is_binned(it.name):
+                continue  # (in the bin: not a pick)
             p = np.array(it.pos, dtype=float)
             dist = min(float(np.linalg.norm(p - s)) - r for s, r in reach.values())
             if dist > margin:

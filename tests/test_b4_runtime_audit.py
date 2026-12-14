@@ -190,6 +190,70 @@ def test_an_item_beyond_reach_is_a_warning_not_a_refusal(g2):
     assert rep["ok"] and any("beyond the arms' reach" in w for w in rep["warnings"]), rep
 
 
+def _binned_meas(bin_absent: bool = False, name: str = "binned_0"):
+    """12-15 robot day: the demo table with its bin beside the table (off the table's rectangle), and an item the
+    session dropped in it carried into the look as RehearsedSkills._with_binned does (at the bin's centre)."""
+    from roplay.sim.tabletop import ItemMeas, load
+
+    m = load(str(SCENE))
+    if bin_absent:  # the eyes' 'none seen' stand-in (EYE-39)
+        b = m.bin.model_copy(update={"x": 0.0, "y": -1.5, "size": (0.01, 0.01, 0.01), "z": 0.0,
+                                     "fit": {"absent": True, "how": "no bin seen"}})
+    else:  # 15 cm past the table's right edge (y -0.8), on a stand as high as the table
+        b = m.bin.model_copy(update={"x": 0.75, "y": -0.95, "size": (0.2, 0.2, 0.11), "z": 0.78})
+    cube = ItemMeas(name=name, kind="cube", shape="box", dims=[0.05, 0.05, 0.05], x=0.75, y=-0.95, mass=0.1)
+    return m.model_copy(update={"bin": b, "items": list(m.items) + [cube]})
+
+
+def test_an_item_known_in_the_bin_does_not_block_a_look(g2):
+    """12-15: after the first drop every look read 'binned_0 is 15 cm off the table it should stand on' and was
+    refused. An item known to be in the bin stands on the bin's floor: never judged against the table."""
+    from roplay.sim.tabletop import to_scene
+
+    arm, real_g2, gate = g2
+    r = _robot(real_g2, arm)
+    sc = to_scene(_binned_meas())
+    rep = r.check_scene(sc)
+    assert rep["ok"] and not any("binned_0" in p for p in rep["problems"] + rep["warnings"]), rep
+    it = next(i for i in sc.items if i.name == "binned_0")
+    b = sc.venue.bin
+    assert it.pos[2] == pytest.approx(b.z + b.wall + 0.025 + 0.001)  # on the bin's floor, not at the table top
+    r.set_scene(sc)  # adopted as the mirror
+    # the same item, 15 cm off the table, seen by the eyes (not known in the bin): still refused
+    rep = r.check_scene(to_scene(_binned_meas(name="obj_9")))
+    assert not rep["ok"] and "obj_9 is 15 cm off the table it should stand on" in rep["why"], rep
+
+
+def test_an_item_known_in_the_bin_with_no_bin_seen_does_not_block_a_look(g2):
+    """12-15: no bin in the look: the binned item is left out of the look's scene (the session still knows it is in
+    the bin) -- only the bin itself is a question, and only when the job needs one."""
+    from roplay.sim.tabletop import to_scene
+
+    arm, real_g2, gate = g2
+    r = _robot(real_g2, arm)
+    sc = to_scene(_binned_meas(bin_absent=True))
+    assert "binned_0" not in [i.name for i in sc.items] and len(sc.items) == 2
+    rep = r.check_scene(sc, need_bin=False)
+    assert rep["ok"] and rep["bin_absent"], rep
+    rep = r.check_scene(sc, need_bin=True)
+    assert rep["problems"] == ["I can't see the bin"], rep  # (the bin, not binned_0)
+
+
+def test_an_item_known_in_the_bin_never_moves_the_bin_or_a_table_item():
+    """resolve_overlaps fixes the eyes' fits; a binned item is where it was let go, no fit: the bin's wall isn't
+    pulled back for it (straddling the rim), nor is a table item pushed off it."""
+    from roplay.sim.tabletop import ItemMeas, load, resolve_overlaps
+
+    m = load(str(SCENE))
+    b = m.bin
+    rim = ItemMeas(name="binned_0", kind="cube", shape="box", dims=[0.05, 0.05, 0.05], x=b.x, y=b.y + b.size[1] / 2,
+                   mass=0.1)
+    near = ItemMeas(name="binned_1", kind="cube", shape="box", dims=[0.05, 0.05, 0.05], x=0.62, y=-0.15, mass=0.1)
+    out, said = resolve_overlaps(m.model_copy(update={"items": list(m.items) + [rim, near]}))
+    assert (out.bin.x, out.bin.y, out.bin.size) == (b.x, b.y, b.size) and not said, said
+    assert [(i.x, i.y) for i in out.items] == [(i.x, i.y) for i in m.items] + [(rim.x, rim.y), (0.62, -0.15)]
+
+
 def test_a_look_older_than_the_last_motion_or_too_old_is_refused(g2):
     arm, real_g2, gate = g2
     r = _robot(real_g2, arm)

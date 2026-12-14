@@ -26,7 +26,7 @@ import numpy as np
 import yaml
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
-from roplay.sim.scene import Box, Item, Light, RobotErrors, Scene, SensorNoise
+from roplay.sim.scene import Box, Item, Light, RobotErrors, Scene, SensorNoise, is_binned
 from roplay.sim.venue import BIN_WALL, Bin, Pose2D, Station, Table, Venue, bin_half_at
 
 
@@ -372,7 +372,8 @@ def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
     """The bin's wall pulled back off the items it overlaps, and items out of each other (see OVERLAP_SLACK
     above). Returns the changed copy and a line per change (or overlap left as it is). Only items standing on the table where
     the bin stands too are checked against it: the bin's height span overlaps the item's (SIM-22: was "its bottom
-    within 5 cm of the table top", so a bin on a box beside the items was never checked)."""
+    within 5 cm of the table top", so a bin on a box beside the items was never checked). What the session dropped
+    in the bin (binned_*) is no eyes' fit: never moved, and never moves the bin or a table item."""
     out = meas.model_copy(deep=True)
     said: List[str] = []
     b = out.bin
@@ -383,7 +384,7 @@ def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
 
     for _ in range(3):  # a push can make a new overlap with a neighbour: a few passes
         moved = False
-        for it in (i for i in out.items if beside(i)):
+        for it in (i for i in out.items if beside(i) and not is_binned(i.name)):
             poly = _footprint(it.x, it.y, it.yaw, it.shape, it.dims)
             bin_poly = bin_outline(b, _height(it))  # the tub's outline at the item's top (its widest there)
             inside = bool(np.all(_point_in(bin_poly, poly)))
@@ -412,7 +413,7 @@ def resolve_overlaps(meas: TabletopMeas) -> Tuple[TabletopMeas, List[str]]:
                         f"{cut * 1e3:.0f} mm ({it.name} {depth * 1e3:.0f} mm into the "
                         f"{'tub' if b.bottom is not None else 'box'} as seen; the item stays where seen)")
             moved = True
-        items = out.items
+        items = [i for i in out.items if not is_binned(i.name)]  # (binned_*: where it was let go, in the bin: no fit)
         for i in range(len(items)):
             for j in range(i + 1, len(items)):
                 a, c = items[i], items[j]
@@ -486,11 +487,18 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None
                           absent=b.absent),
                   stations={"table": Station(name="table", role="table", stand=Pose2D(x=0.0, y=0.0, yaw=0.0),
                                              table="work")})
+    # What the session already dropped in the bin (binned_*, RehearsedSkills._with_binned) stands on the bin's
+    # floor, not the table (12-15: put at table height beside the table, it read "off the table" and blocked every
+    # later look). With no bin seen it is left out of this look's scene: it is known to be in the bin (the session
+    # keeps it), just not where this look could put it.
+    bin_floor = None if b.absent else b.z + b.wall
+    keep = [i for i in meas.items if not (is_binned(i.name) and bin_floor is None)]
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
-                  friction=i.friction, pos=(i.x, i.y, t.height + _height(i) / 2 + 0.001), yaw=i.yaw,
+                  friction=i.friction, yaw=i.yaw,
+                  pos=(i.x, i.y, (bin_floor if is_binned(i.name) else t.height) + _height(i) / 2 + 0.001),
                   rgba=list(i.rgba), graspable=True, mesh=i.mesh if i.shape == "mesh" else None,
                   roundness=list(i.roundness) if i.shape == "superquadric" else None,
-                  mass_std=i.mass_std, rigidity=_rigidity(i), aka=list(i.aka) if i.aka else None) for i in meas.items]
+                  mass_std=i.mass_std, rigidity=_rigidity(i), aka=list(i.aka) if i.aka else None) for i in keep]
     obstacles = [Box(name=o.name, pos=(o.x, o.y, o.z), size=tuple(o.size)) for o in meas.obstacles]
     return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0), obstacles=obstacles,
                  lights=[Light(pos=(1.0, 0.5, 3.0), diffuse=0.6)], floor_rgb=[0.78, 0.78, 0.76],

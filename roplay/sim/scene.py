@@ -36,6 +36,15 @@ from roplay.skills import load_library
 # Static furniture collides with the robot and with items (same flags as items).
 ENV_CONTYPE, ENV_CONAFF = OBJECT_CONTYPE, OBJECT_CONAFF
 
+# What a session already let go of over the bin (RehearsedSkills._with_binned): carried into each look's scene
+# by name, standing in the bin (on its floor, or on what's in it), never on the table.
+BINNED_PREFIX = "binned_"
+
+
+def is_binned(name: str) -> bool:
+    """An item the session knows is in the bin (not one the eyes saw on the table)."""
+    return str(name).startswith(BINNED_PREFIX)
+
 READY_GRIPPER_LOW_Z = 0.846  # grippers at the ready pose hang down to here; tables stay below
 LOOK_AT_COUNTER = {"idx13_head_joint3": 0.45}  # head tilted ~50 deg down: the table ahead in view
 # Hands at the ready pose (wrist, camera, gripper; robot frame): x range, y range, lowest z.
