@@ -600,6 +600,23 @@ All of this is twin and fake-data work. The robot checks (dead-man from the new 
   32.3 ms; +3 nav tools = +216 tokens, +9.5 ms. **Per extra gesture: 10.4 tokens, 0.45-0.49 ms here, ~2.7 ms on the
   Thor; per extra tool: 72 tokens, 3.2-3.4 ms here, ~18.7 ms on the Thor** (Thor = tokens × 0.26 ms, its measured
   Edge-LLM rate; paid when the prefix is not cached: the session's first turn and after the list changes).
+
+**Done 12-14 (chain step m7, branch `console-v2`; report `~/roplay_agents/console_m7_REPORT.md`):**
+- **M7** `3fc2b5b`: the Cmd-K / Ctrl-K palette (`cmdk` 1.1.1, `ui/Palette.tsx`, its own chunk loaded on first open; not a
+  modal: the chrome stays clickable, Esc is still STOP whenever something moves) from a pure action registry
+  (`lib/actions.ts`): pages, settings (each opens its one control), views, safe robot actions (STOP never blocked, PAUSE,
+  LOOK NOW, Clear fault, control) and a danger zone of motion holds (the safety keys' own slots, Start session / Retry,
+  Play a rehearsed skill as a held `skill_play` the bench checks). One keymap table (`lib/keymap.ts`) draws the `?`
+  sheet and is tested for clashes: L = Live (O kept), K = Skills, Robot's log level moved L → V.
+  `console_ui_check --palette` drives it with real key presses.
+- **M8** `3d490df`: task-driven Live (`lib/task.ts`, `lib/layouts.ts`, `pages/operate/Operate.tsx`, `TaskCard.tsx`): talk /
+  pick / gesture layouts set by the task (a voice tool, a skill play, the session's scenario; idle = the next
+  session's), a pushed layout held 6 s, pinnable (shown as pinned, with what the task would show); the task card with a
+  sticky refusal card (until this page's next command or Dismiss); refused / failed voice tools are refusal events
+  (`console/taskdesk.py`, source `tool`); the camera strip asks only for the layout's cameras; Live is `#live`.
+  `console_ui_check --live` with `fake_live`.
+- Not yet: arm `last_refused` and the rehearsal explain as spine events (they show on the pick card only), the gesture
+  card's way in / clip / way out (no phase data in `skill_progress`), nav and rally layouts (M10, M11).
 - Not yet: skill sets enforced in the table / counter / rally sessions (only the social session reads them), places in
   the drawer (the session knows its map only once it runs), the twin-run preview at the session's speed in the drawer
   (it plays the saved tape), the robot-day checks.
