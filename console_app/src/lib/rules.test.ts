@@ -123,9 +123,9 @@ describe('driving the base', () => {
   })
 })
 
-import { escStops, HOLD, pauseOn, primaryAction, secondaryActions, stopLabel, type ChromeState } from './rules'
+import { escStops, HOLD, KEY, LABEL, OFF_LABEL, pauseOn, primaryAction, slotButton, stopLabel } from './rules'
 
-describe('v2 chrome: one primary action per state (plan e3)', () => {
+describe('the primary action per state (what Start session / Retry / G read; plan e3)', () => {
   const P = (gate: Gate, extra: Partial<SafetyState['session']> = {}, lost = false, fault = false) => primaryAction({ ...S(gate, extra, lost), fault })
   it('the table', () => {
     expect(P(undefined).label).toBe('Connecting…')
@@ -158,23 +158,59 @@ describe('v2 chrome: one primary action per state (plan e3)', () => {
       expect(!!p.hold).toBe(!!HOLD[MODE[p.id]])
     }
   })
-  it('the plain gate START shows beside Start session (a script run), same slot / hold as Space, and nowhere else', () => {
-    const s = S(['start', 'x'])
-    const [q, ...rest] = secondaryActions(s)
-    expect(rest).toEqual([])
-    expect(q).toMatchObject({ id: 'start', label: 'START', key: 'Space', slot: 'A', hold: true })
-    expect(slotMode(s, q.slot!)).toBe('start')
-    expect(HOLD.start).toBe(true)
-    expect(secondaryActions(S(['start', 'x'], { state: 'ended' })).map(x => x.id)).toEqual(['start'])
-    const not: ChromeState[] = [S(undefined), S(['start', 'x'], {}, true), S(null), S(['stop', 'x']), S(['pause', 'x']),
-      S(['start', 'x'], { homing: 'driving to the start pose' }), S(['start', 'x'], { live: true, state: 'live' }),
-      S(['start', 'x'], { live: true, state: 'ready' }), S(['start', 'x'], { state: 'starting' }), S(['start', 'x'], { state: 'error' }),
-      S(['start', 'x'], { busy: 'ending' }), { ...S(['start', 'x']), fault: true }]
-    for (const t of not) expect(secondaryActions(t)).toEqual([])
-  })
   it('never two primaries:no state offers PAUSE as primary while the gate is closed', () => {
     for (const k of ['start', 'pause', 'stop']) expect(primaryAction(S([k, 'x'], { live: true })).id).not.toBe('pause')
   })
+})
+
+describe('the chrome safety bar: the old three buttons (user 12-15) plus STOP', () => {
+  const bar = (s: SafetyState) => (['A', 'B', 'C'] as Slot[]).map(x => slotButton(s, x))
+  const labels = (s: SafetyState) => bar(s).map(b => (b.off ? '(' + b.label + ')' : b.label) + (b.hold ? ' hold' : ''))
+  it('keys: Space, R, E', () => {
+    expect(bar(S(['start', 'x'])).map(b => b.key)).toEqual(['Space', 'R', 'E'])
+    expect(KEY).toEqual({ A: 'Space', B: 'R', C: 'E' })
+  })
+  it('START (no session): START hold, RESET hold, END SESSION greyed', () => {
+    expect(labels(S(['start', 'x']))).toEqual(['START hold', 'RESET hold', '(END SESSION)'])
+    expect(labels(S(['start', 'x'], { live: true, state: 'live' }))).toEqual(['START hold', 'RESET hold', 'END SESSION hold'])
+  })
+  it('READY (session loaded, gate at START): START turns GO (hold)', () => {
+    expect(labels(S(['start', 'x'], { live: true, state: 'ready' }))).toEqual(['GO hold', 'RESET hold', 'END SESSION hold'])
+  })
+  it('MOVING / IDLE: PAUSE tap, RESET greyed (PAUSE first), END SESSION hold', () => {
+    expect(labels(S(null, { live: true, state: 'live' }))).toEqual(['PAUSE', '(RESET)', 'END SESSION hold'])
+    expect(labels(S(null))).toEqual(['PAUSE', '(RESET)', '(END SESSION)'])  // a script run: no session to end
+  })
+  it('PAUSED: RESUME hold, RESET hold, END SESSION hold', () => {
+    expect(labels(S(['pause', 'x'], { live: true }))).toEqual(['RESUME hold', 'RESET hold', 'END SESSION hold'])
+  })
+  it('STOPPED: the first button greyed, RESET hold, END SESSION hold', () => {
+    expect(labels(S(['stop', 'x'], { live: true }))).toEqual(['(PAUSE)', 'RESET hold', 'END SESSION hold'])
+  })
+  it('RESETTING: PAUSE tap, RESET greyed', () => {
+    expect(labels(S(null, { live: true, homing: 'driving the arms to' }))).toEqual(['PAUSE', '(RESET)', 'END SESSION hold'])
+  })
+  it('STARTING: only STOP (a tap, on the third button)', () => {
+    expect(labels(S(['start', 'x'], { live: true, busy: 'starting', state: 'starting' }))).toEqual(['(PAUSE)', '(RESET)', 'STOP'])
+  })
+  it('link lost / not heard yet: all three greyed (the red STOP is never disabled)', () => {
+    expect(bar(S(null, { live: true }, true)).every(b => b.off)).toBe(true)
+    expect(bar(S(undefined)).every(b => b.off)).toBe(true)
+    expect(stopLabel(S(null, {}, true))).toBe('LINK LOST')
+  })
+  it('a button is exactly its key: the same slotMode, a hold iff HOLD, its label from LABEL', () => {
+    const states: SafetyState[] = [S(['start', 'x']), S(['start', 'x'], { live: true, state: 'ready' }), S(null, { live: true }), S(['pause', 'x'], { live: true }),
+      S(['stop', 'x']), S(['start', 'x'], { state: 'starting' }), S(null, {}, true)]
+    for (const s of states) for (const x of ['A', 'B', 'C'] as Slot[]) {
+      const b = slotButton(s, x), m = slotMode(s, x)
+      expect(b.mode).toBe(m)
+      expect(b.hold).toBe(!!HOLD[m])
+      expect(b.label).toBe(m === 'off' ? OFF_LABEL[x] : LABEL[m])
+    }
+  })
+})
+
+describe('STOP and Esc', () => {
   it('PAUSE only when something can move; STOP always, its words follow the state', () => {
     expect(pauseOn(S(null))).toBe(true)
     expect(pauseOn(S(['start', 'x']))).toBe(false)

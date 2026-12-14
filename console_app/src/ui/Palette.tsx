@@ -1,6 +1,6 @@
 /* The command palette (Cmd-K / Ctrl-K; plan console_redesign_1213 g4, M7; Linear's command menu, Raycast's danger zone).
    Every page, setting and robot action, from the action registry (lib/actions.ts, pure and tested).
-   - Not a modal: the chrome (STOP, PAUSE, the primary) stays visible and clickable under it, and Esc still means STOP
+   - Not a modal: the chrome (STOP and the three safety buttons) stays visible and clickable under it, and Esc still means STOP
      whenever something moves (chrome.ts, capture phase), then closes the palette.
    - A robot-motion action is a 1 s hold here too: hold Enter, or hold the row. A safety-key action presses that key's own
      slot (safety.ts makeHolds), so it does exactly what the key does; a held command (Start session, Play a skill) is

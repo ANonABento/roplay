@@ -1,10 +1,10 @@
-/* The v2 chrome's glue (plan console_redesign_1213 e1/e3, user 12-13): the live state the rules read, what the primary
-   action does, Start session (one path for the bar, the G key and the Session page), the Esc = STOP key and the
-   Activity key. The rules themselves are pure (rules.ts primaryAction / escStops / pauseOn, tested); the safety keys
+/* The v2 chrome's glue (plan console_redesign_1213 e1/e3, user 12-13): the live state the rules read, Start session
+   (one path for the Session page's Start button and the G key), the Esc = STOP key and the Activity key. Since 12-15
+   the chrome's buttons are the old three safety slots (safety.ts) plus STOP; primaryAction is what Start reads. The rules themselves are pure (rules.ts primaryAction / escStops / pauseOn, tested); the safety keys
    Space / R / E and the holds stay in safety.ts, unchanged. The robot decides every command. */
 import { get, go, set, type State } from './store'
 import { linkLost, send } from './link'
-import { cancelHold, press, setNavAfter } from './safety'
+import { setNavAfter } from './safety'
 import { escStops, primaryAction, type ChromeState, type Primary } from './rules'
 import { goScenario, hasArm, pickedPersona, usePicks } from './picks'
 import { faultActive } from './faults'
@@ -44,15 +44,6 @@ export function startSession() {
   setNavAfter('Operate')
   send(c.cmd as any)
 }
-
-/** The primary button / key, pressed: a hold goes through its key's slot (safety.ts makeHolds), the rest act now. */
-export function primaryDown(p: Primary) {
-  if (p.slot) { press(p.slot); return }
-  if (p.id === 'start_session') startSession()
-  else if (p.id === 'retry') retrySession()
-  else if (p.id === 'clear_fault') toggleFaults(true)  // the fault list with the guided clear (nothing moves)
-}
-export function primaryUp(p: Primary) { if (p.slot) cancelHold(p.slot) }
 
 export const toggleDrawer = (on?: boolean) => set({ drawer: on ?? !get().drawer, ...(on ?? !get().drawer ? { faultsOpen: false } : {}) })
 

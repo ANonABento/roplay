@@ -96,10 +96,22 @@ export function stationBlock(st: Station | undefined, p: Pose2 | null, boot: str
   return null
 }
 
-/* ---- the v2 chrome (plan console_redesign_1213 e3, user 12-13): two always-there buttons, PAUSE (amber, Space) and
-   STOP (red, latched, Esc), plus ONE primary action per state beside them. A primary that is a hold uses the same slot
-   (and so the same makeHolds) as its key: what the button does is always what the key does (tested). Everything else
-   (RESET while paused, END SESSION) stays on its key and in the palette. The robot still decides. */
+/* ---- the chrome's safety bar (user 12-15: "I liked the old pause reset start thing"): the three slot buttons of the
+   table above (A Space, B R, C E), each greyed when 'off', a hold mode filling over 1 s through the same makeHolds as
+   its key, so a button always does what its key does (tested), plus the red latched STOP (Esc). Start session is on
+   the Session page (its Start button, or G); a robot fault opens from the faults chip. The robot still decides. */
+export const KEY: Record<Slot, string> = { A: 'Space', B: 'R', C: 'E' }
+export const OFF_LABEL: Record<Slot, string> = { A: 'PAUSE', B: 'RESET', C: 'END SESSION' }
+export const LABEL: Record<Mode, string> = { off: '', start: 'START', go: 'GO', pause: 'PAUSE', reset: 'RESET', resume: 'RESUME', end: 'END SESSION', stop: 'STOP' }
+export interface SlotButton { slot: Slot; mode: Mode; label: string; key: string; off: boolean; hold: boolean }
+/** What a slot's button shows now: its label (when 'off', greyed, with its resting word), its key, a tap or a hold. */
+export function slotButton(s: SafetyState, slot: Slot): SlotButton {
+  const mode = slotMode(s, slot)
+  return { slot, mode, label: mode === 'off' ? OFF_LABEL[slot] : LABEL[mode], key: KEY[slot], off: mode === 'off', hold: !!HOLD[mode] }
+}
+
+/* ---- the primary action per state (plan console_redesign_1213 e3). Since 12-15 not a chrome button: the Session page's
+   Start button (Start session / Retry from <step>), the G key, the palette and Setup's hints read it. */
 export type PrimaryId = 'none' | 'clear_fault' | 'reset' | 'start_session' | 'retry' | 'go' | 'start' | 'pause' | 'resume'
 export interface Primary { id: PrimaryId; label: string; hint: string; key?: string; slot?: Slot; hold?: boolean }
 export interface ChromeState extends SafetyState { fault?: boolean }
@@ -124,15 +136,7 @@ export function primaryAction(s: ChromeState): Primary {
   return { id: 'start_session', label: 'Start session', key: 'G', hint: 'start the session picked on the Session page' }
 }
 
-/** Secondary actions shown beside the primary (styled as secondary). Today one: at START with no session, the plain gate
- *  START (slot A, the Space hold) beside Start session, for a script run (grip_trials, pick_place --real) that needs the
- *  gate open and no voice session (operators couldn't find it, 12-14). Same slot as the key, so the same makeHolds. */
-export function secondaryActions(s: ChromeState): Primary[] {
-  if (primaryAction(s).id !== 'start_session' || slotMode(s, 'A') !== 'start') return []
-  return [{ id: 'start', label: 'START', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: open the gate for a script run, no voice session (the arms must be at the start pose)' }]
-}
-
-/** A failed step's label, short enough for the primary button ("Robot connection (GDK)" -> "robot connection"). */
+/** A failed step's label, short enough for the Start button ("Robot connection (GDK)" -> "robot connection"). */
 export const RETRY_WORDS = 3
 export function retryWord(label: string): string {
   return label.replace(/\s*\(.*?\)\s*/g, ' ').trim().split(/\s+/).slice(0, RETRY_WORDS).join(' ').toLowerCase()

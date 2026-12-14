@@ -14,12 +14,9 @@
 import { get, set, useStore, go, now } from './store'
 import { linkLost, send } from './link'
 
-import { HOLD, makeHolds, slotMode as rulesSlotMode, type Mode, type Slot } from './rules'
-export { HOLD, type Mode, type Slot }
+import { HOLD, KEY, LABEL, OFF_LABEL, makeHolds, slotMode as rulesSlotMode, type Mode, type Slot } from './rules'
+export { HOLD, KEY, LABEL, OFF_LABEL, type Mode, type Slot }
 export const SLOTS: Slot[] = ['A', 'B', 'C']
-export const KEY: Record<Slot, string> = { A: 'Space', B: 'R', C: 'E' }
-export const OFF_LABEL: Record<Slot, string> = { A: 'PAUSE', B: 'RESET', C: 'END SESSION' }
-export const LABEL: Record<Mode, string> = { off: '', start: 'START', go: 'GO', pause: 'PAUSE', reset: 'RESET', resume: 'RESUME', end: 'END SESSION', stop: 'STOP' }
 
 export function slotMode(slot: Slot): Mode {
   const { gate, session } = get()

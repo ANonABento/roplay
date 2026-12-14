@@ -1,6 +1,7 @@
 /* The v2 chrome (plan console_redesign_1213 e1, user 12-13), on every page and never covered:
-     [STOP Esc] [PAUSE Space] [one primary action]  state line · since | health | owner | control & dead-man | REAL/TWIN
-   then the page tabs and Activity. Calm dark grey (ISA-101): red only for stopped / fault, amber only for paused /
+     [STOP Esc] [A Space] [B R] [C E]  state line · since | faults | health | owner | control & dead-man | REAL/TWIN
+   (A / B / C: the old three-button safety bar, rules.ts slotMode, restored 12-15: START / GO / PAUSE / RESUME, RESET,
+   END SESSION / STOP), then the page tabs and Activity. Calm dark grey (ISA-101): red only for stopped / fault, amber only for paused /
    warn; REAL is violet, a colour no state uses (user: red mixes up with stop). Text panels redraw at most 10 Hz
    (TEXT_HZ); the safety buttons redraw on the store change that moves them. */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -8,9 +9,9 @@ import * as Popover from '@radix-ui/react-popover'
 import { useShallow } from 'zustand/react/shallow'
 import { get, go, goTo, useStore, type State } from '../lib/store'
 import { send } from '../lib/link'
-import { press, stateLine } from '../lib/safety'
-import { pauseOn, secondaryActions, stopLabel, type Primary } from '../lib/rules'
-import { chromeState, primaryDown, primaryNow, primaryUp, robotFault, toggleDrawer } from '../lib/chrome'
+import { buttonTitle, cancelHold, press, SLOTS, stateLine } from '../lib/safety'
+import { slotButton, stopLabel, type Slot } from '../lib/rules'
+import { chromeState, robotFault, toggleDrawer, toggleFaults } from '../lib/chrome'
 import { statusItems, worst, type Item } from '../lib/status'
 import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toasts, type Ev, type EventKind, type Fix } from '../lib/events'
 import { actedSince, shownAsSticky, stickyHost } from '../lib/task'
@@ -42,34 +43,32 @@ export function StopButton() {
     <span className="cx-sq">■</span>{label}<kbd>Esc</kbd></button>
 }
 
-export function PauseButton() {
+/** One of the three safety buttons (rules.ts slotMode / slotButton): greyed when off, a hold fills over 1 s. It goes
+ *  through its key's own slot (safety.ts makeHolds), so it does exactly what Space / R / E does. */
+export function SlotButton({ slot }: { slot: Slot }) {
   useSafety()
-  const on = pauseOn(chromeState()), paused = !!get().gate && get().gate![0] === 'pause'
-  return <button className={'cx-pause hit' + (on ? ' live' : '') + (paused ? ' on' : '')} aria-disabled={!on}
-    title={on ? 'PAUSE (Space): the arms hold their pose; hold Space to resume' : paused ? 'Paused: hold Space (or the primary button) to resume' : 'Nothing is moving: nothing to pause'}
-    onPointerDown={e => { if (e.button || !on) return; press('A') }}>❚❚ {paused ? 'PAUSED' : 'PAUSE'}<kbd>Space</kbd></button>
-}
-
-/** The one primary action for this state (rules.ts primaryAction). When it is PAUSE, the PAUSE button is it. */
-export function PrimaryButton() {
-  useSafety()
-  const p = primaryNow(), holding = useStore(s => s.holding)
-  if (p.id === 'pause') return <span className="cx-pri cx-pri-none" title={p.hint}>↑ PAUSE is the action now</span>
-  if (p.id === 'none') return <span className="cx-pri cx-pri-none" title={p.hint}>{p.label}</span>
-  const sec = secondaryActions(chromeState())  // (the plain gate START beside Start session: same slot A hold as Space)
-  return <>
-    <ActionButton p={p} holding={!!(p.slot && holding[p.slot])} cls={'cx-pri' + (p.id === 'clear_fault' ? ' fault' : '')} data={{ 'data-primary': p.id }} />
-    {sec.map(q => <ActionButton key={q.id} p={q} holding={!!(q.slot && holding[q.slot])} cls="cx-pri cx-sec" data={{ 'data-secondary': q.id }} />)}
-  </>
-}
-
-function ActionButton({ p, holding, cls, data }: { p: Primary; holding: boolean; cls: string; data: Record<string, string> }) {
-  return <button className={cls + ' hit' + (p.hold ? ' hold' : '') + (holding ? ' holding' : '')}
-    {...data} title={(p.hold ? 'Hold 1 s: ' : '') + p.hint + (p.key ? ` (${p.hold ? 'hold ' : ''}${p.key})` : '')}
-    onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); primaryDown(p) }}
-    onPointerUp={() => primaryUp(p)} onPointerCancel={() => primaryUp(p)} onContextMenu={e => e.preventDefault()}
+  const holding = useStore(s => s.holding[slot])
+  const b = slotButton(chromeState(), slot)
+  return <button className={`cx-slot cx-slot${slot} hit${b.hold ? ' hold' : ''}${holding ? ' holding' : ''}`} data-slot={slot} data-mode={b.mode}
+    disabled={b.off} title={b.off ? `${b.label} (${b.key}): not now` : buttonTitle(b.mode)}
+    onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); press(slot) }}
+    onPointerUp={() => cancelHold(slot)} onPointerCancel={() => cancelHold(slot)} onContextMenu={e => e.preventDefault()}
     onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}>
-    <span className="cx-fill" /><span className="cx-t">{p.label}</span>{p.key && <kbd>{p.key}</kbd>}</button>
+    <span className="cx-fill" /><span className="cx-t">{b.label}</span><kbd>{b.key}</kbd></button>
+}
+
+/** The old safety bar (user 12-15): A (Space) START / GO / PAUSE / RESUME, B (R) RESET, C (E) END SESSION / STOP. */
+export function SlotButtons() {
+  return <>{SLOTS.map(s => <SlotButton key={s} slot={s} />)}</>
+}
+
+/** While the robot reports a fault: a small link to the fault list and its guided clear (nothing moves). Was the
+ *  "Clear fault" primary button before 12-15; the faults chip opens the same list. */
+export function FaultLink() {
+  useSafety()
+  if (!robotFault(get())) return null
+  return <button className="cx-faultlink hit" data-chip="clear-fault" title="The robot reports a fault: open the fault list and its guided Clear fault (nothing moves)"
+    onClick={() => toggleFaults(true)}>▲ Clear fault</button>
 }
 
 /** The gate's state, its reason and how long: health issues are NOT here (they have their own chip). */
@@ -82,7 +81,7 @@ export function StateLine() {
   const fault = k0 === 'start' && robotFault(get())
   // the gate open and no arm job, but the base is on its way to a place (the server's owner: nav): MOVING, not IDLE
   const owner = useStore(s => s.owner), moving = k0 === 'open' && line.text === 'IDLE' && owner?.kind === 'nav'  // (a live session idles: not moving)
-  const { shape, text, title } = fault ? { shape: '▲', text: 'NOT READY · a robot fault: Clear fault first', title: 'The gate is at START, but the robot reports a fault: Clear fault (the primary), then RESET / Start' }
+  const { shape, text, title } = fault ? { shape: '▲', text: 'NOT READY · a robot fault: Clear fault first', title: 'The gate is at START, but the robot reports a fault: Clear fault (the ▲ Clear fault link or the faults chip), then RESET / START' }
     : moving ? { ...line, text: 'MOVING · ' + owner!.label, title: 'The gate is open and ' + owner!.label + ' moves the robot (the owner chip): PAUSE (Space) holds it' } : line
   const i = text.indexOf(' · '), head = i < 0 ? text : text.slice(0, i), why = i < 0 ? '' : text.slice(i + 3)
   const k = fault ? 'stop' : k0

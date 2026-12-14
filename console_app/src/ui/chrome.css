@@ -13,22 +13,24 @@
 
 /* row 1: safety, then state, then the chips */
 .cx-r1{height:52px;display:flex;align-items:center;gap:8px;padding:0 12px;min-width:0;overflow:hidden}
-.cx-stop,.cx-pause,.cx-pri{height:40px;padding:0 14px;border-radius:var(--cx-r);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex:none;
+.cx-stop,.cx-slot{height:40px;padding:0 14px;border-radius:var(--cx-r);font-weight:700;font-size:15px;display:flex;align-items:center;gap:8px;flex:none;
   user-select:none;-webkit-user-select:none;touch-action:manipulation;position:relative;overflow:hidden}
 .cx-stop{background:var(--cx-stop);color:#fff;border:2px solid var(--cx-stop);min-width:128px;justify-content:center}
 .cx-stop.on{box-shadow:0 0 0 3px var(--cx-stopBg) inset}
 .cx-sq{font-size:13px}
-.cx-pause{background:var(--cx-panel);color:var(--cx-faint);border:2px solid var(--cx-line);min-width:116px;justify-content:center;cursor:default}
-.cx-pause.live{background:var(--cx-pause);border-color:var(--cx-pause);color:#1c1a16;cursor:pointer}
-.cx-pause.on{background:var(--cx-pauseBg);border-color:var(--cx-pause);color:var(--cx-pause)}
-.cx-pri{background:var(--cx-ink);color:#16181b;border:2px solid var(--cx-ink);min-width:176px;justify-content:center}
-.cx-pri.cx-sec{background:var(--cx-panel);color:var(--cx-ink);border-color:var(--cx-line);min-width:116px}
-.cx-pri.cx-sec .cx-fill{background:rgba(255,255,255,.14)}
-.cx-pri.fault{background:var(--cx-stopBg);border-color:var(--cx-stop);color:#fff}
-.cx-pri .cx-t,.cx-pri kbd{position:relative}
+/* the three safety buttons (A Space, B R, C E; rules.ts slotMode): greyed when off; a hold fills over 1 s */
+.cx-slot{background:var(--cx-panel);color:var(--cx-ink);border:2px solid var(--cx-line);min-width:116px;justify-content:center;cursor:pointer}
+.cx-slotC{min-width:150px}
+.cx-slot[data-mode=pause]{background:var(--cx-pause);border-color:var(--cx-pause);color:#1c1a16}
+.cx-slot[data-mode=start],.cx-slot[data-mode=go],.cx-slot[data-mode=resume]{background:var(--cx-ink);border-color:var(--cx-ink);color:#16181b}
+.cx-slot[data-mode=stop]{background:var(--cx-stopBg);border-color:var(--cx-stop);color:#fff}
+.cx-slot:disabled{background:none;border-color:var(--cx-line);color:var(--cx-faint);cursor:default;opacity:.6}
+.cx-slot .cx-t,.cx-slot kbd{position:relative}
 .cx-fill{position:absolute;inset:0;background:rgba(0,0,0,.22);transform:scaleX(0);transform-origin:left}
-.cx-pri.holding .cx-fill{transition:transform 1s linear;transform:scaleX(1)}
-.cx-pri-none{background:none;border:1px dashed var(--cx-line);color:var(--cx-mute);font-weight:500;font-size:13px;cursor:default}
+.cx-slot[data-mode=reset] .cx-fill,.cx-slot[data-mode=end] .cx-fill{background:rgba(255,255,255,.16)}
+.cx-slot.holding .cx-fill{transition:transform 1s linear;transform:scaleX(1)}
+.cx-faultlink{height:28px;padding:0 10px;border-radius:var(--cx-r);border:1px solid var(--cx-stop);background:var(--cx-stopBg);color:#fff;
+  font-weight:600;font-size:12px;flex:none;cursor:pointer}
 .cx-sep{width:1px;height:28px;background:var(--cx-line);flex:none;margin:0 2px}
 .cx-state{display:flex;align-items:center;gap:8px;min-width:120px;flex:1 1 200px;height:40px;padding:0 10px;border-radius:var(--cx-r);background:var(--cx-panel)}
 .cx-state.k-stop{background:var(--cx-stopBg)}.cx-state.k-pause{background:var(--cx-pauseBg)}

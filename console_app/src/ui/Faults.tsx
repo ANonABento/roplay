@@ -134,6 +134,6 @@ function ClearSteps({ run }: { run: ClearRun }) {
       {st.read && <span className="cx-clr-d">read back: {st.read.length ? st.read.map(f => f.text).join('; ') : 'no fault'}</span>}
     </div>)}
     {r && <div className={'cx-clr-res ' + (r.ok ? 'ok' : 'no')}>{r.ok ? '✓ ' : '✗ '}{r.why}
-      {r.ok && <span className="cx-note"> The primary action is now Reset to start pose (hold R).</span>}</div>}
+      {r.ok && <span className="cx-note"> Next: RESET to the start pose (hold R).</span>}</div>}
   </div>
 }

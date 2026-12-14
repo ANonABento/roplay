@@ -1,13 +1,13 @@
 /* Session (was Setup; plan console_redesign_1213 f2, M5; user 12-13 Q13): one path from nothing to Ready, as four steps
    -- ① Robot ready, ② What & who, ③ Runs with, ④ Start -- each row with what is wrong and its fix as a button (Q15:
    "Fix all safe items" runs the fixes that move nothing). The scenario and the persona open as side sheets beside the
-   steps, so changing them never leaves the path. Start itself is the chrome's one primary action (Start session, G;
-   after a failed start: Retry from the failed step), never a second button here (g3: one primary per screen). The
+   steps, so changing them never leaves the path. Start itself is step ④'s button here (Start session, G; after a failed
+   start: Retry from the failed step); since 12-15 the chrome has only the old safety buttons and STOP. The
    rows and fixes are pure (lib/session.ts, tested); the robot decides every command. */
 import { useEffect, useState } from 'react'
 import { send } from '../../lib/link'
 import { cancelHold, press } from '../../lib/safety'
-import { primaryNow, startSession, toggleFaults } from '../../lib/chrome'
+import { primaryNow, retrySession, startCmd, startSession, toggleFaults } from '../../lib/chrome'
 import { get, goTo, robotToLocal, set, useStore } from '../../lib/store'
 import { goMode, goScenario, hasArm, pickedPersona, picks, short, usePicks, type Tab } from '../../lib/picks'
 import { onKey } from '../../lib/safety'
@@ -78,9 +78,13 @@ function StartFoot({ s }: { s: ReturnType<typeof useStore.getState> }) {
   const attempts = (m.attempts as any[] | undefined) || []
   return <div className="ss-foot">
     {st === 'error' && <div className="ss-say bad">
-      <b>{m.error?.label}</b>: {m.error?.why}. Fix that, then <b>{p.label}</b> (top left{p.key ? ', ' + p.key : ''}): the steps that still hold are kept.
+      <b>{m.error?.label}</b>: {m.error?.why}. Fix that, then <b>{p.label}</b>{p.key ? ` (${p.key})` : ''}: the steps that still hold are kept.
+      {p.id === 'retry' && <button className="btn ss-fix hit" data-act="retry" onClick={() => retrySession()} title={p.hint}>{p.label} <kbd>G</kbd></button>}
       <button className="btn ss-fix hit" onClick={() => startSession()} title="Start again from the first step with the picks above (not a retry)">Start over</button></div>}
-    {(st === 'off' || st === 'ended') && <div className="ss-say">Press <b>{p.label}</b> (top left{p.key ? ', ' + p.key : ''}). It resets the arms to the start pose, then starts the voice muted; GO when Ready.</div>}
+    {(st === 'off' || st === 'ended') && <div className="ss-say">
+      {p.id === 'start_session' && <button className="btn ss-fix hit" data-act="start-session" onClick={() => startSession()}
+        title={'why' in startCmd(s) ? (startCmd(s) as { why: string }).why : p.hint}>Start session <kbd>G</kbd></button>}
+      {' '}It resets the arms to the start pose, then starts the voice muted; GO (hold Space) when Ready.</div>}
     {st === 'live' && <div className="ss-say">Live: {m.persona} · {m.scenario_name || m.scenario}{m.arm ? ' · arm ' + m.arm : ''} since {new Date(robotToLocal(m.since || 0)).toTimeString().slice(0, 5)}. END SESSION (hold E) to change it.</div>}
     {attempts.length > 0 && <details className="ss-att"><summary>{attempts.length} earlier attempt{attempts.length > 1 ? 's' : ''}</summary>
       {attempts.map(a => <div key={a.attempt}>attempt {a.attempt}: failed at <b>{a.error?.label}</b>: {a.error?.why}</div>)}</details>}
@@ -123,7 +127,7 @@ export function Setup() {
     <div className="screen setscreen">
       <div className="setrow">
         <div className={'ss-col' + (sheet ? ' with-sheet' : '')}>
-          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : locked ? 'a session runs: what it started with is below; END SESSION (hold E) to change it' : block || 'one path: each step, then Start session (top left)'}</span></div>
+          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : locked ? 'a session runs: what it started with is below; END SESSION (hold E) to change it' : block || 'one path: each step, then Start session (step ④, or G)'}</span></div>
           <StepCard st={robot} locked={locked} fold extra={safe.length > 0 && <button className="btn ss-all hit" data-fix="all"
             title={'Runs every fix that moves nothing: ' + safe.map(f => f.label).join(', ') + '. RESET and what a person must do stay separate.'}
             onClick={() => safe.forEach(f => send(f.cmd as any))}>Fix all safe items ({safe.length})</button>} />
