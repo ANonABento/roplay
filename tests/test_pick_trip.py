@@ -285,7 +285,8 @@ def test_a_failing_payload_call_is_logged_and_never_stops_the_pick():
 
 
 def test_the_one_setting():
-    assert PG.setting({}) == {"watch": True, "payload": False, "raw": ""}
+    assert PG.setting({}) == {"watch": True, "payload": True, "raw": ""}  # the default since 12-14 (user)
+    assert PG.setting({PG.ENV: "watch"}) == {"watch": True, "payload": False, "raw": "watch"}
     assert PG.setting({PG.ENV: "payload"})["payload"] and PG.setting({PG.ENV: "payload"})["watch"]
     assert PG.setting({PG.ENV: "off"}) == {"watch": False, "payload": False, "raw": "off"}
     assert "bad" in PG.setting({PG.ENV: "maybe"}) and PG.setting({PG.ENV: "maybe"})["watch"]
@@ -300,7 +301,7 @@ def test_the_gdk_payload_call_needs_its_structs():
     assert port is None and "get_payload" in why
     assert PG.gdk_payload_port(types.SimpleNamespace())[1] == "the GDK Robot has no set_payload"
     said = []
-    assert PG.reset_payload(r, said.append, env={}) is None  # (payload not asked: nothing, not even a line)
+    assert PG.reset_payload(r, said.append, env={PG.ENV: "watch"}) is None  # (payload not asked: nothing, not even a line)
     assert "get_payload" in PG.reset_payload(r, said.append, env={PG.ENV: "payload"}) and not calls and said
 
 
@@ -424,15 +425,16 @@ def test_realg2_payload_asked_without_get_payload_stays_off_and_says_why(trig):
     assert robot.guard.port is None and "get_payload" in robot.pick_trip["payload_off"]
 
 
-def test_realg2_payload_default_off_even_with_the_gdk_call_there(trig, monkeypatch):
+def test_realg2_payload_off_with_watch_even_with_the_gdk_call_there(trig, monkeypatch):
+    """ROPLAY_PICK_TRIP=watch: the watch only, nothing set (the payload is the default since 12-14)."""
     from tests.test_payload_bind import InertiaInfo, PayloadInfo, Server
 
     sv = Server()
     monkeypatch.setattr(sys.modules["agibot_gdk"], "PayloadInfo", PayloadInfo, raising=False)
     monkeypatch.setattr(sys.modules["agibot_gdk"], "InertiaInfo", InertiaInfo, raising=False)
     _, _, make = trig
-    arm, robot = make(set_payload=sv.set_payload, get_payload=sv.get_payload)
-    assert robot.guard.port is None and not sv.sent  # (unset: the watch only)
+    arm, robot = make(env="watch", set_payload=sv.set_payload, get_payload=sv.get_payload)
+    assert robot.guard.port is None and not sv.sent  # (watch: the watch only)
 
 
 def test_realg2_payload_bound_clears_at_start_sets_the_item_in_the_hand_and_clears_at_the_open(trig, monkeypatch):

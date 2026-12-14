@@ -46,8 +46,10 @@ side of the same thing, run by RealG2 (one PickGuard per RealG2):
    (set, read back, clear, read back; nothing moves).
 
 One setting, env ROPLAY_PICK_TRIP (read once per RealG2, loud):
-    unset / "on" / "1"   the trip watch ON, the payload OFF (the default: ON only after the robot check, payload_REPORT)
-    "payload"            the trip watch ON and the payload ON (the GDK call bound 12-13)
+    unset / "payload"    the trip watch ON and the payload ON (the default since 12-14, user: with the effort squeeze
+                         the full can is lifted, and unbound its weight reads as a collision mid-carry; the tap test
+                         -- a real bump mid-carry must still trip -- is first on 12-15)
+    "on" / "1" / "watch" the trip watch ON, the payload OFF (the default until 12-14)
     "off" / "0"          neither (picks as before 12-13)
 Nothing here changes a speed limit or any other safety rule: it only stops (and tells the vendor the hand's load).
 """
@@ -79,13 +81,13 @@ def setting(env: Optional[Dict[str, str]] = None) -> Dict[str, Any]:
     """ROPLAY_PICK_TRIP read: {"watch": bool, "payload": bool (asked for), "raw": str}. A value it doesn't know is
     the default (watch on), said in "bad"."""
     raw = (os.environ if env is None else env).get(ENV, "").strip().lower()
-    if raw in ("", "on", "1", "true", "yes", "watch"):
-        return {"watch": True, "payload": False, "raw": raw}
-    if raw == "payload":
+    if raw in ("", "payload"):
         return {"watch": True, "payload": True, "raw": raw}
+    if raw in ("on", "1", "true", "yes", "watch"):
+        return {"watch": True, "payload": False, "raw": raw}
     if raw in ("off", "0", "false", "no"):
         return {"watch": False, "payload": False, "raw": raw}
-    return {"watch": True, "payload": False, "raw": raw, "bad": f"{ENV}={raw!r} unknown: the default (watch on)"}
+    return {"watch": True, "payload": True, "raw": raw, "bad": f"{ENV}={raw!r} unknown: the default (watch + payload)"}
 
 
 def phase_of(activity: str) -> Tuple[str, str, str]:

@@ -315,7 +315,7 @@ def test_a_restart_while_one_hand_holds_is_repaired_by_the_other_hands_set():
 def test_reset_off_unbound_and_failed_never_raise():
     sv = Server()
     said = []
-    assert PG.reset_payload(sv, said.append, env={}, gdk_module=gdk_module()) is None and not sv.sent
+    assert PG.reset_payload(sv, said.append, env={PG.ENV: "watch"}, gdk_module=gdk_module()) is None and not sv.sent
     assert "no set_payload" in PG.reset_payload(types.SimpleNamespace(), said.append, env={PG.ENV: "payload"})
     sv.rc = 2
     assert PG.reset_payload(sv, said.append, env={PG.ENV: "payload"}, gdk_module=gdk_module()).startswith("failed")
