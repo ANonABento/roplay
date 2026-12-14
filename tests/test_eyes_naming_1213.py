@@ -69,8 +69,11 @@ def test_the_numbers_sit_beside_the_objects_not_on_them():
     u0, v0, u1, v1 = _crop_box(ov, objs)
     k = V.MARK_SIDE / max(u1 - u0, v1 - v0)
     vv, uu = np.nonzero(o.mask[v0:v1, u0:u1])
-    cy, cx = int(vv.mean() * k), int(uu.mean() * k)
-    assert black(on)[cy, cx] and not black(beside)[cy, cx]
+    # the object's own pixels in the picture (scaled like the view), and how many a tag blacks out: some under an
+    # on-the-object tag, none with it beside (a centre-pixel check depended on the font's exact tag size)
+    h, w = black(on).shape
+    yy, xx = np.clip((vv * k).astype(int), 0, h - 1), np.clip((uu * k).astype(int), 0, w - 1)
+    assert black(on)[yy, xx].sum() > 0 and black(beside)[yy, xx].sum() == 0
 
 
 def test_a_vlm_answer_still_maps_to_the_objects_with_the_new_picture():
