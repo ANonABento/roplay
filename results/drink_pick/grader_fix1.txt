@@ -1,0 +1,51 @@
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 0 hothead  PASS  118.5 s sim, 267.0 s wall
+seed 0 rookie   PASS  121.1 s sim, 259.6 s wall
+seed 0 burnout  PASS  118.5 s sim, 270.5 s wall
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 1 hothead  FAIL  205.4 s sim, 339.4 s wall  [other: served] {'served': "tray has ['ginger ale', 'sparkling water'] (want ['ginger ale', 'sparkling water']), slid 15 cm"} 
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 1 rookie   PASS  154.5 s sim, 419.2 s wall
+seed 1 burnout  FAIL  40.4 s sim, 86.3 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 0 cm"} 
+seed 2 hothead  PASS  111.3 s sim, 243.0 s wall
+seed 2 rookie   PASS  121.3 s sim, 257.1 s wall
+seed 2 burnout  PASS  111.3 s sim, 208.2 s wall
+seed 3 hothead  FAIL  30.4 s sim, 56.5 s wall  [crash] {'served': "tray has nothing (want ['ginger ale', 'sparkling water']), slid -0 cm", 'safe': 'servo: a link point moves 2.51 mm in 10 ms (0.251 m/s): exceeds the 0.25 m/s link speed', 'held_fast': 'holds [] s (want 1 under 0.4)', 'persona_clip': 'played []'} SafetyViolation: servo: a link point moves 2.51 mm in 10 ms (0.251 m/s): exceeds the 0.25 m/s link speed
+seed 3 rookie   FAIL  30.4 s sim, 47.7 s wall  [crash] {'served': "tray has nothing (want ['sparkling water']), slid -0 cm", 'shelf': "tipped on the shelf [], put back nothing (want ['ginger ale'])", 'safe': 'servo: a link point moves 2.51 mm in 10 ms (0.251 m/s): exceeds the 0.25 m/s link speed', 'held_fast': 'holds [] s (want 1 under 0.4)', 'persona_clip': 'played []'} SafetyViolation: servo: a link point moves 2.51 mm in 10 ms (0.251 m/s): exceeds the 0.25 m/s link speed
+seed 3 burnout  FAIL  30.4 s sim, 63.4 s wall  [crash] {'served': "tray has nothing (want ['sparkling water']), slid -0 cm", 'shelf': "tipped on the shelf [], put back nothing (want ['ginger ale'])", 'safe': 'servo: a link point moves 2.51 mm in 10 ms (0.251 m/s): exceeds the 0.25 m/s link speed', 'held_fast': 'holds [] s (want 1 under 0.4)', 'persona_clip': 'played []'} SafetyViolation: servo: a link point moves 2.51 mm in 10 ms (0.251 m/s): exceeds the 0.25 m/s link speed
+seed 4 hothead  FAIL  44.0 s sim, 137.2 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 0 cm"} 
+seed 4 rookie   FAIL  44.0 s sim, 110.5 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 0 cm"} 
+seed 4 burnout  FAIL  44.0 s sim, 127.8 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 0 cm"} 
+seed 5 hothead  FAIL  50.1 s sim, 68.2 s wall  [drive_blocked] {'served': "tray has nothing (want ['ginger ale', 'sparkling water']), slid -0 cm"} 
+seed 5 rookie   FAIL  50.1 s sim, 77.3 s wall  [drive_blocked] {'served': "tray has nothing (want ['sparkling water']), slid -0 cm", 'shelf': "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])", 'persona_confirms': "said after the change: 'here you go, enjoy!'"} 
+seed 5 burnout  FAIL  50.1 s sim, 84.7 s wall  [drive_blocked] {'served': "tray has nothing (want ['sparkling water']), slid -0 cm", 'shelf': "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])"} 
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 6 hothead  PASS  110.1 s sim, 161.6 s wall
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 6 rookie   PASS  113.0 s sim, 154.1 s wall
+seed 6 burnout  PASS  110.1 s sim, 141.5 s wall
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 7 hothead  PASS  220.5 s sim, 213.0 s wall
+seed 7 rookie   PASS  150.3 s sim, 176.0 s wall
+seed 7 burnout  FAIL  41.2 s sim, 52.6 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid -0 cm"} 
+seed 8 hothead  FAIL  85.3 s sim, 104.5 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 23 cm"} 
+seed 8 rookie   FAIL  85.3 s sim, 102.0 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 23 cm"} 
+seed 8 burnout  FAIL  85.3 s sim, 90.9 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 23 cm"} 
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+failure log /home/rlwrld-us-01/roplay_data/factory/failures/brain.jsonl not written (AttributeError: 'str' object has no attribute 'get'); further AttributeError errors are not repeated
+seed 9 hothead  FAIL  92.0 s sim, 105.0 s wall  [no_grip] {'served': "tray has nothing (want ['ginger ale', 'sparkling water']), slid 0 cm"} 
+seed 9 rookie   FAIL  92.0 s sim, 94.5 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 0 cm", 'shelf': "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])", 'persona_confirms': "said after the change: 'here you go, enjoy!'"} 
+seed 9 burnout  FAIL  92.0 s sim, 95.8 s wall  [no_grip] {'served': "tray has nothing (want ['sparkling water']), slid 0 cm", 'shelf': "tipped on the shelf [], put back ['sparkling water'] (want ['ginger ale'])"} 
+passed 12/30 = 40% (bar: 80 %)
+   11  no_grip
+    3  crash
+    3  drive_blocked
+    1  other: served
+  hothead  4/10
+  rookie   5/10
+  burnout  3/10

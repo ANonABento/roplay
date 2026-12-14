@@ -12,7 +12,7 @@ What is checkpoint 2's here, on top of the shelf drink session:
 The drive, the arms' carry and the LiDAR dock at the wire shelf are the twin's trip (`trip.go_to_station`, the shelf
 drink's `dock_tucked`); the pick, the carry to the counter and the hand-over the shelf drink's own.
 
-    python -m roplay.runtime.navigation.n9_twin --seeds 0-9 --personas rookie --speeds ceiling,vendor
+    python -m roplay.runtime.navigation.n9_twin --seeds 0-9 --personas rookie --speeds ceiling,vendor [--jobs 10]
 """
 
 from __future__ import annotations
@@ -99,6 +99,10 @@ def run(seed: int, persona: str, speed: str) -> Dict:
             "sim_s": round(s.robot.now(), 1), "wall_s": round(time.time() - t0, 1)}
 
 
+def _run_job(args) -> Dict:
+    return run(*args)
+
+
 def _seeds(text: str) -> List[int]:
     out = []
     for part in text.split(","):
@@ -113,8 +117,16 @@ def main(argv=None) -> int:
     ap.add_argument("--personas", default="rookie")
     ap.add_argument("--speeds", default=",".join(SPEEDS))
     ap.add_argument("--out", default="")
+    ap.add_argument("--jobs", type=int, default=1, help="runs in parallel (processes; each run is single-threaded)")
     a = ap.parse_args(argv)
-    rows = [run(s, p, sp) for sp in a.speeds.split(",") for p in a.personas.split(",") for s in _seeds(a.seeds)]
+    todo = [(s, p, sp) for sp in a.speeds.split(",") for p in a.personas.split(",") for s in _seeds(a.seeds)]
+    if a.jobs > 1:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(a.jobs) as ex:
+            rows = list(ex.map(_run_job, todo))
+    else:
+        rows = [run(*t) for t in todo]
     summary = {}
     for sp in a.speeds.split(","):
         rs = [r for r in rows if r["speed"] == sp]
