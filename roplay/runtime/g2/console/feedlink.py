@@ -14,7 +14,7 @@ import shlex
 import struct
 import sys
 import time
-from typing import Any, Dict, Optional, Set
+from typing import Any, Callable, Dict, Optional, Set
 
 from roplay.runtime.g2.console.outbox import Outbox
 
@@ -71,6 +71,8 @@ class FeedLink:
         # console v3's compressed depth (made only while a page asks for it): frames, bytes in / out, seconds spent
         self.z = {"frames": 0, "in": 0, "out": 0, "s": 0.0}
         self.pid: Optional[int] = None
+        # called with each health message as it arrives (the console's FaultWatch: pushed, never polled)
+        self.on_health: Optional[Callable[[Dict[str, Any]], None]] = None
 
     # ------------------------------------------------ lifecycle
     def wanted(self) -> bool:
@@ -194,6 +196,11 @@ class FeedLink:
                         await self._send(c, self.names)
                 elif t == "health":
                     self.health = {**m, "at": time.time()}
+                    if self.on_health is not None:
+                        try:
+                            self.on_health(self.health)
+                        except Exception as e:  # noqa: BLE001  (the frames must go on)
+                            log.warning("feed health handler: %r", e)
                 elif t == "power":
                     self.power = {**m, "at": time.time()}
                 elif t == "odom":

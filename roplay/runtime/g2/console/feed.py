@@ -2,6 +2,7 @@
 
     source ~/app/env.sh ~/app && python3 feed.py          # what the console runs
     python3 feed.py --fake [--snap DIR]                   # no GDK (the Mac): moving joints + snapshot JPEGs
+    python3 feed.py --fake --fake-fault "estop:left_arm@2+6,mc=0x0103040000000002@2"   # + injected robot faults
 
 The console starts it while a page is open and stops it after. It only hands over what the GDK
 already holds: joint angles as numbers, camera frames as the GDK's own JPEG bytes, depth as raw
@@ -14,6 +15,7 @@ stdin  (console -> feed), one JSON line per change:
 stdout (feed -> console), messages: <u32 length><u8 kind><payload>
     kind 1  state JSON  {"t":"q","ts":robot s,"q":[joint angles in `names` order]}      (forwarded as is)
     kind 2  other JSON  names / health / power / odom / status                          (read by the console)
+                        health: {"faults": [{id, kind, code, text}], "errors": [...], "estop": {...}} (vendor_faults)
     kind 3  frame       <u8 cam><u64 camera stamp ns><u64 read ns><u16 w><u16 h><u8 enc> + bytes
                         cam 0 head, 1 left wrist, 2 right wrist, 3 head depth, 4/5 head stereo left/right,
                         6/7 front/back LiDAR; enc 0 JPEG, 1 Z16 LE, 2 LiDAR xyz f32 LE in its own frame
@@ -111,6 +113,20 @@ def _rails():
     return tuple(_g2base().RAILS.values())
 
 
+def _vf():
+    """runtime/g2/vendor_faults.py (stdlib only), next to g2base."""
+    _g2base()
+    import vendor_faults
+
+    return vendor_faults
+
+
+def health_msg(faults: list) -> dict:
+    """The health message: the structured faults (the console's FaultWatch) and the old errors / estop fields."""
+    vf = _vf()
+    return {"t": "health", "faults": faults, "errors": vf.errors_of(faults), "estop": vf.estops_of(faults)}
+
+
 def base_readiness(task_state, whole_body, power, errors=None) -> dict:
     """The base row's data: {ready, why, task, chassis_error, rails, plug, pedal_fault (info only)}."""
     return _g2base().readiness(task_state, whole_body, power, errors)
@@ -145,24 +161,12 @@ class GdkSource:
         return names, q
 
     def health(self) -> dict:
+        """The robot's own faults (vendor_faults.read: one structured list; `errors` / `estop` as before for the
+        status rows). Cached topics: ~0.02 ms a call."""
         r = self.robot
-        bad = []
-        m = r.get_motion_control_status()
-        if m.error_code:
-            bad.append(f"motion control {m.error_code} {m.error_msg}".strip())
         w = r.get_whole_body_status()
-        for k, v in w.items():
-            if k.endswith("_error") and v:
-                bad.append(f"{k}={v}")
-        for row in getattr(self, "_rows", ()):
-            if row["error_code"]:
-                bad.append(f"{row['name']} error {row['error_code']}")
-        for e in self.ends:
-            for s in (getattr(self, "_es", {}) or {}).get(e, {}).get("end_states", ()):
-                if s.get("err_code"):
-                    bad.append(f"{e[:-6]} gripper error {s['err_code']}")
-        return {"t": "health", "errors": bad,
-                "estop": {"left_arm": bool(w.get("left_arm_estop")), "right_arm": bool(w.get("right_arm_estop"))}}
+        faults = _vf().read(r.get_motion_control_status(), w, getattr(self, "_rows", ()), getattr(self, "_es", {}) or {})
+        return health_msg(faults)
 
     def power(self) -> dict:
         p = self.robot.get_chassis_power_state()
@@ -269,8 +273,12 @@ class GdkSource:
 class FakeSource:
     """For the Mac: the snapshot pose with the right arm waving, snapshot JPEGs as camera frames."""
 
-    def __init__(self, snap: str):
+    def __init__(self, snap: str, fault_schedule: str = ""):
         self.snap, self.t0 = snap, time.time()
+        vf = _vf()
+        self.vendor = vf.FakeVendor()
+        if self.vendor.load().get("spec") != fault_schedule:  # (a feed restart, to shed odometry, keeps the faults)
+            self.vendor.save({"spec": fault_schedule, "faults": vf.parse_schedule(fault_schedule, self.t0)})
         pose = os.path.join(snap, "..", "pose_tf.json") if not os.path.exists(os.path.join(snap, "pose_tf.json")) \
             else os.path.join(snap, "pose_tf.json")
         try:
@@ -335,6 +343,7 @@ class FakeSource:
         return list(q), list(q.values())
 
     _tr = False
+    vendor = None  # vendor_faults.FakeVendor (set in __init__)
 
     def _traj(self):
         if self._tr is False:
@@ -349,7 +358,9 @@ class FakeSource:
         return self._tr
 
     def health(self):
-        return {"t": "health", "errors": [], "estop": {"left_arm": False, "right_arm": False}}
+        """Faults injected by schedule (--fake-fault / $ROPLAY_FAKE_FAULT, vendor_faults.FakeVendor): a file both
+        this feed and fault_clear.py --fake read, so the fake console's guided clear clears them."""
+        return health_msg(self.vendor.active() if self.vendor else [])
 
     def power(self):
         # ROPLAY_FAKE_PEDAL / ROPLAY_FAKE_PEDAL_FAULT: a pressed / faulted e-stop pedal on the Mac (the status list's view)
@@ -364,8 +375,9 @@ class FakeSource:
         # ROPLAY_FAKE_CONTACT: "off" (the robot after a boot, read 12-12: off, sensitivity 3, checkout 5) or
         # "on:<sensitivity>:<checkout ms>" (what vendor_safety on sets: on:2:10)
         cf = os.environ.get("ROPLAY_FAKE_CONTACT", "off").split(":")
-        contact = {"enabled": cf[0] == "on", "sensitivity": int(cf[1]) if len(cf) > 1 else 3,
-                   "checkout_timeout_ms": int(cf[2]) if len(cf) > 2 else 5, "at": round(time.time(), 1)}
+        contact = (self.vendor.contact() if self.vendor else None) or {"enabled": cf[0] == "on", "sensitivity": int(cf[1]) if len(cf) > 1 else 3,
+                                            "checkout_timeout_ms": int(cf[2]) if len(cf) > 2 else 5}
+        contact["at"] = round(time.time(), 1)  # (contact on / off on the fake console: fault_clear --fake --contact)
         return {"t": "power", "soc": 87.5, "v": 48.6, "a": 3.7, "charging": False, "plug": 0, "contact": contact,
                 "pedal": int(os.environ.get("ROPLAY_FAKE_PEDAL", "0")),
                 "pedal_fault": pf, "bat_c": 31, "board_c": 50, "faults": [],
@@ -501,6 +513,9 @@ def run(src, wants: Wants) -> None:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--fake", action="store_true", help="no GDK: moving joints and snapshot JPEGs")
+    ap.add_argument("--fake-fault", default=os.environ.get("ROPLAY_FAKE_FAULT", ""),
+                    help="--fake: faults to inject, '<id>[=<code>]@<start s>[+<cause s>]', comma separated "
+                         "(vendor_faults.parse_schedule)")
     ap.add_argument("--snap", default=os.path.join(os.path.dirname(os.path.abspath(__file__)),
                                                     "..", "..", "..", "..", "data", "robot", "g2_2026-11-28"))
     a = ap.parse_args(argv)
@@ -511,7 +526,7 @@ def main(argv=None) -> None:
     os.dup2(2, 1)
     sys.stdout = sys.stderr
     try:
-        src = FakeSource(a.snap) if a.fake else GdkSource()
+        src = FakeSource(a.snap, a.fake_fault) if a.fake else GdkSource()
     except Exception as e:  # noqa: BLE001
         jmsg(2, {"t": "status", "msg": "failed", "err": repr(e)[:300]})
         sys.exit(1)

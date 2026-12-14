@@ -45,7 +45,7 @@ from aiohttp import WSMsgType, web
 
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import g2math, motion_gate
-from roplay.runtime.g2.console import events
+from roplay.runtime.g2.console import events, faultdesk
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
@@ -483,6 +483,8 @@ class Console:
         self.beats: Dict[str, float] = {}  # page id -> monotonic time of its last heartbeat (the dead-man chip)
         self.owner: Dict[str, str] = events.owner_of(None, None, False, False)
         self.watched: Optional[Tuple[Any, ...]] = None  # (gate, session state) last seen by watch()
+        # the robot's own faults as alarms (faultdesk.py / faults.py, plan M3): fed by the feed's health as it arrives
+        self.faults = faultdesk.FaultDesk(self)
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
@@ -645,6 +647,7 @@ class Console:
             except Exception as e:  # noqa: BLE001 -- a status read is never a reason to stop the health loop
                 self.last_health["speed"] = {"error": f"{type(e).__name__}: {e}"}
         await self.send_all({"t": "health", **self.last_health})
+        await self.faults.tick()
         if self.clients:  # the dead-man chip: every page's heartbeat age and who has control, once a second
             await self.send_all(self.lease_msg())
         voice = self.last_health["procs"]["voice"]
@@ -1942,12 +1945,15 @@ class Console:
         if self.last_health:
             await self.post(ws, json.dumps({"t": "health", **self.last_health}))
         await self.post(ws, json.dumps(self.session_msg()))
+        await self.post(ws, json.dumps(self.faults.msg(), default=str))
         try:
             await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
+        first = not self.clients
         self.clients.add(ws)
         self.feed.pages = len(self.clients)
+        await self.faults.page_opened(first)  # no page watched until now: what the vendor's log saw meanwhile
         await self.send_all(self.note(f"console connected ({len(self.clients)} open)"))
         if self.lease.holder is None:  # the first page has control (until it closes or another takes it)
             await self.lease_to(ws, forced=False)
@@ -2081,6 +2087,8 @@ class Console:
             return await self.refuse(ws, cmd, why, fix=dict(events.TAKE))
         if cmd in events.LEASED_CMDS and self.lease.holder is None:  # a free lease: the page that commands takes it
             await self.lease_to(ws, forced=False)
+        if cmd in ("fault_ack", "fault_shelve", "fault_unshelve"):  # the fault list (faultdesk.py)
+            return await self.faults.command(ws, m)
         if cmd in ("set", "pose_save", "pose_delete", "words", "station_save", "station_delete", "persona_edit",
                    "persona_copy", "persona_remove", "llm", "llm_test", "say"):
             return await self.setup_cmd(ws, m)

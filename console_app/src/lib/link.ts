@@ -47,6 +47,7 @@ worker.onmessage = e => {
     // the event spine (events.ts): every page sees every refusal, command, state, owner and control change
     case 'event': set({ events: addEvents(get().events, [m]), ...(m.kind === 'owner' ? { owner: m.owner } : {}) }); break
     case 'lease': set({ lease: { holder: m.holder ?? null, pages: m.pages || [] } }); break
+    case 'faults': set({ faults: m }); break  // the robot's faults as alarms (faults.ts)
   }
   tickLost()
 }

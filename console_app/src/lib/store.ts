@@ -3,6 +3,7 @@
 import { create } from 'zustand'
 import type { ArmLive } from './arm'
 import type { Ev, Owner } from './events'
+import type { FaultsMsg } from './faults'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
@@ -53,6 +54,8 @@ export interface State {
   drawer: boolean  // the Activity drawer is open
   robotTab: RobotTab
   settingFocus: string | null  // the setting a chip or a fix pointed at (Robot -> Settings scrolls to it)
+  faults: FaultsMsg | null  // the robot's own faults as alarms (server: faults.py FaultWatch; null: not heard yet)
+  faultsOpen: boolean  // the fault drawer (the faults chip, Clear fault) is open
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
 export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
@@ -77,6 +80,7 @@ export const useStore = create<State>(() => ({
   llmTest: null, saidN: 0, odom: prefs.get('odom', false), lastDrive: null, replay: null, arm: undefined,
   skillProgress: null, skillPlay: null, skillClear: null,
   page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
+  faults: null, faultsOpen: false,
 }))
 export const get = useStore.getState
 export const set = useStore.setState

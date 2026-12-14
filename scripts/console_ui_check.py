@@ -5,6 +5,7 @@
     .venv/bin/python scripts/console_ui_check.py --size 1024x700 --size 1280x720 --size 1440x900
     .venv/bin/python scripts/console_ui_check.py --gates      # the chrome in each gate state (writes its own gate dir)
     .venv/bin/python scripts/console_ui_check.py --settings   # each Running-with chip opens its control (M2)
+    .venv/bin/python scripts/console_ui_check.py --faults     # robot faults: chip, toast, ack, shelve, vendor log (M3)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -325,6 +326,145 @@ async def check_settings(port: int, cdp: int, out: str) -> list:
     return problems
 
 
+FAULT_STATE = r"""(() => ({
+  level: document.querySelector('.cx-faults')?.dataset.level || null,
+  chip: document.querySelector('.cx-faults')?.textContent || '',
+  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || null,
+  rows: [...document.querySelectorAll('.cx-fl-row')].map(r => r.dataset.fault + ' | ' + r.querySelector('.cx-fl-st')?.textContent),
+  toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
+  drawer: !!document.querySelector('.cx-fdrawer'),
+}))()"""
+FAULT_JOINT = "joint:idx21_arm_l_joint1"
+
+
+def vendor_log_fixture(d: str) -> None:
+    """A vendor fault_manager log with one fault line from 10 minutes ago (what the page-open read must list)."""
+    os.makedirs(d, exist_ok=True)
+    t = time.time() - 600
+    stamp = time.strftime("%m%d %H:%M:%S", time.localtime(t)) + ".000001"
+    with open(os.path.join(d, "fault_manager.log.INFO.uicheck"), "w") as f:
+        f.write(f"I{stamp}  4242 fault_manager.cpp:88] idx112_chassis_lwheel_front_joint2 fault code : 15\n")
+
+
+class Cdp:
+    """The one page of a headless Chrome, driven over its debugging socket."""
+
+    def __init__(self, ws, out: str):
+        self.ws, self.out, self.n = ws, out, 0
+
+    async def call(self, method, **params):
+        self.n += 1
+        await self.ws.send_json({"id": self.n, "method": method, "params": params})
+        while True:
+            r = json.loads((await self.ws.receive()).data)
+            if r.get("id") == self.n:
+                return r
+
+    async def ev(self, js):
+        return (await self.call("Runtime.evaluate", expression=js, returnByValue=True))["result"]["result"].get("value")
+
+    async def shot(self, name):
+        r = await self.call("Page.captureScreenshot", format="png")
+        with open(os.path.join(self.out, name + ".png"), "wb") as f:
+            f.write(base64.b64decode(r["result"]["data"]))
+
+    async def click(self, selector_js: str) -> bool:
+        """A real mouse press and release at the middle of the element `selector_js` evaluates to (as a person clicks:
+        pointer capture and all). `hold_s` > 0 keeps it pressed that long."""
+        return await self.press(selector_js, 0.0)
+
+    async def press(self, selector_js: str, hold_s: float) -> bool:
+        r = await self.ev(f"(() => {{ const e = {selector_js}; if (!e) return null; const r = e.getBoundingClientRect(); "
+                          f"return [r.left + r.width / 2, r.top + r.height / 2] }})()")
+        if not r:
+            return False
+        x, y = r
+        await self.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        await self.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=1)
+        if hold_s:
+            await asyncio.sleep(hold_s)
+        await self.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", clickCount=1)
+        return True
+
+    async def until(self, js, ok, timeout: float, step: float = 0.05):
+        """Poll `js` until ok(value): (value, seconds it took) or (last value, None)."""
+        t0 = time.monotonic()
+        v = None
+        while time.monotonic() - t0 < timeout:
+            v = await self.ev(js)
+            if ok(v):
+                return v, time.monotonic() - t0
+            await asyncio.sleep(step)
+        return v, None
+
+
+FAULT_CHIP_S = 1.0  # plan M3: a fault the robot reports is a red chip within 1 s (the feed reports health every 0.5 s)
+
+
+async def check_faults(port: int, cdp: int, out: str) -> list:
+    """M3: the vendor log read on page open; an injected fault -> red chip within FAULT_CHIP_S, toast, primary = Clear
+    fault; acknowledge (steady red), shelve; a fault that comes and goes stays listed as gone-not-seen."""
+    from roplay.runtime.g2 import vendor_faults as VF
+
+    problems, vendor = [], VF.FakeVendor()
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#operate")
+            v, _ = await c.until(FAULT_STATE, lambda v: v and v.get("level") == "gone", 8)
+            want(v and v.get("level") == "gone", "the vendor log's fault (no page open then) is listed, gone-not-seen", v)
+            await c.shot(f"faults_log_{w}x{h}")
+            for _ in range(100):  # the fake feed starts with the page and writes a fresh fake robot: inject after that
+                if "spec" in vendor.load():
+                    break
+                await asyncio.sleep(0.1)
+            vendor.add([{"id": FAULT_JOINT, "code": 0xFF57, "at": time.time(), "dur": None}])
+            v, dt = await c.until(FAULT_STATE, lambda v: v and v.get("level") == "alarm", 3)
+            want(dt is not None and dt <= FAULT_CHIP_S, f"red chip within {FAULT_CHIP_S:.0f} s of the fault",
+                 f"{dt if dt is None else round(dt, 2)} s, {v}")
+            await asyncio.sleep(0.3)
+            v = await c.ev(FAULT_STATE)
+            want(any("ROBOT FAULT" in t for t in v.get("toasts") or []), "a fault toast", v.get("toasts"))
+            want(v.get("primary") == "clear_fault", "the primary action is Clear fault", v.get("primary"))
+            await c.shot(f"faults_alarm_{w}x{h}")
+            await c.click("document.querySelector('.cx-pri[data-primary=clear_fault]')")
+            await asyncio.sleep(0.5)
+            v = await c.ev(FAULT_STATE)
+            want(v.get("drawer"), "Clear fault opens the fault list", v.get("rows"))
+            await c.shot(f"faults_drawer_{w}x{h}")
+            await c.ev(f"document.querySelector('.cx-fl-row[data-fault=\"{FAULT_JOINT}\"] .cx-fix').click()")
+            v, _ = await c.until(FAULT_STATE, lambda v: any(r.startswith(FAULT_JOINT) and "ACKED" in r for r in v.get("rows") or []), 2)
+            row = next((r for r in v.get("rows") or [] if r.startswith(FAULT_JOINT)), "")
+            want("ACKED" in row, "acknowledged: steady, still listed while the robot reports it", f"{v.get('level')} {row}")
+            vendor.add([{"id": "gripper:right", "code": 3, "at": time.time(), "dur": 1.0}])  # comes and goes
+            await asyncio.sleep(0.2)
+            vendor.clear(VF.HAL_KINDS, now=time.time() + 1.2)  # (its clear lands after its cause: it goes by itself)
+            v, _ = await c.until(FAULT_STATE, lambda v: any(r.startswith("gripper:right") and "GONE" in r for r in v.get("rows") or []), 4)
+            want(any(r.startswith("gripper:right") and "GONE" in r for r in v.get("rows") or []),
+                 "a fault that came and went stays listed until seen", v.get("rows"))
+            log_row = "[...document.querySelectorAll('.cx-fl-row')].find(r => r.dataset.fault.startsWith('log:'))"
+            await c.click(log_row + "?.querySelector('.cx-link')")
+            await asyncio.sleep(0.2)
+            await c.click(log_row + "?.querySelector('.cx-fix.still')")
+            v, _ = await c.until(FAULT_STATE, lambda v: any(r.startswith("log:") and "SHELVED" in r for r in v.get("rows") or []), 2)
+            want(any(r.startswith("log:") and "SHELVED" in r for r in v.get("rows") or []), "shelve (15 min)", v.get("rows"))
+            await c.shot(f"faults_acked_shelved_{w}x{h}")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#robot/health")
+            v, _ = await c.until("document.querySelectorAll('#faults .cx-fl-row').length", lambda n: (n or 0) >= 2, 8)
+            want((v or 0) >= 2, "Robot -> Health lists the faults", v)
+            await c.shot(f"faults_robot_health_{w}x{h}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -332,6 +472,7 @@ def main() -> int:
     ap.add_argument("--size", action="append", help="WxH, default 1280x720 and 1440x900")
     ap.add_argument("--gates", action="store_true", help="the chrome in each gate state (M1), not every screen")
     ap.add_argument("--settings", action="store_true", help="each Running-with chip opens its control (M2)")
+    ap.add_argument("--faults", action="store_true", help="faults: red chip in 1 s, ack, shelve, the vendor log (M3)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -340,7 +481,10 @@ def main() -> int:
         return 2
     os.makedirs(a.out, exist_ok=True)
     port, cdp, tmp = free_port(), free_port(), tempfile.mkdtemp(prefix="console_ui_")
-    env = {**os.environ, "ROPLAY_GATE_DIR": tmp, "ROPLAY_ARM_STATUS": os.path.join(tmp, "arm_live.json")}  # its own gate:
+    env = {**os.environ, "ROPLAY_GATE_DIR": tmp, "ROPLAY_ARM_STATUS": os.path.join(tmp, "arm_live.json"),  # its own gate:
+           "ROPLAY_VENDOR_LOG_DIR": os.path.join(tmp, "vendor_logs")}  # (and its own vendor logs: --faults writes one)
+    if a.faults:
+        vendor_log_fixture(env["ROPLAY_VENDOR_LOG_DIR"])
     os.environ["ROPLAY_GATE_DIR"] = tmp  # never the robot's or another console's (--gates writes it from here)
     cmd = ["--fake-feed", "--data", tmp, "--log", os.path.join(tmp, "live.log")]
     con = subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd], env=env,
@@ -352,7 +496,7 @@ def main() -> int:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
         problems = asyncio.run(check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
-                               else check(port, cdp, a.page or ["/"], a.out))
+                               else check_faults(port, cdp, a.out) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()
         con.terminate()

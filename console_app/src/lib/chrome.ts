@@ -7,12 +7,16 @@ import { linkLost, send } from './link'
 import { cancelHold, press, setNavAfter } from './safety'
 import { escStops, primaryAction, type ChromeState, type Primary } from './rules'
 import { goScenario, hasArm, pickedPersona, usePicks } from './picks'
+import { faultActive } from './faults'
 
-/** A vendor fault or an arm e-stop in the robot's own report (feed.py health); the fault list itself is M3. */
+/** A fault the robot still reports (the server's FaultWatch, M3: shelved ones too -- shelving only silences); before
+ *  the first fault list arrives, the feed's health as it is. */
 export function robotFault(s: State): boolean {
+  if (s.faults) return faultActive(s.faults)
   const rh = ((s.health.robot || {}) as any).health
   return !!rh && ((rh.errors || []).length > 0 || Object.values(rh.estop || {}).some(Boolean))
 }
+export const toggleFaults = (on?: boolean) => set({ faultsOpen: on ?? !get().faultsOpen, ...(on ?? !get().faultsOpen ? { drawer: false } : {}) })
 
 export function chromeState(s: State = get()): ChromeState {
   return { gate: s.gate, session: s.session, lost: linkLost(), fault: robotFault(s) }
@@ -38,11 +42,11 @@ export function startSession() {
 export function primaryDown(p: Primary) {
   if (p.slot) { press(p.slot); return }
   if (p.id === 'start_session' || p.id === 'retry') startSession()
-  else if (p.id === 'clear_fault') go('System', 'health')
+  else if (p.id === 'clear_fault') toggleFaults(true)  // the fault list with the guided clear (nothing moves)
 }
 export function primaryUp(p: Primary) { if (p.slot) cancelHold(p.slot) }
 
-export const toggleDrawer = (on?: boolean) => set({ drawer: on ?? !get().drawer })
+export const toggleDrawer = (on?: boolean) => set({ drawer: on ?? !get().drawer, ...(on ?? !get().drawer ? { faultsOpen: false } : {}) })
 
 /* Keys the chrome owns. Esc = STOP whenever something moves or may move (capture phase: before any page's Esc),
    and it still closes what is open. ` = Activity. G = Start session (no session running). */
@@ -53,7 +57,7 @@ const typing = (t: EventTarget | null) => {
 addEventListener('keydown', e => {
   if (e.key === 'Escape') {
     if (escStops(chromeState())) send('stop')  // never blocked by a field: STOP only ever makes things safer
-    if (get().drawer) set({ drawer: false })
+    if (get().drawer || get().faultsOpen) set({ drawer: false, faultsOpen: false })
     return
   }
   if (typing(e.target) || e.ctrlKey || e.metaKey || e.altKey || e.repeat) return

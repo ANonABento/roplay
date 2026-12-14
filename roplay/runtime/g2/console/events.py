@@ -11,6 +11,8 @@ kinds and their own fields:
     state     what ("gate" | "session"), was, now, why
     owner     owner {kind, label}, was                   (who moves the robot: owner_of)
     lease     holder, was, by_page, forced               (which page may command: Lease)
+    fault     what, id, text, code, state, by_page        (the robot's own faults: faults.FaultWatch, M3)
+              what: raised / cleared (the robot stopped reporting it) / ack / shelve / unshelve / expired / logged
 
 A fix never moves the robot by itself: `key` names the safety key to hold, `page` a place to open, `cmd` only a
 non-motion command (lease_take). The page draws the button; the server still decides.
@@ -33,7 +35,7 @@ from typing import Any, Callable, Dict, List, Optional
 
 log = logging.getLogger("roplay.console")
 
-KINDS = ("refusal", "command", "state", "owner", "lease")
+KINDS = ("refusal", "command", "state", "owner", "lease", "fault")
 RECENT_N = 200  # events a page is handed when it connects (its Activity drawer's first screen)
 DAY_DIR = "events"  # $ROPLAY_DATA/events/YYYYMMDD.jsonl
 ARG_KEYS = ("key", "value", "persona", "scenario", "arm", "name", "station", "id", "run", "force")  # command args kept
@@ -127,7 +129,9 @@ def owner_of(homing: Optional[str], active: Optional[str], session_live: bool, g
 
 
 # ---- which page may command (Q4: a lease with force-take; STOP and PAUSE from every page)
-FREE_CMDS = frozenset({"hb", "stop", "pause", "end", "lease_take", "lease_release"})  # any page, any time
+# any page, any time (acknowledging or shelving a fault only changes what the pages show, never the robot)
+FREE_CMDS = frozenset({"hb", "stop", "pause", "end", "lease_take", "lease_release", "fault_ack", "fault_shelve",
+                       "fault_unshelve"})
 LEASED_CMDS = frozenset({"start", "go", "resume", "reset", "golive", "drive", "skill_play", "look_now"})  # move or start
 
 

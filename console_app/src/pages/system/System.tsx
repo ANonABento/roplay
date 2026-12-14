@@ -6,6 +6,7 @@ import { statusItems, type Item } from '../../lib/status'
 import { Seg, useTick } from '../../ui/util'
 import { Ramp } from './Ramp'
 import { Settings } from './Settings'
+import { FaultList } from '../../ui/Faults'
 
 const CARDS = ['Link', 'Motion gate', 'Robot data', 'Robot', 'Battery', 'Voice loop', 'LLM', 'Thor GPU', 'Thor CPU 11–13', 'Console cost']
 const hist: Record<string, (number | null)[]> = {}
@@ -76,6 +77,8 @@ function HealthLogs() {
   const rows = model.log.filter(l => lvl === 'all' || l.lvl === 'error' || (lvl === 'warn' && l.lvl === 'warn')).slice(-1500)
   return (
     <>
+      <section className="pane sysfaults" id="faults"><div className="ph"><h2>Robot faults</h2><div className="tools"><span className="hint">ISA-18.2: new · acknowledged · gone but not seen · shelved</span></div></div>
+        <div className="cx-fl-dark"><FaultList /></div></section>
       <Cards />
       <div className="sysrow">
       <section className="pane">

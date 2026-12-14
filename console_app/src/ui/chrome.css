@@ -101,3 +101,32 @@
 .cx-rc:hover{border-color:var(--cx-mute)}
 .cx-rc.l-warn{border-color:var(--cx-pause);color:var(--cx-pause)}.cx-rc.l-bad{border-color:var(--cx-stop);color:#fff;background:var(--cx-stopBg)}
 .cx-r2{align-items:center}.cx-r2>.cx-tab{align-self:stretch}
+
+/* ---- faults (M3, ui/Faults.tsx): red only while a fault is there; flashing only while nobody has acknowledged it */
+.cx-faults{flex:none;max-width:none}
+.cx-fi{font-size:11px}
+.cx-faults.f-nodata{border-style:dashed;color:var(--cx-faint)}
+.cx-faults.f-gone{border-color:var(--cx-pause);color:var(--cx-pause)}
+.cx-faults.f-acked,.cx-faults.f-alarm,.cx-faults.f-loud{border-color:var(--cx-stop);color:#fff;background:var(--cx-stopBg)}
+.cx-faults.f-alarm,.cx-faults.f-loud{animation:cx-flash 1s steps(2,start) infinite}
+.cx-faults.f-loud{border-width:2px;font-weight:700}
+@keyframes cx-flash{50%{background:var(--cx-stop)}}
+@media (prefers-reduced-motion:reduce){.cx-faults.f-alarm,.cx-faults.f-loud{animation:none;outline:2px solid var(--cx-stop)}}
+.cx-toast.k-fault{border-left-color:#d9483e}
+.cx-ev.k-fault{border-left:3px solid #d9483e}
+.cx-fdrawer{width:min(520px,100vw)}
+.cx-fl{font-size:12px;color:#e6e8eb}
+.cx-fl-pad{padding:6px 12px}
+.cx-fl-top{display:flex;align-items:center;gap:8px;justify-content:space-between;padding:6px 12px;border-bottom:1px solid #3a3f46}
+.cx-fl-data{font:11px 'JetBrains Mono',monospace;color:#a3a9b1}.cx-fl-data.nodata{color:#e0a23a}
+.cx-fl-row{padding:8px 12px;border-bottom:1px solid #3a3f46;border-left:4px solid transparent}
+.cx-fl-row.s-unack,.cx-fl-row.s-acked{border-left-color:#d9483e}.cx-fl-row.s-rtn_unack{border-left-color:#e0a23a}
+.cx-fl-row.alarm.s-unack{background:#4a2523}.cx-fl-row.shelved{border-left-style:dashed}
+.cx-fl-l1{display:flex;align-items:baseline;gap:8px;overflow-wrap:anywhere}.cx-fl-l1 b{flex:1;font-weight:600}
+.cx-fl-l1 code{font:11px 'JetBrains Mono',monospace;color:#a3a9b1}
+.cx-fl-st{font:700 10px 'JetBrains Mono',monospace;letter-spacing:.06em;color:#a3a9b1;flex:none}
+.cx-fl-row.s-unack .cx-fl-st,.cx-fl-row.s-acked .cx-fl-st{color:#ff8a80}.cx-fl-row.s-rtn_unack .cx-fl-st{color:#e0a23a}
+.cx-fl-l2{font-size:11px;color:#a3a9b1;margin-top:2px}
+.cx-fl-act{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}
+.cx-fl-hist{padding:6px 12px;color:#a3a9b1}.cx-fl-hist summary{cursor:pointer}.cx-fl-h{padding:2px 0;overflow-wrap:anywhere}
+.cx-fl-dark{background:#26292e;border-radius:4px;flex:1 1 auto;min-height:0;overflow:auto}

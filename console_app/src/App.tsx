@@ -8,6 +8,7 @@ import './lib/chrome'  // the chrome's keys: Esc = STOP, ` = Activity, G = Start
 import { useSessionNav } from './lib/sessionNav'
 import { SessionTag, useBodyState } from './ui/TopBar'
 import { Activity, ActivityButton, ArmBadge, ControlChip, HealthChip, OwnerChip, PauseButton, PrimaryButton, RunningWith, StateLine, StopButton, Toasts } from './ui/Chrome'
+import { FaultDrawer, FaultsChip } from './ui/Faults'
 import './ui/chrome.css'
 import { KeySheet, type KeyGroup } from './ui/KeySheet'
 import { connectWorld, loadRig } from './world/store3'
@@ -45,7 +46,7 @@ function Top({ onKeys }: { onKeys: () => void }) {
       <StopButton /><PauseButton /><PrimaryButton />
       <span className="cx-sep" />
       <StateLine />
-      <HealthChip /><OwnerChip /><ControlChip /><ArmBadge />
+      <FaultsChip /><HealthChip /><OwnerChip /><ControlChip /><ArmBadge />
     </div>
     <div className="cx-r2">
       <nav style={{ display: 'contents' }}>{PAGES.map(p => <button key={p.id} className={'cx-tab hit' + (screen === p.id ? ' on' : '')} title={`${p.hint} (${p.key.toUpperCase()})`} onClick={() => go(p.id)}>{p.label}{p.extra && <p.extra />}</button>)}</nav>
@@ -79,6 +80,6 @@ export function App() {
     <Top onKeys={() => setKeys(v => !v)} />
     <Suspense fallback={<div className="v3main"><div className="wmsg">Loading…</div></div>}><P /></Suspense>
     {keys && <KeySheet groups={KEYS} onClose={() => setKeys(false)} />}
-    <Activity /><Toasts />
+    <Activity /><FaultDrawer /><Toasts />
   </>
 }

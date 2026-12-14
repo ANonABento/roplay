@@ -23,8 +23,9 @@ const TICK_MS = 1000 / TEXT_HZ
 export const RTT_WARN_MS = 150  // as status.ts's Link row
 export const HB_LIVE_MS = 500  // a page whose last heartbeat is older is not keeping the robot alive (the dead-man's 0.5 s)
 
-const CHIP_ELSEWHERE = ['Link', 'Motion gate'], VOICE_ROWS = ['Voice loop', 'Voice board']
-const useSafety = () => useStore(useShallow(s => [s.gate, s.lost, s.session, s.gateSince, s.health.robot]))
+// shown elsewhere: the gate on the state line, the link on the control chip, the robot's own faults on the faults chip (M3)
+const CHIP_ELSEWHERE = ['Link', 'Motion gate', 'Robot'], VOICE_ROWS = ['Voice loop', 'Voice board']
+const useSafety = () => useStore(useShallow(s => [s.gate, s.lost, s.session, s.gateSince, s.health.robot, s.faults]))  // (faults: Clear fault)
 
 export function StopButton() {
   useSafety()
@@ -174,7 +175,7 @@ export function Toasts() {
 }
 
 /* ---- the Activity drawer (`): one feed of refusals, state, owner, control and commands, kept on the robot per day */
-const KIND_WORD: Record<EventKind, string> = { refusal: 'Refusals', state: 'State', owner: 'Owner', lease: 'Control', command: 'Commands' }
+const KIND_WORD: Record<EventKind, string> = { fault: 'Faults', refusal: 'Refusals', state: 'State', owner: 'Owner', lease: 'Control', command: 'Commands' }
 export function Activity() {
   const open = useStore(s => s.drawer), events = useStore(s => s.events), me = useStore(s => s.page)
   const [kinds, setKinds] = useState<Set<EventKind>>(() => new Set(KINDS.filter(k => k !== 'command')))

@@ -3,13 +3,14 @@
    that connects gets the server's recent ones in the hello. Order is the server's seq (a command event is sent beside
    its command, so it can land after that command's refusal). */
 
-export type EventKind = 'refusal' | 'command' | 'state' | 'owner' | 'lease'
+export type EventKind = 'refusal' | 'command' | 'state' | 'owner' | 'lease' | 'fault'
 export interface Fix { label: string; key?: string; cmd?: string; page?: string }
 export interface Owner { kind: string; label: string }
 export interface Ev {
   t: 'event'; kind: EventKind; seq: number; boot: number; at: number
   cmd?: string; why?: string | null; fix?: Fix; source?: string; by_page?: string | null; args?: Record<string, unknown>
   what?: string; was?: any; now?: any; owner?: Owner; holder?: string | null; forced?: boolean
+  id?: string; text?: string; code?: number; state?: string; prio?: string  // a fault (faults.ts)
 }
 
 export const EVENTS_KEPT = 500  // on the page (the day file on the robot keeps them all)
@@ -36,9 +37,11 @@ export function breadcrumbs(list: Ev[], ev: Ev, n = BREADCRUMBS): Ev[] {
   return i < 0 ? [] : list.slice(Math.max(0, i - n), i)
 }
 
-/** Does this event get a toast? Refusals (amber, with the fix) and a page losing control; never the routine ones. */
+/** Does this event get a toast? Refusals (amber, with the fix), a robot fault raised (red), a page losing control; never
+ *  the routine ones. */
 export function toasts(ev: Ev, myPage: string | null): boolean {
   if (ev.kind === 'refusal') return true
+  if (ev.kind === 'fault') return ev.what === 'raised'
   if (ev.kind === 'lease') return !!ev.forced && (ev.was === myPage || ev.holder === myPage)
   return false
 }
@@ -53,17 +56,20 @@ export function describe(ev: Ev, myPage: string | null = null): string {
       ? `gate ${ev.now ? ev.now[0] : 'open'}${ev.now && ev.now[1] ? ' · ' + ev.now[1] : ''}`
       : `session ${ev.was || '?'} → ${ev.now}${ev.why ? ' · ' + ev.why : ''}`
     case 'owner': return `moving the robot: ${ev.owner?.label || 'none'}${ev.was ? ` (was ${ev.was.label})` : ''}`
+    case 'fault': return FAULT_WORD[ev.what || ''] ? `${FAULT_WORD[ev.what || '']}: ${ev.text}${ev.by_page ? ' · ' + who(ev.by_page) : ''}` : `fault ${ev.what}: ${ev.text}`
     case 'lease': return ev.holder ? `${who(ev.holder)} has control${ev.forced ? ` (taken from ${who(ev.was)})` : ''}` : `${who(ev.was)} let go of control`
   }
   return ev.kind
 }
+const FAULT_WORD: Record<string, string> = { raised: 'ROBOT FAULT', cleared: 'fault gone (not yet acknowledged)', ack: 'fault acknowledged',
+  shelve: 'fault shelved', unshelve: 'fault unshelved', expired: 'fault shelve ran out', logged: 'fault in the vendor log (no page was open)' }
 const argText = (a?: Record<string, unknown>) => {
   const xs = Object.entries(a || {}).map(([k, v]) => `${k}=${v}`)
   return xs.length ? ' ' + xs.join(' ') : ''
 }
 
 /** Filter chips in Activity. */
-export const KINDS: EventKind[] = ['refusal', 'state', 'owner', 'lease', 'command']
+export const KINDS: EventKind[] = ['fault', 'refusal', 'state', 'owner', 'lease', 'command']
 export function filterEvents(list: Ev[], kinds: Set<EventKind>, q = ''): Ev[] {
   const s = q.trim().toLowerCase()
   return list.filter(e => kinds.has(e.kind) && (!s || describe(e).toLowerCase().includes(s)))
