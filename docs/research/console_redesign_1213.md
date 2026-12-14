@@ -550,6 +550,18 @@ Every milestone also runs `npm test` and `npm run build` in `console_app/` and `
 
 All of this is twin and fake-data work. The robot checks (dead-man from the new page, a real fault and clear, a real drive) go into the batched robot day (`robot-testing-batched`).
 
+**Done 12-13 (chain step m0, branch `console-v2`; report `~/roplay_agents/console_m0_REPORT.md`):**
+- **M0** `11c4958`: event spine (`console/events.py`): refusal / command / state / owner / lease events to every page,
+  the last 200 in the hello, `$ROPLAY_DATA/events/YYYYMMDD.jsonl` on one writer thread. `refuse()`, START / GO, base
+  DRIVE, bench PLAY / CLEAR and a failed play are on it. Lease with force-take (STOP / PAUSE / END from any page).
+- **M1** `9c1102b`: chrome v2 (`ui/Chrome.tsx`, `ui/chrome.css`, `lib/chrome.ts`, `rules.ts` primaryAction /
+  escStops / pauseOn): STOP (Esc) + PAUSE (Space) + one primary, state line, health / owner / control chips, REAL in
+  violet (remembered), toasts with the fix, Activity drawer (`). System is labelled Robot.
+- **M2** `adbb72c`: Robot → Settings (speed mode, ready_plans, nav_speed, contact read-back, start pose, brain,
+  voice; Setup → Advanced removed) and the Running-with strip; `nav_speed` reaches the session as `$ROPLAY_NAV_SPEED`.
+- Not yet: the other g1 refusal sources (voice tools, arm `last_refused`, rehearsal explain, nav, rally), `seq` on
+  motion commands (g6), the pressed button's inline reason, contact on/off (Q20, needs the robot).
+
 ---
 
 ## (j) Questions for the user
