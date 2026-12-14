@@ -6,6 +6,13 @@ Motion needs the console page open (the dead-man) and START; PAUSE / STOP / the 
 `stop` + Enter is the stop word. **Nothing here has run on the robot.** The twin rehearsed every step on this code
 path (12-14, `pp_robot_REPORT.md`, `pp_returns_REPORT.md` and `docs/ping_pong_mvp_plan.md`).
 
+## Before anything: numba on the Thor (12-14)
+
+The planner's ball flight is compiled with numba; without it the code silently falls back to numpy and plans run ~3x
+slower (Mac, one process: p50 / p90 192 / 240 ms without, 55 / 95 ms with; with the 3-process pool and numba
+17 / 34 ms). Check on the Thor: `python -c "import numba"`; if it fails, `pip install numba` in the robot's venv.
+shadow / returns / rally now refuse to start without it (pass line `planner_compiled`).
+
 ## Decided 12-14 (user): the link-point limit 1.0 -> 1.5 m/s, now in the profile
 
 `configs/robots/agibot_g2_omnipicker.yaml`, `speed_caps.operator_link_speed_m_s: 1.0` -> **`1.5`** (applied 12-14). At 1.5 rad/s the

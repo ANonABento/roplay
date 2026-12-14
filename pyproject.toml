@@ -33,6 +33,7 @@ sim-cpu = [
     "matplotlib>=3.8",  # venue floor plans
     "mink>=1.4",  # arm IK (QP on MuJoCo), same approach as rd-rrc
     "toppra>=0.6.3",  # time-optimal move timing (roplay/motion/timing.py; MIT, sdist: builds with Cython on macOS + aarch64)
+    "numba>=0.60",  # the rally planner's ball flight (roplay/rally/flight_jit.py): optional in code, but without it plans are ~3x slower (Mac 12-14: p50 192 -> 55 ms)
 ]
 sim-gpu = [
     "mujoco-warp",

@@ -1223,6 +1223,14 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    # 12-14: without numba the ball flight falls back to numpy and plans run ~3x slower (Mac: p50 55 -> 192 ms), far
+    # over any plan budget; fail loudly here, before a single swing, instead of as a run of late plans
+    jit_ok = cfg.get("jit_warm_s") is not None
+    lines["planner_compiled"] = line("numba flight model warm" if jit_ok else "numba missing: numpy flight (slow plans)",
+                                     "numba installed (pip install numba)", jit_ok)
+    if not jit_ok:
+        sense.stop()
+        return report(d, lines, cfg)
     if a.residual:  # 12-14 (learn step, opt-in): the GPU-trained stroke residual (roplay.rally.stroke_residual). It only
         # moves the planner's contact target; every stroke it changes is built by the planner and must pass check_plan,
         # else the planner's own stroke is played. Its planning time is inside the plan jobs (R3's plan_ms measures it)
