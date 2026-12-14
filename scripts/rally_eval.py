@@ -392,7 +392,7 @@ def one_seed_lowcap(args):
         from roplay.rally import head_view
 
         hv = head_view.install_view(tw, a["head"], sync_s=float(a.get("head_sync_ms") or 0.0) / 1e3,
-                               lead=a.get("head_lead"), cap=cap)
+                               lead=a.get("head_lead"), cap=cap, vmax=a.get("head_vmax"))
     pred_log = None
     if a.get("pred_log"):  # run 7 (read-only): the predictor's state at every plan + the true ball (roplay.rally.pred_probe)
         from roplay.rally.pred_probe import PredLog
@@ -848,6 +848,7 @@ def main():
     ap.add_argument("--head", choices=["fixed", "lead"], default=None, help="lowcap mode (12-13, twin): the head stereo's field of view at the head's pose per frame (roplay.rally.head_view); 'fixed' = the head held at --head-yaw, 'lead' = the head tracker (leads the ball with the EKF, the head's measured lag and vendor limits). Default: today's eye with no field of view")
     ap.add_argument("--head-yaw", type=float, default=-0.20, help="--head: the head's yaw at the start / fixed (rad, + = left; the 12-13 session's -0.20)")
     ap.add_argument("--head-sync-ms", type=float, default=0.0, help="--head: the camera / joint stamp mismatch (ms) the robot's table-frame ball carries while the head moves (ASSUMED until R0)")
+    ap.add_argument("--head-vmax", type=float, default=None, help="--head lead: the head's speed cap (rad/s; default the vendor head's 2.5 under the arm cap; 0.3 = the robot's head rule today)")
     ap.add_argument("--head-lead", type=float, default=None, help="--head lead: how far ahead the head aims at the ball (s; default the head's dead time 0.105 + the eye's latency)")
     ap.add_argument("--correct-partial", type=float, nargs="+", default=None, help="lowcap mode (P2, twin): a late re-aim refused whole (speed / acceleration / gate) is tried again at these shares of the move, largest first, through the same checks (default: all or nothing)")
     ap.add_argument("--replan-near", type=float, default=None, help="lowcap mode (P2, twin): a re-plan ranks options by score + this x the contact pose's joint change from the current plan's (per 0.3 rad; default 0 = by score)")

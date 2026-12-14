@@ -414,7 +414,8 @@ def head_limits(profile, arm_cap: float) -> Tuple[float, float]:
     return min(float(lim.vel_rad_s), 0.95 * arm_cap), float(lim.accel_rad_s2)
 
 
-def install_view(tw, mode: str, sync_s: float = 0.0, lead: Optional[float] = None, cap: float = 1.5) -> dict:
+def install_view(tw, mode: str, sync_s: float = 0.0, lead: Optional[float] = None, cap: float = 1.5,
+                 vmax: Optional[float] = None) -> dict:
     """rally_eval's hook: the FOV tracker (always), the contact probe, and with mode "lead" the head tracker, which
     starts from (and returns to) the head's pose now. Returns {"fov", "probe", "tracker"}. Install after the planner
     (the probe wraps it)."""
@@ -430,7 +431,8 @@ def install_view(tw, mode: str, sync_s: float = 0.0, lead: Optional[float] = Non
         q_r = rp.ready_pose(tw.rally)
         contact_x = float(tw.table.to_table(tw.kin.fk(q_r)[0])[0])  # the ready blade's x: contacts are near it
         home = dict(zip(HEAD_JOINTS, tw.robot.joint_positions(list(HEAD_JOINTS))))
-        vmax, amax = head_limits(tw.robot.profile, cap)
+        v_lim, amax = head_limits(tw.robot.profile, cap)
+        vmax = v_lim if vmax is None else min(v_lim, float(vmax))  # e.g. 0.3: the robot's head rule today
         lead_s = HEAD_DELAY_PROBE_S + tw.cfg.pipeline_latency_s if lead is None else float(lead)
         out["tracker"] = HeadTracker(tw, fk, home, lead_s, vmax, amax, contact_x).install()
     return out
