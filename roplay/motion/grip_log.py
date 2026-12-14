@@ -41,14 +41,25 @@ class GripLog:
         if self.path and self.path.exists():
             for ln in self.path.read_text().splitlines():
                 try:
-                    self.records.append(json.loads(ln))
+                    self._keep(json.loads(ln))
                 except json.JSONDecodeError:
                     continue
+
+    def _keep(self, rec: Dict) -> None:
+        """Append; a slip that replaces the same pick's "held" (a slip in the carry, after the lift said held:
+        skills.py, `replaces_held`) drops that record, so one attempt counts once."""
+        if rec.get("replaces_held") is not None:
+            for i in range(len(self.records) - 1, -1, -1):
+                r = self.records[i]
+                if r.get("item") == rec.get("item") and r.get("result") == "held" and r.get("t") == rec["replaces_held"]:
+                    del self.records[i]
+                    break
+        self.records.append(rec)
 
     def add(self, **rec) -> Dict:
         rec = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "source": self.source, **rec}
         rec["key"] = grip_key(rec.get("grip", ""))
-        self.records.append(rec)
+        self._keep(rec)
         if self.path:
             try:
                 self.path.parent.mkdir(parents=True, exist_ok=True)

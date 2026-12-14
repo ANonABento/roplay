@@ -70,3 +70,55 @@ def test_planner_only_offers_grips_the_reach_gets_to():
     assert r.stage != "grasp", r.say  # never "couldn't reach the grasp point" after a passing plan
     if r.data.get("tcp_err_m"):
         assert r.data["tcp_err_m"].get("reach", 0.0) == 0.0 and r.data["tcp_err_m"]["grasp"] < 0.006
+
+
+def test_a_carry_slip_replaces_the_picks_held_in_the_file(tmp_path):
+    """12-15: a slip in the carry after the lift said held counts once (as slipped), also read back from the file."""
+    from roplay.motion.grip_log import GripLog
+
+    p = tmp_path / "grips.jsonl"
+    g = GripLog(p, source="robot")
+    h = g.add(item="obj_3", kind="thing", shape="cylinder", grip="r:side25@+50^35~", result="held")
+    g.add(item="obj_3", kind="thing", shape="cylinder", grip="r:side25@+50^35~", result="slipped", replaces_held=h["t"])
+    g.add(item="obj_5", kind="thing", shape="box", grip="r:topa", result="held")
+    for log in (g, GripLog(p, source="robot")):
+        assert [(r["item"], r["result"]) for r in log.records] == [("obj_3", "slipped"), ("obj_5", "held")]
+
+
+def test_the_real_robots_skills_log_grips_to_the_robots_file(tmp_path, monkeypatch):
+    """12-15: pick_place --real kept grip outcomes in memory only; the real robot (sees_truth False) logs to
+    ROPLAY_DATA/a3/grips.jsonl, the twin in memory."""
+    from types import SimpleNamespace
+    from roplay.sim import skills
+
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
+    made = []
+
+    class Probe(skills.SimSkills):
+        def __init__(self, robot):  # only the grip log part of __init__
+            from roplay.motion.grip_log import GripLog, robot_log_path
+            real = not getattr(robot, "sees_truth", True)
+            self.grip_log = GripLog(robot_log_path(), source="robot") if real else GripLog()
+            made.append(self.grip_log)
+
+    import inspect
+    src = inspect.getsource(skills.SimSkills.__init__)
+    assert 'GripLog(robot_log_path(), source="robot") if real else GripLog()' in src  # the line Probe mirrors
+    Probe(SimpleNamespace(sees_truth=False)); Probe(SimpleNamespace(sees_truth=True))
+    assert made[0].path == tmp_path / "a3" / "grips.jsonl" and made[0].source == "robot"
+    assert made[1].path is None
+
+
+def test_backfill_takes_only_trials_whose_fingers_closed():
+    import importlib.util, pathlib
+    spec = importlib.util.spec_from_file_location("bf", pathlib.Path(__file__).parents[1] / "scripts" / "grip_log_backfill.py")
+    bf = importlib.util.module_from_spec(spec); spec.loader.exec_module(bf)
+    rows = [{"k": 0, "item": "obj_3", "grip": "r:side10@+50^23~", "held": True, "shape": "cylinder", "why": "done"},
+            {"k": 1, "item": "obj_3", "grip": "r:topa", "held": None, "shape": "cylinder",
+             "why": "pick failed: Missed obj_3 at lift: it slipped out. Gripper open, arm above the table."},
+            {"k": 2, "item": "obj_7", "grip": "r:side25@+35~", "held": None, "why": ""},  # refused in the twin
+            {"k": 3, "item": "obj_5", "grip": "r:side30@f1~", "why": "MotionStopped: heartbeat lost (0.5 s)"},
+            {"k": 4, "phrase": "the cube", "why": "nothing on the table matches 'the cube'"}]
+    recs = list(bf.records([("/d/grip_trials/20261215_050428/trials.jsonl", rows)]))
+    assert [(r["grip"], r["result"], r["backfill"]) for r in recs] == [
+        ("r:side10@+50^23~", "held", "grip_trials/20261215_050428#0"), ("r:topa", "slipped", "grip_trials/20261215_050428#1")]

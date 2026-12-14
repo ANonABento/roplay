@@ -161,9 +161,13 @@ class SimSkills:
         self.at: Optional[str] = None
         self.held: Optional[Held] = None
         self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
-        from roplay.motion.grip_log import GripLog
+        from roplay.motion.grip_log import GripLog, robot_log_path
 
-        self.grip_log = GripLog()  # every grip tried and how it went (the robot's skills log to a file)
+        # every grip tried and how it went; on the real robot to its grip log (what learn.real_grips ranks grips by).
+        # 12-15: pick_place --real (the grip trials, every real pick since 12-05) kept them in memory only, so the
+        # log held 2 rows and the grip choice never learned that a top pinch on the can's rim slips
+        real = not getattr(robot, "sees_truth", True)
+        self.grip_log = GripLog(robot_log_path(), source="robot") if real else GripLog()
         self.missed: Dict[str, set] = {}  # item -> grip families that missed it (not tried on it again)
         self.only_grip: Optional[str] = None  # set: the next pick uses exactly this grip (a rehearsed one)
         self.only_drop: Optional[str] = None  # set: the next bin drop uses exactly this spot option (a rehearsed one)
@@ -231,7 +235,8 @@ class SimSkills:
                           grasp_tcp_base=data.get("grasp_tcp_base"), grasp_rel_item=data.get("grasp_rel_item"),
                           approach_base=data.get("approach_base"), torso_moved=data.get("torso_moved"),
                           stall_warning=data.get("stall_warning"), probe=data.get("probe"),
-                          **{k: data[k] for k in ("payload", "width_check") if data.get(k) is not None})
+                          **{k: data[k] for k in ("payload", "width_check", "replaces_held", "slipped_at")
+                             if data.get(k) is not None})
         if result in ("missed", "slipped") and data.get("grip"):
             self.missed.setdefault(obj.object_id, set()).add(grip_key(data["grip"]))
 
@@ -1287,7 +1292,10 @@ class SimSkills:
                          if rec.get("item") == h.item and rec.get("result") == "held"), None)
             if held is not None and self.grip_log.path is None:
                 self.grip_log.records.remove(held)  # (kept in memory only: the pick's "held" becomes this "slipped")
-            self._log_grip(pick[0], dict(pick[1], slipped_at="lift"), "slipped")  # (and its family: not on this item again)
+            # (a file is append-only: the record says it replaces the pick's "held"; GripLog drops that one on load)
+            self._log_grip(pick[0], dict(pick[1], slipped_at="lift",
+                                         **({"replaces_held": held.get("t")} if held is not None and self.grip_log.path else {})),
+                           "slipped")  # (and its family: not on this item again)
         p = r.d.body(h.item).xpos
         data = dict(data, slipped_at="lift", why=e.reason, holding=None, at=self.at,
                     item_final=[round(float(v), 3) for v in p])
