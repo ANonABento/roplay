@@ -813,3 +813,36 @@ def test_the_link_limit_follows_the_envelope_without_a_jump(brake):
     w.walk_in = math.inf
     _run(g, t, 2.0)
     assert g.limit == 1.0 and g.link_limit is None
+
+
+def test_link_timing_counts_the_gripper_at_any_opening_as_it_may_be_mid_move():
+    """Twin 12-13 shelf pick: the grab's reach opens the fingers as it goes (a separate command), so a reach timed
+    with them as they were (0.243 m/s) was checked with them open at 0.251 and refused (limit 0.25). The planner's link
+    steps are the largest of the moved arm's gripper as it is and at GRIP_SAMPLES openings, shut to fully open; the
+    per-tick check is unchanged."""
+    from roplay.motion.shared import max_opening
+    from roplay.motion.stance import set_gripper
+    from roplay.robot.speed_cap import GRIP_SAMPLES, link_planner, link_speed_for, robot_qpos
+    from roplay.sim.robot import SimRobot
+
+    r = SimRobot(seed=0, sensor_noise=False)
+    names = P.arms["right"].joints
+    ee = P.arms["right"].end_effector
+    half = np.array(robot_qpos(r), float)
+    set_gripper(r.m, half, P, ee, 0.0)  # shut, as at rest: the reach then opens the fingers
+    r.d.qpos[:] = half
+    q0 = np.array(r.commanded_positions(names))
+    Q = np.array([q0 + np.array([0, 0, 0, 0, 0, a, a]) for a in np.linspace(0.0, 0.3, 7)])  # the wrist turning
+    ls = link_speed_for(r)
+    ends = []
+    for w in np.linspace(0.0, max_opening(P, ee), GRIP_SAMPLES):
+        q = half.copy()
+        set_gripper(r.m, q, P, ee, w)
+        ends.append(ls.path_steps(names, Q, q))
+    now = ls.path_steps(names, Q, half)
+    assert max(float(np.max(e)) for e in ends) > float(np.max(now)) + 1e-5  # shut isn't the worst case
+    steps_of, lim = link_planner(r, names)
+    assert lim == 0.25 and np.allclose(steps_of(Q), np.max([now] + ends, axis=0))
+    other = link_planner(r, P.arms["left"].joints)[0]  # a left arm move: the right gripper isn't its concern
+    QL = np.tile(np.array(r.commanded_positions(P.arms["left"].joints)), (2, 1))
+    assert np.allclose(other(QL), 0.0)
