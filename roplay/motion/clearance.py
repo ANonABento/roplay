@@ -29,8 +29,11 @@ TOUCH_GAP = GHOST_TOUCH_GAP_M  # m from the item for non-pad gripper parts (shar
 # A part that may touch the item touches it on the faces it closes on, never end-on: a contact whose normal is within
 # ~45 deg of the approach is the finger running into a surface of the item ahead of it (a tray rim pinched so deep the
 # fingertips stand on the tray's floor: twin 12-13, the rider-loaded tray jammed on the counter, stick-slipped and
-# tipped the can). With `Clearance.tips` such a contact keeps TOUCH_GAP like any non-pad part.
+# tipped the can). With `Clearance.tips` such a contact keeps TIP_GAP.
 TIP_COS = 0.7
+# m an end-on contact keeps: the touch gap plus what a hand dips under a push's load before the item gives (twin 12-13
+# tray slide: ~5 mm, the arm swung back and down about the shoulder; with 4 mm the tips came down on the tray's floor)
+TIP_GAP = 2.0 * TOUCH_GAP
 ROBOT_PREFIXES = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PRIMITIVES = {int(t) for t in (mujoco.mjtGeom.mjGEOM_BOX, mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_SPHERE,
                                mujoco.mjtGeom.mjGEOM_CAPSULE, mujoco.mjtGeom.mjGEOM_ELLIPSOID)}
@@ -218,7 +221,7 @@ class Clearance:
         and what it was. `item`: body-name prefixes of the item being picked -- the gripper keeps
         only TOUCH_GAP from it, and the pads may touch it if `pads_free` (any gripper part if
         `any_part`: pushing with the closed fingers) -- with `self.tips`, not end-on (TIP_COS: a fingertip on a
-        surface of the item ahead of it keeps TOUCH_GAP; such a violation's `what` ends in "tip)"). `skip`: ignored."""
+        surface of the item ahead of it keeps TIP_GAP; such a violation's `what` ends in "tip)"). `skip`: ignored."""
         d = self.d
         d.qpos[:3] = pos
         d.qpos[3:7] = _quat(R)
@@ -239,7 +242,7 @@ class Clearance:
                 if not (self.tips and not any_part and abs(float(np.dot(con.frame[:3], approach))) > TIP_COS):
                     continue
                 tip = True
-            need = TOUCH_GAP if is_item else GAP
+            need = (TIP_GAP if tip else TOUCH_GAP) if is_item else GAP
             v = con.dist - need
             if v < worst:
                 worst, what = v, f"{body} ({self.part_names[part]}{' tip' if tip else ''})"

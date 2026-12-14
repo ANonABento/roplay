@@ -104,7 +104,7 @@ def test_a_part_pinch_keeps_its_fingertips_off_the_item_end_on(world):
     cl.tips = True
     v, what = cl.at(deep, R, touch)
     assert v < 0 and what.endswith(" tip)") and what.startswith(it.name)  # ... but not stand on it
-    up = deep + np.array([0.0, 0.0, 0.0135])  # backed out by pad_len - pad_tol: tips off the floor, pads on the rim
+    up = deep + np.array([0.0, 0.0, 0.0135])  # backed out by pad_len - pad_tol: tips off the floor (TIP_GAP), pads on the rim
     assert cl.at(up, R, touch)[0] >= 0
 
 
