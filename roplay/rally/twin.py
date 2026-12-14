@@ -39,6 +39,7 @@ CHUNK = 0.002  # ball-scene step between tracker captures
 # (rally_eval --legacy-paddle-step: to reproduce results before 12-13).
 PADDLE_STEP_FIX = True
 VENUE = Path(__file__).resolve().parents[2] / "configs" / "venues" / "ping_pong_table.yaml"
+TABLE_TOP_M = 0.76  # the venue table top over the floor (ping_pong_table.yaml table.height; ITTF)
 
 
 @dataclass
@@ -72,7 +73,8 @@ class RallyTwin:
                  profile: str = "agibot_g2_omnipicker", zones=None, camera_hz: Optional[float] = None,
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
                  table_var: bool = False, contact: str = "soft", clear_cap: Optional[float] = None,
-                 brake_accel: Optional[float] = None, posture: Optional[dict] = None, mount: Optional[dict] = None):
+                 brake_accel: Optional[float] = None, posture: Optional[dict] = None, mount: Optional[dict] = None,
+                 table_yaw: float = 0.0, table_h: Optional[float] = None, believed_table: Optional[TableFrame] = None):
         """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
         (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
         the same physics). clear_cap: twin-only two caps instead of vel_override -- the profile's own
@@ -85,7 +87,11 @@ class RallyTwin:
         None: today's stance.
         mount: run 6, the paddle mount (roplay.rally.mount): {"tilt": deg, "twist": deg, "offset": m, "model": "body" |
         "site"}; "body" puts the rigid paddle + adapter in the self-body check and its mass on the twin's gripper.
-        None: today's massless paddle site, untilted."""
+        None: today's massless paddle site, untilted.
+        table_yaw / table_h (12-13, the setup step's twin test): the robot turned table_yaw rad (+ = left) at its spot,
+        and a table top table_h m over the floor (default: the venue's 0.76). believed_table: where the robot *thinks*
+        the table is (a self-calibration with its error): the planner, the gate, the zones and the ball eye's frame use
+        it; the ball scene and every measured clearance stay on the true table. None: belief = truth (today)."""
         if clear_cap and vel_override:
             raise ValueError("clear_cap (two caps) or vel_override (one raised cap), not both")
         from roplay.embodiment.profile import load_profile
@@ -143,15 +149,18 @@ class RallyTwin:
         other = [j for a, s in self.robot.profile.arms.items() if a != self.cfg.arm for j in s.joints]
         frozen = {n: v for n, v in zip(body + other, self.robot.joint_positions(body + other))}
         self.kin = PaddleKin(self.robot.profile, self.cfg, frozen)
-        base_z = float(self.robot.d.body(self.robot.profile.base_frame).xpos[2]) - 0.76
-        self.table = TableFrame.behind_end(standoff=standoff, y=y_off, base_z=base_z)
-        self.gate = SafetyGate(self.cfg, self.kin, self.table)
+        base_z = float(self.robot.d.body(self.robot.profile.base_frame).xpos[2]) - (TABLE_TOP_M if table_h is None else table_h)
+        self.table = TableFrame.behind_end(standoff=standoff, y=y_off, base_z=base_z, yaw=table_yaw)
+        self.belief = believed_table if believed_table is not None else self.table
+        self.gate = SafetyGate(self.cfg, self.kin, self.belief)
         self.scene = PingPongScene(contact=contact)
         self.scene.park_ball()
         self.offset = self.robot.now() - self.scene.now()
         bx, by, byaw = self.robot.base_pose()
         head_base = self.robot.d.body("head_link3").xpos - np.array([bx, by, self.robot.d.body(self.robot.profile.base_frame).xpos[2]])
-        self.tracker = SimBallTracker(self.scene.ball_pos, self.table.to_table(head_base), rate_hz=camera_hz or self.cfg.camera_rate_hz,
+        truth = self.scene.ball_pos if believed_table is None else \
+            (lambda: self.belief.to_table(self.table.to_base(self.scene.ball_pos())))  # the eye reports in the belief
+        self.tracker = SimBallTracker(truth, self.belief.to_table(head_base), rate_hz=camera_hz or self.cfg.camera_rate_hz,
                                       latency_s=self.cfg.pipeline_latency_s, seed=seed + 1)
         self.persons = SimPersons()
         self.human = SimHuman(self.rng, aim_sigma=aim_sigma, miss_rate=miss_rate, mix=shots,
@@ -179,7 +188,7 @@ class RallyTwin:
         self.clear_samples = 0  # paddle poses sampled (every servo tick)
         self.paddle_peak = 0.0  # m/s: fastest measured blade-centre speed tick to tick (whole run)
         self.paddle_peak_play = 0.0  # ... while a ball is in play (READY / POINT), the swing / block itself
-        self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.table, persons=self.persons,
+        self.rally = Rally(self.robot, self.kin, self.gate, self.cfg, self.tracker, self.belief, persons=self.persons,
                            on_tick=self.tick, vel_override=vel_override or clear_cap, zones=zones)
         if mount and not self.rally.zones:  # run 6: a tilted mount's zones may not solve from the tuck (a local IK)
             self._zones_from_other_seeds()
@@ -206,7 +215,7 @@ class RallyTwin:
         best = ({}, {})
         for _ in range(tries):
             seed = {j: float(rng.uniform(*prof.safe_range(j))) for j in names}
-            z, q = zones_for(self.kin, self.gate, self.table, seed)
+            z, q = zones_for(self.kin, self.gate, self.belief, seed)
             if len(z) > len(best[0]) or (z and len(z) == len(best[0]) and
                                          np.ptp([v[1] for v in z.values()]) > np.ptp([v[1] for v in best[0].values()])):
                 best = (z, q)

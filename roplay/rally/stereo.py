@@ -26,7 +26,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional, Sequence, Tuple, Union
+from typing import Callable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy import ndimage
@@ -34,6 +34,7 @@ from scipy import ndimage
 from roplay.rally.schemas import BallObservation
 
 BALL_R = 0.020
+G_TABLE = np.array([0.0, 0.0, -9.81])  # gravity in the table frame (z up)
 PRED_GATE_M = 0.6  # with a track: a fix this far from the prediction isn't the ball (a paddle
 # reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz)
 Image = Union[np.ndarray, bytes]  # RGB uint8 (H, W, 3) or JPEG bytes
@@ -259,10 +260,13 @@ class StereoTracker:
 
     def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
                  px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
-                 refine: bool = False, net_win: int = 256):
+                 refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None):
         """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
         -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
-        the learned eye, whole frame each pair; pairing, gating and covariance are the same)."""
+        the learned eye, whole frame each pair; pairing, gating and covariance are the same).
+        head_at (12-13, a moving head): head_at(stamp) -> the head's pose in the table frame at that frame's time (the
+        head joints' record interpolated at the camera stamp); None: the pose set by set_head (a still head)."""
+        self.head_at = head_at
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
         self.net_win = net_win  # with a track: the detector looks at this window around the prediction (0: whole frame)
@@ -272,7 +276,8 @@ class StereoTracker:
         self.set_head(T_head_table)
         self.pending: List[Tuple[float, BallObservation]] = []
         self._lock = threading.Lock()  # submit: the camera thread; poll: the rally's
-        self.last: Optional[Tuple[float, np.ndarray, Optional[np.ndarray]]] = None  # stamp, p_cam, v_cam
+        self.last: Optional[Tuple[float, np.ndarray, Optional[np.ndarray]]] = None  # stamp, p_table, v_table (12-13:
+        # in the table frame, so a frame taken after the head turned still predicts where the ball is)
         self.proc_ms: List[float] = []
         self.frames = self.found = 0
         self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
@@ -280,7 +285,6 @@ class StereoTracker:
     def set_head(self, T_head_table: np.ndarray) -> None:
         """The head's pose in the table frame (head joints held still during a rally)."""
         self.T_cam_table = np.asarray(T_head_table, float) @ self.rig.left.T_head
-        self.g_cam = self.T_cam_table[:3, :3].T @ np.array([0, 0, -9.81])
 
     @staticmethod
     def in_play_volume(p_table: np.ndarray) -> bool:
@@ -297,7 +301,9 @@ class StereoTracker:
             return None
         t0, p, v = self.last
         dt = stamp - t0
-        return p + (v * dt + 0.5 * self.g_cam * dt * dt if v is not None else 0.0)
+        pt = p + (v * dt + 0.5 * G_TABLE * dt * dt if v is not None else 0.0)
+        R, t = self.T_cam_table[:3, :3], self.T_cam_table[:3, 3]
+        return R.T @ (pt - t)  # in this frame's camera
 
     def _roi(self, cam: PinholeCam, T_cam: np.ndarray, p_left: np.ndarray, img_shape):
         p = np.linalg.inv(T_cam) @ np.append(p_left, 1.0)
@@ -350,6 +356,8 @@ class StereoTracker:
     def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position, covariance) in the table frame, or None."""
         L, R = decode(left, self.scale), decode(right, self.scale)
+        if self.head_at is not None:
+            self.set_head(self.head_at(stamp))
         pred = self._predict(stamp)
         I4 = np.eye(4)
         net = None
@@ -397,9 +405,10 @@ class StereoTracker:
                         if 0.2 < p2[2] < self.max_range and np.linalg.norm(p2 - p) < 0.25:
                             p, br = p2, br2
                 v = None
+                p_t = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
                 if self.last is not None and 0 < stamp - self.last[0] < 0.12:
-                    v = (p - self.last[1]) / (stamp - self.last[0])
-                self.last = (stamp, p, v)
+                    v = (p_t - self.last[1]) / (stamp - self.last[0])
+                self.last = (stamp, p_t, v)
                 f, B, z = self.rig.left.fx, self.rig.baseline, p[2]
                 sp = self.px_sigma * self.scale * max(1.0, bl.elong / 2)  # smeared blobs: less certain
                 s_lat = z / f * sp

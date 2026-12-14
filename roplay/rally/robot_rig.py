@@ -61,6 +61,45 @@ def head_pose_table(joints: Dict[str, float], table: TableFrame) -> np.ndarray:
     return T_tb @ T_b
 
 
+class HeadPoseRecord:
+    """12-13, a moving head: the head joints recorded with their robot-clock times (`note`, every control tick), and
+    the head's table-frame pose at any camera stamp, interpolated (`__call__`: StereoTracker(head_at=...)). Outside
+    the record the nearest end is held. `keep_s`: how much history is kept (far past any camera latency)."""
+
+    HEAD = ("idx11_head_joint1", "idx12_head_joint2", "idx13_head_joint3")
+
+    def __init__(self, joints: Callable[[], Dict[str, float]], now: Callable[[], float], table: TableFrame,
+                 keep_s: float = 2.0):
+        self.joints, self.now, self.table, self.keep_s = joints, now, table, float(keep_s)
+        self.t: List[float] = []
+        self.q: List[Dict[str, float]] = []
+
+    def note(self) -> None:
+        t, q = float(self.now()), self.joints()
+        if self.t and t <= self.t[-1]:
+            return
+        self.t.append(t)
+        self.q.append(q)
+        while self.t and self.t[0] < t - self.keep_s:
+            self.t.pop(0)
+            self.q.pop(0)
+
+    def joints_at(self, stamp: float) -> Dict[str, float]:
+        if not self.t:
+            return self.joints()
+        i = int(np.searchsorted(self.t, stamp))
+        if i <= 0:
+            return dict(self.q[0])
+        if i >= len(self.t):
+            return dict(self.q[-1])
+        a = (stamp - self.t[i - 1]) / max(self.t[i] - self.t[i - 1], 1e-9)
+        q0, q1 = self.q[i - 1], self.q[i]
+        return {**q1, **{j: q0[j] + a * (q1[j] - q0[j]) for j in self.HEAD if j in q0 and j in q1}}
+
+    def __call__(self, stamp: float) -> np.ndarray:
+        return head_pose_table(self.joints_at(stamp), self.table)
+
+
 # --- sensors ---------------------------------------------------------------------------------------
 class GdkSensors:
     """Read-only robot senses: joints, head depth (mm), head colour (JPEG), LiDAR (base_link points)."""

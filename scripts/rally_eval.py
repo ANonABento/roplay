@@ -213,8 +213,25 @@ def one_seed_lowcap(args):
         from roplay.rally.natural import stance_posture
 
         posture = stance_posture(_lp("agibot_g2_omnipicker"))
+    if a.get("head"):  # 12-13 (twin): the head's pose at the start (fixed: for the whole run) -- the session's -0.20 yaw
+        from roplay.rally.head_view import HEAD_YAW
+
+        posture = {**(posture or {}), HEAD_YAW: float(a["head_yaw"])}
+    place = {"standoff": a.get("standoff")}
+    if a.get("session_dir"):  # 12-13 (twin): this seed's self-calibrated state (scripts/rally_setup_eval.py): where the
+        # robot really stands after the setup's advice, the table it believes in, the setup's stance for the table's height
+        from roplay.rally.table_setup import load_session, session_table
+
+        f = Path(a["session_dir"]) / f"cal_s{seed}.json"
+        sess = load_session(f)
+        if sess is None:
+            raise SystemExit(f"--session-dir: no {f}")
+        tr = sess["truth"]
+        place = {"standoff": tr["standoff"], "y_off": tr["y"], "table_yaw": tr["yaw"], "table_h": tr["table_h"],
+                 "believed_table": session_table(f)}
+        posture = {**(posture or {}), **{k: float(v) for k, v in sess["posture"].items()}}
     tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
-                   camera_hz=a.get("camera_hz"), posture=posture, standoff=a.get("standoff"), mount=mount_arg(a))
+                   camera_hz=a.get("camera_hz"), posture=posture, mount=mount_arg(a), **place)
     if a.get("prior"):  # run 5: the paddle IK's human posture prior (null space of the blade's position + face)
         from roplay.rally.natural import use_natural_kin
 
@@ -361,6 +378,13 @@ def one_seed_lowcap(args):
         import roplay.rally.swing as sw
 
         sw.LEVER = a["lever"]
+    hv = None
+    if a.get("head"):  # 12-13 (twin): the head stereo's field of view at the head's pose per frame (fixed head or the
+        # head tracker, roplay.rally.head_view) + the contact-prediction probe; read-only apart from the head itself
+        from roplay.rally import head_view
+
+        hv = head_view.install_view(tw, a["head"], sync_s=float(a.get("head_sync_ms") or 0.0) / 1e3,
+                               lead=a.get("head_lead"), cap=cap)
     pred_log = None
     if a.get("pred_log"):  # run 7 (read-only): the predictor's state at every plan + the true ball (roplay.rally.pred_probe)
         from roplay.rally.pred_probe import PredLog
@@ -503,7 +527,16 @@ def one_seed_lowcap(args):
             "waist": waist.summary() if waist is not None else None,
             "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)], "mount": tw.mount_info,
             "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "zone_shifts": getattr(r, "zone_shifts", None), "split_stats": split.stats if split is not None else None,
-            "residual_stats": getattr(lc, "residual_stats", None) if lc else None}
+            "residual_stats": getattr(lc, "residual_stats", None) if lc else None,
+            "view": hv["fov"].summary() if hv else None,
+            "contact_pred": _pred_rows(hv["probe"].errors(), balls) if hv else None,
+            "head_track": hv["tracker"].summary() if hv and hv["tracker"] is not None else None}
+
+
+def _pred_rows(errs, balls):
+    """12-13: each planned ball's last-plan prediction error at contact, with whether it came back."""
+    ret = {i: b["returned"] for i, b in enumerate(balls)}
+    return [{**e, "returned": bool(ret.get(e["ball"], False))} for e in errs if e["ball"] in ret]
 
 
 def diagnose(tw, r, balls, ends, cap):
@@ -635,6 +668,33 @@ def main_lowcap(a):
                                 "rate_bound_ticks": sum(w["rate_bound_ticks"] for w in ws),
                                 "servo_ticks": sum(w["servo_ticks"] for w in ws),
                                 "shoulder_shift_max_m": max(w["shoulder_shift_max_m"] for w in ws)}
+    if res[0].get("view"):  # 12-13: the head stereo's view of each incoming flight, and the prediction error at contact
+        import numpy as np
+
+        vs = [s["view"] for s in res]
+        tot = {k: sum(v[k] for v in vs) for k in ("incoming", "incoming_seen", "near", "near_seen")}
+        pe = [x for s in res for x in s["contact_pred"] or []]
+
+        def emed(rows, q=50):
+            v = [x["err_m"] for x in rows]
+            return round(float(np.percentile(v, q)) * 100, 1) if v else None
+
+        summary["view"] = {"incoming_in_view": round(tot["incoming_seen"] / max(1, tot["incoming"]), 4),
+                           "near_in_view": round(tot["near_seen"] / max(1, tot["near"]), 4), **tot,
+                           "per_seed_in_view": {s["seed"]: s["view"]["incoming_in_view"] for s in res},
+                           "sync_ms": vs[0]["sync_ms"],
+                           "sync_err_mm_p90_head_moving": max((v["sync_err_mm_p90_head_moving"] or 0.0) for v in vs)}
+        summary["contact_pred_cm"] = {"n": len(pe), "median": emed(pe), "p90": emed(pe, 90),
+                                      "returned_median": emed([x for x in pe if x["returned"]]),
+                                      "missed_median": emed([x for x in pe if not x["returned"]]),
+                                      "age_s_median": round(float(np.median([x["age_s"] for x in pe])), 3) if pe else None}
+        hts = [s["head_track"] for s in res if s.get("head_track")]
+        if hts:
+            summary["head_track"] = {"cost_us_median": round(float(np.median([h["cost_us_median"] for h in hts])), 1),
+                                     "cost_us_p99_max": max(h["cost_us_p99"] for h in hts),
+                                     "peak_head_vel_rad_s": max(h["peak_head_vel_rad_s"] for h in hts),
+                                     "vmax": hts[0]["vmax"], "amax": hts[0]["amax"], "lead_s": hts[0]["lead_s"],
+                                     "modes": dict(sum((Counter(h["modes"]) for h in hts), Counter()))}
     dec = [x for s in res for x in s.get("decisions", []) if x.get("back_deg") is not None]
     if dec:
         import numpy as np
@@ -775,6 +835,11 @@ def main():
     ap.add_argument("--defer-lead", type=float, default=None, help="... while its contact is more than this far off (s; default 0.45)")
     ap.add_argument("--replan-m", type=float, default=None, help="lowcap mode (run 7, twin): re-plan when the predicted contact moved this far (m; default 0.025)")
     ap.add_argument("--off-centre", type=float, default=None, help="lowcap mode (P2, twin): meet the ball up to this far (m) off the blade centre in the face plane (default: the centre)")
+    ap.add_argument("--session-dir", default=None, help="lowcap mode (12-13, twin): run each seed from its self-calibrated state, DIR/cal_s<seed>.json (scripts/rally_setup_eval.py --session-dir): the true placement, the believed table, the setup's stance")
+    ap.add_argument("--head", choices=["fixed", "lead"], default=None, help="lowcap mode (12-13, twin): the head stereo's field of view at the head's pose per frame (roplay.rally.head_view); 'fixed' = the head held at --head-yaw, 'lead' = the head tracker (leads the ball with the EKF, the head's measured lag and vendor limits). Default: today's eye with no field of view")
+    ap.add_argument("--head-yaw", type=float, default=-0.20, help="--head: the head's yaw at the start / fixed (rad, + = left; the 12-13 session's -0.20)")
+    ap.add_argument("--head-sync-ms", type=float, default=0.0, help="--head: the camera / joint stamp mismatch (ms) the robot's table-frame ball carries while the head moves (ASSUMED until R0)")
+    ap.add_argument("--head-lead", type=float, default=None, help="--head lead: how far ahead the head aims at the ball (s; default the head's dead time 0.105 + the eye's latency)")
     ap.add_argument("--correct-partial", type=float, nargs="+", default=None, help="lowcap mode (P2, twin): a late re-aim refused whole (speed / acceleration / gate) is tried again at these shares of the move, largest first, through the same checks (default: all or nothing)")
     ap.add_argument("--replan-near", type=float, default=None, help="lowcap mode (P2, twin): a re-plan ranks options by score + this x the contact pose's joint change from the current plan's (per 0.3 rad; default 0 = by score)")
     ap.add_argument("--off-mode", choices=["fallback", "always"], default=None, help="lowcap mode (P2): off-centre points only where the centre is out of reach (fallback, default) or always tried")

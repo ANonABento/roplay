@@ -563,6 +563,7 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     re-aim the swing as the prediction firms up, judge the return.
     Returns (outcome, notes, last_q, peak speed)."""
     ekf = make_predictor(rally)
+    rally.live_ekf = ekf  # read-only for watchers (12-13: the head tracker, roplay.rally.head_view) -- this ball's EKF
     t0 = rally.robot.now()
     plan: Optional[SwingPlan] = None
     off = None
