@@ -36,6 +36,18 @@ MARK_SIDE = 1280  # px: the crop around the items goes to the VLM scaled up to t
 #                  640 x 400 head image; the VLM shrinks a full frame further and loses them)
 CROP_MARGIN = 30  # px around the items in the head image
 CROP_BIG_PX = 3000  # objects bigger than this (a laptop) don't decide the crop
+# How the objects are shown (12-13, docs/research/eyes_naming_1213.md). The items are ~20-40 px in the head image, so
+# a number written on an object hid much of it, and the VLM shrinks the whole crop again: a sock roll read as "a
+# spool", a toy mushroom as "a red blob". Now the numbers go beside the objects (TAGS_BESIDE) and a second image shows
+# each numbered object on its own, cut from the head image at its own size and scaled up (CLOSEUPS): the VLM sees
+# every object with as many pixels as the camera has on it, whatever else is in the view.
+TAGS_BESIDE = True
+CLOSEUPS = True
+TILE_PX = 224  # px: one object's close-up on the sheet
+TILE_CONTEXT = 2.0  # the close-up's side: this x the object's longer side in the head image (a little of around it)
+TILE_MIN = 40  # px of the head image, at least (a 15 px screw still gets some table around it)
+TILE_COLS = 4
+ONE_IMAGE = True  # the close-ups go under the view in the same picture (an endpoint may take one image per request)
 
 
 class Vlm(Protocol):
@@ -54,15 +66,20 @@ class MlxVlm:
         self.last: Dict = {}
 
     def ask(self, image, prompt: str, max_tokens: int = 300) -> str:
+        """`image`: one PIL image or a list of them (in the order the prompt names them)."""
         import tempfile
 
         from mlx_vlm import apply_chat_template, generate
 
-        with tempfile.NamedTemporaryFile(suffix=".png") as f:
-            image.save(f.name)
-            p = apply_chat_template(self.proc, self.model.config, prompt, num_images=1)
+        imgs = list(image) if isinstance(image, (list, tuple)) else [image]
+        with tempfile.TemporaryDirectory() as tmp:
+            names = []
+            for i, im in enumerate(imgs):
+                names.append(f"{tmp}/{i}.png")
+                im.save(names[-1])
+            p = apply_chat_template(self.proc, self.model.config, prompt, num_images=len(names))
             t0 = time.perf_counter()
-            r = generate(self.model, self.proc, p, image=[f.name], max_tokens=max_tokens, temperature=0.0)
+            r = generate(self.model, self.proc, p, image=names, max_tokens=max_tokens, temperature=0.0)
         self.last = dict(s=time.perf_counter() - t0, prompt_tokens=r.prompt_tokens, gen_tokens=r.generation_tokens,
                          peak_gb=r.peak_memory)
         return r.text
@@ -88,8 +105,9 @@ class ChatVlm:
     unknown up front: `check()` says "images" (it saw a test picture), "text" (it answers but an image
     request fails, or the picture is ignored) or "down"; with "text" the eyes use `choose_text`."""
 
-    def __init__(self, url: str = EDGE_URL, model: str = "local", timeout: float = 30.0):
+    def __init__(self, url: str = EDGE_URL, model: str = "local", timeout: float = 30.0, extra: Optional[Dict] = None):
         url = url.rstrip("/")
+        self.extra = dict(extra or {})  # more request fields, e.g. {"reasoning_effort": "none"} on a server that thinks
         self.url = url if url.endswith("/chat/completions") else url + "/chat/completions"
         self.model, self.timeout = model, timeout
         self.last: Dict = {}
@@ -101,7 +119,7 @@ class ChatVlm:
         import urllib.request
 
         body = {"model": self.model, "max_tokens": max_tokens, "temperature": 0.0,
-                "messages": [{"role": "user", "content": content}]}
+                "messages": [{"role": "user", "content": content}], **self.extra}
         req = urllib.request.Request(self.url, data=json.dumps(body).encode(), headers={"Content-Type": "application/json"})
         t0 = time.perf_counter()
         with urllib.request.urlopen(req, timeout=timeout or self.timeout) as r:
@@ -110,11 +128,14 @@ class ChatVlm:
         return out["choices"][0]["message"]["content"] or ""
 
     def ask(self, image, prompt: str, max_tokens: int = 300) -> str:
-        buf = io.BytesIO()
-        image.save(buf, format="JPEG", quality=90)
-        b64 = base64.b64encode(buf.getvalue()).decode()
-        return self._post([{"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                           {"type": "text", "text": prompt}], max_tokens)
+        """`image`: one PIL image or a list of them (in the order the prompt names them)."""
+        content = []
+        for im in (list(image) if isinstance(image, (list, tuple)) else [image]):
+            buf = io.BytesIO()
+            im.save(buf, format="JPEG", quality=90)
+            b64 = base64.b64encode(buf.getvalue()).decode()
+            content.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}})
+        return self._post(content + [{"type": "text", "text": prompt}], max_tokens)
 
     def ask_text(self, prompt: str, max_tokens: int = 300) -> str:
         return self._post(prompt, max_tokens)
@@ -196,6 +217,11 @@ def marked(ov: ObjectView, objs: Sequence[SeenObject]):
         except OSError:
             pass
     font = font or ImageFont.load_default()
+    boxes = []  # every object's box in the scaled crop: a tag beside one must not cover another
+    for o in shown:
+        vv, uu = np.nonzero(o.mask[v0:v1, u0:u1])
+        boxes.append((uu.min() * k, vv.min() * k, (uu.max() + 1) * k, (vv.max() + 1) * k))
+    tags: List[Tuple[float, float, float, float]] = []
     for n, o in enumerate(shown, 1):
         m = o.mask[v0:v1, u0:u1]
         edge = m & ~ndimage.binary_erosion(m, iterations=1)
@@ -206,9 +232,104 @@ def marked(ov: ObjectView, objs: Sequence[SeenObject]):
         cx, cy = uu.mean() * k, vv.mean() * k
         t = str(n)
         w, h = d.textbbox((0, 0), t, font=font)[2:]
-        d.rectangle([cx - w / 2 - 4, cy - h / 2 - 4, cx + w / 2 + 4, cy + h / 2 + 4], fill=(0, 0, 0))
-        d.text((cx - w / 2, cy - h / 2 - 2), t, fill=(255, 255, 255), font=font)
+        w, h = w + 8, h + 8
+        if TAGS_BESIDE:  # beside its box, where it covers no object and no other tag (else on it, as before)
+            x0, y0, x1, y1 = boxes[n - 1]
+            spots = [(cx - w / 2, y0 - h - 3), (x1 + 3, cy - h / 2), (cx - w / 2, y1 + 3), (x0 - w - 3, cy - h / 2),
+                     (x1 + 3, y0 - h - 3), (x0 - w - 3, y0 - h - 3), (x1 + 3, y1 + 3), (x0 - w - 3, y1 + 3)]
+
+            def free(r):
+                a0, b0, a1, b1 = r
+                if a0 < 0 or b0 < 0 or a1 > img.width or b1 > img.height:
+                    return False
+                return not any(a0 < c1 and c0 < a1 and b0 < e1 and e0 < b1 for c0, e0, c1, e1 in boxes + tags)
+
+            spot = next((sp for sp in spots if free((sp[0], sp[1], sp[0] + w, sp[1] + h))), None)
+            if spot is None:
+                spot = next((sp for sp in spots if 0 <= sp[0] <= img.width - w and 0 <= sp[1] <= img.height - h),
+                            (cx - w / 2, cy - h / 2))
+            tx, ty = spot
+        else:
+            tx, ty = cx - w / 2, cy - h / 2
+        tags.append((tx, ty, tx + w, ty + h))
+        d.rectangle([tx, ty, tx + w, ty + h], fill=(0, 0, 0))
+        d.text((tx + 4, ty + 2), t, fill=(255, 255, 255), font=font)
     return img, shown
+
+
+def closeups(ov: ObjectView, objs: Sequence[SeenObject]):
+    """One image: each object on its own, numbered as in `marked` (the number above its picture), cut from the
+    head image around its box (TILE_CONTEXT x its longer side, at least TILE_MIN px) and scaled to TILE_PX, its
+    outline thin in cyan (so a neighbour in the same cut isn't taken for it)."""
+    from PIL import Image, ImageDraw, ImageFont
+    from scipy import ndimage
+
+    color = ov.scene.frames.color
+    H, W = color.shape[:2]
+    font = None
+    for f in ("/System/Library/Fonts/Supplemental/Arial Bold.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"):
+        try:
+            font = ImageFont.truetype(f, 20)
+            break
+        except OSError:
+            pass
+    font = font or ImageFont.load_default()
+    head = 28
+    cols = min(TILE_COLS, max(1, len(objs)))
+    rows = (len(objs) + cols - 1) // cols
+    sheet = Image.new("RGB", (cols * (TILE_PX + 8) + 8, rows * (TILE_PX + head + 8) + 8), (40, 40, 40))
+    d = ImageDraw.Draw(sheet)
+    for n, o in enumerate(objs, 1):
+        vv, uu = np.nonzero(o.mask)
+        side = max(TILE_MIN, TILE_CONTEXT * max(uu.max() - uu.min() + 1, vv.max() - vv.min() + 1))
+        cu, cv = (uu.min() + uu.max() + 1) / 2, (vv.min() + vv.max() + 1) / 2
+        side = min(side, W, H)
+        u0 = int(round(min(max(cu - side / 2, 0), W - side)))
+        v0 = int(round(min(max(cv - side / 2, 0), H - side)))
+        s = int(round(side))
+        k = TILE_PX / s
+        tile = Image.fromarray(color[v0:v0 + s, u0:u0 + s]).resize((TILE_PX, TILE_PX), Image.LANCZOS)
+        td = ImageDraw.Draw(tile)
+        m = o.mask[v0:v0 + s, u0:u0 + s]
+        edge = ndimage.binary_dilation(m, iterations=1) & ~m  # just outside the object: its own pixels stay clear
+        ev, eu = np.nonzero(edge)
+        for x, y in zip(eu, ev):
+            td.rectangle([x * k, y * k, x * k + max(1, k / 3), y * k + max(1, k / 3)], fill=(0, 255, 255))
+        c, r = (n - 1) % cols, (n - 1) // cols
+        x, y = 8 + c * (TILE_PX + 8), 8 + r * (TILE_PX + head + 8)
+        d.text((x + 4, y + 2), str(n), fill=(255, 255, 255), font=font)
+        sheet.paste(tile, (x, y + head))
+    return sheet
+
+
+def view_images(ov: ObjectView, objs: Sequence[SeenObject]):
+    """(what the VLM is shown: the numbered view, plus the close-up sheet when CLOSEUPS; the objects numbered)."""
+    from PIL import Image
+
+    img, shown = marked(ov, objs)
+    if not (CLOSEUPS and shown):
+        return img, shown
+    sheet = closeups(ov, shown)
+    if not ONE_IMAGE:
+        return [img, sheet], shown
+    if sheet.width > img.width:  # the sheet at most as wide as the view
+        sheet = sheet.resize((img.width, round(sheet.height * img.width / sheet.width)), Image.LANCZOS)
+    both = Image.new("RGB", (img.width, img.height + 12 + sheet.height), (40, 40, 40))
+    both.paste(img, (0, 0))
+    both.paste(sheet, (0, img.height + 12))
+    return both, shown
+
+
+def _view_words(n: int) -> str:
+    """How the prompts say what the image(s) show."""
+    tag = "beside" if TAGS_BESIDE else "on"
+    words = (f"the objects on it are outlined in cyan and numbered 1 to {n} (each number is written {tag} its "
+             f"object).")
+    if CLOSEUPS:
+        where = "The strip under the view" if ONE_IMAGE else "The second image"
+        words += (f" {where} shows each numbered object again close up, on its own (its number above its "
+                  "picture, its outline in cyan): use it to see what each object is.")
+    return words
 
 
 def draw_marks(ov: ObjectView, objs: Sequence[SeenObject]):
@@ -231,7 +352,8 @@ def _json(text: str) -> Optional[dict]:
 # thing soft or very thin?) -> LOOSE (a plausible one among the objects it couldn't name) or nothing.
 # CHOOSE is the single-call ask (CHOOSE_MODE "one"), kept for comparison.
 CHOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
-objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object). \
+objects on it are outlined in cyan and numbered 1 to {n} (each number is written next to its object; a strip under \
+the view may show each numbered object again close up). \
 "Left" and "right" are as seen in this image; "in front" means nearer the robot (lower in the image), \
 "behind" means further away (higher in the image).
 
@@ -251,8 +373,7 @@ it doesn't see it, which is far better than handing over the wrong thing.
 
 Reply with JSON only: {{"seen": {{"1": {seen_eg}, "2": {seen_eg}}}, "present": <true|false>, "ids": [<numbers>], \
 "why": "<a few words>"}}{seen_how}"""
-NAMES = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
-objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object).
+NAMES = """You are the eyes of a robot arm at a table. This is the robot's view of the table; {view}
 
 For each number, say what the object is, as a person seeing it would name it (a few words, with its \
 colour). Name what you actually see. If you can't tell for sure what it is, describe how it looks \
@@ -260,8 +381,7 @@ colour). Name what you actually see. If you can't tell for sure what it is, desc
 
 Reply with JSON only: {{"seen": {{"1": {seen_eg}, "2": {seen_eg}}}, "might_be": {{"<number>": ["...", "..."]}}}}{seen_how}"""
 
-DECIDE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
-objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object). \
+DECIDE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; {view} \
 "Left" and "right" are as seen in this image; "in front" means nearer the robot (lower in the image), \
 "behind" means further away (higher in the image).
 
@@ -295,8 +415,7 @@ Reply with JSON only: {{"soft": <true|false>, "across_cm": <number>}}"""
 HARD_ACROSS_M = 0.03  # narrower than this is under ~10 px in the head camera (f ~305 px, the table 0.7-1.0 m
 #                      away): too few to recognise it by its shape. Soft things have no shape of their own either.
 
-LOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; the \
-objects on it are outlined in cyan and numbered 1 to {n} (each number is written on its object).
+LOOSE = """You are the eyes of a robot arm at a table. This is the robot's view of the table; {view}
 
 Before anyone asked for anything, you looked at each object and said what it is (and the robot \
 measured its size):
@@ -397,12 +516,13 @@ def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenOb
         return []
     if getattr(vlm, "text_only", False):
         return choose_text(ov, vlm, phrase, objs)
-    img, objs = marked(ov, objs)
+    img, objs = view_images(ov, objs)
+    view = _view_words(len(objs))
     phys = _physics_on()
     if CHOOSE_MODE == "named":
         names = seen_names(ov, vlm, objs, img)
         names_txt = "\n".join(f"{i}. {names.get(i) or '(not said)'}" for i in range(1, len(objs) + 1))
-        prompt = DECIDE.format(n=len(objs), phrase=phrase, names=names_txt)
+        prompt = DECIDE.format(view=view, phrase=phrase, names=names_txt)
         if DECIDE_WITH_IMAGE or not hasattr(vlm, "ask_text"):
             raw = vlm.ask(img, prompt, max_tokens=60 + 8 * len(objs))
         else:
@@ -418,7 +538,7 @@ def choose(ov: ObjectView, vlm: Vlm, phrase: str, objs: Optional[Sequence[SeenOb
             # a thing that hides in plain sight from this camera: the objects it couldn't name, loosely
             sized = "\n".join(f"{i}. {names.get(i) or '(not said)'}, measured {_size_words(o)}"
                               for i, o in enumerate(objs, 1))
-            raw = vlm.ask(img, LOOSE.format(n=len(objs), phrase=phrase, names=sized), max_tokens=90)
+            raw = vlm.ask(img, LOOSE.format(view=view, phrase=phrase, names=sized), max_tokens=90)
             js = _json(raw) or {}
             ids = _ids(js, len(objs))
             why = str(js.get("why", raw[:80]))
@@ -515,9 +635,9 @@ def seen_names(ov: ObjectView, vlm: Vlm, objs: Sequence[SeenObject], img=None) -
     if key in kept:
         return kept[key]
     if img is None:
-        img, _ = marked(ov, objs)
+        img, _ = view_images(ov, objs)
     phys = _physics_on()
-    raw = vlm.ask(img, NAMES.format(n=len(objs), seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
+    raw = vlm.ask(img, NAMES.format(view=_view_words(len(objs)), seen_eg=SEEN_PHYS if phys else SEEN_PLAIN,
                                     seen_how=SEEN_PHYS_HOW if phys else ""),
                   max_tokens=60 + (55 if phys else 35) * len(objs))
     js = _json(raw) or {}

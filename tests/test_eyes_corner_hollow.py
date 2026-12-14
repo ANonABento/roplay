@@ -190,3 +190,30 @@ def test_column_box_reaches_the_table_unless_something_is_in_front():
     assert col[3] > box[3] + 10, (box, col)  # reaches further down the image (nearer the table)
     view.regions = [r0, reg(1, np.arange(200, 500))]  # something standing right in front of it
     assert O._column_box(view, r0, box, uv(cloud)) == box
+
+
+def _sq_stub(extents, rms=0.0015, roundness=(0.28, 0.42)):
+    def fit_superquadric(p, surface_z, top, eye, yaw0=None):
+        return dict(pose=(float(p[:, 0].mean()), float(p[:, 1].mean()), surface_z + top / 2, 0.0), extents=extents,
+                    fit_rms=rms, rms=rms, roundness=roundness)
+    return fit_superquadric
+
+
+def test_a_superquadric_longer_than_the_box_footprint_is_the_corner_on_box(monkeypatch):
+    """12-13 (eyes_naming_1213.md): L03's far cube, 5.6 cm, was a 5.7 x 7.2 superquadric fitting better than the box:
+    the mirror completion took the diagonal for a side. Past DIAGONAL x the box's longer side, it is vetoed."""
+    import roplay.perception.eyes.superquadric as SQ
+
+    cx, cy = 0.88, -0.2
+    state = RNG.bit_generator.state  # the module's points generator: the other tests' points stay what they were
+    p = _box_seen(cx, cy, 0.056, 0.056, 0.2)
+    RNG.bit_generator.state = state
+    monkeypatch.setattr(SQ, "fit_superquadric", _sq_stub((0.057, 0.072, 0.055)))
+    f = fit_shape(p, TABLE, EYE, edge_px=O.EDGE_PX, depth_fx=FX, box_edge_px=0.0, superquadric=True,
+                  rim_edge_px=O.RIM_EDGE_PX)
+    assert f["shape"] == "box" and "superquadric_vetoed" in f["fits"], (f["shape"], f["fits"])
+    # a rounded shape within the points' footprint still competes on its fit, as before
+    monkeypatch.setattr(SQ, "fit_superquadric", _sq_stub((0.058, 0.058, 0.055)))
+    f = fit_shape(p, TABLE, EYE, edge_px=O.EDGE_PX, depth_fx=FX, box_edge_px=0.0, superquadric=True,
+                  rim_edge_px=O.RIM_EDGE_PX)
+    assert f["shape"] == "superquadric" and "superquadric_vetoed" not in f["fits"], (f["shape"], f["fits"])

@@ -308,7 +308,7 @@ def eyes(a) -> int:
     elif a.vlm:
         from roplay.perception.eyes.vlm import ChatVlm
 
-        vlm = ChatVlm(a.vlm)
+        vlm = ChatVlm(a.vlm, model=a.vlm_model, timeout=a.vlm_timeout, extra=json.loads(a.vlm_extra or "{}"))
     for s in srcs:
         d = out / _stamp(s["t"])
         if (d / "stages.json").exists() and not a.redo:
@@ -690,6 +690,10 @@ def main(argv=None) -> int:
     e.add_argument("--reseg", action="store_true", help="segment saved looks afresh too")
     e.add_argument("--seg", default=None, help="torch | mlx | trt (default: the machine's)")
     e.add_argument("--vlm", default=None, help="naming's fallback: 'mlx' (Gemma on the Mac) or an OpenAI-style chat URL")
+    e.add_argument("--vlm-model", default="local", help="with a chat URL: the served model name (ollama: gemma4:26b)")
+    e.add_argument("--vlm-extra", default="", help='with a chat URL: more request fields as JSON, e.g. \'{"reasoning_effort": "none"}\' '
+                                                   "(ollama's Gemma 4 thinks by default: its answers then come back empty)")
+    e.add_argument("--vlm-timeout", type=float, default=60.0)
     e.add_argument("--bin-from", default=str(BIN_FROM), help="scene.yaml to borrow a tub from when none is seen ('' = don't)")
     e.add_argument("--side", action="store_true", help="add each frame's side shots (<frame>_yaw+0.60 ...: capture_view "
                                                         "--sweep) as side looks: seen space + obstacles, as the live look does")
