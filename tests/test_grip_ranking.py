@@ -70,7 +70,9 @@ def test_box_faces_are_offered_as_they_face_the_grabbing_arm():
 
 
 def test_geometry_families_ignore_per_look_labels():
-    assert geo_family("r:side25@f1^12~") == geo_family("l:side25@f3^7") == "side25^"
+    assert geo_family("r:side25@f1^12~") == geo_family("l:side25@f3^14") == "side25^10"
+    assert geo_family("l:side25@f3^7") == geo_family("r:side25") == "side25"  # under one band: as at the middle
+    assert geo_family("r:side25^35") == "side25^30" and geo_family("r:side25^95") == "side25^40"  # top band
     assert geo_family("r:topa") == geo_family("l:topb~") == "top"
     assert geo_family("r:side0@+35") == "side0@+35"
     assert geo_family("r:side50@f2") == "side50"
@@ -78,7 +80,7 @@ def test_geometry_families_ignore_per_look_labels():
     from roplay.motion.grasp_search import _legacy
     for n in ("r:side10@+50^23~", "r:side20@+35^35", "r:side25@-35~", "r:side30@+80^12~", "r:side50@+35^5~", "r:side10@+65"):
         assert geo_family(n) == geo_family("r:" + _legacy(n)), n
-    assert geo_family("r:side10@+50^23~") == "side0@+35^"
+    assert geo_family("r:side10@+50^23~") == "side0@+35^20"
 
 
 def _rec(grip, result, shape="box", kind="cube"):
@@ -87,7 +89,7 @@ def _rec(grip, result, shape="box", kind="cube"):
 
 def test_real_outcomes_rank_held_families_up_and_slipped_down_within_bounds():
     p = RealGripPrior([_rec("r:topa", "held"), _rec("r:side25@f1^12~", "slipped"), _rec("r:side10@f0", "no_reach")])
-    held, slipped = p.weight("l:topb~", "white cube", shape="box"), p.weight("r:side25@f3^7", "", shape="box")
+    held, slipped = p.weight("l:topb~", "white cube", shape="box"), p.weight("r:side25@f3^14", "", shape="box")
     assert 1.0 < held <= W_MAX and W_MIN <= slipped < 1.0
     assert p.weight("r:side50@f0", "cube", shape="box") == 1.0  # no data: no say
     assert p.weight("r:topa", "can", shape="cylinder") == 1.0  # another shape's outcomes don't count
@@ -109,3 +111,13 @@ def test_real_prior_loads_the_robot_log_and_is_none_without_outcomes(tmp_path):
     f.write_text("\n".join(json.dumps(r) for r in [_rec("r:topa", "held"), {**_rec("r:topa", "held"), "source": "twin"}]))
     p = RealGripPrior.load(f)
     assert p is not None and len(p.records) == 1  # the twin's own records never mix in
+
+
+def test_the_grasp_height_counts_12_15():
+    """Real robot 12-14/15: cans and bottles held 10/10 gripped 23-35 mm above the middle, 1/6 at 0-17 mm. The height
+    band is part of the family, so the prior ranks a high grip above a middle one from those outcomes."""
+    recs = ([{"grip": f"r:side25@+35^{h}~", "result": "held", "shape": "cylinder", "kind": "thing"} for h in (23, 25, 34, 35)]
+            + [{"grip": f"r:side25@+35^{h}", "result": "slipped", "shape": "cylinder", "kind": "thing"} for h in (11, 12, 17)])
+    p = RealGripPrior(recs)
+    hi, mid = p.weight("r:side25@+35^30", "thing", shape="cylinder"), p.weight("r:side25@+35^12", "thing", shape="cylinder")
+    assert hi > 1.0 > mid

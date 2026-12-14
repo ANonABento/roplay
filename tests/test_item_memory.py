@@ -144,7 +144,7 @@ def test_item_grip_prior_turns_a_slipped_family_down_on_this_item_only(mem):
     iid = mem.record_pick(["red can"], _sig(), grip="r:side25@f1^12~", result="slipped")
     mem.record_pick(["red can"], _sig(), grip="r:side0@+35", result="held", item_id=iid)
     p = ItemGripPrior.for_item(mem, iid, kind="can")
-    assert p.weight("l:side25@f3^7", "can") < 1.0  # the same family (face label, raise, arm, roll don't matter)
+    assert p.weight("l:side25@f3^14", "can") < 1.0  # the same family (face label, arm, roll do not matter; the raise in 10 mm bands does)
     assert p.weight("r:side0@+35~", "can") > 1.0
     assert p.weight("r:top", "can") == 1.0  # no data: as before
     assert p.weight("r:side25@f1^12~", "cube") == 1.0  # another item
@@ -175,7 +175,7 @@ def test_rehearsal_reads_the_items_memory(mem, monkeypatch):
     it = meas.items[0]
     it.mass, it.mass_std, it.physics_source, it.memory_id = ph.mass, ph.mass_std, "measured", iid
     prior = R._item_prior(meas, it.name)
-    assert prior is not None and prior.weight("r:side25@f2^7", it.kind) < 1.0
+    assert prior is not None and prior.weight("r:side25@f2^14", it.kind) < 1.0
     heavy = next(i for i in conservative_meas(meas)[0].items if i.name == it.name)
     assert heavy.mass == pytest.approx(ph.mass + ph.mass_std)
     it.memory_id = None

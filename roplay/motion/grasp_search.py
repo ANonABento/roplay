@@ -843,7 +843,7 @@ def _legacy(name: str) -> str:
         v = float(m.group(1))
         turn = {0: "", 35: "@+35", -35: "@-35", 65: "@+65", -65: "@-65"}[min((0, 35, -35, 65, -65), key=lambda u: abs(u - v))]
     face = re.search(r"@f\d", n)
-    return f"side{tilt}" + (face.group(0) if face else turn) + ("^" if h else "")
+    return f"side{tilt}" + (face.group(0) if face else turn) + (f"^{h:.0f}" if h else "")  # (real_grips bands it)
 
 
 # =========================================================================================================

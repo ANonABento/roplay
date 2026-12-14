@@ -10,7 +10,7 @@ fingers did.
 
 - Families are compared by their geometry, not their per-look names: a box's face label (`@f1`) and
   the top grip's letter (`topa`) depend on which way the eyes happened to read the box's yaw, so
-  `side25@f1^12~` and `side25@f3^12` are the same family `side25^` (tilt, raised); `topa`/`topb~` are `top`.
+  `side25@f1^12~` and `side25@f3^14` are the same family `side25^10` (tilt, height band); `topa`/`topb~` are `top`.
   The 180-deg roll (`~`) is the same grip (symmetric fingers).
 - Outcomes pool by the item's shape (box / cylinder): the grip's physics is about the shape, while the
   eyes' label for the same cube varies; with no shape given, by kind.
@@ -33,16 +33,20 @@ W_MIN, W_MAX = 0.5, 1.5  # the multiplier on a grip's reach score stays in this 
 
 def geo_family(name: str) -> str:
     """A grip's family by geometry: no arm prefix, no roll (~), no box face label (@f<k>), no top-grip
-    letter; a raised side grip (^<mm>) keeps a bare '^'. 'r:side25@f1^12~' -> 'side25^', 'l:topb~' -> 'top',
+    letter; a raised side grip (^<mm> above the item's middle) keeps its 10 mm band: 'r:side25@f1^12~' -> 'side25^10',
+    'r:side25@f1^7' -> 'side25', 'l:topb~' -> 'top',
     'r:side0@+35' -> 'side0@+35' (a round item's approach turn off the shoulder bearing is geometry)."""
     n = re.sub(r"^[a-z]:", "", name or "").replace("~", "")
     n = re.sub(r"@f\d", "", n)
     n = re.sub(r"^top[a-d]", "top", n)
-    n = re.sub(r"\^\d+", "^", n)
+    # the grasp height above the item's middle (^mm) in HEIGHT_BAND_MM bands (12-15: on cans and bottles side grips
+    # 23-35 mm above the middle held 10/10 on the real robot, 0-17 mm 1/6: the height is part of what holds);
+    # below one band: no tag (as a grip at the middle)
+    n = re.sub(r"\^(\d+)", lambda m: _band(int(m.group(1))), n)
     # the grasp search's sampled grips ('side10@+50^23') to the planner's families, as the search asks by them
     # (grasp_search._legacy: tilts 0/25/50, turns 0/+-35/+-65). 12-15: the trials logged sampled names, the search
     # asked for rounded ones, so a side grip's real holds never counted (only the top grip's slips did)
-    m = re.fullmatch(r"side(\d+)(@[+-]\d+)?(\^?)", n)
+    m = re.fullmatch(r"side(\d+)(@[+-]\d+)?(\^\d+)?", n)
     if m:
         tilt = min((0, 25, 50), key=lambda v: abs(v - int(m.group(1))))
         turn = ""
@@ -50,8 +54,17 @@ def geo_family(name: str) -> str:
             v = float(m.group(2)[1:])
             u = min((0, 35, -35, 65, -65), key=lambda w: abs(w - v))
             turn = "" if u == 0 else f"@{u:+d}"
-        n = f"side{tilt}{turn}{m.group(3)}"
+        n = f"side{tilt}{turn}{m.group(3) or ''}"
     return n
+
+
+HEIGHT_BAND_MM = 10  # grasp heights pool in bands this wide (from the middle up)
+HEIGHT_BANDS = 4  # the top band takes every height above (HEIGHT_BANDS x HEIGHT_BAND_MM)
+
+
+def _band(mm: int) -> str:
+    b = min(mm // HEIGHT_BAND_MM, HEIGHT_BANDS)
+    return f"^{b * HEIGHT_BAND_MM}" if b else ""
 
 
 class RealGripPrior:
