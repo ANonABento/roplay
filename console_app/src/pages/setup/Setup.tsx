@@ -1,48 +1,129 @@
-/* Setup: the two choices a session is (the scenario: what the robot does; the persona: who it is) and the preflight
-   (what must be true before it), with the Start session bar under them (the arm is picked on the bar). Start pose,
-   LLM, voice & audio are on Robot -> Settings with every other setting (plan M2: all in one place). */
-import { useEffect } from 'react'
-import { goTo, useStore } from '../../lib/store'
-import { goMode, goScenario, picks, usePicks, type Tab } from '../../lib/picks'
+/* Session (was Setup; plan console_redesign_1213 f2, M5; user 12-13 Q13): one path from nothing to Ready, as four steps
+   -- ① Robot ready, ② What & who, ③ Runs with, ④ Start -- each row with what is wrong and its fix as a button (Q15:
+   "Fix all safe items" runs the fixes that move nothing). The scenario and the persona open as side sheets beside the
+   steps, so changing them never leaves the path. Start itself is the chrome's one primary action (Start session, G;
+   after a failed start: Retry from the failed step), never a second button here (g3: one primary per screen). The
+   rows and fixes are pure (lib/session.ts, tested); the robot decides every command. */
+import { useEffect, useState } from 'react'
+import { send } from '../../lib/link'
+import { cancelHold, press } from '../../lib/safety'
+import { primaryNow, startSession, toggleFaults } from '../../lib/chrome'
+import { get, goTo, robotToLocal, useStore } from '../../lib/store'
+import { goMode, goScenario, hasArm, pickedPersona, picks, short, usePicks, type Tab } from '../../lib/picks'
 import { onKey } from '../../lib/safety'
-import { preflight } from '../../lib/status'
+import { FIX, preflight } from '../../lib/status'
+import { runningWith } from '../../lib/settings'
+import { blockers, robotStep, runsStep, safeFixes, startStep, whoStep, type Fix, type Row, type Step } from '../../lib/session'
 import { useTick, useWant } from '../../ui/util'
-import { GoBar } from './GoBar'
-import { Preflight } from './Preflight'
 import { Scenarios } from './Scenarios'
 import { Personas } from './Personas'
+import './session.css'
 
-const TABS: Record<Tab, () => JSX.Element> = { sc: Scenarios, per: Personas, pre: Preflight }
+
+const SHEETS: Partial<Record<Tab, [string, () => JSX.Element]>> = { sc: ['Scenario', Scenarios], per: ['Persona', Personas] }
+
+/** One fix button. A hold (RESET) goes through its safety key's slot, exactly as the key does (safety.ts makeHolds). */
+function FixButton({ f }: { f: Fix }) {
+  const [holding, setHolding] = useState(false)
+  if (f.kind === 'hold') {
+    const up = () => { setHolding(false); cancelHold(f.slot || 'B') }
+    return <button className={'btn ss-fix pri hit' + (holding ? ' holding' : '')} onPointerUp={up} onPointerCancel={up} onPointerLeave={up}
+      title="Hold 1 s: it drives the arms (the same as holding the key)"
+      onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); setHolding(true); press(f.slot || 'B') }}>{f.label}</button>
+  }
+  const act = () => {
+    if (f.kind === 'cmd' && f.cmd) send(f.cmd as any)
+    else if (f.kind === 'page' && f.to) goTo(f.to)
+    else if (f.kind === 'faults') toggleFaults(true)
+    else if (f.kind === 'sheet' && f.sheet) picks.tab(f.sheet as Tab)
+  }
+  return <button className="btn ss-fix hit" disabled={f.off} onClick={act} data-fix={f.kind}>{f.label}</button>
+}
+
+function ArmSeg({ locked }: { locked: boolean }) {
+  const arm = usePicks(p => p.arm)
+  return <span className="seg" role="radiogroup" aria-label="Arm">{(['twin', 'real'] as const).map(a =>
+    <button key={a} role="radio" aria-checked={arm === a} className={'hit' + (arm === a ? ' on' : '')} disabled={locked} onClick={() => picks.arm(a)}
+      style={a === 'real' && arm === 'real' ? { color: 'var(--real)', fontWeight: 600 } : undefined}>{a === 'twin' ? 'Twin' : 'REAL'}</button>)}</span>
+}
+
+function RowLine({ r, locked, seg }: { r: Row; locked: boolean; seg?: boolean }) {
+  return <div className={'ss-row l-' + r.level} data-row={r.id}>
+    <i className={'dot ' + r.level} /><b>{r.label}</b>
+    <span className="ss-val">{seg ? <ArmSeg locked={locked} /> : r.text}</span>
+    {r.fix && !(locked && r.fix.kind === 'sheet') && <FixButton f={r.fix} />}
+    {r.level !== 'ok' && r.help && <em>{r.help}</em>}
+  </div>
+}
+
+/** Rows that are fine fold into one line once there are more than FOLD_OK of them: what needs the operator stays on top. */
+const FOLD_OK = 3
+function StepCard({ st, locked, extra, children, fold }: { st: Step; locked: boolean; extra?: React.ReactNode; children?: React.ReactNode; fold?: boolean }) {
+  const ok = st.rows.filter(r => r.level === 'ok'), folded = fold && ok.length > FOLD_OK
+  const line = (r: Row) => <RowLine key={r.id} r={r} locked={locked} seg={st.id === 'who' && r.id === 'arm'} />
+  return <section className={'ss-step l-' + st.level} data-step={st.id}>
+    <header><span className="ss-n">{st.n}</span><h3>{st.title}</h3><span className="ss-sum">{st.summary}</span>{extra}</header>
+    <div className="ss-rows">{(folded ? st.rows.filter(r => r.level !== 'ok') : st.rows).map(line)}
+      {folded && <details className="ss-ok"><summary><i className="dot ok" /> {ok.length} fine: {ok.map(r => r.label).join(', ')}</summary>{ok.map(line)}</details>}</div>
+    {children}
+  </section>
+}
+
+/** Step ④'s foot: what to press, the failed attempts kept beside a retry, and starting over with new picks. */
+function StartFoot({ s }: { s: ReturnType<typeof useStore.getState> }) {
+  const m = s.session, st = m.state || (m.live ? 'live' : 'off'), p = primaryNow(s)
+  const attempts = (m.attempts as any[] | undefined) || []
+  return <div className="ss-foot">
+    {st === 'error' && <div className="ss-say bad">
+      <b>{m.error?.label}</b>: {m.error?.why}. Fix that, then <b>{p.label}</b> (top left{p.key ? ', ' + p.key : ''}): the steps that still hold are kept.
+      <button className="btn ss-fix hit" onClick={() => startSession()} title="Start again from the first step with the picks above (not a retry)">Start over</button></div>}
+    {(st === 'off' || st === 'ended') && <div className="ss-say">Press <b>{p.label}</b> (top left{p.key ? ', ' + p.key : ''}). It resets the arms to the start pose, then starts the voice muted; GO when Ready.</div>}
+    {st === 'live' && <div className="ss-say">Live: {m.persona} · {m.scenario_name || m.scenario}{m.arm ? ' · arm ' + m.arm : ''} since {new Date(robotToLocal(m.since || 0)).toTimeString().slice(0, 5)}. END SESSION (hold E) to change it.</div>}
+    {attempts.length > 0 && <details className="ss-att"><summary>{attempts.length} earlier attempt{attempts.length > 1 ? 's' : ''}</summary>
+      {attempts.map(a => <div key={a.attempt}>attempt {a.attempt}: failed at <b>{a.error?.label}</b>: {a.error?.why}</div>)}</details>}
+  </div>
+}
 
 export function Setup() {
-  const s = useStore(), tab = usePicks(p => p.tab)
+  const s = useStore(), pk = usePicks(), tab = pk.tab
   useTick(1000)
-  useWant(() => ({ hz: 2 }), [])  // the arms vs the start pose (Preflight)
+  useWant(() => ({ hz: 2 }), [])  // the arms vs the start pose (step ①)
   useEffect(() => onKey((k, e) => {
     if (usePicks.getState().tab !== 'per' || !['arrowdown', 'arrowup', 'arrowleft', 'arrowright'].includes(k)) return false
     e.preventDefault()
-    const P = useStore.getState().personas, i = P.findIndex(p => p.id === usePicks.getState().persona), n = P.length
+    const P = get().personas, i = P.findIndex(p => p.id === usePicks.getState().persona), n = P.length
     if (n) picks.persona(P[((i < 0 ? 0 : i + (k === 'arrowdown' || k === 'arrowright' ? 1 : -1)) + n) % n].id)
     return true
   }), [])
-  const go = usePicks(p => p.go), it = preflight(s, goMode(goScenario(s, go))), nb = it.filter(x => x[1] === 'bad').length, nw = it.filter(x => x[1] === 'warn').length
-  const Btn = ({ t, label, n, cls }: { t: Tab; label: string; n: React.ReactNode; cls?: string }) =>
-    <button className={tab === t ? 'on' : ''} onClick={() => picks.tab(t)}>{label} <small className={cls}>{n}</small></button>
-  const Body = TABS[tab] || Preflight
+  const sc = goScenario(s, pk.go), persona = pickedPersona(s, pk), mode = goMode(sc)
+  const S = s.setup.settings || {}, m = s.session, locked = m.live || !!m.busy
+  const brain = mode === 'tools' ? 'edge' : mode === 'echo' ? 'echo' : S.brain
+  const robot = robotStep(preflight(s, mode), { gate: s.gate, startPoseSaved: !!(s.setup.poses || {})[S.start_pose], brain, llmJob: s.setup.llm_job || null, fix: FIX })
+  const who = whoStep({ scenario: sc ? { id: sc.id, name: sc.name } : null, persona: persona ? { id: persona.id, name: short(persona.name) } : null,
+    arm: hasArm(sc) ? pk.arm : null })
+  const runs = runsStep(runningWith({ settings: S, info: s.setup.info as any, speedText: (s.health.speed as any)?.cap_rad_s?.toFixed?.(2) ?? null,
+    contact: ((s.health.robot || {}) as any).power?.contact, contactInfo: s.setup.contact as any, who: null }))
+  const start = startStep(m as any)
+  const steps = [robot, who, runs, start], safe = safeFixes(steps), block = blockers(steps)
+  const sheet = SHEETS[tab]
   return (
     <div className="screen setscreen">
       <div className="setrow">
-      <nav className="side" aria-label="Setup">
-        <div className="sh lbl">Session</div>
-        <Btn t="sc" label="Scenario" n={s.scenarios.length} />
-        <Btn t="per" label="Persona" n={s.personas.length} />
-        <Btn t="pre" label="Preflight" n={nb ? nb + ' bad' : nw ? nw + ' warn' : 'ok'} cls={nb ? 'bad' : nw ? 'warn' : ''} />
-        <button className="sh lbl adv" onClick={() => goTo('robot/settings')} title="Start pose, LLM, voice & audio and every other setting: Robot → Settings">
-          Settings <span>→</span></button>
-      </nav>
-      <div className="stage"><Body /></div>
+        <div className={'ss-col' + (sheet ? ' with-sheet' : '')}>
+          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : block || 'one path: each step, then Start session (top left)'}</span></div>
+          <StepCard st={robot} locked={locked} fold extra={safe.length > 0 && <button className="btn ss-all hit" data-fix="all"
+            title={'Runs every fix that moves nothing: ' + safe.map(f => f.label).join(', ') + '. RESET and what a person must do stay separate.'}
+            onClick={() => safe.forEach(f => send(f.cmd as any))}>Fix all safe items ({safe.length})</button>} />
+          <StepCard st={who} locked={locked} />
+          <StepCard st={runs} locked={locked} />
+          <StepCard st={start} locked={locked}><StartFoot s={s} /></StepCard>
+        </div>
+        {sheet && <div className="ss-sheet" role="dialog" aria-label={sheet[0]}>
+          <div className="ss-sheethead"><b>{sheet[0]}</b><span className="hint">{locked ? 'a session runs: read only until END SESSION' : 'the pick applies to the next Start session'}</span>
+            <button className="btn hit" onClick={() => picks.tab('pre')} aria-label="Close">Close ✕</button></div>
+          <div className="stage">{(() => { const B = sheet[1]; return <B /> })()}</div>
+        </div>}
       </div>
-      <GoBar />
     </div>
   )
 }

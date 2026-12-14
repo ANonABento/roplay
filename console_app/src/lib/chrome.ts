@@ -30,6 +30,12 @@ export function startCmd(s: State = get()): { cmd: Record<string, unknown> } | {
   if (!persona || !sc) return { why: 'pick a persona and a scenario on the Session page' }
   return { cmd: { cmd: 'golive', persona: persona.id, scenario: sc.id, ...(hasArm(sc) ? { arm: p.arm } : {}), tts: p.tts } }
 }
+/** Retry the failed start from its failed step (M5): the server starts the failed attempt's own picks again and keeps
+ *  what still holds (a RESET with the gate still at START). */
+export function retrySession() {
+  setNavAfter('Operate')
+  send({ cmd: 'golive', retry: true } as any)
+}
 /** Start session: sends it when the picks are complete, else opens the Session page (Setup) to finish them. */
 export function startSession() {
   const c = startCmd()
@@ -41,7 +47,8 @@ export function startSession() {
 /** The primary button / key, pressed: a hold goes through its key's slot (safety.ts makeHolds), the rest act now. */
 export function primaryDown(p: Primary) {
   if (p.slot) { press(p.slot); return }
-  if (p.id === 'start_session' || p.id === 'retry') startSession()
+  if (p.id === 'start_session') startSession()
+  else if (p.id === 'retry') retrySession()
   else if (p.id === 'clear_fault') toggleFaults(true)  // the fault list with the guided clear (nothing moves)
 }
 export function primaryUp(p: Primary) { if (p.slot) cancelHold(p.slot) }
@@ -64,6 +71,6 @@ addEventListener('keydown', e => {
   if (e.key === '`') { e.preventDefault(); toggleDrawer(); return }
   if (e.key.toLowerCase() === 'g') {  // as the Session bar's button: whenever no session runs (its first step is RESET)
     const s = get()
-    if (!s.session.live && !s.session.busy) { e.stopImmediatePropagation(); startSession() }
+    if (!s.session.live && !s.session.busy) { e.stopImmediatePropagation(); if (primaryNow(s).id === 'retry') retrySession(); else startSession() }
   }
 }, true)

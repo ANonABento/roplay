@@ -50,7 +50,7 @@ from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
 from roplay.runtime.g2.console import run_history, voicelog
-from roplay.runtime.g2.console.flow import READY, STARTING, VOICE_STEPS, Flow
+from roplay.runtime.g2.console.flow import ERROR, READY, STARTING, VOICE_STEPS, Flow
 from roplay.runtime.g2.console.feedlink import FEED_CMD, Client, FeedLink
 from roplay.runtime.g2.voice import warm
 from roplay.runtime.navigation.base_limits import CEILING as NAV_DEFAULT, SPEEDS as NAV_SPEEDS
@@ -445,6 +445,7 @@ class Console:
         self.ended: Optional[Dict[str, Any]] = None  # how the last session ended, when it wasn't END SESSION
         self.busy: Optional[str] = None  # "starting" (the whole Starting state) / "ending" while live.sh runs
         self.flow = Flow()  # the one session state the page shows (flow.py)
+        self.last_start: Optional[Dict[str, Any]] = None  # the last Start session's picks (a retry starts them again)
         self.spawned: Optional[float] = None  # when this console started the voice process (Starting / Ready / Live)
         self.pre_spawn = False  # the Starting steps before the voice process (LLM, RESET) are running
         # the warm hold (voice/warm.py): END SESSION lets the voice process park with its models loaded
@@ -1135,7 +1136,9 @@ class Console:
             ev = p["ev"] or {}
             if ev.get("k") == "system" and ev.get("mode") == "over":
                 return f"session over ({ev.get('why') or '-'})"
-            if err is None and p["lvl"] == "error":
+            if err is None and ev.get("k") == "step" and not ev.get("ok"):  # its own failed step: the why, as ingest shows it
+                err = ev.get("detail") or "failed"
+            elif err is None and p["lvl"] == "error":
                 err = p["msg"].replace("[voice] ", "", 1)
         return err
 
@@ -1201,11 +1204,26 @@ class Console:
             return False, f"the gate is {g[0] if g else 'open'} ({g[1] if g else '-'}), not waiting at START"
         return ok, why
 
+    def kept_steps(self) -> Dict[str, str]:
+        """What a retry keeps of the failed attempt (flow.py KEEPABLE), each with why it still holds. RESET: the gate
+        is still at START with nothing running or holding the robot (GO's own pose check runs again before the gate
+        opens, so keeping it skips no check: it only saves driving arms that are already home)."""
+        kept: Dict[str, str] = {}
+        g = motion_gate.state()
+        if self.flow.keepable("reset") and g is not None and g[0] == "start" and not self.homing \
+                and not motion_gate.activity() and not motion_gate.owner():
+            kept["reset"] = (f"kept from attempt {self.flow.attempt}: the gate stayed at START ({g[1]}) and nothing "
+                             "moved; GO checks the pose again")
+        return kept
+
     async def start_session(self, persona: str, sc: Dict[str, Any], arm: Optional[str], tts: str,
-                            table_scene: Optional[str]) -> None:
+                            table_scene: Optional[str], retry: bool = False) -> None:
         """Start session: Starting's steps in order (flow.py). The console's own steps run here; the
-        voice process's are ticked by its log lines (ingest) and watched by health_tick."""
+        voice process's are ticked by its log lines (ingest) and watched by health_tick. `retry`: the failed
+        attempt's picks again, from its failed step (kept_steps)."""
         loop = asyncio.get_running_loop()
+        self.last_start = {"persona": persona, "scenario": sc["id"], "arm": arm, "tts": tts, "table_scene": table_scene}
+        kept = self.kept_steps() if retry else {}
         opts = sc.get("options") or {}
         mode = opts.get("brain", "llm")
         b = self.settings["brain"]
@@ -1219,7 +1237,7 @@ class Console:
         host = urlsplit(url).netloc if url else ""
         self.flow.begin(ids, {"llm": f"Brain LLM reachable ({host})" if url else "Brain LLM",
                               "arm": "Robot connection (GDK)" if real else "Arm (twin)",
-                              "models": "Speech models and brain loaded (STT / TTS / brain)"})
+                              "models": "Speech models and brain loaded (STT / TTS / brain)"}, kept=kept, retry=retry)
         self.busy, self.ended, self.spawned, self.pre_spawn = "starting", None, None, True
         self.session = {"persona": persona, "since": time.time(), "ready": False, "tts": tts,
                         "brain": b, "scenario": sc["id"], "scenario_name": sc["name"], "mode": mode,
@@ -1238,19 +1256,20 @@ class Console:
                 self.flow.ok("llm", url)
             if self.flow.aborted:
                 return await self.abort_start()
-            self.flow.run("reset", f"start pose '{self.start_pose}'")
-            await self.send_all(self.session_msg())
-            g = motion_gate.state()
-            if g is None:  # open: only when nothing moves (then closing it first is only safer)
-                if (who := motion_gate.activity()):
-                    return await self.fail_start("reset", f"{who} is running: PAUSE or STOP it first")
-                motion_gate.start("session starting")
-            ok, why = await self.drive_home()
-            if self.flow.aborted:
-                return await self.abort_start()
-            if not ok:
-                return await self.fail_start("reset", why)
-            self.flow.ok("reset", why)
+            if "reset" not in kept:
+                self.flow.run("reset", f"start pose '{self.start_pose}'")
+                await self.send_all(self.session_msg())
+                g = motion_gate.state()
+                if g is None:  # open: only when nothing moves (then closing it first is only safer)
+                    if (who := motion_gate.activity()):
+                        return await self.fail_start("reset", f"{who} is running: PAUSE or STOP it first")
+                    motion_gate.start("session starting")
+                ok, why = await self.drive_home()
+                if self.flow.aborted:
+                    return await self.abort_start()
+                if not ok:
+                    return await self.fail_start("reset", why)
+                self.flow.ok("reset", why)
             self.flow.run("voice")
             await self.send_all(self.session_msg())
             try:  # read by the TTS sidecar (restarts if its size differs, ~15 s) and the voice loop
@@ -2176,6 +2195,12 @@ class Console:
                 self.health.scan_t = 0.0
                 await self.send_all(self.note(f"session ended; saved {path or 'nothing'}"))
         elif cmd == "golive":
+            retry = bool(m.get("retry"))
+            if retry:  # Retry from the failed step (flow.py): the failed attempt's own picks, never the page's
+                if self.flow.state != ERROR or not self.last_start:
+                    return await self.refuse(ws, cmd, "nothing to retry (no failed start since the console started): "
+                                                      "Start session")
+                m = {**m, **self.last_start}
             persona = str(m.get("persona", ""))
             if persona not in {p["id"] for p in self.personas} or not ID.match(persona):
                 return await self.refuse(ws, cmd, f"unknown persona {persona!r}")
@@ -2223,7 +2248,7 @@ class Console:
                     await self.send_all(self.note(
                         "FAST SPEED (operator only): reaching up to 1.5 rad/s, arm points under 1.0 m/s. Only you, at the "
                         "console with the e-stop, near the robot. Setup: speed = near for the slow caps.", "warn"))
-            return await self.start_session(persona, sc, arm, tts, table_scene)
+            return await self.start_session(persona, sc, arm, tts, table_scene, retry=retry)
         await self.send_all(self.note(f"command {cmd.upper()}", "warn" if cmd in ("stop", "pause", "end") else "info"))
         await self.send_all(gate_msg())
         await self.send_all(self.session_msg())
@@ -2299,7 +2324,11 @@ def main(argv=None) -> None:
                     help="the home.py pose START needs and RESET drives to")
     ap.add_argument("--fake-feed", action="store_true", help="robot data from feed.py --fake (no GDK: the Mac)")
     ap.add_argument("--data", default=os.environ.get("ROPLAY_DATA", "/data/roplay"))
+    ap.add_argument("--fake-voice", action="store_true",
+                    help="with --fake-feed: a fake voice process walks Start session's steps (fake_voice.py; UI checks)")
     a = ap.parse_args(argv)
+    if a.fake_voice and not a.fake_feed:
+        ap.error("--fake-voice only with --fake-feed (never on a robot)")
     logging.basicConfig(level=logging.INFO, format="%(asctime)s [console] %(message)s")
     log.info("serving http://127.0.0.1:%d (tunnel: ssh -N -L %d:127.0.0.1:%d <thor>), log %s, gate %s",
              a.port, a.port, a.port, a.log, motion_gate.DIR)
@@ -2308,8 +2337,12 @@ def main(argv=None) -> None:
     if a.fake_feed:  # the guided clear and contact on / off against the fake robot too (vendor_faults.FakeVendor)
         faultdesk.fake_cmds()
 
-    web.run_app(make_app(a.log, a.llm, a.voice_args, a.start_pose, fake_cmd() if a.fake_feed else FEED_CMD, a.data),
-                host="127.0.0.1", port=a.port, print=None, access_log=None,
+    app = make_app(a.log, a.llm, a.voice_args, a.start_pose, fake_cmd() if a.fake_feed else FEED_CMD, a.data)
+    if a.fake_voice:
+        from roplay.runtime.g2.console import fake_voice
+
+        fake_voice.install(app["console"], a.log)
+    web.run_app(app, host="127.0.0.1", port=a.port, print=None, access_log=None,
                 shutdown_timeout=2.0)
 
 

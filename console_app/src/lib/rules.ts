@@ -5,7 +5,7 @@
 export type Gate = [kind: string, why: string] | null | undefined  // undefined: not heard yet; null: open
 export type Slot = 'A' | 'B' | 'C'
 export type Mode = 'off' | 'start' | 'go' | 'pause' | 'resume' | 'reset' | 'end' | 'stop'
-export interface SafetyState { gate: Gate; lost: boolean; session: { live: boolean; busy: string | null; homing?: string | null; state?: string } }
+export interface SafetyState { gate: Gate; lost: boolean; session: { live: boolean; busy: string | null; homing?: string | null; state?: string; error?: { step?: string; label?: string } | null } }
 
 /* Three buttons. Taps only make things safer; releasing motion or ending the demo needs a 1 s hold:
                   [Space]               [R]                         [E]
@@ -118,8 +118,16 @@ export function primaryAction(s: ChromeState): Primary {
   if (st === 'ready') return { id: 'go', label: 'GO', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: open the gate and unmute the voice (it greets)' }
   if (s.session.busy) return none('Busy…', 'session ' + s.session.busy)
   if (s.session.live) return { id: 'start', label: 'START', key: 'Space', slot: 'A', hold: true, hint: 'hold 1 s: carry on (the arms must be at the start pose)' }
-  if (st === 'error') return { id: 'retry', label: 'Start session again', key: 'G', hint: 'the last start failed (the state line says where): fix it, then start again' }
+  // the failed start again from its failed step (M5: the server keeps what still holds, e.g. a RESET at START)
+  if (st === 'error') return { id: 'retry', label: s.session.error?.label ? `Retry from ${retryWord(s.session.error.label)}` : 'Retry the start', key: 'G',
+    hint: 'the last start failed (the Session page shows where and why): fix that, then retry from that step; the steps that still hold are kept' }
   return { id: 'start_session', label: 'Start session', key: 'G', hint: 'start the session picked on the Session page' }
+}
+
+/** A failed step's label, short enough for the primary button ("Robot connection (GDK)" -> "robot connection"). */
+export const RETRY_WORDS = 3
+export function retryWord(label: string): string {
+  return label.replace(/\s*\(.*?\)\s*/g, ' ').trim().split(/\s+/).slice(0, RETRY_WORDS).join(' ').toLowerCase()
 }
 
 /** May PAUSE be pressed (something can move)? Otherwise it shows, inert, with why. */

@@ -1,7 +1,7 @@
 /* The console: one app, one store, one robot-data socket, one safety link. The chrome (ui/Chrome.tsx, plan e1): STOP,
    PAUSE and the one primary action, the state line and its chips; then the page tabs and Activity. The pages are a list
    (PAGES): add a row to add a tab. */
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { go, useStore, type Screen } from './lib/store'
 import { onKey } from './lib/safety'
 import './lib/chrome'  // the chrome's keys: Esc = STOP, ` = Activity, G = Start session
@@ -13,16 +13,28 @@ import './ui/chrome.css'
 import { KeySheet, type KeyGroup } from './ui/KeySheet'
 import { connectWorld, loadRig } from './world/store3'
 import { Operate } from './pages/operate/Operate'
-// pages away from Operate load when first opened (their own chunks: the first paint is Operate's)
-const Setup = lazy(() => import('./pages/setup/Setup').then(m => ({ default: m.Setup })))
-const System = lazy(() => import('./pages/system/System').then(m => ({ default: m.System })))
-const Factory = lazy(() => import('./pages/factory/Factory').then(m => ({ default: m.Factory })))
+// pages away from Operate load when first opened (their own chunks: the first paint is Operate's). Not React.lazy: on a
+// page opened straight from its link (#setup, a reload there), lazy's Suspense retry never committed while the gate and
+// health messages kept updating the store (headless Chrome, M5 check; the page stayed "Loading…" until another tab was
+// opened). A plain state update when the chunk arrives always renders.
+const loading = <div className="v3main"><div className="wmsg">Loading…</div></div>
+function pageChunk(load: () => Promise<Record<string, unknown>>, name: string): React.ComponentType {
+  let Loaded: React.ComponentType | null = null
+  return function Page() {
+    const [, loaded] = useState(0)
+    useEffect(() => { if (!Loaded) load().then(m => { Loaded = m[name] as React.ComponentType; loaded(n => n + 1) }) }, [])
+    return Loaded ? <Loaded /> : loading
+  }
+}
+const Setup = pageChunk(() => import('./pages/setup/Setup'), 'Setup')
+const System = pageChunk(() => import('./pages/system/System'), 'System')
+const Factory = pageChunk(() => import('./pages/factory/Factory'), 'Factory')
 
 interface Page { id: Screen; label: string; key: string; hint: string; Page: React.ComponentType; extra?: React.ComponentType; keys?: KeyGroup }
 /** The tabs, left to right. (S / O / Y are also bound in safety.ts; a new page's key is bound here.) */
 export const PAGES: Page[] = [
-  { id: 'Setup', label: 'Setup', key: 's', hint: 'Who the robot is, what it does, and what must be true before a session', Page: Setup,
-    keys: ['Setup', [['G', 'Start session (when none is running)'], ['← →', 'Previous / next persona (Persona tab)']]] },
+  { id: 'Setup', label: 'Session', key: 's', hint: 'One path to a session: robot ready, what & who, runs with, start (each with its fix)', Page: Setup,
+    keys: ['Session', [['G', 'Start session, or retry from the failed step (when none is running)'], ['← →', 'Previous / next persona (Persona sheet)']]] },
   { id: 'Operate', label: 'Operate', key: 'o', hint: 'The live world, the conversation, the cameras, the map and the drive pad', Page: Operate, extra: SessionTag,
     keys: ['Operate', [['1–7', 'Show a pipeline stage in the world: capture, segment, 3D, fit, twin, rehearse, replay'], ['I', 'Open / close the read-outs (gauges, hand, safety so far)'],
       ['M', 'Open / close the map (range, stations, the drive step)'], ['T', 'Conversation: chat / full trace'], ['C', 'Show / hide the cameras'], ['0', 'Reset the layout']]] },
@@ -78,7 +90,7 @@ export function App() {
   const P = (PAGES.find(p => p.id === screen) || PAGES[1]).Page
   return <>
     <Top onKeys={() => setKeys(v => !v)} />
-    <Suspense fallback={<div className="v3main"><div className="wmsg">Loading…</div></div>}><P /></Suspense>
+    <P />
     {keys && <KeySheet groups={KEYS} onClose={() => setKeys(false)} />}
     <Activity /><FaultDrawer /><Toasts />
   </>

@@ -189,34 +189,9 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .setscreen{flex-direction:column}
 .setrow{flex:1 1 0;min-height:0;min-width:0;display:flex;gap:8px}
 .stbody{flex:1 1 0;min-height:0;overflow:auto;padding:8px 0}
-.ck{display:grid;grid-template-columns:20px 180px 1fr;gap:4px 12px;align-items:baseline;padding:10px 24px;border-bottom:1px solid var(--line)}
-.ck .dot{align-self:center}.ck b{font-weight:600}.ck span{font:12px var(--mono)}
-.ck em{grid-column:3;font-style:normal;font-size:12px;color:var(--mute)}
-.ck.bad{background:color-mix(in srgb,var(--red) 6%,transparent)}.ck.warn{background:color-mix(in srgb,var(--amber) 8%,transparent)}
 .btn{height:28px;padding:0 12px;border-radius:var(--r);font-weight:500;border:1px solid var(--line);background:var(--card);position:relative;overflow:hidden}
 .btn.pri{background:var(--ink);color:#fff;border-color:var(--ink)}
-.fixb{grid-column:3;justify-self:start;margin-top:4px;height:26px;font-size:12px}
-.fixb.holding::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.35);transform-origin:left;animation:fill 1s linear forwards}
 @keyframes fill{from{transform:scaleX(0)}to{transform:scaleX(1)}}
-.foot{display:flex;gap:8px;align-items:center;padding:12px;border-top:1px solid var(--line);flex:none}
-.foot .hint{margin-right:auto}
-.gobar{flex:none;display:flex;align-items:center;gap:8px;padding:8px 8px 8px 12px;background:var(--card);border:1px solid var(--line);border-radius:var(--r);min-height:60px;min-width:0}
-.gb-who{display:flex;align-items:center;gap:10px;flex:0 1 auto;max-width:240px;min-width:72px}
-.gb-who .av{color:#fff;border:0}
-/* chips are as wide as their text; short of room they shrink (longest first) and cut it with …, the tooltip has it all */
-.gb-chip{height:44px;padding:0 10px;align-items:stretch;text-align:left;border:1px solid var(--line);border-radius:var(--r);background:var(--sub);display:flex;flex-direction:column;justify-content:center;gap:1px;flex:0 1 auto;min-width:88px;max-width:340px;overflow:hidden}
-.gb-chip .lbl{font-size:10px}.gb-chip b{font:500 12px var(--mono);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
-.gb-chip .seg{align-self:flex-start}
-.gb-chip.bad{background:var(--redBg);border-color:var(--redLine)}.gb-chip.real{background:var(--realBg);border-color:var(--realLine)}.gb-chip.warn{background:var(--amberBg);border-color:var(--amberLine)}
-.gb-hint{flex:1 1 0;min-width:120px;font-size:12px;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.golive{height:44px;width:150px;flex:none;font-size:15px;font-weight:700;display:flex;align-items:center;justify-content:center;gap:8px}
-.golive kbd{font:11px var(--mono);opacity:.7}
-/* Start session's steps on the bar: ticked as they are done, a failed one red with its error */
-.gb-steps{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;-webkit-line-clamp:unset;overflow:visible}
-.gb-step{white-space:nowrap;color:var(--mute)}.gb-step b{display:inline-block;width:12px;text-align:center}
-.gb-step.ok{color:var(--emeraldInk)}.gb-step.running{color:var(--amberInk);font-weight:600}
-.gb-step.fail{color:var(--redInk);font-weight:600;white-space:normal}
-.gb-hint.bad{color:var(--redInk)}
 
 /* keyboard sheet */
 .keys{position:fixed;inset:0;z-index:110;background:color-mix(in srgb,var(--ink) 25%,transparent);display:flex;align-items:center;justify-content:center}
@@ -330,7 +305,6 @@ mark{background:none;color:var(--personaInk);font-weight:600}
 .f select{font:inherit;height:32px;border:1px solid var(--line);border-radius:var(--r);background:var(--card);padding:0 8px;width:260px}
 .vol{display:flex;gap:12px;align-items:center}.vol input{width:260px}
 .meterbar{width:260px;height:8px}
-.gb-chip.go{cursor:pointer}.gb-chip.go:hover{border-color:var(--faint)}
 
 /* Navigation */
 .navcv{flex:1 1 0;min-height:0;position:relative}.navcv canvas{position:absolute;inset:0;width:100%;height:100%}

@@ -7,6 +7,7 @@
     .venv/bin/python scripts/console_ui_check.py --settings   # each Running-with chip opens its control (M2)
     .venv/bin/python scripts/console_ui_check.py --faults     # robot faults: chip, toast, ack, shelve, vendor log (M3)
     .venv/bin/python scripts/console_ui_check.py --clear      # ... then the guided Clear fault and contact ON (M4)
+    .venv/bin/python scripts/console_ui_check.py --session    # the Session stepper through every flow state (M5)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
@@ -518,6 +519,83 @@ async def check_clear(c: "Cdp", vendor, want, w: int, h: int) -> list:
     return []
 
 
+SESSION_STATE = r"""(() => ({
+  steps: [...document.querySelectorAll('.ss-step')].map(s => s.dataset.step + ':' + ([...s.classList].find(c => c.startsWith('l-')) || '')),
+  start: [...document.querySelectorAll('.ss-step[data-step=start] .ss-row')].map(r => r.dataset.row + ':' + ([...r.classList].find(c => c.startsWith('l-')) || '') + ':' + (r.querySelector('.ss-val')?.textContent || '')),
+  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || null,
+  label: document.querySelector('.cx-pri')?.textContent || '',
+  say: document.querySelector('.ss-step[data-step=start] .ss-say')?.textContent || '',
+  sum: document.querySelector('.ss-step[data-step=start] .ss-sum')?.textContent || '',
+}))()"""
+SESSION_PICKS = {"go": {"scenario": "social"}, "arm": "twin", "persona": "mateo", "setuptab": "pre"}
+
+
+async def check_session(port: int, cdp: int, out: str) -> list:
+    """M5 on the fake console (--fake-voice, its voice failing at `arm` once): the stepper's four steps; Start session ->
+    Starting (steps ticking) -> Error at the arm, primary = Retry from it -> the retry keeps RESET (the gate stayed at
+    START) -> Ready (primary GO) -> hold GO -> Live."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+            await asyncio.sleep(0.5)
+            for k, v in SESSION_PICKS.items():
+                await c.ev(f"localStorage.setItem({json.dumps(k)}, {json.dumps(json.dumps(v))})")
+            await c.call("Runtime.enable")
+            await c.ev("location.reload()")
+            await asyncio.sleep(1.0)
+            v, _ = await c.until(SESSION_STATE, lambda v: v and len(v.get("steps") or []) == 4 and v.get("primary") == "start_session", 15)
+            if not v or len(v.get("steps") or []) != 4:
+                print("page says:", (await c.ev("document.body.innerText") or "")[:300])
+            want(v and [x.split(":")[0] for x in v["steps"]] == ["robot", "who", "runs", "start"], "the four steps", v and v.get("steps"))
+            want(v and v.get("primary") == "start_session", "primary: Start session", v and v.get("primary"))
+            await c.shot(f"session_off_{w}x{h}")
+            await c.click("document.querySelector('[data-row=scenario] .ss-fix')")
+            await asyncio.sleep(0.6)
+            sheet = await c.ev("document.querySelector('.ss-sheet')?.getAttribute('aria-label') || null")
+            want(sheet == "Scenario", "the scenario opens as a side sheet beside the steps", sheet)
+            await c.shot(f"session_sheet_{w}x{h}")
+            await c.click("document.querySelector('.ss-sheethead .btn')")
+            await c.click("document.querySelector('.cx-pri[data-primary=start_session]')")
+            v, _ = await c.until(SESSION_STATE, lambda v: "starting" in (v.get("sum") or ""), 4)
+            want("starting" in (v.get("sum") or ""), "Starting: the steps tick", v.get("start"))
+            await c.shot(f"session_starting_{w}x{h}")
+            v, _ = await c.until(SESSION_STATE, lambda v: v.get("primary") == "retry", 10)
+            want(v.get("primary") == "retry" and "Retry from" in v.get("label", ""), "Error at the arm: primary = Retry from it", v.get("label"))
+            want(any(r.startswith("arm:l-bad") for r in v.get("start") or []), "the failed step is red with its why", v.get("start"))
+            await c.shot(f"session_error_{w}x{h}")
+            await c.click("document.querySelector('.cx-pri[data-primary=retry]')")
+            v, _ = await c.until(SESSION_STATE, lambda v: any(r.startswith("reset:") and "kept" in r for r in v.get("start") or []), 4)
+            want(any(r.startswith("reset:") and "kept" in r for r in v.get("start") or []), "the retry keeps RESET (gate stayed at START)", v.get("start"))
+            await c.shot(f"session_retry_{w}x{h}")
+            v, _ = await c.until(SESSION_STATE, lambda v: v.get("primary") == "go", 10)
+            want(v.get("primary") == "go", "Ready: primary = GO", v.get("label"))
+            want("attempt 2" in (v.get("sum") or "") or "earlier attempt" in await c.ev("document.querySelector('.ss-att')?.textContent || ''"),
+                 "the failed attempt is kept beside the retry", v.get("sum"))
+            await c.shot(f"session_ready_{w}x{h}")
+            await c.press("document.querySelector('.cx-pri[data-primary=go]')", 1.3)
+            v, _ = await c.until(SESSION_STATE, lambda v: "PAUSE" in (v.get("label") or ""), 6)
+            want("PAUSE" in (v.get("label") or ""), "hold GO: Live, on Operate (primary = Pause)", v.get("label"))
+            on = await c.ev("location.hash")
+            want(on.startswith("#operate"), "after GO the page goes to Live (Operate)", on)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+            await asyncio.sleep(0.8)
+            await c.shot(f"session_live_{w}x{h}")
+            m = await c.ev(MEASURE)
+            want(not m, "nothing off screen on the Session page", m)
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -527,6 +605,7 @@ def main() -> int:
     ap.add_argument("--settings", action="store_true", help="each Running-with chip opens its control (M2)")
     ap.add_argument("--faults", action="store_true", help="faults: red chip in 1 s, ack, shelve, the vendor log (M3)")
     ap.add_argument("--clear", action="store_true", help="--faults, then the guided Clear fault and contact on (M4)")
+    ap.add_argument("--session", action="store_true", help="the Session stepper through every flow state (M5, --fake-voice)")
     a = ap.parse_args()
     if a.size:
         SIZES[:] = [tuple(int(x) for x in z.split("x")) for z in a.size]
@@ -542,6 +621,9 @@ def main() -> int:
         vendor_log_fixture(env["ROPLAY_VENDOR_LOG_DIR"])
     os.environ["ROPLAY_GATE_DIR"] = tmp  # never the robot's or another console's (--gates writes it from here)
     cmd = ["--fake-feed", "--data", tmp, "--log", os.path.join(tmp, "live.log")]
+    if a.session:  # a fake voice process walks Start session's steps, failing once at the arm (a retry passes)
+        cmd.append("--fake-voice")
+        env["ROPLAY_FAKE_VOICE_FAIL"] = "arm:1"
     con = subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd], env=env,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     chrome = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={cdp}", f"--user-data-dir={tmp}/chrome",
@@ -550,7 +632,7 @@ def main() -> int:
     try:
         wait_http(f"http://127.0.0.1:{port}/")
         wait_http(f"http://127.0.0.1:{cdp}/json/version")
-        problems = asyncio.run(check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
+        problems = asyncio.run(check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings
                                else check_faults(port, cdp, a.out, a.clear) if a.faults else check(port, cdp, a.page or ["/"], a.out))
     finally:
         chrome.terminate()

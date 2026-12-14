@@ -12,6 +12,12 @@ speech models and brain); its "ready" line ends Starting. Any failure is Error, 
 its error; the console tears down what it started (the voice process). STOP while Starting ends it
 the same way (Ended: stopped by the operator).
 
+Retry from the failed step (plan M5, GitHub's "re-run failed jobs"): Error --[Retry]--> Starting again with the same
+picks, attempt n+1. A step the console ran itself whose result still holds is KEPT (shown ok, marked kept, with why):
+today that is RESET when the gate stayed at START with nothing moving since (GO checks the pose again before the gate
+opens, so a kept RESET never skips a check). The voice process's steps always run again (Error tore the process down).
+The failed attempts are kept beside the new one (the last KEEP_ATTEMPTS).
+
 Ready: everything loaded, the voice muted (it hears but never answers, says nothing), the motion gate
 closed at START. Go opens the gate (START's own check: the arms at the start pose), unmutes the voice
 and it greets: Live. PAUSE / RESUME / STOP / RESET / END SESSION in Live are the gate's, unchanged.
@@ -33,6 +39,8 @@ LABELS = {
     "models": "Speech models and brain loaded",
 }
 VOICE_STEPS = ("arm", "eyes", "models")  # reported by the voice process itself (run.py step())
+KEEP_ATTEMPTS = 3  # failed attempts shown beside a retry (the page's "attempt 2 of ..." list)
+KEEPABLE = ("reset",)  # steps a retry may keep (the console's own, with a result that can still hold)
 
 
 class Flow:
@@ -46,12 +54,34 @@ class Flow:
         self.ended: Optional[str] = None  # why it ended (Ended / Error)
         self.since = clock()
         self.aborted: Optional[str] = None  # STOP / END SESSION while Starting
+        self.attempt = 0  # this start's attempt number (1 on a fresh start, +1 on each retry)
+        self.attempts: List[Dict[str, Any]] = []  # the failed attempts before this one (retry), oldest first
 
-    def begin(self, ids: Iterable[str], labels: Optional[Dict[str, str]] = None) -> None:
+    def begin(self, ids: Iterable[str], labels: Optional[Dict[str, str]] = None, kept: Optional[Dict[str, str]] = None,
+              retry: bool = False) -> None:
+        """Starting: the steps `ids`, all pending, except `kept` ({step: why}, a retry only: shown ok and marked)."""
         labels = {**LABELS, **(labels or {})}
+        if retry and self.state == ERROR:
+            self.attempts = (self.attempts + [{"attempt": self.attempt, "at": self.since, "error": self.error,
+                                               "steps": [dict(s) for s in self.steps]}])[-KEEP_ATTEMPTS:]
+            self.attempt += 1
+        else:
+            self.attempts, self.attempt = [], 1
         self.state, self.error, self.ended, self.aborted = STARTING, None, None, None
         self.since = self.clock()
         self.steps = [{"id": i, "label": labels.get(i, i), "state": "pending", "detail": "", "at": None} for i in ids]
+        for s in self.steps:
+            if retry and s["id"] in (kept or {}):
+                s.update(state="ok", detail=(kept or {})[s["id"]], at=self.since, kept=True)
+
+    def keepable(self, sid: str) -> bool:
+        """May a retry keep step `sid`: in Error, it is one of KEEPABLE, it finished ok and came before the failure."""
+        if self.state != ERROR or sid not in KEEPABLE or self.error is None:
+            return False
+        ids = [s["id"] for s in self.steps]
+        s = self.step(sid)
+        return s is not None and s["state"] == "ok" and self.error["step"] in ids and \
+            ids.index(sid) < ids.index(self.error["step"])
 
     def step(self, sid: str) -> Optional[Dict[str, Any]]:
         return next((s for s in self.steps if s["id"] == sid), None)
@@ -114,4 +144,6 @@ class Flow:
 
     def msg(self) -> Dict[str, Any]:
         return {"state": self.state, "steps": [dict(s) for s in self.steps], "error": self.error,
-                "ended_why": self.ended, "state_since": self.since}
+                "ended_why": self.ended, "state_since": self.since, "attempt": self.attempt,
+                "attempts": [dict(a) for a in self.attempts],
+                "retry_from": self.error["step"] if self.state == ERROR and self.error else None}

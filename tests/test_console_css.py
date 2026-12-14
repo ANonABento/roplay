@@ -63,3 +63,12 @@ def test_the_chromes_own_classes_are_prefixed():
     assert bare and not {c for c in bare if c != "cx" and not c.startswith("cx-")}
     others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
     assert not bare & others
+
+
+def test_the_session_pages_own_classes_are_prefixed():
+    """pages/setup/session.css (the Session stepper, plan console_redesign_1213 M5) loads into the same page: every
+    class it defines on its own is ss-*, and no other sheet styles them."""
+    bare = _bare(_read("pages/setup/session.css"))
+    assert bare and not {c for c in bare if not c.startswith("ss-")}
+    others = _used(_read("ui/base.css")) | _used(_read("world/world.css")) | _used(_read("app.css"))
+    assert not bare & others

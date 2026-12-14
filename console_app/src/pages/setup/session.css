@@ -1,0 +1,37 @@
+/* The Session page's stepper (pages/setup/Setup.tsx, plan M5). Loads with the Session tab into the same page as the
+   other sheets: every class it defines on its own is ss-* (tests/test_console_css.py). Grey first; colour only for what
+   is wrong (ISA-101): a step or row turns amber / red only when it needs something. */
+.ss-col{flex:1 1 0;min-width:0;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:0 4px 12px 0}
+.ss-col.with-sheet{flex:0 1 560px}
+.ss-top{display:flex;align-items:baseline;gap:12px;padding:8px 4px 0}
+.ss-top h2{font-size:15px;font-weight:600}
+.ss-step{border:1px solid var(--line);border-radius:6px;background:var(--card)}
+.ss-step>header{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--line);min-width:0}
+.ss-step h3{font-size:13px;font-weight:600;white-space:nowrap}
+.ss-n{flex:0 0 22px;height:22px;border-radius:11px;display:grid;place-items:center;font:600 12px var(--mono);background:var(--sub);border:1px solid var(--line)}
+.ss-step.l-ok .ss-n{background:var(--ink);color:#fff;border-color:var(--ink)}
+.ss-step.l-bad .ss-n{background:var(--red);color:#fff;border-color:var(--red)}
+.ss-step.l-warn .ss-n{background:var(--amberBg);border-color:var(--amberLine);color:var(--amberInk)}
+.ss-sum{flex:1 1 auto;min-width:0;font-size:12px;color:var(--mute);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss-step.l-bad .ss-sum{color:var(--redInk)}
+.ss-rows{display:flex;flex-direction:column}
+.ss-row{display:grid;grid-template-columns:14px 150px 1fr auto;gap:2px 10px;align-items:center;padding:5px 12px;border-bottom:1px solid var(--line);min-width:0}
+.ss-row:last-child{border-bottom:0}
+.ss-row b{font-weight:500;font-size:12px}
+.ss-val{font:12px var(--mono);min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ss-row em{grid-column:3 / 5;font-style:normal;font-size:12px;color:var(--mute)}
+.ss-row.l-bad{background:var(--redBg)}.ss-row.l-warn{background:var(--amberBg)}
+.ss-fix{height:24px;padding:0 10px;font-size:12px;white-space:nowrap}
+.ss-all{height:24px;padding:0 10px;font-size:12px;white-space:nowrap;flex:0 0 auto}
+.ss-foot{padding:8px 12px;display:flex;flex-direction:column;gap:6px;font-size:12px}
+.ss-say{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ss-say.bad{color:var(--redInk)}
+.ss-att{color:var(--mute)}.ss-att summary{cursor:pointer}
+.ss-sheet{flex:1 1 0;min-width:0;min-height:0;display:flex;flex-direction:column;border-left:1px solid var(--line);padding-left:8px}
+.ss-sheethead{display:flex;align-items:center;gap:12px;padding:8px 4px}
+.ss-sheethead .hint{flex:1}
+.ss-fix.holding::after{content:"";position:absolute;inset:0;background:rgba(255,255,255,.35);transform-origin:left;animation:fill 1s linear forwards}
+.ss-ok>summary{padding:5px 12px;font-size:12px;color:var(--mute);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ss-ok>summary .dot{margin-right:6px}
+.ss-val .seg{display:inline-flex}
+.ss-top .hint.bad{color:var(--redInk)}

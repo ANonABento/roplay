@@ -140,6 +140,9 @@ describe('v2 chrome: one primary action per state (plan e3)', () => {
     expect(P(['start', 'x'], { live: true, state: 'live' }).id).toBe('start')
     expect(P(['start', 'x']).id).toBe('start_session')
     expect(P(['start', 'x'], { state: 'error' }).id).toBe('retry')
+    expect(P(['start', 'x'], { state: 'error', error: { step: 'arm', label: 'Robot connection (GDK)' } }).label).toBe('Retry from robot connection')
+    expect(P(['start', 'x'], { state: 'error', error: null }).label).toBe('Retry the start')
+    expect(P(['stop', 'x'], { state: 'error', error: { step: 'reset', label: 'Arms at the start pose (RESET)' } }).id).toBe('reset')  // STOPPED: RESET first, then retry
     expect(P(['start', 'x'], { state: 'ended' }).id).toBe('start_session')
     expect(P(['start', 'x'], { homing: 'driving to the start pose' }).id).toBe('none')
     expect(P(['start', 'x'], { live: true, busy: 'ending' }).id).toBe('none')
