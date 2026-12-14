@@ -74,6 +74,9 @@ def main(argv=None) -> int:
     ap.add_argument("--vlm-model", default="local", help="with a chat URL: the served model name (ollama: gemma4:26b)")
     ap.add_argument("--vlm-extra", default="", help='with a chat URL: more request fields, JSON ({"reasoning_effort": "none"})')
     ap.add_argument("--view", default="", help="'old': the numbers on the objects, no close-ups (as before 12-13)")
+    ap.add_argument("--tile", type=int, default=0, help="the close-ups' side in px (vlm.TILE_PX)")
+    ap.add_argument("--choose-mode", default="", help="vlm.CHOOSE_MODE: named | one")
+    ap.add_argument("--two-images", action="store_true", help="the close-ups as a second image (vlm.ONE_IMAGE off)")
     ap.add_argument("--text-only", action="store_true", help="ask in words (choose_text), as an imageless endpoint")
     ap.add_argument("--frames", default=None)
     ap.add_argument("--out", default=None)
@@ -98,6 +101,14 @@ def main(argv=None) -> int:
         from roplay.perception.eyes import vlm as vlm_mod
 
         vlm_mod.TAGS_BESIDE = vlm_mod.CLOSEUPS = False
+    from roplay.perception.eyes import vlm as vlm_mod
+
+    if a.tile:
+        vlm_mod.TILE_PX = a.tile
+    if a.two_images:
+        vlm_mod.ONE_IMAGE = False
+    if a.choose_mode:
+        vlm_mod.CHOOSE_MODE = a.choose_mode
     if a.text_only:
         vlm.text_only = True
     vlm = Logged(vlm)
