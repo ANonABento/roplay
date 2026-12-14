@@ -4,6 +4,7 @@
      pick     the world leads with its read-outs, the pipeline strip and LOOK NOW, all three cameras
      gesture  the world leads (live robot + the twin's ghost), the play's progress, the head camera
      nav      the nav map leads (over the world, which stays mounted), the base's job, the head camera (M10)
+     rally    a ping-pong stage from above and the side over the world, its pass lines and person watch (M11)
    Every layout: the layout bar (the task, Auto or a pinned layout -- a pin says what the task would show), the world,
    the side column (the task card with the sticky refusal, the conversation, the drive pad), the camera strip.
    The world is never remounted on a layout change (the split is moved instead); each layout keeps its own split per
@@ -28,6 +29,7 @@ import { DrivePad } from './DrivePad'
 import { Minimap } from './Minimap'
 import { TaskCard } from './TaskCard'
 import { NavMap } from '../places/NavMap'
+import { RallyView } from './RallyView'
 import '../places/places.css'
 import './live.css'
 
@@ -41,7 +43,8 @@ function taskInput(): TaskInput {
   const s = get(), sess = s.session, live = sess.live || sess.state === 'ready'
   const sc = live ? s.scenarios.find(x => x.id === sess.scenario) : goScenario(s, usePicks.getState().go)
   const nav = s.nav?.live ? s.nav.job || null : null
-  return { sessionLive: live, scenarioUsesArm: hasArm(sc), homing: sess.homing || null, tool: model.arm?.what || null, nav,
+  const rally = s.rally?.live && s.rally.state !== 'done' ? s.rally.stage || 'stage' : null
+  return { sessionLive: live, scenarioUsesArm: hasArm(sc), homing: sess.homing || null, tool: model.arm?.what || null, nav, rally,
     skill: sess.homing && /^playing /.test(sess.homing) ? s.skillProgress?.gesture || null : null }  // (progress outlives the play)
 }
 
@@ -50,7 +53,7 @@ const splitOf = (id: LayoutId): number[] => { const v = splits()[id]; return Arr
 
 export function Operate() {
   useTick(1000 / TASK_HZ)
-  useStore(s => s.session); useStore(s => s.skillProgress); useStore(s => s.nav?.job)  // (a task change on these redraws at once)
+  useStore(s => s.session); useStore(s => s.skillProgress); useStore(s => s.nav?.job); useStore(s => s.rally?.live)  // (a task change on these redraws at once)
   const pin = validPin(useStore(s => s.layoutPin))
   const inp = taskInput(), task = taskOf(inp)
   const prev = useRef<LayoutPick | null>(null)
@@ -72,7 +75,7 @@ export function Operate() {
     {lay.pipeline && <PipelineStrip />}
     <div className="nrow">
       <PanelGroup ref={group} direction="horizontal" onLayout={v => { if (v.length === 2) prefs.set(SPLITS_KEY, { ...splits(), [shown.current]: v }) }}>
-        <Panel id="world" order={0} defaultSize={splitOf(L.id)[0]} minSize={MIN_WORLD_PCT}><div className="lv-main" data-main={lay.main}>{world}{lay.main === 'map' && <div className="lv-over"><NavMap /></div>}</div></Panel>
+        <Panel id="world" order={0} defaultSize={splitOf(L.id)[0]} minSize={MIN_WORLD_PCT}><div className="lv-main" data-main={lay.main}>{world}{lay.main === 'map' && <div className="lv-over"><NavMap /></div>}{lay.main === 'rally' && <div className="lv-over"><RallyView /></div>}</div></Panel>
         <PanelResizeHandle className="ngutter" />
         <Panel id="side" order={1} defaultSize={splitOf(L.id)[1]} minSize={MIN_SIDE_PCT}><div className="nconv lv-side"><TaskCard task={task} layout={L.id} />{side}</div></Panel>
       </PanelGroup>
@@ -91,7 +94,7 @@ function LayoutBar({ pick, task }: { pick: LayoutPick; task: Task }) {
       pinned {LAYOUTS[pick.id].label} · the task would show {LAYOUTS[pick.auto].label}</span>}
     <span className="lv-k">Layout</span>
     <div className="lv-seg">
-      <button className={!pick.pinned ? 'on' : ''} data-layout-btn="auto" onClick={() => pinLayout('auto')} title="The task sets the layout (talk, pick, gesture, nav)">
+      <button className={!pick.pinned ? 'on' : ''} data-layout-btn="auto" onClick={() => pinLayout('auto')} title="The task sets the layout (talk, pick, gesture, nav, rally)">
         Auto{!pick.pinned ? ` · ${LAYOUTS[pick.auto].label}` : ''}</button>
       {LAYOUT_IDS.map(id => <button key={id} className={pick.pinned && pick.id === id ? 'on' : ''} data-layout-btn={id} onClick={() => pinLayout(id)}
         title={`Pin ${LAYOUTS[id].label}: ${LAYOUTS[id].hint}`}>{LAYOUTS[id].label}</button>)}

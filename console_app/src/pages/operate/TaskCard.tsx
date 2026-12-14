@@ -5,7 +5,8 @@
      comes too; this one stays.
    - Then the task's own card: talk (phase, the last turn's latency, the gestures the brain was offered), pick (the item,
      the arm's step, the rehearsal's verdict, the last failure in the tool's own words, commands the arm refused),
-     gesture (the play's progress), nav (the base's job, how far, Stop base; M10), or idle (what to do next).
+     gesture (the play's progress), nav (the base's job, how far, Stop base; M10), rally (the stage, the person watch,
+     the paddle's clearances, the pass lines live, then the newest runs' verdicts; M11), or idle (what to do next).
    Redrawn at most TASK_HZ (the conversation model is read, not subscribed); reads only what the page already has. */
 import { useState } from 'react'
 import { describe } from '../../lib/events'
@@ -15,6 +16,8 @@ import { armState } from '../../lib/arm'
 import { get, goTo, set, useStore } from '../../lib/store'
 import { send } from '../../lib/link'
 import { jobLabel, laneState, progress } from '../../lib/navmap'
+import { lineRows, personView, rallyState, PERSON_STOP_M, type Line as RLine } from '../../lib/rally'
+import { useJson } from '../../lib/http'
 import { LAYOUTS, type LayoutId } from '../../lib/layouts'
 import { FixButton } from '../../ui/Chrome'
 import { toggleDrawer } from '../../lib/chrome'
@@ -28,7 +31,7 @@ const msText = (x: number | null) => x == null ? '—' : `${x} ms`
 export function TaskCard({ task, layout }: { task: Task; layout: LayoutId }) {
   return <section className="lv-card" aria-label="The task" data-task={task.kind} data-layout={layout}>
     <Refusal />
-    {task.kind === 'talk' ? <Talk /> : task.kind === 'pick' ? <Pick task={task} /> : task.kind === 'gesture' ? <Gesture task={task} /> : task.kind === 'nav' ? <Nav /> : <Idle layout={layout} />}
+    {task.kind === 'talk' ? <Talk /> : task.kind === 'pick' ? <Pick task={task} /> : task.kind === 'gesture' ? <Gesture task={task} /> : task.kind === 'nav' ? <Nav /> : task.kind === 'rally' || layout === 'rally' ? <Rally /> : <Idle layout={layout} />}
   </section>
 }
 
@@ -117,6 +120,37 @@ function Nav() {
       <button className="lv-btn" data-act="nav-stop" disabled={!nav?.live || !nav.job} title="Stop the base now (any page). PAUSE stops it too" onClick={() => send({ cmd: 'nav_stop' })}>■ Stop base</button>
       <button className="lv-btn" onClick={() => goTo('places')}><kbd>P</kbd> Places</button>
     </div>
+  </>
+}
+
+function Rally() {
+  const r = useStore(s => s.rally)
+  const st = rallyState(r), pv = personView(r?.person), pad = r?.paddle
+  const newest = r?.runs?.[0]?.name
+  const done = useJson<{ lines: Record<string, RLine> }>(!r?.live && newest ? `/rally/run/${encodeURIComponent(newest)}` : null)
+  const rows = lineRows(r?.live ? r.lines : done.data?.lines)
+  const m = (v: number | null | undefined) => v == null ? 'never over the table' : `${v.toFixed(2)} m`
+  return <>
+    <h3 className="lv-h">Rally<small>{r?.stage ? `${r.stage} · ${st.word}` : st.why}</small></h3>
+    {r?.live && <>
+      <Row k="step"><span className={st.level === 'warn' ? 'lv-twarn' : st.level === 'bad' ? 'lv-tbad' : ''}>{r.step || '—'}</span></Row>
+      <Row k="person" title={`The person stop: a point within ${PERSON_STOP_M} m of the shoulder; a source silent ${r.person?.silent_s ?? 0.5} s stops the arm too`}>
+        <span className={pv.level === 'bad' ? 'lv-tbad' : pv.level === 'warn' ? 'lv-twarn' : ''}>{pv.text}</span>
+        {r.person?.sources && <> · {Object.entries(r.person.sources).map(([k, a]) => `${k} ${a == null ? '—' : (a * 1000).toFixed(0) + ' ms'}`).join(' · ')}</>}</Row>
+      <Row k="paddle" title="The paddle's clearances now (the rally's gate: >= 12 cm over the table, >= 15 cm from the net)">
+        over the table {m(pad?.table_clear_m)} · to the table {pad?.table_dist_m != null ? `${pad.table_dist_m.toFixed(2)} m` : '—'} · net {pad?.net_clear_m != null ? `${pad.net_clear_m.toFixed(2)} m` : '—'}</Row>
+      <Row k="stroke">{r.stroke?.zone ? `${r.stroke.kind || 'hold'} at ${r.stroke.zone}` : '—'}{r.ball?.seen_age_s != null ? ` · ball seen ${(r.ball.seen_age_s * 1000).toFixed(0)} ms ago` : ''}</Row>
+    </>}
+    <div className="lv-lines" aria-label="Pass lines">
+      <span className="lv-k">{r?.live ? 'pass lines so far' : newest ? `pass lines · ${newest}` : 'pass lines'}</span>
+      {rows.length ? rows.map(l => <div key={l.k} className={'lv-line' + (l.ok ? '' : ' bad')} data-line={l.k} title={'needs ' + l.need}>
+        <b>{l.ok ? 'PASS' : 'FAIL'}</b><span>{l.k}</span><span className="lv-lv">{l.v}</span></div>) : <span className="lv-p">none yet</span>}
+    </div>
+    {!!r?.runs?.length && <div className="lv-lines" aria-label="Runs">
+      <span className="lv-k">newest runs</span>
+      {r.runs.slice(0, 5).map(x => <div key={x.name} className={'lv-line' + (x.pass ? '' : ' bad')} data-run={x.name} title={x.failed.length ? 'failed: ' + x.failed.join(', ') : 'every line passed'}>
+        <b>{x.pass ? 'PASS' : 'FAIL'}</b><span>{x.stage}</span><span className="lv-lv">{x.name.slice(0, 15)}{x.failed.length ? ` · ${x.failed.length} failed` : ''}</span></div>)}
+    </div>}
   </>
 }
 

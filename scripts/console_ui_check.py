@@ -840,7 +840,7 @@ async def check_palette(port: int, cdp: int, out: str) -> list:
             v, _ = await c.until(PALETTE_STATE, lambda v: v.get("open"), 2)
             want(v.get("open"), "Ctrl-K opens the palette", v.get("items", [])[:6])
             want(v.get("stopClickable"), "the chrome's STOP stays visible and clickable over the palette", v.get("stopClickable"))
-            want(v.get("danger") and all(x.startswith(("slot-", "start_session", "retry", "play:")) for x in v.get("danger")),
+            want(v.get("danger") and all(x.startswith(("slot-", "start_session", "retry", "play:", "nav_go:", "nav_follow")) for x in v.get("danger")),
                  "the danger zone holds only the motion holds", v.get("danger"))
             await c.shot(f"palette_open_{w}x{h}")
             await c.call("Input.insertText", text="reset")
@@ -1119,6 +1119,70 @@ async def check_places(port: int, cdp: int, out: str) -> list:
     return problems
 
 
+RALLY_STATE = r"""(() => ({
+  layout: document.querySelector('.lv')?.dataset.layout || null,
+  pinned: document.querySelector('.lv')?.dataset.pinned || null,
+  task: document.querySelector('.lv-task')?.textContent || null,
+  rally: document.querySelector('.lv-rally')?.dataset.rally || null,
+  none: document.querySelector('.lv-rnone')?.textContent || null,
+  card: document.querySelector('.lv-card')?.dataset.task || null,
+  person: [...document.querySelectorAll('.lv-row')].map(r => r.textContent).find(t => t.startsWith('person')) || null,
+  lines: [...document.querySelectorAll('.lv-line[data-line]')].map(e => e.dataset.line + ':' + e.querySelector('b').textContent),
+  runs: [...document.querySelectorAll('.lv-line[data-run]')].map(e => e.querySelector('b').textContent + ' ' + e.children[1].textContent),
+  owner: document.querySelector('.cx-owner')?.textContent || null,
+  cams: [...document.querySelectorAll('.strip3 .tile3')].filter(t => !t.querySelector('.lv-camoff')).length,
+  refusal: document.querySelector('.lv-ref b')?.textContent || null,
+  refusalFix: document.querySelector('.lv-ref .lv-refa button')?.textContent || null,
+}))()"""
+
+
+async def check_rally(port: int, cdp: int, out: str, start_rally) -> list:
+    """M11 with fake_rally (the zone game's shape, published through rally_status.Publisher, its summary written by the
+    stage script's own report): no stage -> the Rally layout pinned says how a stage starts; the stage publishing ->
+    the Rally task and layout (from above and the side: the ball's flight, the prediction, the stroke), the owner chip
+    names the script, the person watch, the pass lines so far; a person within reach -> holding; the stage ends NOT
+    PASSED -> a refusal every page sees with the runbook's rule as its fix, the run listed FAIL."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            set_gate("start")
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#live")
+            v, _ = await c.until(RALLY_STATE, lambda v: v and v.get("layout"), 10, 0.2)
+            await c.click("document.querySelector('[data-layout-btn=rally]')")
+            v, _ = await c.until(RALLY_STATE, lambda v: v.get("rally"), 3)
+            want(v["layout"] == "rally" and "starts from its script" in (v["none"] or ""), "pinned Rally, no stage: how a stage starts", v["none"])
+            await c.shot(f"rally_none_{w}x{h}")
+            await c.click("document.querySelector('[data-layout-btn=auto]')")
+            start_rally()
+            v, dt = await c.until(RALLY_STATE, lambda v: v and v.get("layout") == "rally" and v.get("task") == "rally", 15, 0.2)
+            want(dt is not None and v["pinned"] == "no" and v["card"] == "rally", "a stage publishing: the Rally task sets the layout", v and {k: v.get(k) for k in ("layout", "task", "card")})
+            v, _ = await c.until(RALLY_STATE, lambda v: "script" in (v.get("owner") or "") or "play_rally" in (v.get("owner") or ""), 4)
+            want("play_rally" in (v.get("owner") or ""), "the owner chip names the stage script", v.get("owner"))
+            want("nearest" in (v.get("person") or ""), "the person watch: nearest point, each source's age", v.get("person"))
+            await asyncio.sleep(1.2)
+            await c.shot(f"rally_flight_{w}x{h}")
+            v, dt = await c.until(RALLY_STATE, lambda v: v.get("rally") == "holding", 12, 0.1)
+            want(dt is not None and "within" in (v.get("person") or ""), "a person within reach: holding (amber), said in the card", v.get("person"))
+            await c.shot(f"rally_holding_{w}x{h}")
+            v, dt = await c.until(RALLY_STATE, lambda v: v.get("refusal") and "NOT PASSED" in v["refusal"], 25, 0.2)
+            want(dt is not None and "stop: person" in (v.get("refusal") or "") and "runbook" in (v.get("refusalFix") or ""),
+                 "the stage ends NOT PASSED: a refusal event with the failed line and the runbook's rule", (v.get("refusal"), v.get("refusalFix")))
+            v, dt = await c.until(RALLY_STATE, lambda v: any(r.startswith("FAIL zone") for r in v.get("runs") or []), 8, 0.2)
+            want(dt is not None and any(l.startswith("stop: person:FAIL") for l in v.get("lines") or []), "the run listed FAIL, its lines with the failed one", (v.get("runs"), v.get("lines")))
+            await c.shot(f"rally_done_{w}x{h}")
+    return problems
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--page", action="append", help="page path(s), default /")
@@ -1133,6 +1197,7 @@ def main() -> int:
     ap.add_argument("--skillsets", action="store_true", help="skill sets: Session drawer, add, not watched, refusal toast (M6b)")
     ap.add_argument("--palette", action="store_true", help="the Cmd-K palette and the keymap, with real key presses (M7)")
     ap.add_argument("--live", action="store_true", help="task-driven Live layouts, the sticky refusal card, cameras (M8, fake_live)")
+    ap.add_argument("--rally", action="store_true", help="the Rally layout: a fake stage's flight, stroke, person stop, NOT PASSED (M11, fake_rally)")
     ap.add_argument("--places", action="store_true", help="Places + the Nav layout: teach on the map, hold to go, stop, PAUSE (M10, twin nav lane)")
     a = ap.parse_args()
     if a.size:
@@ -1180,7 +1245,11 @@ def main() -> int:
         def start_fake() -> None:  # fake_live: the arm status, the voice log's tools (a refused and a failed one), a look
             fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_live", "--log", os.path.join(tmp, "live.log"),
                                            "--data", tmp], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        problems = asyncio.run(check_places(port, cdp, a.out) if a.places else
+        def start_rally() -> None:  # a fake ping-pong stage (fake_rally: the zone game's shape, one line fails)
+            fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_rally", "--data", tmp, "--points", "3",
+                                           "--secs-per-point", "3", "--fail"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+        problems = asyncio.run(check_rally(port, cdp, a.out, start_rally) if a.rally else
+                               check_places(port, cdp, a.out) if a.places else
                                check_live(port, cdp, a.out, os.path.join(tmp, "live.log"), start_fake) if a.live else
                                check_palette(port, cdp, a.out) if a.palette else check_skillsets(port, cdp, a.out, os.path.join(tmp, "live.log")) if a.skillsets else
                                check_skills(port, cdp, a.out, restart, tmp) if a.skills else check_session(port, cdp, a.out) if a.session else check_gates(port, cdp, a.out) if a.gates else check_settings(port, cdp, a.out) if a.settings

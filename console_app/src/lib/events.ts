@@ -50,7 +50,8 @@ export function toasts(ev: Ev, myPage: string | null): boolean {
 export function describe(ev: Ev, myPage: string | null = null): string {
   const who = (p?: string | null) => !p ? 'no page' : p === myPage ? 'this page' : 'page ' + p
   switch (ev.kind) {
-    case 'refusal': return ev.source === 'tool' ? `${ev.why}` : `${(ev.cmd || '').toUpperCase()} refused: ${ev.why}`  // (a voice tool's why says refused / failed itself)
+    case 'refusal': return ev.source === 'tool' ? `${ev.why}` : ev.source === 'rally' ? `ping pong · ${ev.why}`  // (a voice tool's / a stage's why says what happened itself)
+      : `${(ev.cmd || '').toUpperCase()} refused: ${ev.why}`
     case 'command': return `${(ev.cmd || '').toUpperCase()}${argText(ev.args)} from ${who(ev.by_page)}`
     case 'state': return ev.what === 'gate'
       ? `gate ${ev.now ? ev.now[0] : 'open'}${ev.now && ev.now[1] ? ' · ' + ev.now[1] : ''}`

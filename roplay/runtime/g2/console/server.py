@@ -493,6 +493,7 @@ class Console:
         # the robot's own faults as alarms (faultdesk.py / faults.py, plan M3): fed by the feed's health as it arrives
         self.faults = faultdesk.FaultDesk(self)
         self.navdesk: Optional[navdesk.NavDesk] = None  # Places and the nav task (navdesk.py, M10): installed with the app
+        self.rallydesk: Any = None  # the Rally layout's data (rallydesk.py, M11): installed with the app
 
     async def send_all(self, msg: Dict[str, Any]) -> None:
         """`msg` to every page, all at once: each page's send holds this at most outbox.SEND_WAIT_S, then that
@@ -1995,10 +1996,12 @@ class Console:
             await self.post(ws, json.dumps({"t": "arm", "arm": self.arm.read()}))
         except Exception:  # noqa: BLE001 -- (arm_loop sends it again within a second)
             pass
-        if self.navdesk is not None:
+        for desk in (self.navdesk, self.rallydesk):  # (their loops send it again within a second)
+            if desk is None:
+                continue
             try:
-                await self.post(ws, json.dumps(self.navdesk.view()))
-            except Exception:  # noqa: BLE001 -- (the nav desk's loop sends it again within a second)
+                await self.post(ws, json.dumps(desk.view()))
+            except Exception:  # noqa: BLE001 -- (the desk's own loop sends it again)
                 pass
         first = not self.clients
         self.clients.add(ws)
@@ -2328,11 +2331,14 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
     bench.install(app, c, origin_ok)
     skillview.install(app)  # the persona x scenario skill sets (GET; edits are the skillset_edit command)
     navdesk.install(app, c)  # Places and the nav task: /nav/map, the lane's status to every page (M10)
+    from roplay.runtime.g2.console import rallydesk  # the Rally layout: a stage's live status, its runs (M11, read only)
+
+    rallydesk.install(app, c)
 
     async def start(app):
         c.boot_gate()
         app["tasks"] = [asyncio.create_task(x()) for x in (c.gate_loop, c.health_loop, c.tail_loop, c.arm_loop,
-                                                          c.navdesk.loop)]
+                                                          c.navdesk.loop, c.rallydesk.loop)]
 
     async def stop(app):
         for t in app["tasks"]:

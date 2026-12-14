@@ -7,6 +7,7 @@
    - the voice session's tool running (the conversation model's `arm`, from the `[voice] tool` lines): its name says
      the kind (TOOL_TASK: pick / place / fetch → pick, act → gesture);
    - the session's base job (the nav lane's status, M10: go_to / follow) → nav;
+   - a ping-pong stage publishing (a script on the Thor, M11) → rally;
    - otherwise a live session is a talk, or a pick when its scenario uses the arm (cleanup, fast food);
    - no session and nothing running → idle (the layout of the session picked next).
    A task that pushed a layout (pick, gesture) keeps it HOLD_MS after it ends, so a 2 s gesture between turns does not
@@ -14,7 +15,7 @@
 import type { Ev } from './events'
 import type { LayoutId } from './layouts'
 
-export type TaskKind = 'idle' | 'talk' | 'pick' | 'gesture' | 'nav'
+export type TaskKind = 'idle' | 'talk' | 'pick' | 'gesture' | 'nav' | 'rally'
 export interface Task { kind: TaskKind; label: string; pushed: boolean; detail?: string }
 
 /** A voice tool's name → the task it is (an unknown tool leaves the session's own kind). */
@@ -35,6 +36,7 @@ export interface TaskInput {
   tool: string | null  // the voice tool running, as the conversation shows it ("fetch red can", "act wave")
   skill: string | null  // the console's skill play in progress (its gesture name)
   nav?: string | null  // the session's base job (the nav lane: "go_to:shelf" / "follow")
+  rally?: string | null  // a ping-pong stage publishing now (its name: "glide")
 }
 
 const PLAYING = /^playing (.+) on the robot/
@@ -42,6 +44,7 @@ const PLAYING = /^playing (.+) on the robot/
 export function taskOf(i: TaskInput): Task {
   const playing = i.skill || (i.homing && PLAYING.exec(i.homing)?.[1]) || null
   if (playing) return { kind: 'gesture', label: `playing ${playing}`, pushed: true, detail: playing }
+  if (i.rally) return { kind: 'rally', label: `ping pong: ${i.rally}`, pushed: true, detail: i.rally }
   if (i.nav) return { kind: 'nav', label: i.nav.replace(/^go_to:/, 'driving to '), pushed: true, detail: i.nav }
   if (i.tool) {
     const [name, ...arg] = i.tool.split(' ')

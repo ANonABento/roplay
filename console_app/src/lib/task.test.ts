@@ -51,7 +51,7 @@ describe('the layout shown (task-driven, held, pinnable)', () => {
     expect(p).toMatchObject({ id: 'talk', auto: 'gesture', pinned: true })
   })
   it('a stored pin that names no layout falls back to Auto', () => {
-    expect(validPin('pick')).toBe('pick'); expect(validPin('rally')).toBeNull(); expect(validPin({ x: 1 })).toBeNull(); expect(validPin(null)).toBeNull()
+    expect(validPin('pick')).toBe('pick'); expect(validPin('rally')).toBe('rally'); expect(validPin('docking')).toBeNull(); expect(validPin({ x: 1 })).toBeNull(); expect(validPin(null)).toBeNull()
   })
   it('every layout keeps the camera strip and leaves room for the side column', () => {
     for (const id of LAYOUT_IDS) {
@@ -93,5 +93,15 @@ describe('the talk card\'s turn times', () => {
     expect(turnTimes(['stt 220ms', 'lag 40ms'], ['first audio 0.82s', 'llm 410ms', 'llm 1st 180ms', 'tts 1st 95ms']))
       .toEqual({ stt: 220, llm: 410, llm1st: 180, tts1st: 95, firstAudio: 820 })
     expect(turnTimes([], [])).toEqual({ stt: null, llm: null, llm1st: null, tts1st: null, firstAudio: null })
+  })
+})
+
+describe('the rally task (M11)', () => {
+  it('a stage publishing is the rally task with its own layout, before a base job', () => {
+    const t = taskOf(I({ rally: 'glide', nav: 'go_to:shelf' }))
+    expect(t).toMatchObject({ kind: 'rally', pushed: true, label: 'ping pong: glide' })
+    expect(layoutOfTask(t, false)).toBe('rally')
+    expect(LAYOUTS.rally.main).toBe('rally')
+    expect(taskOf(I({ skill: 'wave', rally: 'glide' })).kind).toBe('gesture')  // the console's own play first
   })
 })

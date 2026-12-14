@@ -5,6 +5,7 @@ import type { ArmLive } from './arm'
 import type { Ev, Owner } from './events'
 import type { FaultsMsg } from './faults'
 import type { NavMsg } from './navmap'
+import type { RallyMsg } from './rally'
 
 /** The motion gate: undefined = not heard yet, null = open (a task may move), else [kind, why]. */
 export type Gate = [kind: 'start' | 'pause' | 'stop' | string, why: string] | null | undefined
@@ -64,6 +65,7 @@ export interface State {
   pageGen: number  // bumped to make the page again (a link into another view of the page already open: K on Factory)
   layoutPin: string | null  // the Live layout the operator pinned (M8, layouts.ts; null: the task sets it). Per laptop
   nav: NavMsg | null  // the session's nav lane (navdesk.py, M10): where the base is, its job, the places (null: not heard)
+  rally: RallyMsg | null  // a ping-pong stage's live status and the newest runs (rallydesk.py, M11; null: not heard)
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
 export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
@@ -89,7 +91,7 @@ export const useStore = create<State>(() => ({
   skillProgress: null, skillPlay: null, skillClear: null,
   page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: null,
   faults: null, faultsOpen: false, skillsetsN: 0, sheetFocus: null,
-  palette: false, keysOpen: false, pageGen: 0, nav: null, layoutPin: prefs.get<string | null>('layoutPin', null),  // (layoutpin.ts reads it through validPin)
+  palette: false, keysOpen: false, pageGen: 0, nav: null, rally: null, layoutPin: prefs.get<string | null>('layoutPin', null),  // (layoutpin.ts reads it through validPin)
 }))
 export const get = useStore.getState
 export const set = useStore.setState

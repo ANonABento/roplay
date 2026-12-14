@@ -29,6 +29,27 @@
 .lv-prog{height:6px;background:var(--b3);border-radius:3px;overflow:hidden}
 .lv-prog i{display:block;height:100%;background:var(--t0)}
 
+/* the rally card's pass lines (M11): PASS grey, FAIL red */
+.lv-lines{display:flex;flex-direction:column;gap:1px;margin-top:2px}
+.lv-line{display:grid;grid-template-columns:34px minmax(0,1fr) auto;gap:6px;font:11px var(--mono);color:var(--t1)}
+.lv-line b{font-weight:600;color:var(--t2)}
+.lv-line.bad b,.lv-line.bad{color:#fca5a5}
+.lv-lv{color:var(--t0);text-align:right;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:180px}
+
+/* the rally view (RallyView.tsx): from above beside from the side */
+.lv-rally{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px;background:var(--b1);border:1px solid var(--l1);border-radius:6px;padding:8px}
+.lv-rhead{display:flex;align-items:baseline;gap:10px;min-width:0;font:12px Inter,system-ui,sans-serif;color:var(--t1)}
+.lv-rhead b{color:var(--t0);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-rst{font:600 11px var(--mono);border:1px solid var(--l1);border-radius:4px;padding:1px 7px;color:var(--t0);flex:none}
+.lv-rst.l-warn{border-color:var(--warn);color:var(--warn)}.lv-rst.l-bad{border-color:var(--bad);color:#fca5a5}.lv-rst.l-off{color:var(--t2)}
+.lv-rstep{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lv-rviews{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,2fr) minmax(0,3fr);gap:8px}
+.lv-rtop,.lv-rside{position:relative;min-height:0;background:var(--b0);border:1px solid var(--l1);border-radius:4px}
+.lv-rtop canvas,.lv-rside canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+.lv-rcap{position:absolute;left:6px;bottom:4px;font:10px var(--mono);color:var(--t2);pointer-events:none}
+.lv-rnone{margin:0;font:12px Inter,system-ui,sans-serif;color:var(--t1)}
+.lv-rnone code{font:11px var(--mono);color:var(--t0)}
+
 /* the sticky refusal (Q9): amber, with its fix, until the next action */
 .lv-ref{background:color-mix(in srgb,var(--warn) 16%,var(--b2));border:1px solid color-mix(in srgb,var(--warn) 60%,transparent);border-radius:5px;padding:6px 8px;
   display:flex;flex-direction:column;gap:3px;margin-bottom:4px}
