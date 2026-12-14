@@ -56,7 +56,8 @@ direction, measured start, gate check on every tick, dead-man + one-mover checks
   holds (vendor_safety.TripWatch, as a gesture play does). A trip latches the gate to STOP, lets go of the arm and
   raises vendor_safety.ContactTrip ("tripped at <phase>"); every later command raises it again (nothing is sent)
   until the vendor's error is cleared and the gate opened again (RESET, START). The vendor payload follows the hand
-  (the item's estimated mass from the lift to the drop, 0 kg otherwise) once its GDK call is bound (pick_guard doc).
+  (the item's estimated mass from the lift to the drop, its centre in arm_*_end_link from the mirror: `_item_in_hand`;
+  0 kg otherwise) with ROPLAY_PICK_TRIP=payload (the GDK call bound 12-13: pick_guard.GdkPayload; default off).
 
     with gdk() as g:
         robot = RealG2(g.Robot(), scene)
@@ -306,7 +307,7 @@ class RealG2:
             log(f"[real] {s['bad']}")
         port = None
         if s["payload"]:
-            port, why = pick_guard.gdk_payload_port(gdk_robot)
+            port, why = pick_guard.gdk_payload_port(gdk_robot, getattr(self.g2, "g", None))
             if port is None:
                 s["payload_off"] = why
                 log(f"[real] payload asked ({pick_guard.ENV}=payload) but OFF: {why}")
@@ -316,7 +317,8 @@ class RealG2:
                     for n, e in self.profile.end_effectors.items() if isinstance(e, ParallelGripperSpec)}
         self.guard = pick_guard.PickGuard(gdk_robot, self.gate, log=log, record=self._record,
                                           scene_mass=self._item_mass, watch=s["watch"] and motion,
-                                          port=port if motion else None, open_dir=open_dir, now=self.now)
+                                          port=port if motion else None, open_dir=open_dir, now=self.now,
+                                          geometry=self._item_in_hand)
         if motion:
             log(f"[real] picks: the vendor's trip watch {'ON' if s['watch'] else 'OFF'}, payload "
                 f"{'ON' if port is not None else 'OFF'} ({pick_guard.ENV}={s['raw'] or 'unset'})")
@@ -329,6 +331,33 @@ class RealG2:
         it = next((i for i in getattr(self.scene, "items", None) or [] if i.name == item), None)
         m = getattr(it, "mass", None) if it is not None else None
         return float(m) if m is not None else None
+
+    def _item_in_hand(self, side: str, item: str, kg: float) -> Dict[str, Any]:
+        """The held item's centre of mass and inertia in the arm's flange frame (arm_{l,r}_end_link: where the vendor
+        hangs its payload link), for pick_guard's payload at a confirmed grasp's lift: the mirror synced to the joints
+        now, the item where the mirror has it (the hand has just closed round it). A centre further than
+        COM_MAX_FROM_TCP from the TCP is not in the hand (a stale look): the TCP point instead."""
+        spec = self.profile.arms[side]
+        it = next(i for i in self.scene.items if i.name == item)
+        self.sync()
+        m, d = self.m, self._d
+        fl = m.body(spec.flange_frame).id
+        R_fl = np.array(d.xmat[fl]).reshape(3, 3)
+        p_fl = np.array(d.xpos[fl])
+        bi = m.body(item).id
+        R_it = np.array(d.xmat[bi]).reshape(3, 3)
+        com = R_fl.T @ (np.array(d.xpos[bi]) - p_fl)
+        try:
+            tcp = R_fl.T @ (np.array(d.site_xpos[m.site(f"{spec.end_effector}_tcp").id]) - p_fl)
+        except Exception:  # noqa: BLE001 -- (a model without the TCP site: the twin's number)
+            tcp = np.array(pick_guard.TCP_IN_END_LINK)
+        how = "the item's centre in the hand (mirror)"
+        if float(np.linalg.norm(com - tcp)) > pick_guard.COM_MAX_FROM_TCP:
+            how = (f"the TCP (the mirror's item centre is {np.linalg.norm(com - tcp) * 1e3:.0f} mm from it: "
+                   f"not in the hand)")
+            com = tcp
+        inertia = pick_guard.inertia_of(it.shape, list(it.dims), kg, rot=R_fl.T @ R_it)
+        return {"com": [round(float(v), 4) for v in com], "inertia": inertia, "how": how}
 
     def pick_span(self, what: str):
         """A pick span (context manager; pick_guard.PickGuard.span): the vendor's motion control watched from here on

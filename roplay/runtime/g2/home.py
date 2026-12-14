@@ -162,7 +162,7 @@ def main(argv) -> int:
             except ImportError:  # (standalone without the package: the payload half can't be on either)
                 pick_guard = None
             if pick_guard is not None:
-                pick_guard.reset_payload(robot, log=lambda m: print(m, flush=True))
+                pick_guard.reset_payload(robot, log=lambda m: print(m, flush=True), gdk_module=g)
         target, grip_target = full_pose(pose)
         j, err = worst(now, target)
         grips = read_grippers(robot)
