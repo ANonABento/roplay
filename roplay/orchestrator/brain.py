@@ -331,7 +331,10 @@ class Brain:
         not the "did you mean ...?" question, whose yes swaps a word)?"""
         rb = getattr(self.tb, "readback", None)
         p = getattr(rb, "pending", None)
-        if p is None or p.asked == "seen" or not p.said_out or rb.clock() - p.t > rb.expire_s:
+        if p is None or p.asked == "seen" or not p.said_out:
+            return False
+        stale = getattr(rb, "stale_yes", None)
+        if stale(text) if callable(stale) else rb.clock() - p.t > rb.expire_s:
             return False
         from roplay.orchestrator.readback import classify
 

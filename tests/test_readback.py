@@ -164,6 +164,37 @@ def test_silence_then_a_late_yes_reads_it_back_again_and_nothing_moves():
     assert sk.calls[:1] == ["look"]
 
 
+def test_a_late_yes_that_names_the_items_confirms_without_asking_twice():
+    """12-15 robot log: "The cube, okay?", then "They have." (other) and 33 s of quiet, then "Yes, the cube." -- it got
+    "Just to check: the cube, okay?" and no fetch. A yes naming what it confirms needs no second read-back."""
+    clock = Clock()
+    b, sk = brain(by_turn([Decision("Sure.", "order", {"items": "cube"})], [Decision("Hmm, I'm not sure.")],
+                          [Decision("", "fetch", {"item": "cube"}), Decision("Done.")]), clock=clock)
+    b.hear("You can try taking the cube.")
+    clock.t += 2
+    b.hear("They have.")  # not an answer: the decider's; the read-back still waits
+    clock.t += 33  # 35 s after the read-back
+    assert b.tb.readback.stale_yes("Yes.") and not b.tb.readback.stale_yes("Yes, the cube.")
+    t = b.hear("Yes, the cube.")
+    assert t.readback == "yes" and b.tb.readback.pending is None and "Just to check" not in " ".join(t.said)
+    assert sk.calls[:1] == ["look"]  # the fetch ran
+    # naming only part of a two-item read-back is no such yes; nor is a yes in time affected
+    rb = ReadBack(clock=clock)
+    rb.ask(["bottle", "cube"])
+    clock.t += 45
+    assert rb.stale_yes("Yes, the cube.") and not rb.stale_yes("Yes, the bottle and the cube.")
+
+
+def test_a_plain_yes_in_time_still_confirms():
+    clock = Clock()
+    b, sk = brain(by_turn([Decision("Sure.", "order", {"items": "cube"})],
+                          [Decision("", "fetch", {"item": "cube"}), Decision("Done.")]), clock=clock)
+    b.hear("The cube, please.")
+    clock.t += 10
+    t = b.hear("Yes.")
+    assert t.readback == "yes" and sk.calls[:1] == ["look"]
+
+
 def test_unclear_answers_are_asked_once_then_waited_for():
     b, sk = brain(by_turn([Decision("Sure.", "order", {"items": "can"})], [Decision("Hm?")]))
     b.hear("The can.")

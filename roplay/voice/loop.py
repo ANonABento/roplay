@@ -337,6 +337,11 @@ def handle(utt: Utterance, stt: STT, respond: Respond, tts: TTS, out: AudioOut, 
 
 Face = Callable[..., None]  # face(kind, **kw): "listening" | "thinking" | "idle" | "mood" (name=...)
 
+# s: speech heard during a job that wasn't about it is answered after the job -- only if it ended this recently by
+# then. 12-15: "Maybe that's gonna do that." (bystander talk) was answered 3 minutes later, after the fetch ("Hmm,
+# I'm not sure what you mean."), and "Reset material." cleared the order; a question asked while the arm works is
+# still answered when the job ends soon after it
+QUEUED_STALE_S = 10.0
 MAX_PAUSE_S = 3.0  # s: a pause waits this long for words at least (11-28; the floor the tests pin)
 PAUSE_MARGIN_S = 1.0  # s: on top of the session's p95 lag to a pause's first words (pause_window)
 MAX_PAUSE_CAP_S = 8.0  # s: never longer: the person waits on a paused robot
@@ -383,6 +388,9 @@ class Interrupt:
         self.hold_why = ""  # the words that held the reply (for the "hold" hooks: the arm's reflex)
         self.quiet = False  # the current pause only listens (nothing audible changed yet)
         self.skip: dict = {}  # turn id -> why it gets no reply ("echo", "backchannel", ...)
+        # turn id -> the job it was heard during (BargeJudge: not about the job, answered after it); run_streaming
+        # drops one that is older than QUEUED_STALE_S by the time its answer could start
+        self.queued: dict = {}
         self.done_t: Optional[float] = None  # when the last reply finished playing (not cut)
         self.max_pause_s = max_pause_s
         self._lock = threading.RLock()
@@ -963,6 +971,18 @@ def dedupe_sentences(piece: str, said: list) -> str:
     return " ".join(keep).strip()
 
 
+def repeat_scope(said: list, part_from: int) -> list:
+    """What a new sentence counts as a repeat of (``dedupe_sentences``): the words of this part of the reply
+    (``said[part_from:]``: since a tool last started or ended), plus the last sentence said before it -- the line
+    right before a tool and the tool's own first line being the same ("Let me take a look." twice) is still one. A
+    part before that is no repeat: a job's turn runs minutes, and its retry's "Practising it first." is news (12-15:
+    every progress line of a second try was dropped as "said already in this reply")."""
+    if part_from <= 0:
+        return said
+    before = [s for s in _SENT_SPLIT.split(said[part_from - 1]) if s.strip()]
+    return before[-1:] + said[part_from:]
+
+
 FILLERS = ("Mm-hm.", "One sec.", "Hmm, let me see.")  # non-committal; all in the TTS phrase cache
 
 
@@ -1066,6 +1086,10 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
     else:
         pieces = clauses(respond.stream(tr.text)) if streaming else iter([respond(tr.text)] if tr.text else [])
     first_audio, said, spans, raw, t_llm = None, [], [], [], 0.0
+    # the part of the reply being spoken (BrainVoice.segment: +1 as each tool starts and ends); said[part_from:]: its
+    # words
+    segment_now = lambda: getattr(respond, "segment", 0)  # noqa: E731
+    part, part_from = segment_now(), 0
     t_start = time.time()
     if interrupt is not None:
         interrupt.speaking = ""
@@ -1105,6 +1129,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
         for piece in pieces:
             if stale():
                 break
+            if segment_now() != part:  # a tool started or ended: a new part of the reply
+                part, part_from = segment_now(), len(said)
             raw.append(piece or "")
             if piece:
                 mood, piece = take_mood(piece)
@@ -1112,9 +1138,9 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
                     face("mood", name=mood)
             piece = speakable(piece) if piece else piece
             if piece:
-                piece = dedupe_sentences(piece, said)
-            if not piece:
-                continue
+                piece = dedupe_sentences(piece, repeat_scope(said, part_from))
+            if not piece or not any(c.isalnum() for c in piece):
+                continue  # (a lone "." from a line that joined a sentence: never sent to the TTS)
             if not said:
                 with first_lock:  # words are coming: no filler now (it would only be in their way)
                     claimed[0] = True
@@ -1149,8 +1175,12 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             if stale():
                 break  # don't wait for the LLM's next phrase to notice (11-30: 1.7-2.6 s queued turns)
         reply = " ".join(said) or None
+        # the reply as logged (the console's robot line): what's new since the last tool ended -- the words before
+        # a tool are logged with it ("tool ... started; said ..."). 12-15: a fetch's final line logged the whole
+        # 4-minute turn ("Let me take a look. Practising it first. Here goes. ... The cube is in the bin.")
+        new = " ".join(said[part_from:])
         if reply and not stale():
-            stage("respond", t1, reply=reply)
+            stage("respond", t1, reply=new)
             out.wait()
             log.info("[voice] turn    end-of-speech -> reply finished %.2f s", time.time() - utt.t_end)
         if stale():
@@ -1161,8 +1191,8 @@ def answer(utt: Utterance, tr: Transcript, respond: Respond, tts: TTS, out: Audi
             heard = heard_text(spans, heard_s)
             log.info("[voice] barge   cut after %.1f s of speech; customer heard %r (of %r)", heard_s, heard,
                      " ".join(said))
-            if said:  # the console shows the robot's line from this (after the cut, which it holds chips for)
-                stage("respond", t1, reply=" ".join(said))
+            if new:  # the console shows the robot's line from this (after the cut, which it holds chips for)
+                stage("respond", t1, reply=new)
             if hasattr(respond, "interrupted"):
                 respond.interrupted(heard)
             return heard or None
@@ -1228,6 +1258,16 @@ def run_streaming(turns: Iterator, respond: Respond, tts: TTS, out: AudioOut, vo
                 log.info("[voice] barge   %r came as the reply ended: answering it", tr.text)
             else:
                 log.info("[voice] skip    %r: %s while we talked", tr.text, why)
+                continue
+        if interrupt is not None and utt.stream_id in interrupt.queued:
+            # heard during a job and left for after it: answered only if it is still recent now the job is over
+            job = interrupt.queued.pop(utt.stream_id)
+            age = time.time() - utt.t_end
+            if age > QUEUED_STALE_S:
+                log.info("[voice] skip    %r: heard during %s %.0f s ago, too old to answer after it (> %.0f s)",
+                         tr.text, job, age, QUEUED_STALE_S)
+                if face is not None:
+                    face("idle")
                 continue
         if is_stop(tr.text):
             log.info("[voice] skip    %r: a stop phrase, nothing to answer", tr.text)

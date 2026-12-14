@@ -101,6 +101,58 @@ def test_a_new_bystander_turn_during_the_job_is_queued_not_a_cancel(moving):
     i.resume("x")
     final(j, "That robot is so slow, isn't it?", 101.0, 102.5, quiet_audio(), sid=9)
     assert i.gen == 0 and 9 not in i.skip and j.queued
+    assert i.queued == {9: "fetch"}  # marked for run_streaming's recency check
+
+
+class _Answered:
+    def __init__(self):
+        self.heard = []
+
+    def stream(self, text):
+        self.heard.append(text)
+        yield "Sure."
+
+
+class _Tts:
+    def stream(self, text, voice):
+        yield Audio(np.zeros(240, np.float32), 24000)
+
+
+class _Out:
+    def play(self, a):
+        pass
+
+    def wait(self):
+        pass
+
+
+def test_words_heard_during_a_job_are_answered_after_it_only_while_recent(moving, caplog):
+    """12-15 robot log: "Maybe that's gonna do that." (06:14:21, bystander talk during the fetch) was answered at
+    06:17:42 with "Hmm, I'm not sure what you mean.", and "Reset material." cleared the order. Left-for-later words
+    older than QUEUED_STALE_S when the job ends are dropped (logged); recent ones are still answered."""
+    import logging
+
+    from roplay.voice.loop import QUEUED_STALE_S, run_streaming
+
+    i, j, held, _ = moving
+    now = time.time()
+    final(j, "Maybe that's gonna do that.", now - 201.0, now - 200.0, quiet_audio(), sid=7)  # the paused turn
+    final(j, "Is it going to work?", now - 3.0, now - 2.0, quiet_audio(), sid=8)  # a new turn, near the job's end
+    assert i.queued == {7: "fetch", 8: "fetch"} and i.gen == 0
+    i.busy = False  # the job and its reply are over: the queued turns come up
+    respond = _Answered()
+    turns = [(Utterance(quiet_audio(), 7, now - 201.0, now - 200.0), Transcript("Maybe that's gonna do that.")),
+             (Utterance(quiet_audio(), 8, now - 3.0, now - 2.0), Transcript("Is it going to work?"))]
+    with caplog.at_level(logging.INFO, logger="roplay.voice"):
+        list(run_streaming(iter(turns), respond, _Tts(), _Out(), None, interrupt=i))
+    assert respond.heard == ["Is it going to work?"]  # only the recent one
+    assert any("too old to answer" in r.getMessage() and "Maybe that" in r.getMessage() for r in caplog.records)
+    assert not i.queued and QUEUED_STALE_S == 10.0
+    # a turn never left for later is answered however long it took to get to it
+    respond.heard.clear()
+    list(run_streaming(iter([(Utterance(quiet_audio(), 9, now - 60, now - 59), Transcript("Hello there."))]),
+                       respond, _Tts(), _Out(), None, interrupt=i))
+    assert respond.heard == ["Hello there."]
 
 
 def test_stop_word_during_motion_holds_at_once_and_cancels(moving):

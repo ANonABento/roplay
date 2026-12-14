@@ -44,8 +44,8 @@ import logging
 import time
 from typing import Callable, Optional, Set
 
-from roplay.voice.loop import (ECHO_SLACK_S, Interrupt, is_backchannel, is_stop, job_interrupt, loud, own_words,
-                               recited, worth_cutting)
+from roplay.voice.loop import (ECHO_SLACK_S, QUEUED_STALE_S, Interrupt, is_backchannel, is_stop, job_interrupt, loud,
+                               own_words, recited, worth_cutting)
 from roplay.voice.types import Transcript, Utterance
 
 log = logging.getLogger("roplay.voice")
@@ -113,8 +113,10 @@ class BargeJudge:
             why = "stray"
         return why
 
-    def decide(self, text: str, final: bool, t0: float, t1: float, audio=None) -> Optional[str]:
-        """Words heard while the reply is paused. Returns why the turn must not be answered."""
+    def decide(self, text: str, final: bool, t0: float, t1: float, audio=None,
+               sid: Optional[int] = None) -> Optional[str]:
+        """Words heard while the reply is paused. Returns why the turn must not be answered. ``sid``: the turn's id
+        (a final's: a turn left for after the job is marked with it)."""
         if not self.i.paused:
             return None
         why = self._skip_reason(text, t0, t1, audio, final)
@@ -125,9 +127,9 @@ class BargeJudge:
         job = self.i.job()
         if job:
             stop = job_interrupt(text, self.items(), final=final)
-            if stop is None:  # not about the job: it carries on; the words are answered after it
+            if stop is None:  # not about the job: it carries on; the words are answered after it (if still recent)
                 if final:
-                    self._queue(text, job)
+                    self._queue(text, job, sid)
                     self.i.resume(f"{text!r}: not about the job ({job} carries on); answered after it")
                 return None
             self.i.hold(f"{stop}: {text!r}")  # the speaker stops, and the arm holds (the "hold" hooks)
@@ -139,10 +141,14 @@ class BargeJudge:
             self.i.confirm(f"customer said {text!r}", source="stop word" if is_stop(text) else "speech", text=text)
         return None
 
-    def _queue(self, text: str, job: str) -> None:
+    def _queue(self, text: str, job: str, sid: Optional[int] = None) -> None:
         self.queued = (self.queued + [{"t": time.time(), "text": text, "job": job}])[-50:]
+        if sid is not None:  # run_streaming answers it after the job only while it's recent (QUEUED_STALE_S)
+            self.i.queued[sid] = job
+            while len(self.i.queued) > 50:
+                self.i.queued.pop(next(iter(self.i.queued)))
         log.info("[voice] barge   %r during %s: not a stop word, an item or a correction -- heard, answered after "
-                 "the job (the arm carries on)", text, job)
+                 "the job if it ends within %.0f s (the arm carries on)", text, job, QUEUED_STALE_S)
 
     def on_partial(self, text: str) -> None:
         if self.i.paused and self._lag_for != self.i.t and text.strip():
@@ -153,7 +159,8 @@ class BargeJudge:
     def on_final(self, utt: Utterance, tr: Transcript) -> None:
         if self.turn == utt.stream_id:  # the turn the reply was paused for
             self.turn = None
-            if self.i.paused and (why := self.decide(tr.text, True, utt.t_begin, utt.t_end, utt.audio)):
+            if self.i.paused and (why := self.decide(tr.text, True, utt.t_begin, utt.t_end, utt.audio,
+                                                     sid=utt.stream_id)):
                 self.i.skip[utt.stream_id] = why
         elif self.i.busy and not self.i.paused:
             # a turn that began before this reply did ("No." ... "Stop."): it must not wait
@@ -164,7 +171,7 @@ class BargeJudge:
             if why:
                 self.i.skip[utt.stream_id] = why
             elif job and stop is None:
-                self._queue(tr.text, job)  # the job carries on; the turn waits its turn
+                self._queue(tr.text, job, utt.stream_id)  # the job carries on; the turn waits its turn
             else:
                 self.i.confirm(f"new turn {tr.text!r} during the reply" + (f" ({stop}, during {job})" if job else ""),
                                source=_source(stop) if job else ("stop word" if is_stop(tr.text) else "speech"),

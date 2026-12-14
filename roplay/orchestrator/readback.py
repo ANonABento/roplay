@@ -23,7 +23,7 @@ The flow (docs/research/order_readback.md):
   the robot asks what they want; anything else (a correction, a new list) -> the decider, which writes the order
   again -> a new read-back; nothing heard / only noises -> asked once more. After `MAX_ROUNDS` read-backs without
   a yes the order is dropped ("one at a time"). A yes more than `EXPIRE_S` after the read-back gets the read-back
-  again, not motion.
+  again, not motion -- unless it names the read-back's items itself ("Yes, the cube.").
 - **What the eyes see** (`seen`, optional): checked in the background while the read-back is said and answered.
   At the yes, a word that matches nothing on the table gets "I don't see a cap. Did you mean the cup?" (the
   nearest-sounding word the eyes do see) instead of motion; yes to that swaps the word and confirms. A word the
@@ -114,6 +114,12 @@ def classify(text: str, items: Sequence[str] = ()) -> str:
     if any(x in YES_CORE for x in w) and all(x in YES_CORE or x in YES_FILL or x in item_words for x in w):
         return "yes"
     return "other"
+
+
+def names_all(text: str, items: Sequence[str]) -> bool:
+    """Do these words name every item of the read-back ("Yes, the cube." to "The cube, okay?")?"""
+    w = set(tokens(text))
+    return bool(items) and all(set(tokens(it)) <= w for it in items)
 
 
 def spoken_list(items: Sequence[str]) -> str:
@@ -296,6 +302,13 @@ class ReadBack:
         self.confirmed = []
 
     # --- the person's answer --------------------------------------------------------------------------------
+    def stale_yes(self, text: str) -> bool:
+        """A yes too long after the read-back to be sure it answers it (EXPIRE_S): it gets the read-back again. Not
+        one that names the read-back's items itself: "Yes, the cube." says what it confirms (12-15: it came 35 s
+        after "The cube, okay?" and got "Just to check: the cube, okay?" -- the same question twice)."""
+        p = self.pending
+        return p is not None and self.clock() - p.t > self.expire_s and not names_all(text, p.items)
+
     def answer(self, text: str, tb) -> Verdict:
         """The person spoke while a read-back waits. Returns what to do; for yes / fix the order is confirmed."""
         p = self.pending
@@ -305,7 +318,7 @@ class ReadBack:
         self._event("heard", text=text, kind=kind, age_s=round(age, 2), asked=p.asked)
         if kind == "yes" and not p.said_out:  # a yes to a read-back they never heard: say it now
             return self._verdict("unsaid", self.ask(p.items, again=True))
-        if kind == "yes" and age > self.expire_s:
+        if kind == "yes" and self.stale_yes(text):
             return self._verdict("expired", self.ask(p.items, again=True))
         if kind == "yes" and p.asked == "seen":  # "did you mean the cup?" -> yes: swap the word(s), confirmed
             new = [p.fix.get(w, w) for w in p.items]

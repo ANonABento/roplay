@@ -677,3 +677,90 @@ def test_chatter_does_not_stop_a_move_left_running_after_a_resume():
     assert bv._cut_running("No, the other one.", "a new turn") and brain.cancel.is_set()  # a "no" does
     bv._worker.join(5)
     assert seen.get("fetch") == "held"
+
+
+def _retrying_fetch(brain, tries=2):
+    """A fetch that runs its steps through the toolbox (look, pick) with their progress lines; every pick but the
+    last slips (the 12-15 robot log: the can's fetch, 4 minutes in one turn)."""
+    from roplay.storage.schemas import Receipt
+
+    tb = brain.tb
+    picks = []
+
+    def call(name, args=None):
+        a = {k: str(v) for k, v in dict(args or {}).items()}
+        if name == "fetch":
+            for _ in range(tries):
+                tb.call("look", {"place": "table"})  # (through BrainVoice's wrapper, as TableLive's steps go)
+                if tb.call("pick", {"item": a.get("item", "")}).status == "done":
+                    return Receipt(tool=name, args=a, status="done", say="In the bin.")
+            return Receipt(tool=name, args=a, status="failed", say="Gave up.")
+        if name == "look":
+            brain.progress("Let me take a look.")
+            return Receipt(tool=name, args=a, status="done", say="Seen.")
+        if name == "pick":
+            brain.progress("Practising it first.")
+            brain.progress("Here goes.")
+            picks.append(1)
+            ok = len(picks) >= tries
+            return Receipt(tool=name, args=a, status="done" if ok else "failed", say="Held." if ok else "It slipped.")
+        return Receipt(tool=name, args=a, status="done", say="Done.")
+    tb.call = call
+
+
+def test_a_jobs_progress_lines_are_each_said_once_when_they_happen_and_the_reply_logs_only_whats_new(caplog):
+    """12-15 robot log: during a fetch every tool's `said` was the whole turn so far, the retry's progress lines
+    were dropped as 'said already in this reply', and the final reply was logged as the whole 4-minute turn
+    ('Let me take a look. ... Here goes. The cube is in the bin.'), which the console showed again as one line."""
+    import logging
+
+    dec = Scripted([("", ("fetch", '{"item": "can"}')), ("The can is in the bin.", None)])
+    brain = stub_brain("fast_food_counter", "hothead", decider=dec)
+    _retrying_fetch(brain)
+    bv = BrainVoice(brain)
+    tts = _RecTts()
+    utt = Utterance(Audio(np.zeros(1600, np.float32), 16000))
+    with caplog.at_level(logging.INFO, logger="roplay.voice"):
+        reply = answer(utt, Transcript("go on then"), bv, tts, _Out(), voice=None, interrupt=Interrupt())
+    # every line spoken once, as it happened -- the second try's lines too
+    assert tts.said == ["Let me take a look.", "Practising it first.", "Here goes.",
+                        "Let me take a look.", "Practising it first.", "Here goes.", "The can is in the bin."]
+    assert reply.endswith("The can is in the bin.")
+    logs = [r.getMessage() for r in caplog.records]
+    started = [m for m in logs if m.startswith("[voice] tool") and " started" in m]
+    # each tool's start logs only what was said since the last tool started
+    assert started == ["[voice] tool    fetch(item=can) started", "[voice] tool    look(place=table) started",
+                       "[voice] tool    pick(item=can) started; said 'Let me take a look.'",
+                       "[voice] tool    look(place=table) started; said 'Practising it first. Here goes.'",
+                       "[voice] tool    pick(item=can) started; said 'Let me take a look.'"]
+    replies = [m for m in logs if m.startswith("[voice] respond")]
+    assert len(replies) == 1 and replies[0].endswith("reply='The can is in the bin.'")  # the outcome only
+
+
+def test_a_tools_first_line_right_after_the_same_words_is_not_said_twice():
+    """The brain says "Let me take a look." and calls the fetch, whose look's own first line is the same: said once.
+    A sentence repeated inside one part of the reply is still dropped (12-08)."""
+    from roplay.voice.loop import repeat_scope
+
+    dec = Scripted([("Let me take a look.", ("fetch", '{"item": "can"}')), ("Done.", None)])
+    brain = stub_brain("fast_food_counter", "hothead", decider=dec)
+    _retrying_fetch(brain, tries=1)
+    tts = _RecTts()
+    answer(Utterance(Audio(np.zeros(1600, np.float32), 16000)), Transcript("go on then"), BrainVoice(brain), tts,
+           _Out(), voice=None, interrupt=Interrupt())
+    assert tts.said == ["Let me take a look.", "Practising it first.", "Here goes.", "Done."]
+    assert repeat_scope(["A b. C d.", "E f."], 1) == ["C d.", "E f."] and repeat_scope(["A b."], 0) == ["A b."]
+
+
+def test_a_progress_line_after_the_brains_words_never_makes_a_lone_full_stop():
+    """12-15: 'Let me try again.. Let me take a look' -- the progress line read the last piece as the voice had
+    read it (lagging behind, mid-sentence), not as the brain handed it over, and went out as '. Let me take a look.'"""
+    dec = Scripted([("Okay so it slipped. Let me try again.", ("fetch", '{"item": "can"}')), ("", None)])
+    brain = stub_brain("fast_food_counter", "hothead", decider=dec)
+    _retrying_fetch(brain, tries=1)
+    bv = BrainVoice(brain)
+    s = bv.stream("go on then")
+    first = next(s)  # the voice is busy with the first words ...
+    bv._worker.join(5)  # ... while the brain finishes its line and the fetch says its lines
+    text = first + "".join(s)
+    assert ".." not in text.replace(" ", "") and "again. Let me take a look." in " ".join(text.split())

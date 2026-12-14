@@ -25,6 +25,10 @@ from typing import Callable, Iterable, Iterator, Optional
 
 log = logging.getLogger("roplay.voice")
 _END = object()
+# put in the turn's queue as a tool (a job or one of its steps) starts and as it ends: the words after it are a new
+# part of the reply (BrainVoice.segment). 12-15: a fetch's turn ran 4 minutes; with no parts, every progress line on a
+# retry was dropped as "said already in this reply", and the console's last bubble was the whole turn again
+_TOOL = object()
 POLL_S = 0.05  # how often a wait for the brain checks the voice's barge-in
 # what the robot says when the LLM went quiet past its timeout (roplay.runtime.g2.voice.run DECIDER_TIMEOUT_S): a
 # failed turn used to say nothing at all
@@ -121,7 +125,11 @@ class BrainVoice:
         self._said_at = clock()  # the last piece handed to the voice
         self._progress_i = 0
         self._last = ""  # the last words handed to the voice
-        self._spoken: list = []  # this turn's words so far (the brain's and progress lines)
+        self._new: list = []  # words handed to the voice since the last tool started (the brain's and progress lines)
+        # the part of the reply being spoken: +1 as each tool starts and ends (read by loop.answer: a sentence said in
+        # an earlier part is no repeat -- a retry's "Practising it first." -- and the reply logged at the end is only
+        # the last part, what's new since the last tool ended)
+        self.segment = 0
         lines = getattr(getattr(getattr(brain, "persona", None), "character", None), "lines", None) or {}
         self.working = [x for x in (lines.get("working") or ()) if x.strip()] or list(WORKING_LINES)
         # why no tool may start now (the system is paused or stopping: roplay.voice.system_state), else None
@@ -150,9 +158,13 @@ class BrainVoice:
                 outer = self._tool
                 self._tool = (what, t0)
                 self._tools.append(name)  # a stack: a fetch runs its steps (look, pick, ...) through here too
-                said = " ".join("".join(self._spoken).split())
-                # what was said this turn before the tool: the console splits the reply there
+                said = " ".join("".join(self._new).split())
+                # what was said since the last tool started (only the new words: 12-15 this was the whole turn so
+                # far, 4 minutes of it by the end of a fetch): the console splits the reply there
                 log.info("[voice] tool    %s started%s", what, f"; said {said!r}" if said else "")
+                if name not in NOT_A_JOB:
+                    self._new = []
+                    self._q.put(_TOOL)  # the words after this are a new part of the reply (stream: segment)
                 status, say = "error", ""
                 try:
                     r = inner(name, args)
@@ -165,6 +177,8 @@ class BrainVoice:
                     if self._tools:
                         self._tools.pop()
                     log.info("[voice] tool    %s %s in %.1f s%s", what, status, clock() - t0, f": {say}" if say else "")
+                    if name not in NOT_A_JOB:
+                        self._q.put(_TOOL)  # ... and the words after its end too (the outcome: "The can is in the bin.")
             tb.call = call
         self._tools: list = []  # the tools running now, outermost first (the job, then its steps)
         self._q: "queue.Queue" = queue.Queue()
@@ -259,7 +273,7 @@ class BrainVoice:
         ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
         piece = (" " if ended else ". ") + line
         self._last, self._said_at = line, self.clock()
-        self._spoken.append(piece)
+        self._new.append(piece)
         log.info("[voice] tool    progress: %r", line)
         self._q.put(piece)
 
@@ -345,10 +359,12 @@ class BrainVoice:
                 return
         q: "queue.Queue" = queue.Queue()
         self._q = q
-        self._last, self._said_at, self._spoken = "", self.clock(), []
+        self._last, self._said_at, self._new = "", self.clock(), []
 
         def speech(piece, q=q):
-            self._spoken.append(piece)
+            self._new.append(piece)
+            if piece.strip():  # as handed over, not as the voice reads it: a progress line right after it (say_now,
+                self._last = piece  # same thread) must see whether it ended a sentence (12-15: "again.. Let me")
             q.put(piece)
         self.brain.speech = speech
         self.brain.cancel.clear()
@@ -371,9 +387,10 @@ class BrainVoice:
                 if piece is _END:
                     done = True
                     return
+                if piece is _TOOL:  # a tool started or ended: what comes next is a new part of the reply
+                    self.segment += 1
+                    continue
                 self._said_at = self.clock()
-                if piece.strip():
-                    self._last = piece
                 yield piece
         finally:
             if not done:  # closed early: a barge-in cancelled the reply (or the console paused it)
@@ -399,7 +416,7 @@ class BrainVoice:
         # its own sentence, even after words the voice is still holding for a clause end
         ended = not self._last.strip() or self._last.rstrip()[-1] in ".!?,;:"
         self._last = line
-        self._spoken.append(" " + line)
+        self._new.append(" " + line)
         return (" " if ended else ". ") + line
 
     def greeted(self, text: str) -> None:
