@@ -562,6 +562,20 @@ All of this is twin and fake-data work. The robot checks (dead-man from the new 
 - Not yet: the other g1 refusal sources (voice tools, arm `last_refused`, rehearsal explain, nav, rally), `seq` on
   motion commands (g6), the pressed button's inline reason, contact on/off (Q20, needs the robot).
 
+**Done 12-13 (chain step m3, branch `console-v2`; report `~/roplay_agents/console_m3_REPORT.md`):**
+- **M3** `baf5677`: FaultWatch (`console/faults.py`, `faultdesk.py`): the robot's faults (`g2/vendor_faults.py`, one
+  structured reader shared by the feed, the console and the clear) as ISA-18.2 alarms (new / acked / gone-not-seen /
+  normal), ack and shelve (15/60/240 min) from any page, NoData after 3 s; pushed as each feed report arrives (no
+  polling); the vendor's glog tail (fault_manager, mc_hal_app, hal_lowerlimb) read when the first page opens after a
+  gap (Q16). Faults chip (flashing while new, louder after 2 min), WebAudio chime (Q6), fault toasts, the fault drawer
+  and the list on Robot → Health. Fake-fault injection: `feed.py --fake --fake-fault` / `$ROPLAY_FAKE_FAULT`.
+- **M4** `21fe83b`: the guided Clear fault (`g2/fault_clear.py`: clear_hal_error → read back → clear_motion_control_error
+  → read back, its own interlocks, the motion lock held for the clear) behind the console's interlocks (gate at STOP,
+  nothing holds the arm, fresh report, no e-stop pressed, page has control), its steps live on every page; contact
+  detection ON / OFF from Robot → Settings (Q20: `vendor_safety on | off`, read back, logged, only at START / STOPPED).
+- Not yet: the robot-day checks of both (the vendor log's names and line shapes, a real trip cleared from the
+  console), a debounce for a chattering fault, the fault list kept across a console restart (the day file has it).
+
 ---
 
 ## (j) Questions for the user
