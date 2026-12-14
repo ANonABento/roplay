@@ -410,7 +410,7 @@ def one_seed_lowcap(args):
             pol = sr.ConstantPolicy([float(x) for x in a["residual"].split(",")]) if "," in a["residual"] \
                 else sr.ResidualPolicy.load(a["residual"])
             residual_log = []
-            sr.install(lc, pol, residual_log)
+            sr.install(lc, pol, residual_log, scope=a.get("residual_scope") or "all")
     elif a["lever"] is not None:
         import roplay.rally.swing as sw
 
@@ -589,9 +589,20 @@ def one_seed_lowcap(args):
             "kin_refine": [getattr(r.kin, "refined", None), getattr(r.kin, "kept", None)], "mount": tw.mount_info,
             "grip_load": grip.summary() if grip is not None else None, "route_stats": getattr(r, "route_stats", None), "zone_shifts": getattr(r, "zone_shifts", None), "split_stats": split.stats if split is not None else None,
             "residual_stats": getattr(lc, "residual_stats", None) if lc else None,
+            "residual_ms": _ms_summary(getattr(lc, "residual_ms", None)) if lc else None,
             "view": hv["fov"].summary() if hv else None,
             "contact_pred": _pred_rows(hv["probe"].errors(), balls) if hv else None,
             "head_track": hv["tracker"].summary() if hv and hv["tracker"] is not None else None}
+
+
+def _ms_summary(d):
+    """12-14: {name: {n, p50, p90, max}} of per-call times (ms), e.g. the stroke residual's added compute."""
+    if not d:
+        return None
+    import numpy as np
+
+    return {k: {"n": len(v), "p50": round(float(np.percentile(v, 50)), 3), "p90": round(float(np.percentile(v, 90)), 3),
+                "max": round(float(np.max(v)), 3)} for k, v in d.items() if v}
 
 
 def _pred_rows(errs, balls):
@@ -694,6 +705,7 @@ def main_lowcap(a):
                "command_cap_rad_s": res[0]["command_cap"], "plan_vel_rad_s": res[0]["plan_vel"],
                "planner_stats": dict(stats.most_common(12)), "ends": dict(ends.most_common(10)),
                "residual_stats": dict(sum((Counter(s["residual_stats"] or {}) for s in res), Counter())),
+               "residual_ms_per_seed": [s.get("residual_ms") for s in res if s.get("residual_ms")],
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
     if a.get("diag"):
@@ -887,6 +899,9 @@ def main():
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--record-horizon", type=int, default=None, help="run 8, with --record: servo ticks kept after each launch (default 190)")
+    ap.add_argument("--residual-scope", choices=["all", "accepted"], default=None, help="lowcap (12-14, with --residual): "
+                    "the residual on every build try (all, default: 12-08) or only on the strokes the planner itself built "
+                    "(accepted: what the GPU trainer learns on; far less planning time)")
     ap.add_argument("--residual", default=None, help="lowcap mode (stroke learning, TWIN ONLY): a residual policy .npz (roplay.rally.stroke_residual), or 7 comma-separated constants")
     ap.add_argument("--natural", action="store_true", help="lowcap mode (run 5): naturalness of the ready pose and every stroke (read-only)")
     ap.add_argument("--pred-log", default=None, help="lowcap mode (run 7, read-only): log the predictor at every plan and the true ball, per seed, into this directory (roplay.rally.pred_probe)")

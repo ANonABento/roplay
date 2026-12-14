@@ -21,6 +21,8 @@ from pathlib import Path
 
 import numpy as np
 
+PRE_CONTACT_S = 0.06  # (late re-aims change the targets in the last ~60 ms: rally_play._correct)
+
 
 def clean_return(cpu: dict) -> bool:
     """The CPU record's clean return (the first table / net touch after the hit is the far half's table)."""
@@ -74,16 +76,15 @@ def main():
             continue
         t = np.asarray(r["t"])
         T = targets_of(r, a.H)[10:]
-        ks = [k for k in range(k0, min(len(t), k0 + 15)) if t[k] + rp.LAG_S < base.t_contact - 0.05]
-        if not ks:
-            continue
         done += 1
-        for name, o in offs.items():
-            q = np.array([[base.at(t[k] + o, rb.names)[j] for j in rb.names] for k in ks])
-            errs[name].append(float(np.abs(q - T[ks]).max()))
-    out["lead_offset_maxerr_rad"] = {k: {"median": round(float(np.median(v)), 5), "p90": round(float(np.percentile(v, 90)), 5),
-                                         "n": len(v)} for k, v in errs.items() if v}
-    print(json.dumps(out["lead_offset_maxerr_rad"]), flush=True)
+        for name, o in offs.items():  # the stroke's ticks (from its start to just before contact)
+            ks = [k for k in range(k0, len(t)) if base.t_start <= t[k] + o < base.t_contact - PRE_CONTACT_S]
+            if ks:
+                q = np.array([[base.at(t[k] + o, rb.names)[j] for j in rb.names] for k in ks])
+                errs[name].extend(np.abs(q - T[ks]).max(1).tolist())
+    out["lead_offset_tick_err_rad"] = {k: {"median": round(float(np.median(v)), 5), "exact_share": round(float(np.mean(np.array(v) < 1e-6)), 3),
+                                           "ticks": len(v)} for k, v in errs.items() if v}
+    print(json.dumps(out["lead_offset_tick_err_rad"]), flush=True)
 
     # 2. agreement, Warp vs CPU
     cap = float(args0["cap"])

@@ -160,48 +160,88 @@ class ConstantPolicy:
         return self.a
 
 
-def install(lc, policy, log: Optional[List[dict]] = None):
-    """Put `policy` between the low-cap planner's choice and its stroke builder. Every (re-)plan: the choice is
-    modified, built by the planner and checked by `check_plan` here; if either fails, the planner's own stroke is
-    built instead (and `_plan` checks that one as always). Returns `lc`; lc.residual_stats counts what happened."""
+RESIDUAL_SCOPES = ("all", "accepted")
+
+
+def install(lc, policy, log: Optional[List[dict]] = None, scope: str = "all"):
+    """Put `policy` between the low-cap planner's choice and its stroke builder. Returns `lc`; lc.residual_stats
+    counts what happened, lc.residual_ms what it cost.
+
+    scope "all" (12-08): every build try: the choice is modified, built by the planner and checked by `check_plan`
+      here; if either fails, the planner's own stroke is built instead (and `_plan` checks that one as always). This
+      also tries the residual on the many choices the planner itself cannot build (no time), at a planning cost.
+    scope "accepted" (12-14): the planner builds its own stroke first; only when that succeeds is the residual tried
+      (modified, built, `check_plan`), and the planner's own stroke stands if it is refused. This is what the GPU
+      trainer learns on (the planner's accepted plan, modified), at a fraction of the planning time."""
     from roplay.rally.swing import check_plan
 
+    import time
+
+    if scope not in RESIDUAL_SCOPES:
+        raise ValueError(f"residual scope {scope!r} not in {RESIDUAL_SCOPES}")
     build0 = lc._build
     lc.residual_stats = {}
+    # 12-14: what the residual adds to each build's compute (ms): the policy's forward pass, and all of it (forward,
+    # the pose step, the extra build + check_plan; not the planner's own build)
+    lc.residual_ms = {"policy": [], "added": []}
     r = lc.rally
 
     def note(k):
         lc.residual_stats[k] = lc.residual_stats.get(k, 0) + 1
 
-    def build(ch, t_go, state, lim, pre=None, shaped=False, **kw):
+    def residual(ch, t_go, state, lim, pre, shaped, kw):
+        """(the residual's checked plan or None, why), its time logged."""
+        t0 = time.perf_counter()
         cap = float(r.robot.profile.control.max_joint_vel_rad_s)
         n = lc._normal(ch)
         o = obs_of(ch, t_go, state, cap, n, bool(kw.get("chain")), pre is not None)
         a = np.asarray(policy(o), float)
+        lc.residual_ms["policy"].append((time.perf_counter() - t0) * 1e3)
         ch2 = modify(ch, a, n, jacobian(r.kin, r.table, ch.q_hit), lim.vel * lc.plan_use, r.kin.profile)
         plan, why = build0(ch2, t_go, state, lim, pre, shaped, **kw)
+        ok = False
         if plan is not None:
             g = check_plan(plan, r, lim)
-            if g.ok:
-                note("residual stroke")
-                if log is not None:
-                    log.append({"t_c": round(ch.t_c, 3), "a": np.round(a, 3).tolist(), "used": True})
-                return plan, why
-            note("fallback: check_plan " + g.reason)
+            ok = g.ok
+            note("residual stroke" if ok else "fallback: check_plan " + g.reason)
         else:
             note("fallback: build " + why[:40])
         if log is not None:
-            log.append({"t_c": round(ch.t_c, 3), "a": np.round(a, 3).tolist(), "used": False})
+            log.append({"t_c": round(ch.t_c, 3), "a": np.round(a, 3).tolist(), "used": ok})
+        lc.residual_ms["added"].append((time.perf_counter() - t0) * 1e3)
+        return (plan if ok else None), why
+
+    def build(ch, t_go, state, lim, pre=None, shaped=False, **kw):
+        if scope == "accepted":
+            own = build0(ch, t_go, state, lim, pre, shaped, **kw)
+            if own[0] is None:
+                return own
+            plan, why = residual(ch, t_go, state, lim, pre, shaped, kw)
+            return (plan, why) if plan is not None else own
+        plan, why = residual(ch, t_go, state, lim, pre, shaped, kw)
+        if plan is not None:
+            return plan, why
         return build0(ch, t_go, state, lim, pre, shaped, **kw)
 
-    lc._build = build
+    plan0 = lc._plan
+
+    def plan_(*args, **kw):  # 12-14: the residual's added compute summed over each planner call's builds
+        k = len(lc.residual_ms["added"])
+        out = plan0(*args, **kw)
+        lc.residual_ms.setdefault("per_plan", []).append(float(sum(lc.residual_ms["added"][k:])))
+        return out
+
+    lc._build, lc._plan = build, plan_
     return lc
 
 
 # --- recording (CPU twin -> the Warp trainer's stroke bank) -------------------------------------------
 # servo ticks of target history kept before each launch: covers the longest arm dead time (arm_dyn
-# ARM_RESPONSE_FAST_1208, 70 ms) plus the dead-time randomisation (warp_stroke_env, +-20 ms) at 10 ms ticks
+# ARM_RESPONSE_FAST_1208, 70 ms) plus the dead-time randomisation (stroke_learn: +-10 ms common, 3 ms per joint)
+# at 10 ms ticks
 TGT_PRE = 10
+
+
 class Recorder:
     """Read-only hooks on a RallyTwin + LowCapStroke: every servo tick's arm state and command, every launch, and
     every accepted plan's builder arguments. `balls()` assembles one record per incoming ball."""

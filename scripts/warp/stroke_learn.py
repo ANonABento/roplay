@@ -111,7 +111,8 @@ def main():
     ap.add_argument("--bank-glob", default="out/ping_pong/learn/bank/*.pkl")
     ap.add_argument("--caps", type=float, nargs="+", default=[1.5, 2.0])
     ap.add_argument("--val-seeds", type=int, nargs="+", default=[124, 125, 126, 127])
-    ap.add_argument("--mode", choices=["ppo", "headroom", "base"], default="ppo")
+    ap.add_argument("--mode", choices=["ppo", "headroom", "base", "robust"], default="ppo")
+    ap.add_argument("--policy", default=None, help="robust: the policy .npz to judge across the randomisation range")
     ap.add_argument("--iters", type=int, default=60)
     ap.add_argument("--n", type=int, default=1024, help="residual strokes per cap per iteration (paired: 2n worlds)")
     ap.add_argument("--H", type=int, default=190)
@@ -183,7 +184,7 @@ def main():
         on[:, 3:6] = OBS_VEL_MS / 5.0 * rng.standard_normal((n, 3))  # (obs_of scales velocity by 1/5)
         return np.clip(dead, 0.0, DEAD_MAX_S), on
 
-    def rollout(cap, idx, acts, dead, dr=True, check=True, mu=None):
+    def rollout(cap, idx, acts, dead, dr=True, check=True, mu=None, jit_scale=1.0):
         """Residual strokes for records idx with acts, paired with the planner's own stroke on the same randomised
         balls: (res_residual, res_base, infos, t_cpu, t_gpu). mu: (n,) table friction per stroke (None: drawn
         per stroke when dr, else the nominal); the pair shares it."""
@@ -195,7 +196,8 @@ def main():
         t_cpu = time.perf_counter() - t0
         T = np.stack([t for part in res for t, _ in part])
         infos = [inf for part in res for _, inf in part]
-        env.jitter = {"pos_m": JIT_POS_M, "vel_frac": JIT_VEL_FRAC, "spin_frac": JIT_SPIN_FRAC} if dr else {}
+        env.jitter = {"pos_m": JIT_POS_M * jit_scale, "vel_frac": JIT_VEL_FRAC * jit_scale,
+                      "spin_frac": JIT_SPIN_FRAC * jit_scale} if dr else {}
         if mu is None:
             mu = rng.uniform(*TABLE_MU, n) if dr else np.full(n, TABLE_MU_NOMINAL)
         env.set_table_mu(np.concatenate([mu, mu]))
@@ -207,7 +209,7 @@ def main():
         r = env.run(cmds)
         return {k: v[:n] for k, v in r.items()}, {k: v[n:] for k, v in r.items()}, infos, t_cpu, time.perf_counter() - t1
 
-    def batched(cap, idx, acts, dead, dr):
+    def batched(cap, idx, acts, dead, dr, mu=None, jit_scale=1.0):
         rows = []
         for s in range(0, len(idx), a.n):
             ii, aa, dd = idx[s:s + a.n], acts[s:s + a.n], dead[s:s + a.n]
@@ -215,7 +217,8 @@ def main():
             if m < a.n:  # pad the batch (the env's world count is fixed)
                 k = a.n - m
                 ii, aa, dd = np.concatenate([ii, np.full(k, ii[0])]), np.concatenate([aa, np.zeros((k, N_ACT))]), np.concatenate([dd, np.tile(dd[:1], (k, 1))])
-            r1, r0, inf, _, _ = rollout(cap, ii, aa, dd, dr)
+            mm = None if mu is None else np.full(a.n, mu)
+            r1, r0, inf, _, _ = rollout(cap, ii, aa, dd, dr, mu=mm, jit_scale=jit_scale)
             rows.append(({k: v[:m] for k, v in r1.items()}, {k: v[:m] for k, v in r0.items()}, inf[:m]))
         r1 = {k: np.concatenate([x[0][k] for x in rows]) for k in rows[0][0]}
         r0 = {k: np.concatenate([x[1][k] for x in rows]) for k in rows[0][1]}
@@ -249,6 +252,46 @@ def main():
         hist["base_dr"] = evaluate(zero, reps=2, dr=True)
         print(json.dumps(hist["base_exact"]), json.dumps(hist["base_dr"]), flush=True)
         (out / "train.json").write_text(json.dumps(hist, indent=1))
+        return
+
+    if a.mode == "robust":
+        # The policy vs the planner on the val strokes, one randomisation factor at a time (the others nominal), at the
+        # ends of the training range and past it; then everything randomised together.
+        from roplay.rally.stroke_residual import ResidualPolicy
+
+        pol_r = ResidualPolicy.load(a.policy)
+        act = lambda o: np.array([pol_r(x) for x in o])  # noqa: E731
+
+        def cond(dead_shift=0.0, mu=TABLE_MU_NOMINAL, jit_scale=0.0, obs_scale=0.0, reps=2):
+            res_ = {}
+            for cap in a.caps:
+                idx = va[cap]
+                d1, d0 = [], []
+                for _ in range(reps):
+                    dead = np.clip(np.tile(dead0, (len(idx), 1)) + dead_shift, 0.0, DEAD_MAX_S)
+                    _, on = draw_dr(len(idx), True)
+                    r1, r0, _ = batched(cap, idx, act(O[cap][idx] + obs_scale * on), dead, jit_scale > 0, mu, max(jit_scale, 1e-9))
+                    d1.append(r1["returned"]), d0.append(r0["returned"])
+                g1, g0 = np.concatenate(d1).astype(float), np.concatenate(d0).astype(float)
+                res_[str(cap)] = {"policy": round(g1.mean(), 4), "planner": round(g0.mean(), 4),
+                                  "gain": round((g1 - g0).mean(), 4), "se": round((g1 - g0).std() / np.sqrt(len(g1)), 4)}
+            res_["mean_gain"] = round(float(np.mean([v["gain"] for k, v in res_.items() if k != "mean_gain"])), 4)
+            return res_
+
+        rows = {
+            "nominal (no randomisation)": cond(reps=1),
+            "dead time -10 ms": cond(dead_shift=-DEAD_COMMON_S),
+            "dead time +10 ms": cond(dead_shift=DEAD_COMMON_S),
+            "dead time +20 ms (past training)": cond(dead_shift=2 * DEAD_COMMON_S),
+            "table friction 0.20": cond(mu=TABLE_MU[0], reps=1),
+            "table friction 0.30": cond(mu=TABLE_MU[1], reps=1),
+            "launch / eye errors x1": cond(jit_scale=1.0, obs_scale=1.0),
+            "launch / eye errors x2 (past training)": cond(jit_scale=2.0, obs_scale=2.0),
+        }
+        for k, v in rows.items():
+            print(json.dumps({k: v}), flush=True)
+        (out / "robust.json").write_text(json.dumps({"policy": a.policy, "dr": hist["dr"], "rows": rows}, indent=1))
+        pool.close()
         return
 
     if a.mode == "headroom":
