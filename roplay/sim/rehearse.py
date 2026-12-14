@@ -85,8 +85,12 @@ def _held_reading(robot, skills, obj) -> Optional[Dict]:
         w1 = float(make_end_effector(robot, ee).width())
     except Exception as e:  # noqa: BLE001 -- a label, never a reason to stop the run
         return {"error": f"{type(e).__name__}: {e}"}
-    return {"width_m": round(float(h.width), 4), "reading_m": round(w0, 4), "reading_after_m": round(w1, 4),
-            "wait_s": HOLD_LABEL_S, "arm": h.arm}
+    out = {"width_m": round(float(h.width), 4), "reading_m": round(w0, 4), "reading_after_m": round(w1, 4),
+           "wait_s": HOLD_LABEL_S, "arm": h.arm}
+    snap = getattr(robot, "snap_head_color", None)  # the real robot: a picture of the hand up there (the label to check)
+    if callable(snap):
+        out["head_jpg"] = snap(f"hold_{obj.object_id}")
+    return out
 
 
 HOLD_LABEL_S = 1.0  # s held at the top of the lift before the put-back (grip trials: a slow slip shows)

@@ -111,3 +111,12 @@ def test_trials_row_labels():
     log["real"]["home_ok"] = False
     row = grip_trials._row(log)
     assert row["held"] is False and grip_trials._stop_reason(row, 1) == "the arm didn't get home"
+
+
+def test_probe_switches(monkeypatch):
+    from roplay.motion.grab import hold_check_log_only, stall_miss_log_only
+
+    for v, want in (("log", True), ("LOG", True), ("", False), ("off", False)):
+        monkeypatch.setenv("ROPLAY_HOLD_CHECK", v)
+        monkeypatch.setenv("ROPLAY_STALL_MISS", v)
+        assert hold_check_log_only() is want and stall_miss_log_only() is want

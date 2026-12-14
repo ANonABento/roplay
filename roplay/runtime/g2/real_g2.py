@@ -612,6 +612,28 @@ class RealG2:
             self._cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
         return self._cam
 
+    def snap_head_color(self, tag: str) -> Optional[str]:
+        """One head colour frame saved as $ROPLAY_DATA/grip_trials/snaps/<time>_<tag>.jpg (the grip trials' picture of
+        the hand at the top of the lift). A label only: never raises, None when there's no frame."""
+        try:
+            import cv2
+
+            g = self.g2.g
+            img = self.head_camera().get_latest_image(g.CameraType.kHeadColor, 2000)
+            raw = np.frombuffer(bytes(img.data), np.uint8)
+            if raw.size == img.height * img.width * 3:
+                bgr = cv2.cvtColor(raw.reshape(img.height, img.width, 3), cv2.COLOR_RGB2BGR)
+            else:
+                bgr = cv2.imdecode(raw, cv2.IMREAD_COLOR)
+            out = os.path.join(os.environ.get("ROPLAY_DATA", "/data/roplay"), "grip_trials", "snaps",
+                               time.strftime("%Y%m%d_%H%M%S_") + tag + ".jpg")
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            cv2.imwrite(out, bgr)
+            return out
+        except Exception as e:  # noqa: BLE001 -- a label, never a reason to stop
+            self._record("snap_failed", why=f"{type(e).__name__}: {e}")
+            return None
+
     def believe_item_at(self, item: str, bottom_world, yaw: Optional[float] = None) -> None:
         """Mirror only: the item now stands with its bottom centre at this point (where it was let go,
         or where the eyes saw it again), turned to `yaw` about the vertical if given."""

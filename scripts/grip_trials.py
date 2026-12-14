@@ -8,6 +8,8 @@ switches set for the child process only:
                                 so the table resets itself and the next try needs no one
     ROPLAY_STALL_MISS=log       a stall narrower than the model's expected reading is logged, not let go
                                 (roplay.motion.grab.stall_miss_log_only): the lift says whether it held
+    ROPLAY_HOLD_CHECK=log       after the lift, a reading at the close command is logged, not called empty
+                                (roplay.motion.grab.hold_check_log_only): a held item isn't let go on that rule
 
 Every try is one row in $ROPLAY_DATA/grip_trials/<stamp>/trials.jsonl: the phrase, the item and its fitted
 size, the grip, the stall (expected vs got), the finger reading at the top of the lift (before and after a 1 s
@@ -152,7 +154,7 @@ def main(argv=None) -> int:
     out_dir = DATA / "grip_trials" / time.strftime("%Y%m%d_%H%M%S")
     out_dir.mkdir(parents=True, exist_ok=True)
     rows_f = out_dir / "trials.jsonl"
-    env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log")
+    env = dict(os.environ, ROPLAY_PICK_THEN="put_back", ROPLAY_STALL_MISS="log", ROPLAY_HOLD_CHECK="log")
     eyes = EyesProcess()
     fails_in_row, k, stop, recovers = 0, 0, None, 0
     print(f"[trials] {args.n} tries of {phrases} -> {rows_f}", flush=True)

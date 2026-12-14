@@ -81,6 +81,16 @@ def stall_miss_log_only() -> bool:
     return os.environ.get("ROPLAY_STALL_MISS", "").strip().lower() == "log"
 
 
+def hold_check_log_only() -> bool:
+    """ROPLAY_HOLD_CHECK=log (real-robot grip trials only): after the lift, a finger reading at the close command (the
+    'closed on air' rule, EndEffector.is_holding) is logged, not called empty -- the fingers aren't shut, so the hand
+    carries on and the put-back's labels (reading, head camera) say whether it held. Robot 12-14: the half-empty can
+    crept 0.08 rad onto the command and sat still through the lift, held, and the rule opened the hand."""
+    import os
+
+    return os.environ.get("ROPLAY_HOLD_CHECK", "").strip().lower() == "log"
+
+
 def _in_range(robot: Robot, names: Sequence[str], values: Sequence[float]) -> list:
     """Commands clipped a hair inside each joint's safe range: an IK that can't find a step (an
     infeasible QP holds the tick) or a start read a hair past the margin must not become a command the
@@ -1393,6 +1403,12 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
         else:
             robot.advance(hold_s)
     errs["holding"] = float(tool.is_holding())
+    if not errs["holding"] and hold_check_log_only() and float(tool.width()) >= 0.005:
+        rec("holding_logged", reading_m=round(float(tool.width()), 4),
+            close_cmd_m=None if getattr(tool, "_grasp_target", None) is None else round(float(tool._grasp_target), 4),
+            note="ROPLAY_HOLD_CHECK=log: the reading is at the close command, not shut: carrying on")
+        errs["holding"] = 1.0
+        errs["holding_logged"] = 1.0
     if weigher is not None and weigher.samples["ref"] and not weigher.samples["loaded"] and lift and errs["holding"]:
         robot._weigh_pending = weigher  # no loaded window yet: the next still moment with it in the hand (weigh_at_rest)
     return errs
