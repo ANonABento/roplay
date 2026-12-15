@@ -116,6 +116,12 @@ def test_coverage_file_covers_every_real_look():
     from roplay.runtime.g2.g2math import LIMIT_MARGIN
 
     assert rg["head_pitch_rad"].hi <= 0.5236 - LIMIT_MARGIN  # reachable: the joint's limit less the limit zone
+    # ... and inside what the twin (and the vendor's command check) lets the head take: c7087398 capped it at 0.4712,
+    # and a sweep stance past that was a look the twin never took (test_twin_coverage_eyes "head pitch hi")
+    from roplay.embodiment.profile import load_profile
+
+    lo, hi = load_profile("agibot_g2_omnipicker").safe_range("idx13_head_joint3")
+    assert lo <= rg["head_pitch_rad"].lo and rg["head_pitch_rad"].hi <= hi
     assert (ROOT / real["torso_snapshot"]).exists()
     text = (ROOT / cov.source).read_text()
     for key in rg:  # every range has a comment line above it
