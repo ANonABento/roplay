@@ -123,6 +123,7 @@ def fake_robot_driver(cfg: Dict, venue):
     w.true = home
     d, _, _ = fake_driver(w, lim=nav_limits(cfg), supervised=True, log=lambda s: log.info("[voice] base    %s", s))
     d.on_close.append(w.close)
+    d.world = w  # (the twin benches read the fake's truth: its speed, its calls)
     return d
 
 

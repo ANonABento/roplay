@@ -1,0 +1,39 @@
+# Navigation on the robot: the session runbook (12-14)
+
+One page, in order. Each step is a stage of `scripts/nav_robot.py`. Each stage writes
+`$ROPLAY_DATA/nav/<time>_<stage>/summary.json` and exits 0 only if every pass line passed. Stop at the first
+failure and do what its row says. Every stage was rehearsed against the fake vendor GDK first (`--fake`,
+`tests/test_real_nav.py`). Nothing here has run on the robot yet.
+
+**Before anything.**
+- Charger out. Battery at least 40 %.
+- Someone at the chest e-stop. Note: the e-stop does **not** cut wheel power (agibot_self_answers B).
+- Arms in the carry pose (`python roplay/runtime/g2/carry_pose_test.py --real`). The driver refuses otherwise.
+- Nobody within 1.5 m unless a step says so.
+- The console is open and the session is at START (that gives the dead-man). Without the console, use
+  `ROPLAY_NO_DEADMAN=1`, but only with the e-stop in hand.
+- On the Thor: `source roplay/runtime/g2/voice/env.sh`, then `python scripts/nav_robot.py <stage> ...`.
+- A typed `stop` + Enter stops the base in every motion stage. Console PAUSE, STOP and the e-stop work as everywhere.
+
+| # | stage (milestone; 12-11 test) | do | pass bar | on failure |
+|---|---|---|---|---|
+| 0 | `status` (test 0) | nothing moves | getters readable; charger 0; map id read; pose poll p95 ≤ 20 ms; watch p95 ≤ 10 ms; ≤ 0.25 core; ≥ 5000 points per LiDAR sweep | charger: unplug. Task not idle: wait ≤ 90 s, poll again; never send more (A4). chassis_error: `clear_hal_error()`, then the power-off recipe (A3). Too few points: check both Mid-360s. Budgets over: **send us `summary.json`**; its `raw` block also shows what `get_curr_pose` / `get_odom_info` really return (the guessed shapes in `vendor_nav.py`) |
+| 1 | `map-start --yes`, drive, `map-stop --yes` (N2; test 1) | **user's OK first: this replaces map 3.** Tape a home mark facing a wall. Start mapping there, standing still. Drive a loop with the console's step pad at ≤ 0.3 m/s. Come back to the tape and stop mapping | `slam_state` 1, then 2; a new map id is current; under 10 min | state not 1: the base moved, or SLAM is busy (`status` raw). No new id: run `map-stop` again, check `get_all_map` in `status` |
+| 2 | `reloc --tries 5` (N2; test 2) | robot on the home tape; Enter for each try (nudge it off and back between tries) | 5/5: `loc_state` 0, confidence ≥ 50, within 3 cm / 1° of home. Saves `home` in the map's places | low confidence: write down the values (`LOC_CONF_MIN` is a guess). Off the tape: re-tape, retry. `global_local` raises: the map isn't current. Fails again and again: GLIM is the fallback (plan §2). Tell us |
+| 3 | `repeat --marks 3 --visits 3` (test 3) | push or drive to 3 taped marks, 3 rounds | every revisit within 3 cm / 1° of the first | write down the scatter. Above 3 cm, arrival can't meet its bar either: tell us before step 4 |
+| 4 | `goto --dist 1.0 --supervised` (N3; test 4) | `--supervised` = the e-stop is held: `normal_navi` drives at the **vendor's 0.7 m/s** (it has no speed input). Run it 3 times: once plain, once with PAUSE then RESUME from the console, once with `--stop-test` | arrives within 5 cm / 3°. PAUSE holds (the vendor `pause_task`, or cancel + re-send). Stop: `cancel_task` ≤ 50 ms after the stop; rolls ≤ v²/2a + 0.3 s × v | refused: read the reason (charger, arms, not localised, dead-man). "collision wait time exceeded": arms out? Clear the area. On 11-28 only a restart cleared it, so never retry in a loop. Off the bar: write down `off` and `max_speed` (the parking roll) |
+| 5 | `places teach NAME` × 3, reboot, `reloc`, `places tour --supervised` (N3; test 5) | step-pad to each spot, then teach it (or say "remember this as the window" in a session). Reboot, relocalise on home, then tour | 3/3 arrive within 5 cm / 3°; the places are still there after the reboot (`places list`) | places gone: check `$ROPLAY_DATA/robot/maps/<id>/places.json` and that the map id didn't change |
+| 6 | `velmode --speed 0.2` (N7; test 7) | A: a 30 cm box about 1.5 m ahead. B: box out; the twist sender is killed mid-move | mode 2 accepted; **the vendor's check** stops ≥ 10 cm from the box (our watch is only the backstop); wheels still ≤ 0.2 s + v/a + 0.1 s after the last command | refused: the mode numbers are wrong. Follow then re-sends goals (slower, stop-go): tell us. Vendor didn't stop: mode 2 has no collision check: **don't follow by velocity**, tell us |
+| 7 | `brake --speed 0.3` (N4; test 6) | box about 2 m ahead, then a person stepping in at 2 m | our watch stops it; ≥ 10 cm left. Braking is logged (m/s²) | under 10 cm: stop here, send `summary.json`. Repeat 3× each; the measured braking replaces `watch.DECEL` (0.5 guess) and decides the 0.7 m/s question (user) |
+| 8 | `track --secs 120` (N6; test 8) | base still. The user walks 1-4 m around; someone crosses once; stop on taped ranges when asked | person kept ≥ 90 % of frames; range within 10 cm at the tapes | lost or switched: send `summary.json` (rows). Range off: the head depth scale / LiDAR extrinsics |
+| 9 | `follow --secs 60` (N8; tests 9-10) | open space: "follow me", walk 5 m, turn, stop; type `stop`. Then once more with a crossing person and a box | stopped by `stop`; zero twist ≤ 50 ms; never over 0.3 m/s; closest ≥ 1.15 m; holds 1.0-1.6 m when the user stands | too close: stop; send it. Lost often: the head isn't turned while following (the base turns instead); tell us |
+
+**Then the voice session** (test 11):
+- Start it with `ROPLAY_NAV=1 ROPLAY_NAV_REAL=1`.
+- Until N4 passes, also set `ROPLAY_NAV_SUPERVISED=1`: the same 0.7 m/s caveat as step 4.
+- After step 9, also set `ROPLAY_NAV_FOLLOW=1`.
+- Try: "go to the drink shelf" … "stop"; "remember this as the window"; "follow me" … "stop".
+- The console's Places page drives the same lane: hold-to-go, Follow me, Stop base, and the robot's map with its pose. Reload the page once the session runs, so it fetches the robot's map.
+- The arms refuse to move while the base has a job.
+
+**Bring back:** every `$ROPLAY_DATA/nav/*/summary.json` (small JSON, no footage).

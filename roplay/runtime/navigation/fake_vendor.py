@@ -135,6 +135,7 @@ class FakeWorld:
         self.park_roll = PARK_ROLL
         self.obstacles: List[Box] = []
         self.calls: List[Tuple[float, str]] = []
+        self.call_wall: List[Tuple[float, str]] = []
         self.walls = self._walls(start)
         self._profile = profile
         self._stop = threading.Event()
@@ -152,6 +153,7 @@ class FakeWorld:
     def _call(self, name: str, s: float = CALL_S) -> None:
         with self.lock:
             self.calls.append((self.t, name))
+            self.call_wall.append((time.perf_counter(), name))  # (the benches time our side on the wall clock)
         time.sleep(s / self.speedup)
 
     def start(self) -> "FakeWorld":

@@ -893,6 +893,7 @@ class TrackerSource:
         self.detect, self.head = detect, head
         self.tracker = PersonTracker()
         self._t = 0.0
+        self.last = None  # the tracker's last TrackOut
 
     def start(self, t: float, pose: Pose) -> bool:
         people, _ = self.detect(pose)
@@ -909,7 +910,7 @@ class TrackerSource:
 
     def update(self, t: float, pose: Pose) -> Optional[Tuple[float, float]]:
         people, clumps = self.detect(pose)
-        out = self.tracker.update(t, pose, list(people), list(clumps))
+        out = self.last = self.tracker.update(t, pose, list(people), list(clumps))
         return self.tracker.last_det if out.seen else None
 
 
