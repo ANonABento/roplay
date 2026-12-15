@@ -62,7 +62,10 @@ CARRY_STYLES = {
     # footprint; the passing spots are close to the centre line, pointing ahead (tilt ~pi/2), turned in 0.8 rad.
     "chest": CarrySpots(x=(0.28, 0.34), y=(0.06, 0.12), z_drop=(0.25, 0.32), tilt=(1.57, 1.9), spin=(-0.8, -0.4)),
 }
-CARRY_STYLE_DEFAULT = "chest"  # user 12-15; ROPLAY_CARRY_STYLE=hips for the old one
+# "chest" fits only with the torso upright: in the crouch the robot rests and drives in (read 12-15: body joints
+# -0.69 / 1.56 / -0.86) the lean puts the forearms past the footprint (0 of ~1 000 spots pass; carry_pose_test on the
+# robot: 0.46 m > 0.45). It becomes the default when driving straightens the torso first.
+CARRY_STYLE_DEFAULT = "hips"
 
 
 def carry_style() -> str:
