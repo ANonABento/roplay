@@ -189,6 +189,10 @@ class BrainVoice:
         self._busy = False  # the worker is still inside hear() (set/cleared under _lock)
         self._prepared_text: Optional[str] = None
         self._prepared_norm: Optional[str] = None
+        # the prefetched words the current turn took over (stream): its decision's item may still go to the prelook
+        # after the take-over (12-15 logs: the decision came back after the final transcript in every fast turn, so
+        # the prelook never started and each fetch looked from scratch, 13-17 s)
+        self._taken_norm: Optional[str] = None
         brain.speech = self._q.put
         brain.progress = self.say_now  # a tool's own progress line ("Let me take a look.")
 
@@ -307,7 +311,7 @@ class BrainVoice:
             return
         try:
             if self.brain.prepare(partial):
-                self._prepared_text, self._prepared_norm = partial, words
+                self._prepared_text, self._prepared_norm, self._taken_norm = partial, words, None
                 log.info("[voice] brain   prefetch on %r", partial)
                 self._watch_intent(words)
         except Exception:  # noqa: BLE001 -- a guess; never a reason to fail the turn
@@ -325,7 +329,8 @@ class BrainVoice:
         def run():
             try:
                 item = intent_item(decider.peek(PRELOOK_DECIDE_S))
-                if item and self._prepared_norm == words and not self.blocked():
+                # the words are still the ones prepared, or the turn took them over (same words): not superseded
+                if item and words in (self._prepared_norm, self._taken_norm) and not self.blocked():
                     prelook(item)
             except Exception:  # noqa: BLE001 -- early work is a bonus, never a reason to fail the turn
                 log.exception("[voice] brain   prelook failed")
@@ -340,8 +345,10 @@ class BrainVoice:
         turn in (12-04 robot day: 'Wait, not that one.' answered 23 s late, on the next speech)."""
         if not text:
             return
-        if self._prepared_norm is not None and _norm(text) == self._prepared_norm:
+        taken = self._prepared_norm is not None and _norm(text) == self._prepared_norm
+        if taken:
             text = self._prepared_text  # the words the prefetched request was sent with
+        self._taken_norm = self._prepared_norm if taken else None
         self._prepared_text = self._prepared_norm = None
         if not (self._worker is not None and self._worker.is_alive()):
             # no turn running, maybe a gesture playing off the turn: "no, ..." holds it, other words never wait for it

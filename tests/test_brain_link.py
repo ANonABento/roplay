@@ -204,6 +204,50 @@ def test_the_prefetched_decision_hands_its_item_to_the_sessions_prelook_and_is_s
     assert intent_item(Decision("", "act", {"clip": "nod"})) is None and intent_item(None) is None
 
 
+def _late_peek(dec):
+    """The prefetched decision comes back only after the turn's final transcript (12-15 robot logs: every fast turn)."""
+    import threading
+
+    gate, real_peek = threading.Event(), dec.peek
+
+    def peek(timeout_s=3.0):
+        d = real_peek(timeout_s)
+        gate.wait(5)
+        return d
+
+    dec.peek = peek
+    return gate
+
+
+def test_prelook_still_starts_when_the_turn_took_the_prefetch_over_before_its_decision_was_read():
+    import threading
+
+    inner, dec, bv = _prefetching([("The can, okay?", ("order", '{"items": "can"}')), ("", None)])
+    gate = _late_peek(dec)
+    got, done = [], threading.Event()
+    bv.brain.prelook = lambda item: (got.append(item), done.set())
+    bv.prepare("yes put the can")
+    text = "".join(bv.stream("Yes, put the can."))  # the same words: taken over before the watch read the decision
+    gate.set()
+    assert "The can, okay?" in text and dec.hits == 1
+    assert done.wait(5) and got == ["can"]  # the look still starts while the read-back is said and answered
+
+
+def test_no_late_prelook_when_the_final_words_differ_or_a_new_turn_is_prepared():
+    import threading
+
+    inner, dec, bv = _prefetching([("The can, okay?", ("order", '{"items": "can"}')),
+                                   ("The cup, okay?", ("order", '{"items": "cup"}')), ("", None)])
+    gate = _late_peek(dec)
+    got = []
+    bv.brain.prelook = got.append
+    bv.prepare("put the can")
+    "".join(bv.stream("put the cup"))  # other words: the prefetch was dropped
+    gate.set()
+    threading.Event().wait(0.2)
+    assert got == []
+
+
 def test_no_prelook_while_blocked():
     import threading
 
