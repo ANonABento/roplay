@@ -162,7 +162,7 @@ during a session; ~/roplay_git untouched):
 # on the Mac: this branch's code to a scratch dir on the Thor
 git archive rehearsal-speed | ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'mkdir -p /tmp/rspeed/code && tar -x -C /tmp/rspeed/code'
 # on the Thor: data and model from the checkout (read only), a scratch ROPLAY_DATA with the grip log copied in
-cd /tmp/rspeed/code && ln -s ~/roplay_git/third_party third_party && rmdir data 2>/dev/null; ln -sfn ~/roplay_git/data data
+cd /tmp/rspeed/code && ln -s ~/roplay_git/third_party third_party && mv data data_git && ln -s ~/roplay_git/data data
 mkdir -p /tmp/rspeed/data/a3 && cp /data/roplay/a3/grips.jsonl /tmp/rspeed/data/a3/
 # the 12-15 tucked start pose as a json file (tucked.txt line 2) -> /tmp/rspeed/tucked.json
 for m in 0 1 0 1; do ROPLAY_IK_MEMO=$m ROPLAY_DATA=/tmp/rspeed/data ROPLAY_REHEARSAL_PAR=0 taskset -c 11-13 nice -n 0 \
