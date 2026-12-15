@@ -149,23 +149,48 @@ class GuardLeakWarning(UserWarning):
     pass
 
 
+# Some Python builds keep a few objects of their own in the permanent generation: the rlwrld-8 desktop's Ubuntu
+# 3.12.3 reads gc.get_freeze_count() 375 at startup (even under -S) and again after every full collection, 0 right
+# after gc.unfreeze() (the Mac's: 0). A servo guard's exit unfreezes (servo_rt._proc_exit), so there a test that
+# streamed a RealG2 read 375 -> 0 or not depending on whether a full collection ran before its teardown (12-14 on the
+# desktop: test_a1's torso test errored in a run, passed alone). So "frozen" is: more than the build's own.
+_FREEZE_BASE = [0]
+
+
+def pytest_sessionstart(session):
+    import gc
+
+    if hasattr(gc, "unfreeze"):
+        gc.unfreeze()
+        gc.collect()
+        _FREEZE_BASE[0] = gc.get_freeze_count()
+
+
+def _gc_state():
+    import gc
+
+    n = gc.get_freeze_count() if hasattr(gc, "get_freeze_count") else 0
+    return gc.isenabled(), n > _FREEZE_BASE[0], sys.getswitchinterval()
+
+
 @pytest.fixture(autouse=True)
 def _gc_state_restored():
     import gc
 
     from roplay.runtime.g2 import servo_rt
 
-    before = (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval())
+    before, n0 = _gc_state(), gc.get_freeze_count()
     yield
-    if (n := servo_rt.release_all()) and before == (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval()):
+    if (n := servo_rt.release_all()) and before == _gc_state():
         msg = f"{n} servo segment guard(s) left held: a RealG2 stream dropped open (end_servo / rt_idle)"
         if os.environ.get("ROPLAY_THREAD_LEAKS") == "fail":
             pytest.fail(msg, pytrace=False)
         warnings.warn(msg, GuardLeakWarning, stacklevel=1)
-    after = (gc.isenabled(), gc.get_freeze_count(), sys.getswitchinterval())
+    after, n1 = _gc_state(), gc.get_freeze_count()
     if after != before:
         gc.unfreeze()
         if before[0]:
             gc.enable()
         sys.setswitchinterval(before[2])
-        pytest.fail(f"GC / switch interval not restored (enabled, frozen, switch): {before} -> {after}", pytrace=False)
+        pytest.fail(f"GC / switch interval not restored (enabled, frozen, switch): {before} -> {after} (frozen "
+                    f"objects {n0} -> {n1}, the build's own {_FREEZE_BASE[0]})", pytrace=False)
