@@ -212,7 +212,7 @@ def test_mateo_loads_and_is_listed_everywhere():
     assert any(c in " ".join(said) for c in "ÁáÉéÍíÓóÚú")  # Spanish kept with its accents
 
 
-def test_proctor_loads_and_is_listed_everywhere():
+def test_glagios_loads_and_is_listed_everywhere():
     """The dry lab-AI persona (12-15): valid, listed in the console's roster, speaks with synthetic's locked
     voice (no new lock), and every fixed line is one the TTS gets as written."""
     import os
@@ -222,11 +222,11 @@ def test_proctor_loads_and_is_listed_everywhere():
     from roplay.voice.loop import speakable
     from roplay.voice.voices import load_voices
 
-    p = load_persona("proctor")
-    assert "proctor" in persona_ids() and p.display_name == "Proctor" and not p.hidden
+    p = load_persona("glagios")
+    assert "glagios" in persona_ids() and p.display_name == "GLAGIOS" and not p.hidden
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    assert any(x["id"] == "proctor" for x in st.roster(root, None))
-    v = load_voices(None)["proctor"]
+    assert any(x["id"] == "glagios" for x in st.roster(root, None))
+    v = load_voices(None)["glagios"]
     assert v.qwen3["clone"] == "synthetic" and v.qwen3["fillers"] == p.voice.fillers
     assert os.path.exists(os.path.join(root, "configs", "voices", "refs", "synthetic.spk"))
     said = [x for xs in p.character.lines.values() for x in xs if "{" not in x] + p.voice.fillers
