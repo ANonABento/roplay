@@ -334,7 +334,7 @@ def main(argv=None):
         from roplay.role import load_role
         from roplay.voice import recheck
 
-        from roplay.voice.vocab import Vocab, load_edits
+        from roplay.voice.vocab import LAYERS, Vocab, load_edits
 
         # boosted words (configs/vocab): core + the role's lists + the persona's + the task's,
         # then the operator's edits from the console's Setup ($ROPLAY_DATA/words.json)
@@ -388,6 +388,8 @@ def main(argv=None):
 
         def hear_table(vocab_now):  # S10 (audit VO-09): each look's item names -> the STT boost and the recheck
             t = live_table()
+            if t is not None and hasattr(t, "known_words"):  # the job's own words are never re-heard as an item
+                t.known_words = lambda v=vocab_now: v.words([k for k in LAYERS if k != "scene"])
             if t is not None and hasattr(t, "on_words"):
                 t.on_words = lambda words, v=vocab_now: v.add_words("scene", words)
                 if getattr(t, "seen_words", None):
@@ -660,6 +662,7 @@ def _build_brain(args, prof, face, ending=None):
                     sys.exit(1)
             respond = BrainVoice(table.brain)
             respond.job_items = table.item_words  # a stop / item word reaches a job with no reply attached too
+            respond.hear_as = table.hear_items  # "The canon." -> "The can." (a misheard name of a seen thing)
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "social":  # checkpoint 1.5: chat, sight, gestures, no table (roplay.social.session_live)

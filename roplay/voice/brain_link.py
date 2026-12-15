@@ -137,6 +137,9 @@ class BrainVoice:
         # what the job is about (the barge-in's item words: naming one stops a running job, audit VO-02). run.py
         # sets the live table's (TableLive.item_words); by default the order's words and the menu
         self.job_items: Callable[[], Iterable[str]] = self._order_words
+        # the turn's words as the brain should read them: run.py sets the live table's item ears (TableLive.hear_items:
+        # a misheard item name -> the seen thing it sounds like), applied to the prefetch's words and the final turn alike
+        self.hear_as: Callable[[str], str] = lambda text: text
         tb = getattr(brain, "tb", None)
         if tb is not None and hasattr(tb, "call"):
             inner = tb.call
@@ -306,6 +309,7 @@ class BrainVoice:
         brain's first decision on them now. ``stream()`` takes it over when the final transcript is
         the same words (case and punctuation aside); otherwise it is cancelled. Skipped while the
         last turn is still running (a tool)."""
+        partial = self.hear_as(partial) if partial else partial
         words = _norm(partial)
         if not words or self._busy or words == self._prepared_norm or self.blocked():
             return
@@ -345,6 +349,7 @@ class BrainVoice:
         turn in (12-04 robot day: 'Wait, not that one.' answered 23 s late, on the next speech)."""
         if not text:
             return
+        text = self.hear_as(text)
         taken = self._prepared_norm is not None and _norm(text) == self._prepared_norm
         if taken:
             text = self._prepared_text  # the words the prefetched request was sent with
