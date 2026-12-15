@@ -1526,6 +1526,28 @@ class GrabPlanner:
         options = kept
         if not options:
             return GrabPlan(False, None, None, None, grip, notes + ["no grip has a clear approach"])
+        # grips the finger fit had to back far out of the hand hold less of the item (a V-open finger pushes it toward
+        # the tips: a tall cup pinched high and tilted tipped out, twin 2026-12-03): those that keep it where the grip
+        # wanted it get the stance search to themselves first, the others only if none of them passes. Searched
+        # together, the backed-out grips took the stance search's samples and changed the stance it found for the
+        # rest (twin demo_booth fries 12-15: side grips the finger links back 10-32 mm out of the hand joined the
+        # search, and the top grip's stance became a re-dock into the base's obstacle-stop margin, cut short)
+        backed = [o for o in options if (o.back_m or 0.0) > FIT_BACK_PREFER]
+        if backed and len(backed) < len(options):
+            first = self._shortlist([o for o in options if (o.back_m or 0.0) <= FIT_BACK_PREFER], qpos, touch, grip,
+                                    base_pose, venue, torso_now, arm_q, max_checks, ride, push, list(notes))
+            if first.ok:
+                return first
+            rest = self._shortlist(backed, qpos, touch, grip, base_pose, venue, torso_now, arm_q, max_checks, ride,
+                                   push, first.notes)
+            rest.tried += first.tried
+            return rest
+        return self._shortlist(options, qpos, touch, grip, base_pose, venue, torso_now, arm_q, max_checks, ride, push,
+                               notes)
+
+    def _shortlist(self, options, qpos, touch, grip, base_pose, venue, torso_now, arm_q, max_checks, ride, push,
+                   notes) -> GrabPlan:
+        """plan_with's stance search over `options` (their approaches already clear) and the checks of its shortlist."""
         arms = list(dict.fromkeys(o.arm for o in options))
         weights = None
         if self.prior is not None and self._kind is not None:
@@ -1548,9 +1570,7 @@ class GrabPlanner:
         if isinstance(cands, Stance):
             cands = [cands]
         # (the grip prior, when there is one, is in the stances' scores: it ranked the shortlist itself)
-        # grips the finger fit had to back far out of the hand hold less of the item (a V-open finger
-        # pushes it toward the tips: a tall cup pinched high and tilted tipped out, twin 2026-12-03):
-        # those that keep it where the grip wanted it are checked first (stable: the score order stays)
+        # the grips the fit backed far out of the hand checked last (plan_with: only when they're all such)
         cands = sorted(cands, key=lambda c: options[c.option].back_m > FIT_BACK_PREFER)
         lp = getattr(self, "leg_planner", None)  # (a split rehearsal's cuRobo service, step 4; else None: today's)
         if lp is not None and not ride and not push:
