@@ -305,6 +305,16 @@ class TableLive:
         # the STT's boost list, the recheck's prompt and the barge-in's item words)
         self.on_words: Optional[Callable[[List[str]], None]] = None
         self.seen_words: List[str] = []
+        # the latest look's item names only ("yellow perforated ball"): what "the yellow thing" can mean now
+        self.scene_names: List[str] = []
+        # the words the job knows besides the items' (run.py: the vocab's core / role / gesture words): never re-heard
+        self.known_words: Callable[[], List[str]] = lambda: []
+        from roplay.voice.hear_items import ItemEars
+
+        # a misheard item name in a turn -> the seen thing it sounds like, before the brain reads it (run.py sets it as
+        # BrainVoice.hear_as; 12-15 "The can." heard as "The canon." / "The Ken")
+        self.hear_items = ItemEars(names=lambda: self.scene_names + self.seen_words,
+                                   known=lambda: self.known_words(), scene=lambda: self.scene_names)
         # ready plans (roplay.runtime.g2.ready_plans): the background loop that keeps a look fresh and a pick rehearsed
         # for every item while the session is idle; None: off (start_ready turns it on)
         self.ready = None
@@ -805,16 +815,21 @@ class TableLive:
                 words += [str(it.kind)] + [str(a) for a in (it.aka or [])]
         except Exception:  # noqa: BLE001 -- words are a bonus, never a reason to fail a look
             log.debug("no labels from %s", res.scene, exc_info=True)
-        if self._looked_word():
-            words.append(self._looked_word())
-        new = []
-        for w in words:
-            w = " ".join(str(w).replace("_", " ").split()).strip().lower()
-            w = strip_articles(w)
-            if w and w not in self.seen_words and w not in ("obj", "object", "item", "thing", "unknown") \
-                    and len(w.split()) <= 3:
-                self.seen_words.append(w)
-                new.append(w)
+        def clean(ws):
+            out = []
+            for w in ws:
+                w = strip_articles(" ".join(str(w).replace("_", " ").split()).strip().lower())
+                if w and w not in out and w not in ("obj", "object", "item", "thing", "unknown") \
+                        and len(w.split()) <= 3:
+                    out.append(w)
+            return out
+
+        now = clean(words)  # this look's own names (the person's word for the chosen one is not one of them)
+        if now:
+            self.scene_names = now
+        new = [w for w in clean(now + ([self._looked_word()] if self._looked_word() else []))
+               if w not in self.seen_words]
+        self.seen_words += new
         if not new:
             return
         log.info("[voice] vocab   the eyes see %s: added to the ears' words (S10)", ", ".join(new))
