@@ -87,7 +87,13 @@ def main(argv=None) -> int:
     ap.add_argument("--scene", default=None, help="a measured tabletop scene (default: open floor, no furniture)")
     ap.add_argument("--real", action="store_true", help="after a passing rehearsal, do it on the robot")
     ap.add_argument("--joints", default=None, help="rehearse from these joints (snapshot json) instead of the robot's")
+    ap.add_argument("--stay", action="store_true", help="with --real: rest -> carry and stay there (for driving); the "
+                    "rest pose is saved for --back")
+    ap.add_argument("--back", action="store_true", help="with --real: carry -> the rest pose --stay saved (the same "
+                    "checked straight joint path, reversed)")
     args = ap.parse_args(argv)
+    if args.back:
+        return _back()
 
     from roplay.runtime.g2.pick_place import SNAPSHOT, _have_gdk, _receipt_line, _snapshot_joints
     from roplay.sim.tabletop import load, to_scene
@@ -124,10 +130,15 @@ def main(argv=None) -> int:
         try:
             print("[real] rest -> carry pose", flush=True)
             stream_joint_path(robot, [rest, carry], frac_vmax=FRAC_VMAX)
-            time.sleep(HOLD_S)
-            print("[real] carry pose -> rest", flush=True)
-            stream_joint_path(robot, [carry, rest], frac_vmax=FRAC_VMAX)
-            log["real"] = {"ok": True}
+            if args.stay:
+                STAY_FILE.parent.mkdir(parents=True, exist_ok=True)
+                STAY_FILE.write_text(json.dumps({"rest": rest, "carry": carry, "t": log["t"]}))
+                print(f"[real] holding the carry pose (rest saved to {STAY_FILE}; --real --back returns)", flush=True)
+            else:
+                time.sleep(HOLD_S)
+                print("[real] carry pose -> rest", flush=True)
+                stream_joint_path(robot, [carry, rest], frac_vmax=FRAC_VMAX)
+            log["real"] = {"ok": True, "stay": args.stay}
         except Exception as e:  # noqa: BLE001 -- a stop or a refusal: the arm holds where it is
             log["real"] = {"ok": False, "why": f"{type(e).__name__}: {e}"}
             print(f"[real] stopped: {log['real']['why']} -- the arm holds where it is", flush=True)
@@ -138,6 +149,48 @@ def main(argv=None) -> int:
 
 
 DEMO_TABLE = Path(__file__).resolve().parents[3] / "data" / "robot" / "a4" / "demo_table.yaml"
+STAY_FILE = Path(os.environ.get("ROPLAY_DATA", "/data/roplay")) / "b2" / "carry_stay.json"
+BACK_TOL_RAD = 0.05  # --back runs only if the arms are still where --stay left them (per joint)
+
+
+def _back() -> int:
+    """carry -> the saved rest, only if the arms still sit in the saved carry pose (then the path is the one --stay's
+    rehearsal checked, reversed)."""
+    if not STAY_FILE.exists():
+        print(f"[back] no {STAY_FILE}: run --real --stay first", flush=True)
+        return 1
+    saved = json.loads(STAY_FILE.read_text())
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from g2common import gdk  # noqa: E402
+    from real_g2 import RealG2  # noqa: E402
+
+    from roplay.motion.jointplan import stream_joint_path
+    from roplay.runtime.g2.pick_place import _receipt_line
+    from roplay.sim.tabletop import load, to_scene
+
+    with gdk() as g:
+        robot = RealG2(g.Robot(), to_scene(_open_floor(load(DEMO_TABLE))), torso=False)
+        names = list(saved["carry"])
+        now = dict(zip(names, robot.joint_positions(names), strict=True))
+        off = max(abs(now[n] - saved["carry"][n]) for n in names)
+        if off > BACK_TOL_RAD:
+            print(f"[back] the arms moved since --stay ({off:.3f} rad > {BACK_TOL_RAD}): not reversing blind", flush=True)
+            return 1
+        if (st := robot.gate.state()) is not None:
+            print(f"[back] the motion gate is closed ({st[0]}: {st[1]}): open it first", flush=True)
+            return 1
+        try:
+            print("[back] carry pose -> rest", flush=True)
+            stream_joint_path(robot, [now, saved["rest"]], frac_vmax=FRAC_VMAX)
+            ok = True
+        except Exception as e:  # noqa: BLE001 -- a stop or a refusal: the arm holds where it is
+            print(f"[back] stopped: {type(e).__name__}: {e} -- the arm holds where it is", flush=True)
+            ok = False
+        rec = robot.receipt()
+        print(f"[safety] {_receipt_line(rec)}", flush=True)
+        if ok:
+            STAY_FILE.unlink()
+        return 0 if ok and rec["ok"] else 1
 
 
 def _open_floor(meas):
