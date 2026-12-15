@@ -266,6 +266,9 @@ class NavResult:
     max_speed: float = 0.0  # m/s measured from the map pose
     brake_m: float = 0.0  # m rolled after our cancel
     stop_ms: Optional[float] = None  # stop word / gate -> cancel_task (or zero twist) sent
+    # how long the vendor's cancel_task call blocks: on the robot (12-15) ~0.9 s, though its log shows the drive
+    # controller stopped 72 ms and the stop controller done 173 ms after the request (the rest is its post-cancel tidy-up)
+    cancel_call_ms: Optional[float] = None
     fatal: bool = False
     events: List[str] = field(default_factory=list)
 
@@ -497,9 +500,12 @@ class RealNavDriver:
         def stop_now(why: str, status: str, t_seen: float, tid: Optional[int], **kw) -> NavResult:
             """Cancel our task and wait for the standstill; the result says how far it rolled."""
             here = self.poses.pose() or p0 or goal
+            t_sent = time.perf_counter()
+            res.stop_ms = (t_sent - t_seen) * 1e3  # our part: the stop seen -> the cancel request sent
             ok = self._cancel(tid) if tid is not None else True
-            res.stop_ms = (time.perf_counter() - t_seen) * 1e3
+            res.cancel_call_ms = (time.perf_counter() - t_sent) * 1e3
             self.budget.add("stop_to_cancel_ms", res.stop_ms)
+            self.budget.add("vendor_cancel_call_ms", res.cancel_call_ms)
             res.brake_m = self._standstill(here)
             if ok and not self._wait_terminal():  # (12-08: a cancel can sit in 6 for ~1 min with dead wheels)
                 why += " (the vendor's task is still cancelling: the next drive waits for it)"
