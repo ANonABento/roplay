@@ -74,6 +74,10 @@ STATUS_S = 5.0  # s the status stage polls and watches for the budgets
 RELOC_SETTLE_S = 2.0  # s after global_local before the pose is read (agibot_self_answers C1 example: sleep 2)
 MEAN_S = 1.0  # s a pose is averaged over (10 samples at POSE_HZ)
 STOP_TEST_S = 1.5  # s into a goto --stop-test the stage cancels by itself
+KILL_CHILD_S = 10.0  # s the kill test's sender would drive if never killed (it is killed long before)
+KILL_WAIT_MOVING_S = 6.0  # s to wait for the base to move before giving up (the sender's GDK start-up ~2-3 s)
+KILL_MOVING_FRAC = 0.7  # "moving" = at least this share of the commanded speed (map-pose speed)
+KILL_AT_SPEED_S = 0.5  # s at speed before the kill
 # velmode A tests the vendor's own check with our watch out of the loop; a last-resort gap still stops it, so a wrong
 # mode number (no vendor check) never drives into the box (12-15: the code had no backstop despite the prompt). The gap
 # is our own stopping distance at the test speed (watch.stopping_distance: 0.13 m at 0.2 m/s): a vendor check that
@@ -509,6 +513,9 @@ def st_velmode(rig: Rig, L: Lines, out: Dict) -> None:
     bar = SMART_TIMEOUT_S + speed / VENDOR_BRAKE + PASS["kill_still_extra_s"]
     L.add("wheels still after the last command (s)", killed.get("still_s"), f"<= {bar:.2f}",
           killed.get("still_s") is not None and killed["still_s"] <= bar)
+    if "rolled_m" in killed:
+        print(f"  info  kill: moving at the kill {killed.get('moving_at_kill')}, speed {killed.get('speed_at_kill')}, "
+              f"rolled {killed.get('rolled_m')} m after it")
 
 
 def _kill_test(rig: Rig, d: real_nav.RealNavDriver, speed: float) -> Dict:
@@ -524,13 +531,23 @@ def _kill_test(rig: Rig, d: real_nav.RealNavDriver, speed: float) -> Dict:
         s = still_after(rig, d, t_last)
         d._end_remote()
         return {"still_s": s}
-    child = subprocess.Popen([sys.executable, __file__, "_twist", "--speed", str(speed), "--secs", "5"])
-    rig.sleep(2.5)
+    child = subprocess.Popen([sys.executable, __file__, "_twist", "--speed", str(speed), "--secs", str(KILL_CHILD_S)])
+    # kill only once the base really moves (12-15: the child's GDK start-up takes ~2-3 s; a fixed 2.5 s killed it
+    # before the wheels turned and "still after 0.0 s" meant nothing)
+    t0 = rig.clock()
+    while rig.clock() - t0 < KILL_WAIT_MOVING_S and (d.poses.speed() or 0.0) < KILL_MOVING_FRAC * speed:
+        rig.sleep(1.0 / real_nav.POSE_HZ)
+    moving = (d.poses.speed() or 0.0) >= KILL_MOVING_FRAC * speed
+    rig.sleep(KILL_AT_SPEED_S if moving else 0.0)
+    v_kill, p_kill = d.poses.speed(), d.poses.pose()
     child.kill()
     t_last = rig.clock()
     s = still_after(rig, d, t_last)
+    p_still = d.poses.pose()
     d._end_remote()
-    return {"still_s": s, "child_rc": child.wait()}
+    rolled = math.dist(p_kill[:2], p_still[:2]) if p_kill and p_still else None
+    return {"still_s": s if moving else None, "moving_at_kill": moving, "speed_at_kill": v_kill, "rolled_m": rolled,
+            "child_rc": child.wait()}
 
 
 def st_twist_child(args) -> int:
