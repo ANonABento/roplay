@@ -166,14 +166,16 @@ def test_twin_pick_and_discard_by_voice_without_rendering_goes_by_twin_truth(mon
     monkeypatch.setattr(SimSkills, "pick", pick)
     monkeypatch.setattr(SimSkills, "discard", discard)
 
-    def decide(msgs):
-        k = len([m for m in msgs if m["role"] == "assistant"])
+    def decide(msgs):  # by the tool results so far (the read-back's own line is an assistant message too)
+        k = len([m for m in msgs if m["role"] == "tool"])
         return [Decision("Sure.", "order", {"items": "can"}), Decision("", "fetch", {"item": "can"}),
                 Decision("Done.")][min(k, 2)]
 
     t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin")
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     list(bv.stream("Put the can in the bin."))
+    assert moves == []  # the order is read back first and nothing moves before the yes (b812c718, merged a9bccbfd)
+    list(bv.stream("Yes."))
     bv._worker.join(60)
     assert [m[0] for m in moves][:2] == ["pick", "discard"]
     drop = t.drops[0]
