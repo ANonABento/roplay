@@ -424,3 +424,27 @@ def test_real_g2_refuses_arm_motion_while_the_base_drives():
     stub = types.SimpleNamespace(motion=True, base_busy=lambda: "go_to:door", _refuse=refuse)
     with pytest.raises(Refused, match="arms and wheels take turns"):
         RealG2._need_motion(stub)
+
+
+# --- the robot runbook, rehearsed on the fake -------------------------------------------------------------------------
+@pytest.mark.parametrize("argv, rc", [
+    (["status"], 0), (["map-start", "--yes"], 0), (["map-start"], 1), (["reloc", "--tries", "2"], 0),
+    (["repeat", "--marks", "2", "--visits", "2"], 0), (["goto", "--dist", "1.0", "--supervised"], 0),
+    (["goto", "--dist", "1.0"], 1), (["goto", "--dist", "2", "--supervised", "--stop-test"], 0),
+    (["places", "teach", "shelf"], 0), (["velmode", "--speed", "0.2"], 0), (["brake", "--speed", "0.3"], 0),
+    (["track", "--secs", "4"], 0), (["follow", "--secs", "8"], 0),
+])
+def test_every_runbook_stage_rehearses_on_the_fake(tmp_path, argv, rc):
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, ROPLAY_DATA=str(tmp_path))
+    p = subprocess.run([sys.executable, str(root / "scripts" / "nav_robot.py"), *argv, "--fake", "--yes-all"],
+                       env=env, capture_output=True, text=True, timeout=120)
+    assert p.returncode == rc, p.stdout[-2000:] + p.stderr[-2000:]
+    runs = sorted((tmp_path / "nav").glob(f"*_{argv[0]}_fake*/summary.json"))
+    assert runs and json.loads(runs[-1].read_text())["passed"] is (rc == 0)

@@ -963,6 +963,27 @@ def arms_in_carry(robot) -> Callable[[], Optional[str]]:
     return check
 
 
+def arms_in_carry_joints(read: Callable[[], Dict[str, float]], profile) -> Callable[[], Optional[str]]:
+    """The same check from measured arm joints alone (no RealG2 mirror: the runbook), on the twin's robot model."""
+    from roplay.runtime.navigation.posture import arm_reach, footprint_radius
+    from roplay.runtime.navigation.trip import OVERHANG_OK
+    from roplay.sim.g2_model import load_model
+
+    m = load_model().compile()
+    import mujoco
+
+    qpos = mujoco.MjData(m).qpos.copy()
+    limit = footprint_radius(profile) + OVERHANG_OK
+
+    def check() -> Optional[str]:
+        try:
+            reach = arm_reach(m, profile, qpos, read())
+        except Exception as e:  # noqa: BLE001
+            return f"can't read the arms ({type(e).__name__}: {e})"
+        return None if reach <= limit else f"the arms reach {reach:.2f} m from the base centre (> {limit:.2f} m)"
+    return check
+
+
 def base_link_z(profile) -> float:
     """base_link over the floor from the robot model (watch.ObstacleWatch's band)."""
     from roplay.perception.lidar import base_link_height
