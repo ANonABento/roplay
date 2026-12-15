@@ -329,12 +329,14 @@ def _first_grips(scene, item, arm, look="cube_left_1305", prior=None):
     meas = load(d / scene)
     r = SimRobot(scene=to_scene(meas), start_joints=json.loads((d / "start_joints.json").read_text()),
                  sensor_noise=False)
-    sk = SimSkills(r, stationary=True, allow_torso=False, arms=[arm])
+    # these tests rank the hand-made grip families (StanceChooser.choose); since 24f8db64 the grasp search runs first
+    # by default and the families are its fall-back, so the planner is built with it off (its attach also hooks the
+    # arm IK's unseen-space check, so the switch, not GrabPlanner.search = None afterwards)
+    with pytest.MonkeyPatch.context() as mp:
+        mp.setenv("ROPLAY_GRASP_SEARCH", "0")
+        sk = SimSkills(r, stationary=True, allow_torso=False, arms=[arm])
     sk.gp.keepout = _keepout(meas, r)
     sk.gp.prior = prior
-    # these tests rank the hand-made grip families (StanceChooser.choose); since 24f8db64 the grasp search runs first
-    # by default and the families are its fall-back, so pin the families' path (as with $ROPLAY_GRASP_SEARCH=0)
-    sk.gp.search = None
     got = []
     choose = sk.gp.chooser.choose
     sk.gp.chooser.choose = lambda options, *a, **k: (lambda c: (got.append([options[s.option].name for s in c]), c)[1])(
