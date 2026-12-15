@@ -21,8 +21,8 @@ DEFAULTS: Dict[str, Dict[str, Any]] = {
                      "bin_min_opening_m": 0.05, "item_off_table_m": 0.03, "reach_margin_m": 0.10,
                      "max_look_age_s": 120.0, "table_jump_warn_m": 0.03},
     "head_motion": {"command_peak_ratio": 2.6},
-    "contact_watch": {"track_rad": 0.03, "torque_nm": 8.0, "n_ticks": 3,
-                      "provenance": "code default (twin numbers, unvalidated)"},
+    "contact_watch": {"track_rad": 0.10, "torque_nm": 6.0, "n_ticks": 3, "torque_skip": ["body_joint"],
+                      "provenance": "code default (12-15 fit on real moves; logging only)"},
 }
 
 
