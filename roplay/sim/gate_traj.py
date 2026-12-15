@@ -120,8 +120,12 @@ class TrajectoryGate:
         name = held[0] if held else None
         g.r, g.stage_fn = pose, (lambda: cur["stage"])
         g.held_fn = lambda: name if not cur["stage"].startswith("pick:") else None  # (as rehearse() has it)
+        sized = getattr(g, "_cmd_ids", None) is not None  # (the gap by commanded speed: from the samples' own speeds)
+        prev = None
         try:
             for k, (t, q, stage) in enumerate(samples):
+                if sized:
+                    prev = _note_sample_speed(g, prev, float(t), q)
                 for j, v in q.items():
                     if not j.startswith("_"):
                         d.qpos[self._qadr(j)] = v
@@ -151,6 +155,7 @@ class TrajectoryGate:
 
         g = self.gate
         t0 = time.perf_counter()
+        g._size_gap()  # (the gap by commanded speed, when the gate has it: the samples' speeds, noted by check_leg)
         d, gd = g.r.d, g.gd
         gd.qpos[:] = d.qpos
         if g.gm.nmocap:
@@ -167,7 +172,8 @@ class TrajectoryGate:
 
     # --- a trial check (a planner's leg that may be dropped for another) -------------------------------------
     _STATE = ("violations", "hits", "allow", "ko_allow", "min_world", "min_self", "ko_min", "n_checks", "n_steps",
-              "cost_s", "started", "_stage", "_any_stage", "grasp_seen", "released", "stopped", "_ko_last")
+              "cost_s", "started", "_stage", "_any_stage", "grasp_seen", "released", "stopped", "_ko_last",
+              "_vwin", "stage_gap", "gap_now", "v_now")
 
     def snapshot(self) -> Dict:
         """Everything a check_leg can change in the shared gate (its books, verdict, counters, stage state and
@@ -178,7 +184,7 @@ class TrajectoryGate:
             if not hasattr(g, k):
                 continue
             v = getattr(g, k)
-            if isinstance(v, (dict, set)):
+            if isinstance(v, (dict, set, list)):
                 v = type(v)(v)  # (the values are replaced, never changed in place: a shallow copy keeps them)
             elif k == "_ko_last" and v is not None:
                 v = (v[0].copy(), v[1].copy())
@@ -191,7 +197,7 @@ class TrajectoryGate:
         for k, v in snap.items():
             if k == "_n_samples":
                 continue
-            if isinstance(v, (dict, set)):
+            if isinstance(v, (dict, set, list)):
                 v = type(v)(v)
             elif k == "_ko_last" and v is not None:
                 v = (v[0].copy(), v[1].copy())
@@ -240,6 +246,22 @@ def hand_body(m: mujoco.MjModel, arm: str, profile=None) -> int:
 
     P = profile or load_profile("agibot_g2_omnipicker")
     return int(m.jnt_bodyid[m.joint(P.arms[arm].joints[-1]).id])
+
+
+def _note_sample_speed(g: ClearanceGate, prev: Optional[Tuple[float, Mapping[str, float]]], t: float,
+                       q: Mapping[str, float]) -> Tuple[float, Mapping[str, float]]:
+    """The gate's gap by commanded speed on a planned leg: the fastest joint (arms, torso, head; not the grippers'
+    drivers) from the previous sample to this one, noted at this sample's time. A leg's first sample notes nothing
+    (the gate's window still holds what came before it)."""
+    if prev is not None:
+        t0, q0 = prev
+        dt = t - t0
+        if dt > 1e-9:
+            dq = max((abs(float(v) - float(q0[j])) for j, v in q.items()
+                      if j in q0 and not j.startswith("_") and "gripper" not in j), default=0.0)
+            if dq > 0.0:
+                g.note_speed(t, dq / dt)
+    return t, q
 
 
 def _book(b: Dict) -> Dict:

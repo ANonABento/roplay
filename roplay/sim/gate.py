@@ -60,6 +60,15 @@ LEVER_FALLBACK_M_PER_RAD = 2.14  # m/s per rad/s: the G2 profile's speed_caps.le
 TRACK_ERR_MEASURED = ((0.3, 0.005), (1.0, 0.007), (1.5, 0.016))
 GAP_LEVER_M = 0.8  # m: joint -> hand lever the audit sized the deviation with (S9: "lever(0.8 m) x tracking_err")
 GAP_SHARE = 0.5  # the deviation may use at most this share of REHEARSE_GAP (S9)
+# The gap by phase (12-14): the real arm's deviation follows the speed it is *commanded* to run, not the session's cap.
+# A gate given the session cap (ClearanceGate `cap_rad_s`) sizes its world gap at each check from the fastest joint
+# command of the last SPEED_HOLD_S -- rehearsal_gap at the next measured speed at or above it (measured_speed_at: the
+# same measured fit, no interpolating between its points), never above the cap's own gap -- so a slow grasp close
+# (~0.1 rad/s) is held to the 20 mm it needs while a transit move over 1.0 rad/s keeps the 1.5 cap's full 25.6 mm.
+# SPEED_HOLD_S: how long a commanded speed keeps sizing the gap after it. The real arm runs 55-87 ms behind its
+# command and settles ~70 ms after it stops (docs/research/arm_lag_fit.md: the 11-28 bench fits, the 12-02 / 11-30
+# stops): a deviation built at speed is gone ~160 ms later. 0.5 s is three times that.
+SPEED_HOLD_S = 0.5
 
 ROBOT = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PAD_BODIES = ("inner_link4", "outer_link4")  # the OmniPicker's fingertips (rubber pads)
@@ -89,13 +98,34 @@ class ClearanceGate:
     def __init__(self, robot, item: Optional[str] = None, stage: Optional[Callable[[], str]] = None,
                  held: Optional[Callable[[], Optional[str]]] = None, gap: float = REHEARSE_GAP,
                  self_gap: float = SELF_GAP, start_contact_ok: bool = False, every: int = CHECK_EVERY,
-                 keepout=None):
+                 keepout=None, cap_rad_s: Optional[float] = None, base_gap: float = REHEARSE_GAP,
+                 lever_m: float = GAP_LEVER_M):
         """keepout: a roplay.sim.keepout.KeepOut (space nobody saw): every moving robot part keeps the
-        gap from it too (checked on the robot's surface points every KEEPOUT_EVERY steps)."""
+        gap from it too (checked on the robot's surface points every KEEPOUT_EVERY steps).
+        cap_rad_s: the session's speed cap, whose gap `gap` is (rehearsal_gap(cap_rad_s)["gap_m"]): the world gap is then
+        sized at each check by the speed the joints are commanded to run (the fastest of the last SPEED_HOLD_S, at most
+        the cap: rehearsal_gap(it, base_gap, lever_m)), never wider than `gap`; the start floors are still set against
+        `gap`. None (default): `gap` everywhere, as ever."""
         t0 = time.perf_counter()
         self.r = robot
         m = robot.m
         self.gap, self.self_gap, self.every = float(gap), float(self_gap), max(1, int(every))
+        # the gap by commanded speed (SPEED_HOLD_S): the session gap `gap` is its ceiling
+        self.cap = None if cap_rad_s is None else float(cap_rad_s)
+        self.base_gap, self.lever_m = float(base_gap), float(lever_m)
+        self.gap_now = self.gap  # the world gap of the check being made
+        self.v_now = None  # rad/s: the commanded speed that sized it (None: not sized by speed)
+        self._vwin: list = []  # [(t, rad/s)] the window's commanded speeds, decreasing (its front: the peak)
+        self._gap_memo: Dict[float, Optional[float]] = {}
+        self.stage_gap: Dict[str, Dict] = {}  # stage -> {"gap_m": widest applied, "v": fastest command seen, "checks"}
+        self._cmd_ids, self._cmd_prev, self._cmd_t = None, None, None
+        prof = getattr(robot, "profile", None)
+        act = getattr(robot, "_act", None)
+        if self.cap is not None and prof is not None and act is not None:
+            ids = [act[n] for n in prof.joints if n in act]  # arms, torso, head (the grippers aren't arm motion)
+            if ids:
+                self._cmd_ids = np.array(ids, int)
+                self._servo_hz = float(prof.control.joint_servo_rate_hz)
         # SIM-05: the gaps must lie inside what the collision margins measure, or a pair closer than its gap but
         # beyond LOOK would never be reported (a silent pass)
         assert self.gap <= LOOK and self.self_gap <= SELF_LOOK, (self.gap, LOOK, self.self_gap, SELF_LOOK)
@@ -184,6 +214,8 @@ class ClearanceGate:
     def on_step(self) -> None:
         self.n_steps += 1
         d = self.r.d
+        if self._cmd_ids is not None:
+            self._track_command(d)
         if d.ncon:
             t0 = time.perf_counter()
             self._classify(d.contact.geom[: d.ncon], d.contact.dist[: d.ncon], touch_only=True)
@@ -203,9 +235,71 @@ class ClearanceGate:
             self.stopped = True
             raise Interrupted(f"rehearsal gate: {self.why()}", self.r.now())
 
+    # --- the gap by commanded speed ------------------------------------------------------------------------
+    def _track_command(self, d) -> None:
+        """After a physics step: the joints' command (their position actuators' ctrl) against the step before; a change
+        is one servo tick's worth of motion, so its speed is the largest change x the servo rate. A step that follows a
+        gap in time (a split rehearsal's kinematic leg: its speeds come from note_speed) only takes the command as it is."""
+        c = d.ctrl[self._cmd_ids]
+        t = float(d.time)
+        prev, tp = self._cmd_prev, self._cmd_t
+        self._cmd_prev, self._cmd_t = c.copy(), t
+        if prev is None or t - tp > 1.5 * float(self.r.m.opt.timestep):
+            return
+        dq = float(np.abs(c - prev).max())
+        if dq > 0.0:
+            self.note_speed(t, dq * self._servo_hz)
+
+    def note_speed(self, t: float, v: float) -> None:
+        """A joint command at `v` rad/s at time `t` (the twin's own steps, or a planned leg's samples)."""
+        w = self._vwin
+        while w and w[-1][1] <= v:
+            w.pop()
+        w.append((float(t), float(v)))
+
+    def speed_now(self, t: float) -> float:
+        """The fastest joint command of the last SPEED_HOLD_S (rad/s; 0 when nothing moved)."""
+        w = self._vwin
+        while w and w[0][0] < t - SPEED_HOLD_S - 1e-9:
+            w.pop(0)
+        return w[0][1] if w else 0.0
+
+    def gap_at(self, v: float) -> Optional[float]:
+        """The world gap for a joint command at `v` rad/s: rehearsal_gap at the next measured speed at or above it
+        (measured_speed_at: no interpolating between the measured speeds), never above the session's (`gap`, the
+        cap's). A command faster than the cap is clipped to it: the twin's servo refuses a commanded step above the
+        cap, so what reads faster is a hold snapping the command to where the joints are, not motion. None: the fit
+        has no data for it (the caller fails closed)."""
+        v = min(float(v), self.cap) if self.cap is not None else float(v)
+        key = round(v, 3)
+        if key not in self._gap_memo:
+            at = measured_speed_at(key)
+            g = rehearsal_gap(at, base=self.base_gap, lever_m=self.lever_m) if at is not None else {"ok": False}
+            self._gap_memo[key] = None if not g["ok"] else min(float(g["gap_m"]), self.gap)
+        return self._gap_memo[key]
+
+    def _size_gap(self) -> None:
+        """The world gap for the check about to be made (and the stage's books of it)."""
+        if self._cmd_ids is None:
+            return
+        v = self.speed_now(self.r.now())
+        g = self.gap_at(v)
+        self.v_now = v
+        self.gap_now = self.gap if g is None else g
+        st = self._phase()
+        b = self.stage_gap.get(st)  # (replaced, never changed in place: TrajectoryGate.snapshot's shallow copy keeps it)
+        self.stage_gap[st] = ({"gap_m": self.gap_now, "v": v, "checks": 1} if b is None else
+                              {"gap_m": max(b["gap_m"], self.gap_now), "v": max(b["v"], v), "checks": b["checks"] + 1})
+        if g is None:  # no measured fit for this speed: fail closed (can't happen below a cap rehearsal_gap passed)
+            key = (st, "speed|unmeasured")
+            if key not in self.violations:
+                self.violations[key] = {"stage": st, "pair": "speed|unmeasured", "kind": "speed", "dist_m": 0.0,
+                                        "need_m": round(self.gap, 4), "t": round(self.r.now(), 2)}
+
     def check(self, clear: bool = False) -> None:
         """One clearance check of the robot's state now."""
         t0 = time.perf_counter()
+        self._size_gap()
         d, gd = self.r.d, self.gd
         gd.qpos[:] = d.qpos
         if self.gm.nmocap:
@@ -322,34 +416,37 @@ class ClearanceGate:
             if rw[k]:
                 part, thing = (a, b) if self.robot[a] else (b, a)
                 tb = int(self.geom_body[thing])
-                need = self.gap
+                # (the gap of this check, by commanded speed; the start floors are set against the session's, `gap`)
+                need, top = self.gap_now, self.gap
                 if tb == self.item_body:
                     if self.pad[part] and (in_window or stage.endswith("release")):
                         continue  # the fingertips on the item they're picking
                     if self.gripper[part] or in_window or tb == held_b or stage.endswith("release"):
-                        need = 0.0  # the hand at the item it's after: may come close, not push into it
+                        need = top = 0.0  # the hand at the item it's after: may come close, not push into it
                 kind = "world"
             elif rr[k]:
                 part, thing = (a, b) if self.klass[a] in (_RIGHT, _LEFT) else (b, a)
                 need, kind = self.self_gap, "self"
+                top = need
             else:
                 part, thing = (a, b) if self.geom_body[a] == held_b else (b, a)
                 if stage.endswith("release"):
                     continue  # letting go: it lands in the bin (on its floor, the table under it, what's in there)
                 need, kind = 0.0, "held"
+                top = need
             key = (min(a, b), max(a, b))
-            if start and not touch_only and dd < need:
+            if start and not touch_only and dd < top:
                 self.allow[key] = dd - GAP_SLACK if self.start_contact_ok else max(GAP_MIN, dd - GAP_SLACK)
                 if not self.start_contact_ok:
-                    self.allow[key] = min(self.allow[key], need)
+                    self.allow[key] = min(self.allow[key], top)
             if key in self.allow and kind != "held":
                 need = min(need, self.allow[key])
             pn, tn = self.body_name[self.geom_body[part]], self.body_name[self.geom_body[thing]]
             if not touch_only and kind != "held":
                 book = self.min_world if kind == "world" else self.min_self
-                if need >= (self.gap if kind == "world" else self.self_gap) - 1e-9:  # pairs held to the full gap
+                if need >= (self.gap_now if kind == "world" else self.self_gap) - 1e-9:  # pairs held to the full gap
                     if dd < book.get(stage, (np.inf,))[0]:
-                        book[stage] = (dd, f"{pn}|{tn}")
+                        book[stage] = (dd, f"{pn}|{tn}", need)  # (need: the gap it was held to there)
             if dd < need - 1e-6:
                 desc = f"{pn}|{tn}"
                 if dd < 0:
@@ -371,7 +468,8 @@ class ClearanceGate:
         """min clearance per stage (world: robot vs world at the full gap; self), every violation (worst
         per stage and pair), the start-pose exceptions, and what it cost."""
         def book(b):
-            return {st: {"m": round(float(v[0]), 4), "pair": v[1]} for st, v in b.items()}
+            return {st: {"m": round(float(v[0]), 4), "pair": v[1],
+                         **({"need_m": round(float(v[2]), 4)} if len(v) > 2 else {})} for st, v in b.items()}
 
         worst = sorted(self.violations.values(), key=lambda v: v["dist_m"] - v["need_m"])
         names = lambda k: f"{self.body_name[self.geom_body[k[0]]]}|{self.body_name[self.geom_body[k[1]]]}"  # noqa: E731
@@ -381,13 +479,22 @@ class ClearanceGate:
                 "violations": worst[:20], "n_violations": len(worst),
                 "start_exceptions": {names(k): round(v, 4) for k, v in list(self.allow.items())[:20]},
                 "steps": self.n_steps, "checks": self.n_checks, "cost_s": round(self.cost_s, 2),
-                "max_move_between_checks_m": round(self.max_gap_m, 4)}
+                "max_move_between_checks_m": round(self.max_gap_m, 4),
+                # the gap by commanded speed (cap_rad_s): per stage, the widest world gap applied and the fastest
+                # joint command that sized it (of the last SPEED_HOLD_S); None: `gap_m` everywhere
+                "gap_by_stage": ({st: {"gap_m": round(b["gap_m"], 4), "cmd_rad_s": round(b["v"], 3),
+                                       "checks": b["checks"]} for st, b in self.stage_gap.items()}
+                                 if self._cmd_ids is not None else None),
+                "cap_rad_s": self.cap, "speed_hold_s": SPEED_HOLD_S if self._cmd_ids is not None else None}
 
     def why(self) -> str:
         if self.ok:
             return ""
         v = sorted(self.violations.values(), key=lambda v: v["dist_m"] - v["need_m"])[0]
         more = f" (+{len(self.violations) - 1} more)" if len(self.violations) > 1 else ""
+        if v["kind"] == "speed":
+            return (f"a joint was commanded faster than any measured tracking at {v['stage']}: the gap it needs "
+                    f"is unknown{more}")
         what = "touched" if v["dist_m"] < 0 else "too close"
         return (f"{what}: {v['pair']} {v['dist_m'] * 1e3:.0f} mm (needs {v['need_m'] * 1e3:.0f}) "
                 f"at {v['stage']}{more}")
@@ -413,6 +520,20 @@ def tracking_err_at(cap_rad_s: float) -> Optional[float]:
     if v > xs[-1] + 1e-9:
         return None
     return float(np.interp(v, xs, ys))
+
+
+SPEED_TOL = 1e-3  # rad/s: a command this close to a measured speed counts as it (the servo rounds to its ticks)
+
+
+def measured_speed_at(v: float) -> Optional[float]:
+    """The slowest measured speed of TRACK_ERR_MEASURED at or above `v` rad/s (within SPEED_TOL): the speed whose
+    measured tracking covers a command at `v` without assuming anything between the measurements (the stop tests
+    ran a speed class; a command between two of them is held to the faster one's error). None: faster than
+    anything measured."""
+    for x, _ in TRACK_ERR_MEASURED:
+        if float(v) <= x + SPEED_TOL:
+            return float(x)
+    return None
 
 
 def speed_gap_check(cap_rad_s: float, gap: float = REHEARSE_GAP, lever_m: float = GAP_LEVER_M) -> Dict:
@@ -472,7 +593,22 @@ def _has_body(m, name: str) -> bool:
 
 
 def min_clearance_line(rep: Dict) -> str:
-    """One line: the smallest robot-world clearance per stage (mm)."""
+    """One line: the smallest robot-world clearance per stage (mm); with the gap by commanded speed
+    (rep["gap_by_stage"]), the gap that closest pair was held to after a slash ("pick:close 22/20": 22 mm kept where
+    20 were needed then)."""
     w = rep.get("min_world_m") or {}
-    return ", ".join(f"{st} {v['m'] * 1e3:.0f}" for st, v in w.items())
+    by = rep.get("gap_by_stage") or {}
+
+    def one(st, v):
+        return f"{st} {v['m'] * 1e3:.0f}" + (f"/{v['need_m'] * 1e3:.0f}" if by and "need_m" in v else "")
+
+    return ", ".join(one(st, v) for st, v in w.items())
+
+
+def gap_by_stage_line(rep: Dict) -> str:
+    """One line: the world gap each stage was held to by its commanded joint speed (rehearsal receipts / logs):
+    "pick:close 20.0 mm @0.20, discard:carry 25.6 mm @1.50" (the widest of the stage, the fastest command of the
+    last SPEED_HOLD_S that sized it, rad/s). "" when the gap wasn't sized by speed."""
+    by = rep.get("gap_by_stage") or {}
+    return ", ".join(f"{st} {b['gap_m'] * 1e3:.1f} mm @{b['cmd_rad_s']:.2f}" for st, b in by.items())
 

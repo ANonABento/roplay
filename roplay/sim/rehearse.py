@@ -181,7 +181,7 @@ def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str
         return {"ok": False, "why": gap["why"], "home_ok": None, "worst_joint_off_rad": None, "hits": [],
                 "clearance": None, "error": None, "torso": torso, "arms": list(arms), "dropped_items": list(drop_items),
                 "t_sim_s": 0.0, "wall_s": round(_time.time() - t0, 1), "gap": gap, "refused": "speed_gap"}
-    gate = ClearanceGate(r, start_contact_ok=True, gap=gap["gap_m"], keepout=_keepout(meas_or_scene, r)).attach()
+    gate = ClearanceGate(r, start_contact_ok=True, keepout=_keepout(meas_or_scene, r), **gate_gap(gap)).attach()
     out: Dict = {}
     recover(r, SimSkills(r, stationary=True, allow_torso=torso, arms=list(arms)), home, out)
     gate.detach()
@@ -196,7 +196,7 @@ def rehearse_recover(meas_or_scene, joints_now: Dict[str, float], home: Dict[str
     return {"ok": ok, "why": why, "home_ok": rec.get("home_ok"), "worst_joint_off_rad": round(float(off), 4),
             "hits": sorted(gate.hits), "clearance": rep, "error": rec.get("error"), "torso": torso,
             "arms": list(arms), "dropped_items": list(drop_items), "t_sim_s": round(r.now(), 1),
-            "wall_s": round(_time.time() - t0, 1), "gap": gap}
+            "wall_s": round(_time.time() - t0, 1), "gap": gap_receipt(gap, rep)}
 
 
 RETREAT_UP_M = 0.06  # recovery: the hand first goes this far straight up, clear of the table and items
@@ -442,10 +442,24 @@ def gap_for_session(profile, cap_rad_s: Optional[float] = None, robot=None) -> D
     g = dict(rehearsal_gap(cap), source=src)
     if g["ok"] and g["widened"] and round(cap, 6) not in _GAP_SAID:
         _GAP_SAID.add(round(cap, 6))
-        print(f"[rehearse] gap widened to {g['gap_m'] * 1e3:.1f} mm (from {g['base_m'] * 1e3:.0f}) for the "
+        print(f"[rehearse] gap up to {g['gap_m'] * 1e3:.1f} mm (from {g['base_m'] * 1e3:.0f}) for the "
               f"{cap:g} rad/s session cap: the real arm strays up to {g['deviation_m'] * 1e3:.1f} mm "
-              f"({g['track_err_rad'] * 1e3:.0f} mrad at {g['lever_m']:g} m)", file=sys.stderr, flush=True)
+              f"({g['track_err_rad'] * 1e3:.0f} mrad at {g['lever_m']:g} m); each phase is held to the gap of the "
+              f"speed it is commanded to run", file=sys.stderr, flush=True)
     return g
+
+
+def gate_gap(g: Dict) -> Dict:
+    """ClearanceGate's gap arguments for a session gap (gap_for_session, ok): the cap's gap as the ceiling, and the
+    gap of each check sized by the joints' commanded speed (gate.SPEED_HOLD_S) from the same measured fit."""
+    return {"gap": g["gap_m"], "cap_rad_s": g["cap_rad_s"], "base_gap": g["base_m"], "lever_m": g["lever_m"]}
+
+
+def gap_receipt(g: Dict, clearance: Optional[Dict]) -> Dict:
+    """The receipt's gap: the session's (gap_m: the widest any check could need) and `by_stage`, the gap each phase
+    was held to by its commanded speed ({stage: {gap_m, cmd_rad_s, checks}}; gate.ClearanceGate.report)."""
+    by = (clearance or {}).get("gap_by_stage")
+    return dict(g, by_stage=by, sized_by="commanded joint speed" if by is not None else "session cap")
 
 
 def gap_refusal(item: str, g: Dict) -> Dict:
@@ -533,7 +547,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
                          # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
                          # it, as when the pick lifted it itself)
                          held=lambda: sk.held.item if sk.held is not None and not (sk.activity or "").startswith("pick:")
-                         else None, gap=gap["gap_m"],
+                         else None, **gate_gap(gap),
                          keepout=ko_of(meas_or_scene, r, _keepout) if ko_of is not None else _keepout(meas_or_scene, r))
     sk.gp.keepout = gate.keepout  # the planner checks the gate's unseen-space rule on each grip's reach
     if getattr(sk.gp, "search", None) is not None:  # (hook) the grasp search also checks the drop over the bin
@@ -613,7 +627,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     out["hits"] = sorted(gate.hits)
     out["drop_spot"] = getattr(sk, "last_drop", None)
     out["clearance"] = gate.report()
-    out["gap"] = gap  # S9: gap_m and its source (the session cap, the measured tracking error)
+    out["gap"] = gap_receipt(gap, out["clearance"])  # S9: gap_m (the cap's), its source, and the gap by phase
     out["grips"] = list(sk.grip_log.records)  # every grip tried, as data (grip_log.py)
     out["t_sim_s"] = round(r.now(), 1)
     out["physics"] = _physics_note(meas_or_scene)
@@ -826,8 +840,15 @@ def summary(out: Dict) -> str:
         from roplay.sim.gate import min_clearance_line
 
         g = out.get("gap") or {}
-        wide = f", widened for {g['cap_rad_s']:g} rad/s" if g.get("widened") else ""
-        parts.append(f"min clearance mm (gap {c['gap_m'] * 1e3:.0f}{wide}): {min_clearance_line(c)}")
+        if c.get("gap_by_stage"):  # the gap of each phase by its commanded speed: the clearance / the gap it needed
+            parts.append(f"min clearance/gap mm (gap by commanded speed, up to {c['gap_m'] * 1e3:.1f} at the "
+                         f"{g.get('cap_rad_s', 0):g} rad/s cap): {min_clearance_line(c)}")
+            from roplay.sim.gate import gap_by_stage_line
+
+            parts.append(f"gap by phase (widest mm @ commanded rad/s): {gap_by_stage_line(c)}")
+        else:
+            wide = f", widened for {g['cap_rad_s']:g} rad/s" if g.get("widened") else ""
+            parts.append(f"min clearance mm (gap {c['gap_m'] * 1e3:.0f}{wide}): {min_clearance_line(c)}")
     lean = max_lean(out)
     lean_s = ("torso lean (rad, largest planned change per joint in a move): " + ", ".join(f"{j} {v:+.2f}" for j, v in lean.items())
               + f" | largest {max((abs(v) for v in lean.values()), default=0.0):.2f}") if lean else "torso: no lean"
