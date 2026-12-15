@@ -399,6 +399,16 @@ LOOKS = {"cube_1205/right": ("cube_1205/scene.yaml", "obj_4", None, "right", Fal
          "cube_1205_snap_probe/right": ("cube_1205/scene.yaml", "obj_4", "snap", "right", True)}
 
 
+def _drop_stage_gap(got):
+    """12-15 (rehearsal gap by phase): each stage's clearance now also says the gap it was held to (need_m). These
+    looks rehearse at the near cap, where no stage's gap is widened -- each kind (world, self, unseen) keeps one gap
+    over every stage, checked here -- and the rest of the receipt must be exactly the golden one."""
+    for k in ("min_world_m", "min_self_m", "min_unseen_m"):
+        needs = {st.pop("need_m") for st in (got.get(k) or {}).values() if isinstance(st, dict) and "need_m" in st}
+        assert len(needs) <= 1, (k, needs)
+    return got
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize("look", list(LOOKS))
 def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
@@ -447,7 +457,7 @@ def test_recorded_looks_rehearse_exactly_as_before(look, monkeypatch):
     if jf == "snap":  # (what these looks are for: the way home they took, and every grip tried)
         got["retreat_how"] = hows
         got["grips_tried"] = [[g.get("grip"), g.get("result")] for g in out.get("grips") or []]
-    got = json.loads(json.dumps(got, default=str))
+    got = _drop_stage_gap(json.loads(json.dumps(got, default=str)))
     path = root / "tests" / "fixtures" / GOLDEN
     gold = json.loads(path.read_text())
     if os.environ.get("ROPLAY_REGEN_GOLDEN"):
@@ -493,7 +503,7 @@ def test_recorded_looks_rehearse_the_same_with_workers(look, monkeypatch):
            "traj_q_end": (tr.get("q") or [[None]])[-1], "stages": tr.get("stages")}
     if jf == "snap":
         got["grips_tried"] = [[g.get("grip"), g.get("result")] for g in out.get("grips") or []]
-    got = json.loads(json.dumps(got, default=str))
+    got = _drop_stage_gap(json.loads(json.dumps(got, default=str)))
     gold = {k: v for k, v in json.loads((root / "tests" / "fixtures" / GOLDEN).read_text())[look].items()
             if k != "retreat_how"}
     assert got == gold
