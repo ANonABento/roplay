@@ -39,7 +39,40 @@ CARRY_Y = (0.18, 0.24)
 CARRY_Z_DROP = (0.70, 0.80)  # m below the shoulder
 CARRY_TILT = (0.3, 0.6)  # rad the hand leans forward from pointing straight down
 CARRY_SPIN = (0.0, 0.8, -0.8, 1.57)  # rad about the vertical (mirrored for the left hand)
-CARRY_VERSION = 3  # bump when the carry search changes (the cache only keys on the model + these numbers)
+CARRY_VERSION = 4  # bump when the carry search changes (the cache only keys on the model + these numbers)
+
+
+@dataclass(frozen=True)
+class CarrySpots:
+    """Where the carry pose's hand may be (base frame, m) and how it is turned (rad): the search grid."""
+    x: Tuple[float, ...]
+    y: Tuple[float, ...]
+    z_drop: Tuple[float, ...]  # below the shoulder
+    tilt: Tuple[float, ...]  # forward lean from pointing straight down (pi/2 = pointing ahead)
+    spin: Tuple[float, ...]  # about the vertical, mirrored for the left hand
+
+
+# "hips" (12-0x): hands low in front of the hips. "chest" (user 12-15: "elbows tucked back and the arms near the chest,
+# more like a human"): hands up by the lower chest, close in, forearms near level, so at a table the hands are already
+# above its top and unfold upward-free; elbows fall back along the body because the hand is close in and high.
+CARRY_STYLES = {
+    "hips": CarrySpots(CARRY_X, CARRY_Y, CARRY_Z_DROP, CARRY_TILT, CARRY_SPIN),
+    # searched 12-15 (scratch grid, 1 536 spots per arm): with the shoulder only 7 cm off the centre line and the long
+    # OmniPicker, a hand pointing down can't fold up to the chest (the IK fails) and a hand far out leaves the 0.40 m
+    # footprint; the passing spots are close to the centre line, pointing ahead (tilt ~pi/2), turned in 0.8 rad.
+    "chest": CarrySpots(x=(0.28, 0.34), y=(0.06, 0.12), z_drop=(0.25, 0.32), tilt=(1.57, 1.9), spin=(-0.8, -0.4)),
+}
+CARRY_STYLE_DEFAULT = "chest"  # user 12-15; ROPLAY_CARRY_STYLE=hips for the old one
+
+
+def carry_style() -> str:
+    """$ROPLAY_CARRY_STYLE (hips / chest), else the default."""
+    import os
+
+    st = os.environ.get("ROPLAY_CARRY_STYLE", CARRY_STYLE_DEFAULT)
+    if st not in CARRY_STYLES:
+        raise ValueError(f"ROPLAY_CARRY_STYLE={st!r}: one of {sorted(CARRY_STYLES)}")
+    return st
 NEUTRAL_W = 1.0  # cost per rad of wrist/forearm twist away from zero
 
 
@@ -170,36 +203,40 @@ def _down_quat(tilt: float, spin: float, side: float) -> np.ndarray:
     return mink.SO3.from_matrix(Rz @ R).wxyz
 
 
-_CARRY: Dict[str, Carry] = {}
+_CARRY: Dict[Tuple[str, str], Carry] = {}
 
 
-def carry_pose(profile: EmbodimentProfile) -> Carry:
-    """The carry pose for this robot: solved once (~1 min) and cached per robot model + profile
+def carry_pose(profile: EmbodimentProfile, style: Optional[str] = None) -> Carry:
+    """The carry pose for this robot: solved once (~1 min) and cached per robot model + profile + style
     in data/reach/ (like the reach maps), then kept in memory."""
     import json
 
     from roplay.motion.reach import CACHE_DIR, _fingerprint
     from roplay.sim.g2_model import load_model
 
-    if profile.embodiment_id in _CARRY:
-        return _CARRY[profile.embodiment_id]
+    style = style or carry_style()
+    if (profile.embodiment_id, style) in _CARRY:
+        return _CARRY[(profile.embodiment_id, style)]
+    sp = CARRY_STYLES[style]
     m = load_model().compile()
-    key = dict(x=CARRY_X, y=CARRY_Y, z=CARRY_Z_DROP, tilt=CARRY_TILT, spin=CARRY_SPIN, inside=CARRY_INSIDE,
+    key = dict(x=sp.x, y=sp.y, z=sp.z_drop, tilt=sp.tilt, spin=sp.spin, inside=CARRY_INSIDE,
                gap=CARRY_SELF_GAP, w=NEUTRAL_W, v=CARRY_VERSION)
-    path = CACHE_DIR / f"{profile.embodiment_id}_carry_{_fingerprint(m, profile, key)}.json"
+    tag = "" if style == "hips" else f"_{style}"  # (hips keeps its existing cache file name)
+    path = CACHE_DIR / f"{profile.embodiment_id}_carry{tag}_{_fingerprint(m, profile, key)}.json"
     if path.exists():
         raw = json.loads(path.read_text())
         c = Carry(q=raw["q"], reach=raw["reach"], notes=raw["notes"])
     else:
-        c = solve_carry(profile, m)
+        c = solve_carry(profile, m, spots=sp)
         if not c.notes:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(dict(q=c.q, reach=c.reach, notes=c.notes), indent=1))
-    _CARRY[profile.embodiment_id] = c
+    _CARRY[(profile.embodiment_id, style)] = c
     return c
 
 
-def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = None) -> Carry:
+def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = None,
+                spots: Optional[CarrySpots] = None) -> Carry:
     """Search hand spots in front of the hips (leaning / turning options) with the arm IK on the
     robot alone, for each arm; keep the most relaxed pose (roll joints near neutral, far from
     limits) that keeps every arm part inside the footprint and clear of the body. Then make the
@@ -241,15 +278,17 @@ def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = No
         return None if gap < CARRY_SELF_GAP else _strain(profile, profile.arms[arm].joints, q)
 
     found: Dict[str, Tuple[float, Dict[str, float]]] = {}
+    cands: Dict[str, List[Tuple[float, Dict[str, float]]]] = {a: [] for a in profile.arms}  # every passing pose
     for arm in profile.arms:
         side = 1.0 if arm.startswith("l") else -1.0
         ik = iks[arm]
         sh = d.xpos[m.body(ik.shoulder_body).id] - d.xpos[base_b]
-        for x in CARRY_X:
-            for y in CARRY_Y:
-                for dz in CARRY_Z_DROP:
-                    for tilt in CARRY_TILT:
-                        for spin in CARRY_SPIN:
+        sp = spots or CARRY_STYLES["hips"]
+        for x in sp.x:
+            for y in sp.y:
+                for dz in sp.z_drop:
+                    for tilt in sp.tilt:
+                        for spin in sp.spin:
                             pos = np.array([x, side * y, sh[2] - dz])
                             res = ik.solve(pos, _down_quat(tilt, spin, side), frame="base", max_iters=150)
                             if not res.ok:
@@ -258,6 +297,7 @@ def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = No
                             if st is None:
                                 continue
                             cost = st + 0.5 * tilt + 0.1 * abs(spin)
+                            cands[arm].append((cost, res.q))
                             if arm not in found or cost < found[arm][0]:
                                 found[arm] = (cost, res.q)
     notes: List[str] = []
@@ -265,10 +305,14 @@ def solve_carry(profile: EmbodimentProfile, model: Optional[mujoco.MjModel] = No
         a, b = sorted(profile.arms)
         src = min(found, key=lambda k: found[k][0])
         dst = b if src == a else a
-        mq = _mirror(m, profile, d, iks, src, found[src][1], dst)
-        st = check(dst, mq) if mq else None
-        if st is not None and (dst not in found or st <= found[dst][0] + 0.3):
-            found[dst] = (st, mq)
+        # the best pose first, then the others in cost order: the body isn't exactly symmetric, so the best pose's
+        # mirror can miss the other side's gap by a few mm where a slightly costlier one clears it (chest, 12-15)
+        for cost, q_src in sorted(cands[src], key=lambda c: c[0]):
+            mq = _mirror(m, profile, d, iks, src, q_src, dst)
+            st = check(dst, mq) if mq else None
+            if st is not None and (dst not in found or st <= found[dst][0] + 0.3):
+                found[src], found[dst] = (cost, q_src), (st, mq)
+                break
     out: Dict[str, float] = {}
     for arm in profile.arms:
         if arm not in found:
