@@ -111,7 +111,14 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
         people.append(TwinPerson(cr, prefix="crosser_"))
     start = {**look_pose(), HEAD_PITCH: GAZE_PITCH, HEAD_YAW: 0.0}
     r = SimRobot(scene=_scene(seed), start_joints=start, sensor_noise=True, scene_extras=[p.add_to for p in people])
-    trackers = {"head+lidar": PersonTracker(use_lidar=True), "head": PersonTracker(use_lidar=False)}
+    from roplay.runtime.navigation.real_nav import TrackerSource
+
+    now_seen: Dict = {}
+    # (12-14) the robot's follow source (real_nav.TrackerSource): the same tracker, its own enrolment rule (the person
+    # nearest a point ENROL_AHEAD in front of the robot, not the truth), fed the same detections
+    via_robot = TrackerSource(lambda pose: (now_seen["people"], now_seen["bodies"]))
+    trackers = {"head+lidar": PersonTracker(use_lidar=True), "head": PersonTracker(use_lidar=False),
+                "real_nav": via_robot.tracker}
     rows: List[Dict] = []
     from roplay.robot.speed_cap import current_cap
 
@@ -134,10 +141,17 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
         truth = twin_walker.hip_xy(user.at(t))
         row = {"t": round(t, 2), "truth": truth, "people": len(seen), "lidar_bodies": len(bodies)}
         outs = {}
+        now_seen.update(people=seen, bodies=bodies)
         for k, tr in trackers.items():
-            if tr.track is None:
-                tr.start(t, seen, truth)  # enrolled on the user (the one who said "follow me": they are the truth)
-            o = tr.update(t, pose, seen, bodies)
+            if k == "real_nav":
+                if tr.track is None:
+                    via_robot.start(t, pose)
+                via_robot.update(t, pose)
+                o = via_robot.last
+            else:
+                if tr.track is None:
+                    tr.start(t, seen, truth)  # enrolled on the user (the one who said "follow me": they are the truth)
+                o = tr.update(t, pose, seen, bodies)
             outs[k] = o
             est = o.xy
             det = tr.last_det
@@ -162,7 +176,7 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
 
 def summary(rows: List[Dict]) -> Dict:
     out = {}
-    for k in ("head+lidar", "head"):
+    for k in [k for k in ("head+lidar", "head", "real_nav") if rows and k in rows[0]]:
         err = np.array([r[k]["err"] if r[k]["err"] is not None else np.inf for r in rows])
         seen = np.array([r[k]["seen"] for r in rows])
         rng = np.abs(np.array([r[k]["range_err"] for r in rows if r[k]["seen"] and r[k]["range_err"] is not None]))

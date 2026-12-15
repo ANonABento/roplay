@@ -204,6 +204,8 @@ out, battery >= 40 %, arms in carry.
 - `scripts/nav_robot.py` covers N2-N8 as stages; the runbook is `docs/nav_robot_session.md`.
 - Session: `ROPLAY_NAV_REAL=1`. Under the 0.3 m/s ceiling, `normal_navi` (0.7 m/s) runs only supervised.
 - Twin results on the fake: N1's stop bar 10/10 (transcript -> `cancel_task` sent: 1.3 ms median, 9.4 ms max).
+- N6 through `real_nav.TrackerSource`, which enrols the person ahead of the robot: 2/2 seeds kept the user for 120 s
+  with one crossing; range within 10 cm on 99.0-99.6 % of frames.
 - Next on the robot, in this order: N7 (`velmode`) before N4 (`brake`), because only the velocity mode lets us
   choose 0.3 m/s.
 
