@@ -8,12 +8,15 @@
    - Teach: the clicked point, named; or where the base stands now (while a nav session runs);
    - Step pad: the real base's manual steps and the LiDAR map (the Navigation pane's, unchanged), opened on demand so
      the LiDARs are asked for only while it shows.
+   - Suggested (navigation 3, user 12-15): places the robot proposes from what its eyes saw while mapping and driving
+     (landmarks.py): rename, accept (then it is a place: never driven to before), reject (never offered there again);
+     and the last-seen items layer on the map (object_memory.py), faded by how sure the memory still is.
    Redrawn on the nav message (at most the lane's 5 Hz) and on the page's own clicks; nothing polls. */
 import { useEffect, useState } from 'react'
 import { send, linkLost } from '../../lib/link'
 import { prefs, useStore } from '../../lib/store'
 import { onKey } from '../../lib/safety'
-import { goBlock, jobLabel, laneState, nameBlock, progress, PLACE_NAME_MAX, type NavPlace } from '../../lib/navmap'
+import { goBlock, jobLabel, laneState, nameBlock, progress, suggested, PLACE_NAME_MAX, type NavLandmark, type NavPlace } from '../../lib/navmap'
 import { HoldButton } from '../../ui/HoldButton'
 import { useTick } from '../../ui/util'
 import { NavMap, useNavMap, type Draft } from './NavMap'
@@ -22,6 +25,7 @@ import { StepMap } from '../operate/Minimap'
 import './places.css'
 
 const STEP_KEY = 'placesStep'  // per laptop: the step pad open
+const ITEMS_KEY = 'placesItems'  // per laptop: the last-seen items layer shown
 const deg = (r: number) => Math.round(r * 180 / Math.PI)
 
 export function Places() {
@@ -30,6 +34,8 @@ export function Places() {
   const [sel, setSel] = useState<string | null>(null)
   const [draft, setDraft] = useState<Draft | null>(null)
   const [step, setStep] = useState<boolean>(() => prefs.get(STEP_KEY, false))
+  const [items, setItems] = useState<boolean>(() => prefs.get(ITEMS_KEY, true))
+  const [focus, setFocus] = useState<string | null>(null)
   useTick(500)  // (ages and the hold's reasons)
   useEffect(() => onKey(k => { if (k === 'n') { setDraft(null); setSel(null); document.getElementById('pl-name')?.focus(); return true } return false }), [])
   const places = nav?.places || []
@@ -42,13 +48,15 @@ export function Places() {
       <span className={'pl-lane l-' + st.level} title={st.why} data-lane-word={st.word}>base: {st.word}</span>
       <span className="pl-why" title={source}>{st.why}</span>
       <span className="pl-fill" />
+      <label className="pl-src" title="Where the robot last saw things (faded as the memory gets less sure)"><input type="checkbox" checked={items} data-act="items-layer" onChange={e => { setItems(e.target.checked); prefs.set(ITEMS_KEY, e.target.checked) }} /> last-seen items{nav?.items?.length ? ` (${nav.items.length})` : ''}</label>
       <span className="pl-src" title={source}>map: {source.split(' (')[0] || '…'}</span>
     </div>
     <div className="pl-body">
-      <div className="pl-left"><NavMap interactive selected={sel} onSelect={n => { setSel(n); setDraft(null) }} draft={draft} onDraft={d => { setDraft(d); setSel(null) }} /></div>
+      <div className="pl-left"><NavMap interactive selected={sel} onSelect={n => { setSel(n); setDraft(null) }} draft={draft} onDraft={d => { setDraft(d); setSel(null) }} items={items} focus={focus} /></div>
       <aside className="pl-side">
         <Now />
         <PlaceList places={places} sel={sel} setSel={setSel} gateBlock={goBlock({ nav, gate, homing, linkLost: linkLost(), place: sel })} />
+        <Suggested places={places} focus={focus} setFocus={setFocus} />
         <Teach draft={draft} setDraft={setDraft} places={places} live={!!nav?.live} />
         <section className="pl-card pl-step">
           <h3 className="pl-h"><button className="pl-tog" aria-expanded={step} onClick={() => { setStep(!step); prefs.set(STEP_KEY, !step) }}>{step ? '▾' : '▸'} Step pad</button>
@@ -118,4 +126,31 @@ function Teach({ draft, setDraft, places, live }: { draft: Draft | null; setDraf
     {name && bad && <p className="pl-note">{bad}</p>}
     <p className="pl-note">By voice: “remember this as the window”. A place is kept per map ({live ? 'the session saves it' : 'saved now'}); venue stations come from the venue file.</p>
   </section>
+}
+
+function Suggested({ places, focus, setFocus }: { places: NavPlace[]; focus: string | null; setFocus: (id: string | null) => void }) {
+  const nav = useStore(s => s.nav)
+  const list = suggested(nav)
+  const accepted = (nav?.landmarks || []).filter(l => l.status === 'accepted').length
+  return <section className="pl-card pl-sugg" aria-label="Suggested places">
+    <h3 className="pl-h">Suggested places<small>{list.length ? `${list.length} the robot saw · ${accepted} accepted · a suggestion is never driven to until you accept it` : 'none waiting: the robot suggests places as it maps and drives (tables, shelves, counters, bins, doors)'}</small></h3>
+    <div className="pl-rows">{list.map(l => <SuggestionRow key={l.id} l={l} places={places} on={l.id === focus} setFocus={setFocus} />)}</div>
+  </section>
+}
+
+function SuggestionRow({ l, places, on, setFocus }: { l: NavLandmark; places: NavPlace[]; on: boolean; setFocus: (id: string | null) => void }) {
+  const [name, setName] = useState(l.name)
+  useEffect(() => setName(l.name), [l.name])
+  const changed = name.trim() !== l.name
+  const bad = changed ? nameBlock(name, places) : null
+  const accept = () => { if (!bad) send({ cmd: 'landmark_accept', id: l.id, ...(changed ? { name: name.trim() } : {}) }) }
+  return <div className={'pl-place pl-sug' + (on ? ' on' : '')} data-landmark={l.id} onMouseEnter={() => setFocus(l.id)} onMouseLeave={() => setFocus(null)}
+    title={`${l.label} · ${l.depth.toFixed(2)} x ${l.length.toFixed(2)} m at x ${l.x.toFixed(2)} y ${l.y.toFixed(2)} · seen in ${l.hits} looks, missed in ${l.misses} · would stand at x ${l.stand[0].toFixed(2)} y ${l.stand[1].toFixed(2)}, facing ${deg(l.stand[2])} deg`}>
+    <input className="pl-in" value={name} maxLength={PLACE_NAME_MAX} spellCheck={false} aria-label={'Name for the suggested ' + l.label}
+      onChange={e => setName(e.target.value)} onKeyDown={e => { e.stopPropagation(); if (e.key === 'Enter') accept(); if (e.key === 'Escape') setName(l.name) }} />
+    <span className="pl-kind">{l.label}</span>
+    <button className="pl-btn" data-act="landmark-accept" disabled={!!bad} title={bad || `Make it a place${changed ? ` called "${name.trim()}"` : ''}: go_to can then drive there`} onClick={accept}>✓</button>
+    <button className="pl-x" data-act="landmark-reject" aria-label={'Reject ' + l.name} title="Not a place: never suggested here again" onClick={() => send({ cmd: 'landmark_reject', id: l.id })}>×</button>
+    {bad && <p className="pl-note">{bad}</p>}
+  </div>
 }

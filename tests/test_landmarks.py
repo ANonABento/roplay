@@ -131,3 +131,31 @@ def test_grade_counts_found_and_false():
 def test_budget_words():
     assert budget_words(["a"] * 11, 0.1, 0.8, 8.0, 0.25) == 11
     assert budget_words(["a"] * 11, 0.1, 0.8, 5.0, 0.25) == 4
+
+
+def test_landmark_cmd_through_the_lane_makes_places(tmp_path):
+    """The console's accept / rename / reject through the nav lane's inbox (nav_link.Lane), the store beside places.json."""
+    from roplay.runtime.navigation import nav_link
+    from roplay.runtime.navigation.landmarks import landmark_cmd, semantic_layer
+    from roplay.runtime.navigation.nav_tools import NavTools
+
+    pm = PlaceMap("m2", tmp_path)
+    pm.save()
+    LandmarkStore("m2", tmp_path).update([_sugg(), _sugg("door", 5.0, 1.0, eid=1)])
+
+    class Driver:
+        def pose(self):
+            return (0.0, 0.0, 0.0)
+    tools = NavTools(pm, Driver())
+    status, inbox = tmp_path / "status.json", tmp_path / "inbox.json"
+    lane = nav_link.Lane(tools, "m2", str(status), str(inbox), gate=lambda: None)
+    nav_link.post(inbox, "landmark", op="accept", id="lm1", name="kitchen table")
+    nav_link.post(inbox, "landmark", op="reject", id="lm2")
+    nav_link.post(inbox, "landmark", op="accept", id="lm2")
+    lane.tick()
+    acks = [(a["args"]["op"], a["status"]) for a in lane.acks]
+    assert acks == [("accept", "done"), ("reject", "done"), ("accept", "refused")]
+    assert pm.resolve("kitchen table") is not None
+    layer = semantic_layer(tmp_path, "m2")
+    assert {o["id"]: o["status"] for o in layer["landmarks"]} == {"lm1": "accepted", "lm2": "rejected"}
+    assert landmark_cmd(None, pm, "accept", "lm1")[0] == "refused"  # no map folder: never answered

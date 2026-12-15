@@ -7,6 +7,8 @@
     nav_stop                      stop the base job (any page: it only makes things safer)
     place_teach {name, x?, y?, yaw?}   teach a place: where the base stands (no pose), or a clicked map point
     place_forget {name}
+    landmark_accept {id, name?} / landmark_rename {id, name} / landmark_reject {id}   (navigation 3) the operator's
+                                  answer to a suggested place the robot saw; accepting makes it places (never before)
 
 The base's tools run in the voice process (roplay.social.nav_lane); the two talk through nav_link's status file and
 command inbox. The page only offers; this desk decides, then the lane checks again what it owns:
@@ -56,7 +58,9 @@ NAV_SLEEP_NO_PAGE_S = 1.0  # s: the loop's sleep with no page open (nothing read
 PLACES_DIR = "places"  # $ROPLAY_DATA/places/<map_id>/places.json (nav_link.places_file)
 SESSION_YAML = Path(__file__).resolve().parents[4] / "configs" / "social" / "session.yaml"
 NAV_SCENARIOS = ("social",)  # the scenarios whose session runs the nav lane (session.yaml `nav`)
-NEWS = ("blocked", "failed")  # a drive's end that is news (done / stopped / replaced are not)
+NEWS = ("blocked", "failed")
+LANDMARK_CMDS = ("landmark_accept", "landmark_rename", "landmark_reject")  # navigation 3: answers to suggested places
+SEM_AGE_S = 5.0  # s: the items' confidence (it decays) is recomputed at least this often while a page is open  # a drive's end that is news (done / stopped / replaced are not)
 MAP_SOURCE = "twin venue {0} (the robot's SLAM map comes once relocalisation is checked on robot day, Q34)"
 REAL_NO_DRIVER = ("the real robot has no base driver in the session yet (robot-day N3 / N7): use the step pad "
                   "(Places → Step pad)")
@@ -178,6 +182,7 @@ class NavDesk:
         self._last_seen: Optional[tuple] = None
         self._primed = False
         self.sent_at = 0.0
+        self._sem: Dict[str, Any] = {"key": None, "layer": {"landmarks": [], "items": []}}
 
     # ---- the map and the places --------------------------------------------------------------------------------
     def robot_lane(self) -> bool:
@@ -218,7 +223,29 @@ class NavDesk:
         return {"t": "nav", **s, "live": live, "age_s": round(now - self.status["at"], 2) if self.status else None,
                 "places": s.get("places") if live else self.places(), "map_id": self.map().get("map_id"),
                 "setting": self.c.settings.get("nav", "off"), "session_scenario": sess.get("scenario"),
-                "session_arm": sess.get("arm")}
+                "session_arm": sess.get("arm"), **self.semantic(now)}
+
+    # ---- navigation 3: the suggested places and the last-seen items ---------------------------------------------
+    def sem_root(self) -> str:
+        """The folder of this map's places.json (landmarks.json and objects.json sit beside it): the lane's places file
+        while a lane runs (the robot's maps folder on the robot), else this desk's own places folder."""
+        pf = (self.status or {}).get("places_file") if self.lane_live() else None
+        return str(Path(pf).parent.parent) if pf else self.places_root
+
+    def semantic(self, now: float) -> Dict[str, Any]:
+        """{"landmarks": [...], "items": [...]} for the map shown, re-read only when either file changed."""
+        from roplay.runtime.navigation.landmarks import semantic_layer
+
+        root, mid = self.sem_root(), str(self.map().get("map_id", "map"))
+        paths = [Path(root) / mid / n for n in ("landmarks.json", "objects.json")]
+        key = (root, mid, tuple(p.stat().st_mtime if p.exists() else None for p in paths), int(now // SEM_AGE_S))
+        if key != self._sem["key"]:
+            try:
+                self._sem = {"key": key, "layer": semantic_layer(root, mid, now)}
+            except Exception as e:  # noqa: BLE001 -- a bad file is shown as empty, never a crash
+                log.warning("nav desk: suggestions / items: %r", e)
+                self._sem = {"key": key, "layer": {"landmarks": [], "items": []}}
+        return self._sem["layer"]
 
     # ---- the loop ---------------------------------------------------------------------------------------------
     def read(self) -> bool:
@@ -318,6 +345,33 @@ class NavDesk:
             return await self.c.send_all(self.c.note(f"NAV {'go to ' + str(place) if place else 'follow'} sent"))
         if cmd in ("place_teach", "place_forget"):
             return await self.place_cmd(ws, m)
+        if cmd in LANDMARK_CMDS:
+            return await self.landmark_cmd(ws, m)
+
+    async def landmark_cmd(self, ws, m: Dict[str, Any]) -> None:
+        """Accept / rename / reject a suggested place: through the lane while it runs (the one writer of the places),
+        else written here."""
+        cmd, lid, name = m.get("cmd"), str(m.get("id") or ""), m.get("name")
+        op = cmd[len("landmark_"):]
+        if not lid:
+            return await self.c.refuse(ws, cmd, "which suggestion? (no id)", fix=dict(FIXES["place"]), source=SOURCE)
+        if (op == "rename" or name) and (bad := check_name(name)) is not None:
+            return await self.c.refuse(ws, cmd, bad, fix=dict(FIXES["place"]), source=SOURCE)
+        if self.lane_live():
+            nav_link.post(self.inbox_p, "landmark", op=op, id=lid, name=name)
+            return await self.c.send_all(self.c.note(f"NAV {cmd} {lid} sent to the session"))
+        from roplay.runtime.navigation.landmarks import landmark_cmd
+        from roplay.runtime.navigation.places import PlaceMap
+
+        def run():
+            pm = PlaceMap(self.map().get("map_id", "map"), self.places_root)
+            return landmark_cmd(self.places_root, pm, op, lid, name)
+        st, said = await asyncio.get_running_loop().run_in_executor(None, run)
+        if st != "done":
+            return await self.c.refuse(ws, cmd, said, fix=dict(FIXES["place"]), source=SOURCE)
+        self._sem["key"] = None
+        await self.c.send_all(self.c.note(f"PLACES: {said}"))
+        await self.c.send_all(self.view())
 
     async def place_cmd(self, ws, m: Dict[str, Any]) -> None:
         cmd, name = m.get("cmd"), m.get("name")

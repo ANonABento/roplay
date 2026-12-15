@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Dict, Optional
 
 from roplay.runtime.navigation import nav_link
@@ -147,8 +148,9 @@ def robot_finder(session, driver, places: PlaceMap):
         got = feed.frames()
         dp = feed.depth()
         return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
-    memory = ObjectMemory(places.map_id, real_nav.maps_root())
-    rig = LandmarkRig(head_grab(frames, driver.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS)
+    memory = ObjectMemory(places.map_id, real_nav.maps_root())  # (wall-clock stamps: kept across sessions)
+    rig = LandmarkRig(head_grab(frames, driver.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
+                      clock=time.time)
 
     def goto(pose, cancel):
         return driver.go_to(pose, cancel).status
@@ -156,7 +158,7 @@ def robot_finder(session, driver, places: PlaceMap):
     def turn(yaw, cancel):
         p = driver.pose()
         return driver.go_to((p[0], p[1], yaw), cancel).status
-    return Finder(memory, places, goto, rig.look_now, driver.pose, ask=None, turn=turn,
+    return Finder(memory, places, goto, rig.look_now, driver.pose, ask=None, turn=turn, clock=time.time,
                   log=lambda s: log.info("[voice] find    %s", s))
 
 

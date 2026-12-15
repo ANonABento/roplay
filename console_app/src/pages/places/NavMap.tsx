@@ -8,7 +8,7 @@
    selection), all on this laptop. */
 import { useEffect, useRef, useState } from 'react'
 import { getJson } from '../../lib/http'
-import { aimYaw, fit, inBounds, jobLabel, laneState, pushTrail, rectCorners, toMap, toPx, yawPx, type NavMap as Map, type NavMsg, type Pose, type View } from '../../lib/navmap'
+import { ageWord, aimYaw, fit, inBounds, itemAlpha, jobLabel, laneState, pushTrail, rectCorners, toMap, toPx, yawPx, type NavMap as Map, type NavMsg, type Pose, type View } from '../../lib/navmap'
 import { useStore } from '../../lib/store'
 
 let mapP: Promise<Map> | null = null
@@ -29,9 +29,10 @@ const BASE_RADIUS_M = 0.4  // the base's footprint as drawn: roplay/sim/venue.py
 const trail: [number, number][] = []  // one trail per page (the base's own path; the map redraws it)
 
 export interface Draft { x: number; y: number; yaw: number }
-export function NavMap({ interactive = false, selected = null, onSelect, draft = null, onDraft, labels = true }: {
+export function NavMap({ interactive = false, selected = null, onSelect, draft = null, onDraft, labels = true, items = false, focus = null }: {
   interactive?: boolean; selected?: string | null; onSelect?: (name: string | null) => void
   draft?: Draft | null; onDraft?: (d: Draft | null) => void; labels?: boolean
+  items?: boolean; focus?: string | null  // the last-seen items layer; a suggestion to ring (its id)
 }) {
   const cv = useRef<HTMLCanvasElement>(null)
   const map = useNavMap()
@@ -46,7 +47,7 @@ export function NavMap({ interactive = false, selected = null, onSelect, draft =
     return () => ro.disconnect()
   }, [])
   if (nav?.live) pushTrail(trail, nav.pose)
-  useEffect(() => { if (cv.current && map && typeof map !== 'string') draw(cv.current, map, nav, selected, aim || draft, labels) }, [map, nav, selected, draft, aim, size, labels])
+  useEffect(() => { if (cv.current && map && typeof map !== 'string') draw(cv.current, map, nav, selected, aim || draft, labels, items, focus) }, [map, nav, selected, draft, aim, size, labels, items, focus])
 
   const view = (): View | null => {
     const el = cv.current
@@ -99,7 +100,7 @@ export function NavMap({ interactive = false, selected = null, onSelect, draft =
 /** Read a CSS custom property off the canvas (the theme's tokens: the map has no colours of its own). */
 const cssv = (css: CSSStyleDeclaration, k: string, d: string) => css.getPropertyValue(k).trim() || d
 
-function draw(el: HTMLCanvasElement, m: Map, nav: NavMsg | null, selected: string | null, draft: Draft | null, labels: boolean) {
+function draw(el: HTMLCanvasElement, m: Map, nav: NavMsg | null, selected: string | null, draft: Draft | null, labels: boolean, items = false, focus: string | null = null) {
   const dpr = Math.min(devicePixelRatio || 1, 2), W = Math.round(el.clientWidth * dpr), H = Math.round(el.clientHeight * dpr)
   if (!W || !H) return
   if (el.width !== W || el.height !== H) { el.width = W; el.height = H }
@@ -123,6 +124,23 @@ function draw(el: HTMLCanvasElement, m: Map, nav: NavMsg | null, selected: strin
     if (labels) { const [a, b] = P(t.pose[0], t.pose[1]); g.fillStyle = faint; g.textAlign = 'center'; g.fillText(t.name, a, b) }
   }
   poly(rectCorners([m.bin.pose[0], m.bin.pose[1], m.bin.pose[2]], m.bin.size[0], m.bin.size[1]), line, faint)
+  // navigation 3: what the robot saw. A suggested place dashed with a "?" (never a target until accepted), an accepted
+  // one thin and solid, a rejected one not at all; the ringed one is the suggestion the page points at
+  for (const l of nav?.landmarks || []) {
+    if (l.status === 'rejected') continue
+    const sug = l.status === 'suggested', on = l.id === focus
+    if (sug) g.setLineDash([4 * dpr, 3 * dpr])
+    g.lineWidth = (on ? 2.5 : 1) * dpr
+    poly(rectCorners([l.x, l.y, l.yaw], l.depth, l.length), 'transparent', on ? ink : mute)
+    g.setLineDash([]); g.lineWidth = dpr
+    if (labels || on) { const [a, b] = P(l.x, l.y); g.fillStyle = on ? ink : mute; g.textAlign = 'center'; g.fillText(sug ? `${l.name}?` : l.name, a, b + 12 * dpr) }
+  }
+  if (items) for (const it of nav?.items || []) {
+    const [a, b] = P(it.x, it.y), r = 4 * dpr
+    g.globalAlpha = itemAlpha(it.conf); g.fillStyle = ink
+    g.beginPath(); g.moveTo(a, b - r); g.lineTo(a + r, b); g.lineTo(a, b + r); g.lineTo(a - r, b); g.closePath(); g.fill()
+    g.textAlign = 'left'; g.fillText(`${it.label} · ${ageWord(it.age_s)}`, a + 7 * dpr, b); g.globalAlpha = 1
+  }
   // the trail, the target line
   if (trail.length > 1) { g.strokeStyle = faint; g.beginPath(); trail.forEach(([x, y], i) => { const [a, b] = P(x, y); if (i) g.lineTo(a, b); else g.moveTo(a, b) }); g.stroke() }
   const pose = nav?.live ? nav.pose : undefined

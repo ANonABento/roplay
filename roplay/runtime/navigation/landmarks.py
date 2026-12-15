@@ -448,6 +448,47 @@ class LandmarkStore:
         return [dict(o) for o in self.items]
 
 
+LANDMARK_OPS = ("accept", "rename", "reject")
+
+
+def landmark_cmd(root: Optional[Path | str], places: PlaceMap, op: str, lid: str,
+                 name: Optional[str] = None) -> Tuple[str, str]:
+    """The operator's answer to a suggestion (the console's Places page): accept (it becomes places), rename, reject.
+    (status, words) as the nav lane acks commands. `root`: the folder the map's places.json is in (its parent's
+    parent: <root>/<map_id>/), where landmarks.json is kept beside it."""
+    if root is None:
+        return "refused", "this session keeps no map folder: suggestions can't be answered"
+    if op not in LANDMARK_OPS:
+        return "refused", f"unknown landmark answer {op!r}"
+    st = LandmarkStore(places.map_id, root)
+    o = st.get(str(lid))
+    if o is None:
+        return "refused", f"no suggestion {lid!r} on map {places.map_id}"
+    if op == "accept":
+        if o["status"] == REJECTED:
+            return "refused", f"the {o['name']} was rejected: it isn't offered as a place"
+        if name and places.resolve(name) is not None and tidy(name) != o["name"]:
+            return "refused", f"there is already a place called {tidy(name)!r}"
+        got = st.accept(str(lid), places, name)
+        return "done", f"the {got['name']} is a place now"
+    if op == "rename":
+        got = st.rename(str(lid), name or "")
+        return ("done", f"renamed it the {got['name']}") if got else ("refused", "a name is needed")
+    st.reject(str(lid))
+    return "done", f"rejected the {o['name']} (not offered again there)"
+
+
+def semantic_layer(root: Optional[Path | str], map_id: str, now: Optional[float] = None) -> Dict[str, List[Dict]]:
+    """What the console draws on the map for this map: the landmark suggestions (with their status) and the
+    object memory's last-seen items (confidence as of `now`, wall time)."""
+    from roplay.runtime.navigation.object_memory import ObjectMemory
+
+    if root is None:
+        return {"landmarks": [], "items": []}
+    now = time.time() if now is None else now
+    return {"landmarks": LandmarkStore(map_id, root).to_list(), "items": ObjectMemory(map_id, root).layer(now)}
+
+
 def grade(sugg: Sequence[Suggestion], truth, within: float = 0.20) -> Dict:
     """Suggestions vs the twin's truth landmarks: found (same label, centre within `within`), false (no truth of its
     label within 2 x within... of it), the centre errors."""
@@ -473,5 +514,5 @@ def grade(sugg: Sequence[Suggestion], truth, within: float = 0.20) -> Dict:
             "centre_err_m": errs}
 
 
-__all__ = ["Entry", "LandmarkMap", "LandmarkRig", "LandmarkStore", "LookScheduler", "Sighting", "Suggestion", "grade",
+__all__ = ["Entry", "LandmarkMap", "LandmarkRig", "LandmarkStore", "landmark_cmd", "semantic_layer", "LookScheduler", "Sighting", "Suggestion", "grade",
            "lift", "stand_spot"]

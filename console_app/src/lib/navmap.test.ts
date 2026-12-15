@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { aimYaw, fit, goBlock, inBounds, jobLabel, laneState, nameBlock, normalise, progress, pushTrail, rectCorners, toMap, toPx, TRAIL_MAX, yawPx, type NavMsg } from './navmap'
+import { ageWord, aimYaw, fit, goBlock, itemAlpha, ITEM_MIN_ALPHA, suggested, inBounds, jobLabel, laneState, nameBlock, normalise, progress, pushTrail, rectCorners, toMap, toPx, TRAIL_MAX, yawPx, type NavMsg } from './navmap'
 
 const B: [number, number, number, number] = [-1.5, -1.5, 1.5, 1.5]
 const live = (x: Partial<NavMsg> = {}): NavMsg => ({ live: true, age_s: 0.1, places: [{ name: 'shelf', pose: [-0.5, 0.9, 1.57], kind: 'station' }], can_follow: false, ...x })
@@ -81,5 +81,26 @@ describe('place names', () => {
     expect(tr.length).toBe(2)
     for (let i = 0; i < TRAIL_MAX + 10; i++) pushTrail(tr, [i, 0, 0])
     expect(tr.length).toBe(TRAIL_MAX)
+  })
+})
+
+
+describe('navigation 3: suggestions and items', () => {
+  const lm = (id: string, status: string, hits: number, name = id) => ({ id, label: 'table', name, status, x: 0, y: 0, yaw: 0, depth: 1, length: 1, stand: [0, 0, 0] as [number, number, number], hits, misses: 0 })
+  it('lists only the suggestions waiting, best supported first', () => {
+    const nav = { live: true, age_s: 0, places: [], landmarks: [lm('a', 'suggested', 2), lm('b', 'accepted', 9), lm('c', 'suggested', 7), lm('d', 'rejected', 5)] }
+    expect(suggested(nav).map(l => l.id)).toEqual(['c', 'a'])
+    expect(suggested(null)).toEqual([])
+  })
+  it('fades items by confidence, never to nothing', () => {
+    expect(itemAlpha(0.9)).toBe(0.9)
+    expect(itemAlpha(0.01)).toBe(ITEM_MIN_ALPHA)
+    expect(itemAlpha(3)).toBe(1)
+  })
+  it('says ages in seconds, minutes, hours', () => {
+    expect(ageWord(12)).toBe('12 s')
+    expect(ageWord(600)).toBe('10 min')
+    expect(ageWord(7200)).toBe('2 h')
+    expect(ageWord(-1)).toBe('?')
   })
 })
