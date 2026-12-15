@@ -1197,14 +1197,64 @@ def test_the_heartbeat_helper_socket_beats_only_while_a_page_is_heard(console, m
             await hb(page, 2)
             n = len(beats)
             out += [(await hb(helper, 3))["counted"], len(beats) - n]  # page heard just now: counted
-            for pid in list(c.beats):
-                c.beats[pid] = time.monotonic() - srv.PAGE_QUIET_S - 0.5  # the page went quiet 3.5 s ago
+            for pid in list(c.heard):
+                c.heard[pid] = time.monotonic() - srv.PAGE_QUIET_S - 0.5  # the page went quiet 3.5 s ago
             n = len(beats)
             out += [(await hb(helper, 4))["counted"], len(beats) - n]
             out.append(len(c.pages()) - n0)  # only the page is a page
+            await hb(page, 6)  # heard again
             await page.close()
             await asyncio.sleep(0.1)
-            out.append((await hb(helper, 5))["counted"])  # the page closed: not counted
+            # the page closed 0.1 s ago (a reload, a frozen tab's socket): still heard within PAGE_QUIET_S (r3)
+            out.append((await hb(helper, 5))["counted"])
+            for pid in list(c.heard):
+                c.heard[pid] = time.monotonic() - srv.PAGE_QUIET_S - 0.1  # closed and quiet 3.1 s: not counted
+            out.append((await hb(helper, 7))["counted"])
             return out
 
-    assert asyncio.run(go()) == [False, 0, True, 1, False, 0, 1, False]
+    assert asyncio.run(go()) == [False, 0, True, 1, False, 0, 1, True, False]
+
+
+def test_the_lease_message_carries_the_heartbeat_health(console, monkeypatch):
+    """r3 item 1: each page's and the helper's gaps, the gate's view and the rule ride the 1 Hz lease message; a closed
+    page and a gone helper leave it."""
+    from aiohttp import web
+    from aiohttp.test_utils import TestClient, TestServer
+    from roplay.runtime.g2 import motion_gate
+    from roplay.runtime.g2.console import hbwatch
+
+    c, ws, gate, run = console
+    monkeypatch.setattr(motion_gate, "heartbeat", lambda: None)
+
+    async def hb(sock, ts):
+        await sock.send_str(json.dumps({"cmd": "hb", "ts": ts}))
+        while True:
+            m = json.loads((await asyncio.wait_for(sock.receive(), 5)).data)
+            if m.get("t") == "pong" and m.get("ts") == ts:
+                return m
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/ws", c.ws)
+        app.router.add_get("/hb", c.hb_ws)
+        async with TestClient(TestServer(app)) as client:
+            page = await client.ws_connect("/ws")
+            for i in range(3):
+                await hb(page, 10 + i)
+            helper = await client.ws_connect("/hb")
+            await hb(helper, 20)
+            await hb(helper, 21)
+            m1 = c.lease_msg()
+            await helper.close()
+            await page.close()
+            await asyncio.sleep(0.1)
+            return m1, c.lease_msg()
+
+    m1, m2 = asyncio.run(go())
+    h = m1["hb"]
+    pid = next(p["id"] for p in m1["pages"] if p["hb_ms"] is not None)  # (the page that beat)
+    assert pid in h["sources"] and hbwatch.HELPER in h["sources"]
+    assert h["helper"] == {"counted": True}
+    assert h["gate"]["worst_ms"] is not None and h["gate"]["last_ms"] is not None
+    assert h["rule"]["deadman_ms"] == 500 and h["rule"]["page_quiet_ms"] == 3000
+    assert m2["hb"]["helper"] is None and pid not in m2["hb"]["sources"]

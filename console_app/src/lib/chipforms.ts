@@ -27,9 +27,11 @@ export function ownerForms(label: string | null | undefined): string[] {
   return uniq([label, i > 0 ? label.slice(0, i) : label])
 }
 
-/** The control chip: the round trip, the pages beating, who has control; then shorter, always keeping who has it. */
-export function controlForms(lost: boolean, rtt: number | null | undefined, pages: number, who: string): string[] {
+/** The control chip: the round trip, the pages beating, who has control; then shorter, always keeping who has it.
+ *  `beat` (heartbeat.ts hbShort, r3): the dead-man's worst gap of the last minute leads, and outlasts the round trip. */
+export function controlForms(lost: boolean, rtt: number | null | undefined, pages: number, who: string, beat?: string): string[] {
   if (lost) return ['LINK LOST']
-  const ms = `${rtt ?? '–'} ms`
-  return uniq([`${ms} · ${pages} page${pages === 1 ? '' : 's'} · ${who}`, `${ms} · ${who}`, who])
+  const ms = `${rtt ?? '–'} ms`, n = `${pages} page${pages === 1 ? '' : 's'}`
+  if (beat) return uniq([`${beat} · rtt ${ms} · ${n} · ${who}`, `${beat} · ${who}`, who])
+  return uniq([`${ms} · ${n} · ${who}`, `${ms} · ${who}`, who])
 }

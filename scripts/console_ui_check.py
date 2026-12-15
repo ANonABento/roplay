@@ -12,12 +12,14 @@
     .venv/bin/python scripts/console_ui_check.py --skillsets  # skill sets: Session drawer, add, not watched, refusal toast (M6b)
     .venv/bin/python scripts/console_ui_check.py --palette    # Cmd-K palette and the keymap with real key presses (M7)
     .venv/bin/python scripts/console_ui_check.py --live       # task-driven Live layouts, sticky refusal card, cameras (M8, fake_live)
+    .venv/bin/python scripts/console_ui_check.py --heartbeat  # the dead-man's health before START: chip, frozen tab, helper (r3)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
 failed request). These are the 2026-12-01 bugs (Go live off the edge at 1280 wide, System tab cut off).
 --gates (plan console_redesign_1213 M1): the chrome in START / open / PAUSED / STOPPED, set by writing the console's
-own gate dir; each must show its one primary action and the STOP button; then a refusal from a second page must show
+own gate dir; each must show the safety bar's A / B / C as rules.ts slotMode says (12-15: the old bar is back) and the
+STOP button; then a refusal from a second page must show
 as a toast on this one, and Activity must list it.
 --settings (M2): each chip of the Running-with strip must open Robot -> Settings (or Session) with its control on
 screen; then a setting is changed there and the strip must follow.
@@ -211,9 +213,11 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
 
 
 # --gates: gate state -> what the chrome must show (rules.ts primaryAction: data-primary, or the PAUSE button live)
-GATES = [("start", "start_session"), ("open", "pause"), ("pause", "resume"), ("stop", "reset")]
+# the safety bar per gate state (rules.ts slotMode; the old A / B / C bar is back in the chrome since 12-15, so there is no
+# single primary button any more): A (Space) / B (R) / C (E), "off" = greyed. No session runs here, so C stays off.
+GATES = [("start", "start/reset/off"), ("open", "pause/off/off"), ("pause", "resume/reset/off"), ("stop", "off/reset/off")]
 CHROME_STATE = r"""(() => ({
-  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || (document.querySelector('.cx-pause.live') ? 'pause' : null),
+  primary: ['A', 'B', 'C'].map(k => document.querySelector('.cx-slot[data-slot=' + k + ']')?.dataset.mode || '?').join('/'),
   stop: !!document.querySelector('.cx-stop')?.offsetParent,
   state: document.querySelector('.cx-state b')?.textContent || '',
   toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
@@ -267,9 +271,9 @@ async def check_gates(port: int, cdp: int, out: str) -> list:
                 await asyncio.sleep(1.0)  # the gate loop: 10 Hz with a page open
                 v = await look(f"gate_{kind}_{w}x{h}")
                 ok = v.get("primary") == want and v.get("stop")
-                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: primary {v.get('primary')} (want {want}), state {v.get('state')!r}")
+                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: safety bar A/B/C {v.get('primary')} (want {want}), STOP shown, state {v.get('state')!r}")
                 if not ok:
-                    problems.append((f"gate_{kind}", f"primary {v.get('primary')}, want {want}"))
+                    problems.append((f"gate_{kind}", f"safety bar {v.get('primary')}, want {want}"))
             set_gate("start")
             await asyncio.sleep(1.0)
             other = await s.ws_connect(f"http://127.0.0.1:{port}/ws")  # a second page: its refusal must reach this one
@@ -1296,6 +1300,74 @@ async def check_factory(port: int, cdp: int, out: str) -> list:
     return problems
 
 
+HB_STATE = r"""(() => { const c = document.querySelector('[data-chip=control]'); const r = document.querySelector('[data-row=Heartbeat]');
+  return { hb: c?.dataset.hb || null, chip: c?.textContent || '', title: c?.title || '', row: r ? r.className : null, rowText: r?.textContent || '',
+    pop: [...document.querySelectorAll('.cx-hbpop .cx-row')].map(e => e.textContent), } })()"""
+
+
+async def check_heartbeat(port: int, cdp: int, out: str, beater_cmd: list) -> list:
+    """r3 item 1: the dead-man's health before START. The control chip shows the worst heartbeat gap of the last minute
+    as the robot counted it (hbwatch.py); a frozen tab (Chrome closes its socket: a real gap) turns it red with its
+    cause, and the Session page's Robot ready lists it with the fix; the heartbeat helper shows as counted."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            for w, h in SIZES:
+                await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+                await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+                v, dt = await c.until(HB_STATE, lambda v: v and v["hb"] == "ok" and "worst" in v["chip"], 8, 0.2)
+                want(dt is not None and (v["row"] is None or "l-ok" in v["row"]), f"{w}x{h}: the control chip shows the "
+                     "heartbeat's worst gap, ok; the Session page's Heartbeat row ok", v and (v["hb"], v["chip"], v["row"]))
+                await c.shot(f"heartbeat_ok_{w}x{h}")
+            await c.click("document.querySelector('[data-chip=control]')")
+            v, _ = await c.until(HB_STATE, lambda v: len(v["pop"]) > 3, 3, 0.1)
+            pop = " | ".join(v["pop"])
+            want("Counted by the robot" in pop and "not running" in pop and "Console loop lag" in pop,
+                 "the popover: the gate's view, the helper (not running), the loop lag", pop[:240])
+            await c.shot(f"heartbeat_popover_{w}x{h}")
+            await c.click("document.querySelector('[data-chip=control]')")  # (closes it: Esc would be STOP)
+            # a frozen tab: Chrome freezes it (Energy Saver) -> its worker stops and its socket closes -> a real gap
+            await c.call("Page.setWebLifecycleState", state="frozen")
+            await asyncio.sleep(1.0)
+            await c.call("Page.setWebLifecycleState", state="active")
+            # (headless draws no more frames in a tab once frozen: the rest in a fresh tab; the gap is the robot's, kept a
+            # minute, so a page opened after it must show it too)
+            ver = await (await s.get(f"http://127.0.0.1:{cdp}/json/version")).json()
+            async with s.ws_connect(ver["webSocketDebuggerUrl"], max_msg_size=0) as bws:
+                b = Cdp(bws, out)
+                tid = (await b.call("Target.createTarget", url="about:blank"))["result"]["targetId"]
+            tab2 = next(t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["id"] == tid)
+            async with s.ws_connect(tab2["webSocketDebuggerUrl"], max_msg_size=0) as ws2:
+                c = Cdp(ws2, out)
+                await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+                await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+                v, dt = await c.until(HB_STATE, lambda v: v and v["hb"] == "bad" and v["row"] and "l-bad" in v["row"], 6, 0.2)
+                want(dt is not None and "reconnected" in (v or {}).get("rowText", ""), "a 1 s frozen tab: the chip red, the "
+                     "Session page's Robot ready lists Heartbeat with its cause", v and (v["hb"], v["chip"], v["rowText"][:160]))
+                await c.shot(f"heartbeat_frozen_{w}x{h}")
+                helper = subprocess.Popen(beater_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    await c.click("document.querySelector('[data-chip=control]')")
+                    v, dt = await c.until(HB_STATE, lambda v: any("Heartbeat helper" in x and "counted" in x and "not counted" not in x
+                                                                  for x in v["pop"]), 6, 0.2)
+                    want(dt is not None, "the heartbeat helper connected: the popover says its beats count",
+                         [x for x in (v or {}).get("pop", []) if "helper" in x])
+                    await c.shot(f"heartbeat_helper_{w}x{h}")
+                    await c.click("document.querySelector('[data-chip=control]')")
+                finally:
+                    helper.terminate()
+                    helper.wait(5)
+    return problems
+
+
 RUNS_STATE = r"""(() => ({
   rows: [...document.querySelectorAll('.rn-row')].map(r => r.dataset.run),
   days: [...document.querySelectorAll('.rn-dayh')].map(h => h.firstChild.textContent.trim()),
@@ -1453,6 +1525,7 @@ def main() -> int:
     ap.add_argument("--factory", action="store_true", help="Factory: run a stub job from the Jobs page to done (M11)")
     ap.add_argument("--rally", action="store_true", help="the Rally layout: a fake stage's flight, stroke, person stop, NOT PASSED (M11, fake_rally)")
     ap.add_argument("--runs", action="store_true", help="Runs: every kind by day, the 3-D replay on the time cursor, a note (M9)")
+    ap.add_argument("--heartbeat", action="store_true", help="the dead-man's health: chip, a frozen tab's gap, the Session row, the helper (r3)")
     ap.add_argument("--places", action="store_true", help="Places + the Nav layout: teach on the map, hold to go, stop, PAUSE (M10, twin nav lane)")
     a = ap.parse_args()
     if a.size:
@@ -1508,7 +1581,9 @@ def main() -> int:
         def start_rally() -> None:  # a fake ping-pong stage (fake_rally: the zone game's shape, one line fails)
             fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_rally", "--data", tmp, "--points", "3",
                                            "--secs-per-point", "3", "--fail"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        problems = asyncio.run(check_runs(port, cdp, a.out, seeded) if a.runs else
+        beater = [sys.executable, "scripts/console_beater.py", "--url", f"ws://127.0.0.1:{port}/hb"]
+        problems = asyncio.run(check_heartbeat(port, cdp, a.out, beater) if a.heartbeat else
+                               check_runs(port, cdp, a.out, seeded) if a.runs else
                                check_factory(port, cdp, a.out) if a.factory else
                                check_rally(port, cdp, a.out, start_rally) if a.rally else
                                check_places(port, cdp, a.out) if a.places else
