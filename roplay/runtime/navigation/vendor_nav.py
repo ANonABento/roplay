@@ -17,7 +17,7 @@ objects so a wrong guess shows in one run):
 | Pnc.request_chassis_control(int) | DOCS, **mode numbers GUESS** | 2 = "smart" (collision check on), from bt_tree/remote_control.xml |
 | Pnc.move_chassis(Twist) | DOCS, **Twist GUESS** | `g.Twist()` with linear.x/.y, angular.z (m/s, rad/s, base frame) |
 | Slam.get_curr_pose() | DOCS, **return GUESS** | a Pose (position + orientation quaternion), maybe wrapped (`.pose`); raises "Slam odom is null" unlocalised (seen 12-08) |
-| Slam.get_odom_info() | DOCS, **fields GUESS** | `.loc_state` (0 ok / 1 lost), `.loc_confidence` (1-100) |
+| Slam.get_odom_info() | **robot 12-15** | `.loc_state` 1 while localised and tracking (not 0: see LOC_OK), `.loc_confidence` (80 then) |
 | Slam.get_slam_state() -> int | CONFIRMED read (12-08: 0) | 1 mapping, 2 mapping stopped, 0 cancelled/idle (docs §1) |
 | Slam.global_local(grid_map_pt, map_pt) | DOCS | [origin x, origin y, resolution], [x, y, yaw]; raises on failure |
 | Slam.start_mapping / stop_mapping (saves) / cancel_mapping | DOCS | |
@@ -42,7 +42,10 @@ SMART_MODE = 2  # request_chassis_control: "smart" remote control, collision che
 LIDAR_STEP = 22  # bytes per GDK LiDAR point (roplay.rally.robot_rig.LIDAR_STEP: x y z f32, reflectivity u8, tag u8, t u64)
 LIDAR_TIMEOUT_MS = 0.0  # get_latest_pointcloud: the newest sweep, never wait (robot_rig reads it the same way)
 LIDAR_NAMES = {"lidar_front": "kLidarFront", "lidar_rear": "kLidarBack"}  # profile name -> g.LidarType (base_move.py)
-LOC_OK = 0  # get_odom_info().loc_state: 0 localised, 1 lost (agibot_self_answers §C, docs)
+# get_odom_info().loc_state while localised. The docs' guess was 0; on the robot (12-15, map 4) it read 1 the whole time
+# the SLAM tracked: 5 relocalisations agreed within 1 mm / 0.01 deg, the pose followed a 55 cm drive live, confidence 80,
+# ~2 800 LiDAR features matched per scan (slam_state_machine log). Any other value = not localised (refuse, safe side).
+LOC_OK = 1
 SLAM_STATES = {0: "idle / cancelled", 1: "mapping", 2: "mapping stopped (saved)"}
 
 

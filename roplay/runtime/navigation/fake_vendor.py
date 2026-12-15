@@ -42,7 +42,7 @@ import numpy as np
 from roplay.runtime.navigation.base_limits import SMART_TIMEOUT_S, VENDOR_BRAKE, VENDOR_VX, VENDOR_WZ
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.navigation.twin_hw import TF, compose, inverse
-from roplay.runtime.navigation.vendor_nav import cloud_bytes
+from roplay.runtime.navigation.vendor_nav import LOC_OK, cloud_bytes
 
 SIM_DT = 0.02  # s, the fake base's step (50 Hz)
 CALL_S = 0.003  # s per GDK call (GUESS; measured on the Thor by nav_robot.py status)
@@ -396,7 +396,7 @@ class FakeWorld:
             def get_odom_info(self):
                 w._call("get_odom_info")
                 with w.lock:
-                    return NS(loc_state=0 if w.localised else 1, loc_confidence=LOC_CONF if w.localised else 0.0)
+                    return NS(loc_state=LOC_OK if w.localised else LOC_OK + 1, loc_confidence=LOC_CONF if w.localised else 0.0)
 
             def get_slam_state(self):
                 w._call("get_slam_state")

@@ -40,6 +40,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from roplay.runtime.navigation import real_nav  # noqa: E402
+from roplay.runtime.navigation.vendor_nav import LOC_OK  # noqa: E402
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_RESUME, PED_STOP, SMART_TIMEOUT_S,  # noqa: E402
                                                    VENDOR_BRAKE, Limits)
 
@@ -52,7 +53,7 @@ PASS = {
     "watch_ms_p95": 10.0,          # our watch per sweep pair on the Thor: 10 Hz x 10 ms = 0.1 core (12-11 §3g budget)
     "cpu_cores": 0.25,             # this process's CPU while polling the pose and running the watch (of our 3 cores)
     "points_per_sweep": 5000,      # each Mid-360 sweep (profile: 20k); fewer = a sensor or decode problem
-    "reloc_pos_m": 0.03,           # test 2: pose within 3 cm / 1 deg of the tape, loc_state 0, confidence >= LOC_CONF_MIN
+    "reloc_pos_m": 0.03,           # test 2: pose within 3 cm / 1 deg of the tape, loc_state LOC_OK, confidence >= LOC_CONF_MIN
     "reloc_yaw_deg": 1.0,
     "repeat_pos_m": 0.03,          # test 3: every revisit of a mark within 3 cm / 1 deg of the first
     "repeat_yaw_deg": 1.0,
@@ -339,9 +340,9 @@ def st_reloc(rig: Rig, L: Lines, out: Dict) -> None:
         p = rig.mean_pose()
         o = off(p, at) if p else (math.inf, math.inf)
         tries.append({"err": err, "loc_state": st, "confidence": conf, "pose": p, "off_m": o[0], "off_deg": o[1]})
-        L.add(f"try {k + 1}: loc_state 0, confidence, {o[0] * 100:.1f} cm / {o[1]:.2f} deg",
-              {"loc_state": st, "conf": conf}, f"0, >= {real_nav.LOC_CONF_MIN}, {PASS['reloc_pos_m'] * 100:.0f} cm / "
-              f"{PASS['reloc_yaw_deg']} deg", err is None and st == 0 and (conf or 0) >= real_nav.LOC_CONF_MIN
+        L.add(f"try {k + 1}: loc_state {LOC_OK}, confidence, {o[0] * 100:.1f} cm / {o[1]:.2f} deg",
+              {"loc_state": st, "conf": conf}, f"{LOC_OK}, >= {real_nav.LOC_CONF_MIN}, {PASS['reloc_pos_m'] * 100:.0f} cm / "
+              f"{PASS['reloc_yaw_deg']} deg", err is None and st == LOC_OK and (conf or 0) >= real_nav.LOC_CONF_MIN
               and o[0] <= PASS["reloc_pos_m"] and o[1] <= PASS["reloc_yaw_deg"])
     out["tries"], out["at"] = tries, at
     if L.ok() and real_nav.HOME not in places.places:
