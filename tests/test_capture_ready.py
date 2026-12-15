@@ -20,11 +20,15 @@ class _Clock:
 
 
 class _Robot:
-    def __init__(self, ready_at, clock):
-        self.ready_at, self.clock = ready_at, clock
+    def __init__(self, ready_at, clock, status_at=0.0):
+        self.ready_at, self.clock, self.status_at = ready_at, clock, status_at
 
     def get_joint_states(self):
         return {"states": [{"name": "j", "position": 0.0}] if self.clock() >= self.ready_at else []}
+
+    def get_whole_body_status(self):  # (as the GDK: the default before it arrives names no hands)
+        m = "omnipicker" if self.clock() >= self.status_at else ""
+        return {"right_end_model": m, "left_end_model": m, "right_arm_error": 0}
 
 
 class _Cam:
@@ -50,6 +54,12 @@ def test_ready_as_soon_as_the_joints_and_every_head_frame_are_in(cv):
     waited, ok = cv.wait_ready(_Robot(0.03, c), _Cam({"color": 0.02, "depth": 0.05}, c), ("color", "depth"),
                                clock=c, sleep=c.sleep)
     assert ok and waited == pytest.approx(0.05, abs=0.011)  # not the 1.5 s sleep
+
+
+def test_the_whole_body_status_health_reads_is_waited_for_too(cv):
+    c = _Clock()
+    waited, ok = cv.wait_ready(_Robot(0.0, c, status_at=0.2), _Cam({}, c), ("color",), clock=c, sleep=c.sleep)
+    assert ok and waited == pytest.approx(0.2, abs=0.011)  # (a head sweep checks health() right after the shot)
 
 
 def test_not_ready_gives_up_at_the_old_sleep_and_says_so(cv):

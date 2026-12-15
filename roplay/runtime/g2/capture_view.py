@@ -55,21 +55,36 @@ READY_MAX_S = 1.5  # s at most wait_ready polls (the fixed DDS sleep it replaces
 READY_POLL_S = 0.01
 
 
+def _status_in(robot) -> bool:
+    """Has the whole-body status arrived? (its end-effector models are named; a GDK without that field: yes)"""
+    try:
+        w = robot.get_whole_body_status()
+    except Exception:  # noqa: BLE001 -- not discovered yet
+        return False
+    keys = ("right_end_model", "left_end_model")
+    if not hasattr(w, "get") or not any(k in w for k in keys):
+        return True
+    return any(bool(w.get(k)) for k in keys)
+
+
 def wait_ready(robot, cam, cam_types, max_s: float = READY_MAX_S, poll_s: float = READY_POLL_S, clock=time.monotonic,
                sleep=time.sleep):
-    """Poll until the joint states are in and each camera in `cam_types` has a frame (DDS discovery done), at most
+    """Poll until the joint states and the whole-body status (what health() reads before a head move) are in and each
+    camera in `cam_types` has a frame (DDS discovery done), at most
     `max_s`: (seconds waited, ready). Replaces the fixed 1.5 s sleep after gdk_init (12-15 Thor: the data is there
     20-40 ms after Robot() / Camera(), which block ~1.06 s themselves). Not ready by then: the caller shoots anyway, as
     it did after the sleep (a "no image" camera is recorded as such)."""
     t0 = clock()
     left = set(range(len(cam_types)))
-    joints = False
+    joints = status = False
     while True:
         if not joints:
             try:
                 joints = bool(robot.get_joint_states().get("states"))
             except Exception:  # noqa: BLE001 -- not discovered yet
                 joints = False
+        if not status:  # the whole-body status health() reads before a head move: its end models name the hands once
+            status = _status_in(robot)  # it has been received (12-15 Thor: at the first read, as the joints)
         for i in sorted(left):
             try:
                 if cam.get_latest_image(cam_types[i], 10) is not None:
@@ -77,7 +92,7 @@ def wait_ready(robot, cam, cam_types, max_s: float = READY_MAX_S, poll_s: float 
             except Exception:  # noqa: BLE001
                 pass
         waited = clock() - t0
-        if joints and not left:
+        if joints and status and not left:
             return waited, True
         if waited >= max_s:
             return waited, False
