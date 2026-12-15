@@ -245,15 +245,21 @@ def _section_xz(V: np.ndarray, x: np.ndarray, z: np.ndarray, sign: float) -> np.
     (inf where the line misses it) -- exact: the hull's half-spaces n.p + d <= 0 bound the line's y from both sides."""
     from scipy.spatial import ConvexHull
 
+    out = np.full((len(x), len(z)), np.inf)
+    ix = np.flatnonzero((x >= V[:, 0].min() - 1e-9) & (x <= V[:, 0].max() + 1e-9))  # (only the lines it can meet)
+    iz = np.flatnonzero((z >= V[:, 2].min() - 1e-9) & (z <= V[:, 2].max() + 1e-9))
+    if not len(ix) or not len(iz):
+        return out
     eq = ConvexHull(V).equations  # (F, 4): n.p + d <= 0 inside
-    X, Z = np.meshgrid(x, z, indexing="ij")
+    X, Z = np.meshgrid(x[ix], z[iz], indexing="ij")
     c = -(eq[:, 3][None, None, :] + X[..., None] * eq[:, 0] + Z[..., None] * eq[:, 2])  # n_y * y <= c
     ny = eq[:, 1]
     up, lo, flat = ny > 1e-9, ny < -1e-9, np.abs(ny) <= 1e-9
     y_hi = np.min(np.where(up, c / np.where(up, ny, 1.0), np.inf), axis=-1)
     y_lo = np.max(np.where(lo, c / np.where(lo, ny, 1.0), -np.inf), axis=-1)
     hit = (y_lo <= y_hi) & np.all(np.where(flat, c >= -1e-12, True), axis=-1)
-    return np.where(hit, y_lo if sign > 0 else -y_hi, np.inf)
+    out[np.ix_(ix, iz)] = np.where(hit, y_lo if sign > 0 else -y_hi, np.inf)
+    return out
 
 
 class FingerProfile:
@@ -481,12 +487,15 @@ def _item_bands(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0,
     return ip, ineg
 
 
-def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, max_open: float):
+def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, max_open: float,
+            memo: Optional[Dict] = None):
     """(Fit fields or None, why) for the item bands as they are (no backing out).
 
     The openings are scanned all at once (fp.faces_at) -- element for element the same arithmetic as
     one reading at a time, so the same answer to the last bit (tests/test_fingers.py checks it
-    against the one-at-a-time scan)."""
+    against the one-at-a-time scan). memo: a dict kept between calls on the same bands (fit_grip: per depth) --
+    the slack per opening and the close from each opening don't depend on `side`, so the side clearances the
+    planner relaxes through reuse them (the same numbers)."""
     present = np.isfinite(ip) & np.isfinite(ineg)
     if not present.any():
         return None, "the item isn't between the fingers"
@@ -494,11 +503,15 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
     best_slack = -np.inf
     rs = fp.readings[: int(np.searchsorted(fp.readings > max_open + 1e-9, True))]  # up to the first over max_open
     if len(rs):
-        P, N = fp.faces_at(rs)
-        # only where the finger is (inf = nothing there) and the item is
-        sp = np.where(present & np.isfinite(P), P - ip, np.inf)
-        sn = np.where(present & np.isfinite(N), N - ineg, np.inf)
-        slack = np.minimum(sp.min(axis=1), sn.min(axis=1))
+        slack = None if memo is None else memo.get(("slack", float(max_open)))
+        if slack is None:
+            P, N = fp.faces_at(rs)
+            # only where the finger is (inf = nothing there) and the item is
+            sp = np.where(present & np.isfinite(P), P - ip, np.inf)
+            sn = np.where(present & np.isfinite(N), N - ineg, np.inf)
+            slack = np.minimum(sp.min(axis=1), sn.min(axis=1))
+            if memo is not None:
+                memo[("slack", float(max_open))] = slack
         hit = np.flatnonzero(slack >= side)
         if len(hit):
             opening = float(rs[hit[0]])
@@ -506,6 +519,39 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
             best_slack = max(best_slack, float(slack.max()))
     if opening is None:
         return None, f"no opening up to {max_open * 1e3:.0f} mm clears it by {side * 1e3:.0f} mm a side (best {best_slack * 1e3:.1f} mm)"
+    if memo is None:
+        return _close_from(fp, ip, ineg, present, opening)
+    key = ("close", opening)
+    if key not in memo:
+        if "scan" not in memo:
+            memo["scan"] = _close_scan(fp, ip, ineg, present)
+        memo[key] = _close_from(fp, ip, ineg, present, opening, memo["scan"])
+    f, why = memo[key]
+    return (None if f is None else dict(f)), why
+
+
+def _close_scan(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, present: np.ndarray):
+    """The closing steps (0.5 mm) from the widest tabulated reading on the 2.5 mm table grid down to shut, for these
+    bands: (readings, S, any_both, smin, {tabulated reading: its step index}) -- _close_from's arrays, worked out once
+    for every opening the side clearances pick (each a tabulated reading: its close is this scan's tail)."""
+    top = float(fp.readings[np.flatnonzero(np.abs(fp.readings / R_STEP - np.round(fp.readings / R_STEP)) < 1e-6)[-1]])
+    rc = np.arange(top, -1e-9, -0.0005)
+    P, N = fp.faces_at(rc)
+    both = present & np.isfinite(P) & np.isfinite(N)
+    S = np.where(both, (P + N) - (ip + ineg), np.inf)
+    at = {}
+    for r in fp.readings:
+        i = int(round((top - float(r)) / 0.0005))
+        if 0 <= i < len(rc) and abs(rc[i] - float(r)) < 1e-9:
+            at[float(r)] = i
+    return rc, S, both.any(axis=1), S.min(axis=1), at
+
+
+def _close_from(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, present: np.ndarray, opening: float,
+                scan=None):
+    """_fit_at from the opening on: the pads beside the item open, and the close (where they first meet it). scan:
+    _close_scan of the same bands (the closing steps from the widest tabulated reading; an opening on its grid
+    closes along its tail)."""
     # open, the pads must already straddle the item (not hover past it and count on the tips curling
     # in as they close: that sweep is never checked)
     tip0 = fp.tip_z(opening)
@@ -513,12 +559,16 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
     if straddle < fp.pad_min_engage - 1e-9:
         return None, f"open {opening * 1e3:.0f} mm, only {straddle * 1e3:.0f} mm of pad beside it"
     # closing from there: the first reading where the faces meet the item (centred between them)
-    rc = np.arange(opening, -1e-9, -0.0005)
-    P, N = fp.faces_at(rc)
-    both = present & np.isfinite(P) & np.isfinite(N)
-    S = np.where(both, (P + N) - (ip + ineg), np.inf)
-    any_both = both.any(axis=1)
-    smin = S.min(axis=1)
+    if scan is not None and opening in scan[4]:  # (the one scan from the widest reading, from this opening on)
+        i0 = scan[4][opening]
+        rc, S, any_both, smin = scan[0][i0:], scan[1][i0:], scan[2][i0:], scan[3][i0:]
+    else:
+        rc = np.arange(opening, -1e-9, -0.0005)
+        P, N = fp.faces_at(rc)
+        both = present & np.isfinite(P) & np.isfinite(N)
+        S = np.where(both, (P + N) - (ip + ineg), np.inf)
+        any_both = both.any(axis=1)
+        smin = S.min(axis=1)
     met = np.flatnonzero(any_both & (smin <= 0.0))
     if not len(met):
         return None, "the fingers would close without touching it"
@@ -547,23 +597,43 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
                 slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
 
 
-def _item_cells(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0):
-    """_item_bands on the finger links' (x, z) lines: per line (fp.lx[j], fp.z[k]) the item's furthest point toward +y
-    and toward -y among its surface points within half a line step of it across (-inf where none)."""
-    P = pts_tcp + np.array([0.0, 0.0, back])
-    j = np.round((P[:, 0] - fp.lx[0]) / LINK_X_STEP).astype(int)
-    k = np.clip(np.round((P[:, 2] - fp.z[0]) / Z_STEP).astype(int), -1, len(fp.z) - 1)  # (past the far end: the last)
+CELLS_PAD = int(math.ceil((BACK_MAX + PUSH_MAX) / Z_STEP)) + 2  # depth bands kept beyond the profile's either end
+
+
+def _item_cells_raw(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0):
+    """The item's furthest points toward +y / -y per (x line, depth band) at no backing out, on the profile's depth
+    bands widened by CELLS_PAD either side (so each depth the fit tries is a slice of it: _item_cells)."""
+    j = np.round((pts_tcp[:, 0] - fp.lx[0]) / LINK_X_STEP).astype(int)
+    n = len(fp.z) + 2 * CELLS_PAD
+    k = np.clip(np.round((pts_tcp[:, 2] - fp.z[0]) / Z_STEP).astype(int) + CELLS_PAD, -1, n - 1)
     ok = (j >= 0) & (j < len(fp.lx)) & (k >= 0)
-    ip = np.full((len(fp.lx), len(fp.z)), -np.inf)
+    ip = np.full((len(fp.lx), n), -np.inf)
     ineg = np.full_like(ip, -np.inf)
-    np.maximum.at(ip, (j[ok], k[ok]), P[ok, 1] - centre_off)
-    np.maximum.at(ineg, (j[ok], k[ok]), -(P[ok, 1] - centre_off))
-    d = DILATE  # (along z, as _item_bands: the surface is sampled every ~2 mm)
-    ip = np.max(np.stack([np.roll(np.pad(ip, ((0, 0), (d, d)), constant_values=-np.inf), s, axis=1)[:, d:-d]
-                          for s in range(-d, d + 1)]), axis=0)
-    ineg = np.max(np.stack([np.roll(np.pad(ineg, ((0, 0), (d, d)), constant_values=-np.inf), s, axis=1)[:, d:-d]
-                            for s in range(-d, d + 1)]), axis=0)
+    np.maximum.at(ip, (j[ok], k[ok]), pts_tcp[ok, 1] - centre_off)
+    np.maximum.at(ineg, (j[ok], k[ok]), -(pts_tcp[ok, 1] - centre_off))
     return ip, ineg
+
+
+def _item_cells(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0, raw=None):
+    """_item_bands on the finger links' (x, z) lines: per line (fp.lx[j], fp.z[k]) the item's furthest point toward +y
+    and toward -y among its surface points within half a line step of it across (-inf where none), the item moved
+    `back` along +z. raw: _item_cells_raw of the same points (else worked out here)."""
+    sh = int(round(back / Z_STEP))
+    if abs(sh) >= CELLS_PAD - 1:  # (further than the raw grid keeps: as if no raw was given)
+        raw = _item_cells_raw(fp, pts_tcp + np.array([0.0, 0.0, back]), centre_off)
+        sh = 0
+    elif raw is None:
+        raw = _item_cells_raw(fp, pts_tcp, centre_off)
+    out = []
+    for arr in raw:
+        lo = CELLS_PAD - sh  # raw band of profile band 0
+        a = arr[:, lo:lo + len(fp.z)].copy()
+        a[:, -1] = np.maximum(a[:, -1], arr[:, lo + len(fp.z):].max(axis=1, initial=-np.inf))  # (past the far end: the last)
+        d = DILATE  # (along z, as _item_bands: the surface is sampled every ~2 mm)
+        a = np.max(np.stack([np.roll(np.pad(a, ((0, 0), (d, d)), constant_values=-np.inf), s, axis=1)[:, d:-d]
+                             for s in range(-d, d + 1)]), axis=0)
+        out.append(a)
+    return out[0], out[1]
 
 
 def _links_why(fp: FingerProfile, bands, cells, open_m: float, stall_m: float) -> str:
@@ -599,12 +669,14 @@ def _links_why(fp: FingerProfile, bands, cells, open_m: float, stall_m: float) -
     if a < fp.pad_tol / 2.0 - 1e-9:
         return (f"closing, the finger's links come {a * 1e3:.1f} mm from it at the stall (keep "
                 f"{fp.pad_tol / 2.0 * 1e3:.2f} a side: the pads sink that far under the squeeze)")
+    # on the way down: at every tabulated opening between the stall and the open (both sides together: where the item
+    # sits between the fingers doesn't matter)
     s = np.inf
-    both_item = np.isfinite(cip) & np.isfinite(cin)
-    for r in np.arange(open_m, stall_m, -0.0005):  # (not memoized: the stall is a new number each fit)
-        lp, ln = fp.link_faces(float(r))
-        both = both_item & np.isfinite(lp) & np.isfinite(ln)
-        s = min(s, float(np.where(both, (lp + ln) - (cip + cin), np.inf).min()))
+    k = np.flatnonzero((fp.readings > stall_m) & (fp.readings < open_m))
+    if len(k):
+        with np.errstate(invalid="ignore"):  # (inf - inf: nan where either side or the item has nothing)
+            w = fp.lpos[k] + fp.lneg[k] - (cip + cin)[None]
+        s = float(np.min(np.where(np.isfinite(w), w, np.inf)))
     if s < fp.pad_tol - 1e-9:
         return (f"closing, the finger's links close in on it ahead of the pads ({s * 1e3:.1f} mm for both sides, "
                 f"keep {fp.pad_tol * 1e3:.1f})")
@@ -664,7 +736,7 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
         b = bands.get(float(back))
         if b is None:  # TCP moved back along the approach (+): the item less deep; (-) deeper
             b = bands[float(back)] = _item_bands(fp, pts_tcp, centre_off, back)
-        f, w = _fit_at(fp, b[0], b[1], side, max_open)
+        f, w = _fit_at(fp, b[0], b[1], side, max_open, bands.setdefault(("at", float(back)), {}))
         if f is not None:
             key = ("front", float(back), float(f["stall_m"]))
             if key not in bands:
@@ -677,7 +749,9 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
         if key not in bands:
             ck = ("cells", float(back))
             if ck not in bands:
-                bands[ck] = _item_cells(fp, pts_tcp, centre_off, back)
+                if "cells_raw" not in bands:
+                    bands["cells_raw"] = _item_cells_raw(fp, pts_tcp, centre_off)
+                bands[ck] = _item_cells(fp, pts_tcp, centre_off, back, bands["cells_raw"])
             bands[key] = _links_why(fp, b, bands[ck], f["open_m"], f["stall_m"])
         return bands[key]
 
