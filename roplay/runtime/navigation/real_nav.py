@@ -86,7 +86,11 @@ OVERSPEED_STOP = 1.25  # x the vendor's own top speed: faster than this is somet
 RESEND_S = 1.0  # s between follow's fallback goals (plan §5: Nav2's follow_point pattern, ~1 Hz)
 STOP_MARGIN = 0.05  # m kept to anything ahead on top of the braking distance (watch.STOP_MARGIN)
 BUDGET_KEEP = 2000  # samples kept per budget
-TURN_SWEEP_R = 0.55  # m: a turn on the spot sweeps the footprint's corners to hypot(0.40, 0.33) = 0.52 m (+3 cm)
+TURN_SWEEP_R = 0.53  # m: a turn on the spot sweeps the footprint's corners to hypot(0.40, 0.33) = 0.519 m (+1 cm; the
+#                      planner keeps 0.58 where it turns: a wall there with the Mid-360's 2 cm range noise puts < 1 % of
+#                      its points under 0.53 -- at 0.55 enough did to hold every turn by a wall, twin 12-15)
+BACKOFF_SPEED = 0.10  # m/s reversing after a blocked drive (a third of the ceiling: the rear watch's strip is short)
+MIN_BACKOFF = 0.02  # m/s: the slowest reverse command short of stopping
 TURN_GUARD_MIN = math.radians(10)  # rad: a smaller turn left (a heading trim at a table spot) moves a corner < 9 cm: unguarded
 HALT_END, HALT_HOLD = "end", "hold"
 _UNCHECKED = object()  # drive_path's turn guard before its first LiDAR check  # _halt: the velocity loop ends (its result filled) / holds (paused)
@@ -902,6 +906,65 @@ class RealNavDriver:
             r.events = list(self.events) + r.events
             self._note(f"drive_path {r.status}: {r.why}, top speed {r.max_speed:.2f} m/s, {r.t:.1f} s")
             return r
+        finally:
+            self.mode = None
+            self.v_now = 0.0
+            if took:
+                self.gate.release_motion()
+
+    def back_off(self, dist: float, cancel: threading.Event) -> NavResult:
+        """Reverse `dist` m straight back at BACKOFF_SPEED in velocity mode (after a drive ended blocked with something
+        just ahead: forward is the one way it can't go). Our watch looks backwards; the gate, dead-man and the stop
+        word as drive_path."""
+        self.events = []
+        if why := self.preflight(nav=False):
+            return NavResult("refused", why, self.poses.pose())
+        p0 = self.poses.pose()
+        if p0 is None:
+            return NavResult("refused", NOT_LOCALISED, None)
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why, p0)
+        res = NavResult("failed", "", p0)
+        try:
+            try:
+                self.v.chassis_control(SMART_MODE)
+            except Exception as e:  # noqa: BLE001
+                return NavResult("refused", f"no velocity mode: {e}", p0)
+            self.mode = "smart"
+            link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
+            t0 = self.clock()
+            self.guard.reset()
+            try:
+                while True:
+                    woke = self._wait(cancel, TWIST_DT)
+                    t_seen, now = time.perf_counter(), self.clock()
+                    self.gate.active(self.who)
+                    halt = self._halt(cancel, woke, t_seen, link, res, now - t0, self.poses.pose, p0, "backing off")
+                    if halt == HALT_END:
+                        return res
+                    if halt == HALT_HOLD:
+                        continue
+                    p = self.poses.pose()
+                    if p is None or now - t0 > START_S + dist / BACKOFF_SPEED:
+                        link.zero()
+                        res.status, res.why = "failed", "no pose" if p is None else "too slow backing off"
+                        return res
+                    left = dist - math.dist(p[:2], p0[:2])
+                    if left <= 0.0:
+                        link.zero()
+                        self._standstill(p)
+                        res.status, res.why, res.pose, res.t = "done", f"backed off {dist:.2f} m", self.poses.pose(), now - t0
+                        return res
+                    hit = self.guard.check((-1.0, 0.0), BACKOFF_SPEED, left)
+                    if hit.stop:
+                        link.zero()
+                        res.status, res.why, res.pose = "blocked", "something behind", p
+                        return res
+                    link.send(-min(BACKOFF_SPEED, self.lim.v_for_room(left) + MIN_BACKOFF), 0.0, 0.0)
+            finally:
+                link.close()
+                self._end_remote()
         finally:
             self.mode = None
             self.v_now = 0.0

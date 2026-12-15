@@ -229,3 +229,21 @@ def test_drive_path_holds_a_turn_with_something_inside_the_turning_circle():
     finally:
         d.close()
         w.close()
+
+
+def test_back_off_reverses_and_stops_for_something_behind():
+    from roplay.runtime.navigation.fake_vendor import Box, FakeWorld, fake_driver
+
+    w = FakeWorld(speedup=20.0).start()
+    d, _, _ = fake_driver(w, supervised=False)
+    try:
+        r = d.back_off(0.25, threading.Event())
+        assert r.status == "done", r.why
+        assert d.pose()[0] == pytest.approx(-0.25, abs=0.05)
+        w.obstacles.append(Box(-0.75, 0.0, hx=0.05, hy=0.3, h=0.4))  # 0.36 m behind the base's back
+        r2 = d.back_off(0.5, threading.Event())
+        assert r2.status == "blocked"
+        assert d.pose()[0] > -0.70
+    finally:
+        d.close()
+        w.close()

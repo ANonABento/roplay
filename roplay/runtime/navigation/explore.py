@@ -87,6 +87,7 @@ REACHED = 0.25  # m: at a goal; a frontier still there is unobservable from here
 ABORT_CHECK_S = 0.5  # s between two "seen yet?" checks of the target while driving
 MAX_FAILS = 6  # drives that failed (blocked, no route) before exploration ends
 LEG_MAX_M = 3.0  # m: a long path is driven in legs of at most this (the plan is redone with what was seen)
+BACKOFF_M = 0.25  # m reversed after a blocked drive (the stopping strip 0.155 m at 0.3 m/s + 0.1)
 APPROACH_M = 0.25  # m: a goal is driven into straight from this far behind it, facing it (a table's stand spot)
 ROUTE_SNAP_M = 0.15  # m: a route ending further than this from where it was asked to (the nearest reachable cell) fails
 SPIN_STEPS = 3  # turns of 360/SPIN_STEPS deg at the start (each a drive_path turn: the vendor mode's own limits)
@@ -642,6 +643,7 @@ class Explorer:
                 fails += 1
                 self.planner.blacklist.append(tgt.goal)
                 self._note(f"drive {r.status} ({r.why}): frontier at ({tgt.goal[0]:.2f}, {tgt.goal[1]:.2f}) given up")
+                self._unstick(r, cancel)
                 current = None
                 if fails >= MAX_FAILS:
                     status, why = "failed", f"{fails} drives failed"
@@ -649,6 +651,12 @@ class Explorer:
             return self._end(status, why, t0, legs, home, cancel, go_home=status != "stopped")
         finally:
             self.builder.close()
+
+    def _unstick(self, r, cancel: threading.Event) -> None:
+        """After a drive ended blocked (something just ahead): back off BACKOFF_M, so the next plan isn't blocked too."""
+        if r.status == "blocked" and hasattr(self.driver, "back_off"):
+            b = self.driver.back_off(BACKOFF_M, cancel)
+            self._note(f"back off: {b.status} ({b.why})")
 
     def _can_turn(self, pose: Pose) -> bool:
         """Is the base where the last plan said it may turn on the spot (Planner.turn_ok)?"""
@@ -686,6 +694,7 @@ class Explorer:
                     self._note(f"the way home: {r.status} ({r.why})")
                     if r.status in ("stopped", "refused"):
                         break
+                    self._unstick(r, cancel)
                     continue
                 break
             q = self._pose()
@@ -714,14 +723,14 @@ class GridNav:
             # behind it, turn there, and drive the last bit straight in, already facing the goal's yaw
             pre = (goal[0] - APPROACH_M * math.cos(goal[2]), goal[1] - APPROACH_M * math.sin(goal[2]))
             path = self.planner.route(p, pre)
-            if path is None:
-                return "blocked"
-            if math.dist(path[-1], pre) > ROUTE_SNAP_M:  # the route ends short of the approach spot: don't go in
-                return "blocked"
+            if path is None or math.dist(path[-1], pre) > ROUTE_SNAP_M:  # (ends short of the approach spot: not gone)
+                return "no route"
             r = self.driver.drive_path(path + [tuple(goal[:2])], cancel, goal[2])
             status = r.status
             if status in ("done", "stopped", "refused"):
                 return status
+            if status == "blocked" and hasattr(self.driver, "back_off"):
+                self.driver.back_off(BACKOFF_M, cancel)
         return status
 
 

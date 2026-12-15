@@ -56,7 +56,8 @@ MIN_POINTS = 30  # lifted points for a sighting (fewer: a sliver, a far edge)
 MERGE_GAP = 0.35  # m between a sighting's footprint and an entry's centre to merge (a look sees part of a 2.7 m table)
 CELL_KEEP = 0.25  # a footprint cell kept in the estimate when seen in at least this fraction of the entry's hits
 MIN_HITS = 2  # looks that saw it before it is suggested
-MIN_RATIO = 0.5  # hits / (hits + misses) to be suggested
+MIN_RATIO = 0.6  # hits / (hits + misses) to be suggested (twin 12-15: true landmarks 0.89-1.0; a sofa the detector
+#                  sometimes calls a table 0.5; a cabinet called a counter 0.29)
 EXPECT_RANGE = 4.5  # m: a landmark's centre nearer than this, in frame and not hidden, should have been seen
 HIDDEN_TOL = 0.4  # m: the depth at its centre's pixel shorter than its distance by more than this (+ half its short
 #                   side: its own front face) = hidden behind something else

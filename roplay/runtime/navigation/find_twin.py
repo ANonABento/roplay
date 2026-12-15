@@ -63,7 +63,10 @@ def run(seed: int = 0, trials: int = 20, every_m: float = 1.5, speedup: float = 
     ex, rig, sim, w, d = r.pop("_explorer"), r.pop("_rig"), r.pop("_sim"), r.pop("_world"), r.pop("_driver")
     house = sim.house
     try:
-        d.v.relocalise(house.home)  # mapping saved: relocalise on the new map at home (the runbook's reloc stage)
+        with w.lock:  # the operator puts it on the home tape (explore's own home error is in its result) ...
+            w.true = house.home
+        w.wait(threading.Event(), 0.5)
+        d.v.relocalise(house.home)  # ... and it relocalises on the new map there (the runbook's reloc stage)
         stand_ok = standable(ex.grid)
         store = LandmarkStore("house")
         for o in store.update(rig.lmap.suggestions(stand_ok)):
