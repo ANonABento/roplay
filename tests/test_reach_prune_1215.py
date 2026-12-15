@@ -1,6 +1,7 @@
-"""Drop planning's reach prune (12-15, docs/research/drop_plan_speed_1215.md): ArmIK.out_of_reach only ever says "out
-of reach" for a TCP pose no arm pose reaches (checked against forward kinematics over random arm and torso poses), a
-check it prunes fails as the IK's own check fails, and a check it doesn't prune is the very same check."""
+"""Drop planning's reach prune (12-15; the drop search was the rehearsal's biggest piece, rehearse_speed_1215.md):
+ArmIK.out_of_reach only ever says "out of reach" for a TCP pose no arm pose reaches (checked against forward
+kinematics over random arm and torso poses), a check it prunes fails as the IK's own check fails, and a check it
+doesn't prune is the very same check."""
 
 import math
 
