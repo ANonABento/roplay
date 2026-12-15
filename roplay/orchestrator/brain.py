@@ -43,6 +43,14 @@ CLAIMS = ("in the bin", "putting", "i'll put", "i will put", "getting it", "gett
           "throwing", "binning", "on it")
 NOT_CLAIMS = ("can't", "cannot", "can not", "won't", "only", "sorry", "?")  # a refusal or a question claims nothing
 _log = logging.getLogger("roplay.brain")
+# a reply saying a named thing isn't there (Brain._denied_unlooked; with eyes, only a look may say so)
+DENIES = re.compile(r"\b(can'?t|cannot|can not|don'?t|do not|didn'?t|did not) (see|spot|find)\b"
+                    r"|\b(isn'?t|is not|aren'?t|are not|not|no longer) on the table\b|\bthere'?s no \w+ (here|on)\b", re.I)
+LOOK_SAYS_MISSING = ("none", "no_table", "ambiguous", "refused")  # a look's verdicts (TableLive._look_for) that may be relayed
+DENY_NUDGE = ("You haven't looked for that: what you know of the table is from an earlier look (things move; 'thing' "
+              "means not named yet). If the {who} named something to put in the bin, call order with their words now "
+              "-- the fetch looks fresh and says if it isn't there. If they only asked a question, answer it without "
+              "saying it isn't there.")
 # The spoken line's cap per persona verbosity: (sentences, soft chars). An "Oh!" counts as a
 # sentence. Uncapped, the Rookie said 6 sentences / 12 s, twice over ("I can only put things into
 # the bin... I can only put things from the table into the bin", 12-04 robot day).
@@ -172,8 +180,25 @@ class Brain:
         wait = rb.state_line(self.role.words.get("who", "customer")) if rb is not None and readback else ""
         notes = getattr(self, "sight_notes", None)  # what the pose watcher saw (roplay.orchestrator.sight); none: as before
         seen = notes.line() if notes is not None else ""
-        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}" \
+        # with eyes in the loop (an open menu) what the brain knows of the table is its last look's: said beside it
+        note = getattr(self.tb, "state_note", "") if getattr(self.tb, "open_menu", False) else ""
+        return "[state]\n" + self.tb.world.render(self.tb.skills.now()) + (f"\n{note}" if note else "") \
+            + f"\nTo do (for the {self.role.words.get('request', 'order')} on record): {self.tb.todo()}" \
             + (f"\n{wait}" if wait else "") + (f"\n{seen}" if seen else "")
+
+    def _denied_unlooked(self, turn: Turn) -> bool:
+        """With eyes in the loop (an open menu), did this turn's reply say something isn't there without any tool
+        and with no look just telling it so? Its picture of the table is a past look's (unnamed "thing"s, things
+        moved since): only a look may say a named thing is missing (live 12-15: "Can you pick up the ball next?" ->
+        no call, "I can't see a ball on the table."). The twin's closed menu is its truth: never nudged."""
+        if not getattr(self.tb, "open_menu", False) or any(s.decision.tool for s in turn.steps):
+            return False
+        said = " ".join(turn.said)
+        if not DENIES.search(said):
+            return False
+        last = next((r for r in reversed(self.tb.log) if r.tool not in ("say", "act", "order")), None)
+        looked = last is not None and (last.data or {}).get("look") in LOOK_SAYS_MISSING
+        return not looked
 
     def _who(self) -> str:
         return self.role.words.get("who", "customer").capitalize()
@@ -447,6 +472,12 @@ class Brain:
                     break  # clips twice and still no words: stop, don't loop on decoration
                 continue  # a clip and no words yet: the decider still gets to speak
             if not d.tool:
+                if not nudged and self._denied_unlooked(turn):  # "I don't see a ball" with no look: look, once
+                    nudged = just_nudged = True
+                    _log.info("[brain] the reply says something isn't there (%r) with no look: nudge", turn.said[-1:])
+                    self.msgs.append({"role": "user", "content": "[harness] " + DENY_NUDGE.format(
+                        who=self.role.words.get("who", "customer")) + f"\n{self._state()}"})
+                    continue
                 if not nudged and self._unfinished(turn):  # stopped with the order half done: say so, once
                     nudged = just_nudged = True
                     self.msgs.append({"role": "user", "content": f"[harness] The {self.role.words.get('request', 'order')} isn't finished. Carry on, "

@@ -58,6 +58,31 @@ READBACK_RULE = ("- Each new order is read back to the {who} for you, and nothin
                  "If they correct it, call order again with the whole corrected list.")
 
 
+# With eyes in the loop (TableLive: an open menu, a fresh look per pick) the brain's table is a past look's -- its
+# things unnamed ("thing") until a look names one, and things move -- so it may not deny a named thing from memory: it
+# orders it and the fetch's look says (live 12-15: "Can you pick up the ball next?" -> no call, "I can't see a ball").
+# The twin's closed menu is the table's truth, and the scenario's own rule (say so) stands there (table_bench `missing`).
+MISSING_RULE = "If they name something that isn't on the table, say so"  # configs/scenarios/cleanup.yaml rules
+EYES_MISSING_RULE = ("Your eyes, not your memory, say what's on the table: when they name something, call `order` "
+                     "with it even if your state doesn't show it -- the fetch looks fresh and tells you if it isn't "
+                     "there; only then say so")
+EYES_STATE_NOTE = ("(Known is from your last look: it may be out of date, and 'thing' means not named yet. Anything "
+                   "the {who} names may be there: order it, the fetch looks.)")
+
+
+def use_eyes(brain) -> None:
+    """The brain of a session whose eyes decide what is on the table (TableLive._use_eyes): the scenario's "say so"
+    rule becomes EYES_MISSING_RULE and the state block carries EYES_STATE_NOTE (Brain._state, open menu only)."""
+    who = brain.role.words.get("who", "person")
+    if EYES_MISSING_RULE in brain.system:
+        pass
+    elif MISSING_RULE in brain.system:
+        brain.system = brain.system.replace(MISSING_RULE, EYES_MISSING_RULE)
+    else:  # (a job without that rule: the eyes' rule is added, never lost)
+        brain.system += f"\n- {EYES_MISSING_RULE}."
+    brain.tb.state_note = EYES_STATE_NOTE.format(who=who)
+
+
 def table_brain(meas, persona, skills, decider: Decider, ears: Ears, role: str = "cleanup",
                 readback: bool = False) -> Brain:
     """A Brain for the table job on any backend's skills (twin or robot). `readback`: every new order is read
