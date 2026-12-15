@@ -171,7 +171,9 @@ def test_twin_pick_and_discard_by_voice_without_rendering_goes_by_twin_truth(mon
         return [Decision("Sure.", "order", {"items": "can"}), Decision("", "fetch", {"item": "can"}),
                 Decision("Done.")][min(k, 2)]
 
-    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin")
+    # (the order's read-back -- on by default since b812c71, tested in test_readback -- is off here: the script
+    # has no "yes" turn and the drop check, not the read-back, is what's under test)
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="twin", readback=False)
     bv = BrainVoice(t.brain, progress_after_s=1e9)
     list(bv.stream("Put the can in the bin."))
     bv._worker.join(60)
