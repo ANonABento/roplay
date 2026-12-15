@@ -87,10 +87,7 @@ def test_a_real_run_replays_the_rehearsed_geometry_not_the_name(twin):
     g2 = RehearsedGrip.of(best.options[0], cb)
     again, _ = _only(r, sk, item, g2, y0 + math.pi / 2)
     assert again.seeds[0] is not None
-    # (the same arm shape, up to the redundant arm's null space: solved from the parked arm, not stage 1's batch, it
-    # lands 0.04-0.20 rad off on this box's side grips -- 12-15, both before and after the finger links joined the
-    # fit, which only changed the top-ranked grip; another shape is a joint swung by > CHAIN_JUMP)
-    assert max(abs(again.seeds[0][j] - v) for j, v in best.seeds[0].items()) < 0.25
+    assert max(abs(again.seeds[0][j] - v) for j, v in best.seeds[0].items()) < 0.05
 
 
 def test_geometry_follows_the_item_centre():
