@@ -332,6 +332,9 @@ def _first_grips(scene, item, arm, look="cube_left_1305", prior=None):
     sk = SimSkills(r, stationary=True, allow_torso=False, arms=[arm])
     sk.gp.keepout = _keepout(meas, r)
     sk.gp.prior = prior
+    # these tests rank the hand-made grip families (StanceChooser.choose); since 24f8db64 the grasp search runs first
+    # by default and the families are its fall-back, so pin the families' path (as with $ROPLAY_GRASP_SEARCH=0)
+    sk.gp.search = None
     got = []
     choose = sk.gp.chooser.choose
     sk.gp.chooser.choose = lambda options, *a, **k: (lambda c: (got.append([options[s.option].name for s in c]), c)[1])(
