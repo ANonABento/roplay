@@ -550,6 +550,8 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
             shared = memo.setdefault("ik", {})
             for ik in sk.gp.iks.values():
                 ik._solve_memo, ik._memo_shared = shared, True
+            if getattr(sk.gp, "search", None) is not None:  # ... and the grasp search's batched IK, row by row
+                sk.gp.search.row_memo = memo.setdefault("chain_ik", {})
     gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
                          # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
                          # it, as when the pick lifted it itself)

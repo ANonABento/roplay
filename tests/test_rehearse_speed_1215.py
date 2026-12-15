@@ -87,3 +87,38 @@ def test_the_memo_never_answers_for_another_state_arm_or_holding(twin):
         assert r._solve_key(p, quat, "base", None, (), 300, None, True) != k0
     finally:
         r.m.geom_size[0, 0] -= 1e-6
+
+
+def test_the_batched_ik_row_memo_gives_each_row_its_very_answer(twin, monkeypatch):
+    """ArmChain.ik with a row memo: rows seen before (in another batch, in another order) and new rows solved in a
+    smaller batch give the very numbers the whole batch solved without a memo gives."""
+    from roplay.motion.grasp_search import ArmChain
+
+    m, d = twin
+    ch = ArmChain(m, P, "right", d.qpos)
+    rng = np.random.default_rng(3)
+    n = 40
+    Q0 = ch.project(np.tile(ch.q_now[ch.nt:], (n, 1)) + rng.uniform(-0.4, 0.4, (n, 7)))
+    T = ch.q_now[:ch.nt]
+    Qt = ch.project(Q0 + rng.uniform(-0.3, 0.3, (n, 7)))
+    P_, R_, _ = ch.fk(ch.full(Qt, T))
+    P_ = P_ + rng.uniform(-0.05, 0.05, P_.shape)  # some out of reach
+    monkeypatch.setenv("ROPLAY_IK_MEMO", "0")
+    want = ch.ik(P_, R_, Q0, T, q_pref=ch.q_now[ch.nt:])
+    monkeypatch.setenv("ROPLAY_IK_MEMO", "1")
+    ch.row_memo = {}
+    first = np.arange(0, n, 3)  # a third seen first, in its own batch
+    got1 = ch.ik(P_[first], R_[first], Q0[first], T, q_pref=ch.q_now[ch.nt:])
+    for a, b in zip(got1, want, strict=True):
+        assert np.array_equal(a, b[first])
+    perm = rng.permutation(n)  # then all of them, shuffled: the seen ones from the memo, the rest solved
+    got = ch.ik(P_[perm], R_[perm], Q0[perm], np.tile(T, (n, 1)), q_pref=ch.q_now[ch.nt:])
+    for a, b in zip(got, want, strict=True):
+        assert np.array_equal(a, b[perm])
+    assert len(ch.row_memo) == n
+    # a batch over several torso poses is solved whole (no memo rows used or kept)
+    T2 = np.tile(T, (n, 1))
+    T2[::2] += 0.01
+    before = dict(ch.row_memo)
+    ch.ik(P_, R_, Q0, T2, q_pref=ch.q_now[ch.nt:])
+    assert ch.row_memo == before
