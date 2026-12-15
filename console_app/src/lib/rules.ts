@@ -145,6 +145,16 @@ export function retryWord(label: string): string {
 /** May PAUSE be pressed (something can move)? Otherwise it shows, inert, with why. */
 export const pauseOn = (s: SafetyState) => slotMode(s, 'A') === 'pause'
 
+/** Three buttons in the chrome (user 12-15: "start/pause/resume, stop/reset, end"): STOP and RESET share one place.
+ *  It is RESET (slot B, hold R) only where STOP has nothing to halt -- latched STOPPED, or waiting at START -- and STOP
+ *  (tap, Esc) everywhere else: moving, idle with the gate open, paused, resetting, a session starting, the link lost.
+ *  The keys are unchanged (Esc always STOP when escStops, R always RESET when slotMode B says so). */
+export function stopShowsReset(s: SafetyState): boolean {
+  if (s.lost || s.gate === undefined || s.session.state === 'starting') return false
+  const kind = s.gate ? s.gate[0] : null
+  return (kind === 'stop' || kind === 'start') && slotMode(s, 'B') === 'reset'
+}
+
 /** STOP is never disabled; its words follow the state. */
 export function stopLabel(s: SafetyState): string {
   if (s.lost) return 'LINK LOST'

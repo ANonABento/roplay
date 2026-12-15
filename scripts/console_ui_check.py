@@ -215,11 +215,14 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
 
 # --gates: gate state -> what the chrome must show (rules.ts primaryAction: data-primary, or the PAUSE button live)
 # the safety bar per gate state (rules.ts slotMode; the old A / B / C bar is back in the chrome since 12-15, so there is no
-# single primary button any more): A (Space) / B (R) / C (E), "off" = greyed. No session runs here, so C stays off.
-GATES = [("start", "start/reset/off"), ("open", "pause/off/off"), ("pause", "resume/reset/off"), ("stop", "off/reset/off")]
+# single primary button any more): A (Space) / STOP-or-RESET (Esc / R: one button since 12-15, user "start/pause/resume,
+# stop/reset, end") / C (E), "off" = greyed. No session runs here, so C stays off.
+GATES = [("start", "start/reset/off"), ("open", "pause/stop/off"), ("pause", "resume/stop/off"), ("stop", "off/reset/off")]
 CHROME_STATE = r"""(() => ({
-  primary: ['A', 'B', 'C'].map(k => document.querySelector('.cx-slot[data-slot=' + k + ']')?.dataset.mode || '?').join('/'),
-  stop: !!document.querySelector('.cx-stop')?.offsetParent,
+  primary: [document.querySelector('.cx-slot[data-slot=A]')?.dataset.mode || '?',
+            document.querySelector('.cx-stop')?.offsetParent ? 'stop' : (document.querySelector('.cx-slot[data-slot=B]')?.dataset.mode || '?'),
+            document.querySelector('.cx-slot[data-slot=C]')?.dataset.mode || '?'].join('/'),
+  buttons: document.querySelectorAll('.cx-stop, .cx-slot').length,
   state: document.querySelector('.cx-state b')?.textContent || '',
   toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
   activity: [...document.querySelectorAll('.cx-ev')].map(e => e.textContent).slice(0, 5),
@@ -271,8 +274,8 @@ async def check_gates(port: int, cdp: int, out: str) -> list:
                 set_gate(kind)
                 await asyncio.sleep(1.0)  # the gate loop: 10 Hz with a page open
                 v = await look(f"gate_{kind}_{w}x{h}")
-                ok = v.get("primary") == want and v.get("stop")
-                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: safety bar A/B/C {v.get('primary')} (want {want}), STOP shown, state {v.get('state')!r}")
+                ok = v.get("primary") == want and v.get("buttons") == 3
+                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: safety bar {v.get('primary')} (want {want}), {v.get('buttons')} buttons (want 3), state {v.get('state')!r}")
                 if not ok:
                     problems.append((f"gate_{kind}", f"safety bar {v.get('primary')}, want {want}"))
             set_gate("start")

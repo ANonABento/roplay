@@ -7,7 +7,7 @@ import { onKey } from './lib/safety'
 import './lib/chrome'  // the chrome's keys: Esc = STOP, ` = Activity, G = Start session
 import { useSessionNav } from './lib/sessionNav'
 import { SessionTag, useBodyState } from './ui/TopBar'
-import { Activity, ActivityButton, ArmBadge, ControlChip, HealthChip, FaultLink, OwnerChip, RunningWith, SlotButtons, StateLine, StopButton, Toasts } from './ui/Chrome'
+import { Activity, ActivityButton, ArmBadge, ControlChip, HealthChip, FaultLink, OwnerChip, RunningWith, SlotButtons, StateLine, Toasts } from './ui/Chrome'
 import { FaultDrawer, FaultsChip } from './ui/Faults'
 import './ui/chrome.css'
 import { useFit } from './ui/useFit'
@@ -70,7 +70,7 @@ function Top({ onKeys }: { onKeys: () => void }) {
   useHeaderHeight(hd)
   return <header className="cx" ref={hd}>
     <div className="cx-r1" ref={r1}>
-      <StopButton /><SlotButtons /><FaultLink />
+      <SlotButtons /><FaultLink />
       <span className="cx-sep" />
       <StateLine />
       <FaultsChip /><HealthChip /><OwnerChip /><ControlChip /><ArmBadge />

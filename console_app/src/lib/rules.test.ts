@@ -229,3 +229,21 @@ describe('STOP and Esc', () => {
     expect(escStops(S(['stop', 'x']))).toBe(false)
   })
 })
+
+import { stopShowsReset } from './rules'
+describe('STOP and RESET share one button (user 12-15: start/pause/resume, stop/reset, end)', () => {
+  it('is RESET only where STOP has nothing to halt: latched STOPPED or waiting at START', () => {
+    expect(stopShowsReset(S(['stop', 'x']))).toBe(true)
+    expect(stopShowsReset(S(['start', 'x']))).toBe(true)
+  })
+  it('is STOP whenever something moves or may move', () => {
+    expect(stopShowsReset(S(null, { live: true }))).toBe(false)  // gate open
+    expect(stopShowsReset(S(['pause', 'x'], { live: true }))).toBe(false)  // paused task
+    expect(stopShowsReset(S(['start', 'x'], { live: true, busy: null, homing: 'reset' }))).toBe(false)  // resetting
+    expect(stopShowsReset(S(['start', 'x'], { live: true, state: 'starting' }))).toBe(false)  // a session starting
+  })
+  it('is STOP when the link is lost or the gate unheard', () => {
+    expect(stopShowsReset({ ...S(['stop', 'x']), lost: true })).toBe(false)
+    expect(stopShowsReset(S(undefined))).toBe(false)
+  })
+})

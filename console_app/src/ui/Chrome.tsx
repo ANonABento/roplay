@@ -9,8 +9,8 @@ import * as Popover from '@radix-ui/react-popover'
 import { useShallow } from 'zustand/react/shallow'
 import { get, go, goTo, useStore, type State } from '../lib/store'
 import { send } from '../lib/link'
-import { buttonTitle, cancelHold, press, SLOTS, stateLine } from '../lib/safety'
-import { slotButton, stopLabel, type Slot } from '../lib/rules'
+import { buttonTitle, cancelHold, press, stateLine } from '../lib/safety'
+import { slotButton, stopLabel, stopShowsReset, type Slot } from '../lib/rules'
 import { chromeState, robotFault, toggleDrawer, toggleFaults } from '../lib/chrome'
 import { statusItems, worst, type Item } from '../lib/status'
 import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toasts, type Ev, type EventKind, type Fix } from '../lib/events'
@@ -61,9 +61,15 @@ export function SlotButton({ slot }: { slot: Slot }) {
     <span className="cx-fill" /><span className="cx-t">{b.label}</span><kbd>{b.key}</kbd></button>
 }
 
-/** The old safety bar (user 12-15): A (Space) START / GO / PAUSE / RESUME, B (R) RESET, C (E) END SESSION / STOP. */
+/** STOP and RESET in one place (user 12-15): RESET (hold R) when latched STOPPED or waiting at START, else the red STOP. */
+export function StopResetButton() {
+  useSafety()
+  return stopShowsReset(chromeState()) ? <SlotButton slot="B" /> : <StopButton />
+}
+
+/** The safety bar (user 12-15): START / GO / PAUSE / RESUME (Space), STOP / RESET (Esc / R), END SESSION (E). */
 export function SlotButtons() {
-  return <>{SLOTS.map(s => <SlotButton key={s} slot={s} />)}</>
+  return <><SlotButton slot="A" /><StopResetButton /><SlotButton slot="C" /></>
 }
 
 /** While the robot reports a fault: a small link to the fault list and its guided clear (nothing moves). Was the
