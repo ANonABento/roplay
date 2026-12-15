@@ -42,6 +42,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import hashlib
 import math
 import os
 import re
@@ -152,6 +153,13 @@ LIMIT_MARGIN = 0.08  # rad
 
 
 IK_WORK = [0, 0]  # batched IK (row-iterations, iterations) since import: a machine-independent measure of stage 1's work
+ROW_MEMO = 200_000  # rows a look's batched-IK memo keeps (ArmChain.ik; cleared when full)
+
+
+def row_memo_on() -> bool:
+    """ArmChain.ik answers rows it solved before on this look from its memo (default on; $ROPLAY_IK_MEMO=0: off, as
+    for the arm IK's memo)."""
+    return os.environ.get("ROPLAY_IK_MEMO", "1") != "0"
 
 
 def enabled() -> bool:
@@ -409,10 +417,61 @@ class ArmChain:
         X = np.linalg.solve(Je @ np.transpose(Je, (0, 2, 1)) + IK_DAMP ** 2 * np.eye(3)[None], err[:, :, None])
         return np.einsum("nji,nj->ni", Je, X[:, :, 0])
 
+    row_memo: Optional[Dict] = None  # rows solved before (roplay.sim.rehearse: one per look, the tries share it)
+
     def ik(self, P: np.ndarray, R: np.ndarray, Qa0: np.ndarray, torso: np.ndarray, iters: int = IK_ITERS,
            q_pref: Optional[np.ndarray] = None, elbow: bool = True):
         """Batched damped-least-squares IK for TCP targets (base_link frame), arm joints only. Returns
-        (Qa (N, 7), position error (N,), rotation error (N,))."""
+        (Qa (N, 7), position error (N,), rotation error (N,)).
+
+        Each row is its own solve (its own live mask, stall check and step; every product is per row), so with one
+        torso pose for the whole batch a row's answer is a function of the row alone: rows `row_memo` has seen (the
+        same target, start, torso, preferred shape, iterations, on this chain) are its very answers, the rest are
+        solved as one batch. A batch over several torso poses (a lean) is solved whole as ever: which rows are still
+        live there decides whether the chain's root is broadcast or rounded per pose."""
+        memo = self.row_memo
+        N = len(Qa0)
+        if memo is None or not N or not row_memo_on() or (np.ndim(torso) == 2 and not np.all(torso == torso[0])):
+            return self._ik(P, R, Qa0, torso, iters, q_pref, elbow)
+        T = np.asarray(torso[0] if np.ndim(torso) == 2 else torso, float)
+        pref = np.zeros((N, 0)) if q_pref is None else np.broadcast_to(np.asarray(q_pref, float), (N, len(self.arm_joints)))
+        rows = np.ascontiguousarray(np.concatenate([np.asarray(P, float).reshape(N, -1), np.asarray(R, float).reshape(N, -1),
+                                                    np.asarray(Qa0, float).reshape(N, -1), pref], 1))
+        head = self._row_ident() + repr((int(iters), q_pref is None, bool(elbow))).encode() + T.tobytes()
+        keys = [head + rows[i].tobytes() for i in range(N)]
+        got = [memo.get(k) for k in keys]
+        miss = [i for i, g in enumerate(got) if g is None]
+        Q = np.empty((N, len(self.arm_joints)))
+        pe, re = np.empty(N), np.empty(N)
+        for i, g in enumerate(got):
+            if g is not None:
+                Q[i], pe[i], re[i] = g
+        if miss:
+            mi = np.array(miss, int)
+            Qm, pem, rem = self._ik(P[mi], R[mi], Qa0[mi], torso[mi] if np.ndim(torso) == 2 else torso, iters,
+                                    None if q_pref is None else pref[mi], elbow)
+            Q[mi], pe[mi], re[mi] = Qm, pem, rem
+            if len(memo) + len(miss) > ROW_MEMO:
+                memo.clear()
+            for j, i in enumerate(miss):
+                memo[keys[i]] = (Qm[j].copy(), float(pem[j]), float(rem[j]))
+        return Q, pe, re
+
+    def _row_ident(self) -> bytes:
+        """The chain's make-up (its kinematics, safe ranges and wrist rules): a row memo's key starts with it."""
+        got = self.__dict__.get("_ident")
+        if got is None:
+            parts = [repr((self.arm, self.names, self.nt, self.rules)).encode(), self.site_pos.tobytes(),
+                     self.site_rot.tobytes(), self.lo.tobytes(), self.hi.tobytes()]
+            for pos, rot, js in self.steps:
+                parts += [pos.tobytes(), rot.tobytes()] + [repr(ji).encode() + ax.tobytes() + anc.tobytes()
+                                                           for ji, ax, anc in js]
+            got = self._ident = hashlib.sha1(b"|".join(parts)).digest()
+        return got
+
+    def _ik(self, P: np.ndarray, R: np.ndarray, Qa0: np.ndarray, torso: np.ndarray, iters: int = IK_ITERS,
+            q_pref: Optional[np.ndarray] = None, elbow: bool = True):
+        """ik's batch solve (no memo)."""
         from roplay.motion.ik import POS_TOL, ROT_TOL
 
         Qa = self.project(np.array(Qa0, float))
@@ -947,6 +1006,7 @@ class GraspSearch:
         ch = self._chains.get(key)
         if ch is None:
             ch = self._chains[key] = ArmChain(self.gp.m, self.gp.profile, arm, qpos)
+            ch.row_memo = getattr(self, "row_memo", None)  # (roplay.sim.rehearse: the look's, shared by its tries)
         else:
             adr = {n: int(ch.m.jnt_qposadr[ch.m.joint(n).id]) for n in ch.names}
             ch.q_now = np.array([qpos[adr[n]] for n in ch.names], float)

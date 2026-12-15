@@ -750,6 +750,9 @@ def _free_ik(ik):
         from roplay.motion.ik import ArmIK
 
         f = ik._free_twin = ArmIK(ik.profile, ik.m, ik.arm, collisions=False, torso=ik.torso)
+    shared = ik.__dict__.get("_solve_memo")
+    if shared is not None and f.__dict__.get("_solve_memo") is not shared and getattr(ik, "_memo_shared", False):
+        f._solve_memo, f._memo_shared = shared, True  # (a look's shared IK memo: its own make-up is in the key)
     return f
 
 
@@ -1921,6 +1924,8 @@ class GrabPlanner:
             self._tiks[cand.arm] = ArmIK(self.profile, self.m, cand.arm, torso=ch.torso_joints)
         tik, ik = self._tiks[cand.arm], self.iks[cand.arm]
         tik.held = ik.held
+        if getattr(ik, "_memo_shared", False):  # (a look's shared IK memo: its own make-up is in the key)
+            tik._solve_memo, tik._memo_shared = ik._solve_memo, True
         m = tik.m
         q2 = np.array(qpos, float)
         set_gripper(m, q2, self.profile, self.profile.arms[cand.arm].end_effector, grip)
