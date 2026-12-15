@@ -159,3 +159,15 @@ def test_landmark_cmd_through_the_lane_makes_places(tmp_path):
     layer = semantic_layer(tmp_path, "m2")
     assert {o["id"]: o["status"] for o in layer["landmarks"]} == {"lm1": "accepted", "lm2": "rejected"}
     assert landmark_cmd(None, pm, "accept", "lm1")[0] == "refused"  # no map folder: never answered
+
+
+def test_accepted_table_place_is_the_reachable_face():
+    """A shelf against a wall: its suggestion stands on the room side; the accepted place 'shelf' is that spot."""
+    st = LandmarkStore("m3")
+    s = Suggestion(0, "shelf", 7.0, 2.25, -math.pi / 2, 0.4, 1.2, (7.0, 2.25 - 0.2 - 0.46, math.pi / 2), 9, 0, 1.2)
+    o = st.update([s])[0]
+    pm = PlaceMap("m3")
+    st.accept(o["id"], pm)
+    p = pm.resolve("shelf")
+    assert p.pose == pytest.approx((7.0, 1.59, math.pi / 2), abs=1e-3)  # (the store keeps mm / 1e-4 rad)
+    assert p.table().depth == pytest.approx(0.4) and p.table().length == pytest.approx(1.2)

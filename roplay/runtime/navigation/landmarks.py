@@ -374,6 +374,16 @@ class LandmarkRig:
 SUGGESTED, ACCEPTED, REJECTED = "suggested", "accepted", "rejected"
 
 
+def facing_box(o: Dict) -> TableBox:
+    """A stored suggestion's footprint as a TableBox whose near face is the side its stand spot faces (the side the
+    base can stand at: `stand_spot`), so the place's own name ('the shelf') is that spot, not one against a wall."""
+    face = float(o["stand"][2])
+    turn = wrap(face - float(o["yaw"]))
+    across = abs(abs(turn) - math.pi / 2) < math.pi / 4  # the stand faces a long side: depth and length swap
+    dep, ln = (o["length"], o["depth"]) if across else (o["depth"], o["length"])
+    return TableBox(float(o["x"]), float(o["y"]), face, float(dep), float(ln))
+
+
 class LandmarkStore:
     """Suggested places per map (`<root>/<map_id>/landmarks.json`): their status (suggested / accepted / rejected),
     the name the operator gave. Accepting one makes places (`PlaceMap.add_table` for table-like ones, so the dock can
@@ -422,7 +432,7 @@ class LandmarkStore:
             return None
         o["name"] = tidy(name or o["name"]) or o["name"]
         if o["label"] in TABLE_LIKE:
-            places.add_table(o["name"], TableBox(o["x"], o["y"], o["yaw"], o["depth"], o["length"]))
+            places.add_table(o["name"], facing_box(o))
         else:
             places.teach(o["name"], tuple(o["stand"]), kind="landmark")
         o["status"] = ACCEPTED
