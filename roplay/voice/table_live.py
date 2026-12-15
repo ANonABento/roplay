@@ -309,6 +309,10 @@ class TableLive:
         # for every item while the session is idle; None: off (start_ready turns it on)
         self.ready = None
         self.heard_words: List[str] = []  # the words the person named items by this session (newest first)
+        # the real gesture player (roplay.voice.table_gestures: wave / nod / bow by voice); None: the persona's clips
+        self.gestures = None  # roplay.runtime.g2.real_gestures.RealGestures
+        self.gesture_pre = None  # its pre-rehearsal thread (roplay.social.gesture_seam.PreRehearse)
+        self._tools_in = 0  # tools running now (the brain's turn): a gesture's pre-rehearsal stays out of their way
         rb = getattr(tb, "readback", None)
         if rb is not None:  # the read-back checks the ordered words with the eyes, and offers the table's words
             rb.seen = self.readback_seen
@@ -345,13 +349,15 @@ class TableLive:
     # -- building --------------------------------------------------------------------------------
     @classmethod
     def open(cls, scene_path: str, persona, decider, arm: str = "twin", arms=("right",), eyes=None,
-             readback: Optional[bool] = None) -> "TableLive":
+             readback: Optional[bool] = None, skill_set=None) -> "TableLive":
         """`arm`: "twin" (a simulated robot on the measured table; anywhere) or "real" (the Thor:
         the GDK, the motion gate open -- console START -- and every pick rehearsed in a twin first).
         `eyes`: None (the scene as opened), "local" (eyes_scene.py --local: the Thor), "twin"
         (TwinEyes on the twin's table), or a looker (look(phrase) -> LookResult, cancel()). With
         eyes the real arm needs no fresh look to open: every pick takes its own. `readback`: read every new
-        order back and wait for a yes (None: $ROPLAY_READBACK, on by default)."""
+        order back and wait for a yes (None: $ROPLAY_READBACK, on by default). `skill_set`: the persona x scenario
+        skill set (roplay.skillsets.SessionSet): on the real arm `act` plays the cleared gestures it allows through
+        the real gesture player (roplay.voice.table_gestures; None: every cleared one)."""
         from roplay.orchestrator.reflex import Ears
         from roplay.orchestrator.table_job import table_brain
         from roplay.sim.skills import SimSkills
@@ -430,6 +436,8 @@ class TableLive:
         from roplay.voice.sight_live import attach as attach_sight
 
         t.sight = attach_sight(t, arm)  # sight turns: OFF here unless $ROPLAY_SIGHT=1 (configs/social/sight.yaml)
+        if arm == "real":  # wave / nod / bow by voice, rehearsed in the latest look and played by the real player
+            t.attach_gestures(skill_set)
         return t
 
     # -- ready plans: a rehearsed pick waiting for every item while idle (roplay.runtime.g2.ready_plans) -------------------
@@ -541,6 +549,9 @@ class TableLive:
         self.eyes = eyes
         self.out["eyes"] = type(eyes).__name__
         self.brain.tb.open_menu = True
+        from roplay.orchestrator.table_job import use_eyes
+
+        use_eyes(self.brain)  # the brain's table is a past look's: a named thing is ordered and looked for, not denied
         # the menu is open and empty until a look: the object library's everyday names are what the person will
         # most likely say first ("put the can in the bin"; VO-09: nothing was boosted at the start)
         for w in library_words():
@@ -564,9 +575,11 @@ class TableLive:
             r.enter(f"tool {name}")
             if name not in STILL_TOOLS:  # the arm may move: no background rehearsal beside it
                 r.cancel(f"{name} may move the arm")
+        self._tools_in = getattr(self, "_tools_in", 0) + 1  # (getattr: sessions built without __init__ in tests)
         try:
             return self._on_motion(self._call_guarded, name, args)
         finally:
+            self._tools_in -= 1
             if r is not None:
                 r.exit()
             if not self._closed:
@@ -603,6 +616,10 @@ class TableLive:
                             f"{self.brain.role.words.get('who', 'person')} a staff member has to reset you.")
             self.brain.tb.log.append(r)
             return r
+        if (why := self._one_mover(name, args)) is not None:  # a gesture and a pick never move the robot together
+            r = Receipt(tool=name, args=dict(args or {}), status="refused", say=why, data={"why": "one mover"})
+            self.brain.tb.log.append(r)
+            return r
         rb = getattr(self.brain.tb, "readback", None)
         if rb is not None and (why := rb.block(name, self.brain.role.words.get("who", "person"))):
             # no yes to the read-back yet: no look, no motion
@@ -637,6 +654,51 @@ class TableLive:
                     say=f"Not started: {why}. Nothing moved. Tell the {who} that; don't try again until it's done.")
         self.brain.tb.log.append(r)
         return r
+
+    # -- gestures beside the table job (roplay.voice.table_gestures) ----------------------------------
+    def attach_gestures(self, skill_set=None, player=None, registry_dir=None, cfg=None) -> Dict[str, Any]:
+        """The real gesture player for `act` (wave / nod / bow by voice): roplay.voice.table_gestures.attach."""
+        from roplay.voice import table_gestures
+
+        return table_gestures.attach(self, skill_set=skill_set, player=player, registry_dir=registry_dir, cfg=cfg)
+
+    def gesture_scene(self):
+        """The space a gesture is rehearsed in: the session's latest real look -- the look the last pick adopted
+        (`_adopt` sets self.meas), else the measured table the session opened on (the console's capture). Never a
+        made-up empty table: the brain's own empty menu (open menu) is not this."""
+        return self.meas
+
+    def gesture_busy(self) -> bool:
+        """Must a gesture's pre-rehearsal (a twin run in the background) wait: a tool running (a pick rehearses on
+        the same CPU), the arm or a gesture moving, a look in flight, the session ending or the arm out of service."""
+        return bool(self._closed or self.down or getattr(self, "_tools_in", 0) or getattr(self.skills, "activity", "")
+                    or self._eyes_lock.locked())
+
+    def _one_mover(self, name: str, args) -> Optional[str]:
+        """One mover (with the gesture player attached): why `name` may not start now, else None.
+        - a gesture is playing (the skills' activity "gesture:<name>", set by RealGestures for as long as it moves):
+          nothing else that moves or looks starts -- only order / say / recall, which move nothing;
+        - `act` while anything else moves (the skills' activity: a pick's stage) is refused (RealGestures would
+          play a head gesture beside a pick; the table session never does), and with something in the hand only a
+          gesture that moves no arm or torso plays (a wave would swing the held item).
+        Turns are one at a time and every tool runs on the one motion thread (`_on_motion`), so this is the second
+        line: it holds for a call from any other thread too."""
+        if getattr(self, "gestures", None) is None:
+            return None
+        act = str(getattr(self.skills, "activity", "") or "")
+        if act.startswith("gesture:") and name not in ("order", "say", "recall"):
+            return (f"Not started: a gesture is playing ({act.split(':', 1)[1]}); one thing moves at a time. "
+                    f"Nothing else moved.")
+        if name != "act":
+            return None
+        clip = str((args or {}).get("clip", "") or "")
+        if act:
+            return f"Not now: the arm is busy ({act}); one thing moves at a time. Nothing moved."
+        held = self.brain.tb.world.holding or getattr(getattr(self.skills, "held", None), "item", None)
+        parts = set((self.gestures.gestures or {}).get(clip, ()))
+        if held and parts - {"head"}:
+            return (f"Not now: I'm holding {held} -- a {clip} would swing it. Finish with it first. Nothing moved.")
+        return None
 
     def _refuse_stale(self, name: str, args, why: str):
         from roplay.storage.schemas import Receipt
@@ -1872,6 +1934,13 @@ class TableLive:
         if ready is not None:  # the background loop first: nothing of it may run beside the way home
             ready.stop()
             self.out["ready_plans"] = dict(self.out.get("ready_plans") or {}, **ready.summary())
+        pre = getattr(self, "gesture_pre", None)
+        if pre is not None:  # no gesture rehearsal after the session (roplay.voice.table_gestures)
+            pre.stop()
+            self.out["gestures_prerehearsed"] = pre.done
+        rg = getattr(self, "gestures", None)
+        if rg is not None and isinstance(getattr(rg, "log", None), list):
+            self.out["gesture_requests"] = rg.log
         if getattr(self, "sight", None) is not None:
             self.sight.stop()  # no sight turn after the session (roplay.voice.sight_live)
         eyes = getattr(self, "eyes", None)

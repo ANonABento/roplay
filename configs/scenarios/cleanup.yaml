@@ -37,10 +37,12 @@ job:
   # added from the scene and the job (roplay.voice.vocab.job_words).
   vocab: []
   hotwords: [put, put it in the bin, clear the table]
-# Skill set (plan console_redesign_1213 f8, M6b): this job's own tools and places; no gesture until one is added here
-# (roplay.skillsets). Enforced in the social session today; the table / counter / rally sessions take it later.
+# Skill set (plan console_redesign_1213 f8, M6b): this job's own tools and places, and the session gestures (demo 1,
+# 12-15: "nod, wave (vendor wave), bow" by voice beside the picks). On the real arm `act` offers the gestures cleared
+# for the robot that this set (and the persona's) allows, played by the real gesture player (roplay.voice.table_gestures:
+# rehearsed in the session's latest look, never while a pick moves); the twin arm keeps the persona's clips.
 skills:
-  allow: ["tool:*", "place:*"]
+  allow: ["tool:*", "place:*", "gesture:wave", "gesture:nod", "gesture:bow"]
 options:
   brain: tools
   arm: twin                                  # Go live's default; Setup picks twin / real

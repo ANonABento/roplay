@@ -445,6 +445,16 @@ class RehearsedSkills(SimSkills):
             return (float(it.x), float(it.y))
         return (float(it.pos[0]), float(it.pos[1])) if getattr(it, "pos", None) is not None else None
 
+    def act(self, clip: str) -> Receipt:
+        """A body clip on the real robot: nothing here plays one (the twin's SimSkills.act only records it). Only the
+        real gesture player (roplay.runtime.g2.real_gestures, which wraps these skills) moves the robot for a
+        gesture; any clip that reaches here is refused, so the brain never claims a gesture it didn't make (live
+        12-15: act(open_hand_present) came back "done in 0.0 s" and the robot said "I just showed you my hand",
+        nothing moved)."""
+        t0 = self.r.now()
+        return self._rc("act", "refused", f"Nothing moved: {clip} isn't a gesture this robot can play. Don't say you "
+                                          f"did it.", t0, data={"why": "no player for this clip"})
+
     def go_to(self, place: str) -> Receipt:
         """The robot stands still (demo 1): going to where it already is is done at once; anywhere
         else is refused as a receipt. RealG2 raises on any drive (a safety stop), and the brain

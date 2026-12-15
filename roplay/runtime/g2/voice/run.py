@@ -632,15 +632,23 @@ def _build_brain(args, prof, face, ending=None):
                     os.environ["ROPLAY_READY_PLANS"] = "1" if args.ready_plans == "on" else "0"
                 if args.speed == "operator":  # read once when the arm is made (speed_policy.operator_only: loud)
                     os.environ["ROPLAY_OPERATOR_ONLY"] = "1"
+                from roplay import skillsets
+
+                # (the persona x scenario skill set: on the real arm `act` offers the cleared gestures it allows --
+                # configs/scenarios/cleanup.yaml wave, nod, bow -- played by the real gesture player)
+                ss = skillsets.for_session(args.persona, "cleanup", os.environ.get("ROPLAY_DATA", "/data/roplay"),
+                                           args.skill_set)
                 table = TableLive.open(args.table_scene, prof or args.persona, dec, arm=args.arm,
                                        arms=("left", "right") if args.arms == "both" else (args.arms,),
-                                       eyes=None if eyes == "off" else eyes)
+                                       eyes=None if eyes == "off" else eyes, skill_set=ss)
             except Exception as e:  # noqa: BLE001 -- gate closed, no GDK, bad scene: don't start talking
                 logging.getLogger("roplay.voice").error("[voice] arm     not started: %s", e)
                 step("arm", f"{type(e).__name__}: {e}")
                 sys.exit(1)
             table.models = session_models(args)  # into its session record (a4/*_live_*.json)
-            step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else ""))
+            g = (getattr(table, "out", None) or {}).get("gestures")
+            step("arm", None, f"{args.arm} arm up" + (" (GDK connected)" if args.arm == "real" else "")
+                 + (f"; gestures ({g['kind']}): {', '.join(g['names']) or 'none: ' + g['why']}" if g else ""))
             pf = (getattr(table, "out", None) or {}).get("preflight")
             if pf is not None:  # B3's motion preflight (S6), run as the real arm came up: its warnings, shown
                 w = pf.get("warnings") or []
