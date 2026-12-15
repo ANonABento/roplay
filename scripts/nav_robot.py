@@ -41,6 +41,7 @@ sys.path.insert(0, str(ROOT))
 
 from roplay.runtime.navigation import real_nav  # noqa: E402
 from roplay.runtime.navigation.vendor_nav import LOC_OK  # noqa: E402
+from roplay.runtime.navigation.watch import stopping_distance  # noqa: E402
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_RESUME, PED_STOP, SMART_TIMEOUT_S,  # noqa: E402
                                                    VENDOR_BRAKE, Limits)
 
