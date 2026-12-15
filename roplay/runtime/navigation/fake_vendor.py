@@ -66,6 +66,7 @@ WALL_STEP = 0.05  # m between wall points
 WALL_HEIGHTS = (0.15, 0.35, 0.55)  # m over the floor: three rings in the watch's band (lidar.OBSTACLE_BAND)
 FOOTPRINT = (0.40, 0.39, 0.33)  # m front, back, side (watch.FOOTPRINT)
 BASE_Z = 0.067  # m, base_link over the floor in the twin model (tests/test_navigation.py)
+LIDAR_PERIOD_S = 0.1  # s, a Mid-360 sweep (profile lidars.rate_hz 10)
 GRID = dict(origin=(-10.0, -10.0), resolution=0.05, width=400, height=400)  # the 12-08 map's origin (agibot_self_answers C1)
 ODOM_ORIGIN: Pose = (0.7, -1.3, 2.0)  # the odom frame in the world: anything but the identity (twin_hw.ODOM_ORIGIN)
 
@@ -134,6 +135,11 @@ class FakeWorld:
         self.force_collision = False  # the vendor's own check sees something our LiDAR watch doesn't (low, glass)
         self.park_roll = PARK_ROLL
         self.obstacles: List[Box] = []
+        # a world to sense instead of the square room (house_twin.HouseSim: ray-cast LiDAR with occlusion, its solids'
+        # outlines for the vendor's own collision check); None: the room's walls and `obstacles` as before
+        self.scene = None
+        self._sweeps: Dict[str, Tuple[float, np.ndarray]] = {}
+        self._outline: Optional[np.ndarray] = None
         self.calls: List[Tuple[float, str]] = []
         self.call_wall: List[Tuple[float, str]] = []
         self.walls = self._walls(start)
@@ -207,9 +213,11 @@ class FakeWorld:
         """How far the footprint can slide along `direction` (base frame) before touching an obstacle box."""
         from roplay.runtime.navigation.watch import travel_to_contact
 
-        if not self.obstacles or math.hypot(*direction) < 1e-9:
+        if (not self.obstacles and self.scene is None) or math.hypot(*direction) < 1e-9:
             return math.inf
-        P = np.vstack([b.points(0.05) for b in self.obstacles])
+        if self.scene is not None and self._outline is None:
+            self._outline = self.scene.house.outline()
+        P = np.vstack([b.points(0.05) for b in self.obstacles] + ([self._outline] if self.scene is not None else []))
         x, y, th = self.true
         c, s = math.cos(th), math.sin(th)
         dx, dy = P[:, 0] - x, P[:, 1] - y
@@ -416,6 +424,9 @@ class FakeWorld:
                     if not w._still():
                         raise RuntimeError("StartMapping failed: not standing still")
                     w.slam_state, w._mapping_from = 1, w.true
+                    # while mapping the pose is in the new map's frame (its origin where mapping started) and SLAM
+                    # tracks it (GUESS: agibot_self_answers C4; the runbook's explore row checks it)
+                    w.map_origin, w.localised = w.true, True
 
             def stop_mapping(self):
                 w._call("stop_mapping")
@@ -464,6 +475,10 @@ class FakeWorld:
             def get_latest_pointcloud(self, kind, timeout_ms):
                 w._call("get_latest_pointcloud")
                 name = "lidar_front" if kind == 0 else "lidar_rear"
+                if w.scene is not None:
+                    pts = w.scene_sweep(name)
+                    return NS(point_step=22, data=cloud_bytes(pts), timestamp_ns=int(w.clock() * 1e9), width=len(pts),
+                              height=1)
                 with w.lock:
                     pts = w._base_points()
                     stamp = int(w.t * 1e9)
@@ -481,6 +496,16 @@ class FakeWorld:
 
             self._profile = load_profile("agibot_g2_omnipicker")
         return self._profile
+
+    def scene_sweep(self, name: str) -> np.ndarray:
+        """The scene's newest sweep of `name` (sensor frame): cast again once per LIDAR_PERIOD_S of sim time."""
+        with self.lock:
+            t, true = self.t, self.true
+        got = self._sweeps.get(name)
+        if got is None or t - got[0] >= LIDAR_PERIOD_S:
+            got = (t, self.scene.lidar(true, name, BASE_Z))
+            self._sweeps[name] = got
+        return got[1]
 
     def sensor_points(self, base_pts: np.ndarray, name: str) -> np.ndarray:
         """Base-frame points (z over the floor) -> the sensor's own frame, the half it sees (front / rear)."""

@@ -1,0 +1,476 @@
+"""Landmarks while mapping and driving: one head RGB-D look every LOOK_EVERY_M or after a turn, the open-vocabulary
+detector's masks lifted into the map by depth and the map pose, merged across looks, and offered as **suggested
+places** (a stand spot + facing) the operator accepts, renames or rejects on the console's Places page. A suggestion
+is never a drive target until accepted (user 12-15).
+
+    rig = LandmarkRig(grab, TwinDetector(...), memory=ObjectMemory(...))
+    rig.attach(explorer, driver)        # looks scheduled from the explorer's pose feed, on the rig's own thread
+    rig.lmap.suggestions(grid)          # [Suggestion]: label, centre, size, yaw, stand pose, evidence
+
+**Speed first.** The look never slows the drive: the frame is grabbed and processed on the rig's worker thread, one
+look in flight at most (a look due while one runs waits for it: never queued up), lifted with the pose read at the
+grab. On the Thor a look is the detector's GPU time (detect.py: ~0.8 s encode + ~0.1 s a word); `gpu_share()` reports
+what the looks took against the drive time.
+
+**Lifting** (`lift`): the mask eroded ERODE_PX (edge pixels jump to the background), its depth pixels within
+LIFT_RANGE, camera -> base (the head's pose in the base frame: FK on the robot, `HeadView.cam_in_base` in the twin) ->
+map (the pose at the grab); the floor (under FLOOR_CUT) is cut. A sighting is its footprint cells (FOOT_RES) + height.
+
+**Merging** (`LandmarkMap.add_look`): a sighting joins the entry of its label whose footprint it overlaps (or whose
+centre is within MERGE_GAP of its own footprint), else starts one. Each entry counts the looks that saw it (`hits`)
+and the looks that should have and didn't (`misses`: its centre in the frame, in range, not hidden behind something
+nearer in the depth image). A suggestion needs MIN_HITS hits and a hit ratio of MIN_RATIO: a detector's one-off
+mistake isn't offered, and a consistent confusion seen from several sides tends to be outvoted by its misses.
+
+**Its place** (`Suggestion.stand`): table-like things (tables, counters, shelves, bins) get the face of their
+footprint rectangle (`places.table_spots`, STANDOFF back, facing it) whose stand spot the base fits on in the
+explored grid, the one nearest where the robot looked from; a door gets a spot DOOR_STANDOFF before it, facing through.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+import threading
+import time
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+from scipy import ndimage
+
+from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Detection
+from roplay.runtime.navigation.places import STANDOFF, PlaceMap, Pose, TableBox, table_spots, tidy, wrap
+
+LOOK_EVERY_M = 1.5  # m driven between two looks (twin landmark bench: 1.5 / 2.5 / 3.5 compared, results/nav_twin)
+LOOK_TURN = math.radians(60)  # rad turned since the last look: a look (a new direction seen)
+LOOK_PITCH = -0.1  # head pitch for the looks (social greeting.GAZE_PITCH: the camera 18 deg down, sees a table top
+#                    from 1.5 m to ~5 m and a door frame's head at 3 m)
+ERODE_PX = 2  # px off a mask's edge before lifting (objects.py does the same)
+LIFT_RANGE = 6.0  # m: depth pixels nearer than this are lifted (the head depth's useful range for big things)
+LIFT_STRIDE = 2  # px: every 2nd pixel each way (a 640 x 400 look: plenty for a footprint at FOOT_RES)
+FLOOR_CUT = 0.04  # m over the floor: lower points are the floor around a thing, not it
+FOOT_RES = 0.05  # m per footprint cell (the occupancy grid's)
+MIN_POINTS = 30  # lifted points for a sighting (fewer: a sliver, a far edge)
+MERGE_GAP = 0.35  # m between a sighting's footprint and an entry's centre to merge (a look sees part of a 2.7 m table)
+CELL_KEEP = 0.25  # a footprint cell kept in the estimate when seen in at least this fraction of the entry's hits
+MIN_HITS = 2  # looks that saw it before it is suggested
+MIN_RATIO = 0.5  # hits / (hits + misses) to be suggested
+EXPECT_RANGE = 4.5  # m: a landmark's centre nearer than this, in frame and not hidden, should have been seen
+HIDDEN_TOL = 0.4  # m: the depth at its centre's pixel shorter than its distance by more than this (+ half its short
+#                   side: its own front face) = hidden behind something else
+FRAME_MARGIN_PX = 30  # px inside the image edge for "in frame"
+DOOR_STANDOFF = 0.80  # m before a doorway's centre (the base fits square in front of it, its front 0.4 m clear)
+TABLE_LIKE = ("ping pong table", "table", "counter", "shelf", "bin")
+PP_SIZE = (1.525, 2.74)  # ITTF depth x length: a ping pong table's footprint snaps to it (table_eyes.PP_*)
+
+
+@dataclass
+class Sighting:
+    label: str
+    cells: np.ndarray  # (K, 2) int footprint cells at FOOT_RES (map frame)
+    zmax: float
+    score: float
+    t: float
+    look_xy: Tuple[float, float]
+    kind: str = "landmark"
+    centre: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # map x, y and the median height (items)
+
+
+def lift(view, det: Detection, pose: Pose, t: float = 0.0) -> Optional[Sighting]:
+    """A detection's mask -> map-frame footprint cells, with the base at `pose` (map) when the frame was taken."""
+    m = det.mask
+    er = ERODE_PX if det.kind == "landmark" else 1
+    if er:
+        m2 = ndimage.binary_erosion(m, iterations=er)
+        m = m2 if m2.sum() >= MIN_POINTS // 4 else m
+    stride = LIFT_STRIDE if det.kind == "landmark" else 1
+    pc = view.points_cam(m, stride, LIFT_RANGE)
+    pos, R = view.cam_in_base()
+    pb = pc @ R.T + pos
+    pb = pb[pb[:, 2] > FLOOR_CUT]
+    need = MIN_POINTS if det.kind == "landmark" else 4
+    if len(pb) < need:
+        return None
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    xy = np.c_[pose[0] + c * pb[:, 0] - s * pb[:, 1], pose[1] + s * pb[:, 0] + c * pb[:, 1]]
+    cells = np.unique(np.floor(xy / FOOT_RES).astype(np.int64), axis=0)
+    med = np.median(xy, axis=0)
+    return Sighting(det.label, cells, float(np.quantile(pb[:, 2], 0.98)), det.score, t, (pose[0], pose[1]), det.kind,
+                    (float(med[0]), float(med[1]), float(np.median(pb[:, 2]))))
+
+
+@dataclass
+class Entry:
+    """One landmark as the looks built it."""
+    eid: int
+    label: str
+    counts: Dict[Tuple[int, int], int] = field(default_factory=dict)  # footprint cell -> looks that saw it
+    hits: int = 0
+    misses: int = 0
+    zmax: float = 0.0
+    score: float = 0.0
+    looks_from: List[Tuple[float, float]] = field(default_factory=list)
+    first_t: float = 0.0
+    last_t: float = 0.0
+
+    def cells(self) -> np.ndarray:
+        if not self.counts:
+            return np.zeros((0, 2), np.int64)
+        need = max(1, int(math.ceil(CELL_KEEP * self.hits)))
+        keep = [c for c, n in self.counts.items() if n >= need] or list(self.counts)
+        return np.array(keep, np.int64)
+
+    def centre(self) -> Tuple[float, float]:
+        return tuple(self.rect()[:2])  # type: ignore[return-value]
+
+    def rect(self) -> Tuple[float, float, float, float, float]:
+        """(cx, cy, yaw, depth, length) of the footprint's least-area rectangle (depth <= length)."""
+        import cv2
+
+        pts = (self.cells().astype(np.float32) + 0.5) * FOOT_RES
+        if len(pts) < 3:
+            c = pts.mean(0) if len(pts) else np.zeros(2)
+            return float(c[0]), float(c[1]), 0.0, FOOT_RES, FOOT_RES
+        corners = np.vstack([pts + [dx, dy] for dx in (-FOOT_RES / 2, FOOT_RES / 2) for dy in (-FOOT_RES / 2, FOOT_RES / 2)])
+        (cx, cy), (w, h), ang = cv2.minAreaRect(corners.astype(np.float32))
+        yaw = math.radians(ang)
+        if w > h:  # depth along yaw = the short side
+            w, h, yaw = h, w, yaw + math.pi / 2
+        cx, cy, yaw, w, h = float(cx), float(cy), wrap(yaw), float(w), float(h)
+        if self.label == "ping pong table":
+            cx, cy, w, h = _snap_pp(cx, cy, yaw, w, h, self.looks_from)
+        return cx, cy, yaw, w, h
+
+    def near(self, s: Sighting) -> bool:
+        if s.label != self.label or not self.counts:
+            return False
+        keys = set(self.counts)
+        if any((int(a), int(b)) in keys for a, b in s.cells):
+            return True
+        cx, cy = self.centre()
+        d = np.hypot((s.cells[:, 0] + 0.5) * FOOT_RES - cx, (s.cells[:, 1] + 0.5) * FOOT_RES - cy).min()
+        return bool(d < MERGE_GAP)
+
+
+def _snap_pp(cx, cy, yaw, w, h, looks_from) -> Tuple[float, float, float, float]:
+    """A ping pong table seen in part: its known size (ITTF), grown away from where it was seen from (the unseen
+    far side), never shrunk."""
+    W, H = PP_SIZE
+    if w >= W - 0.1 and h >= H - 0.1:
+        return cx, cy, w, h
+    if looks_from:
+        lx, ly = np.mean(np.asarray(looks_from), axis=0)
+    else:
+        lx, ly = cx, cy
+    c, s = math.cos(yaw), math.sin(yaw)
+    du, dv = (cx - lx) * c + (cy - ly) * s, -(cx - lx) * s + (cy - ly) * c  # the table's direction from the looks
+    gu, gv = max(0.0, W - w) / 2, max(0.0, H - h) / 2
+    u = math.copysign(gu, du)
+    v = math.copysign(gv, dv)
+    return cx + c * u - s * v, cy + s * u + c * v, max(w, W), max(h, H)
+
+
+@dataclass
+class Suggestion:
+    eid: int
+    label: str
+    x: float
+    y: float
+    yaw: float
+    depth: float
+    length: float
+    stand: Pose
+    hits: int
+    misses: int
+    zmax: float
+
+    def table(self) -> TableBox:
+        return TableBox(self.x, self.y, self.yaw, self.depth, self.length)
+
+
+class LandmarkMap:
+    """Entries built from the looks; `suggestions()` the ones with enough evidence."""
+
+    def __init__(self, words: Sequence[str] = LANDMARKS):
+        self.words = tuple(words)
+        self.entries: List[Entry] = []
+        self.looks = 0
+        self.lock = threading.Lock()
+
+    def add_look(self, view, sightings: Sequence[Sighting], pose: Pose) -> None:
+        with self.lock:
+            self.looks += 1
+            matched = set()
+            for s in sightings:
+                if s.kind != "landmark":
+                    continue
+                e = next((e for e in self.entries if e.near(s)), None)
+                if e is None:
+                    e = Entry(len(self.entries), s.label, first_t=s.t)
+                    self.entries.append(e)
+                if e.eid in matched:  # two masks of one thing in one look: one hit
+                    for a, b in s.cells:
+                        e.counts.setdefault((int(a), int(b)), 1)
+                    continue
+                matched.add(e.eid)
+                for a, b in s.cells:
+                    k = (int(a), int(b))
+                    e.counts[k] = e.counts.get(k, 0) + 1
+                e.hits += 1
+                e.zmax = max(e.zmax, s.zmax)
+                e.score = max(e.score, s.score)
+                e.looks_from.append(s.look_xy)
+                e.last_t = s.t
+            for e in self.entries:
+                if e.eid not in matched and e.label in self.words and _expected(view, e, pose):
+                    e.misses += 1
+
+    def suggestions(self, standable: Optional[Callable[[Pose], bool]] = None) -> List[Suggestion]:
+        with self.lock:
+            out = []
+            for e in self.entries:
+                if e.hits < MIN_HITS or e.hits / (e.hits + e.misses) < MIN_RATIO:
+                    continue
+                cx, cy, yaw, dep, ln = e.rect()
+                out.append(Suggestion(e.eid, e.label, cx, cy, yaw, dep, ln,
+                                      stand_spot(e.label, (cx, cy, yaw, dep, ln), e.looks_from, standable),
+                                      e.hits, e.misses, e.zmax))
+            return out
+
+
+def _expected(view, e: Entry, pose: Pose) -> bool:
+    """Should this look have seen entry e? Its centre in frame, within EXPECT_RANGE, not behind something nearer."""
+    cx, cy = e.centre()
+    pos, R = view.cam_in_base()
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    dx, dy = cx - pose[0], cy - pose[1]
+    pb = np.array([c * dx + s * dy, -s * dx + c * dy, max(0.3, e.zmax / 2)])
+    pc = (pb - pos) @ R
+    if pc[2] <= 0.2:
+        return False
+    dist = float(np.linalg.norm(pc))
+    if dist > EXPECT_RANGE:
+        return False
+    fx, fy, ccx, ccy = view.K
+    u, v = fx * pc[0] / pc[2] + ccx, fy * pc[1] / pc[2] + ccy
+    H, W = view.depth.shape
+    if not (FRAME_MARGIN_PX <= u < W - FRAME_MARGIN_PX and FRAME_MARGIN_PX <= v < H - FRAME_MARGIN_PX):
+        return False
+    d = float(view.depth[int(v), int(u)])
+    rect = e.rect()
+    near_face = 0.5 * min(rect[3], rect[4])  # its own front is nearer than its centre by about half its short side
+    return not (0 < d < pc[2] - HIDDEN_TOL - near_face)
+
+
+def stand_spot(label: str, rect, looks_from: Sequence[Tuple[float, float]],
+               standable: Optional[Callable[[Pose], bool]] = None) -> Pose:
+    """Where the base would stand to use this landmark (module doc)."""
+    cx, cy, yaw, dep, ln = rect
+    ref = np.mean(np.asarray(looks_from), axis=0) if len(looks_from) else np.array([cx, cy])
+    if label == "door":  # yaw: the short side is the doorway's depth (through the wall)
+        c, s = math.cos(yaw), math.sin(yaw)
+        cands = [(cx - c * DOOR_STANDOFF, cy - s * DOOR_STANDOFF, yaw),
+                 (cx + c * DOOR_STANDOFF, cy + s * DOOR_STANDOFF, wrap(yaw + math.pi))]
+    else:
+        spots = table_spots(TableBox(cx, cy, yaw, dep, ln), STANDOFF)
+        cands = list(spots.values())
+    ok = [p for p in cands if standable is None or standable(p)] or cands
+    return min(ok, key=lambda p: math.dist(p[:2], ref))
+
+
+# --- looks while driving ---------------------------------------------------------------------------------------------------
+class LookScheduler:
+    """Due every `every_m` driven or `turn` turned since the last look."""
+
+    def __init__(self, every_m: float = LOOK_EVERY_M, turn: float = LOOK_TURN):
+        self.every_m, self.turn = every_m, turn
+        self.last: Optional[Pose] = None
+        self.path_m = 0.0
+        self.prev: Optional[Pose] = None
+
+    def due(self, pose: Pose) -> bool:
+        if self.prev is not None:
+            self.path_m += math.dist(self.prev[:2], pose[:2])
+        self.prev = pose
+        if self.last is None:
+            return True
+        return self.path_m >= self.every_m or abs(wrap(pose[2] - self.last[2])) >= self.turn
+
+    def took(self, pose: Pose) -> None:
+        self.last, self.path_m = pose, 0.0
+
+
+class LandmarkRig:
+    """Schedules looks from a pose feed, runs them on its own thread (one in flight), feeds the landmark map and the
+    object memory. `grab()` -> (view, map pose at the grab) or None; `detector.detect(view, words)`."""
+
+    def __init__(self, grab: Callable[[], Optional[Tuple[object, Pose]]], detector, memory=None,
+                 words: Sequence[str] = LANDMARKS + ITEM_WORDS, every_m: float = LOOK_EVERY_M,
+                 clock: Callable[[], float] = time.monotonic, place_of: Optional[Callable] = None):
+        self.grab, self.detector, self.memory, self.words, self.clock = grab, detector, memory, tuple(words), clock
+        self.place_of = place_of
+        self.lmap = LandmarkMap(tuple(w for w in words if w in LANDMARKS))
+        self.sched = LookScheduler(every_m)
+        self.busy = threading.Event()
+        self.ms: List[float] = []
+        self.looks = 0
+        self.skipped = 0
+        self.errors: List[str] = []
+        self._threads: List[threading.Thread] = []
+
+    def attach(self, explorer, driver=None) -> None:
+        explorer.builder.on_pose.append(self.on_pose)
+        self.explorer = explorer
+
+    def on_pose(self, pose: Pose) -> None:
+        if not self.sched.due(pose):
+            return
+        if self.busy.is_set():
+            self.skipped += 1
+            return
+        self.sched.took(pose)
+        self.busy.set()
+        th = threading.Thread(target=self._look, name="nav-look", daemon=True)
+        self._threads.append(th)
+        th.start()
+
+    def look_now(self) -> List[Detection]:
+        """One look on the caller's thread (find's looks while standing): the detections, also merged and remembered."""
+        return self._look(sync=True)
+
+    def _look(self, sync: bool = False) -> List[Detection]:
+        t0 = time.perf_counter()
+        dets: List[Detection] = []
+        try:
+            got = self.grab()
+            if got is None:
+                return dets
+            view, pose = got
+            t = self.clock()
+            dets = self.detector.detect(view, self.words)
+            sights = [s for s in (lift(view, d, pose, t) for d in dets) if s is not None]
+            self.lmap.add_look(view, sights, pose)
+            if self.memory is not None:
+                self.memory.add_look(sights, view, pose, t, self.place_of)
+            self.looks += 1
+        except Exception as e:  # noqa: BLE001 -- a failed look is a lost look, never a stopped drive
+            self.errors.append(f"{type(e).__name__}: {e}")
+        finally:
+            self.ms.append((time.perf_counter() - t0) * 1e3)
+            if not sync:
+                self.busy.clear()
+        return dets
+
+    def wait_idle(self, timeout: float = 5.0) -> None:
+        for th in list(self._threads):
+            th.join(timeout)
+
+
+# --- the suggestions the operator sees ---------------------------------------------------------------------------------------
+SUGGESTED, ACCEPTED, REJECTED = "suggested", "accepted", "rejected"
+
+
+class LandmarkStore:
+    """Suggested places per map (`<root>/<map_id>/landmarks.json`): their status (suggested / accepted / rejected),
+    the name the operator gave. Accepting one makes places (`PlaceMap.add_table` for table-like ones, so the dock can
+    re-anchor; `teach` for a door); a rejected one is never offered again where it was."""
+
+    SAME_M = 0.6  # m: a new suggestion this close to a stored one of its label is that one (updated, status kept)
+
+    def __init__(self, map_id: str, root: Optional[Path | str] = None):
+        self.map_id = str(map_id)
+        self.path = Path(root) / self.map_id / "landmarks.json" if root is not None else None
+        self.items: List[Dict] = []
+        if self.path is not None and self.path.exists():
+            self.items = json.loads(self.path.read_text()).get("landmarks", [])
+
+    def save(self) -> None:
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps({"map_id": self.map_id, "landmarks": self.items}, indent=1))
+        tmp.replace(self.path)
+
+    def update(self, sugg: Sequence[Suggestion]) -> List[Dict]:
+        """Merge the newest suggestions in (status and names kept); the list as stored."""
+        for s in sugg:
+            d = {"label": s.label, "x": round(s.x, 3), "y": round(s.y, 3), "yaw": round(s.yaw, 4),
+                 "depth": round(s.depth, 3), "length": round(s.length, 3),
+                 "stand": [round(v, 3) for v in s.stand], "hits": s.hits, "misses": s.misses, "t": time.time()}
+            old = next((o for o in self.items if o["label"] == s.label
+                        and math.dist((o["x"], o["y"]), (s.x, s.y)) < max(self.SAME_M, 0.5 * s.length)), None)
+            if old is None:
+                n = sum(1 for o in self.items if o["label"] == s.label)
+                d.update(id=f"lm{len(self.items) + 1}", status=SUGGESTED, name=s.label if not n else f"{s.label} {n + 1}")
+                self.items.append(d)
+            elif old["status"] == SUGGESTED:
+                old.update(d)
+        self.save()
+        return self.items
+
+    def get(self, lid: str) -> Optional[Dict]:
+        return next((o for o in self.items if o["id"] == lid), None)
+
+    def accept(self, lid: str, places: PlaceMap, name: Optional[str] = None) -> Optional[Dict]:
+        o = self.get(lid)
+        if o is None or o["status"] == REJECTED:
+            return None
+        o["name"] = tidy(name or o["name"]) or o["name"]
+        if o["label"] in TABLE_LIKE:
+            places.add_table(o["name"], TableBox(o["x"], o["y"], o["yaw"], o["depth"], o["length"]))
+        else:
+            places.teach(o["name"], tuple(o["stand"]), kind="landmark")
+        o["status"] = ACCEPTED
+        self.save()
+        return o
+
+    def rename(self, lid: str, name: str) -> Optional[Dict]:
+        o = self.get(lid)
+        if o is None or not tidy(name):
+            return None
+        o["name"] = tidy(name)
+        self.save()
+        return o
+
+    def reject(self, lid: str) -> Optional[Dict]:
+        o = self.get(lid)
+        if o is None:
+            return None
+        o["status"] = REJECTED
+        self.save()
+        return o
+
+    def to_list(self) -> List[Dict]:
+        return [dict(o) for o in self.items]
+
+
+def grade(sugg: Sequence[Suggestion], truth, within: float = 0.20) -> Dict:
+    """Suggestions vs the twin's truth landmarks: found (same label, centre within `within`), false (no truth of its
+    label within 2 x within... of it), the centre errors."""
+    found, errs, false = [], {}, []
+    used = set()
+    for t in truth:
+        best = min((s for s in sugg if s.label == t.label and s.eid not in used),
+                   key=lambda s: math.dist((s.x, s.y), (t.x, t.y)), default=None)
+        if best is not None:
+            e = math.dist((best.x, best.y), (t.x, t.y))
+            errs[t.label] = round(e, 3)
+            if e <= within:
+                found.append(t.label)
+                used.add(best.eid)
+    for s in sugg:
+        if s.eid in used:
+            continue
+        near_truth = any(t.label == s.label and math.dist((s.x, s.y), (t.x, t.y)) <= max(within, 0.5 * t.length)
+                         for t in truth)
+        if not near_truth:
+            false.append({"label": s.label, "x": round(s.x, 2), "y": round(s.y, 2), "hits": s.hits, "misses": s.misses})
+    return {"found": found, "n_found": len(found), "n_truth": len(truth), "false": false, "n_false": len(false),
+            "centre_err_m": errs}
+
+
+__all__ = ["Entry", "LandmarkMap", "LandmarkRig", "LandmarkStore", "LookScheduler", "Sighting", "Suggestion", "grade",
+           "lift", "stand_spot"]

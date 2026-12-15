@@ -1,0 +1,193 @@
+"""Exploration (navigation 3): the occupancy grid, frontiers, the planner's turn clearance, the path follower, and
+drive_path on the fake vendor. The full twin run is `python -m roplay.runtime.navigation.explore_twin`."""
+
+import math
+import threading
+
+import numpy as np
+import pytest
+
+from roplay.runtime.navigation.base_limits import Limits
+from roplay.runtime.navigation.explore import (FREE_T, INFLATE, OCC_T, STICKY_HITS, TURN_CLEAR, OccGrid, Planner,
+                                               PoseHistory, clip_path, shorten, standable)
+from roplay.runtime.navigation.path_follow import PathFollower
+from roplay.runtime.navigation.twin_drive import KinematicBase
+
+
+def ring_room(grid: OccGrid, half: float, sensor=(0.0, 0.0), n: int = 720, h: float = 0.3) -> None:
+    """A square room's walls seen from `sensor`: one sweep of points at height h."""
+    a = np.linspace(-math.pi, math.pi, n, endpoint=False)
+    r = half / np.maximum(np.abs(np.cos(a)), np.abs(np.sin(a)))
+    pts = np.c_[sensor[0] + r * np.cos(a), sensor[1] + r * np.sin(a)]
+    grid.integrate(sensor, pts, np.full(n, h))
+
+
+def test_grid_marks_walls_occupied_and_inside_free():
+    g = OccGrid((-3, 3, -3, 3))
+    for _ in range(3):
+        ring_room(g, 2.0)
+    free, occ, unk = g.classes()
+    i0 = g.cell(np.array([0.0, 0.0]))
+    iw = g.cell(np.array([2.0, 0.0]))
+    io = g.cell(np.array([2.6, 0.0]))
+    assert free[i0[0], i0[1]]
+    assert occ[iw[0], iw[1]]
+    assert unk[io[0], io[1]]  # behind the wall: never seen
+
+
+def test_overhang_hits_stay_occupied_when_rays_pass_under():
+    """A table top (hits only above OVERHANG_Z) isn't carved free by level rays passing under it."""
+    g = OccGrid((-3, 3, -3, 3))
+    top = np.array([[1.0, 0.0]])
+    for _ in range(STICKY_HITS):
+        g.integrate((0.0, 0.0), top, np.array([0.75]))
+    for _ in range(10):  # level rays under it to a wall at 2.5 m
+        g.integrate((0.0, 0.0), np.array([[2.5, 0.0]]), np.array([0.3]))
+    _, occ, _ = g.classes()
+    c = g.cell(top[0])
+    assert occ[c[0], c[1]]
+
+
+def test_wall_noise_is_not_sticky():
+    """A wall is hit low too: its cells stay plain log-odds (a doorway's noise spill can be carved free again)."""
+    g = OccGrid((-3, 3, -3, 3))
+    wall = np.array([[1.0, 0.0], [1.0, 0.0]])
+    for _ in range(STICKY_HITS + 2):
+        g.integrate((0.0, 0.0), wall, np.array([0.3, 0.9]))
+    assert not ((g.hi >= STICKY_HITS) & (g.lo == 0)).any()
+
+
+def test_pose_history_interpolates():
+    h = PoseHistory()
+    h.add(0.0, (0.0, 0.0, 0.0))
+    h.add(1.0, (1.0, 0.0, 1.0))
+    p = h.at(0.5)
+    assert p == pytest.approx((0.5, 0.0, 0.5))
+    assert h.at(5.0) is None  # too far past the newest sample
+
+
+def _corridor_grid():
+    """Two 3 x 3 m rooms joined by a 1.2 m doorway, all seen: free inside, walls occupied, the far room's back
+    half unknown."""
+    g = OccGrid((-0.5, 7.5, -2.0, 2.0))
+    L = np.full(g.shape, FREE_T - 0.5, np.float32)
+    xs = (np.arange(g.shape[0]) + 0.5) * g.res + g.x0
+    ys = (np.arange(g.shape[1]) + 0.5) * g.res + g.y0
+    X, Y = np.meshgrid(xs, ys, indexing="ij")
+    wall = (np.abs(X - 3.5) < 0.05) & (np.abs(Y) > 0.6)
+    outer = (X < 0.0) | (X > 7.0) | (np.abs(Y) > 1.5)
+    L[wall | outer] = OCC_T + 1.0
+    L[(X > 5.5) & ~outer] = 0.0  # unknown
+    g.L[:] = L
+    return g
+
+
+def test_planner_finds_the_frontier_through_the_door():
+    g = _corridor_grid()
+    pl = Planner(g)
+    plan = pl.plan((1.0, 0.0, 0.0))
+    assert plan.target is not None and plan.path is not None
+    assert plan.target.goal[0] > 3.6  # in the far room
+    assert plan.path[-1] == pytest.approx(plan.target.goal)
+    ok = standable(g)
+    assert ok((*plan.target.goal, 0.0))  # the goal is a place it can turn
+
+
+def test_planner_vertices_have_turning_room():
+    g = _corridor_grid()
+    pl = Planner(g)
+    plan = pl.plan((1.0, -0.8, 0.0))
+    free, occ, _ = g.classes()
+    from scipy import ndimage
+
+    clear = ndimage.distance_transform_edt(~occ) * g.res
+    for v in plan.path[1:-1]:
+        ij = g.cell(np.array(v))
+        assert clear[ij[0], ij[1]] >= INFLATE
+    goal = g.cell(np.array(plan.path[-1]))
+    assert clear[goal[0], goal[1]] > TURN_CLEAR
+
+
+def test_no_frontier_when_all_known():
+    g = _corridor_grid()
+    g.L[g.L == 0.0] = FREE_T - 0.5
+    plan = Planner(g).plan((1.0, 0.0, 0.0))
+    assert plan.target is None and "no frontier" in plan.why
+
+
+def test_clip_path():
+    p = clip_path([(0, 0), (2, 0), (2, 2)], 3.0)
+    assert p[-1] == pytest.approx((2.0, 1.0))
+
+
+def test_follower_drives_an_l_path_and_turns_only_at_the_corner():
+    base = KinematicBase(pose=(0.0, 0.0, 0.0), lim=Limits.ceiling())
+    fol = PathFollower([(0.0, 0.0), (1.5, 0.0), (1.5, 1.5)], base.lim, goal_yaw=math.pi / 2)
+    turns_at = []
+    for _ in range(2000):
+        cmd = fol.step(base.pose)
+        if cmd.done:
+            break
+        if cmd.phase == "turn" and abs(cmd.wz) > 0.1:
+            turns_at.append(base.pose[:2])
+        base.step(0.05, cmd.vx, cmd.wz)
+        assert base.v <= base.lim.vx + 1e-9
+    assert cmd.done
+    assert math.dist(base.pose[:2], (1.5, 1.5)) < 0.05
+    for xy in turns_at:  # every on-the-spot turn happened at the corner (or the start)
+        assert min(math.dist(xy, (1.5, 0.0)), math.dist(xy, (0.0, 0.0))) < 0.08
+
+
+def test_follower_slows_for_room_ahead():
+    fol = PathFollower([(0.0, 0.0), (3.0, 0.0)], Limits.ceiling())
+    fast = fol.step((0.0, 0.0, 0.0), room=5.0)
+    slow = fol.step((0.0, 0.0, 0.0), room=0.07)  # (stops within 2 cm: 0.2 m/s)
+    assert fast.vx > slow.vx
+
+
+def test_drive_path_on_the_fake_vendor_keeps_the_ceiling_and_stops_on_cancel():
+    from roplay.runtime.navigation.fake_vendor import fake_driver
+
+    d, w, gate = fake_driver(supervised=False, speedup=20.0)
+    try:
+        r = d.drive_path([(0.0, 0.0), (1.0, 0.0), (1.0, 1.0)], threading.Event(), goal_yaw=math.pi / 2)
+        assert r.status == "done", r.why
+        assert math.dist(d.pose()[:2], (1.0, 1.0)) < 0.06
+        assert r.max_speed <= Limits.ceiling().vx + 0.05
+        assert gate.owner is None  # released
+        cancel = threading.Event()
+        threading.Timer(0.1, cancel.set).start()
+        r2 = d.drive_path([d.pose()[:2], (3.0, 1.0)], cancel)
+        assert r2.status == "stopped"
+    finally:
+        d.close()
+
+
+def test_drive_path_refused_without_a_pose():
+    from roplay.runtime.navigation.fake_vendor import fake_driver
+
+    d, w, gate = fake_driver(supervised=False, speedup=20.0, localised=False)
+    try:
+        r = d.drive_path([(0.0, 0.0), (1.0, 0.0)], threading.Event())
+        assert r.status == "refused"
+    finally:
+        d.close()
+
+
+def test_drive_path_abort_ends_with_replan():
+    from roplay.runtime.navigation.fake_vendor import fake_driver
+
+    d, w, gate = fake_driver(supervised=False, speedup=20.0)
+    try:
+        r = d.drive_path([(0.0, 0.0), (2.0, 0.0)], threading.Event(), abort=lambda p: "seen" if p[0] > 0.3 else None)
+        assert r.status == "replan" and r.why == "seen"
+    finally:
+        d.close()
+
+
+def test_shorten_keeps_lines_on_standable_cells():
+    g = _corridor_grid()
+    pl = Planner(g)
+    plan = pl.plan((1.0, 0.0, 0.0))
+    assert len(plan.path) <= 6
+    assert shorten(plan.path[:2], np.ones(g.shape, bool), g) == plan.path[:2]
