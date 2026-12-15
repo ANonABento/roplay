@@ -933,6 +933,23 @@ Each question has 2-4 options and **R** = my recommendation.
     - (b) Also robot actions (play wave, go to shelf), each still a server-checked hold.
     - **R: (b)**.
 
+**Done 12-14 night (chain step r3, robot-day hardening; branch `console-v3`; report `~/roplay_agents/console_r3_REPORT.md`):**
+- Item 1 `de4921c`: the dead-man's health before START. `console/hbwatch.py`: heartbeat gaps per page, the helper, as the
+  gate counts them, and the console's loop lag (last + worst of the last minute, on the 1 Hz lease message); the control
+  chip (♥ "worst 100 ms", amber > 250 ms, red >= 500 ms) and the Session page's Robot ready show it with its cause and
+  fix. Measured in headless Chrome (`scripts/console_hb_probe.py`): hidden / minimised / long task / 6x CPU / hidden 330 s
+  all <= 104 ms; a frozen tab stops the worker and closes its socket (1.3 s). The helper counts while a page was heard
+  within 3 s, also one whose socket just closed (a frozen tab's reconnect: 256 -> 101 ms). The page holds a Web Lock.
+- Items 2-4 `2c2f19e`: dogfood fixes (Start session in the Session page's sticky title line; compact safety
+  buttons under 1300 px; "3 issues"; START not bright during a robot fault; every UI-check mode follows the restored
+  A / B / C bar); speed (Live and three.js out of the first load: app chunk 972 -> 301 kB, 292 -> 105 kB gz, the Session
+  page interactive 382 -> 273 ms cold over 20 Mbit / 50 ms; LiDAR as int16 mm on request, 586 -> 293 KB/s each; camera
+  frames acked by the page, at most 256 KB in flight; `scripts/console_speed.py`); errors (the link banner: gone /
+  restarting / restarted / a page from before a deploy, which reloads itself once when nothing moves; the console says
+  `bye` on shutdown and its boot + bundle in the hello; `--errors`).
+- Not yet: the server-side START refusal on a robot fault (a proposal in the report), the robot model's 1 MB on a cold
+  Live, coalescing the 1 Hz /ws messages (8 msg/s: not worth it).
+
 ---
 
 ## (k) User decisions (12-13 grill)
@@ -1001,3 +1018,15 @@ These are the user's answers. Where a question wasn't asked, the recommendation 
 4. M7–M8 (task-driven Live)
 5. M10–M11
 6. M9 Runs last, minimal
+
+**Decided 12-14 (the user did not object to what was built; recorded by chain step r3):**
+- m3 1-7: the clear needs the gate at STOP; Clear fault and contact on/off need control, ack and shelve don't; a shelved
+  fault silences but Clear fault stays offered while reported; the chime every 30 s, louder every 10 s after 2 min, no
+  mute; contact ON/OFF a 1 s hold at START / STOPPED, OFF without a second confirm; the first vendor-log look back 1 h;
+  the health chip leaves the robot's faults to the faults chip.
+- m5 1-7: the safe default set narrows every persona until one ships its own; persona lists cover tools and places too;
+  social = every gesture, cleanup / fast_food / ping_pong their tools and places; Retry uses the failed attempt's picks;
+  "Fix all safe items" only runs what moves nothing; Add from Skills targets the next session's persona, "not watched";
+  skillset_edit needs no control.
+- Polish: `rest` needs a saved start pose; refusal toasts close on the next action or after 8 s; Running-with keeps its
+  own row.
