@@ -47,9 +47,16 @@ def test_build_is_whole():
     for route in ("/ws", "/feed", "/v3/ws", "/v3/rig"):
         assert route in js, route
     assert "/replay/" not in js  # (the world still reads a pick's trajectory from /runs)
-    chunks = set(re.findall(r"next-[\w-]+\.js", js))
-    for n in chunks:  # lazily loaded pages are their own chunks, all present
+    # lazily loaded pages are their own chunks, all present; since r3 a chunk may be named only by another chunk (three.js
+    # in robot3d, loaded by Live / the previews): follow the names from chunk to chunk
+    chunks, todo = set(), set(re.findall(r"next-[\w-]+\.js", js))
+    while todo:
+        n = todo.pop()
+        if n in chunks:
+            continue
         assert os.path.isfile(os.path.join(STATIC, n)), n
+        chunks.add(n)
+        todo |= set(re.findall(r"next-[\w-]+\.js", open(os.path.join(STATIC, n)).read())) - chunks
     left = [f for f in os.listdir(STATIC) if f.startswith(("v2", "v3")) or (f.startswith("next-") and f.endswith(".js")
             and f not in chunks and f not in names)]
     assert not left, left

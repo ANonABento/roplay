@@ -50,8 +50,11 @@ export function SlotButton({ slot }: { slot: Slot }) {
   useSafety()
   const holding = useStore(s => s.holding[slot])
   const b = slotButton(chromeState(), slot)
-  return <button className={`cx-slot cx-slot${slot} hit${b.hold ? ' hold' : ''}${holding ? ' holding' : ''}`} data-slot={slot} data-mode={b.mode}
-    disabled={b.off} title={b.off ? `${b.label} (${b.key}): not now` : buttonTitle(b.mode)}
+  // a robot fault at START: START keeps working (the server decides) but is not the bright "do this next" any more; the
+  // red ▲ Clear fault is (r3 dogfood: NOT READY · a robot fault beside a bright START). Display only.
+  const dim = b.mode === 'start' && robotFault(get())
+  return <button className={`cx-slot cx-slot${slot} hit${b.hold ? ' hold' : ''}${holding ? ' holding' : ''}${dim ? ' dim' : ''}`} data-slot={slot} data-mode={b.mode}
+    disabled={b.off} title={b.off ? `${b.label} (${b.key}): not now` : dim ? 'The robot reports a fault: ▲ Clear fault first (START would likely be stopped by the robot). ' + buttonTitle(b.mode) : buttonTitle(b.mode)}
     onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); press(slot) }}
     onPointerUp={() => cancelHold(slot)} onPointerCancel={() => cancelHold(slot)} onContextMenu={e => e.preventDefault()}
     onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}>

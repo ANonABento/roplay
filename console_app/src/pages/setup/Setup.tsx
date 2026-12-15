@@ -72,6 +72,17 @@ function StepCard({ st, locked, extra, children, fold }: { st: Step; locked: boo
   </section>
 }
 
+/** The Session page's one action, in its title line (sticky: on screen at 1280x720 whatever the page's scroll; r3
+ *  dogfood: step ④'s button was below the fold, and the chrome's START is the gate's, not a session's). */
+function StartButton({ s }: { s: ReturnType<typeof useStore.getState> }) {
+  const p = primaryNow(s)
+  if (p.id === 'retry') return <button className="btn ss-go hit" data-act="retry" onClick={() => retrySession()} title={p.hint}>{p.label} <kbd>G</kbd></button>
+  if (p.id !== 'start_session') return null
+  const c = startCmd(s)
+  return <button className="btn ss-go hit" data-act="start-session" onClick={() => startSession()}
+    title={'why' in c ? (c as { why: string }).why : p.hint}>Start session <kbd>G</kbd></button>
+}
+
 /** Step ④'s foot: what to press, the failed attempts kept beside a retry, and starting over with new picks. */
 function StartFoot({ s }: { s: ReturnType<typeof useStore.getState> }) {
   const m = s.session, st = m.state || (m.live ? 'live' : 'off'), p = primaryNow(s)
@@ -79,12 +90,11 @@ function StartFoot({ s }: { s: ReturnType<typeof useStore.getState> }) {
   return <div className="ss-foot">
     {st === 'error' && <div className="ss-say bad">
       <b>{m.error?.label}</b>: {m.error?.why}. Fix that, then <b>{p.label}</b>{p.key ? ` (${p.key})` : ''}: the steps that still hold are kept.
-      {p.id === 'retry' && <button className="btn ss-fix hit" data-act="retry" onClick={() => retrySession()} title={p.hint}>{p.label} <kbd>G</kbd></button>}
+      {p.id === 'retry' && <> {p.label}: the button at the top (or G).</>}
       <button className="btn ss-fix hit" onClick={() => startSession()} title="Start again from the first step with the picks above (not a retry)">Start over</button></div>}
     {(st === 'off' || st === 'ended') && <div className="ss-say">
-      {p.id === 'start_session' && <button className="btn ss-fix hit" data-act="start-session" onClick={() => startSession()}
-        title={'why' in startCmd(s) ? (startCmd(s) as { why: string }).why : p.hint}>Start session <kbd>G</kbd></button>}
-      {' '}It resets the arms to the start pose, then starts the voice muted; GO (hold Space) when Ready.</div>}
+      {p.id === 'start_session' && <>Start session: the button at the top (or G). </>}
+      It resets the arms to the start pose, then starts the voice muted; GO (hold Space) when Ready.</div>}
     {st === 'live' && <div className="ss-say">Live: {m.persona} · {m.scenario_name || m.scenario}{m.arm ? ' · arm ' + m.arm : ''} since {new Date(robotToLocal(m.since || 0)).toTimeString().slice(0, 5)}. END SESSION (hold E) to change it.</div>}
     {attempts.length > 0 && <details className="ss-att"><summary>{attempts.length} earlier attempt{attempts.length > 1 ? 's' : ''}</summary>
       {attempts.map(a => <div key={a.attempt}>attempt {a.attempt}: failed at <b>{a.error?.label}</b>: {a.error?.why}</div>)}</details>}
@@ -127,7 +137,7 @@ export function Setup() {
     <div className="screen setscreen">
       <div className="setrow">
         <div className={'ss-col' + (sheet ? ' with-sheet' : '')}>
-          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : locked ? 'a session runs: what it started with is below; END SESSION (hold E) to change it' : block || 'one path: each step, then Start session (step ④, or G)'}</span></div>
+          <div className="ss-top"><h2>Session</h2><span className={'hint' + (m.state === 'error' ? ' bad' : '')}>{m.state === 'error' ? start.summary : locked ? 'a session runs: what it started with is below; END SESSION (hold E) to change it' : block || 'one path: each step, then Start session (here, or G)'}</span><StartButton s={s} /></div>
           <StepCard st={robot} locked={locked} fold extra={safe.length > 0 && <button className="btn ss-all hit" data-fix="all"
             title={'Runs every fix that moves nothing: ' + safe.map(f => f.label).join(', ') + '. RESET and what a person must do stay separate.'}
             onClick={() => safe.forEach(f => send(f.cmd as any))}>Fix all safe items ({safe.length})</button>} />

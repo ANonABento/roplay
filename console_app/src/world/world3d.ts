@@ -477,3 +477,13 @@ function bandMesh(path: number[][], radii: number[], seg = 14): THREE.Mesh {
 }
 
 export const world3 = new World3()
+
+// for checks from a script: what the page has decoded and drawn (read-only). Set when the 3-D world loads (it was in
+// main.tsx; r3 speed: three.js is no longer in the first load).
+;(window as unknown as { __next: unknown }).__next = () => {
+  const s = get3(), d = feed.cams.depth.depth
+  return { screen: s.screen, worldUp: s.worldUp, look: s.look?.stamp ?? null, lookLabels: s.lookData?.labels ? [s.lookData.labels.w, s.lookData.labels.h] : null,
+    liveDepth: d ? [d.w, d.h] : null, model: !!robotView.model, traj: !!s.traj, pick: s.world?.pick?.name ?? null, rig: !!s.rig, drawn: world3.counts(),
+    live: { look: LIVE.look, items: LIVE.items.map(x => [x.name, x.check.status, x.colour.hull.length]), headMoved: LIVE.headMoved },
+    want: (feed as unknown as { sent: string }).sent, lidarAgeMs: Object.fromEntries(Object.entries(NAV.at).map(([k, t]) => [k, Math.round(performance.now() - t)])), lidarPts: Object.values(NAV.pts).reduce((n, a) => n + a.length / 3, 0) }
+}

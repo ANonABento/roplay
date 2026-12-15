@@ -1258,3 +1258,22 @@ def test_the_lease_message_carries_the_heartbeat_health(console, monkeypatch):
     assert h["gate"]["worst_ms"] is not None and h["gate"]["last_ms"] is not None
     assert h["rule"]["deadman_ms"] == 500 and h["rule"]["page_quiet_ms"] == 3000
     assert m2["hb"]["helper"] is None and pid not in m2["hb"]["sources"]
+
+
+def test_the_hello_says_which_console_and_which_bundle(console, tmp_path, monkeypatch):
+    """r3 item 4: the hello carries the console's boot (a page tells a restart) and the app bundle it serves (a page from
+    before a deploy tells it is old); the bundle is next.html's next-app-<hash>.js, read again when next.html changes."""
+    from roplay.runtime.g2.console import server as srv
+
+    monkeypatch.delenv("ROPLAY_FAKE_BUNDLE", raising=False)
+    (tmp_path / "next.html").write_text('<script type="module" src="/static/next-app-AbC_12.js"></script>')
+    assert srv.bundle_id(str(tmp_path)) == "next-app-AbC_12.js"
+    os.utime(tmp_path / "next.html", (1, 1))
+    (tmp_path / "next.html").write_text('<script src="/static/next-app-Zz9.js"></script>')
+    assert srv.bundle_id(str(tmp_path)) == "next-app-Zz9.js"  # a deploy: read again
+    assert srv.bundle_id(str(tmp_path / "nowhere")) is None
+    monkeypatch.setenv("ROPLAY_FAKE_BUNDLE", "next-app-NEW.js")
+    assert srv.bundle_id(str(tmp_path)) == "next-app-NEW.js"
+    c, ws, gate, run = console
+    sid = c.server_id()
+    assert sid["boot"] == c.spine.boot and sid["bundle"] == "next-app-NEW.js"

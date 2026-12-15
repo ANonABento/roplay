@@ -6,6 +6,7 @@
 import * as THREE from 'three'
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js'
 import { feed } from './feed'
+import { selfBoxes } from './nav'
 import { shellFaces, type GateBox, type GateFile, type KeepoutView } from './planview'
 
 interface Joint { name: string; type: string; parent: string; child: string; xyz: number[]; rpy: number[]; axis: number[]; mimic?: { joint: string; mult: number; off: number } }
@@ -385,6 +386,7 @@ export class RobotView {
 
 /** One renderer for the page (WebGL contexts are scarce): Operate's 3D pane and Setup share it. */
 export const robotView = new RobotView()
+selfBoxes.fn = pad => robotView.selfBoxes(pad)  // (nav.ts filters the robot's own points with it)
 
 /* ---- a table job's scene (configs: table near_x/height/depth/length/y; bin x/y/z/size/yaw; items
    with shape box | cylinder | sphere, dims, x/y/yaw, rgba). Metres, the floor under base_link: +x ahead, +z up. */

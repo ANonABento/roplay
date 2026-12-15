@@ -4,7 +4,7 @@
    dropped, the robot's own arms filtered out, coloured by height, nearest obstacle per side. Stations
    are odometry poses (reset when the robot restarts). Same rules as the classic page. */
 import { feed, type Cam } from './feed'
-import { robotView } from './robot3d'
+import { lidarXyz } from './lidar'
 import { get, now } from './store'
 import { linkLost } from './link'
 import { driveBlock as rulesDriveBlock, stepBlock as rulesStepBlock, stationBlock as rulesStationBlock } from './rules'
@@ -19,6 +19,9 @@ export const NAV = {
   pts: {} as Record<string, Float32Array>, at: {} as Record<string, number>, self: {} as Record<string, number | null>,
   trail: [] as [number, number][], dirty: true, loading: false,
 }
+/** The robot's own arms, torso and head as boxes in base_link (robot3d.ts sets it once loaded: three.js stays out of the
+ *  first load, r3 speed). Until a 3-D view has loaded the model it gives nothing, as before (no model, no self filter). */
+export const selfBoxes: { fn: ((pad: number) => number[][] | null) | null } = { fn: null }
 export function qmat(q: number[]): Mat {
   const [x, y, z, w] = q
   return [1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w), 2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w), 2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)]
@@ -39,8 +42,8 @@ async function loadMounts() {
 function onLidar(cam: Cam, buf: ArrayBuffer) {
   if (!NAV.mounts || !NAV.mounts[cam]) { loadMounts(); return }
   const dv = new DataView(buf), n = dv.getUint16(17, true)
-  const raw = new Float32Array(buf.slice(22, 22 + n * 12)), M = NAV.mounts[cam], R = M.R, T = M.t, f = NAV.foot!, out = new Float32Array(n * 3)
-  const SB = robotView.selfBoxes(0.05)
+  const raw = lidarXyz(buf, n), M = NAV.mounts[cam], R = M.R, T = M.t, f = NAV.foot!, out = new Float32Array(n * 3)
+  const SB = selfBoxes.fn?.(0.05) ?? null
   let k = 0, self = 0
   for (let i = 0; i < n; i++) {
     const x = raw[i * 3], y = raw[i * 3 + 1], z = raw[i * 3 + 2]

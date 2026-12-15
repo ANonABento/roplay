@@ -11,7 +11,7 @@ describe('chip forms: whole words, longest first, the full text first', () => {
     expect(reasonForms('')).toEqual([''])
   })
   it('health: the row and its value, the row, the count', () => {
-    expect(healthForms(3, 'LLM', 'not responding')).toEqual(['3 · LLM: not responding', '3 · LLM', '3 health issues'])
+    expect(healthForms(3, 'LLM', 'not responding')).toEqual(['3 · LLM: not responding', '3 · LLM', '3 health issues', '3 issues'])
     expect(healthForms(1, 'LLM', 'not responding')).toEqual(['LLM: not responding', 'LLM'])
     expect(healthForms(0, null, '')).toEqual(['Health OK'])
   })

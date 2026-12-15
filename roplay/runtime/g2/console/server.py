@@ -82,6 +82,27 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 PAGE_QUIET_S = 3.0
 
 
+_BUNDLE: Dict[str, Any] = {"mtime": None, "id": None}
+
+
+def bundle_id(static: Optional[str] = None) -> Optional[str]:
+    """The app bundle the console serves now: next.html's `next-app-<hash>.js` (r3 item 4: a page loaded before a deploy
+    compares it with its own and says so). Cached on next.html's mtime: one stat per page hello. $ROPLAY_FAKE_BUNDLE
+    (UI checks only): claim that bundle, as a console after a deploy would."""
+    if os.environ.get("ROPLAY_FAKE_BUNDLE"):
+        return os.environ["ROPLAY_FAKE_BUNDLE"]
+    path = os.path.join(static or STATIC, "next.html")
+    try:
+        mt = os.stat(path).st_mtime
+        if mt != _BUNDLE["mtime"]:
+            with open(path) as f:
+                m = __import__("re").search(r"next-app-[\w-]+\.js", f.read())
+            _BUNDLE.update(mtime=mt, id=m.group(0) if m else None)
+    except OSError:
+        return None
+    return _BUNDLE["id"]
+
+
 def helper_may_beat(page_beats: Dict[str, float], now: float) -> bool:
     """The helper's beat counts: some open page sent a heartbeat within PAGE_QUIET_S (monotonic times)."""
     return bool(page_beats) and now - max(page_beats.values()) <= PAGE_QUIET_S
@@ -576,6 +597,11 @@ class Console:
         self.tasks.add(t)
         t.add_done_callback(self.tasks.discard)
         t.add_done_callback(lambda f: f.cancelled() or not f.exception() or log.warning("background send: %r", f.exception()))
+
+    def server_id(self) -> Dict[str, Any]:
+        """Which console this is (r3 item 4): its boot (the event spine's start: a page tells a restart), and the app
+        bundle it serves (a page from before a deploy tells it is old)."""
+        return {"boot": self.spine.boot, "bundle": bundle_id()}
 
     def page_of(self, ws) -> str:
         pid = self.page_ids.get(ws)
@@ -2070,7 +2096,7 @@ class Console:
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
                                       "model": model_name(), "page": self.page_of(ws), "events": self.spine.recent(),
-                                      "owner": self.owner}))
+                                      "owner": self.owner, "server": self.server_id()}))
         await self.post(ws, json.dumps(self.setup_msg()))
         if self.last_health:
             await self.post(ws, json.dumps({"t": "health", **self.last_health}))
@@ -2154,6 +2180,8 @@ class Console:
                     continue
                 if isinstance(m, dict) and isinstance(m.get("want"), dict):
                     await self.feed.set_want(c, m["want"])
+                elif isinstance(m, dict) and "ack" in m:  # camera bytes this page received (feedlink MAX_INFLIGHT, r3)
+                    c.ack(m["ack"])
         finally:
             self.feed.clients.discard(c)
             c.out.close()
@@ -2442,6 +2470,12 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
         c.spine.close()
 
     async def close_clients(app):  # don't hold a restart for open pages (they reconnect)
+        bye = json.dumps({"t": "bye", "why": "the console is stopping (a restart or a deploy on the Thor)"})
+        for ws in list(c.clients):  # said first, so a page tells "restarting" from "gone" (r3 item 4)
+            try:
+                await asyncio.wait_for(ws.send_str(bye), 0.5)
+            except Exception:  # noqa: BLE001 -- (a page already gone)
+                pass
         for ws in list(c.clients) + [x.ws for x in c.feed.clients]:
             await ws.close()
 

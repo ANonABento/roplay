@@ -17,7 +17,8 @@ export function reasonForms(why: string): string[] {
 export function healthForms(n: number, name: string | null, value: string): string[] {
   if (!name) return ['Health OK']
   const c = n > 1 ? `${n} · ` : ''
-  return uniq([`${c}${name}: ${value}`, `${c}${name}`, n > 1 ? `${n} health issues` : name])
+  // ("3 issues" last: at 1280 with STOPPED, a fault link and 5 faults the row still ran 14 px over, r3 dogfood)
+  return uniq([`${c}${name}: ${value}`, `${c}${name}`, ...(n > 1 ? [`${n} health issues`, `${n} issues`] : [name])])
 }
 
 /** The owner chip (who moves the robot): "script: play_rally_robot.py", then its kind ("script"). */

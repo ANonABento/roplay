@@ -9,7 +9,9 @@ import { appliesText, contactBlock, contactView, MOTION_KEYS, type ContactInfo, 
 import { linkLost } from '../../lib/link'
 import { HoldButton } from '../../ui/HoldButton'
 import { useWant } from '../../ui/util'
-import { Pose } from '../setup/Pose'
+import { lazyPart } from '../../ui/lazyPart'
+// the start pose's 3-D view: its own chunk with three.js (r3 speed), loaded when Settings draws it
+const Pose = lazyPart<Record<string, never>>(() => import('../setup/Pose'), 'Pose', <div className="wmsg">loading the 3-D view…</div>)
 import { Llm } from '../setup/Llm'
 import { Audio } from '../setup/Audio'
 
@@ -17,7 +19,7 @@ type Sec = 'motion' | 'pose' | 'brain' | 'voice'
 /** Which section holds a setting (the strip's chips name settings). */
 const SECTION_OF: Record<string, Sec> = { speed: 'motion', arms: 'motion', ready_plans: 'motion', nav: 'motion', nav_speed: 'motion', contact: 'motion',
   start_pose: 'pose', brain: 'brain', local_model: 'brain', edge_model: 'brain', volume: 'voice', endpoint: 'voice' }
-const SECTIONS: [Sec, string, () => JSX.Element][] = [['motion', 'Motion & safety', Motion], ['pose', 'Start pose', Pose], ['brain', 'Brain', Llm], ['voice', 'Voice & audio', Audio]]
+const SECTIONS: [Sec, string, React.ComponentType][] = [['motion', 'Motion & safety', Motion], ['pose', 'Start pose', Pose], ['brain', 'Brain', Llm], ['voice', 'Voice & audio', Audio]]
 const FOCUS_MS = 2500  // how long a setting a chip pointed at stays marked
 const FOCUS_SCROLL_MS = [50, 400, 1000]  // when it is scrolled into view
 const POSE_HZ = 15  // the arms against the start pose (its 3D ghost) while that section shows

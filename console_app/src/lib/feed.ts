@@ -4,8 +4,9 @@
    bytes; decoding JPEGs, colouring depth and the 3D model all happen here on the laptop. */
 import { now } from './store'
 import { decodeRZ16 } from '../world/decode'
+import { isLidar } from './lidar'
 
-export interface Want { hz?: number; cams?: Record<string, number>; depth?: number; odom?: boolean; lidar?: { hz: number; stride: number }; zdepth?: boolean }  // zdepth: the depth as RZ16 (console v3)
+export interface Want { hz?: number; cams?: Record<string, number>; depth?: number; odom?: boolean; lidar?: { hz: number; stride: number; mm16?: boolean }; zdepth?: boolean }  // zdepth: the depth as RZ16 (console v3)
 type Listener = () => void
 
 export const CAMS = ['head', 'left', 'right', 'depth', 'stereo_l', 'stereo_r', 'lidar_f', 'lidar_b'] as const  // feed.py's camera numbers
@@ -20,6 +21,7 @@ class Feed {
   odom: { p: number[]; q: number[] } | null = null
   cams: Record<string, CamState> = Object.fromEntries(CAMS.map(c => [c, { busy: false, pending: null, bmp: null, times: [], age: null }]))
   private ws: WebSocket | null = null
+  private rx = 0  // camera bytes received on this socket: acked after each frame, so the console keeps few in flight (r3)
   private sent = ''
   private wants = new Map<symbol, () => Want>()
   private on = { q: new Set<Listener>(), names: new Set<Listener>(), odom: new Set<Listener>(), frame: new Set<(cam: Cam) => void>(), lidar: new Set<(cam: Cam, buf: ArrayBuffer) => void>() }
@@ -27,10 +29,17 @@ class Feed {
   connect() {
     const ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/feed')
     ws.binaryType = 'arraybuffer'; this.ws = ws
-    ws.onopen = () => { this.up = true; this.sent = ''; this.update() }
+    ws.onopen = () => { this.up = true; this.sent = ''; this.rx = 0; this.update() }
     ws.onclose = () => { this.up = false; this.ws = null; setTimeout(() => this.connect(), 1000) }
     ws.onmessage = e => {
-      if (typeof e.data !== 'string') { this.onFrame(e.data); return }
+      if (typeof e.data !== 'string') {
+        // the ack: the console sends the next frame only while few bytes are unacked (feedlink MAX_INFLIGHT), so a slow
+        // link holds at most a fraction of a second of frames, and the gate / refusal messages sharing the ssh tunnel
+        // never queue behind seconds of camera bytes (r3 speed)
+        this.rx += (e.data as ArrayBuffer).byteLength
+        ws.send(`{"ack":${this.rx}}`)
+        this.onFrame(e.data); return
+      }
       const m = JSON.parse(e.data)
       if (m.t === 'q') { this.q = m.q; this.qAt = performance.now(); this.on.q.forEach(f => f()) }
       else if (m.t === 'names') { this.names = m.joints; this.on.names.forEach(f => f()) }
@@ -49,7 +58,7 @@ class Feed {
       const x = fn()
       w.hz = Math.max(w.hz!, x.hz || 0); w.depth = Math.max(w.depth!, x.depth || 0); w.odom ||= !!x.odom
       if (x.zdepth) w.zdepth = true
-      if (x.lidar) w.lidar = w.lidar ? { hz: Math.max(w.lidar.hz, x.lidar.hz), stride: Math.min(w.lidar.stride, x.lidar.stride) } : x.lidar  // the fastest asked for
+      if (x.lidar) w.lidar = { hz: Math.max(w.lidar?.hz ?? 0, x.lidar.hz), stride: Math.min(w.lidar?.stride ?? x.lidar.stride, x.lidar.stride), mm16: true }  // the fastest asked for; mm (half the bytes)
       for (const [c, f] of Object.entries(x.cams || {})) w.cams![c] = Math.max(w.cams![c] || 0, f)
     }
     const s = JSON.stringify(w)
@@ -74,7 +83,8 @@ class Feed {
   private onFrame(buf: ArrayBuffer) {
     const dv = new DataView(buf), cam = CAMS[dv.getUint8(0)]
     if (!cam) return
-    if (dv.getUint8(21) === 2) {  // LiDAR points: every n-th point's xyz in the LiDAR's own frame
+    const enc = dv.getUint8(21)
+    if (isLidar(enc)) {  // LiDAR points: every n-th point's xyz in the LiDAR's own frame
       const st = this.cams[cam], t = performance.now()
       st.times.push(t); while (st.times.length && t - st.times[0] > 3000) st.times.shift()
       st.age = Math.round((now() - Number(dv.getBigUint64(1, true)) / 1e9) * 1000)

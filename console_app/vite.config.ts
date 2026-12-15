@@ -9,12 +9,15 @@ import path from 'node:path'
 const OUT = path.resolve(__dirname, '../roplay/runtime/g2/console/static')
 const BACKEND = process.env.CONSOLE_URL || 'http://127.0.0.1:8799'
 
+// the build's own output folder (--outDir included): a build into /tmp (a size study) never empties static/ (r3)
+let out = OUT
 const nextOnly: Plugin = {
   name: 'next-only', apply: 'build',
-  buildStart() { for (const f of fs.readdirSync(OUT)) if (/^next[-.]/.test(f)) fs.rmSync(path.join(OUT, f)) },
+  configResolved(c) { out = path.resolve(c.root, c.build.outDir) },
+  buildStart() { if (fs.existsSync(out)) for (const f of fs.readdirSync(out)) if (/^next[-.]/.test(f)) fs.rmSync(path.join(out, f)) },
   closeBundle() {
-    for (const f of fs.readdirSync(OUT)) if (/^next-.*\.(js|css)$/.test(f))
-      fs.writeFileSync(path.join(OUT, f + '.gz'), zlib.gzipSync(fs.readFileSync(path.join(OUT, f)), { level: 9 }))
+    for (const f of fs.readdirSync(out)) if (/^next-.*\.(js|css)$/.test(f))
+      fs.writeFileSync(path.join(out, f + '.gz'), zlib.gzipSync(fs.readFileSync(path.join(out, f)), { level: 9 }))
   },
 }
 
