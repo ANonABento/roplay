@@ -1,0 +1,1017 @@
+"""The robot's base driver for the voice tools: go to a map pose and follow a person on the real G2
+(docs/research/navigation_plan_1212.md §2-§7, milestones N3 / N7 / N8).
+
+It is the same driver interface the twin gives `NavTools` (`pose()`, `go_to(goal, cancel)`, `follow(cancel)`,
+`can_follow()`), so the social session's nav lane, the console's Places page and the brain need no special case.
+Every vendor call goes through `vendor_nav.VendorNav` (the real GDK, or `fake_vendor` in tests and the twin lane).
+
+**Where the base is.** `PoseWatch` reads the vendor SLAM's map pose and localisation (`get_curr_pose`,
+`get_odom_info` loc_state / confidence) on its own thread at POSE_HZ; everything else reads its last sample (never
+blocks on the GDK). A sample older than POSE_STALE_S is no pose. Not localised = go_to refused ("I'm not sure where I
+am").
+
+**go_to** (`navigate_to`) = the vendor's `Pnc.normal_navi` (it plans and avoids) under the same rules as
+`g2base.Base.drive_to`:
+- before: a fresh dead-man and the one-mover lock; robot healthy; base ready (task idle, rails on, chassis_error 0,
+  **charger out**); **arms in the carry pose** (`arms_ok`); localised with confidence; our LiDAR watch running.
+- every POLL_S: the gate. PAUSE -> `pause_task` (or `cancel_task` when the vendor doesn't confirm the pause within
+  PAUSE_CONFIRM_S); RESUME -> `resume_task` (or the goal sent again: a map pose, so what is left is the goal itself).
+  STOP / lost heartbeat -> `cancel_task` for good. A robot error -> cancel + gate STOP. A stop word (`cancel` event):
+  the loop wakes at once and cancels.
+- "collision wait time exceeded" / a failed task: blocked or failed, never retried. Lost localisation for LOC_LOST_S:
+  cancelled.
+- our `watch.ObstacleWatch` on live LiDAR every WATCH_EVERY ticks: a hit cancels; clear again within WATCH_HOLD_S the
+  goal is sent again (at most WATCH_RESENDS times), else blocked (the vendor's own hold-then-abort rule).
+- arrival judged on the map pose after the parking roll (SETTLE_S): within ARRIVE_POS / ARRIVE_YAW (5 cm / 3 deg),
+  then the optional `docker` (dock.py) for the last cm at a table place.
+
+**Speed.** `normal_navi` has no speed input: it drives at the vendor yaml's 0.7 m/s. Our ceiling is 0.3 m/s until the
+N4 braking test (user 12-13). So under the `ceiling` speed setting go_to runs only **supervised**
+(`$ROPLAY_NAV_SUPERVISED=1`: someone at the e-stop, the 12-11 plan's option (c)), and every drive logs the speed it
+measured (pose deltas) so the runbook shows what the vendor really drove; the watch's stopping distance uses that
+measured speed. The `vendor` setting (after N4) lifts the refusal. Options (a) a vendor speed call / (b) a yaml edit
+stay with the user and AgiBot. Where we own the twist (follow), the ceiling is enforced: `Limits.vx`.
+
+**follow** = our `FollowController` by velocity: the vendor's "smart" remote-control mode (`request_chassis_control(2)`,
+its collision check on), a twist every TWIST_DT. A `TwistLink` watchdog thread sends a zero twist when our loop has
+not sent one for WATCHDOG_STALL_S (under the vendor's own 200 ms drop, the backstop if our process dies). If the
+mode can't be had, follow falls back to sending `normal_navi` goals PED_STOP short of the person every RESEND_S
+(stop-go, needs the map; plan §5). The watch caps the twist by what still stops before the nearest thing ahead.
+
+**Budgets** (`budget()`): ms per pose poll, per watch sweep, per twist loop tick, and stop -> cancel sent; the
+runbook's `status` stage measures them on the Thor.
+"""
+
+from __future__ import annotations
+
+import collections
+import math
+import os
+import threading
+import time
+from dataclasses import dataclass, field
+from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
+
+from roplay.runtime.g2 import g2base
+from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
+                                                   SMART_TIMEOUT_S, VENDOR_VX, Limits)
+from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
+from roplay.runtime.navigation.places import Pose, wrap
+from roplay.runtime.navigation.vendor_nav import LOC_OK, SMART_MODE, VendorNav
+
+# --- timing ------------------------------------------------------------------------------------------------------
+POSE_HZ = 10.0  # Hz, map pose poll (plan §2 watches loc at 5 Hz; 10 Hz for the map dot and the arrival check)
+POSE_STALE_S = 0.5  # s: a pose older than this (5 missed polls) is no pose
+POLL_S = g2base.POLL_S  # s, the nav loop's tick: the gate is read every 50 ms (as g2base)
+TWIST_DT = 0.05  # s, follow's twist period (20 Hz; plan §5: renewed every 50 ms)
+WATCHDOG_STALL_S = 0.15  # s: our twist loop silent this long -> the watchdog sends zero (inside SMART_TIMEOUT_S 0.2)
+WATCH_EVERY = 2  # nav ticks per LiDAR watch check: 10 Hz, the Mid-360's sweep rate (profile lidars.rate_hz)
+SETTLE_S = g2base.SETTLE_S  # s: the parking roll after a task ends (11-28: ~3-4 cm) before the arrival is judged
+NEW_TASK_S = g2base.NEW_TASK_POLLS * g2base.POLL_S  # s a just-sent task gets to show in the task state
+START_S = 10.0  # s: a task's fixed allowance (set-up of the wheels, the planner; ours)
+NAVI_MIN_SPEED = 0.1  # m/s: the slowest average a navigation may take before it times out (ours: a third of 0.3)
+PAUSE_CONFIRM_S = 1.0  # s: pause_task / resume_task must show in the task state within this, else cancel / re-send
+BRAKE_WAIT_S = 3.0  # s a cancel gets to bring the base to a standstill (0.7 m/s at 1.0 m/s^2: 0.7 s, plus the task)
+STILL_SPEED = 0.05  # m/s: slower than this is standing still: ~3x the speed noise a 3 mm pose scatter gives over
+#                     SPEED_WINDOW_S (sqrt(2) x 3 mm / 0.3 s = 0.014 m/s per axis; the SLAM's real scatter: N2)
+WATCH_DIR_SPEED = 0.1  # m/s: slower than this the measured heading is noise: the watch looks toward the goal instead
+SPEED_WINDOW_S = 0.3  # s of pose history a speed is measured over (3 polls)
+LOC_LOST_S = 1.0  # s of loc_state != 0 while driving before the drive is cancelled
+LOC_CONF_MIN = 50.0  # loc_confidence below this = not localised (navigation_plan_1211 test 2: ">= 50, to calibrate")
+WATCH_HOLD_S = PED_ABORT_S  # s an obstacle may stay in the way before the drive gives up (vendor hold-then-abort)
+WATCH_RESENDS = 3  # goals sent again after the watch cleared, per go_to
+OVERSPEED_STOP = 1.25  # x the vendor's own top speed: faster than this is something wrong -> cancel
+RESEND_S = 1.0  # s between follow's fallback goals (plan §5: Nav2's follow_point pattern, ~1 Hz)
+STOP_MARGIN = 0.05  # m kept to anything ahead on top of the braking distance (watch.STOP_MARGIN)
+BUDGET_KEEP = 2000  # samples kept per budget
+
+SUPERVISED_ENV = "ROPLAY_NAV_SUPERVISED"  # "1": someone at the e-stop; normal_navi (0.7 m/s) allowed under the ceiling
+NAVI_SPEED_WHY = ("go_to drives through the vendor's normal_navi at its own 0.7 m/s (it has no speed input), and our "
+                  f"ceiling is 0.3 m/s until the N4 braking test: run it supervised ({SUPERVISED_ENV}=1, someone at the "
+                  "e-stop) or switch the speed setting to `vendor` after N4")
+NOT_LOCALISED = "I'm not sure where I am; drive me to home and relocalise first"
+
+
+# --- small pieces ---------------------------------------------------------------------------------------------------
+class Budget:
+    """ms samples per name; `summary()` -> {name: {n, p50, p95, max}}."""
+
+    def __init__(self):
+        self.ms: Dict[str, Deque[float]] = collections.defaultdict(lambda: collections.deque(maxlen=BUDGET_KEEP))
+        self.lock = threading.Lock()
+
+    def add(self, name: str, ms: float) -> None:
+        with self.lock:
+            self.ms[name].append(float(ms))
+
+    def summary(self) -> Dict[str, Dict[str, float]]:
+        with self.lock:
+            items = {k: sorted(v) for k, v in self.ms.items() if v}
+        out = {}
+        for k, v in items.items():
+            q = lambda f: v[min(len(v) - 1, int(f * (len(v) - 1) + 0.5))]  # noqa: E731
+            out[k] = {"n": len(v), "p50": round(q(0.5), 3), "p95": round(q(0.95), 3), "max": round(v[-1], 3)}
+        return out
+
+
+@dataclass
+class PoseSample:
+    pose: Optional[Pose]
+    t: float  # clock() when read
+    loc_state: Optional[int] = None
+    confidence: Optional[float] = None
+    error: Optional[str] = None
+
+
+class PoseWatch:
+    """The map pose on its own thread at `hz`; readers take the last sample (never block on the GDK)."""
+
+    def __init__(self, vendor: VendorNav, clock: Callable[[], float] = time.monotonic, hz: float = POSE_HZ,
+                 budget: Optional[Budget] = None, wait: Optional[Callable[[threading.Event, float], bool]] = None):
+        self.v, self.clock, self.period = vendor, clock, 1.0 / hz
+        self.budget = budget or Budget()
+        self._wait = wait or (lambda ev, s: ev.wait(s))
+        self.last = PoseSample(None, -math.inf, error="not read yet")
+        self.hist: Deque[Tuple[float, Pose]] = collections.deque(maxlen=int(hz * 2) + 2)
+        self._stop = threading.Event()
+        self._thread: Optional[threading.Thread] = None
+        self.polls = 0
+
+    def start(self) -> "PoseWatch":
+        if self._thread is None:
+            self.poll()
+            self._thread = threading.Thread(target=self._run, name="nav-pose", daemon=True)
+            self._thread.start()
+        return self
+
+    def close(self) -> None:
+        self._stop.set()
+        if self._thread is not None:
+            self._thread.join(1.0)
+
+    def _run(self) -> None:
+        while not self._wait(self._stop, self.period):
+            self.poll()
+
+    def poll(self) -> PoseSample:
+        t0 = time.perf_counter()
+        pose, err, st, conf = None, None, None, None
+        try:
+            pose = self.v.pose()
+            if pose is None:
+                err = "get_curr_pose gave nothing readable"
+        except Exception as e:  # noqa: BLE001 -- "Slam odom is null" (unlocalised) is a state, not a crash
+            err = f"{type(e).__name__}: {e}"[:160]
+        try:
+            st, conf = self.v.loc()
+        except Exception as e:  # noqa: BLE001
+            err = err or f"get_odom_info: {type(e).__name__}: {e}"[:160]
+        self.budget.add("pose_poll_ms", (time.perf_counter() - t0) * 1e3)
+        now = self.clock()
+        s = PoseSample(pose, now, st, conf, err)
+        self.last = s
+        self.polls += 1
+        if pose is not None:
+            self.hist.append((now, pose))
+        return s
+
+    def sample(self) -> PoseSample:
+        return self.last
+
+    def pose(self) -> Optional[Pose]:
+        s = self.last
+        return s.pose if s.pose is not None and self.clock() - s.t <= POSE_STALE_S else None
+
+    def why_not_localised(self) -> Optional[str]:
+        s = self.last
+        if s.pose is None or self.clock() - s.t > POSE_STALE_S:
+            return f"no map pose ({s.error or 'stale'})"
+        if s.loc_state is not None and s.loc_state != LOC_OK:
+            return f"SLAM says lost (loc_state {s.loc_state})"
+        if s.confidence is not None and s.confidence < LOC_CONF_MIN:
+            return f"localisation confidence {s.confidence:.0f} < {LOC_CONF_MIN:.0f}"
+        return None
+
+    def velocity(self) -> Tuple[float, float]:
+        """Map-frame (vx, vy) m/s over the last SPEED_WINDOW_S of samples (0, 0 with too few)."""
+        h = list(self.hist)
+        if len(h) < 2:
+            return 0.0, 0.0
+        t1, p1 = h[-1]
+        old = [(t, p) for t, p in h if t1 - t >= SPEED_WINDOW_S]
+        t0, p0 = old[-1] if old else h[0]
+        dt = t1 - t0
+        if dt <= 1e-6:
+            return 0.0, 0.0
+        return (p1[0] - p0[0]) / dt, (p1[1] - p0[1]) / dt
+
+    def speed(self) -> float:
+        return math.hypot(*self.velocity())
+
+
+class TwistLink:
+    """The one sender of velocity commands, with a watchdog: if no twist went out for `stall_s` while the last one was
+    not zero, it sends zero itself (our loop stalled: GC, a slow GDK read). The vendor drops a command after 200 ms
+    on its own (SMART_TIMEOUT_S): the backstop if the whole process dies."""
+
+    def __init__(self, vendor: VendorNav, clock: Callable[[], float] = time.monotonic, stall_s: float = WATCHDOG_STALL_S,
+                 budget: Optional[Budget] = None, wait: Optional[Callable[[threading.Event, float], bool]] = None):
+        assert stall_s < SMART_TIMEOUT_S, "the watchdog must fire before the vendor's own drop"
+        self.v, self.clock, self.stall_s = vendor, clock, stall_s
+        self.budget = budget or Budget()
+        self._wait = wait or (lambda ev, s: ev.wait(s))
+        self.lock = threading.Lock()
+        self.last_t = clock()
+        self.last_cmd = (0.0, 0.0, 0.0)
+        self.stalls = 0
+        self.errors = 0
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="nav-twist-watchdog", daemon=True)
+        self._thread.start()
+
+    def send(self, vx: float, vy: float, wz: float) -> None:
+        with self.lock:
+            t0 = time.perf_counter()
+            self.v.twist(vx, vy, wz)
+            self.budget.add("twist_send_ms", (time.perf_counter() - t0) * 1e3)
+            self.last_t, self.last_cmd = self.clock(), (vx, vy, wz)
+
+    def zero(self) -> None:
+        try:
+            self.send(0.0, 0.0, 0.0)
+        except Exception:  # noqa: BLE001 -- the vendor's 200 ms drop still stops it
+            self.errors += 1
+
+    def _run(self) -> None:
+        while not self._wait(self._stop, self.stall_s / 3):
+            with self.lock:
+                stalled = self.clock() - self.last_t > self.stall_s and any(self.last_cmd)
+            if stalled:
+                self.stalls += 1
+                self.zero()
+
+    def close(self) -> None:
+        self._stop.set()
+        self._thread.join(1.0)
+        self.zero()
+
+
+@dataclass
+class NavResult:
+    status: str  # done / stopped / blocked / failed / refused
+    why: str
+    pose: Optional[Pose] = None
+    off: Optional[Tuple[float, float]] = None  # m, rad from the goal (go_to)
+    t: float = 0.0  # s from start
+    max_speed: float = 0.0  # m/s measured from the map pose
+    brake_m: float = 0.0  # m rolled after our cancel
+    stop_ms: Optional[float] = None  # stop word / gate -> cancel_task (or zero twist) sent
+    fatal: bool = False
+    events: List[str] = field(default_factory=list)
+
+
+def _off(pose: Pose, goal: Pose) -> Tuple[float, float]:
+    return math.hypot(goal[0] - pose[0], goal[1] - pose[1]), abs(wrap(goal[2] - pose[2]))
+
+
+def supervised_env(env=None) -> bool:
+    return (os.environ if env is None else env).get(SUPERVISED_ENV, "").strip().lower() in ("1", "true", "on", "yes")
+
+
+class LidarGuard:
+    """Our `watch.ObstacleWatch` on live LiDAR beside a base motion. `scans()` -> the newest sweeps (LidarScan list,
+    sensor frame); `check(direction, speed, remaining)` -> Verdict (and its ms in the budget)."""
+
+    def __init__(self, scans: Callable[[], Sequence], profile, base_z: float, budget: Budget):
+        from roplay.runtime.navigation.watch import ObstacleWatch
+
+        self.scans, self.budget = scans, budget
+        self.watch = ObstacleWatch(profile, base_z)
+        self.last_distance: Optional[float] = None
+        self.empty = 0
+
+    def ready(self) -> Optional[str]:
+        got = self.scans()
+        return None if got else "no LiDAR sweep: our obstacle watch can't run"
+
+    def reset(self) -> None:
+        self.watch.reset()
+
+    def check(self, direction: Tuple[float, float], speed: float, remaining: float):
+        t0 = time.perf_counter()
+        sc = self.scans()
+        if not sc:
+            self.empty += 1
+        v = self.watch.update(sc or [], direction, speed, remaining)
+        self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
+        self.last_distance = v.distance
+        return v
+
+
+class RealNavDriver:
+    """NavTools' driver on the robot (or the fake vendor). See the module doc for the rules.
+
+    vendor   VendorNav             gate   motion_gate module (state, active, require_deadman, own/release, stop)
+    health   () -> [problems]       base   g2base.Base (readiness, odometry pose for follow) or None (no checks: tests only)
+    arms_ok  () -> why or None      scans  () -> [LidarScan] (the watch; None: every motion refused)
+    person   PersonSource or None  docker (place, pose) -> (ok, why) or None (no dock)
+    lim      Limits (the speed setting)     supervised  normal_navi allowed under the ceiling
+    clock / wait  the time base: wall monotonic on the robot; the fake vendor's sim clock in tests
+    """
+
+    takes_place = True  # NavTools passes the Place (its table anchor for the dock)
+    kind = "robot"
+
+    def __init__(self, vendor: VendorNav, gate, health: Callable[[], List[str]] = lambda: [], base=None,
+                 arms_ok: Callable[[], Optional[str]] = lambda: None, scans: Optional[Callable[[], Sequence]] = None,
+                 profile=None, base_z: Optional[float] = None, person=None, docker=None, lim: Limits = Limits.ceiling(),
+                 supervised: bool = False, clock: Callable[[], float] = time.monotonic,
+                 wait: Optional[Callable[[threading.Event, float], bool]] = None, log: Callable[[str], None] = print,
+                 who: str = "real_nav", pose_hz: float = POSE_HZ, start: bool = True):
+        self.v, self.gate, self.health, self.base, self.arms_ok = vendor, gate, health, base, arms_ok
+        self.person, self.docker, self.lim, self.supervised = person, docker, lim, supervised
+        self.clock, self.log, self.who = clock, log, who
+        self._wait = wait or (lambda ev, s: ev.wait(s))
+        self.budget = Budget()
+        self.poses = PoseWatch(vendor, clock, pose_hz, self.budget, self._wait)
+        self.guard = LidarGuard(scans, profile, base_z, self.budget) if scans is not None and profile is not None else None
+        self.mode: Optional[str] = None  # "navi" / "smart" / "resend" while a job runs
+        self.v_now = 0.0
+        self.events: List[str] = []
+        self.on_close: List[Callable[[], None]] = []  # (the fake vendor's world closes with its driver)
+        if start:
+            self.poses.start()
+
+    # --- NavTools' interface -----------------------------------------------------------------------------------
+    def pose(self) -> Pose:
+        """Where the base stands on the map; ValueError when it doesn't know (remember_place says so)."""
+        if why := self.poses.why_not_localised():
+            self.log(f"[{self.who}] no pose for a place: {why}")
+            raise ValueError(NOT_LOCALISED)  # (said aloud: the detail goes to the log)
+        return self.poses.pose()  # type: ignore[return-value]
+
+    def status_pose(self) -> Optional[Pose]:
+        """For the console: the last pose read, localised or not (None: none)."""
+        return self.poses.sample().pose
+
+    def can_follow(self) -> bool:
+        return self.person is not None
+
+    def status(self) -> Dict[str, Any]:
+        s = self.poses.sample()
+        return {"loc_state": s.loc_state, "confidence": s.confidence, "localised": self.poses.why_not_localised() is None,
+                "pose_error": s.error, "mode": self.mode, "speed": round(self.poses.speed(), 3),
+                "supervised": self.supervised, "lim": {"vx": self.lim.vx, "wz": self.lim.wz}}
+
+    def close(self) -> None:
+        self.poses.close()
+        for f in self.on_close:
+            f()
+
+    # --- shared checks -------------------------------------------------------------------------------------------
+    def _note(self, s: str) -> None:
+        self.events.append(s)
+        self.log(f"[{self.who}] {s}")
+
+    def _base_why(self, task_busy_ok: bool) -> Optional[str]:
+        """g2base readiness (task idle, rails, chassis_error, charger out). `task_busy_ok`: our own paused task is not
+        a reason (a RESUME of it)."""
+        if self.base is None:
+            return None
+        if not task_busy_ok:
+            return self.base.base_not_ready()
+        r = self.base.readiness()
+        why = [w for w in r["why"] if not w.startswith("the nav task is not idle")]
+        return ("base not ready: " + "; ".join(why)) if why else None
+
+    def preflight(self, nav: bool, task_busy_ok: bool = False) -> Optional[str]:
+        """Why this motion may not start (None: it may). `nav`: a normal_navi drive (needs the map and the speed rule)."""
+        if bad := self.health():
+            return "robot not healthy: " + "; ".join(bad)
+        if why := self._base_why(task_busy_ok):
+            return why
+        if why := self.arms_ok():
+            return f"arms not in the carry pose: {why}"
+        if self.guard is None:
+            return "no obstacle watch (no LiDAR on this driver): the base never moves without it"
+        if why := self.guard.ready():
+            return why
+        if nav:
+            if why := self.poses.why_not_localised():
+                return f"{NOT_LOCALISED} ({why})"
+            if self.lim.vx < VENDOR_VX and not self.supervised:
+                return NAVI_SPEED_WHY
+        return None
+
+    def _own(self) -> Tuple[bool, Optional[str]]:
+        took = not self.gate.owns_motion()
+        try:
+            self.gate.require_deadman()
+            self.gate.own_motion(self.who)
+        except self.gate.MotionStopped as e:
+            return took, str(e)
+        return took, None
+
+    def _task(self) -> Tuple[int, int, str]:
+        return g2base.task(self.v.task_state())
+
+    def _cancel(self, tid: int) -> bool:
+        try:
+            self.v.cancel(tid)
+            return True
+        except Exception as e:  # noqa: BLE001
+            self._note(f"cancel_task({tid}): {e}")
+            return False
+
+    def _standstill(self, since: Pose) -> float:
+        """Wait until the base stands still (or BRAKE_WAIT_S); metres rolled since `since`."""
+        t0 = self.clock()
+        ev = threading.Event()
+        while self.clock() - t0 < BRAKE_WAIT_S:
+            self._wait(ev, POLL_S)
+            if self.poses.speed() < STILL_SPEED and self.clock() - t0 >= SPEED_WINDOW_S:
+                break
+        p = self.poses.pose() or since
+        return math.dist(p[:2], since[:2])
+
+    def _gate_closed(self):
+        return self.gate.state()
+
+    # --- go_to ---------------------------------------------------------------------------------------------------
+    def go_to(self, goal: Pose, cancel: threading.Event, place=None) -> NavResult:
+        """NavTools' go_to: navigate_to, then the dock for a table place (if a docker is given)."""
+        r = self.navigate_to(goal, cancel)
+        if r.status == "done" and place is not None and getattr(place, "anchor", None) and self.docker is not None:
+            ok, why = self.docker(place, r.pose)
+            r.events.append(f"dock: {why}")
+            if not ok:
+                return NavResult("failed", f"arrived, but the dock at the {place.name} failed: {why}", r.pose, r.off, r.t,
+                                 r.max_speed, events=r.events)
+        return r
+
+    def navigate_to(self, goal: Pose, cancel: threading.Event) -> NavResult:
+        self.events = []
+        if why := self.preflight(nav=True):
+            self._note(f"refused: {why}")
+            return NavResult("refused", why, self.poses.pose())
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why, self.poses.pose())
+        self.mode = "navi"
+        try:
+            r = self._navigate(tuple(goal), cancel)  # type: ignore[arg-type]
+            r.events = list(self.events) + r.events
+            return r
+        finally:
+            self.mode = None
+            if took:
+                self.gate.release_motion()
+
+    def _send(self, goal: Pose) -> int:
+        """normal_navi(goal); returns the task id from before it (the new task shows a poll or so later)."""
+        before = self._task()[0]
+        self.v.normal_navi(goal)
+        self._note(f"normal_navi -> ({goal[0]:.3f}, {goal[1]:.3f}, {math.degrees(goal[2]):.1f} deg)")
+        return before
+
+    def _find_new(self, before: int) -> Optional[int]:
+        """The task id of the task just sent, once it shows (None: it never did within NEW_TASK_S)."""
+        t0, ev = self.clock(), threading.Event()
+        while self.clock() - t0 <= NEW_TASK_S:
+            tid, st, _ = self._task()
+            if tid != before or st == g2base.RUNNING:
+                return tid
+            self._wait(ev, POLL_S)
+        return None
+
+    def _navigate(self, goal: Pose, cancel: threading.Event) -> NavResult:
+        t0 = self.clock()
+        p0 = self.poses.pose()
+        dist = math.dist(p0[:2], goal[:2]) if p0 else 0.0
+        limit = START_S + dist / NAVI_MIN_SPEED
+        res = NavResult("failed", "", p0)
+        resends, lost_since, tick = 0, None, 0
+        if self.guard is not None:
+            self.guard.reset()
+
+        def stop_now(why: str, status: str, t_seen: float, tid: Optional[int], **kw) -> NavResult:
+            """Cancel our task and wait for the standstill; the result says how far it rolled."""
+            here = self.poses.pose() or p0 or goal
+            ok = self._cancel(tid) if tid is not None else True
+            res.stop_ms = (time.perf_counter() - t_seen) * 1e3
+            self.budget.add("stop_to_cancel_ms", res.stop_ms)
+            res.brake_m = self._standstill(here)
+            if ok and not self._wait_terminal():  # (12-08: a cancel can sit in 6 for ~1 min with dead wheels)
+                why += " (the vendor's task is still cancelling: the next drive waits for it)"
+            if not ok:
+                why += " (the cancel call failed: check the base stopped)"
+            res.status, res.why, res.pose = status, why, self.poses.pose()
+            res.t = self.clock() - t0
+            for k, v in kw.items():
+                setattr(res, k, v)
+            self._note(f"{status}: {why} (rolled {res.brake_m * 100:.1f} cm)")
+            return res
+
+        try:
+            before = self._send(goal)
+            tid = self._find_new(before)
+            if tid is None:
+                res.status, res.why = "failed", "the vendor took no navigation task (nothing showed in the task state)"
+                return res
+            seen_running = False
+            while True:
+                woke = self._wait(cancel, POLL_S)
+                t_seen = time.perf_counter()
+                tick += 1
+                self.gate.active(self.who)
+                if woke or cancel.is_set():
+                    return stop_now("cancelled", "stopped", t_seen, tid)
+                if bad := self.health():
+                    r = stop_now("robot error while driving: " + "; ".join(bad), "failed", t_seen, tid, fatal=True)
+                    self.gate.stop("base: " + "; ".join(bad))
+                    return r
+                if g := self._gate_closed():
+                    if g[0] != "pause":
+                        return stop_now(f"{g[0]}: {g[1]}", "stopped", t_seen, tid)
+                    tid = self._hold_pause(tid, goal, cancel, res)
+                    if tid is None:
+                        return res
+                    continue
+                tid_now, st, msg = self._task()
+                if tid_now == tid and st == g2base.RUNNING:
+                    seen_running = True
+                speed = self.poses.speed()
+                self.v_now = speed
+                res.max_speed = max(res.max_speed, speed)
+                if speed > OVERSPEED_STOP * VENDOR_VX:
+                    return stop_now(f"measured {speed:.2f} m/s, over {OVERSPEED_STOP} x the vendor's {VENDOR_VX} m/s",
+                                    "failed", t_seen, tid)
+                why_lost = self.poses.why_not_localised()
+                if why_lost:
+                    lost_since = lost_since if lost_since is not None else self.clock()
+                    if self.clock() - lost_since >= LOC_LOST_S:
+                        return stop_now(f"lost localisation while driving: {why_lost}", "failed", t_seen, tid)
+                else:
+                    lost_since = None
+                if self.guard is not None and tick % WATCH_EVERY == 0 and seen_running:
+                    # normal_navi may speed up to the vendor's top speed between two sweeps, and the measured speed
+                    # lags (SPEED_WINDOW_S): the watch's stopping distance assumes that top speed while moving
+                    hit = self._watch(goal, VENDOR_VX if speed > WATCH_DIR_SPEED else speed)
+                    if hit is not None:
+                        stop_now(f"our LiDAR watch: something {hit:.2f} m ahead", "blocked", t_seen, tid)
+                        if resends >= WATCH_RESENDS or not self._wait_clear(goal, cancel):
+                            res.status = "blocked"
+                            res.why = f"something stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
+                            return res
+                        resends += 1
+                        self._wait_terminal()
+                        if why := self.preflight(nav=True):
+                            res.status, res.why = "failed", f"not sent again: {why}"
+                            return res
+                        before = self._send(goal)
+                        tid = self._find_new(before)
+                        if tid is None:
+                            res.status, res.why = "failed", "the vendor took no navigation task after the watch cleared"
+                            return res
+                        seen_running = False
+                        continue
+                if tid_now != tid:
+                    continue  # (an older task's state: ours not shown yet)
+                if g2base.BLOCKED in msg:
+                    why = "base blocked: its own obstacle check refused (collision wait time exceeded)"
+                    if st in g2base.TERMINAL:  # (it already failed: nothing of ours runs to cancel)
+                        res.status, res.why, res.pose, res.t = "blocked", why, self.poses.pose(), self.clock() - t0
+                        self._note(f"blocked: {why}")
+                        return res
+                    return stop_now(why, "blocked", t_seen, tid)
+                if st == g2base.FAILED:
+                    res.status, res.why, res.pose, res.t = "failed", f"the base refused: {msg or 'task failed'}", \
+                        self.poses.pose(), self.clock() - t0
+                    self._note(res.why)
+                    return res
+                if st == 7:  # cancelled, and not by us (we return on our own cancels)
+                    res.status, res.why = "failed", "the vendor cancelled the task (the Pad or the remote?)"
+                    return res
+                if st == g2base.SUCCEEDED:
+                    return self._arrived(goal, t0, res, cancel)
+                if self.clock() - t0 > limit:
+                    return stop_now(f"no arrival after {limit:.0f} s", "failed", t_seen, tid)
+        except BaseException:
+            # anything that ends this loop early (a GDK read that raises, Ctrl-C): the vendor would drive on with
+            # nobody watching the gate. Cancel what runs, then let it out.
+            try:
+                tid_now, st, _ = self._task()
+                if st not in g2base.TERMINAL:
+                    self._cancel(tid_now)
+            except Exception:  # noqa: BLE001
+                pass
+            raise
+
+    def _watch(self, goal: Pose, speed: float) -> Optional[float]:
+        """Our LiDAR watch along the measured motion: the distance of a hit, or None."""
+        p = self.poses.pose()
+        if p is None:
+            return None
+        vx, vy = self.poses.velocity()
+        c, s = math.cos(p[2]), math.sin(p[2])
+        d = (c * vx + s * vy, -s * vx + c * vy)  # base frame
+        remaining = math.dist(p[:2], goal[:2])
+        if math.hypot(*d) < WATCH_DIR_SPEED:  # standing, starting or turning on the spot: look toward the goal
+            gx, gy = goal[0] - p[0], goal[1] - p[1]
+            d = (c * gx + s * gy, -s * gx + c * gy) if remaining > ARRIVE_POS else (1.0, 0.0)
+        v = self.guard.check(d, speed, remaining)
+        return v.distance if v.stop else None
+
+    def _wait_clear(self, goal: Pose, cancel: threading.Event) -> bool:
+        """After a watch hit: wait for the strip to clear (the watch's own confirm), at most WATCH_HOLD_S."""
+        t0, ev = self.clock(), threading.Event()
+        while self.clock() - t0 < WATCH_HOLD_S:
+            if self._wait(cancel, 1.0 / (POSE_HZ)) or self._gate_closed():
+                return False
+            self.gate.active(self.who)
+            if self._watch(goal, 0.0) is None and not self.guard.watch.stopped:
+                self._note(f"the way cleared after {self.clock() - t0:.1f} s: sending the goal again")
+                return True
+        return False
+
+    def _hold_pause(self, tid: int, goal: Pose, cancel: threading.Event, res: NavResult) -> Optional[int]:
+        """PAUSE: pause_task (cancel if not confirmed); wait; RESUME: resume_task (or send the goal again). The task id
+        to watch after, or None with `res` filled (stopped)."""
+        g = self._gate_closed()
+        paused = False
+        t_seen = time.perf_counter()
+        try:
+            self.v.pause(tid)
+            paused = self._wait_state(tid, (3, 4))
+        except Exception as e:  # noqa: BLE001
+            self._note(f"pause_task({tid}): {e}")
+        if not paused:
+            if not self._cancel(tid):
+                self.gate.stop("base: couldn't pause or cancel its task on PAUSE")
+                res.status, res.why, res.fatal = "failed", "couldn't pause or cancel the base's task on PAUSE", True
+                return None
+        self.budget.add("pause_to_call_ms", (time.perf_counter() - t_seen) * 1e3)
+        self._note(f"PAUSE ({g[1] if g else ''}): task {'paused' if paused else 'cancelled'}, waiting")
+        while (g := self._gate_closed()) and g[0] == "pause":
+            self.gate.active(self.who)
+            if self._wait(cancel, POLL_S) or cancel.is_set():
+                if paused:
+                    self._cancel(tid)
+                res.status, res.why, res.pose = "stopped", "cancelled while paused", self.poses.pose()
+                return None
+        if g:
+            if paused:
+                self._cancel(tid)
+            res.status, res.why, res.pose = "stopped", f"{g[0]} while paused: {g[1]}", self.poses.pose()
+            return None
+        if why := self.preflight(nav=True, task_busy_ok=paused):
+            if paused:
+                self._cancel(tid)
+            res.status, res.why = "failed", f"not resumed: {why}"
+            return None
+        if paused:
+            try:
+                self.v.resume(tid)
+                if self._wait_state(tid, (2, 5)):
+                    self._note("RESUME: task resumed")
+                    return tid
+            except Exception as e:  # noqa: BLE001
+                self._note(f"resume_task({tid}): {e}")
+            self._cancel(tid)
+            self._wait_terminal()
+        before = self._send(goal)  # what is left of a map-frame drive is the goal itself
+        self._note("RESUME: the goal sent again")
+        return self._find_new(before)
+
+    def _wait_state(self, tid: int, states: Sequence[int]) -> bool:
+        t0, ev = self.clock(), threading.Event()
+        while self.clock() - t0 <= PAUSE_CONFIRM_S:
+            t, st, _ = self._task()
+            if t == tid and st in states:
+                return True
+            self._wait(ev, POLL_S)
+        return False
+
+    def _wait_terminal(self, timeout: float = BRAKE_WAIT_S) -> bool:
+        t0, ev = self.clock(), threading.Event()
+        while self.clock() - t0 <= timeout:
+            if self._task()[1] in g2base.TERMINAL:
+                return True
+            self._wait(ev, POLL_S)
+        return False
+
+    def _arrived(self, goal: Pose, t0: float, res: NavResult, cancel: threading.Event) -> NavResult:
+        self._wait(cancel, SETTLE_S)  # the parking roll is part of where it stopped
+        p = self.poses.pose()
+        res.pose, res.t = p, self.clock() - t0
+        if p is None:
+            res.status, res.why = "failed", "arrived, but no map pose to check it against"
+            return res
+        res.off = _off(p, goal)
+        ok = res.off[0] <= ARRIVE_POS and res.off[1] <= ARRIVE_YAW
+        res.status = "done" if ok else "failed"
+        res.why = (f"arrived {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off" if ok else
+                   f"stopped {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off the goal "
+                   f"(bar {ARRIVE_POS * 100:.0f} cm / {math.degrees(ARRIVE_YAW):.0f} deg)")
+        self._note(f"{res.status}: {res.why}, top speed {res.max_speed:.2f} m/s, {res.t:.1f} s")
+        return res
+
+    # --- follow --------------------------------------------------------------------------------------------------
+    def _follow_pose(self) -> Optional[Pose]:
+        """Follow's frame: odometry (TF) when there is a g2base.Base (no map needed), else the map pose."""
+        if self.base is not None:
+            return self.base.pose()
+        return self.poses.pose()
+
+    def follow(self, cancel: threading.Event) -> NavResult:
+        self.events = []
+        if self.person is None:
+            return NavResult("refused", "no person tracker on this driver")
+        if why := self.preflight(nav=False):
+            self._note(f"refused: {why}")
+            return NavResult("refused", why)
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why)
+        try:
+            try:
+                self.v.chassis_control(SMART_MODE)
+                self.mode = "smart"
+            except Exception as e:  # noqa: BLE001 -- no velocity mode: goals re-sent instead (plan §5)
+                self._note(f"smart velocity mode refused ({e}): following by re-sent goals")
+                if why := self.preflight(nav=True):
+                    return NavResult("refused", f"no velocity mode, and the goal fallback can't run: {why}")
+                self.mode = "resend"
+                r = self._follow_resend(cancel)
+            else:
+                r = self._follow_smart(cancel)
+            r.events = list(self.events) + r.events
+            return r
+        finally:
+            self.mode = None
+            self.v_now = 0.0
+            if took:
+                self.gate.release_motion()
+
+    def _end_remote(self) -> None:
+        """After velocity mode: end the vendor's remote-control task so the next navigation is accepted (GUESS: the
+        mode runs as task type 3 until cancelled)."""
+        try:
+            tid, st, _ = self._task()
+            if st not in g2base.TERMINAL:
+                self._cancel(tid)
+                self._wait_terminal()
+        except Exception as e:  # noqa: BLE001
+            self._note(f"ending the remote-control task: {e}")
+
+    def _follow_smart(self, cancel: threading.Event) -> NavResult:
+        ctl = FollowController(self.lim)
+        t0 = self.clock()
+        p = self._follow_pose()
+        if p is None or not self.person.start(0.0, p):
+            self._end_remote()
+            return NavResult("failed", "I can't see you to follow", p)
+        first = self.person.where()
+        ctl.start(0.0, first)
+        link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
+        res = NavResult("failed", "", p)
+        last_tick = self.clock()
+        try:
+            while True:
+                woke = self._wait(cancel, TWIST_DT)
+                t_seen = time.perf_counter()
+                now = self.clock()
+                self.budget.add("twist_period_ms", (now - last_tick) * 1e3)
+                last_tick = now
+                self.gate.active(self.who)
+                if (woke or cancel.is_set()) and ctl.state != STOPPED:
+                    link.zero()
+                    res.stop_ms = (time.perf_counter() - t_seen) * 1e3
+                    self.budget.add("stop_to_cancel_ms", res.stop_ms)
+                    ctl.stop("cancelled")
+                    res.brake_m = self._standstill(self._follow_pose() or p)
+                    res.status, res.why, res.pose, res.t = "stopped", "cancelled", self._follow_pose(), now - t0
+                    return res
+                if bad := self.health():
+                    link.zero()
+                    self.gate.stop("base: " + "; ".join(bad))
+                    res.status, res.why, res.fatal = "failed", "robot error while following: " + "; ".join(bad), True
+                    return res
+                if g := self._gate_closed():
+                    link.zero()
+                    if g[0] != "pause":
+                        res.status, res.why = "stopped", f"{g[0]}: {g[1]}"
+                        return res
+                    continue  # paused: zero twist each tick until RESUME (the follow carries on after)
+                t = now - t0
+                p = self._follow_pose()
+                if p is None:
+                    link.zero()
+                    res.status, res.why, res.fatal = "failed", "lost odometry while following", True
+                    return res
+                seen = self.person.update(t, p)
+                cmd = ctl.step(t, TWIST_DT, p, seen)
+                vx = cmd.v
+                hit = self.guard.check((1.0, 0.0), max(vx, 0.0), math.inf) if vx > 0 else None
+                if hit is not None:
+                    if hit.stop:
+                        vx = 0.0
+                    elif hit.distance is not None:
+                        vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                vx = min(vx, self.lim.vx)
+                ctl.v = vx  # (the controller ramps from what was really sent)
+                link.send(vx, 0.0, cmd.w)
+                if self.person.head is not None:
+                    self.person.head(cmd.head_yaw)
+                self.v_now = vx
+                res.max_speed = max(res.max_speed, vx)
+                if cmd.state == LOST and abs(vx) < 1e-6:
+                    res.status, res.why, res.pose, res.t = "failed", LOST_LINE, p, t
+                    return res
+        finally:
+            link.close()
+            res.events += [f"watchdog stalls {link.stalls}"]
+            self._end_remote()
+
+    def _follow_resend(self, cancel: threading.Event) -> NavResult:
+        """Follow by normal_navi goals PED_STOP short of the person, sent again every RESEND_S (map frame)."""
+        t0 = self.clock()
+        p = self.poses.pose()
+        if p is None or not self.person.start(0.0, p):
+            return NavResult("failed", "I can't see you to follow", p)
+        res = NavResult("failed", "", p)
+        last_sent, tid = -math.inf, None
+        try:
+            while True:
+                woke = self._wait(cancel, POLL_S)
+                self.gate.active(self.who)
+                t, p = self.clock() - t0, self.poses.pose()
+                g = self._gate_closed()
+                if woke or cancel.is_set() or g or self.health() or p is None:
+                    why = ("cancelled" if woke or cancel.is_set() else f"{g[0]}: {g[1]}" if g else
+                           "robot error" if p is not None else "lost the map pose")
+                    if tid is not None:
+                        self._cancel(tid)
+                    res.status, res.why, res.pose, res.t = ("stopped" if woke or cancel.is_set() or g else "failed"), why, p, t
+                    return res
+                seen = self.person.update(t, p)
+                if seen is None and t - self.person.last_seen() > PED_ABORT_S:
+                    if tid is not None:
+                        self._cancel(tid)
+                    res.status, res.why = "failed", LOST_LINE
+                    return res
+                if seen is None or t - last_sent < RESEND_S:
+                    continue
+                gap = math.dist(p[:2], seen)
+                if gap <= PED_STOP + ARRIVE_POS and tid is not None:
+                    self._cancel(tid)
+                    tid = None
+                elif gap > PED_RESUME:
+                    hd = math.atan2(seen[1] - p[1], seen[0] - p[0])
+                    goal = (seen[0] - PED_STOP * math.cos(hd), seen[1] - PED_STOP * math.sin(hd), hd)
+                    if tid is not None:
+                        self._cancel(tid)
+                        self._wait_terminal()
+                    before = self._send(goal)
+                    tid, last_sent = self._find_new(before), t
+        finally:
+            self.v_now = 0.0
+
+
+# --- the person for follow --------------------------------------------------------------------------------------------
+class TrackerSource:
+    """Follow's person on the robot: `detect(pose)` -> (people seen by the head, map/odom xy; LiDAR torso clumps
+    (x, y, n)) fed to `person_tracker.PersonTracker` (enrol the nearest to the robot's front, keep them through
+    crossings). `head(yaw)`: turns the head (None: the head stays; the base turns toward them)."""
+
+    ENROL_AHEAD = 1.5  # m ahead of the robot: who "follow me" means when nobody is pointed out (the nearest to it)
+
+    def __init__(self, detect: Callable[[Pose], Tuple[Sequence[Tuple[float, float]], Sequence]],
+                 head: Optional[Callable[[float], None]] = None):
+        from roplay.runtime.navigation.person_tracker import PersonTracker
+
+        self.detect, self.head = detect, head
+        self.tracker = PersonTracker()
+        self._t = 0.0
+
+    def start(self, t: float, pose: Pose) -> bool:
+        people, _ = self.detect(pose)
+        ahead = (pose[0] + self.ENROL_AHEAD * math.cos(pose[2]), pose[1] + self.ENROL_AHEAD * math.sin(pose[2]))
+        self._t = t
+        return self.tracker.start(t, list(people), ahead)
+
+    def where(self) -> Tuple[float, float]:
+        tr = self.tracker.track
+        return (tr.x, tr.y)
+
+    def last_seen(self) -> float:
+        return self.tracker.track.last_seen if self.tracker.track else -math.inf
+
+    def update(self, t: float, pose: Pose) -> Optional[Tuple[float, float]]:
+        people, clumps = self.detect(pose)
+        out = self.tracker.update(t, pose, list(people), list(clumps))
+        return self.tracker.last_det if out.seen else None
+
+
+def head_lidar_detect(frames: Callable[[], Any], scans: Callable[[], Sequence], profile, base_z: float):
+    """The robot's detect for TrackerSource: head depth people (table_eyes.people_seen on `frames()` -> HeadFrames)
+    + LiDAR torso clumps (person_tracker.lidar_people), both in the frame of the pose given."""
+    from roplay.perception.lidar import scan_to_base
+    from roplay.runtime.navigation.person_tracker import lidar_people
+    from roplay.runtime.navigation.table_eyes import camera_floor_xy, head_points, people_seen
+
+    def detect(pose: Pose):
+        f = frames()
+        people = people_seen(head_points(f)[0], (), pose, camera_floor_xy(f)) if f is not None else []
+        clumps = []
+        for s in scans() or []:
+            if len(s.points):
+                clumps += lidar_people(scan_to_base(s, profile), base_z, pose)
+        return people, clumps
+    return detect
+
+
+# --- the robot's pieces -----------------------------------------------------------------------------------------------
+def gdk_scans(vendor: VendorNav, names: Sequence[str] = ("lidar_front", "lidar_rear")) -> Callable[[], list]:
+    """The watch's sweeps from the GDK (both Mid-360s, newest each)."""
+    from roplay.robot.interface import LidarScan
+
+    def scans():
+        out = []
+        for n in names:
+            got = vendor.lidar_points(n)
+            if got is not None:
+                out.append(LidarScan(n, got[0], got[1]))
+        return out
+    return scans
+
+
+def arms_in_carry(robot) -> Callable[[], Optional[str]]:
+    """RealG2's arms within the base's turning circle (+ trip.OVERHANG_OK), read from its mirror: the vendor's
+    live-arm collision spheres stay over the chassis (11-28: arms out = refusals near tables)."""
+    from roplay.runtime.navigation.posture import arm_reach, footprint_radius
+    from roplay.runtime.navigation.trip import OVERHANG_OK
+
+    def check() -> Optional[str]:
+        try:
+            robot.sync()
+            reach = arm_reach(robot.m, robot.profile, robot.d.qpos.copy())
+        except Exception as e:  # noqa: BLE001 -- can't tell where the arms are: refuse
+            return f"can't read the arms ({type(e).__name__}: {e})"
+        limit = footprint_radius(robot.profile) + OVERHANG_OK
+        return None if reach <= limit else f"the arms reach {reach:.2f} m from the base centre (> {limit:.2f} m)"
+    return check
+
+
+def base_link_z(profile) -> float:
+    """base_link over the floor from the robot model (watch.ObstacleWatch's band)."""
+    from roplay.perception.lidar import base_link_height
+    from roplay.sim.g2_model import load_model
+
+    return base_link_height(load_model().compile(), profile)
+
+
+def robot_driver(g, robot, gate, health, lim: Limits, log: Callable[[str], None] = print, person=None,
+                 supervised: Optional[bool] = None, arms_ok=None) -> RealNavDriver:
+    """The driver on the Thor: `g` the agibot_gdk module, `robot` the RealG2 (its GDK handle is `robot.robot`),
+    `gate` the motion_gate module, `health` g2common.health."""
+    vendor = VendorNav.from_gdk(g, robot.robot)
+    base = g2base.Base(g, robot.robot, vendor.tf, vendor.pnc, gate, health, log=log, who="real_nav")
+    carry = arms_ok or arms_in_carry(robot)
+
+    def arms() -> Optional[str]:
+        moving = gate.activity()  # the MOVING record of any motion loop (a gesture, a pick): wheels wait for it
+        if moving and not moving.startswith("real_nav"):
+            return f"something else is moving ({moving}): arms and wheels take turns"
+        return carry()
+    return RealNavDriver(vendor, gate, health=lambda: health(robot.robot), base=base,
+                         arms_ok=arms, scans=gdk_scans(vendor), profile=robot.profile,
+                         base_z=base_link_z(robot.profile), person=person, lim=lim,
+                         supervised=supervised_env() if supervised is None else supervised, log=log)
+
+
+# --- places on the robot's map ---------------------------------------------------------------------------------------
+DATA_ENV, DATA_DEFAULT = "ROPLAY_DATA", "/data/roplay"  # (scripts/play_rally_robot.py's default)
+MAPS_DIR = ("robot", "maps")  # $ROPLAY_DATA/robot/maps/<vendor map id>/places.json (plan §0)
+HOME = "home"  # the taped mark where mapping started: the map's origin, where the robot relocalises at boot
+HOME_POSE: Pose = (0.0, 0.0, 0.0)  # map frame origin = the mapping start pose (agibot_self_answers C4)
+
+
+def maps_root(env=None):
+    from pathlib import Path
+
+    e = os.environ if env is None else env
+    return Path(e.get(DATA_ENV) or DATA_DEFAULT).joinpath(*MAPS_DIR)
+
+
+def robot_places(map_id: str, root=None):
+    """The places of the vendor map `map_id`, persisted under maps_root() (taught by voice or the console)."""
+    from roplay.runtime.navigation.places import PlaceMap
+
+    return PlaceMap(str(map_id), maps_root() if root is None else root)
+
+
+def home_pose(places) -> Pose:
+    """Where the robot relocalises: the taught 'home' place, else the map's origin (the taped start mark)."""
+    p = places.places.get(HOME)
+    return tuple(p.pose) if p is not None else HOME_POSE  # type: ignore[return-value]
