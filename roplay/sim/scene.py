@@ -30,7 +30,8 @@ import numpy as np
 from pydantic import BaseModel
 
 from roplay.sim.g2_model import OBJECT_CONAFF, OBJECT_CONTYPE, OBJECT_SOLREF
-from roplay.sim.venue import Pose2D, Table, Venue, jitter, jitter_shelves, load_roles, load_venue, random_booth
+from roplay.sim.venue import (Pose2D, Table, Venue, jitter, jitter_shelves, load_roles, load_venue, quat_z_to, random_booth,
+                              tilt_normal)
 from roplay.skills import load_library
 
 # Static furniture collides with the robot and with items (same flags as items).
@@ -95,6 +96,8 @@ class Item(BaseModel):
     mass_std: float | None = None
     rigidity: str | None = None  # rigid | deformable | soft
     aka: list[str] | None = None
+    tilt: tuple[float, float] | None = None  # (pitch, roll) rad of the top it stands on (venue.tilt_normal): it starts
+    #                                          flat on a tilted table; None: upright (a level top)
 
 
 class SensorNoise(BaseModel):
@@ -546,6 +549,20 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
         if tb.is_shelf:
             _wire_shelf(spec, b, tb)
             continue
+        if tb.pitch or tb.roll:  # tilted as the eyes measured its top (TableMeas.pitch / roll): the box turned
+            # about its top's centre, so the top face is the measured plane (and the near edge where it was seen)
+            c, s_ = math.cos(tb.pose.yaw), math.sin(tb.pose.yaw)
+            n = tilt_normal(tb.pitch, tb.roll)
+            q = quat_z_to([c * n[0] + s_ * n[1], -s_ * n[0] + c * n[1], n[2]])  # in the table's (yawed) body frame
+            R = np.zeros(9)
+            mujoco.mju_quat2Mat(R, np.asarray(q, float))
+            g = _static_box(b, f"table_{tb.name}_geom",
+                            (np.array([0.0, 0.0, tb.height]) - R.reshape(3, 3)[:, 2] * tb.height / 2).tolist(),
+                            [tb.size[0] / 2, tb.size[1] / 2, tb.height / 2], tb.rgba)
+            g.quat = q
+            site = b.add_site()
+            site.name, site.pos, site.quat = f"table_{tb.name}_top", [0, 0, tb.height], q
+            continue
         _static_box(b, f"table_{tb.name}_geom", [0, 0, tb.height / 2],
                     [tb.size[0] / 2, tb.size[1] / 2, tb.height / 2], tb.rgba)
         site = b.add_site()
@@ -577,6 +594,10 @@ def add_scene(spec: mujoco.MjSpec, scene: Scene) -> None:
     for it in scene.items:
         b = wb.add_body()
         b.name, b.pos, b.quat = it.name, list(it.pos), _quat_yaw(it.yaw)
+        if it.tilt:  # standing on a tilted top: flat on it (its yaw about the top's normal)
+            q = np.zeros(4)
+            mujoco.mju_mulQuat(q, np.asarray(quat_z_to(tilt_normal(*it.tilt)), float), np.asarray(_quat_yaw(it.yaw), float))
+            b.quat = q.tolist()
         b.add_freejoint()
         if it.shape == "tray":
             x, y, tt = it.dims

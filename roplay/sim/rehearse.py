@@ -812,6 +812,7 @@ def _physics_note(meas_or_scene) -> Dict:
         out["obstacles"] = {"seen_boxes": len(obs), "views": [v.source for v in meas_or_scene.views],
                             "unseen_checked": bool(meas_or_scene.views), "note": meas_or_scene.obstacle_note}
         out["table_near_edge_seen"] = meas_or_scene.table.near_edge_seen
+        out["table_top"] = meas_or_scene.table.tilt_receipt()  # built tilted as measured, or level and why
     return out
 
 

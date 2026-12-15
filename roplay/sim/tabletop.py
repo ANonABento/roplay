@@ -27,7 +27,7 @@ import yaml
 from pydantic import BaseModel, Field, model_serializer, model_validator
 
 from roplay.sim.scene import Box, Item, Light, RobotErrors, Scene, SensorNoise, is_binned
-from roplay.sim.venue import BIN_WALL, Bin, Pose2D, Station, Table, Venue, bin_half_at
+from roplay.sim.venue import BIN_WALL, Bin, Pose2D, Station, Table, Venue, bin_half_at, tilt_normal
 
 
 class TableMeas(BaseModel):
@@ -45,14 +45,45 @@ class TableMeas(BaseModel):
     # turned by `yaw`; its centre is at robot-frame (near_x + depth / 2, y). So near_x is the centre's x less half
     # the depth -- not the nearest corner's x. 0: square to the robot, as every table was before (and a tape scene).
     yaw: float = 0.0
+    # The top's tilt (12-15: the real table reads 1.4-2.1 deg in the robot frame since the 12-10 table change; a level
+    # twin put its near-right edge ~10 mm low): from the eyes' fitted table plane (eyes/objects.table_tilt), robot
+    # frame, rad. pitch = atan2(nx, nz) (+: the top falls away from the robot), roll = atan2(ny, nz) (+: it falls to
+    # the left); `height` is the top at its centre (`centre()`), `top_at` anywhere else. 0, 0: level (a tape scene,
+    # a scene from before, or a plane fit the eyes didn't trust: `tilt_fit` says which and why).
+    pitch: float = 0.0
+    roll: float = 0.0
+    tilt_fit: Optional[Dict[str, Any]] = None  # how the eyes got the tilt (points, residual), or why the top is level
 
     @model_serializer(mode="wrap")
     def _dump(self, handler):
-        """A square table dumps as before (no `yaw: 0.0`): scene files of the older format stay as they were."""
+        """A square, level table dumps as before (no `yaw: 0.0`, `pitch`, `roll`, `tilt_fit`): scene files of the
+        older format stay as they were."""
         out = handler(self)
-        if isinstance(out, dict) and not out.get("yaw"):
-            out.pop("yaw", None)
+        if isinstance(out, dict):
+            for k in ("yaw", "pitch", "roll", "tilt_fit"):
+                if not out.get(k):
+                    out.pop(k, None)
         return out
+
+    def top_at(self, x, y):
+        """The top's height over robot-frame (x, y): its measured plane (`height` everywhere when level)."""
+        cx, cy = self.centre()
+        return self.height - math.tan(self.pitch) * (np.asarray(x, float) - cx) \
+            - math.tan(self.roll) * (np.asarray(y, float) - cy)
+
+    @property
+    def tilt_deg(self) -> float:
+        """The top's tilt from level, degrees."""
+        return float(math.degrees(math.atan(math.hypot(math.tan(self.pitch), math.tan(self.roll)))))
+
+    def tilt_receipt(self) -> Dict[str, Any]:
+        """What the twin built the top as, for a receipt: tilted (pitch / roll deg, how the eyes fitted it) or level
+        (and why: not measured, or the fit not trusted)."""
+        if self.pitch or self.roll:
+            return dict(built="tilted", tilt_deg=round(self.tilt_deg, 2), pitch_deg=round(math.degrees(self.pitch), 2),
+                        roll_deg=round(math.degrees(self.roll), 2), **(self.tilt_fit or {}))
+        return dict(built="level", **(self.tilt_fit or {"why": "no measured tilt in this scene (a tape scene, or "
+                                                                 "one from before 12-15)"}))
 
     def centre(self) -> Tuple[float, float]:
         """The top's centre, robot frame."""
@@ -479,7 +510,10 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None
     t = meas.table
     cx, cy = t.centre()
     table = Table(name="work", pose=Pose2D(x=cx, y=cy, yaw=float(t.yaw)), size=(t.depth, t.length),
-                  height=t.height)  # turned as the eyes measured it (TableMeas.yaw, SIM-19)
+                  height=t.height, pitch=float(t.pitch), roll=float(t.roll))  # turned and tilted as the eyes measured
+    #                                                                            it (TableMeas.yaw SIM-19, pitch / roll)
+    tilted = bool(t.pitch or t.roll)
+    n = tilt_normal(t.pitch, t.roll)
     b = meas.bin
     venue = Venue(venue_id="tabletop", size=(6.0, 6.0), wall_height=1.0, standoff=t.near_x,
                   home=Pose2D(x=0.0, y=0.0, yaw=0.0), tables={"work": table},
@@ -493,12 +527,21 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None
     # keeps it), just not where this look could put it.
     bin_floor = None if b.absent else b.z + b.wall
     keep = [i for i in meas.items if not (is_binned(i.name) and bin_floor is None)]
+
+    def pos(i):  # its centre: 1 mm over what it stands on (the bin's floor, the table's top: flat on it when tilted)
+        if is_binned(i.name):
+            return (i.x, i.y, bin_floor + _height(i) / 2 + 0.001)
+        if not tilted:
+            return (i.x, i.y, t.height + _height(i) / 2 + 0.001)
+        c = np.array([i.x, i.y, float(t.top_at(i.x, i.y))]) + n * (_height(i) / 2 + 0.001)
+        return (float(c[0]), float(c[1]), float(c[2]))
+
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
-                  friction=i.friction, yaw=i.yaw,
-                  pos=(i.x, i.y, (bin_floor if is_binned(i.name) else t.height) + _height(i) / 2 + 0.001),
+                  friction=i.friction, yaw=i.yaw, pos=pos(i),
                   rgba=list(i.rgba), graspable=True, mesh=i.mesh if i.shape == "mesh" else None,
                   roundness=list(i.roundness) if i.shape == "superquadric" else None,
-                  mass_std=i.mass_std, rigidity=_rigidity(i), aka=list(i.aka) if i.aka else None) for i in keep]
+                  mass_std=i.mass_std, rigidity=_rigidity(i), aka=list(i.aka) if i.aka else None,
+                  tilt=(float(t.pitch), float(t.roll)) if tilted and not is_binned(i.name) else None) for i in keep]
     obstacles = [Box(name=o.name, pos=(o.x, o.y, o.z), size=tuple(o.size)) for o in meas.obstacles]
     return Scene(seed=seed, venue=venue, items=items, robot_start=Pose2D(x=0.0, y=0.0, yaw=0.0), obstacles=obstacles,
                  lights=[Light(pos=(1.0, 0.5, 3.0), diffuse=0.6)], floor_rgb=[0.78, 0.78, 0.76],

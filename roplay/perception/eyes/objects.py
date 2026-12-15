@@ -1727,6 +1727,37 @@ def in_bin_rim(b, x: float, y: float) -> bool:
     return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2
 
 
+TILT_MIN_POINTS = 2000  # the table plane's inliers below this: its tilt isn't trusted, the twin's top goes in level
+TILT_MAX_RESIDUAL_M = 0.006  # m: the plane's robust residual above this (a cloth's folds, a warped top): level
+TILT_MAX_DEG = 8.0  # deg: a fitted tilt past this is a bad fit, not a table things stand on: level (said)
+
+
+def table_tilt(s) -> Tuple[float, float, Dict[str, Any]]:
+    """The work plane's tilt for the twin's table (TableMeas.pitch / roll, rad, robot frame) and how it was got:
+    the fitted plane's normal when the fit is trusted (points, residual, tilt within the limits above), else level
+    (0, 0) with the reason. The twin models what was measured: any table, tilted or not, no scene rule."""
+    from roplay.sim.venue import tilt_from_normal
+
+    n = getattr(s, "normal", None)
+    if n is None:
+        return 0.0, 0.0, {"why": "level: no fitted table plane"}
+    n = np.asarray(n, float)
+    npts, res = int(getattr(s, "n_points", 0) or 0), float(getattr(s, "residual_m", 0.0) or 0.0)
+    tilt = float(np.degrees(np.arccos(min(1.0, abs(float(n[2]) / max(1e-9, float(np.linalg.norm(n))))))))
+    fit = dict(points=npts, residual_mm=round(res * 1e3, 2), fitted_tilt_deg=round(tilt, 2))
+    why = None
+    if npts < TILT_MIN_POINTS:
+        why = f"{npts} plane points (< {TILT_MIN_POINTS})"
+    elif res > TILT_MAX_RESIDUAL_M:
+        why = f"plane residual {res * 1e3:.1f} mm (> {TILT_MAX_RESIDUAL_M * 1e3:.0f} mm)"
+    elif tilt > TILT_MAX_DEG:
+        why = f"fitted tilt {tilt:.1f} deg (> {TILT_MAX_DEG:.0f} deg: a bad fit)"
+    if why is not None:
+        return 0.0, 0.0, {"why": f"level: the plane fit isn't trusted ({why})", **fit}
+    pitch, roll = tilt_from_normal(n)
+    return pitch, roll, {"how": "the eyes' fitted table plane", **fit}
+
+
 def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = (),
                 timings: Optional[Dict[str, float]] = None):
     """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`): cylinders, boxes and
@@ -1773,6 +1804,9 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     if not twin_has_yaw():
         args.pop("yaw", None)
     table = TableMeas(height=s.height, near_edge_seen=rect["near_edge_seen"], **args)
+    pitch, roll, tilt_fit = table_tilt(s)  # the top tilted as the eyes measured it (12-15), else level and why
+    table = table.model_copy(update=dict(pitch=pitch, roll=roll, tilt_fit=tilt_fit,
+                                         **({"height": s.height_at(table.centre())} if pitch or roll else {})))
     b = ov.bin
     if b is not None:
         bin_ = bin_meas(b, ov.scene.T_color[:3, 3])
