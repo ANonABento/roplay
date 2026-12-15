@@ -73,6 +73,9 @@ STATUS_S = 5.0  # s the status stage polls and watches for the budgets
 RELOC_SETTLE_S = 2.0  # s after global_local before the pose is read (agibot_self_answers C1 example: sleep 2)
 MEAN_S = 1.0  # s a pose is averaged over (10 samples at POSE_HZ)
 STOP_TEST_S = 1.5  # s into a goto --stop-test the stage cancels by itself
+# velmode A tests the vendor's own check with our watch out of the loop; this last-resort gap (m) still stops it, so a
+# wrong mode number (no vendor check) never drives into the box (12-15: the code had no backstop despite the prompt)
+VEL_BACKSTOP_M = 0.05
 VEL_HZ = 20.0  # Hz twist rate in the velocity stages (plan §5)
 TRACK_HZ = 10.0  # Hz, the head feed's rate (configs/social/head.yaml)
 FAKE_SPEEDUP = 5.0
@@ -459,6 +462,10 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
             log.append({"t": rig.clock() - t0, "pose": p, "dist": v.distance, "stop": v.stop, "speed": d.poses.speed()})
             if watch and v.stop:
                 got.update(why="our watch", at=p, dist=v.distance, speed=d.poses.speed())
+                break
+            if not watch and v.distance is not None and v.distance < VEL_BACKSTOP_M:  # the vendor's check didn't stop it
+                got.update(why="our backstop (the vendor's check let it through)", at=p, dist=v.distance,
+                           speed=d.poses.speed(), backstop=True)
                 break
             link.send(speed, 0.0, 0.0)
         link.zero()
