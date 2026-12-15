@@ -25,12 +25,20 @@ from g2math import (  # noqa: F401  (re-exported for the tools)
 )
 
 
+DISCOVERY_S = 1.5  # s the DDS discovery is waited out by default after gdk_init (reads before it came back empty)
+
+
 @contextmanager
-def gdk():
+def gdk(discovery_s: float = DISCOVERY_S):
+    """The GDK, initialised, and released at the end. `discovery_s`: the fixed wait after gdk_init; a caller that
+    polls for its own data (capture_view.wait_ready: the joints and the head camera's frames) passes 0 -- 12-15 Thor
+    probe: Robot() / Camera() themselves block ~1.06 s and the data is there 20-40 ms after, so the 1.5 s sleep was
+    half of every capture's 3.0 s."""
     if g.gdk_init() != g.GDKRes.kSuccess:
         raise RuntimeError("gdk_init failed")
     try:
-        time.sleep(1.5)  # DDS discovery; reads before this return empty
+        if discovery_s > 0:
+            time.sleep(discovery_s)  # DDS discovery; reads before this return empty
         yield g
     finally:
         # GDK 4.1.5 sometimes aborts inside gdk_release ("corrupted double-linked list")

@@ -51,6 +51,39 @@ def _joints(robot):
     return {s["name"]: s.get("position") for s in robot.get_joint_states()["states"]}
 
 
+READY_MAX_S = 1.5  # s at most wait_ready polls (the fixed DDS sleep it replaces: g2common.DISCOVERY_S)
+READY_POLL_S = 0.01
+
+
+def wait_ready(robot, cam, cam_types, max_s: float = READY_MAX_S, poll_s: float = READY_POLL_S, clock=time.monotonic,
+               sleep=time.sleep):
+    """Poll until the joint states are in and each camera in `cam_types` has a frame (DDS discovery done), at most
+    `max_s`: (seconds waited, ready). Replaces the fixed 1.5 s sleep after gdk_init (12-15 Thor: the data is there
+    20-40 ms after Robot() / Camera(), which block ~1.06 s themselves). Not ready by then: the caller shoots anyway, as
+    it did after the sleep (a "no image" camera is recorded as such)."""
+    t0 = clock()
+    left = set(range(len(cam_types)))
+    joints = False
+    while True:
+        if not joints:
+            try:
+                joints = bool(robot.get_joint_states().get("states"))
+            except Exception:  # noqa: BLE001 -- not discovered yet
+                joints = False
+        for i in sorted(left):
+            try:
+                if cam.get_latest_image(cam_types[i], 10) is not None:
+                    left.discard(i)
+            except Exception:  # noqa: BLE001
+                pass
+        waited = clock() - t0
+        if joints and not left:
+            return waited, True
+        if waited >= max_s:
+            return waited, False
+        sleep(poll_s)
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("out")
@@ -78,11 +111,14 @@ def main():
     except motion_gate.MotionStopped as e:
         print(f"capture: {e}: taking the shot anyway (read-only)", flush=True)
 
-    with gdk() as g:
+    with gdk(discovery_s=0.0) as g:  # no fixed 1.5 s discovery sleep: wait_ready polls for the data itself
         robot, cam = g.Robot(), g.Camera()
         C = g.CameraType
         cams = {"head_color": C.kHeadColor, "head_depth": C.kHeadDepth,
                 "left_wrist_color": C.kHandLeftColor, "right_wrist_color": C.kHandRightColor}
+        waited, ready = wait_ready(robot, cam, (C.kHeadColor, C.kHeadDepth))
+        if not ready:
+            print(f"capture: the joints / head frames not there after {waited:.2f} s: shooting anyway", flush=True)
         if args.aim:
             yaw, pitch = (float(v) for v in args.aim.split(","))
             head_aim_shot(robot, cam, cams, args.out, args.label, yaw, pitch, args.head_vel, args.note, args.frames)
