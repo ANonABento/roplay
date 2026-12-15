@@ -260,7 +260,8 @@ class RealG2:
                                                       self.profile.control.joint_servo_rate_hz, log=self.say_log,
                                                       limits=lim)
             log(f"[contact] watch on, LOGGING ONLY: track {lim['track_rad'] * 1e3:.0f} mrad, torque "
-                f"{lim['torque_nm']:g} N*m, {lim['n_ticks']} ticks ({lim['source']}: {lim['provenance']})")
+                f"{lim['torque_nm']:g} N*m (not on {', '.join(lim['torque_skip']) or 'no joint'}), {lim['n_ticks']} "
+                f"ticks ({lim['source']}: {lim['provenance']})")
         # S7: the joint-state staleness check every Servo runs (g2common.Servo._check_fresh), from the profile
         rc, self.runtime_checks_source = profile_extra.section(self.profile, "runtime_checks")
         self.stale_s = profile_extra.stale_s(self.profile)

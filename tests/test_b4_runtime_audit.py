@@ -383,8 +383,12 @@ def test_contact_thresholds_come_from_the_profile_with_provenance():
     from roplay.runtime.g2 import contact_watch
 
     t = contact_watch.thresholds(P, env={})
-    assert (t["track_rad"], t["torque_nm"], t["n_ticks"]) == (0.03, 8.0, 3)
-    assert t["source"] == "profile" and "unvalidated" in t["provenance"]
+    assert (t["track_rad"], t["torque_nm"], t["n_ticks"]) == (0.10, 6.0, 3)
+    assert t["torque_skip"] == ["body_joint"]
+    assert t["source"] == "profile" and "12-15 fit" in t["provenance"] and "logging only" in t["provenance"]
+    # the code defaults equal the profile's (a profile without the section gets the same checks)
+    d = contact_watch.thresholds(None, env={})
+    assert (d["track_rad"], d["torque_nm"], d["n_ticks"], d["torque_skip"]) == (0.10, 6.0, 3, ["body_joint"])
     o = contact_watch.thresholds(P, env={"ROPLAY_CONTACT_TRACK_RAD": "0.05"})
     assert o["track_rad"] == 0.05 and "env ROPLAY_CONTACT_TRACK_RAD" in o["source"]
 
@@ -394,7 +398,8 @@ def test_realg2_contact_watch_uses_the_profile_and_stays_logging_only(g2):
     r = _robot(real_g2, arm)
     assert r.contact is not None and r.contact.limits["source"] == "profile"
     s = r.contact.summary()
-    assert s["logging_only"] is True and "unvalidated" in s["thresholds"]["provenance"]
+    assert s["logging_only"] is True and "logging only" in s["thresholds"]["provenance"]
+    assert s["thresholds"]["torque_skip"] == ["body_joint"]
     assert "skipped_frac" in s
 
 

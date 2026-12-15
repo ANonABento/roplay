@@ -364,11 +364,21 @@ scene_checks:
 # The contact / blockage watch (roplay/runtime/g2/contact_watch.py). LOGGING ONLY: it never stops the arm (user,
 # 12-08: stays logging-only until a robot-day push test sets real thresholds = p99(free moves) x k). These are
 # TWIN NUMBERS, UNVALIDATED (docs/research/arm_loop_rt.md); $ROPLAY_CONTACT_* env values still override (logged).
+# 12-15 fit (still LOGGING ONLY; enabling a stop is the user's call), from the 244 [servo] move lines of the 12-12..12-15
+# live logs + grip trials: normal arm-only moves (149 free, 54 carrying 0.015-0.285 kg at payload = estimated weight)
+# reach at most 4.0 N*m torque residual (free 3.6, carrying 4.0: the payload adds nothing visible at these weights);
+# the three moves the vendor tripped on contact (place:lower / place:rise, 12-14) read 12.4, 12.4 and 7.6 N*m.
+# 6.0 N*m sits between (1.5x the worst normal move; catches all three). Every torso-streamed move (gestures, idle
+# breaths: 32 moves) read 85-290 N*m: the torso joints report no effort while the model's gravity torque on
+# idx02_body_joint2 is ~171 N*m at the tucked pose -- so the torso is left out of the torque residual (torque_skip).
+# Tracking: free moves read up to 72 mrad off the lag model (long ~13 s moves), contacts 19-33 mrad -- tracking can't
+# tell them apart, so it is only a blockage backstop at 100 mrad (the tube radius); the torque residual finds contact.
 contact_watch:
-  provenance: "twin numbers, unvalidated (docs/research/arm_loop_rt.md, 12-0x); robot day: p99(free) x k"
-  track_rad: 0.03       # worst joint, measured vs the lag model (speed_caps.tracking_lag_s)
-  torque_nm: 8.0        # worst joint, measured effort vs the twin's inverse dynamics + friction
+  provenance: "12-15 fit on 12-12..12-15 real moves (normal arm max 4.0 N*m / 72 mrad; vendor contact trips 7.6-12.4 N*m); torso joints report no effort (skipped); logging only"
+  track_rad: 0.10       # worst joint, measured vs the lag model (speed_caps.tracking_lag_s); was 0.03 (twin number)
+  torque_nm: 6.0        # worst joint, measured effort vs the twin's inverse dynamics + friction; was 8.0 (twin number)
   n_ticks: 3            # measured ticks in a row over a limit = "would have stopped"
+  torque_skip: [body_joint]  # joints (name contains) left out of the torque residual: no effort reported (torso)
 
 # Ping pong (roplay/rally, docs/research/ping_pong.md). Appended block: robot facts for the rally
 # only. The arm's speed comes from `control:` above -- this block never raises it. Rung 0 ("hold
