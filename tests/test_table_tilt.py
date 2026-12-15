@@ -99,7 +99,73 @@ def test_twin_builds_the_measured_top(yaw):
         h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
         foot = d.xpos[b.id] - up * h / 2
         assert abs(foot[2] - float(t.top_at(foot[0], foot[1]))) < 5e-4
-        assert math.dist(foot[:2], (it.x, it.y)) < 1e-3
+        assert math.dist(d.xpos[b.id][:2], (it.x, it.y)) < 1e-3  # (x, y): its centre, as the eyes fit it
+
+
+@needs_model
+def test_planner_sees_the_item_the_eyes_measured():
+    """One item model: what the planner is told of an item standing on the tilted top (SimSkills.perceive, the
+    rehearsal's and the real pick's mirror) is the eyes' own numbers -- its size (not a box grown by the lean) and its
+    centre -- while the twin stands that same item along the top's normal."""
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import to_scene
+
+    meas = _meas()
+    r = SimRobot(scene=to_scene(meas, 0, fail_safe=False), sensor_noise=False)
+    seen = {o.object_id: o for o in SimSkills(r, stationary=True, allow_torso=False).perceive("table")}
+    for it in meas.items:
+        o = seen[it.name]
+        size = [2 * it.dims[0]] * 2 + [it.dims[1]] if it.shape == "cylinder" else list(it.dims)
+        assert np.allclose(o.extents, size, atol=1e-9)
+        assert math.dist(o.pose[:2], (it.x, it.y)) < 1e-3
+
+
+def test_eyes_fit_a_standing_item_in_the_tables_frame():
+    """A tall box standing on a 3 deg top: fitted upright its footprint holds the lean (h sin(tilt) too wide: the
+    twin, standing it tilted, would count the tilt twice); fit_seen fits it in the table's frame: its own size, its
+    centre where it is."""
+    from roplay.perception.eyes.objects import EDGE_PX, BOX_EDGE_PX, RIM_EDGE_PX, _depth_fx, fit_seen, fit_shape
+
+    rng = np.random.default_rng(3)
+    pitch, roll = math.radians(2.5), math.radians(1.5)
+    n = tilt_normal(pitch, roll)
+    q = np.asarray(quat_z_to(n))
+    w, x, y, z = q
+    R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                  [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                  [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+    top0 = 0.78
+    d = -top0 * n[2]  # the plane through (0, 0, 0.78)
+    surf = SimpleNamespace(normal=n, d=d, n_points=60000, residual_m=0.002,
+                           height_at=lambda xy: float(-(d + n[0] * xy[0] + n[1] * xy[1]) / n[2]))
+    eye = np.array([0.0, 0.0, 1.45])
+    T = np.eye(4)
+    T[:3, 3] = eye
+    view = SimpleNamespace(T_color=T, work_surface=surf)
+    sx, sy, h, fx, fy = 0.06, 0.06, 0.15, 0.75, -0.05
+    foot = np.array([fx, fy, surf.height_at((fx, fy))])
+    k = 1500
+    top = np.c_[rng.uniform(-sx / 2, sx / 2, k), rng.uniform(-sy / 2, sy / 2, k), np.full(k, h)]
+    front = np.c_[np.full(k, -sx / 2), rng.uniform(-sy / 2, sy / 2, k), rng.uniform(0.008, h, k)]
+    side = np.c_[rng.uniform(-sx / 2, sx / 2, k), np.full(k, sy / 2), rng.uniform(0.008, h, k)]
+    local = np.concatenate([top, front, side])
+    p = local @ R.T + foot + rng.normal(0, 0.0008, (3 * k, 3))
+    centre = foot + n * h / 2
+    sz = surf.height_at(np.median(p[:, :2], 0))
+    up = fit_shape(p, sz, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX, rim_edge_px=RIM_EDGE_PX,
+                   superquadric=False)
+    tf = fit_seen(view, p, sz)
+    lean = h * math.sin(math.radians(3.0))  # ~7.6 mm at this tilt
+    assert max(up["extents"][:2]) > max(tf["extents"][:2]) + 0.3 * lean  # upright: the lean is in its size
+    assert tf["frame"]["table_tilt_deg"] == pytest.approx(math.degrees(math.acos(n[2])), abs=0.01)
+    assert tf["shape"] == "box", tf
+    assert sorted(tf["extents"][:2]) == pytest.approx([sx, sy], abs=0.004)
+    assert tf["extents"][2] == pytest.approx(h, abs=0.003)
+    assert np.linalg.norm(np.asarray(tf["pose"][:3]) - centre) < 0.004
+    level = SimpleNamespace(T_color=T, work_surface=SimpleNamespace(normal=np.array([0, 0, 1.0]), d=-top0, n_points=60000,
+                                                                     residual_m=0.002, height_at=lambda xy: top0))
+    assert "frame" not in fit_seen(level, p, sz)  # a level top: fitted as always
 
 
 @needs_model

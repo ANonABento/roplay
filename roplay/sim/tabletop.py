@@ -533,8 +533,11 @@ def to_scene(meas: TabletopMeas, seed: int = 0, fail_safe: Optional[bool] = None
             return (i.x, i.y, bin_floor + _height(i) / 2 + 0.001)
         if not tilted:
             return (i.x, i.y, t.height + _height(i) / 2 + 0.001)
-        c = np.array([i.x, i.y, float(t.top_at(i.x, i.y))]) + n * (_height(i) / 2 + 0.001)
-        return (float(c[0]), float(c[1]), float(c[2]))
+        # (x, y) is its centre, as the eyes fit it (in the table's frame) and the planner sees it: its foot on the
+        # top is half its height back along the normal
+        up = n * (_height(i) / 2 + 0.001)
+        fx, fy = i.x - up[0], i.y - up[1]
+        return (float(i.x), float(i.y), float(t.top_at(fx, fy)) + float(up[2]))
 
     items = [Item(name=i.name, kind=i.kind, station="table", shape=i.shape, dims=list(i.dims), mass=i.mass,
                   friction=i.friction, yaw=i.yaw, pos=pos(i),
