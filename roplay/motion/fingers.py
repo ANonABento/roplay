@@ -19,6 +19,11 @@ measured on the robot model's own collision meshes:
   (20-27 deg at 95 mm) and a round item pinched by the pads alone squirts out (twin soda cup
   2026-12-03) -- and the reading the fingers should stall at (the gate after closing compares with
   it: a stall much wider = an edge).
+- the finger's other links (`link_bodies`: the OmniPicker's middle link2 and the linkage, from the same model): open
+  they keep the ghost's touch gap from the item, and at the stall they stay behind the pads by the pads' squeeze sink
+  (`_links_why`) -- the twin's gate lets only the fingertip bodies press into the item (12-15 bottle: link2 0.6-0.9 mm
+  into a box's near vertical edges refused grips the pads-only fit had passed). Their faces are per (x, z) across
+  the finger (`_section_xz`, exact on each convex hull), as they are narrower than the pads' band.
 
 Everything is in the TCP frame: x across the finger, y = finger opening axis, z = approach (+ toward
 the fingertips). Numbers the model can't give (pad length, the real reading's offset, where the
@@ -55,6 +60,8 @@ PUSH_MAX = 0.030  # m
 EDGE_ZONE = 0.004  # m: a first touch this close to the item's end nearest the palm is on that end's edge
 FACES_MEMO = 256  # stacked face tables FingerProfile.faces_at keeps
 DILATE = 1  # profile bands (1 mm each) an item sample also counts for, either side
+LINK_MOVES_M = 0.0005  # m: a gripper body whose points move more than this from shut to wide open is a finger link
+LINK_X_STEP = 0.002  # m between the finger links' face lines across the finger (TCP x)
 
 
 # What each calibration entry means when the file doesn't give it (or gives null / []): the value the code then
@@ -179,26 +186,74 @@ def pad_bodies(model: mujoco.MjModel, arm: str) -> list:
     return sorted({int(model.site_bodyid[i]) for i in range(model.nsite) if model.site(i).name.startswith(f"gripper_{s}_tip")})
 
 
+def link_bodies(model: mujoco.MjModel, profile: EmbodimentProfile, arm: str, pads: Sequence[int]) -> list:
+    """The finger's other links that close around an item with the pads: this arm's gripper bodies (gripper_{r|l}_*)
+    with collision geometry, not a pad body, that move against the TCP as the gripper opens (the OmniPicker: each
+    finger's link1 / link2 / link3 -- link2, the middle link, sits ~18 mm off the closing centre 30-70 mm in from the
+    tips at every opening). The palm and the wrist camera don't move with the opening: the ghost check has them."""
+    from roplay.motion.stance import set_gripper
+
+    s = "r" if arm.startswith("r") else "l"
+    ee = profile.arms[arm].end_effector
+    site = model.site(f"{ee}_tcp").id
+    cand = sorted({int(model.geom_bodyid[g]) for g in range(model.ngeom)
+                   if (model.geom_contype[g] or model.geom_conaffinity[g])
+                   and model.body(int(model.geom_bodyid[g])).name.startswith(f"gripper_{s}_")} - set(pads))
+    if not cand:
+        return []
+    d = mujoco.MjData(model)
+    seen = []
+    for r in (0.0, profile.end_effectors[ee].max_width_m):
+        set_gripper(model, d.qpos, profile, ee, float(r))
+        mujoco.mj_kinematics(model, d)
+        seen.append([finger_vertices(model, d, b, site) for b in cand])
+    return [b for b, a, z in zip(cand, *seen, strict=True)
+            if len(a) and float(np.abs(a - z).max()) > LINK_MOVES_M]
+
+
+def _geom_vertices(model: mujoco.MjModel, data: mujoco.MjData, g: int, site: int) -> np.ndarray:
+    """One collision geom as points in the TCP frame (a mesh's vertices -- MuJoCo collides with their convex hull --;
+    a primitive by its box corners)."""
+    p, R = data.site_xpos[site], data.site_xmat[site].reshape(3, 3)
+    Rg = data.geom_xmat[g].reshape(3, 3)
+    if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
+        k = model.geom_dataid[g]
+        v = model.mesh_vert[model.mesh_vertadr[k]:model.mesh_vertadr[k] + model.mesh_vertnum[k]]
+    else:
+        h = model.geom_rbound[g] if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE else None
+        sz = np.full(3, h) if h is not None else np.array(model.geom_size[g][:3], float)
+        if model.geom_type[g] in (mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_CAPSULE):
+            sz = np.array([sz[0], sz[0], sz[1] + (sz[0] if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE else 0)])
+        v = np.array([[sx, sy, sz_] for sx in (-sz[0], sz[0]) for sy in (-sz[1], sz[1]) for sz_ in (-sz[2], sz[2])])
+    return (data.geom_xpos[g] + v @ Rg.T - p) @ R
+
+
+def _body_geoms(model: mujoco.MjModel, body: int) -> list:
+    return [g for g in range(model.ngeom)
+            if int(model.geom_bodyid[g]) == body and (model.geom_contype[g] or model.geom_conaffinity[g])]
+
+
 def finger_vertices(model: mujoco.MjModel, data: mujoco.MjData, body: int, site: int) -> np.ndarray:
     """A finger body's collision geometry as points in the TCP frame (mesh vertices; primitives by
     their box corners)."""
-    p, R = data.site_xpos[site], data.site_xmat[site].reshape(3, 3)
-    pts = []
-    for g in range(model.ngeom):
-        if int(model.geom_bodyid[g]) != body or not (model.geom_contype[g] or model.geom_conaffinity[g]):
-            continue
-        Rg = data.geom_xmat[g].reshape(3, 3)
-        if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_MESH:
-            k = model.geom_dataid[g]
-            v = model.mesh_vert[model.mesh_vertadr[k]:model.mesh_vertadr[k] + model.mesh_vertnum[k]]
-        else:
-            h = model.geom_rbound[g] if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_SPHERE else None
-            sz = np.full(3, h) if h is not None else np.array(model.geom_size[g][:3], float)
-            if model.geom_type[g] in (mujoco.mjtGeom.mjGEOM_CYLINDER, mujoco.mjtGeom.mjGEOM_CAPSULE):
-                sz = np.array([sz[0], sz[0], sz[1] + (sz[0] if model.geom_type[g] == mujoco.mjtGeom.mjGEOM_CAPSULE else 0)])
-            v = np.array([[sx, sy, sz_] for sx in (-sz[0], sz[0]) for sy in (-sz[1], sz[1]) for sz_ in (-sz[2], sz[2])])
-        pts.append((data.geom_xpos[g] + v @ Rg.T - p) @ R)
+    pts = [_geom_vertices(model, data, g, site) for g in _body_geoms(model, body)]
     return np.vstack(pts) if pts else np.zeros((0, 3))
+
+
+def _section_xz(V: np.ndarray, x: np.ndarray, z: np.ndarray, sign: float) -> np.ndarray:
+    """For the convex hull of V (TCP frame): on each line along y at (x[i], z[k]), the smallest sign*y inside the hull
+    (inf where the line misses it) -- exact: the hull's half-spaces n.p + d <= 0 bound the line's y from both sides."""
+    from scipy.spatial import ConvexHull
+
+    eq = ConvexHull(V).equations  # (F, 4): n.p + d <= 0 inside
+    X, Z = np.meshgrid(x, z, indexing="ij")
+    c = -(eq[:, 3][None, None, :] + X[..., None] * eq[:, 0] + Z[..., None] * eq[:, 2])  # n_y * y <= c
+    ny = eq[:, 1]
+    up, lo, flat = ny > 1e-9, ny < -1e-9, np.abs(ny) <= 1e-9
+    y_hi = np.min(np.where(up, c / np.where(up, ny, 1.0), np.inf), axis=-1)
+    y_lo = np.max(np.where(lo, c / np.where(lo, ny, 1.0), -np.inf), axis=-1)
+    hit = (y_lo <= y_hi) & np.all(np.where(flat, c >= -1e-12, True), axis=-1)
+    return np.where(hit, y_lo if sign > 0 else -y_hi, np.inf)
 
 
 class FingerProfile:
@@ -233,6 +288,23 @@ class FingerProfile:
         self.neg = np.full_like(self.pos, np.inf)
         self.tip = np.zeros(len(self.readings))
         xs = []
+        # the finger's other links (link_bodies: the OmniPicker's middle link2 and the linkage) close around the item
+        # with the pads but must not press into it (the twin's gate lets only the fingertip bodies). Their faces per
+        # (x, z): lpos[i, j, k] / lneg[i, j, k] at reading i, TCP x = self.lx[j], z = self.z[k] -- across the finger
+        # too, as the links are not as wide as the pads' band (link2 +-25 mm, link3 +-6 mm) and a turned box's corner
+        # beside them is not in their way
+        self.links = link_bodies(model, profile, arm, bodies)
+        self.link_names = [model.body(b).name for b in self.links]
+        lgeoms = [(g, b) for b in self.links for g in _body_geoms(model, b)]
+        if lgeoms:
+            set_gripper(model, d.qpos, profile, ee, float(self.readings[-1]))
+            mujoco.mj_kinematics(model, d)
+            lx = max(float(np.abs(_geom_vertices(model, d, g, site)[:, 0]).max()) for g, _ in lgeoms)
+            self.lx = np.arange(-math.ceil(lx / LINK_X_STEP), math.ceil(lx / LINK_X_STEP) + 1) * LINK_X_STEP
+        else:
+            self.lx = np.zeros(1)
+        self.lpos = np.full((len(self.readings), len(self.lx), len(self.z)), np.inf)
+        self.lneg = np.full_like(self.lpos, np.inf)
         for i, r in enumerate(self.readings):
             set_gripper(model, d.qpos, profile, ee, float(r))
             mujoco.mj_kinematics(model, d)
@@ -250,6 +322,11 @@ class FingerProfile:
                 tips.append(float(V[:, 2].max()))
                 xs.append(float(np.abs(V[:, 0]).max()))
             self.tip[i] = min(tips) if tips else 0.0
+            for b in self.links:
+                sign = 1.0 if float(finger_vertices(model, d, b, site)[:, 1].mean()) > 0 else -1.0
+                arr = self.lpos if sign > 0 else self.lneg
+                for g in _body_geoms(model, b):
+                    arr[i] = np.minimum(arr[i], _section_xz(_geom_vertices(model, d, g, site), self.lx, self.z, sign))
         self.x_half = max(xs) if xs else 0.01
         zr = [float(np.min(self.tip)), float(np.max(self.tip))]
         if zr[1] > Z_HI or zr[0] < Z_LO:  # (MOT-52: a longer finger than the band covers would be cut silently)
@@ -285,6 +362,10 @@ class FingerProfile:
                 memo.clear()
             memo[key] = got
         return got
+
+    def link_faces(self, r: float) -> Tuple[np.ndarray, np.ndarray]:
+        """faces() of the finger's other links (link_bodies) at reading r: inf where they have nothing."""
+        return self._row(self.lpos, r), self._row(self.lneg, r)
 
     def tip_z(self, r: float) -> float:
         return float(np.interp(r, self.readings, self.tip))
@@ -466,6 +547,70 @@ def _fit_at(fp: FingerProfile, ip: np.ndarray, ineg: np.ndarray, side: float, ma
                 slack_m=None, on_pad=on_pad, edge=edge, narrow=narrow), ""
 
 
+def _item_cells(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float = 0.0, back: float = 0.0):
+    """_item_bands on the finger links' (x, z) lines: per line (fp.lx[j], fp.z[k]) the item's furthest point toward +y
+    and toward -y among its surface points within half a line step of it across (-inf where none)."""
+    P = pts_tcp + np.array([0.0, 0.0, back])
+    j = np.round((P[:, 0] - fp.lx[0]) / LINK_X_STEP).astype(int)
+    k = np.clip(np.round((P[:, 2] - fp.z[0]) / Z_STEP).astype(int), -1, len(fp.z) - 1)  # (past the far end: the last)
+    ok = (j >= 0) & (j < len(fp.lx)) & (k >= 0)
+    ip = np.full((len(fp.lx), len(fp.z)), -np.inf)
+    ineg = np.full_like(ip, -np.inf)
+    np.maximum.at(ip, (j[ok], k[ok]), P[ok, 1] - centre_off)
+    np.maximum.at(ineg, (j[ok], k[ok]), -(P[ok, 1] - centre_off))
+    d = DILATE  # (along z, as _item_bands: the surface is sampled every ~2 mm)
+    ip = np.max(np.stack([np.roll(np.pad(ip, ((0, 0), (d, d)), constant_values=-np.inf), s, axis=1)[:, d:-d]
+                          for s in range(-d, d + 1)]), axis=0)
+    ineg = np.max(np.stack([np.roll(np.pad(ineg, ((0, 0), (d, d)), constant_values=-np.inf), s, axis=1)[:, d:-d]
+                            for s in range(-d, d + 1)]), axis=0)
+    return ip, ineg
+
+
+def _links_why(fp: FingerProfile, bands, cells, open_m: float, stall_m: float) -> str:
+    """Why the finger's other links (link_bodies: the OmniPicker's middle link2 and the linkage) won't do with the item,
+    '' when they will. bands: the item's _item_bands (the pads' depths), cells: its _item_cells (the links' lines), at
+    the same depth. Open (`open_m`), each link keeps the ghost's touch gap (GHOST_TOUCH_GAP_M) from it on every line.
+    Closing, the pads stall on it (`stall_m`) and push it to the middle between them (the fingers close together):
+    there each link keeps half of `pad_tol` from it a side -- the pads sink that far into it under the squeeze (twin:
+    the stall reads 1.2-1.4 mm under the first touch) and the twin's gate lets only the fingertip bodies press in
+    (twin 12-15 bottle: link2 0.6-0.9 mm into a box's near vertical edges failed grips the pads-only fit had passed)
+    -- and on the way down to the stall both sides together keep `pad_tol` (a link closing in ahead of the pads)."""
+    if not fp.links:
+        return ""
+    from roplay.motion.shared import GHOST_TOUCH_GAP_M
+
+    ip, ineg = bands
+    cip, cin = cells
+    lp, ln = fp.link_faces(open_m)
+    there_p, there_n = np.isfinite(cip) & np.isfinite(lp), np.isfinite(cin) & np.isfinite(ln)
+    open_slack = float(min(np.where(there_p, lp - cip, np.inf).min(), np.where(there_n, ln - cin, np.inf).min()))
+    if open_slack < GHOST_TOUCH_GAP_M - 1e-9:
+        return (f"open {open_m * 1e3:.0f} mm, the finger's links come {open_slack * 1e3:.1f} mm from it "
+                f"(keep {GHOST_TOUCH_GAP_M * 1e3:.0f})")
+    # at the stall, the item pushed to the middle between the pads (c: how far it moves toward +y)
+    present = np.isfinite(ip) & np.isfinite(ineg)
+    P, N = fp.faces(stall_m)
+    sp = float(np.where(present & np.isfinite(P), P - ip, np.inf).min())
+    sn = float(np.where(present & np.isfinite(N), N - ineg, np.inf).min())
+    c = (sp - sn) / 2.0 if np.isfinite(sp) and np.isfinite(sn) else 0.0
+    lp, ln = fp.link_faces(stall_m)
+    a = float(min(np.where(np.isfinite(cip) & np.isfinite(lp), lp - cip - c, np.inf).min(),
+                  np.where(np.isfinite(cin) & np.isfinite(ln), ln - cin + c, np.inf).min()))
+    if a < fp.pad_tol / 2.0 - 1e-9:
+        return (f"closing, the finger's links come {a * 1e3:.1f} mm from it at the stall (keep "
+                f"{fp.pad_tol / 2.0 * 1e3:.2f} a side: the pads sink that far under the squeeze)")
+    s = np.inf
+    both_item = np.isfinite(cip) & np.isfinite(cin)
+    for r in np.arange(open_m, stall_m, -0.0005):  # (not memoized: the stall is a new number each fit)
+        lp, ln = fp.link_faces(float(r))
+        both = both_item & np.isfinite(lp) & np.isfinite(ln)
+        s = min(s, float(np.where(both, (lp + ln) - (cip + cin), np.inf).min()))
+    if s < fp.pad_tol - 1e-9:
+        return (f"closing, the finger's links close in on it ahead of the pads ({s * 1e3:.1f} mm for both sides, "
+                f"keep {fp.pad_tol * 1e3:.1f})")
+    return ""
+
+
 def _out_front(fp: FingerProfile, pts_tcp: np.ndarray, centre_off: float, back: float, stall_m: float) -> float:
     """How much wider (m) the item is in front of the hold line than on it. The hold line: `hold_depth` behind the
     closed fingertips (at the reading `stall_m`), or where the item starts if that is deeper; the item's width there
@@ -527,6 +672,15 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
             f["out_front"] = bands[key]
         return b, (f, w)
 
+    def links(f, b, back: float) -> str:  # (_links_why, kept in `bands` as the rest)
+        key = ("links", float(back), float(f["open_m"]), float(f["stall_m"]))
+        if key not in bands:
+            ck = ("cells", float(back))
+            if ck not in bands:
+                bands[ck] = _item_cells(fp, pts_tcp, centre_off, back)
+            bands[key] = _links_why(fp, b, bands[ck], f["open_m"], f["stall_m"])
+        return bands[key]
+
     def fit(f, b, back: float, out_front: float = 0.0) -> Fit:
         p, n = fp.faces(f["open_m"])
         ip, ineg = b
@@ -563,6 +717,10 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
         if f["engage_m"] < fp.pad_min_engage - 1e-9:
             why = f"only {f['engage_m'] * 1e3:.0f} mm of pad on it"
             break  # backing out further only leaves less
+        lw = links(f, b, back)
+        if lw:
+            why = lw
+            continue  # (backed out further, the item is less deep among the links)
         return fit(f, b, back, f["out_front"] if floor_bound else 0.0), ""
     if shallow and b0 <= 0:
         # the item goes deeper into the hand instead (the grasp point moved forward along the approach: a negative
@@ -575,6 +733,10 @@ def fit_grip(fp: FingerProfile, pts_tcp: np.ndarray, side: float, max_open: Opti
             if f["narrow"] or f["out_front"] > HOLD_WIDE_TOL or (not f["on_pad"] and f["edge"]) \
                     or f["engage_m"] < fp.pad_min_engage - 1e-9:
                 continue
+            lw = links(f, b, back)
+            if lw:
+                shallow += f"; deeper, {lw}"
+                break  # deeper only takes it further in among the links
             return fit(f, b, back), ""
         why = shallow + f" (and no deeper grasp up to {fp.push_max * 1e3:.0f} mm in clears it by {side * 1e3:.0f} mm a side)"
     return None, why
