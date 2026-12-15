@@ -213,3 +213,19 @@ def test_runbook_explore_and_look_stages_on_the_fake(tmp_path, argv, rc):
     assert s["passed"] is (rc == 0)
     if rc == 0:
         assert s["grid"]["cells"] and s["explore"]["home_off_m"] <= 0.10
+
+
+def test_drive_path_holds_a_turn_with_something_inside_the_turning_circle():
+    """A box beside the base (outside its footprint, inside the circle its corners sweep): no turn on the spot."""
+    from roplay.runtime.navigation.fake_vendor import Box, FakeWorld, fake_driver
+
+    w = FakeWorld(speedup=20.0).start()
+    w.obstacles.append(Box(0.30, 0.46, hx=0.05, hy=0.05, h=0.4))
+    d, _, _ = fake_driver(w, supervised=False)
+    try:
+        r = d.drive_path([(0.0, 0.0)], threading.Event(), goal_yaw=math.pi / 2)
+        assert r.status == "blocked" and "no room to turn" in r.why
+        assert abs(d.pose()[2]) < math.radians(10)  # it never swung round
+    finally:
+        d.close()
+        w.close()

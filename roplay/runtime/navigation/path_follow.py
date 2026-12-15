@@ -37,6 +37,7 @@ class Cmd:
     wz: float
     done: bool = False
     phase: str = "drive"  # drive / turn / final / done
+    turn: float = 0.0  # rad still to turn on the spot (turn / final), for the caller's turn guard
 
 
 class PathFollower:
@@ -137,11 +138,11 @@ class PathFollower:
             err = wrap(self.goal_yaw - th)
             if abs(err) <= END_YAW:
                 return Cmd(0.0, 0.0, True, "done")
-            return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "final")
+            return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "final", err)
         tx, ty = self._target(x, y)
         err = wrap(math.atan2(ty - y, tx - x) - th)
         if abs(err) > TURN_FIRST or math.hypot(tx - x, ty - y) < CORNER_TOL / 2:
-            return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "turn")
+            return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "turn", err)
         left = self.straight_left(x, y)
         v = min(self.lim.vx, self.lim.v_for_room(left), self.lim.v_for_room(room - ROOM_MARGIN)) * math.cos(err)
         if left > CORNER_TOL and room > ROOM_MARGIN:

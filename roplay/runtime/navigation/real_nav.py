@@ -52,6 +52,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
@@ -84,7 +86,10 @@ OVERSPEED_STOP = 1.25  # x the vendor's own top speed: faster than this is somet
 RESEND_S = 1.0  # s between follow's fallback goals (plan §5: Nav2's follow_point pattern, ~1 Hz)
 STOP_MARGIN = 0.05  # m kept to anything ahead on top of the braking distance (watch.STOP_MARGIN)
 BUDGET_KEEP = 2000  # samples kept per budget
-HALT_END, HALT_HOLD = "end", "hold"  # _halt: the velocity loop ends (its result filled) / holds (paused)
+TURN_SWEEP_R = 0.55  # m: a turn on the spot sweeps the footprint's corners to hypot(0.40, 0.33) = 0.52 m (+3 cm)
+TURN_GUARD_MIN = math.radians(10)  # rad: a smaller turn left (a heading trim at a table spot) moves a corner < 9 cm: unguarded
+HALT_END, HALT_HOLD = "end", "hold"
+_UNCHECKED = object()  # drive_path's turn guard before its first LiDAR check  # _halt: the velocity loop ends (its result filled) / holds (paused)
 
 SUPERVISED_ENV = "ROPLAY_NAV_SUPERVISED"  # "1": someone at the e-stop; normal_navi (0.7 m/s) allowed under the ceiling
 NAVI_SPEED_WHY = ("go_to drives through the vendor's normal_navi at its own 0.7 m/s (it has no speed input), and our "
@@ -297,6 +302,22 @@ class LidarGuard:
 
     def reset(self) -> None:
         self.watch.reset()
+
+    def turn_blocked(self) -> Optional[float]:
+        """Before a turn on the spot: the distance of the nearest obstacle point inside the footprint's turning circle
+        (TURN_SWEEP_R, outside the footprint itself), or None (room to turn). MIN_POINTS needed, as the watch."""
+        from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS
+
+        t0 = time.perf_counter()
+        pts = self.watch.obstacles(self.scans() or [])
+        self.budget.add("turn_check_ms", (time.perf_counter() - t0) * 1e3)
+        if not len(pts):
+            return None
+        r = np.hypot(pts[:, 0], pts[:, 1])
+        f, b, sd = FOOTPRINT
+        inside = (pts[:, 0] < f) & (pts[:, 0] > -b) & (np.abs(pts[:, 1]) < sd)
+        near = r[(r < TURN_SWEEP_R) & ~inside]
+        return float(np.quantile(near, 0.1)) if len(near) >= MIN_POINTS else None
 
     def check(self, direction: Tuple[float, float], speed: float, remaining: float):
         t0 = time.perf_counter()
@@ -898,6 +919,7 @@ class RealNavDriver:
         room = math.inf
         # a path's fixed allowance: driving it at NAVI_MIN_SPEED, and half a turn on the spot at every corner
         limit = START_S + fol.length() / NAVI_MIN_SPEED + len(fol.path) * math.pi / self.lim.wz
+        turn_near: Any = _UNCHECKED
         if self.guard is not None:
             self.guard.reset()
         try:
@@ -957,6 +979,20 @@ class RealNavDriver:
                             return res
                     elif vx > 0:
                         held_since = None
+                if vx == 0.0 and abs(cmd.turn) > TURN_GUARD_MIN:  # turning on the spot: room for the corners?
+                    if tick % WATCH_EVERY == 0 or turn_near is _UNCHECKED:  # (the LiDAR's rate; kept between checks)
+                        turn_near = self.guard.turn_blocked()
+                    near = turn_near
+                    if near is not None:
+                        held_since = held_since if held_since is not None else now
+                        link.zero()
+                        if now - held_since >= WATCH_HOLD_S:
+                            res.status, res.why, res.pose, res.t = \
+                                "blocked", f"no room to turn: something {near:.2f} m from the base's centre", \
+                                self.poses.pose(), now - t0
+                            return res
+                        continue
+                    held_since = None
                 vx = min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT)
                 link.send(vx, 0.0, cmd.wz)
                 self.v_now = vx

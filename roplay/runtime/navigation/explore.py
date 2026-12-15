@@ -28,7 +28,8 @@ blacklisted within BLACKLIST_R.
 
 **The drive** (`driver.drive_path`): velocity mode at our ceiling under every real_nav rule (dead-man, gate, LiDAR
 watch, watchdog). On the way, `abort` ends the leg once the target's unknown area is mostly seen (GAIN_DONE), so the
-robot doesn't drive to a frontier that has stopped being one. A driver without velocity mode may be given legs by
+robot doesn't drive to a frontier that has stopped being one -- but only where the base may turn (TURN_CLEAR): the next
+leg starts with a turn on the spot (twin 12-15: a leg cut short beside a table's corner turned into it). A driver without velocity mode may be given legs by
 `normal_navi` instead (`leg_mode="navi"`, supervised only: the vendor's 0.7 m/s).
 
 **The end**: no reachable frontier worth GAIN_MIN, the time budget, or the bound (cells outside it are walls). Then
@@ -620,8 +621,8 @@ class Explorer:
 
                 def abort(pose: Pose, tgt=tgt, gain0=gain0, last_check=last_check) -> Optional[str]:
                     now = self.clock()
-                    if now - last_check[0] < ABORT_CHECK_S:
-                        return None
+                    if now - last_check[0] < ABORT_CHECK_S or not self._can_turn(pose):
+                        return None  # (the next leg starts with a turn: a leg ends only where the base can turn)
                     last_check[0] = now
                     left = self._gain_at(tgt.centroid)
                     return f"seen on the way ({left:.1f} of {gain0:.1f} m^2 unknown left)" if left < GAIN_DONE * gain0 \
@@ -648,6 +649,14 @@ class Explorer:
             return self._end(status, why, t0, legs, home, cancel, go_home=status != "stopped")
         finally:
             self.builder.close()
+
+    def _can_turn(self, pose: Pose) -> bool:
+        """Is the base where the last plan said it may turn on the spot (Planner.turn_ok)?"""
+        ok = self.planner.turn_ok
+        if ok is None:
+            return True
+        ij = self.grid.cell(np.array(pose[:2]))
+        return bool(self.grid.inside(ij)) and bool(ok[ij[0], ij[1]])
 
     def _gain_at(self, centroid: Tuple[float, float]) -> float:
         _, _, unk = self.grid.classes()
