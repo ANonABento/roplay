@@ -85,11 +85,11 @@ def test_wrong_memory_then_usually_at():
     mem.usual["soda can"] = {"table": 3}
     r = make(w, mem).find("soda can")
     assert r.status == "found" and r.place == "table"
-    assert w.gone[0][0] > 7.0  # the counter first (fresh memory), then the table
+    assert w.gone[0][0] > 6.5  # the counter first (fresh memory), then the table
 
 
 def test_asks_last_and_remembers_the_answer():
-    w = World(item_at=(8.0, -0.6, 0.9), reach=1.2)
+    w = World(item_at=(8.0, -0.6, 0.9), reach=1.4)
     mem = ObjectMemory()
     asked = []
     pm_counter_only = Finder(mem, places(), w.goto, w.look, w.pose, ask=lambda q: asked.append(q) or "on the counter",

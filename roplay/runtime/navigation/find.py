@@ -41,6 +41,10 @@ PLACE_PITCH = 0.28  # head pitch at a place's stand spot (~40 deg down: a table 
 SWEEP_YAWS = (0.6, -0.6)  # rad: look around (eyes/sweep.SIDE_YAWS)
 PLACE_YAWS = (0.0, 0.5, -0.5)  # rad: across a place (a 2.7 m ping pong table from its long side)
 TURN_ROUND = math.pi  # rad: the base's turn to look behind
+LOOK_BACK_M = 0.30  # m further back than a place's stand spot to look from: a table's spot (places.STANDOFF 0.46 m from
+#                    its face) is the dock's, closer than the vendor's own collision check lets the base drive to
+#                    (fake_vendor.VENDOR_STOP); 0.76 m from the face the camera still sees the whole top (40 deg down)
+SEARCH_LABELS = ("ping pong table", "table", "counter", "shelf")  # landmarks things sit on (not a bin, not a door)
 NEAR_PLACE_M = 1.5  # m: a place's stand spot this near a remembered spot is "the place by it"
 MAX_PLACES = 6  # places gone to before asking
 SEEN_SAME_M = 0.4  # m: a found sighting this near a memory entry confirms it
@@ -66,10 +70,12 @@ class Finder:
                  turn: Optional[Callable[[float, threading.Event], str]] = None,
                  clock: Callable[[], float] = time.monotonic, log: Callable[[str], None] = lambda s: None,
                  place_of: Optional[Callable[[float, float], Optional[str]]] = None,
-                 can_stand: Optional[Callable[[Pose], bool]] = None):
+                 can_stand: Optional[Callable[[Pose], bool]] = None,
+                 label_of: Optional[Callable[[str], Optional[str]]] = None):
         self.memory, self.places, self.goto, self._look, self.pose = memory, places, goto, look, pose
         self.ask, self.turn, self.clock, self.log, self.place_of = ask, turn, clock, log, place_of
         self.can_stand = can_stand or (lambda p: True)  # a table's spot against a wall is never gone to
+        self.label_of = label_of or (lambda name: None)  # place name -> its landmark's label (None: taught by a person)
 
     # --- one search ----------------------------------------------------------------------------------------------------
     def find(self, label: str, where: Optional[str] = None, cancel: Optional[threading.Event] = None) -> FindResult:
@@ -195,8 +201,12 @@ class Finder:
     def _at(self, word: str, spot: Tuple[Pose, str], step: str, res: FindResult, cancel: threading.Event):
         """Go to a stand pose and look across what is in front of it."""
         res.steps.append(step)
+        x, y, th = spot[0]
+        look_from = (x - LOOK_BACK_M * math.cos(th), y - LOOK_BACK_M * math.sin(th), th)
+        if not self.can_stand(look_from):
+            look_from = spot[0]
         try:
-            st = self.goto(spot[0], cancel)
+            st = self.goto(look_from, cancel)
         except Exception as e:  # noqa: BLE001 -- a drive that faults is a place not reached, never a crashed search
             st = f"failed ({type(e).__name__}: {e})"
         self._check(st, cancel)
@@ -224,6 +234,9 @@ class Finder:
         out += [p.name for p in rest]
         seen, uniq = set(), []
         for n in out:
+            lab = self.label_of(n)
+            if lab is not None and lab not in SEARCH_LABELS and n != (place.name if place is not None else None):
+                continue  # a bin, a door: nothing is looked for on them (unless the person named it)
             if n not in seen:
                 seen.add(n)
                 uniq.append(n)

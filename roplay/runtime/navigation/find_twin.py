@@ -80,6 +80,15 @@ def run(seed: int = 0, trials: int = 20, every_m: float = 1.5, speedup: float = 
                     return o["name"]
             return None
         rig.place_of = place_of
+
+        def label_of(name: str) -> Optional[str]:  # a place made from a suggestion -> its landmark's label
+            p = places.places.get(name)
+            if p is None:
+                return None
+            for o in store.items:
+                if o["status"] == "accepted" and (p.name == o["name"] or p.name.startswith(o["name"] + " ")):
+                    return o["label"]
+            return None
         nav = GridNav(Planner(ex.grid), d)
         asked: List[str] = []
         truth_place = {"name": None}
@@ -103,7 +112,7 @@ def run(seed: int = 0, trials: int = 20, every_m: float = 1.5, speedup: float = 
                 w.wait(feed_stop, POSE_FEED_S)
         threading.Thread(target=feed, daemon=True).start()
         finder = Finder(mem, places, nav.go, rig.look_now, d.pose, ask=ask, turn=turn, clock=w.clock, log=log,
-                        place_of=place_of, can_stand=standable(ex.grid, INFLATE))
+                        place_of=place_of, can_stand=standable(ex.grid, INFLATE), label_of=label_of)
         free, _, _ = ex.grid.classes()
         cand = np.argwhere(free)
         out = []

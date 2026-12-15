@@ -15,6 +15,8 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py brake --speed 0.3            # box / person, our watch stops it; braking logged (test 6, N4)
     python scripts/nav_robot.py track --secs 120             # person tracker, base still (test 8, N6)
     python scripts/nav_robot.py follow --secs 60             # follow me at <= 0.3 m/s (tests 9-10, N8)
+    python scripts/nav_robot.py explore --yes --bound 5      # nav3 E1: frontier exploration while mapping, home, save
+    python scripts/nav_robot.py look --secs 60               # nav3 L1: head looks + SAM 3 text head: ms, GPU share, words
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -67,6 +69,11 @@ PASS = {
     "track_range_m": 0.10,         # test 8: range vs the tape
     "follow_gap_lo_m": 1.0,        # test 9: the gap while following (1.0-1.5 m kept; 1.6 with the hysteresis)
     "follow_gap_hi_m": 1.6,
+    "explore_home_m": 0.10,        # nav3 E1: back home within 10 cm (the map pose)
+    "explore_plan_ms_p95": 50.0,   # nav3 E1: one planning cycle on the Thor (desktop 7-11 ms; 2-3x slower per thread)
+    "explore_integrate_ms_p95": 10.0,  # nav3 E1: one sweep into our grid (desktop ~1.9 ms p50, 2.8 p95)
+    "look_s_p95": 2.5,             # nav3 L1: one look (frame -> masks for every word) on the Thor's GPU
+    "look_gpu_share": 0.25,        # nav3 L1: the looks' share of the GPU at one look per LOOK_EVERY_M at 0.3 m/s
 }
 STATUS_S = 5.0  # s the status stage polls and watches for the budgets
 RELOC_SETTLE_S = 2.0  # s after global_local before the pose is read (agibot_self_answers C1 example: sleep 2)
@@ -654,9 +661,106 @@ def st_follow(rig: Rig, L: Lines, out: Dict) -> None:
               PASS["follow_gap_lo_m"] <= settled[-1] <= max(PASS["follow_gap_hi_m"], PED_RESUME))
 
 
+def st_explore(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav3 E1: start mapping at the taped home, explore by frontiers through real_nav.drive_path (velocity mode at
+    the ceiling, our watch), come home, stop mapping (saves). Needs the user's OK (--yes): it replaces the current map."""
+    from roplay.runtime.navigation.explore import Explorer, vendor_grid
+
+    if not rig.args.yes:
+        L.add("user OK to map (replaces the current map) (--yes)", False, True, False)
+        return
+    d = rig.driver(_lim(rig))
+    before = rig.v.map_id()
+    rig.v.start_mapping()
+    rig.sleep(1.0)
+    st = rig.v.slam_state()
+    L.add("slam_state mapping", st, 1, st == 1)
+    if st != 1:
+        return
+    rig.sleep(2.0)
+    vg = vendor_grid(rig.v)
+    out["vendor_grid_while_mapping"] = None if vg is None else list(vg.shape)  # (E1: does the GDK hand its live map out?)
+    b = rig.args.bound
+    p0 = d.poses.pose()
+    if p0 is None:
+        L.add("a map pose while mapping", None, "pose", False)
+        rig.v.cancel_mapping()
+        return
+    ex = Explorer(d, real_nav.gdk_scans(rig.v), rig.profile(), d.guard.watch.base_z,
+                  (p0[0] - b, p0[0] + b, p0[1] - b, p0[1] + b), budget_s=rig.args.budget, clock=rig.clock,
+                  wait=rig.wait, stamps_on_clock=rig.fake)
+    cancel = threading.Event()
+    threading.Thread(target=lambda: (rig.typed.stop.wait(), cancel.set()), daemon=True).start()
+    res = ex.run(cancel)
+    out.update(explore={"status": res.status, "why": res.why, "t": res.t, "legs": res.legs,
+                        "travelled_m": res.travelled, "home_off_m": res.home_off, "events": res.events[-40:]},
+               grid=ex.grid.to_dict(), known=ex.grid.known_area())
+    saved = res.status in ("done", "budget")
+    if saved:
+        rig.v.stop_mapping()
+        rig.sleep(2.0)
+    else:
+        rig.v.cancel_mapping()
+    pm = sorted(res.plan_ms)
+    im = sorted(res.integrate_ms)
+    q95 = lambda v: v[int(0.95 * (len(v) - 1))] if v else None  # noqa: E731
+    L.add("explored until no frontier / the budget", res.status, "done | budget", saved)
+    L.add("home (m)", None if res.home_off is None else round(res.home_off, 3), PASS["explore_home_m"],
+          res.home_off is not None and res.home_off <= PASS["explore_home_m"])
+    L.add("plan ms p95", q95(pm), PASS["explore_plan_ms_p95"], q95(pm) is not None and q95(pm) <= PASS["explore_plan_ms_p95"])
+    L.add("integrate ms p95", q95(im), PASS["explore_integrate_ms_p95"],
+          q95(im) is not None and q95(im) <= PASS["explore_integrate_ms_p95"])
+    if saved:
+        now = rig.v.map_id()
+        L.add("a new map is current", f"{before} -> {now}", "changed", now != before)
+    print("  next: reloc on the home tape (the new map), then the Places page shows the suggested places")
+
+
+def st_look(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav3 L1 (robot only): head looks through the head feed + SAM 3's text head every few seconds while the operator
+    step-pads the base round the room: ms per look, the GPU share at the drive's look rate, what was suggested."""
+    import numpy as np
+
+    from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Sam3Detector
+    from roplay.runtime.navigation.landmarks import LOOK_EVERY_M, LandmarkRig
+    from roplay.runtime.navigation.robot_eyes import head_grab
+
+    if rig.fake:
+        L.add("a head camera (robot only: the fake has none)", False, True, False)
+        return
+    from roplay.runtime.g2.head_feed import real_feed
+
+    d = rig.driver()
+    feed = real_feed(rig.v.robot)
+
+    def frames():
+        got = feed.frames()
+        dp = feed.depth()
+        return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
+    lrig = LandmarkRig(head_grab(frames, d.status_pose), Sam3Detector(), None, LANDMARKS + ITEM_WORDS, clock=time.time)
+    rig.typed.ask("step-pad the base round the room while it looks (tables, shelves, a door in view); Enter to start")
+    t0, n = rig.clock(), 0
+    while rig.clock() - t0 < rig.args.secs and not rig.typed.stop.is_set():
+        lrig.look_now()
+        n += 1
+    ms = sorted(lrig.ms)
+    p95 = ms[int(0.95 * (len(ms) - 1))] / 1e3 if ms else None
+    every_s = LOOK_EVERY_M / Limits.ceiling().vx
+    share = (float(np.median(ms)) / 1e3 / every_s) if ms else None
+    sugg = lrig.lmap.suggestions()
+    out.update(looks=n, look_ms=ms, errors=lrig.errors[:10], suggestions=[
+        {"label": s.label, "x": s.x, "y": s.y, "hits": s.hits, "misses": s.misses} for s in sugg])
+    L.add("looks taken", n, ">= 5", n >= 5)
+    L.add("look s p95", None if p95 is None else round(p95, 3), PASS["look_s_p95"], p95 is not None and p95 <= PASS["look_s_p95"])
+    L.add(f"GPU share at a look per {LOOK_EVERY_M} m", None if share is None else round(share, 3), PASS["look_gpu_share"],
+          share is not None and share <= PASS["look_gpu_share"])
+    L.add("landmarks suggested (operator: right ones?)", [s.label for s in sugg], ">= 1", bool(sugg))
+
+
 STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True),
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
-          "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow}
+          "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
+          "explore": st_explore, "look": st_look}
 
 
 def main(argv=None) -> int:
@@ -680,6 +784,8 @@ def main(argv=None) -> int:
     ap.add_argument("--speed-setting", default="ceiling", help="base_limits.SPEEDS: ceiling (0.3) / vendor (0.7, after N4)")
     ap.add_argument("--speed", type=float, default=0.2)
     ap.add_argument("--secs", type=float, default=8.0)
+    ap.add_argument("--bound", type=float, default=5.0, help="explore: the room bound, +-m round home")
+    ap.add_argument("--budget", type=float, default=600.0, help="explore: the time budget, s")
     args = ap.parse_args(argv)
     if args.stage == "_twist":
         return st_twist_child(args)

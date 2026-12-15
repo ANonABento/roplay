@@ -191,3 +191,25 @@ def test_shorten_keeps_lines_on_standable_cells():
     plan = pl.plan((1.0, 0.0, 0.0))
     assert len(plan.path) <= 6
     assert shorten(plan.path[:2], np.ones(g.shape, bool), g) == plan.path[:2]
+
+
+@pytest.mark.parametrize("argv,rc", [(["explore", "--yes", "--bound", "4.5", "--budget", "200", "--speedup", "10"], 0),
+                                     (["explore"], 1),  # no --yes: mapping replaces the map, never without the OK
+                                     (["look"], 1)])  # robot only: the fake has no head camera
+def test_runbook_explore_and_look_stages_on_the_fake(tmp_path, argv, rc):
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, ROPLAY_DATA=str(tmp_path))
+    p = subprocess.run([sys.executable, str(root / "scripts" / "nav_robot.py"), *argv, "--fake", "--yes-all"],
+                       env=env, capture_output=True, text=True, timeout=300)
+    assert p.returncode == rc, p.stdout[-2000:] + p.stderr[-2000:]
+    runs = sorted((tmp_path / "nav").glob(f"*_{argv[0]}_fake*/summary.json"))
+    s = json.loads(runs[-1].read_text())
+    assert s["passed"] is (rc == 0)
+    if rc == 0:
+        assert s["grid"]["cells"] and s["explore"]["home_off_m"] <= 0.10
