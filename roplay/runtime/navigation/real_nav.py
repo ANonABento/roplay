@@ -681,7 +681,11 @@ class RealNavDriver:
             self._wait_terminal()
         before = self._send(goal)  # what is left of a map-frame drive is the goal itself
         self._note("RESUME: the goal sent again")
-        return self._find_new(before)
+        tid = self._find_new(before)
+        if tid is None:
+            res.status, res.why, res.pose = "failed", "the vendor took no task when the goal was sent again", \
+                self.poses.pose()
+        return tid
 
     def _wait_state(self, tid: int, states: Sequence[int]) -> bool:
         t0, ev = self.clock(), threading.Event()
