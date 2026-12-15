@@ -21,6 +21,10 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 KINDS = {"gentle": 0.4, "topspin_drive": 0.2, "backspin_push": 0.2, "sidespin": 0.2}
 HEAD = np.array([-1.95, 0.30, 0.75])  # the head camera, table frame (rally stand, roughly)
 S0, K_RANGE = 0.004, 0.003  # the twin tracker's noise: sigma = S0 + K_RANGE range^2

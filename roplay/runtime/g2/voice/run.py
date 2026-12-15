@@ -165,6 +165,19 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def anchor_file_opts(a: argparse.Namespace) -> argparse.Namespace:
+    """Relative file options (--voices, --table-scene, --persona-prompt, a --persona-file path) are the checkout's
+    files whatever the cwd. live.sh runs us from the checkout's root and warm.py digests them so; read relative to the
+    cwd, a run from elsewhere got another file or none -- load_voices then falls back to its defaults silently
+    (roplay.paths). On the Thor: the same files as before."""
+    from roplay.paths import repo_path
+
+    a.voices, a.table_scene, a.persona_prompt = repo_path(a.voices), repo_path(a.table_scene), repo_path(a.persona_prompt)
+    if a.persona_file and os.path.splitext(a.persona_file)[1]:  # a path (a bare name is a persona id)
+        a.persona_file = repo_path(a.persona_file)
+    return a
+
+
 def main(argv=None):
     # first: the arm's motion thread keeps the nice the process started with, every other thread goes to the
     # voice nice ($ROPLAY_VOICE_NICE, set by live.sh) -- roplay.runtime.g2.servo_rt; $ROPLAY_SERVO_RT=off: none
@@ -193,7 +206,7 @@ def main(argv=None):
             a.scenario = a.role = resolve(a.scenario, a.role)
         except ValueError as e:
             ap.error(str(e))
-        return a
+        return anchor_file_opts(a)
 
     args = parse(raw_argv)
     voice = load_voices(args.voices).get(args.persona)

@@ -87,6 +87,9 @@ def main(argv=None):
     ap.add_argument("--refs", default=None, help="default: the size's folder (configs/voices/refs or refs06)")
     ap.add_argument("--voices", default="configs/voices.yaml")
     a = ap.parse_args(argv)
+    from roplay.paths import repo_path
+
+    a.voices = repo_path(a.voices)  # the checkout's, whatever the cwd (roplay.paths)
     cfg = load_voices(a.voices if os.path.exists(a.voices) else None)[a.persona].for_backend("qwen3")
     if a.candidates:
         if not cfg.get("design"):

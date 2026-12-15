@@ -361,8 +361,10 @@ class TableLive:
         from roplay.orchestrator.reflex import Ears
         from roplay.orchestrator.table_job import table_brain
         from roplay.sim.skills import SimSkills
+        from roplay.paths import repo_path
         from roplay.sim.tabletop import load, to_scene
 
+        scene_path = repo_path(scene_path)  # a relative one is the checkout's, whatever the cwd (roplay.paths)
         meas = load(scene_path)
         reflex = LiveReflex()
         if arm == "real" and eyes is None:

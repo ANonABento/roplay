@@ -18,6 +18,10 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 SHAPES = {"whole_768x960": (768, 960), "window_256": (256, 256), "far_crop_512x1024": (512, 1024)}
 
 

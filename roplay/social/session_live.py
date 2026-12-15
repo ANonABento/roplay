@@ -413,7 +413,10 @@ class SocialLive:
         from roplay.voice import sight_live
         from roplay.voice.table_live import LiveReflex
 
+        from roplay.paths import repo_path
+
         cfg = cfg or load_session_config()
+        scene_path = repo_path(scene_path)  # a relative one is the checkout's, whatever the cwd (roplay.paths)
         meas = load(scene_path)
         reflex = LiveReflex()
         if arm == "real":

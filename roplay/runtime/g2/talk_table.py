@@ -88,7 +88,9 @@ def main(argv=None) -> int:
     from roplay.sim.tabletop import load, to_scene
     from roplay.voice.brain_link import EDGELLM_EXTRA
 
-    meas = load(args.scene)
+    from roplay.paths import repo_path
+
+    meas = load(repo_path(args.scene))  # a relative --scene is the checkout's (roplay.paths), whatever the cwd
     dec = OpenAIDecider(url=args.url, model="local", extra=EDGELLM_EXTRA, timeout=60)
     script, later = _script(args.lines)
     log = {"t": time.strftime("%Y-%m-%d %H:%M:%S"), "scene": meas.model_dump(), "persona": args.persona,

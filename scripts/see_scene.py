@@ -9,6 +9,10 @@ Prints each look's surfaces, regions and timings and writes <out>/<name>_scene.p
 import argparse
 from pathlib import Path
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.perception.eyes.scene import build_scene, draw, load_head_frames
 
 
