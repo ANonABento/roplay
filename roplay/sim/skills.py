@@ -961,14 +961,21 @@ class SimSkills:
                 qpos0[int(r.m.joint(j).qposadr[0])] = v
                 arm_q0[j] = v
 
+        from roplay.motion.ik import reach_prune_on
+
+        prune = reach_prune_on()
+
         def _plan(cands, checks):
             # a deep drop goes into the bin: the hand keeps its usual gap from the bin's walls and floor there (the bin
             # is only `touch` -- may be brushed -- for a release at the opening, as before)
             low = bool(cands) and getattr(cands[0], "_deep", None) is not None
             tch = tuple(t for t in touch if t != "bin") if low else touch
+            # (prune_reach: spots and hand turns provably out of the arm's reach fail their check without the IK's
+            # solves and restarts -- the same spots pass and fail, 12-15 rehearse_speed: the drop's search was the
+            # rehearsal's biggest piece)
             return self.gp.plan_with(qpos0.copy(), cands, tch + (h.item,), min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), all_spots[0],
                                      bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks,
-                                     held=(h.item,) if tool == "place" else ())
+                                     held=(h.item,) if tool == "place" else (), prune_reach=prune)
 
         def rot_k(o) -> int:
             t_ = re.split(r"spot|low|mid", o.name)[1]
