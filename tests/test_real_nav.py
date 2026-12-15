@@ -448,3 +448,16 @@ def test_every_runbook_stage_rehearses_on_the_fake(tmp_path, argv, rc):
     assert p.returncode == rc, p.stdout[-2000:] + p.stderr[-2000:]
     runs = sorted((tmp_path / "nav").glob(f"*_{argv[0]}_fake*/summary.json"))
     assert runs and json.loads(runs[-1].read_text())["passed"] is (rc == 0)
+
+
+def test_tether_box_drops_only_the_cable_and_only_when_on():
+    """ROPLAY_NAV_TETHER=1: the measured cable points (12-15) are ignored; a point beside them still counts."""
+    import numpy as np
+    from roplay.runtime.navigation.watch import drop_tether, tether_on
+
+    base_z = 0.0
+    cable = np.array([[-0.41, -0.29, 0.45], [-0.45, -0.32, 0.44], [-0.49, -0.36, 0.46]])
+    beside = np.array([[-0.45, -0.10, 0.45], [-0.45, -0.32, 0.10]])  # a box behind-centre; a low thing at the corner
+    kept = drop_tether(np.vstack([cable, beside]), base_z)
+    assert len(kept) == 2 and np.allclose(kept, beside)
+    assert tether_on({"ROPLAY_NAV_TETHER": "1"}) and not tether_on({})

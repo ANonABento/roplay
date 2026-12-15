@@ -30,6 +30,25 @@ MIN_POINTS = 8
 QUANTILE = 0.10
 CONFIRM = 2
 FOOTPRINT = (0.40, 0.39, 0.33)  # m from base_link to the front, back, sides (venue.ROBOT_RADIUS note)
+# The laptop's Ethernet tether, where it leaves the robot (back-right corner) and rises to a pulley: seen on the robot
+# 12-15 as a 13-17 point line at base_link x -0.40..-0.49, y -0.29..-0.36, 0.43-0.46 m above the floor, moving with
+# the robot. Ignored only with ROPLAY_NAV_TETHER=1 (supervised tests on the cable); box = those points + 3-5 cm.
+TETHER_BOX = ((-0.53, -0.37), (-0.40, -0.25), (0.35, 0.60))  # base_link x, y (m); height above the floor (m)
+
+
+def tether_on(env=None) -> bool:
+    import os
+
+    return (env if env is not None else os.environ).get("ROPLAY_NAV_TETHER", "") == "1"
+
+
+def drop_tether(points_base: np.ndarray, base_z: float, box=TETHER_BOX) -> np.ndarray:
+    """base_link points minus those inside the tether box (heights from the floor: z + base_z)."""
+    (x0, x1), (y0, y1), (z0, z1) = box
+    z = points_base[:, 2] + base_z
+    inside = (points_base[:, 0] >= x0) & (points_base[:, 0] <= x1) & (points_base[:, 1] >= y0) & \
+        (points_base[:, 1] <= y1) & (z >= z0) & (z <= z1)
+    return points_base[~inside]
 
 
 def stopping_distance(speed: float, sweep_period: float = 0.1) -> float:
@@ -84,8 +103,9 @@ class Verdict:
 
 
 class ObstacleWatch:
-    def __init__(self, profile: EmbodimentProfile, base_z: float):
+    def __init__(self, profile: EmbodimentProfile, base_z: float, tether: Optional[bool] = None):
         self.profile, self.base_z = profile, base_z
+        self.tether = tether_on() if tether is None else tether
         self.reset()
 
     def reset(self) -> None:
@@ -98,7 +118,10 @@ class ObstacleWatch:
         pts = [scan_to_base(s, self.profile) for s in scans if len(s.points)]
         if not pts:
             return np.zeros((0, 2))
-        return obstacles_2d(np.vstack(pts), self.base_z)
+        allp = np.vstack(pts)
+        if self.tether:
+            allp = drop_tether(allp, self.base_z)
+        return obstacles_2d(allp, self.base_z)
 
     def update(self, scans: Sequence[LidarScan], direction: Sequence[float], speed: float,
                remaining: float) -> Verdict:
