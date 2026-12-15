@@ -12,6 +12,10 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.perception.eyes.objects import find, look_objects, to_tabletop
 from roplay.perception.eyes.scene import build_scene, load_head_frames
 

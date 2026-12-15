@@ -20,6 +20,10 @@ from collections import Counter
 from pathlib import Path
 
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 # Twin eye noise presets for the low-cap study (sigma per axis = sigma0 + k * range^2, m): "colour" is the twin's
 # default (SimBallTracker; ~5 / 14 / 31 mm at 1 / 2 / 3 m). "net" is a what-if from the 12-05 ball eye on synthetic
 # held-out footage (net v3 + stereo refine, whole DeepMind flights: median 3-D error 1.6 / 9 / 13 mm at < 1.5 /

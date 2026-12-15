@@ -2,6 +2,9 @@
 (robot facts only: profile mounts + FK). Compare with the folder's truth.yaml.  usage: scene_check.py <snapshot dir>"""
 import json,sys,numpy as np
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.embodiment import load_profile
 from roplay.perception.camera import CameraGeometry, depth_reading
 from roplay.perception.lidar import base_link_height

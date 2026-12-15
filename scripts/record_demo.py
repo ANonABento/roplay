@@ -19,6 +19,10 @@ import mujoco
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.orchestrator.decider import ScriptedDecider
 from roplay.orchestrator.demo_script import CUSTOMER, plan
 from roplay.orchestrator.session import twin_session

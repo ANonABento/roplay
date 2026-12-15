@@ -18,6 +18,10 @@ from pathlib import Path
 import numpy as np
 
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--obs", help="JSONL of frames (robot recording replayed through the tracker)")

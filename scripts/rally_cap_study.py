@@ -13,6 +13,10 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 # kind -> (speed range m/s, spin kind, |spin| rad/s). "slow_feed": the slowest balls that still reach
 # the robot's end after one bounce (drag: below ~4.5 m/s a flat ball can't cross the table)
 KINDS = {

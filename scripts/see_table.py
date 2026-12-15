@@ -18,6 +18,8 @@ from pathlib import Path
 import numpy as np
 from scipy import ndimage
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.embodiment import load_profile
 from roplay.perception.camera import CameraGeometry, depth_reading, project
 from roplay.perception.lidar import base_link_height

@@ -28,6 +28,10 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 OUT = Path("out/ball_eye")
 DETS3 = ("colour", "colour+ncc", "net", "net+ncc", "net+ncc+far", "robust", "robust+still")
 # 12-06 (roplay.rally.ball_eye.RobustBallDetector, all with refine; see make_det): "robust" = full-res far crops
