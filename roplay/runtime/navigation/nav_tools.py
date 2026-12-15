@@ -1,4 +1,4 @@
-"""The voice tools for the base: go_to(place), follow(), remember_place(name), stop (docs/research/navigation_plan_1212.md
+"""The voice tools for the base: go_to(place), follow(), remember_place(name), find(object, where) (navigation 3), stop (docs/research/navigation_plan_1212.md
 §6). They run **off the turn**, like a gesture (charctl M0: the next turn never waits for a body job): the tool returns
 at once with a short receipt ("On my way to the drink shelf."), the drive runs on its own thread, and its end is said
 off the turn (`on_done`). While it runs, `job()` names it for the barge-in judge (BrainVoice.tool_running /
@@ -22,20 +22,31 @@ from roplay.runtime.navigation.places import PlaceMap, tidy
 from roplay.storage.schemas import Receipt
 
 NAV_TOOLS = ("go_to", "follow", "remember_place")
+FIND_TOOL = "find"  # navigation 3: offered only with a Finder ($ROPLAY_NAV_FIND=1), so the default catalog is unchanged
+NO_FIND_LINE = "I can't search for things here: I have no eyes for it in this session."
 NO_FOLLOW_LINE = "I can't follow anyone yet: I have no way to keep track of you here."
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
 
 
-def nav_specs(places: PlaceMap) -> Dict[str, ToolSpec]:
-    """The specs to offer, the known places in go_to's description (an enum the model picks from, never coordinates)."""
+def nav_specs(places: PlaceMap, find: bool = False) -> Dict[str, ToolSpec]:
+    """The specs to offer, the known places in go_to's description (an enum the model picks from, never coordinates).
+    `find`: the find tool too (navigation 3: a Finder on this driver)."""
     known = ", ".join(places.names()) or "none yet"
-    return {
+    out = {
         "go_to": ToolSpec("go_to", f"Drive to a named place (known: {known}). It runs while you keep talking.",
                           (Arg("place", "place", "one of the known places, as said"),)),
         "follow": ToolSpec("follow", "Follow the person who asked, keeping a polite distance, until they say stop.", ()),
         "remember_place": ToolSpec("remember_place", "Remember where you stand now as a named place.",
                                    (Arg("name", "text", "the place's name, e.g. drink shelf"),)),
     }
+    if find:
+        out["find"] = ToolSpec(
+            "find", "Find an object: from what you remember, by looking here and around, then at the places it was "
+                    "last seen or usually is. It runs while you keep talking. If the person says where it is, call it "
+                    "again with that place (it is remembered).",
+            (Arg("object", "text", "what to find, e.g. soda can"),
+             Arg("where", "text", f"a known place to look first if the person said one ({known}), else empty")))
+    return out
 
 
 @dataclass
@@ -49,8 +60,8 @@ class NavJob:
 class NavTools:
     """go_to / follow / remember_place as off-turn jobs on one driver; `stop(why)` from the barge-in."""
 
-    def __init__(self, places: PlaceMap, driver, on_done: Callable[[str], None] = lambda line: None):
-        self.places, self.driver, self.on_done = places, driver, on_done
+    def __init__(self, places: PlaceMap, driver, on_done: Callable[[str], None] = lambda line: None, finder=None):
+        self.places, self.driver, self.on_done, self.finder = places, driver, on_done, finder
         self._job: Optional[NavJob] = None
         self._lock = threading.Lock()
         self.log: List[str] = []
@@ -90,6 +101,8 @@ class NavTools:
             return self.follow()
         if name == "remember_place":
             return self.remember_place(args.get("name", ""))
+        if name == FIND_TOOL:
+            return self.find(args.get("object", ""), args.get("where", ""))
         return Receipt(tool=name, args=args, status="refused", say=f"I have no {name} tool.")
 
     def go_to(self, place: str) -> Receipt:
@@ -113,6 +126,22 @@ class NavTools:
         self._start("follow", lambda cancel: self.driver.follow(cancel),
                     lambda r: "" if r.status == "stopped" else r.why)
         return Receipt(tool="follow", status="done", say="Following you.", data={"running": True})
+
+    def find(self, obj: str, where: str = "") -> Receipt:
+        """find(object, where?): the Finder's escalation off the turn (navigation 3); its end is said ("The soda can is
+        at the counter." / "I couldn't find it ... Where is it?")."""
+        args = {"object": obj, "where": where}
+        if self.finder is None:
+            return Receipt(tool="find", args=args, status="refused", say=NO_FIND_LINE)
+        word = tidy(obj)
+        if not word:
+            return Receipt(tool="find", args=args, status="refused", say="What should I look for?")
+        place = (where or "").strip() or None
+        if place and self.places.resolve(place) is None:
+            place = None  # a place it doesn't know: searched without it (the end line names what it tried)
+        self._start(f"find:{word}", lambda cancel: self.finder.find(word, place, cancel), lambda r: r.say)
+        return Receipt(tool="find", args=args, status="done", say=f"Let me look for the {word}.",
+                       data={"running": True})
 
     def remember_place(self, name: str) -> Receipt:
         if self.job():

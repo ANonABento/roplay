@@ -23,6 +23,8 @@ import numpy as np
 from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, TwinDetector
 from roplay.runtime.navigation.landmarks import LOOK_EVERY_M, LOOK_PITCH, LandmarkRig, grade
 
+from roplay.perception.eyes.sweep import HEAD_VEL, SETTLE_S as HEAD_SETTLE_S  # noqa: E402  (the head's sweep speed)
+
 ENCODE_S, PER_WORD_S = 0.8, 0.1  # s on the Thor: SAM 3 image encode, one text prompt (docs 12-05; warm unmeasured)
 FOUND_BAR, FALSE_BAR = 4 / 5, 1
 
@@ -39,12 +41,16 @@ def rig_factory(every_m: float, seed: int, memory=None, detector=None):
         words = LANDMARKS + ITEM_WORDS
         busy_s = look_gpu_s(len(words))
 
-        def grab():
+        head = {"yaw": 0.0}
+
+        def grab(yaw: float = 0.0, pitch: float = LOOK_PITCH):
             pose = driver.poses.pose()
             if pose is None:
                 return None
-            view = sim.look(world.true, 0.0, LOOK_PITCH)
-            world.wait(threading.Event(), busy_s)  # the detector's time on the Thor, in sim seconds
+            move_s = abs(yaw - head["yaw"]) / HEAD_VEL + (HEAD_SETTLE_S if yaw != head["yaw"] else 0.0)
+            head["yaw"] = yaw
+            view = sim.look(world.true, yaw, pitch)
+            world.wait(threading.Event(), move_s + busy_s)  # the head's move and the detector's time on the Thor
             return view, pose
         return LandmarkRig(grab, det, memory, words, every_m, clock=world.clock)
     return make

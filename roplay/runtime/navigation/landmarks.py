@@ -304,9 +304,10 @@ class LookScheduler:
 
 class LandmarkRig:
     """Schedules looks from a pose feed, runs them on its own thread (one in flight), feeds the landmark map and the
-    object memory. `grab()` -> (view, map pose at the grab) or None; `detector.detect(view, words)`."""
+    object memory. `grab(head_yaw, pitch)` -> (view, map pose at the grab) or None (the head looks ahead at LOOK_PITCH
+    while driving; find's looks turn it); `detector.detect(view, words)`."""
 
-    def __init__(self, grab: Callable[[], Optional[Tuple[object, Pose]]], detector, memory=None,
+    def __init__(self, grab: Callable[..., Optional[Tuple[object, Pose]]], detector, memory=None,
                  words: Sequence[str] = LANDMARKS + ITEM_WORDS, every_m: float = LOOK_EVERY_M,
                  clock: Callable[[], float] = time.monotonic, place_of: Optional[Callable] = None):
         self.grab, self.detector, self.memory, self.words, self.clock = grab, detector, memory, tuple(words), clock
@@ -336,17 +337,17 @@ class LandmarkRig:
         self._threads.append(th)
         th.start()
 
-    def look_now(self) -> List[Detection]:
-        """One look on the caller's thread (find's looks while standing): the detections, also merged and remembered."""
-        return self._look(sync=True)
+    def look_now(self, head_yaw: float = 0.0, pitch: float = LOOK_PITCH) -> List[Sighting]:
+        """One look on the caller's thread (find's looks while standing): the sightings, also merged and remembered."""
+        return self._look(sync=True, head=(head_yaw, pitch))
 
-    def _look(self, sync: bool = False) -> List[Detection]:
+    def _look(self, sync: bool = False, head: Tuple[float, float] = (0.0, LOOK_PITCH)) -> List[Sighting]:
         t0 = time.perf_counter()
-        dets: List[Detection] = []
+        sights: List[Sighting] = []
         try:
-            got = self.grab()
+            got = self.grab(*head)
             if got is None:
-                return dets
+                return sights
             view, pose = got
             t = self.clock()
             dets = self.detector.detect(view, self.words)
@@ -361,7 +362,7 @@ class LandmarkRig:
             self.ms.append((time.perf_counter() - t0) * 1e3)
             if not sync:
                 self.busy.clear()
-        return dets
+        return sights
 
     def wait_idle(self, timeout: float = 5.0) -> None:
         for th in list(self._threads):

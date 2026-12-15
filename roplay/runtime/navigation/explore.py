@@ -450,6 +450,8 @@ class Planner:
         start = tuple(int(v) for v in g.cell(np.array(pose[:2])))
         D, pred, idx, nodes, stand = self._costs(free, occ, unk, start)
         gi, gj = (int(v) for v in g.cell(np.array(goal_xy)))
+        if not g.inside(np.array([gi, gj])):
+            return None
         if not np.isfinite(D[gi, gj]):  # the exact cell may sit in the inflation: the nearest reachable one
             reach = np.isfinite(D)
             _, near = ndimage.distance_transform_edt(~reach, return_indices=True)
