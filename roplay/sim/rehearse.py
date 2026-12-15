@@ -543,6 +543,13 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         ko_of = lambda meas, r_, build: _memo_keepout(memo, meas, r_, build)  # noqa: E731
     if memo is not None:  # (a split planner's own memo, when it has one, replaces this at SplitRun.attach)
         sk.gp.fit_memo = memo.setdefault("fit", {})
+        from roplay.motion.ik import ik_memo_on
+
+        if ik_memo_on():  # the arm IK's solves too (ArmIK.solve: keyed by the whole scene state and the solver's
+            # make-up): a try that checks a grip or drop spot an earlier try of this look checked gets its very answer
+            shared = memo.setdefault("ik", {})
+            for ik in sk.gp.iks.values():
+                ik._solve_memo, ik._memo_shared = shared, True
     gate = ClearanceGate(r, item=item, stage=lambda: getattr(sk, "activity", "") or "",
                          # (a lift the pick left to the drop is still the pick's: the item counts as held from the top of
                          # it, as when the pick lifted it itself)

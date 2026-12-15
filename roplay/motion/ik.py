@@ -21,6 +21,7 @@ The same code runs for the twin and the real robot: we solve, then stream joints
 from __future__ import annotations
 
 import copy
+import os
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
@@ -97,6 +98,20 @@ class IKResult:
     iters: int
     problems: List[str] = field(default_factory=list)
     natural: bool = True  # False: only reachable by giving up the elbow / posture preference
+
+
+IK_MEMO = 2048  # solves remembered per memo (ArmIK.solve: one per solver, or one shared by the tries of a look); cleared when full
+
+
+def ik_memo_on() -> bool:
+    """ArmIK.solve answers a solve it was asked before from its memo (default on; $ROPLAY_IK_MEMO=0: off, every
+    solve run again)."""
+    return os.environ.get("ROPLAY_IK_MEMO", "1") != "0"
+
+
+def _copy_result(r: "IKResult") -> "IKResult":
+    return IKResult(q=dict(r.q), ok=r.ok, pos_err=r.pos_err, rot_err=r.rot_err, iters=r.iters,
+                    problems=list(r.problems), natural=r.natural)
 
 
 class _NullSpace(mink.Task):
@@ -729,7 +744,53 @@ class ArmIK:
         the current state. `ignore`: body-name prefixes the arm may touch (the item being picked).
 
         If the first try fails it retries from the same start with the elbow bent: a straight
-        elbow pinned at its safety cap is the usual dead end."""
+        elbow pinned at its safety cap is the usual dead end.
+
+        A solve is a pure function of the solver's state (the whole scene's qpos, its model) and its arguments (its
+        restarts draw from RESTART_SEED every call; the state is restored at the end): the same solve asked again on
+        this solver (a drop's straight spots checked again among the turned ones; the same carry point over the bin at
+        every level) is answered from `_solve_memo` (`ik_memo_on`), a copy of the very result. The memo may be shared
+        by solvers of one look (roplay.sim.rehearse sets the same dict on every try's solvers): the key holds the
+        solver's own make-up too (arm, torso joints, collisions, its joints' safe ranges)."""
+        memo = self.__dict__.setdefault("_solve_memo", {}) if ik_memo_on() else None
+        if memo is not None:
+            key = self._solve_key(pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural)
+            got = memo.get(key)
+            if got is not None:
+                return _copy_result(got)
+        best = self._solve(pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural)
+        if memo is not None:
+            if len(memo) >= IK_MEMO:
+                memo.clear()
+            memo[key] = _copy_result(best)
+        return best
+
+    def _solve_key(self, pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural) -> bytes:
+        """Everything solve's answer depends on: the solver's whole state (qpos, mocap), the model's geometry and
+        collision filters, what the hand holds, the solver's settings, and every argument."""
+        import hashlib
+
+        m, d = self.m, self.cfg.data
+        h = hashlib.sha1()
+        for a in (d.qpos, d.mocap_pos, d.mocap_quat, m.geom_size, m.geom_pos, m.geom_quat, m.geom_rbound,
+                  m.geom_contype, m.geom_conaffinity, m.body_pos, m.body_quat, m.jnt_range,
+                  np.asarray(pos, float), np.zeros(0) if quat_wxyz is None else np.asarray(quat_wxyz, float)):
+            h.update(np.ascontiguousarray(a).tobytes())
+            h.update(b"|")
+        h.update(repr((frame, quat_wxyz is None, sorted((str(j), float(v)) for j, v in (seed or {}).items()),
+                       tuple(ignore), int(max_iters), sorted((str(j), float(v)) for j, v in (posture or {}).items()),
+                       bool(natural), tuple(self.held), self.restarts, self.use_elbow, reduced_qp())).encode())
+        ident = self.__dict__.get("_memo_ident")
+        if ident is None:  # (the solver's make-up: fixed at construction)
+            ident = self._memo_ident = repr((
+                self.arm, tuple(self.joints), tuple(self.torso), self.site, self.collision_pairs is None,
+                tuple(sorted(self._free_jnt)), tuple(self.profile.safe_range(j) for j in self.joints + self.torso),
+                self.profile.control.max_joint_vel_rad_s)).encode()
+        h.update(ident)
+        return h.digest()
+
+    def _solve(self, pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural) -> IKResult:
+        """solve's work (no memo)."""
         saved = self.cfg.q.copy()
         if seed:
             self.set_joints(seed)
