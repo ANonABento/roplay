@@ -10,8 +10,8 @@ flipped (e.g. ROPLAY_IK_MEMO=0 / 1) and compare the hashes and times (docs/resea
     # or a cases file: [{"name", "scene" (scene.yaml), "item", "joints" ({joint: rad}), "cap" (rad/s, default 1.5)}]
     python scripts/rehearse_looks_ab.py --cases cases.json --out ab.jsonl [--both-arms] [--warm] [--only a,b]
 
-Run both sides from the same working directory: some input is read relative to it (12-15: the same case ran from the
-checkout's root and from a scratch folder ranked different grips, the code the same). On the robot: taskset -c 11-13
+It runs the roplay of the checkout it sits in (pinned on sys.path, checked and printed at start: unpinned, the venv's
+editable install -- another checkout -- was imported). On the robot: taskset -c 11-13
 (the voice process' cores), ROPLAY_DATA set to a scratch copy (the grip prior and item memory are read from it), never
 while a session runs. Nothing moves: twin only."""
 import argparse
@@ -22,6 +22,9 @@ import os
 import sys
 import time
 from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(REPO))  # this checkout's roplay, not an installed one (the venv's editable install is another)
 
 
 def fingerprint(r):
@@ -60,8 +63,13 @@ def cases_from_picks(picks: str, joints: dict):
             continue
         d = json.loads(Path(f).read_text())
         sf = d.get("scene_file")
-        if sf and Path(sf).exists() and d.get("item"):
-            out.append({"name": Path(f).stem, "scene": sf, "item": d["item"], "joints": joints})
+        if not sf or not d.get("item"):
+            continue
+        p = Path(sf)
+        if not p.is_absolute():  # (a relative scene_file: against the receipt's folder, never the working directory)
+            p = Path(f).resolve().parent / p
+        if p.exists():
+            out.append({"name": Path(f).stem, "scene": str(p), "item": d["item"], "joints": joints})
     return out
 
 
@@ -76,6 +84,11 @@ def main():
     ap.add_argument("--both-arms", action="store_true", help="arms left+right in one run (the scorecard's way)")
     ap.add_argument("--warm", action="store_true", help="rehearse the first case once untimed first (a warm process)")
     a = ap.parse_args()
+    import roplay
+
+    got = Path(roplay.__file__).resolve()
+    assert got.is_relative_to(REPO), f"imported {got}, not this checkout's ({REPO})"
+    print(f"roplay from {got}", flush=True)
     cases = json.loads(Path(a.cases).read_text()) if a.cases else \
         cases_from_picks(a.picks, json.loads(Path(a.joints).read_text()))
     only = set(x for x in a.only.split(",") if x)

@@ -130,6 +130,12 @@ warm process, memo off / on interleaved twice, the Mac quiet; s):
 
 (The 3-try rows ran under load 6-11; their spread is the Mac's, the direction held in each pair but one.)
 
+The table's runs used a scratch driver with `PYTHONPATH` set to this checkout (this branch's code). Re-run 12-15 with
+`scripts/rehearse_looks_ab.py` after pinning it to its own checkout (it printed `roplay from <this worktree>`; before
+the pin a bare run imported the venv's editable install, another checkout): the same 8 looks, memo off / on, **8/8
+identical** hashes (the 5 session-order looks twice each). Times in that re-run (load 6-9): can look 10.45, 11.87 ->
+9.50, 6.42 s; the rest within noise.
+
 **Scorecard** (`scripts/scorecard.py run --quick --levels l2,agree`, `ROPLAY_OPERATOR_ONLY=1`, the export's data = the
 gap-by-phase run's, so the machine state `+ca8d1427` is the same): `rspeed1215_01749cd_op` against
 `phasegap_new_3f6283a_op` (the base's own run): **0 flips at l2 and agree, no kind worse or better, merge rule
