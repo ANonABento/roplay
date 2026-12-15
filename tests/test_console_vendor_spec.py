@@ -3,9 +3,13 @@
 
 import types
 
-from roplay.factory.bench.spec import RunSpec
-from roplay.factory.gesture.speeds import VENDOR_LIMITS
-from roplay.runtime.g2.console import bench as B
+import pytest
+
+pytest.importorskip("aiohttp")  # the console needs it (pyproject: its tests skip without it)
+
+from roplay.factory.bench.spec import RunSpec  # noqa: E402
+from roplay.factory.gesture.speeds import VENDOR_LIMITS  # noqa: E402
+from roplay.runtime.g2.console import bench as B  # noqa: E402
 
 SPEC = {"skill": "gestures_vendor_full/vendor_wave_one_hand", "scene": "empty", "speed_class": "near",
         "speed_rad_s": 4.7}
