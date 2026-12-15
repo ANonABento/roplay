@@ -529,6 +529,10 @@ class SocialLive:
             self.nav.stop("the session is over")
             self.nav.wait(join_s)
             self.out["nav_log"] = list(self.nav.log)
+            if callable(close := getattr(self.nav.driver, "close", None)):  # (real_nav: its pose thread; the fake's world)
+                close()
+            if callable(lane_close := getattr(getattr(self, "nav_link", None), "close", None)):
+                lane_close()
         runner = getattr(self.brain, "runner", None)
         if runner is not None:  # nothing new starts; the gesture under way ends where it was rehearsed to
             runner.close(join_s)

@@ -150,8 +150,9 @@ class Lane:
 
     def __init__(self, tools, map_id: str, status: str, inbox: str, gate: Optional[Callable[[], Any]] = None,
                  on_places: Optional[Callable[[], None]] = None, driver_kind: str = "twin",
-                 clock: Callable[[], float] = time.time):
+                 clock: Callable[[], float] = time.time, map_info: Optional[Dict[str, Any]] = None):
         self.tools, self.map_id, self.status_p, self.inbox_p = tools, str(map_id), status, inbox
+        self.map_info = map_info  # the robot's map (vendor grid: origin, resolution, size) for the console; None: twin
         self.gate, self.on_places, self.driver_kind, self.clock = gate, on_places, driver_kind, clock
         self.acks: List[Dict[str, Any]] = []
         self.last: Optional[Dict[str, Any]] = None  # how the last job ended
@@ -291,13 +292,20 @@ class Lane:
             self.last = {"job": self.job_name, "status": status, "why": why, "at": now,
                          "secs": round(now - (self.job_since or now), 1)}
         self.job_name, self.job_since, self.stop_why = name, (now if name else None), None
-        tgt = self.target()
-        self.start_dist = math.dist(self.pose()[:2], tgt["pose"][:2]) if tgt else None
+        tgt, here = self.target(), self.pose()
+        self.start_dist = math.dist(here[:2], tgt["pose"][:2]) if tgt and here else None
         self._dirty = True
 
     # --- the status --------------------------------------------------------------------------------------------
-    def pose(self) -> Tuple[float, float, float]:
-        return tuple(float(v) for v in self.tools.driver.pose())  # type: ignore[return-value]
+    def pose(self) -> Optional[Tuple[float, float, float]]:
+        """Where the base is (None: the robot's driver doesn't know: not localised). A robot driver's `status_pose` is
+        its last read pose, localised or not; its `pose()` raises when it isn't sure (remember_place refuses)."""
+        d = self.tools.driver
+        try:
+            p = d.status_pose() if hasattr(d, "status_pose") else d.pose()
+        except ValueError:
+            return None
+        return tuple(float(v) for v in p) if p is not None else None  # type: ignore[return-value]
 
     def target(self) -> Optional[Dict[str, Any]]:
         if not self.job_name or not self.job_name.startswith("go_to:"):
@@ -309,11 +317,14 @@ class Lane:
         d = self.tools.driver
         base = getattr(d, "base", None)
         lim = getattr(base, "lim", None)
-        x, y, yaw = self.pose()
+        here = self.pose()
+        robot = d.status() if callable(getattr(d, "status", None)) else None  # (real_nav: localisation, mode, speed)
+        speed = robot["speed"] if robot else round(float(getattr(base, "v", 0.0)), 3) if base is not None else None
         return {"v": VERSION, "at": now, "map_id": self.map_id, "driver": self.driver_kind,
-                "pose": [round(x, 3), round(y, 3), round(yaw, 4)],
-                "speed": round(float(getattr(base, "v", 0.0)), 3) if base is not None else None,
-                "lim": {"vx": lim.vx, "wz": lim.wz} if lim is not None else None,
+                "pose": [round(here[0], 3), round(here[1], 3), round(here[2], 4)] if here else None,
+                "speed": speed,
+                "lim": robot["lim"] if robot else {"vx": lim.vx, "wz": lim.wz} if lim is not None else None,
+                "robot": robot, "map": self.map_info,
                 "job": self.job_name, "since": self.job_since, "target": self.target(), "start_dist": self.start_dist,
                 "last": self.last, "can_follow": bool(getattr(d, "can_follow", lambda: False)()),
                 "places": [place_dict(p) for p in sorted(self.tools.places.places.values(), key=lambda p: p.name)],
@@ -327,11 +338,13 @@ class Lane:
 
 
 def start_for(tools, map_id: str, on_places: Optional[Callable[[], None]] = None, env=None,
-              gate: Optional[Callable[[], Any]] = None) -> Lane:
-    """The lane for a session: the paths from the environment, the gate's own state as the gate check."""
+              gate: Optional[Callable[[], Any]] = None, map_info: Optional[Dict[str, Any]] = None) -> Lane:
+    """The lane for a session: the paths from the environment, the gate's own state as the gate check. The driver's
+    `kind` ("robot": real_nav) goes into the status (the console then drives the real base through it)."""
     e = os.environ if env is None else env
     if gate is None:
         from roplay.runtime.g2 import motion_gate
 
         gate = motion_gate.state
-    return Lane(tools, map_id, status_path(e), inbox_path(e), gate=gate, on_places=on_places).start()
+    return Lane(tools, map_id, status_path(e), inbox_path(e), gate=gate, on_places=on_places,
+                driver_kind=getattr(tools.driver, "kind", "twin"), map_info=map_info).start()

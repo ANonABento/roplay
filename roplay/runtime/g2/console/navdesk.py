@@ -18,9 +18,12 @@ command inbox. The page only offers; this desk decides, then the lane checks aga
 - a place taught or forgotten goes through the lane while it runs (the one writer of the places file), else this desk
   writes the file itself (nav_link.places_file under $ROPLAY_DATA/places), so places can be taught before a session.
 
-Map source (user Q34): the twin's venue until the robot's relocalisation is checked on robot day; then the vendor's
-SLAM map. The real arm has no base driver yet (robot-day N3 / N7): the lane is not offered there, and go / follow are
-refused with that reason; the step pad (rules.ts, drive.py) is the real base's manual path.
+Map source (user Q34): the twin's venue, or -- while a lane runs the robot's driver (real_nav, $ROPLAY_NAV_REAL=1;
+its status says driver "robot") -- the vendor SLAM map it drives on (bounds from the vendor grid, its places, the
+pose). go / follow / stop then drive the real base through the lane, under the same checks plus the driver's own
+(gate, dead-man, charger, carry pose, localised, our LiDAR watch). Without that lane the real arm's go / follow are
+refused with the reason; the step pad (rules.ts, drive.py) is the real base's manual path. (The page fetches /nav/map
+once: reload it after a robot session starts to see the robot's map.)
 
 Update budget: the status is stat'ed inline (one tmpfs stat) NAV_POLL_S while a page is open and read only when it
 changed; a page gets it at most 1/NAV_POLL_S a second while a job runs, NAV_IDLE_SEND_S otherwise. Nothing is read with
@@ -101,6 +104,25 @@ def venue_map(venue_name: str) -> Dict[str, Any]:
             "stations": [{"name": s.name, "pose": p2(s.stand), "kind": "station", "aliases": []} for s in v.stations.values()]}
 
 
+ROBOT_MAP_SOURCE = "the robot's SLAM map {0} (vendor grid; places taught on it)"
+ROBOT_VIEW_HALF = 5.0  # m around the map origin drawn when the grid's size can't be read (the 12-08 grid: 20 x 25 m)
+
+
+def robot_map(grid: Dict[str, Any], map_id: str) -> Dict[str, Any]:
+    """The robot's map as the page draws it (the same keys as venue_map): bounds from the vendor grid (origin, cells x
+    resolution), no tables or bin (the vendor map has none we read), home at the map origin (the taped mark)."""
+    from roplay.runtime.navigation.places import STANDOFF
+
+    o = grid.get("origin") or [-ROBOT_VIEW_HALF, -ROBOT_VIEW_HALF]
+    res = float(grid.get("resolution") or 0.05)
+    w, h = float(grid.get("width") or 0) * res, float(grid.get("height") or 0) * res
+    if w <= 0 or h <= 0:
+        o, w, h = [-ROBOT_VIEW_HALF, -ROBOT_VIEW_HALF], 2 * ROBOT_VIEW_HALF, 2 * ROBOT_VIEW_HALF
+    return {"map_id": map_id, "source": ROBOT_MAP_SOURCE.format(map_id), "size": [w, h],
+            "bounds": [o[0], o[1], o[0] + w, o[1] + h], "home": [0.0, 0.0, 0.0], "standoff": STANDOFF, "tables": [],
+            "bin": {"pose": [0.0, 0.0, 0.0], "size": [0.0, 0.0]}, "stations": [], "robot": True}
+
+
 def merged_places(m: Dict[str, Any], taught_file: Optional[Dict[str, Any]], aliases: Dict[str, List[str]]) -> List[Dict[str, Any]]:
     """With no lane running: the venue's stations (their aliases from session.yaml) + the taught places on disk."""
     out = {s["name"]: dict(s, aliases=list(aliases.get(s["name"], []))) for s in m.get("stations", [])}
@@ -123,9 +145,10 @@ def check_name(name: Any) -> Optional[str]:
 
 
 def go_block(*, lane_live: bool, offered: bool, real: bool, scenario: Optional[str], gate: Any, homing: Optional[str],
-             places: List[str], place: Optional[str]) -> Optional[tuple]:
-    """(why, fix key) a go / follow is refused, or None. Pure: the server's checks in one place (tested)."""
-    if real:
+             places: List[str], place: Optional[str], robot_lane: bool = False) -> Optional[tuple]:
+    """(why, fix key) a go / follow is refused, or None. Pure: the server's checks in one place (tested). `robot_lane`:
+    the running lane drives the real base (real_nav, $ROPLAY_NAV_REAL=1): the real arm is no reason then."""
+    if real and not (robot_lane and lane_live):
         return REAL_NO_DRIVER, "real"
     if not lane_live or not offered:
         return ("no nav lane is running: navigation is on only in a social session started with Robot → Settings → "
@@ -157,7 +180,13 @@ class NavDesk:
         self.sent_at = 0.0
 
     # ---- the map and the places --------------------------------------------------------------------------------
+    def robot_lane(self) -> bool:
+        """The running lane drives the real base (its status says driver "robot")."""
+        return self.lane_live() and (self.status or {}).get("driver") == "robot"
+
     def map(self) -> Dict[str, Any]:
+        if self.robot_lane():  # the vendor SLAM's map the lane drives on (12-14), not the twin's venue
+            return robot_map((self.status or {}).get("map") or {}, str(self.status.get("map_id")))
         if self._map is None:
             try:
                 self._map = venue_map(self.cfg.get("venue") or "demo_booth_shelf")
@@ -277,7 +306,7 @@ class NavDesk:
             place = str(m.get("place", "")) if cmd == "nav_go" else None
             why = go_block(lane_live=self.lane_live(), offered=bool(self.status), real=sess.get("arm") == "real",
                            scenario=sess.get("scenario"), gate=motion_gate.state(), homing=self.c.homing,
-                           places=self.place_names(), place=place)
+                           places=self.place_names(), place=place, robot_lane=self.robot_lane())
             if why is None and cmd == "nav_follow" and not (self.status or {}).get("can_follow"):
                 why = ("follow needs a person tracker, and this session's base has none", "follow")
             if why is not None:

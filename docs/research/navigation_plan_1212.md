@@ -196,6 +196,19 @@ Limits of the kinematic twin: no wheel slip, no 4-6 cm overshoot (11-28), no cos
 Robot-day order: N2 -> N3 -> N4 -> N7 -> N8 (N5/N6 twin parts can run before). All with the user at the e-stop, charger
 out, battery >= 40 %, arms in carry.
 
+**Status 12-14 (branch `nav-robot`): the robot's driver is built, nothing ran on the robot yet.**
+- `navigation/real_nav.py` is NavTools' driver on the vendor GDK: `normal_navi` under the gate, the dead-man, the
+  carry pose, the charger check and our LiDAR watch; follow by the smart velocity mode with a twist watchdog.
+- Every GDK call sits in `vendor_nav.py`, and the guessed signatures are marked there.
+- `fake_vendor.py` runs every path in tests and in the twin lane.
+- `scripts/nav_robot.py` covers N2-N8 as stages; the runbook is `docs/nav_robot_session.md`.
+- Session: `ROPLAY_NAV_REAL=1`. Under the 0.3 m/s ceiling, `normal_navi` (0.7 m/s) runs only supervised.
+- Twin results on the fake: N1's stop bar 10/10 (transcript -> `cancel_task` sent: 1.3 ms median, 9.4 ms max).
+- N6 through `real_nav.TrackerSource`, which enrols the person ahead of the robot: 2/2 seeds kept the user for 120 s
+  with one crossing; range within 10 cm on 99.0-99.6 % of frames.
+- Next on the robot, in this order: N7 (`velmode`) before N4 (`brake`), because only the velocity mode lets us
+  choose 0.3 m/s.
+
 ## 10. Questions for the user
 
 1. **Speed**: our 0.3 m/s ceiling, or the vendor's 0.7 m/s with the 1.2 / 1.5 m person rule after the N4 braking

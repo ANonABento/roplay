@@ -5,8 +5,12 @@ docs/research/navigation_plan_1212.md §6).
 
 What it does, all additive to the session:
 - **The tools.** `NavTools` (roplay.runtime.navigation.nav_tools) on a driver for this arm: the twin's kinematic base
-  on the session's venue (`TwinDriver`). The real arm has no driver yet (g2base.navigate_to / velocity mode wait for
-  robot-day N3 / N7): nothing is offered there and the log says why (honest, like gestures with no player).
+  on the session's venue (`TwinDriver`), or -- `$ROPLAY_NAV_DRIVER=fake` -- the robot's driver
+  (`real_nav.RealNavDriver`) on the fake vendor GDK, so the twin lane runs the robot's code path. On the real arm the
+  robot's driver is offered only with `$ROPLAY_NAV_REAL=1` (12-14; the runbook's N2/N3 first): the vendor SLAM's map,
+  its places (`$ROPLAY_DATA/robot/maps/<map id>/places.json`), normal_navi under the gate and our watch. Without it
+  nothing is offered and the log says why (honest, like gestures with no player). Follow on the robot needs a person
+  tracker (`$ROPLAY_NAV_FOLLOW=1`, the head feed + LiDAR; runbook N6/N8): refused without it.
 - **The toolbox.** The nav specs join the session's (`SocialToolBox.nav`): the model picks go_to's place from the known
   names (an enum); a call goes to NavTools, which matches loosely and never guesses.
 - **Off the turn.** A drive runs on its own thread; its end ("I'm at the shelf.") is said off the turn
@@ -66,28 +70,97 @@ def twin_driver(cfg: Dict, venue=None, pose=None):
     return TwinDriver(KinematicBase(pose=home, lim=nav_limits(cfg)), venue, speedup=float(n.get("speedup", 1.0))), venue
 
 
+REAL_ENV = "ROPLAY_NAV_REAL"  # "1": the real arm's session offers the robot's base driver (real_nav)
+DRIVER_ENV = "ROPLAY_NAV_DRIVER"  # "fake": the twin lane drives real_nav on the fake vendor GDK (twin proof)
+FOLLOW_ENV = "ROPLAY_NAV_FOLLOW"  # "1": follow on the robot (head feed + LiDAR person tracker; runbook N6 / N8)
+
+
+def _env_on(name: str) -> bool:
+    return os.environ.get(name, "").strip().lower() in ON
+
+
+def robot_driver(session, cfg: Dict):
+    """(driver, places, map info) on the real arm: real_nav on the session's GDK, the vendor map's places."""
+    from roplay.runtime.navigation import real_nav
+
+    r = session.robot
+    g2 = r.g2  # g2common (its `gdk` module and `health`)
+    person = None
+    if _env_on(FOLLOW_ENV):
+        try:
+            from roplay.runtime.g2.head_feed import real_feed
+            from roplay.perception.eyes.scene import HeadFrames
+
+            feed = real_feed(r)
+
+            def frames():
+                if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
+                    return None
+                return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
+            person = "pending"  # built below on the driver's own LiDAR reader
+        except Exception as e:  # noqa: BLE001 -- follow refused, go_to still offered
+            log.warning("[voice] social  nav: no person tracker for follow: %s: %s", type(e).__name__, e)
+    d = real_nav.robot_driver(g2.g, r, r.gate, g2.health, nav_limits(cfg),
+                              log=lambda s: log.info("[voice] base    %s", s))
+    if person == "pending":
+        d.person = real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, r.profile, d.guard.watch.base_z))
+    map_id = d.v.map_id()
+    try:
+        grid = d.v.grid(map_id)
+    except Exception as e:  # noqa: BLE001 -- the console draws no grid, the places still work
+        grid = {"map_id": map_id, "error": f"{type(e).__name__}: {e}"}
+    return d, real_nav.robot_places(map_id), grid
+
+
+def fake_robot_driver(cfg: Dict, venue):
+    """The twin lane's real_nav on the fake vendor, localised at the venue's home (its map frame = the venue's)."""
+    from roplay.runtime.navigation.fake_vendor import FakeWorld, fake_driver
+
+    n = cfg.get("nav") or {}
+    home = (venue.home.x, venue.home.y, venue.home.yaw)
+    w = FakeWorld(speedup=float(n.get("speedup", 1.0)), start=(0.0, 0.0, 0.0)).start()
+    w.map_origin = (0.0, 0.0, 0.0)
+    w.true = home
+    d, _, _ = fake_driver(w, lim=nav_limits(cfg), supervised=True, log=lambda s: log.info("[voice] base    %s", s))
+    d.on_close.append(w.close)
+    d.world = w  # (the twin benches read the fake's truth: its speed, its calls)
+    return d
+
+
 def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -> Optional[NavTools]:
     """Offer the nav tools in this session (None: off, or no driver for this arm). `driver` / `places`: given
-    (tests, the robot later), else the twin's on the configured venue."""
+    (tests), else the robot's (real arm, $ROPLAY_NAV_REAL=1) or the twin's on the configured venue."""
     if not nav_on(cfg):
         return None
     n = cfg["nav"]
+    map_info = None
+    link = os.environ.get(nav_link.LINK_ENV, "").strip().lower() in ON  # the console runs this session (M10)
     if driver is None:
         if session.real:
-            log.info("[voice] social  nav: no base driver on the real arm yet (robot-day N3/N7): not offered")
-            session.out["nav"] = {"offered": False, "why": "no driver on the real arm"}
-            return None
-        driver, venue = twin_driver(cfg)
-        places = places or venue_places(venue, n.get("place_aliases"))
+            if not _env_on(REAL_ENV):
+                log.info("[voice] social  nav: the robot's base driver is off (%s=1 after the runbook's N2/N3): "
+                         "not offered", REAL_ENV)
+                session.out["nav"] = {"offered": False, "why": f"robot driver off ({REAL_ENV})"}
+                return None
+            try:
+                driver, places, map_info = robot_driver(session, cfg)
+            except Exception as e:  # noqa: BLE001 -- the session goes on without the base
+                log.warning("[voice] social  nav: the robot's base driver could not start: %s: %s", type(e).__name__, e)
+                session.out["nav"] = {"offered": False, "why": f"robot driver: {type(e).__name__}: {e}"}
+                return None
+        else:
+            driver_v, venue = twin_driver(cfg)
+            places = places or venue_places(venue, n.get("place_aliases"))
+            driver = fake_robot_driver(cfg, venue) if os.environ.get(DRIVER_ENV, "").strip() == "fake" else driver_v
     places = places or PlaceMap("session")
-    link = os.environ.get(nav_link.LINK_ENV, "").strip().lower() in ON  # the console runs this session (M10)
-    if link:  # taught places persist under the console's data (voice or console taught)
+    if link and getattr(driver, "kind", "twin") != "robot":  # taught places persist under the console's data
         nav_link.load_taught(places, os.environ.get(nav_link.PLACES_ENV))
     brain = session.brain
     tools = NavTools(places, driver, on_done=brain.say_aside)
     wire(brain, tools, cfg)
     if link:
-        session.nav_link = nav_link.start_for(tools, places.map_id, on_places=lambda: refresh_specs(brain, tools))
+        session.nav_link = nav_link.start_for(tools, places.map_id, on_places=lambda: refresh_specs(brain, tools),
+                                              map_info=map_info)
     reflex = session.reflex
     moving, on_trip = reflex.moving, reflex.on_trip
     reflex.moving = lambda: tools.job() is not None or moving()
@@ -102,8 +175,11 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -
     if session.real:
         brain.on_system = system
     session.nav = tools
-    session.out["nav"] = {"offered": True, "speed": {"vx": driver.base.lim.vx, "wz": driver.base.lim.wz}
-                          if hasattr(driver, "base") else None, "places": places.names()}
+    lim = getattr(getattr(driver, "base", None), "lim", None) or getattr(driver, "lim", None)
+    session.out["nav"] = {"offered": True, "driver": getattr(driver, "kind", "twin"),
+                          "speed": {"vx": lim.vx, "wz": lim.wz} if lim is not None else None, "places": places.names()}
+    if getattr(driver, "kind", "") == "robot" and session.real:  # arms and wheels take turns (RealG2._need_motion)
+        session.robot.base_busy = tools.job
     log.info("[voice] social  nav: go_to / follow / remember_place offered; places: %s", ", ".join(places.names()))
     return tools
 

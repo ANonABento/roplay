@@ -6,8 +6,8 @@ off the turn (`on_done`). While it runs, `job()` names it for the barge-in judge
 base keeps going. A new go_to or follow replaces the running one (stop, then start).
 
 The driver is anything with `pose()`, `go_to(goal, cancel) -> GoResult-like (status, why)` and
-`follow(cancel) -> (status, why)`: the twin's (`TwinDriver`, tests) or, later, g2base on the robot (navigate_to /
-velocity_session). The specs are ToolSpecs in tools.py's own form (imported, not edited) for the session to offer.
+`follow(cancel) -> (status, why)`: the twin's (`TwinDriver`, tests) or the robot's (`real_nav.RealNavDriver`, on the
+vendor GDK or its fake; `takes_place`: go_to also gets the Place, for the dock at a table). The specs are ToolSpecs in tools.py's own form (imported, not edited) for the session to offer.
 """
 
 from __future__ import annotations
@@ -100,7 +100,8 @@ class NavTools:
             return Receipt(tool="go_to", args={"place": place}, status="refused",
                            say=f"I don't know a place called {tidy(place) or place!r}. "
                                + (f"I know: {listed}." if known else "I don't know any places yet."))
-        self._start(f"go_to:{p.name}", lambda cancel: self.driver.go_to(p.pose, cancel),
+        place_kw = {"place": p} if getattr(self.driver, "takes_place", False) else {}  # (real_nav: the dock's anchor)
+        self._start(f"go_to:{p.name}", lambda cancel: self.driver.go_to(p.pose, cancel, **place_kw),
                     lambda r: f"I'm at the {p.name}." if r.status == "done" else f"I stopped on the way to the {p.name}: {r.why}.")
         return Receipt(tool="go_to", args={"place": place}, status="done", say=f"On my way to the {p.name}.",
                        data={"running": True, "pose": list(p.pose)})
@@ -120,7 +121,9 @@ class NavTools:
         try:
             p = self.places.teach(name, self.driver.pose())
         except ValueError as e:
-            return Receipt(tool="remember_place", args={"name": name}, status="refused", say=str(e).capitalize() + ".")
+            said = str(e)  # (capitalised by its first letter only: .capitalize() would say "where i am")
+            return Receipt(tool="remember_place", args={"name": name}, status="refused",
+                           say=said[:1].upper() + said[1:].rstrip(".") + ".")
         return Receipt(tool="remember_place", args={"name": name}, status="done",
                        say=f"Got it: this is the {p.name}.", data={"pose": list(p.pose)})
 

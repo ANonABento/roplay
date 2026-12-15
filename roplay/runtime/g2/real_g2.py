@@ -716,6 +716,9 @@ class RealG2:
         """Before any command that moves the robot: this mirror may move it, and the lock is ours."""
         if not self.motion:
             self._refuse("this RealG2 is read-only (motion=False): nothing is sent")
+        busy = getattr(self, "base_busy", None)  # (12-14, nav_lane: the base's job name while it drives, else None)
+        if busy is not None and (job := busy()):
+            self._refuse(f"the base is driving ({job}): arms and wheels take turns (moves_arms_while_driving = False)")
         if not self.gate.owns_motion():  # given up after a stop: take it again, or refuse
             self.gate.own_motion(self.who)
         if self.gate.head_busy() is not None:  # (12-11) an eyes look's head still turning back: wait for it
