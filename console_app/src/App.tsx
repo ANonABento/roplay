@@ -1,7 +1,7 @@
 /* The console: one app, one store, one robot-data socket, one safety link. The chrome (ui/Chrome.tsx, plan e1): STOP,
    the three safety buttons (Space / R / E: the old flow, rules.ts slotMode), the state line and its chips; then the page tabs and Activity. The pages are a list
    (PAGES): add a row to add a tab. */
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react'
+import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
 import { get, go, goSkills, set, useStore, type Screen } from './lib/store'
 import { onKey } from './lib/safety'
 import './lib/chrome'  // the chrome's keys: Esc = STOP, ` = Activity, G = Start session
@@ -12,22 +12,17 @@ import { FaultDrawer, FaultsChip } from './ui/Faults'
 import './ui/chrome.css'
 import { useFit } from './ui/useFit'
 import { KeySheet } from './ui/KeySheet'
+import { LinkBanner } from './ui/LinkBanner'
 import { PAGE_KEYS, pageOfKey, paletteLabel, sheetGroups } from './lib/keymap'
 import { connectWorld, loadRig } from './world/store3'
-import { Operate } from './pages/operate/Operate'
-// pages away from Operate load when first opened (their own chunks: the first paint is Operate's). Not React.lazy: on a
-// page opened straight from its link (#setup, a reload there), lazy's Suspense retry never committed while the gate and
-// health messages kept updating the store (headless Chrome, M5 check; the page stayed "Loading…" until another tab was
-// opened). A plain state update when the chunk arrives always renders.
+import { lazyPart } from './ui/lazyPart'
+// Every page loads when first opened, in its own chunk (r3 speed: Live and three.js too, so the first load of any other
+// page carries no 3-D code; Live is prefetched once the safety link is up, so opening it later doesn't wait).
 const loading = <div className="v3main"><div className="wmsg">Loading…</div></div>
-function pageChunk(load: () => Promise<Record<string, unknown>>, name: string, fallback: React.ReactElement | null = loading): React.ComponentType {
-  let Loaded: React.ComponentType | null = null
-  return function Page() {
-    const [, loaded] = useState(0)
-    useEffect(() => { if (!Loaded) load().then(m => { Loaded = m[name] as React.ComponentType; loaded(n => n + 1) }) }, [])
-    return Loaded ? <Loaded /> : fallback
-  }
-}
+const pageChunk = (load: () => Promise<Record<string, unknown>>, name: string, fallback: React.ReactElement | null = loading) =>
+  lazyPart<Record<string, never>>(load, name, fallback)
+const Operate = pageChunk(() => import('./pages/operate/Operate'), 'Operate')
+const PREFETCH_LIVE_MS = 1500  // after the hello: the page in front has drawn; then Live's chunk (three.js) comes in the background
 const Setup = pageChunk(() => import('./pages/setup/Setup'), 'Setup')
 const System = pageChunk(() => import('./pages/system/System'), 'System')
 const Factory = pageChunk(() => import('./pages/factory/Factory'), 'Factory')
@@ -88,6 +83,7 @@ function Top({ onKeys }: { onKeys: () => void }) {
       <button className="cx-tab hit" onClick={onKeys} title="Keyboard shortcuts (?)">?</button>
     </div>
     <div className="cx-r3 cx-run" aria-label="Running with" ref={r3}><RunningWith /></div>
+    <LinkBanner />
   </header>
 }
 
@@ -101,6 +97,7 @@ export function App() {
   // the world socket, once the console has said hello (the hello brings the gate)
   const hello = useStore(s => s.gate !== undefined)
   useEffect(() => { if (hello && !worldOn) { worldOn = true; connectWorld() } }, [hello])
+  useEffect(() => { if (!hello) return; const t = setTimeout(() => Operate.prefetch(), PREFETCH_LIVE_MS); return () => clearTimeout(t) }, [hello])
   useEffect(() => onKey((k, e) => {
     if (e.key === '?') { setKeys(v => !v); return true }
     if (k === 'escape') { setKeys(() => false); return false }  // Esc also lets go of a stage (the pipeline strip's)

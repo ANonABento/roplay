@@ -12,12 +12,15 @@
     .venv/bin/python scripts/console_ui_check.py --skillsets  # skill sets: Session drawer, add, not watched, refusal toast (M6b)
     .venv/bin/python scripts/console_ui_check.py --palette    # Cmd-K palette and the keymap with real key presses (M7)
     .venv/bin/python scripts/console_ui_check.py --live       # task-driven Live layouts, sticky refusal card, cameras (M8, fake_live)
+    .venv/bin/python scripts/console_ui_check.py --heartbeat  # the dead-man's health before START: chip, frozen tab, helper (r3)
+    .venv/bin/python scripts/console_ui_check.py --errors     # the console restarting / gone / after a deploy: banner + recovery (r3)
 
 Fails (exit 1) when, at any size: a top-bar control runs past the screen edge, Go live is off
 screen, a pane is collapsed to nothing, or the page logged an error (an exception, console.error, or a
 failed request). These are the 2026-12-01 bugs (Go live off the edge at 1280 wide, System tab cut off).
 --gates (plan console_redesign_1213 M1): the chrome in START / open / PAUSED / STOPPED, set by writing the console's
-own gate dir; each must show its one primary action and the STOP button; then a refusal from a second page must show
+own gate dir; each must show the safety bar's A / B / C as rules.ts slotMode says (12-15: the old bar is back) and the
+STOP button; then a refusal from a second page must show
 as a toast on this one, and Activity must list it.
 --settings (M2): each chip of the Running-with strip must open Robot -> Settings (or Session) with its control on
 screen; then a setting is changed there and the strip must follow.
@@ -211,9 +214,11 @@ async def check(port: int, cdp: int, pages, out: str) -> list:
 
 
 # --gates: gate state -> what the chrome must show (rules.ts primaryAction: data-primary, or the PAUSE button live)
-GATES = [("start", "start_session"), ("open", "pause"), ("pause", "resume"), ("stop", "reset")]
+# the safety bar per gate state (rules.ts slotMode; the old A / B / C bar is back in the chrome since 12-15, so there is no
+# single primary button any more): A (Space) / B (R) / C (E), "off" = greyed. No session runs here, so C stays off.
+GATES = [("start", "start/reset/off"), ("open", "pause/off/off"), ("pause", "resume/reset/off"), ("stop", "off/reset/off")]
 CHROME_STATE = r"""(() => ({
-  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || (document.querySelector('.cx-pause.live') ? 'pause' : null),
+  primary: ['A', 'B', 'C'].map(k => document.querySelector('.cx-slot[data-slot=' + k + ']')?.dataset.mode || '?').join('/'),
   stop: !!document.querySelector('.cx-stop')?.offsetParent,
   state: document.querySelector('.cx-state b')?.textContent || '',
   toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
@@ -267,9 +272,9 @@ async def check_gates(port: int, cdp: int, out: str) -> list:
                 await asyncio.sleep(1.0)  # the gate loop: 10 Hz with a page open
                 v = await look(f"gate_{kind}_{w}x{h}")
                 ok = v.get("primary") == want and v.get("stop")
-                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: primary {v.get('primary')} (want {want}), state {v.get('state')!r}")
+                print(f"{'ok  ' if ok else 'FAIL'} gate {kind}: safety bar A/B/C {v.get('primary')} (want {want}), STOP shown, state {v.get('state')!r}")
                 if not ok:
-                    problems.append((f"gate_{kind}", f"primary {v.get('primary')}, want {want}"))
+                    problems.append((f"gate_{kind}", f"safety bar {v.get('primary')}, want {want}"))
             set_gate("start")
             await asyncio.sleep(1.0)
             other = await s.ws_connect(f"http://127.0.0.1:{port}/ws")  # a second page: its refusal must reach this one
@@ -370,10 +375,23 @@ async def check_settings(port: int, cdp: int, out: str) -> list:
     return problems
 
 
-FAULT_STATE = r"""(() => ({
+PRI_JS = r"""var PRI = () => {
+  // "the primary" as today's chrome shows it (12-15: the old A / B / C safety bar is back, no single primary button):
+  // the fault link, the Session page's Start / Retry button, RESET when STOPPED, else slot A's mode (go / start / pause /
+  // resume). Same ids as rules.ts primaryAction.
+  const A = document.querySelector('.cx-slot[data-slot=A]'), B = document.querySelector('.cx-slot[data-slot=B]');
+  const st = document.querySelector('.cx-state b')?.textContent || '';
+  const f = document.querySelector('[data-chip=clear-fault]'), r = document.querySelector('[data-act=retry]'), s = document.querySelector('[data-act=start-session]');
+  const pick = f ? ['clear_fault', f] : r ? ['retry', r] : s ? ['start_session', s] : /STOPPED/.test(st) && B?.dataset.mode === 'reset' ? ['reset', B]
+    : A && A.dataset.mode !== 'off' ? [A.dataset.mode, A] : [null, null];
+  return { id: pick[0], label: pick[1]?.textContent || '' };
+};
+"""
+
+FAULT_STATE = PRI_JS + r"""(() => ({
   level: document.querySelector('.cx-faults')?.dataset.level || null,
   chip: document.querySelector('.cx-faults')?.textContent || '',
-  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || null,
+  primary: PRI().id,
   rows: [...document.querySelectorAll('.cx-fl-row')].map(r => r.dataset.fault + ' | ' + r.querySelector('.cx-fl-st')?.textContent),
   toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
   drawer: !!document.querySelector('.cx-fdrawer'),
@@ -490,7 +508,7 @@ async def check_faults(port: int, cdp: int, out: str, clear: bool = False) -> li
             want(any("ROBOT FAULT" in t for t in v.get("toasts") or []), "a fault toast", v.get("toasts"))
             want(v.get("primary") == "clear_fault", "the primary action is Clear fault", v.get("primary"))
             await c.shot(f"faults_alarm_{w}x{h}")
-            await c.click("document.querySelector('.cx-pri[data-primary=clear_fault]')")
+            await c.click("document.querySelector('[data-chip=clear-fault]')")
             await asyncio.sleep(0.5)
             v = await c.ev(FAULT_STATE)
             want(v.get("drawer"), "Clear fault opens the fault list", v.get("rows"))
@@ -521,12 +539,12 @@ async def check_faults(port: int, cdp: int, out: str, clear: bool = False) -> li
     return problems
 
 
-CLEAR_STATE = r"""(() => ({
+CLEAR_STATE = PRI_JS + r"""(() => ({
   checks: Object.fromEntries([...document.querySelectorAll('.cx-clr-checks li')].map(l => [l.dataset.check, l.className])),
   go: document.querySelector('[data-clear=go]')?.getAttribute('aria-disabled'),
   run: document.querySelector('.cx-clr-run')?.dataset.clearState || null,
   steps: [...document.querySelectorAll('.cx-clr-step')].map(s => s.dataset.step + ':' + s.className.split(' s-')[1]),
-  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || null,
+  primary: PRI().id,
   level: document.querySelector('.cx-faults')?.dataset.level || null,
 }))()"""
 
@@ -575,11 +593,11 @@ async def check_clear(c: "Cdp", vendor, want, w: int, h: int) -> list:
     return []
 
 
-SESSION_STATE = r"""(() => ({
+SESSION_STATE = PRI_JS + r"""(() => ({
   steps: [...document.querySelectorAll('.ss-step')].map(s => s.dataset.step + ':' + ([...s.classList].find(c => c.startsWith('l-')) || '')),
   start: [...document.querySelectorAll('.ss-step[data-step=start] .ss-row')].map(r => r.dataset.row + ':' + ([...r.classList].find(c => c.startsWith('l-')) || '') + ':' + (r.querySelector('.ss-val')?.textContent || '')),
-  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || null,
-  label: document.querySelector('.cx-pri')?.textContent || '',
+  primary: PRI().id,
+  label: PRI().label,
   say: document.querySelector('.ss-step[data-step=start] .ss-say')?.textContent || '',
   sum: document.querySelector('.ss-step[data-step=start] .ss-sum')?.textContent || '',
 }))()"""
@@ -622,7 +640,7 @@ async def check_session(port: int, cdp: int, out: str) -> list:
             want(sheet == "Scenario", "the scenario opens as a side sheet beside the steps", sheet)
             await c.shot(f"session_sheet_{w}x{h}")
             await c.click("document.querySelector('.ss-sheethead .btn')")
-            await c.click("document.querySelector('.cx-pri[data-primary=start_session]')")
+            await c.click("document.querySelector('[data-act=start-session]')")
             v, _ = await c.until(SESSION_STATE, lambda v: "starting" in (v.get("sum") or ""), 4)
             want("starting" in (v.get("sum") or ""), "Starting: the steps tick", v.get("start"))
             await c.shot(f"session_starting_{w}x{h}")
@@ -630,7 +648,7 @@ async def check_session(port: int, cdp: int, out: str) -> list:
             want(v.get("primary") == "retry" and "Retry from" in v.get("label", ""), "Error at the arm: primary = Retry from it", v.get("label"))
             want(any(r.startswith("arm:l-bad") for r in v.get("start") or []), "the failed step is red with its why", v.get("start"))
             await c.shot(f"session_error_{w}x{h}")
-            await c.click("document.querySelector('.cx-pri[data-primary=retry]')")
+            await c.click("document.querySelector('[data-act=retry]')")
             v, _ = await c.until(SESSION_STATE, lambda v: any(r.startswith("reset:") and "kept" in r for r in v.get("start") or []), 4)
             want(any(r.startswith("reset:") and "kept" in r for r in v.get("start") or []), "the retry keeps RESET (gate stayed at START)", v.get("start"))
             await c.shot(f"session_retry_{w}x{h}")
@@ -639,7 +657,7 @@ async def check_session(port: int, cdp: int, out: str) -> list:
             want("attempt 2" in (v.get("sum") or "") or "earlier attempt" in await c.ev("document.querySelector('.ss-att')?.textContent || ''"),
                  "the failed attempt is kept beside the retry", v.get("sum"))
             await c.shot(f"session_ready_{w}x{h}")
-            await c.press("document.querySelector('.cx-pri[data-primary=go]')", 1.3)
+            await c.press("document.querySelector('.cx-slot[data-slot=A][data-mode=go]')", 1.3)
             v, _ = await c.until(SESSION_STATE, lambda v: "PAUSE" in (v.get("label") or ""), 6)
             want("PAUSE" in (v.get("label") or ""), "hold GO: Live, on Operate (primary = Pause)", v.get("label"))
             on = await c.ev("location.hash")
@@ -1076,7 +1094,7 @@ async def check_live(port: int, cdp: int, out: str, log_path: str, start_fake) -
     return problems
 
 
-PLACES_STATE = r"""(() => ({
+PLACES_STATE = PRI_JS + r"""(() => ({
   lane: document.querySelector('.pl-lane')?.dataset.laneWord || null,
   places: [...document.querySelectorAll('.pl-place')].map(e => e.dataset.place + ':' + e.querySelector('.pl-kind').textContent),
   sel: document.querySelector('.pl-place.on')?.dataset.place || null,
@@ -1089,7 +1107,7 @@ PLACES_STATE = r"""(() => ({
   task: document.querySelector('.lv-task')?.textContent || null,
   card: document.querySelector('.lv-card')?.dataset.task || null,
   over: !!document.querySelector('.lv-over canvas'),
-  primary: document.querySelector('.cx-pri[data-primary]')?.dataset.primary || (document.querySelector('.cx-pause.live') ? 'pause' : null),
+  primary: PRI().id,
   owner: document.querySelector('.cx-owner')?.textContent || null,
   toasts: [...document.querySelectorAll('.cx-toast b')].map(b => b.textContent),
 }))()"""
@@ -1145,11 +1163,13 @@ async def check_places(port: int, cdp: int, out: str) -> list:
             want(nb is True, "a venue station's name can't be taught", nb)
             await c.ev("(() => { const i = document.querySelector('#pl-name'); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set; set.call(i, ''); i.dispatchEvent(new Event('input', {bubbles: true})) })()")
             await c.shot(f"places_nosession_{w}x{h}")
-            # a social session (twin), GO
-            await c.click("document.querySelector('.cx-pri[data-primary=start_session]')")
+            # a social session (twin), GO: Start session is on the Session page (12-15: no chrome primary button)
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+            await c.until("!!document.querySelector('[data-act=start-session]')", bool, 10, 0.2)
+            await c.click("document.querySelector('[data-act=start-session]')")
             v, _ = await c.until(PLACES_STATE, lambda v: v.get("primary") == "go", 20, 0.2)
             want(v.get("primary") == "go", "Start session -> Ready", v.get("primary"))
-            await c.press("document.querySelector('.cx-pri[data-primary=go]')", 1.3)
+            await c.press("document.querySelector('.cx-slot[data-slot=A][data-mode=go]')", 1.3)
             await asyncio.sleep(0.5)
             await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#places")
             v, dt = await c.until(PLACES_STATE, lambda v: v and v.get("lane") == "idle", 10, 0.2)
@@ -1293,6 +1313,161 @@ async def check_factory(port: int, cdp: int, out: str) -> list:
             v, dt = await c.until(FACTORY_STATE, lambda v: v.get("pill") == "done" or (v.get("pill") or "").startswith("done"), 20, 0.3)
             want(dt is not None and not v.get("run") and (v.get("rerun") or "").startswith("Re-run"), "Run -> done: no primary, a re-run of the stage on screen", v)
             await c.shot(f"factory_done_{w}x{h}")
+    return problems
+
+
+HB_STATE = r"""(() => { const c = document.querySelector('[data-chip=control]'); const r = document.querySelector('[data-row=Heartbeat]');
+  return { hb: c?.dataset.hb || null, chip: c?.textContent || '', title: c?.title || '', row: r ? r.className : null, rowText: r?.textContent || '',
+    pop: [...document.querySelectorAll('.cx-hbpop .cx-row')].map(e => e.textContent), } })()"""
+
+
+async def check_heartbeat(port: int, cdp: int, out: str, beater_cmd: list) -> list:
+    """r3 item 1: the dead-man's health before START. The control chip shows the worst heartbeat gap of the last minute
+    as the robot counted it (hbwatch.py); a frozen tab (Chrome closes its socket: a real gap) turns it red with its
+    cause, and the Session page's Robot ready lists it with the fix; the heartbeat helper shows as counted."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            for w, h in SIZES:
+                await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+                await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+                v, dt = await c.until(HB_STATE, lambda v: v and v["hb"] == "ok" and "worst" in v["chip"], 8, 0.2)
+                want(dt is not None and (v["row"] is None or "l-ok" in v["row"]), f"{w}x{h}: the control chip shows the "
+                     "heartbeat's worst gap, ok; the Session page's Heartbeat row ok", v and (v["hb"], v["chip"], v["row"]))
+                await c.shot(f"heartbeat_ok_{w}x{h}")
+            await c.click("document.querySelector('[data-chip=control]')")
+            v, _ = await c.until(HB_STATE, lambda v: len(v["pop"]) > 3, 3, 0.1)
+            pop = " | ".join(v["pop"])
+            want("Counted by the robot" in pop and "not running" in pop and "Console loop lag" in pop,
+                 "the popover: the gate's view, the helper (not running), the loop lag", pop[:240])
+            await c.shot(f"heartbeat_popover_{w}x{h}")
+            await c.click("document.querySelector('[data-chip=control]')")  # (closes it: Esc would be STOP)
+            # a frozen tab: Chrome freezes it (Energy Saver) -> its worker stops and its socket closes -> a real gap
+            await c.call("Page.setWebLifecycleState", state="frozen")
+            await asyncio.sleep(1.0)
+            await c.call("Page.setWebLifecycleState", state="active")
+            # (headless draws no more frames in a tab once frozen: the rest in a fresh tab; the gap is the robot's, kept a
+            # minute, so a page opened after it must show it too)
+            ver = await (await s.get(f"http://127.0.0.1:{cdp}/json/version")).json()
+            async with s.ws_connect(ver["webSocketDebuggerUrl"], max_msg_size=0) as bws:
+                b = Cdp(bws, out)
+                tid = (await b.call("Target.createTarget", url="about:blank"))["result"]["targetId"]
+            tab2 = next(t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["id"] == tid)
+            async with s.ws_connect(tab2["webSocketDebuggerUrl"], max_msg_size=0) as ws2:
+                c = Cdp(ws2, out)
+                await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+                await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#setup")
+                v, dt = await c.until(HB_STATE, lambda v: v and v["hb"] == "bad" and v["row"] and "l-bad" in v["row"], 6, 0.2)
+                want(dt is not None and "reconnected" in (v or {}).get("rowText", ""), "a 1 s frozen tab: the chip red, the "
+                     "Session page's Robot ready lists Heartbeat with its cause", v and (v["hb"], v["chip"], v["rowText"][:160]))
+                await c.shot(f"heartbeat_frozen_{w}x{h}")
+                helper = subprocess.Popen(beater_cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                try:
+                    await c.click("document.querySelector('[data-chip=control]')")
+                    v, dt = await c.until(HB_STATE, lambda v: any("Heartbeat helper" in x and "counted" in x and "not counted" not in x
+                                                                  for x in v["pop"]), 6, 0.2)
+                    want(dt is not None, "the heartbeat helper connected: the popover says its beats count",
+                         [x for x in (v or {}).get("pop", []) if "helper" in x])
+                    await c.shot(f"heartbeat_helper_{w}x{h}")
+                    await c.click("document.querySelector('[data-chip=control]')")
+                finally:
+                    helper.terminate()
+                    helper.wait(5)
+    return problems
+
+
+BANNER_STATE = r"""(() => { const b = document.querySelector('.cx-banner');
+  return { kind: b?.dataset.banner || null, restarting: b?.dataset.restarting ?? null, left: b?.dataset.left ?? null, text: b?.textContent || '',
+           hash: location.hash, mark: !!window.__uiMark,
+           link: !!document.querySelector('[data-chip=control]') && !document.querySelector('[data-chip=control]').textContent.includes('LINK LOST')
+                 && !/CONNECTING/i.test(document.querySelector('.cx-state')?.textContent || '') } })()"""
+
+
+async def check_errors(port: int, cdp: int, out: str, restart) -> list:
+    """r3 item 4: the page says plainly when the console is restarting (it said bye), gone (no answer), back after a
+    restart, or a different version after a deploy, and recovers by itself: the safety link reconnects, the place (the
+    page and its tab, in the address) is kept, and a page from before a deploy reloads itself only when nothing moves."""
+    problems = []
+
+    def want(ok, what, detail):
+        print(f"{'ok  ' if ok else 'FAIL'} {what}: {detail}")
+        if not ok:
+            problems.append((what, str(detail)))
+
+    async def watch(c, secs, ok):
+        """Poll the banner for `secs`; every state seen, and the first that satisfied ok."""
+        seen, hit, t_end = [], None, time.monotonic() + secs
+        while time.monotonic() < t_end:
+            try:
+                v = await c.ev(BANNER_STATE)
+            except Exception:  # noqa: BLE001 -- (mid reload)
+                v = None
+            if v:
+                seen.append((v["kind"], v["restarting"]))
+                if hit is None and ok(v):
+                    hit = v
+                    break
+            await asyncio.sleep(0.1)
+        return hit, seen
+
+    async with aiohttp.ClientSession() as s:
+        tab = [t for t in await (await s.get(f"http://127.0.0.1:{cdp}/json")).json() if t["type"] == "page"][0]
+        async with s.ws_connect(tab["webSocketDebuggerUrl"], max_msg_size=0) as ws:
+            c = Cdp(ws, out)
+            w, h = SIZES[0]
+            await c.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+            place = "#robot/settings"
+            await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/{place}")
+            v, _ = await c.until(BANNER_STATE, lambda v: v and v["link"] and v["kind"] is None, 10, 0.2)
+            want(v and v["kind"] is None, "all well: no banner", v)
+            # 1. a clean restart: the console says bye -> "restarting" -> back -> "restarted", the place kept
+            task = asyncio.ensure_future(asyncio.to_thread(restart, "term", None))
+            hit, seen = await watch(c, 8, lambda v: v["kind"] == "lost" and v["restarting"] == "1")
+            want(hit is not None, "a restart: the banner says the console is restarting (it said so)", hit and hit["text"][:120] or sorted(set(seen), key=str))
+            if hit:
+                await c.shot(f"errors_restarting_{w}x{h}")
+            await task
+            hit, _ = await watch(c, 10, lambda v: v["kind"] == "restarted")
+            want(hit is not None and hit["hash"].startswith(place), "back by itself: 'the console restarted', still on the same page",
+                 hit and (hit["text"][:100], hit["hash"]))
+            if hit:
+                await c.shot(f"errors_restarted_{w}x{h}")
+            # 2. gone without a word (killed; or the tunnel): "no answer for N s", what to check
+            restart("kill-only", None)
+            hit, seen = await watch(c, 6, lambda v: v["kind"] == "lost" and v["restarting"] == "0" and "for 2 s" in v["text"])
+            want(hit is not None and "console.sh status" in hit["text"], "gone: 'No answer from the console for N s' and what to check",
+                 hit and hit["text"][:160] or sorted(set(seen), key=str))
+            if hit:
+                await c.shot(f"errors_gone_{w}x{h}")
+            # 3. a deploy: the console comes back serving another bundle while the gate is open -> it waits
+            await c.ev("window.__uiMark = 1")
+            await asyncio.to_thread(restart, "start", {"ROPLAY_FAKE_BUNDLE": "next-app-DEPLOYED.js"})
+            await watch(c, 10, lambda v: v["link"])  # the page is back (its beats keep an open gate open)
+            set_gate("open")
+            hit, _ = await watch(c, 10, lambda v: v["kind"] == "version" and "gate is open" in v["text"])
+            want(hit is not None and hit["mark"], "a page from before a deploy: says so, offers Reload, and waits while the gate is open",
+                 hit and hit["text"][:160])
+            if hit:
+                await c.shot(f"errors_version_waits_{w}x{h}")
+            set_gate("start")
+            hit, _ = await watch(c, 4, lambda v: v["kind"] == "version" and (v["left"] or "").isdigit())
+            want(hit is not None, "at START the countdown runs", hit and hit["text"][:120])
+            if hit:
+                await c.shot(f"errors_version_countdown_{w}x{h}")
+            # it reloads by itself (the mark is gone), on the same page; still old here (a fake deploy), so never again
+            hit, _ = await watch(c, 16, lambda v: not v["mark"] and v["kind"] == "version")
+            want(hit is not None and hit["hash"].startswith(place) and "by hand" in hit["text"],
+                 "it reloaded by itself once, kept its place, and won't loop", hit and (hit["hash"], hit["text"][:140]))
+            if hit:
+                await c.shot(f"errors_version_reloaded_{w}x{h}")
     return problems
 
 
@@ -1453,6 +1628,8 @@ def main() -> int:
     ap.add_argument("--factory", action="store_true", help="Factory: run a stub job from the Jobs page to done (M11)")
     ap.add_argument("--rally", action="store_true", help="the Rally layout: a fake stage's flight, stroke, person stop, NOT PASSED (M11, fake_rally)")
     ap.add_argument("--runs", action="store_true", help="Runs: every kind by day, the 3-D replay on the time cursor, a note (M9)")
+    ap.add_argument("--heartbeat", action="store_true", help="the dead-man's health: chip, a frozen tab's gap, the Session row, the helper (r3)")
+    ap.add_argument("--errors", action="store_true", help="the console restarting / gone / a different version: the banner and the recovery (r3)")
     ap.add_argument("--places", action="store_true", help="Places + the Nav layout: teach on the map, hold to go, stop, PAUSE (M10, twin nav lane)")
     a = ap.parse_args()
     if a.size:
@@ -1488,11 +1665,17 @@ def main() -> int:
                                      env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     con = start()
 
-    def restart() -> None:  # the same console (port, data, gate dir) started again: what survives a restart
+    def restart(how: str = "term", extra: dict = None) -> None:  # the same console (port, data, gate dir) started again
+        """term: stopped as a restart does (it says bye), then started; kill-only: killed (no word), not started; start:
+        started (after a kill-only), with `extra` in its environment (--errors: ROPLAY_FAKE_BUNDLE, a deploy)."""
         nonlocal con
-        con.terminate()
-        con.wait(5)
-        con = start()
+        if how in ("term", "kill-only"):
+            con.terminate() if how == "term" else con.kill()
+            con.wait(5)
+        if how == "kill-only":
+            return
+        con = subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.server", "--port", str(port), *cmd],
+                               env={**env, **(extra or {})}, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         wait_http(f"http://127.0.0.1:{port}/")
     chrome = subprocess.Popen([CHROME, "--headless=new", f"--remote-debugging-port={cdp}", f"--user-data-dir={tmp}/chrome",
                                "--enable-unsafe-swiftshader", "--use-angle=swiftshader", "about:blank"],
@@ -1508,7 +1691,10 @@ def main() -> int:
         def start_rally() -> None:  # a fake ping-pong stage (fake_rally: the zone game's shape, one line fails)
             fakes.append(subprocess.Popen([sys.executable, "-m", "roplay.runtime.g2.console.fake_rally", "--data", tmp, "--points", "3",
                                            "--secs-per-point", "3", "--fail"], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
-        problems = asyncio.run(check_runs(port, cdp, a.out, seeded) if a.runs else
+        beater = [sys.executable, "scripts/console_beater.py", "--url", f"ws://127.0.0.1:{port}/hb"]
+        problems = asyncio.run(check_errors(port, cdp, a.out, restart) if a.errors else
+                               check_heartbeat(port, cdp, a.out, beater) if a.heartbeat else
+                               check_runs(port, cdp, a.out, seeded) if a.runs else
                                check_factory(port, cdp, a.out) if a.factory else
                                check_rally(port, cdp, a.out, start_rally) if a.rally else
                                check_places(port, cdp, a.out) if a.places else

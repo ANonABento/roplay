@@ -45,7 +45,7 @@ from aiohttp import WSMsgType, web
 
 from roplay.models import default as _model, spec as _model_spec  # configs/models.yaml
 from roplay.runtime.g2 import g2math, motion_gate
-from roplay.runtime.g2.console import events, faultdesk
+from roplay.runtime.g2.console import events, faultdesk, hbwatch
 from roplay.runtime.g2.console import ramp as rampmod
 from roplay.runtime.g2.console.outbox import Outbox
 from roplay.runtime.g2.console import setup_tools as st
@@ -80,6 +80,27 @@ def origin_ok(origin: Optional[str], host: Optional[str]) -> bool:
 # within 0.5 s. Its beats count only while a console page was heard within PAGE_QUIET_S: a page that froze, closed or
 # crashed stops the robot within PAGE_QUIET_S (+0.5 s), not 0.5 s (user 12-15: "3 sec for now").
 PAGE_QUIET_S = 3.0
+
+
+_BUNDLE: Dict[str, Any] = {"mtime": None, "id": None}
+
+
+def bundle_id(static: Optional[str] = None) -> Optional[str]:
+    """The app bundle the console serves now: next.html's `next-app-<hash>.js` (r3 item 4: a page loaded before a deploy
+    compares it with its own and says so). Cached on next.html's mtime: one stat per page hello. $ROPLAY_FAKE_BUNDLE
+    (UI checks only): claim that bundle, as a console after a deploy would."""
+    if os.environ.get("ROPLAY_FAKE_BUNDLE"):
+        return os.environ["ROPLAY_FAKE_BUNDLE"]
+    path = os.path.join(static or STATIC, "next.html")
+    try:
+        mt = os.stat(path).st_mtime
+        if mt != _BUNDLE["mtime"]:
+            with open(path) as f:
+                m = __import__("re").search(r"next-app-[\w-]+\.js", f.read())
+            _BUNDLE.update(mtime=mt, id=m.group(0) if m else None)
+    except OSError:
+        return None
+    return _BUNDLE["id"]
 
 
 def helper_may_beat(page_beats: Dict[str, float], now: float) -> bool:
@@ -507,7 +528,12 @@ class Console:
         self.page_ids: Dict[Any, str] = {}  # page socket -> its id ("p3"), given on connect
         self.page_n = 0
         self.beats: Dict[str, float] = {}  # page id -> monotonic time of its last heartbeat (the dead-man chip)
+        # page id -> its last heartbeat, kept PAGE_QUIET_S after the page's socket closes: the helper's one rule is "a
+        # page was heard within PAGE_QUIET_S" (r3: Chrome closes a frozen tab's socket and the page reconnects as a new
+        # one 0.2-0.3 s later; forgetting it at once made the helper drop out for that reconnect, a gate gap)
+        self.heard: Dict[str, float] = {}
         self.helpers = 0  # heartbeat helpers connected on /hb (hb_ws)
+        self.hbw = hbwatch.HbWatch()  # the dead-man's health: gaps per source and as the gate counts them, loop lag (r3)
         self.owner: Dict[str, str] = events.owner_of(None, None, False, False)
         self.watched: Optional[Tuple[Any, ...]] = None  # (gate, session state) last seen by watch()
         # the robot's own faults as alarms (faultdesk.py / faults.py, plan M3): fed by the feed's health as it arrives
@@ -572,6 +598,11 @@ class Console:
         t.add_done_callback(self.tasks.discard)
         t.add_done_callback(lambda f: f.cancelled() or not f.exception() or log.warning("background send: %r", f.exception()))
 
+    def server_id(self) -> Dict[str, Any]:
+        """Which console this is (r3 item 4): its boot (the event spine's start: a page tells a restart), and the app
+        bundle it serves (a page from before a deploy tells it is old)."""
+        return {"boot": self.spine.boot, "bundle": bundle_id()}
+
     def page_of(self, ws) -> str:
         pid = self.page_ids.get(ws)
         if pid is None:
@@ -591,7 +622,9 @@ class Console:
         return out
 
     def lease_msg(self) -> Dict[str, Any]:
-        return {"t": "lease", "holder": self.lease.holder, "pages": self.pages()}
+        hb = self.hbw.summary(time.monotonic())
+        hb["rule"]["page_quiet_ms"] = round(PAGE_QUIET_S * 1e3)  # (the helper counts only while a page beat this recently)
+        return {"t": "lease", "holder": self.lease.holder, "pages": self.pages(), "hb": hb}
 
     async def lease_to(self, ws, forced: bool) -> None:
         pid = self.page_of(ws)
@@ -642,7 +675,12 @@ class Console:
             await self.watch(m)
             # 10 Hz for open pages; 2 Hz with none (motion loops check the gate every tick themselves,
             # and a lost heartbeat still latches within a second)
-            await asyncio.sleep(0.1 if self.clients else 0.5)
+            every = 0.1 if self.clients else 0.5
+            due = time.monotonic() + every
+            await asyncio.sleep(every)
+            if self.clients:  # how late this tick woke = how long a heartbeat could wait unread (hbwatch)
+                now = time.monotonic()
+                self.hbw.lag(now - due, now)
 
     async def arm_loop(self) -> None:
         """The arm's live status to open pages: a new one as it changes (the arm writes it at 4 Hz while it moves), or
@@ -2028,7 +2066,11 @@ class Console:
                     continue
                 if not isinstance(m, dict) or m.get("cmd") != "hb":
                     continue
-                ok = helper_may_beat(self.beats, time.monotonic())
+                now = time.monotonic()
+                self.heard = {k: t for k, t in self.heard.items() if now - t <= PAGE_QUIET_S}
+                ok = helper_may_beat(self.heard, now)
+                self.hbw.beat(hbwatch.HELPER, ok, now)
+                self.hbw.helper_counted = ok
                 if ok:
                     motion_gate.heartbeat()
                     if (warn := self.hb_stats.beat()):
@@ -2039,6 +2081,9 @@ class Console:
                 await ws.send_str(json.dumps({"t": "pong", "ts": m.get("ts"), "counted": ok}))
         finally:
             self.helpers -= 1
+            if not self.helpers:
+                self.hbw.forget(hbwatch.HELPER)
+                self.hbw.helper_counted = None
             await self.send_all(self.note(f"heartbeat helper disconnected ({self.helpers} left)"))
         return ws
 
@@ -2051,7 +2096,7 @@ class Console:
                                       "scenarios": self.scenarios, "persona_fields": self.persona_fields(), "tts": self.tts_size(), "lines": self.history(),
                                       "log_path": self.log_path, "llm": self.health.llm, "start_joints": self.start_pose_joints(),
                                       "model": model_name(), "page": self.page_of(ws), "events": self.spine.recent(),
-                                      "owner": self.owner}))
+                                      "owner": self.owner, "server": self.server_id()}))
         await self.post(ws, json.dumps(self.setup_msg()))
         if self.last_health:
             await self.post(ws, json.dumps({"t": "health", **self.last_health}))
@@ -2106,6 +2151,8 @@ class Console:
             self.feed.pages = len(self.clients)
             pid = self.page_ids.pop(ws, None)
             self.beats.pop(pid, None)
+            if pid is not None:
+                self.hbw.forget(pid, time.monotonic())
             await self.send_all(self.note(f"console disconnected ({len(self.clients)} open)", "warn"))
             if pid is not None and self.lease.drop(pid):  # released on disconnect: the next page to command takes it
                 await self.emit("lease", holder=None, was=pid, by_page=pid, forced=False)
@@ -2133,6 +2180,8 @@ class Console:
                     continue
                 if isinstance(m, dict) and isinstance(m.get("want"), dict):
                     await self.feed.set_want(c, m["want"])
+                elif isinstance(m, dict) and "ack" in m:  # camera bytes this page received (feedlink MAX_INFLIGHT, r3)
+                    c.ack(m["ack"])
         finally:
             self.feed.clients.discard(c)
             c.out.close()
@@ -2189,7 +2238,9 @@ class Console:
             if (warn := self.hb_stats.beat()):  # (several pages: their beats interleave, the gaps only shrink)
                 await self.send_all(self.note(warn, "warn"))
             await self.post(ws, json.dumps({"t": "pong", "ts": m.get("ts")}))
-            self.beats[self.page_of(ws)] = time.monotonic()
+            pid, now = self.page_of(ws), time.monotonic()
+            self.beats[pid] = self.heard[pid] = now
+            self.hbw.beat(pid, True, now)
             return
         pid = self.page_of(ws)
         # sent beside the command, never before it: a STOP must not wait on a broadcast (pages order events by seq)
@@ -2419,6 +2470,12 @@ def make_app(log_path: str, llm: str, voice_args: str = VOICE_ARGS,
         c.spine.close()
 
     async def close_clients(app):  # don't hold a restart for open pages (they reconnect)
+        bye = json.dumps({"t": "bye", "why": "the console is stopping (a restart or a deploy on the Thor)"})
+        for ws in list(c.clients):  # said first, so a page tells "restarting" from "gone" (r3 item 4)
+            try:
+                await asyncio.wait_for(ws.send_str(bye), 0.5)
+            except Exception:  # noqa: BLE001 -- (a page already gone)
+                pass
         for ws in list(c.clients) + [x.ws for x in c.feed.clients]:
             await ws.close()
 

@@ -21,6 +21,7 @@ import type { Speed } from '../lib/speed'
 import { useTick } from './util'
 import { Forms } from './useFit'
 import { controlForms, healthForms, ownerForms, reasonForms } from '../lib/chipforms'
+import { HELPER, hbCause, hbFix, hbLevel, hbRule, hbShort, hbText, secs } from '../lib/heartbeat'
 
 /* Which chip keeps its long words longest when the laptop is narrow (1 first; lib/fit.ts). The faults chip is short
    and never shortens; the dead-man / control chip always keeps who has control. */
@@ -32,7 +33,7 @@ export const RTT_WARN_MS = 150  // as status.ts's Link row
 export const HB_LIVE_MS = 500  // a page whose last heartbeat is older is not keeping the robot alive (the dead-man's 0.5 s)
 
 // shown elsewhere: the gate on the state line, the link on the control chip, the robot's own faults on the faults chip (M3)
-const CHIP_ELSEWHERE = ['Link', 'Motion gate', 'Robot'], VOICE_ROWS = ['Voice loop', 'Voice board']
+const CHIP_ELSEWHERE = ['Link', 'Heartbeat', 'Motion gate', 'Robot'], VOICE_ROWS = ['Voice loop', 'Voice board']
 const useSafety = () => useStore(useShallow(s => [s.gate, s.lost, s.session, s.gateSince, s.health.robot, s.faults]))  // (faults: Clear fault)
 
 export function StopButton() {
@@ -49,8 +50,11 @@ export function SlotButton({ slot }: { slot: Slot }) {
   useSafety()
   const holding = useStore(s => s.holding[slot])
   const b = slotButton(chromeState(), slot)
-  return <button className={`cx-slot cx-slot${slot} hit${b.hold ? ' hold' : ''}${holding ? ' holding' : ''}`} data-slot={slot} data-mode={b.mode}
-    disabled={b.off} title={b.off ? `${b.label} (${b.key}): not now` : buttonTitle(b.mode)}
+  // a robot fault at START: START keeps working (the server decides) but is not the bright "do this next" any more; the
+  // red ▲ Clear fault is (r3 dogfood: NOT READY · a robot fault beside a bright START). Display only.
+  const dim = b.mode === 'start' && robotFault(get())
+  return <button className={`cx-slot cx-slot${slot} hit${b.hold ? ' hold' : ''}${holding ? ' holding' : ''}${dim ? ' dim' : ''}`} data-slot={slot} data-mode={b.mode}
+    disabled={b.off} title={b.off ? `${b.label} (${b.key}): not now` : dim ? 'The robot reports a fault: ▲ Clear fault first (START would likely be stopped by the robot). ' + buttonTitle(b.mode) : buttonTitle(b.mode)}
     onPointerDown={e => { if (e.button) return; e.currentTarget.setPointerCapture?.(e.pointerId); press(slot) }}
     onPointerUp={() => cancelHold(slot)} onPointerCancel={() => cancelHold(slot)} onContextMenu={e => e.preventDefault()}
     onKeyDown={e => { if (e.key === 'Enter') e.preventDefault() }}>
@@ -124,21 +128,34 @@ export function OwnerChip() {
     <Forms forms={[<><span className="cx-k">Moving</span>{f[0]}</>, ...f]} /></span>
 }
 
-/** The dead-man and the lease: round trip, how many pages keep the robot alive, which page has control. */
+/** The dead-man and the lease: the heartbeat's worst gap of the last minute as the robot counted it (r3), round trip,
+ *  how many pages keep the robot alive, which page has control. The popover says where a gap came from and its fix. */
 export function ControlChip() {
   const rtt = useStore(s => s.rtt), lost = useStore(s => s.lost), lease = useStore(s => s.lease), me = useStore(s => s.page)
   const live = (lease?.pages || []).filter(p => p.hb_ms != null && p.hb_ms < HB_LIVE_MS).length
   const holder = lease?.holder ?? null, mine = !!me && holder === me
-  const lvl = lost ? 'bad' : (rtt ?? 0) > RTT_WARN_MS ? 'warn' : 'ok'
+  const hb = lease?.hb, hl = hbLevel(hb)
+  const lvl = lost ? 'bad' : hl === 'bad' ? 'bad' : hl === 'warn' || (rtt ?? 0) > RTT_WARN_MS ? 'warn' : 'ok'
+  const cause = hb && hl !== 'ok' ? hbCause(hb, me) : '', fix = hb ? hbFix(hb, hl) : ''
   return <Popover.Root>
     <Popover.Trigger asChild>
-      <button className={'cx-chip cx-ctl hit l-' + lvl} data-chip="control" title={`Dead-man: this page beats every 100 ms; 0.5 s of silence stops the robot. ${live} page(s) beating. Control: ${mine ? 'this page' : holder || 'no page'} may start or move the robot`}>
-        <span className="cx-hb">♥</span><span className="cx-ft" data-fit data-prio={PRIO.control}><Forms forms={controlForms(lost, rtt, live, mine ? 'control: you' : holder ? `control: ${holder}` : 'control: free')} /></span></button>
+      <button className={'cx-chip cx-ctl hit l-' + lvl} data-chip="control" data-hb={hl}
+        title={`${hbRule(hb)} ${hbText(hb)}${cause ? ': ' + cause : ''}. ${live} page(s) beating. Control: ${mine ? 'this page' : holder || 'no page'} may start or move the robot`}>
+        <span className="cx-hb">♥</span><span className="cx-ft" data-fit data-prio={PRIO.control}><Forms forms={controlForms(lost, rtt, live, mine ? 'control: you' : holder ? `control: ${holder}` : 'control: free', hbShort(hb))} /></span></button>
     </Popover.Trigger>
-    <Popover.Portal><Popover.Content className="cx-pop" align="end" sideOffset={6}>
-      <div className="cx-row"><span>This page</span><b>{me || '…'}</b></div>
-      {(lease?.pages || []).map(p => <div className="cx-row" key={p.id}><i className={'cx-dot ' + (p.hb_ms != null && p.hb_ms < HB_LIVE_MS ? 'ok' : 'warn')} />
-        <span>{p.id}{p.id === me ? ' (this page)' : ''}</span><b>{p.holder ? 'has control · ' : ''}{p.hb_ms == null ? 'no heartbeat yet' : `beat ${p.hb_ms} ms ago`}</b></div>)}
+    <Popover.Portal><Popover.Content className="cx-pop cx-hbpop" align="end" sideOffset={6}>
+      <p className="cx-note">{hbRule(hb)}</p>
+      <div className="cx-row" data-hbrow="gate"><i className={'cx-dot ' + hl} /><span>Counted by the robot</span>
+        <b>{hb ? `last ${secs(hb.gate.last_ms)} · worst ${hb.rule.window_s} s ${secs(hb.gate.worst_ms)}` : 'no report yet'}</b></div>
+      {cause && <div className="cx-row"><i className={'cx-dot ' + hl} /><span>Why</span><b>{cause}</b></div>}
+      {fix && <div className="cx-row"><i className={'cx-dot ' + hl} /><span>Fix</span><b>{fix}</b></div>}
+      {(lease?.pages || []).map(p => { const g = hb?.sources[p.id]
+        return <div className="cx-row" key={p.id}><i className={'cx-dot ' + (p.hb_ms != null && p.hb_ms < HB_LIVE_MS ? 'ok' : 'warn')} />
+          <span>{p.id}{p.id === me ? ' (this page)' : ''}</span><b>{p.holder ? 'has control · ' : ''}{p.hb_ms == null ? 'no heartbeat yet' : `beat ${p.hb_ms} ms ago`}{g ? ` · worst ${secs(g.worst_ms)}` : ''}</b></div> })}
+      <div className="cx-row" data-hbrow="helper"><i className={'cx-dot ' + (!hb?.helper ? 'ok' : hb.helper.counted ? 'ok' : 'warn')} /><span>Heartbeat helper</span>
+        <b>{!hb?.helper ? 'not running (scripts/console.sh beater on the Mac)' : `${hb.helper.counted ? 'counted' : 'not counted: no page beat in ' + secs(hb.rule.page_quiet_ms ?? 3000)} · worst ${secs(hb.sources[HELPER]?.worst_ms)}`}</b></div>
+      <div className="cx-row"><i className={'cx-dot ' + (hb && (hb.loop.worst_ms ?? 0) > hb.rule.warn_ms ? 'warn' : 'ok')} /><span>Console loop lag</span><b>worst {secs(hb?.loop.worst_ms)}</b></div>
+      <div className="cx-row"><i className={'cx-dot ' + ((rtt ?? 0) > RTT_WARN_MS ? 'warn' : 'ok')} /><span>Round trip</span><b>{rtt == null ? '—' : rtt + ' ms'}</b></div>
       <p className="cx-note">STOP and PAUSE work from every page. Starting or moving the robot needs control.</p>
       {!mine && <button className="cx-btn" onClick={() => send('lease_take')}>
         {holder ? `Take control from ${holder} (logged)` : 'Take control'}</button>}

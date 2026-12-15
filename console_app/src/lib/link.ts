@@ -46,12 +46,13 @@ worker.onmessage = e => {
     case 'skill_clear': set({ skillClear: m }); break
     // the event spine (events.ts): every page sees every refusal, command, state, owner and control change
     case 'event': set({ events: addEvents(get().events, [m]), ...(m.kind === 'owner' ? { owner: m.owner } : {}) }); break
-    case 'lease': set({ lease: { holder: m.holder ?? null, pages: m.pages || [] } }); break
+    case 'lease': set({ lease: { holder: m.holder ?? null, pages: m.pages || [], hb: m.hb } }); break  // (hb: the dead-man's health, heartbeat.ts)
     case 'faults': set({ faults: m }); break  // the robot's faults as alarms (faults.ts)
     case 'skillsets': set({ skillsetsN: get().skillsetsN + 1 }); break  // a skill set changed (skills.ts): read it again
     case 'nav': set({ nav: m }); break  // the session's nav lane (navmap.ts, M10)
     case 'rally': set({ rally: m }); break  // a ping-pong stage's status (rally.ts, M11)
     case 'factory_runs': set({ factoryRuns: m }); break  // this console's factory runs (factory/format.ts, M11)
+    case 'bye': set({ bye: { why: m.why || 'the console is stopping', at: Date.now() } }); break  // (version.ts: "restarting", not "gone")
   }
   tickLost()
 }
@@ -65,6 +66,7 @@ function onHello(m: any) {
     llmUrl: m.llm || 'the LLM server', pfields: m.persona_fields || { groups: [], fields: [] }, ttsSize: m.tts || null, startJoints: m.start_joints || null, model: m.model || null, logPath: m.log_path || '',
     replay: m.replay || null,
     page: m.page || null, owner: m.owner || null, events: addEvents(get().events, m.events || []),
+    server: m.server || null,  // (version.ts: its boot and bundle: a restart, a page from before a deploy)
   })
   conv.history(m.lines || [])
 }

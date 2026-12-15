@@ -11,7 +11,7 @@ describe('chip forms: whole words, longest first, the full text first', () => {
     expect(reasonForms('')).toEqual([''])
   })
   it('health: the row and its value, the row, the count', () => {
-    expect(healthForms(3, 'LLM', 'not responding')).toEqual(['3 · LLM: not responding', '3 · LLM', '3 health issues'])
+    expect(healthForms(3, 'LLM', 'not responding')).toEqual(['3 · LLM: not responding', '3 · LLM', '3 health issues', '3 issues'])
     expect(healthForms(1, 'LLM', 'not responding')).toEqual(['LLM: not responding', 'LLM'])
     expect(healthForms(0, null, '')).toEqual(['Health OK'])
   })
@@ -23,6 +23,8 @@ describe('chip forms: whole words, longest first, the full text first', () => {
     const f = controlForms(false, 3, 1, 'control: you')
     expect(f).toEqual(['3 ms · 1 page · control: you', '3 ms · control: you', 'control: you'])
     expect(controlForms(true, 3, 1, 'control: you')).toEqual(['LINK LOST'])
+    const b = controlForms(false, 3, 1, 'control: you', 'worst 110 ms')  // r3: the heartbeat's worst gap leads
+    expect(b).toEqual(['worst 110 ms · rtt 3 ms · 1 page · control: you', 'worst 110 ms · control: you', 'control: you'])
     for (const x of f) expect(whole(f[0], x)).toBe(true)
   })
 })

@@ -1,5 +1,7 @@
 /* One store for everything the robot tells the page. The safety socket (/ws) and the robot-data
    socket (/feed) write into it; components only read it and send commands. */
+import type { HbHealth } from './heartbeat'
+import type { Bye, ServerId } from './version'
 import { create } from 'zustand'
 import type { ArmLive } from './arm'
 import type { Ev, Owner } from './events'
@@ -68,9 +70,11 @@ export interface State {
   nav: NavMsg | null  // the session's nav lane (navdesk.py, M10): where the base is, its job, the places (null: not heard)
   rally: RallyMsg | null  // a ping-pong stage's live status and the newest runs (rallydesk.py, M11; null: not heard)
   factoryRuns: FactoryRuns | null  // this console's factory runs and whether it may start one (factorydesk.py, M11)
+  server: ServerId | null  // which console answered (its boot, the bundle it serves; version.ts, r3)
+  bye: Bye | null  // the console said it is stopping (a restart / a deploy), when (Date.now())
 }
 /** Which page may command (the server's lease): its holder and every open page's heartbeat age (the dead-man chip). */
-export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[] }
+export interface Lease { holder: string | null; pages: { id: string; hb_ms: number | null; holder: boolean }[]; hb?: HbHealth }
 export interface SkillProgress { gesture: string; k: number; n: number; t_plan: number; duration_s: number; state: string; at: number }
 
 /** Per-laptop preferences (layout, camera quality, ...). Never safety state. */
@@ -93,7 +97,7 @@ export const useStore = create<State>(() => ({
   skillProgress: null, skillPlay: null, skillClear: null,
   page: null, events: [], owner: null, lease: null, drawer: false, robotTab: robotTabFromHash(), settingFocus: focusFromHash(),
   faults: null, faultsOpen: false, skillsetsN: 0, sheetFocus: null,
-  palette: false, keysOpen: false, pageGen: 0, nav: null, rally: null, factoryRuns: null, layoutPin: prefs.get<string | null>('layoutPin', null),  // (layoutpin.ts reads it through validPin)
+  palette: false, keysOpen: false, pageGen: 0, nav: null, rally: null, factoryRuns: null, server: null, bye: null, layoutPin: prefs.get<string | null>('layoutPin', null),  // (layoutpin.ts reads it through validPin)
 }))
 export const get = useStore.getState
 export const set = useStore.setState

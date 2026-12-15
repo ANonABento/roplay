@@ -21,9 +21,14 @@
 /* the three safety buttons (A Space, B R, C E; rules.ts slotMode): greyed when off; a hold fills over 1 s */
 .cx-slot{background:var(--cx-panel);color:var(--cx-ink);border:2px solid var(--cx-line);min-width:116px;justify-content:center;cursor:pointer}
 .cx-slotC{min-width:150px}
+/* a laptop at 1280 (r3 dogfood): STOP, the three safety buttons, a fault link and every chip at its shortest still ran
+   42 px past the edge and pushed REAL / TWIN off the screen. Below 1300 px the safety buttons keep their whole labels and
+   keys but drop their minimum widths and some padding. */
+@media (max-width:1300px){.cx-stop,.cx-slot{padding:0 10px;gap:6px}.cx-stop{min-width:104px}.cx-slot,.cx-slotC{min-width:0}}
 .cx-slot[data-mode=pause]{background:var(--cx-pause);border-color:var(--cx-pause);color:#1c1a16}
 .cx-slot[data-mode=start],.cx-slot[data-mode=go],.cx-slot[data-mode=resume]{background:var(--cx-ink);border-color:var(--cx-ink);color:#16181b}
 .cx-slot[data-mode=stop]{background:var(--cx-stopBg);border-color:var(--cx-stop);color:#fff}
+.cx-slot.dim{background:var(--cx-panel);border-color:var(--cx-line);color:var(--cx-ink)}  /* START during a robot fault (r3) */
 .cx-slot:disabled{background:none;border-color:var(--cx-line);color:var(--cx-faint);cursor:default;opacity:.6}
 .cx-slot .cx-t,.cx-slot kbd{position:relative}
 .cx-fill{position:absolute;inset:0;background:rgba(0,0,0,.22);transform:scaleX(0);transform-origin:left}
@@ -159,3 +164,10 @@
 .cx-clr-step .cx-clr-d{grid-column:2;color:#a3a9b1;font:11px 'JetBrains Mono',monospace;overflow-wrap:anywhere}
 .cx-clr-step.s-fail .cx-clr-i{color:#e0a23a}.cx-clr-step.s-ok .cx-clr-i{color:#a3a9b1}
 .cx-clr-res{margin-top:6px;font-weight:600}.cx-clr-res.no{color:#e0a23a}
+/* the link banner (ui/LinkBanner.tsx, r3 item 4): a chrome row only while there is something to say about the link */
+.cx-banner{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;padding:6px 12px;font-size:13px;border-top:1px solid var(--cx-line)}
+.cx-banner.l-bad{background:var(--cx-stopBg);color:#fff}
+.cx-banner.l-warn{background:var(--cx-pauseBg);color:#fff}
+.cx-banner.l-ok{background:var(--cx-panel);color:var(--cx-ink)}
+.cx-banner .cx-bfix{opacity:.85;font-size:12px}
+.cx-banner .cx-btn{height:24px;padding:0 10px;width:auto;flex:none}

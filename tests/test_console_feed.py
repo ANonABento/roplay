@@ -238,3 +238,71 @@ def test_lidar_frames_and_wants():
         assert "lidar" not in fl.merged()
 
     asyncio.run(go())
+
+
+def test_lidar_as_mm16_for_a_page_that_asks():
+    """r3 speed: a page that asks (want lidar.mm16) gets the LiDAR as int16 mm (enc 4, half the bytes), made once per
+    frame on the console; another page still gets feed.py's float32 frame byte for byte; far / bad points -> 0 0 0."""
+    import numpy as np
+
+    from roplay.runtime.g2.console.feedlink import Client, FeedLink, LIDAR_MM16, lidar_mm16
+
+    xyz = np.array([[1.2344, -0.5, 0.25], [40.0, 0, 0], [np.nan, 1, 1], [-3.0, 2.0, 1.9]], "<f4")
+    body = struct.pack("<BQQHHB", 6, 11, 12, 4, 2, 2) + xyz.tobytes()
+    mm = lidar_mm16(body)
+    cam, ts, rd, n, stride, enc = struct.unpack_from("<BQQHHB", mm)
+    assert (cam, ts, rd, n, stride, enc) == (6, 11, 12, 4, 2, LIDAR_MM16)
+    got = np.frombuffer(mm, "<i2", offset=22).reshape(-1, 3)
+    assert got.tolist() == [[1234, -500, 250], [0, 0, 0], [0, 0, 0], [-3000, 2000, 1900]]
+    assert len(mm) - 22 == (len(body) - 22) // 2
+
+    async def go():
+        fl = FeedLink("true")
+        a, b = Client(_WS()), Client(_WS())
+        fl.clients |= {a, b}
+        await fl.set_want(a, {"lidar": {"hz": 5, "stride": 2, "mm16": True}})
+        await fl.set_want(b, {"lidar": {"hz": 5, "stride": 2}})
+        assert fl.merged()["lidar"] == {"hz": 5.0, "stride": 2}  # (the robot's feed is asked the same: unchanged)
+        r = asyncio.StreamReader()
+        r.feed_data(struct.pack("<IB", 1 + len(body), 3) + body)
+        r.feed_eof()
+        with pytest.raises(asyncio.IncompleteReadError):
+            await fl.read(r)
+        assert a.ws.got == [("b", mm)] and b.ws.got == [("b", body)]
+
+    asyncio.run(go())
+
+
+def test_a_page_that_acks_gets_frames_only_while_few_bytes_are_in_flight():
+    """r3 speed: the socket's own buffer can't see a slow link behind the ssh tunnel; a page that acks gets a camera
+    frame only while fewer than MAX_INFLIGHT bytes are unacked. A page that never acked keeps the old rule."""
+    from roplay.runtime.g2.console.feedlink import MAX_INFLIGHT, Client, FeedLink
+
+    payload = b"x" * (100 << 10)
+    frame = struct.pack("<IB", 1 + 22 + len(payload), 3) + struct.pack("<BQQHHB", 0, 1, 2, 640, 400, 0) + payload
+
+    async def push(fl, k):
+        r = asyncio.StreamReader()
+        r.feed_data(frame * k)
+        r.feed_eof()
+        with pytest.raises(asyncio.IncompleteReadError):
+            await fl.read(r)
+
+    async def go():
+        fl = FeedLink("true")
+        acks, old = Client(_WS()), Client(_WS())
+        fl.clients |= {acks, old}
+        for c in (acks, old):
+            await fl.set_want(c, {"cams": {"head": 10}})
+        acks.ack(0)  # it acks (nothing received yet)
+        await push(fl, 5)
+        n_in_flight = MAX_INFLIGHT // len(frame[5:]) + 1
+        assert len(acks.ws.got) == n_in_flight and acks.skipped == 5 - n_in_flight
+        assert len(old.ws.got) == 5  # (never acked: only its socket's buffer counts)
+        acks.ack(acks.bytes_out)  # the page caught up: frames flow again
+        await push(fl, 1)
+        assert len(acks.ws.got) == n_in_flight + 1
+        acks.ack("garbage")  # ignored
+        assert acks.acked == acks.bytes_out - len(frame[5:])
+
+    asyncio.run(go())

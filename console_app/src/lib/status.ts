@@ -5,6 +5,7 @@ import { model } from './conv'
 import { feed } from './feed'
 import { pedalItem } from './pedal'
 import { baseItem } from './base'
+import { hbCause, hbLevel, hbText } from './heartbeat'
 
 export type Item = [name: string, level: Level, text: string]
 export const rank: Record<Level, number> = { ok: 0, warn: 1, bad: 2 }
@@ -12,6 +13,9 @@ export const rank: Record<Level, number> = { ok: 0, warn: 1, bad: 2 }
 export function statusItems(s: State): Item[] {
   const it: Item[] = [], H = s.health, p = H.procs || {}, gate = s.gate, lost = s.lost
   it.push(['Link', lost ? 'bad' : (s.rtt ?? 0) > 150 ? 'warn' : 'ok', lost ? 'lost' : s.rtt == null ? '…' : s.rtt + ' ms'])
+  // the dead-man's worst gap of the last minute, as the robot counted it (heartbeat.ts, r3): seen before START
+  const hb = s.lease?.hb, hl = lost ? 'bad' : hbLevel(hb)
+  it.push(['Heartbeat', hl, lost ? 'no link' : hbText(hb) + (hb && hl !== 'ok' ? ' · ' + hbCause(hb, s.page) : '')])
   it.push(['Motion gate', !gate || gate[0] === 'start' ? 'ok' : gate[0] === 'pause' ? 'warn' : 'bad', !gate ? 'open' : gate[0] + ' · ' + gate[1]])
   const R = H.robot || {}, rh = R.health, pw = R.power
   it.push(['Robot data', R.feed === 'running' ? 'ok' : R.feed === 'down' ? 'bad' : 'warn',
@@ -95,7 +99,8 @@ export function preflight(s: State, mode?: string): Item[] {
 }
 
 export const FIX: Record<string, string> = {
-  'Link': 'Check the ssh tunnel (scripts/console.sh).', 'Motion gate': 'STOPPED: RESET drives the arms to the start pose; then START.',
+  'Link': 'Check the ssh tunnel (scripts/console.sh).',
+  'Heartbeat': 'A gap at the dead-man (0.5 s) stops a run: use Chrome with this tab open, start the heartbeat helper (scripts/console.sh beater), check the Wi-Fi, keep the laptop awake. The control chip (♥) shows where the gap came from.', 'Motion gate': 'STOPPED: RESET drives the arms to the start pose; then START.',
   'Robot data': 'The console restarts the feed by itself; see $ROPLAY_DATA/feed/feed.err.', 'Robot': 'Release the e-stop / clear the error on the robot before START.',
   'Battery': 'Charge before a long session.', 'Base': 'Charger in: unplug it to drive. Task not idle: let the remote / old task end (never loop retries); stuck in 6 (cancelling) or a chassis error / rail off: power-cycle (main switch off ~30 s), see docs/research/base_motion_debug_1208.md.', 'E-stop pedal': 'Pressed: release it (and the arm e-stops) before START. A fault: check the pedal and its cable; until it reads 0 do not rely on it to stop the robot.', 'Start pose': 'Put the arms where they should start and save the pose.', 'Arms at start pose': 'RESET drives them there; START refuses until they are.',
   'Brain': 'Edge-LLM: systemctl --user start roplay-edgellm on the Thor (log /data/roplay/edgellm/serve.log); else pick another brain.', 'TTS': 'Start session starts it; until then the fallback voice speaks.', 'Disk': 'Free space in $ROPLAY_DATA (sessions/, turns/, logs/).',
