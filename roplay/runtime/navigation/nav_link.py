@@ -53,7 +53,7 @@ FRESH_S = 3.0  # s: a status older than this means no lane (the console's NoData
 CMD_MAX_AGE_S = 2.0  # s: a command older than this when the lane reads it is dropped, never run late
 INBOX_KEEP = 8  # commands kept in the inbox (the lane runs every new seq, so a burst within one tick is not lost)
 ACKS_KEEP = 8  # answers kept in the status
-CMDS = ("go_to", "follow", "stop", "teach", "forget")
+CMDS = ("go_to", "follow", "stop", "teach", "forget", "landmark")  # landmark: accept / rename / reject (navigation 3)
 NAME_MAX = 40  # characters of a place's name (as the console's station names)
 
 
@@ -262,6 +262,15 @@ class Lane:
             t.places.forget(p.name)
             self._places_changed()
             return "done", f"forgot the {p.name}"
+        if cmd == "landmark":
+            from roplay.runtime.navigation.landmarks import landmark_cmd
+
+            path = getattr(t.places, "path", None)
+            st, said = landmark_cmd(Path(path).parent.parent if path else None, t.places, str(args.get("op", "")),
+                                    str(args.get("id", "")), (str(args["name"])[:NAME_MAX] if args.get("name") else None))
+            if st == "done":
+                self._places_changed()
+            return st, said
         return "refused", f"unknown command {cmd!r}"
 
     def _places_changed(self) -> None:

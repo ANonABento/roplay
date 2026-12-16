@@ -52,6 +52,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 
+import numpy as np
+
 from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
@@ -84,6 +86,14 @@ OVERSPEED_STOP = 1.25  # x the vendor's own top speed: faster than this is somet
 RESEND_S = 1.0  # s between follow's fallback goals (plan §5: Nav2's follow_point pattern, ~1 Hz)
 STOP_MARGIN = 0.05  # m kept to anything ahead on top of the braking distance (watch.STOP_MARGIN)
 BUDGET_KEEP = 2000  # samples kept per budget
+TURN_SWEEP_R = 0.53  # m: a turn on the spot sweeps the footprint's corners to hypot(0.40, 0.33) = 0.519 m (+1 cm; the
+#                      planner keeps 0.58 where it turns: a wall there with the Mid-360's 2 cm range noise puts < 1 % of
+#                      its points under 0.53 -- at 0.55 enough did to hold every turn by a wall, twin 12-15)
+BACKOFF_SPEED = 0.10  # m/s reversing after a blocked drive (a third of the ceiling: the rear watch's strip is short)
+MIN_BACKOFF = 0.02  # m/s: the slowest reverse command short of stopping
+TURN_GUARD_MIN = math.radians(10)  # rad: a smaller turn left (a heading trim at a table spot) moves a corner < 9 cm: unguarded
+HALT_END, HALT_HOLD = "end", "hold"
+_UNCHECKED = object()  # drive_path's turn guard before its first LiDAR check  # _halt: the velocity loop ends (its result filled) / holds (paused)
 
 SUPERVISED_ENV = "ROPLAY_NAV_SUPERVISED"  # "1": someone at the e-stop; normal_navi (0.7 m/s) allowed under the ceiling
 NAVI_SPEED_WHY = ("go_to drives through the vendor's normal_navi at its own 0.7 m/s (it has no speed input), and our "
@@ -299,6 +309,22 @@ class LidarGuard:
 
     def reset(self) -> None:
         self.watch.reset()
+
+    def turn_blocked(self) -> Optional[float]:
+        """Before a turn on the spot: the distance of the nearest obstacle point inside the footprint's turning circle
+        (TURN_SWEEP_R, outside the footprint itself), or None (room to turn). MIN_POINTS needed, as the watch."""
+        from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS
+
+        t0 = time.perf_counter()
+        pts = self.watch.obstacles(self.scans() or [])
+        self.budget.add("turn_check_ms", (time.perf_counter() - t0) * 1e3)
+        if not len(pts):
+            return None
+        r = np.hypot(pts[:, 0], pts[:, 1])
+        f, b, sd = FOOTPRINT
+        inside = (pts[:, 0] < f) & (pts[:, 0] > -b) & (np.abs(pts[:, 1]) < sd)
+        near = r[(r < TURN_SWEEP_R) & ~inside]
+        return float(np.quantile(near, 0.1)) if len(near) >= MIN_POINTS else None
 
     def check(self, direction: Tuple[float, float], speed: float, remaining: float):
         t0 = time.perf_counter()
@@ -794,24 +820,11 @@ class RealNavDriver:
                 self.budget.add("twist_period_ms", (now - last_tick) * 1e3)
                 last_tick = now
                 self.gate.active(self.who)
-                if (woke or cancel.is_set()) and ctl.state != STOPPED:
-                    link.zero()
-                    res.stop_ms = (time.perf_counter() - t_seen) * 1e3
-                    self.budget.add("stop_to_cancel_ms", res.stop_ms)
-                    ctl.stop("cancelled")
-                    res.brake_m = self._standstill(self._follow_pose() or p)
-                    res.status, res.why, res.pose, res.t = "stopped", "cancelled", self._follow_pose(), now - t0
+                halt = self._halt(cancel, woke, t_seen, link, res, now - t0, self._follow_pose, p, "following")
+                if halt == HALT_END:
+                    ctl.stop(res.why)
                     return res
-                if bad := self.health():
-                    link.zero()
-                    self.gate.stop("base: " + "; ".join(bad))
-                    res.status, res.why, res.fatal = "failed", "robot error while following: " + "; ".join(bad), True
-                    return res
-                if g := self._gate_closed():
-                    link.zero()
-                    if g[0] != "pause":
-                        res.status, res.why = "stopped", f"{g[0]}: {g[1]}"
-                        return res
+                if halt == HALT_HOLD:
                     continue  # paused: zero twist each tick until RESUME (the follow carries on after)
                 t = now - t0
                 p = self._follow_pose()
@@ -838,6 +851,221 @@ class RealNavDriver:
                 if cmd.state == LOST and abs(vx) < 1e-6:
                     res.status, res.why, res.pose, res.t = "failed", LOST_LINE, p, t
                     return res
+        finally:
+            link.close()
+            res.events += [f"watchdog stalls {link.stalls}"]
+            self._end_remote()
+
+    def _halt(self, cancel: threading.Event, woke: bool, t_seen: float, link: "TwistLink", res: NavResult, t: float,
+              where: Callable[[], Optional[Pose]], p_last: Optional[Pose], doing: str) -> Optional[str]:
+        """A velocity-mode tick's stops, shared by follow and drive_path: the stop word / cancel (zero twist, the
+        standstill measured), a robot error (gate STOP, fatal), the gate (STOP ends; PAUSE holds with a zero twist).
+        HALT_END: `res` is filled, return it; HALT_HOLD: paused, next tick; None: go on."""
+        if woke or cancel.is_set():
+            link.zero()
+            res.stop_ms = (time.perf_counter() - t_seen) * 1e3
+            self.budget.add("stop_to_cancel_ms", res.stop_ms)
+            res.brake_m = self._standstill(where() or p_last or (0.0, 0.0, 0.0))
+            res.status, res.why, res.pose, res.t = "stopped", "cancelled", where(), t
+            return HALT_END
+        if bad := self.health():
+            link.zero()
+            self.gate.stop("base: " + "; ".join(bad))
+            res.status, res.why, res.fatal = "failed", f"robot error while {doing}: " + "; ".join(bad), True
+            return HALT_END
+        if g := self._gate_closed():
+            link.zero()
+            if g[0] != "pause":
+                res.status, res.why = "stopped", f"{g[0]}: {g[1]}"
+                return HALT_END
+            return HALT_HOLD
+        return None
+
+    # --- drive a path by velocity (exploration: we own the speed) ------------------------------------------------
+    def drive_path(self, path: Sequence[Tuple[float, float]], cancel: threading.Event, goal_yaw: Optional[float] = None,
+                   abort: Callable[[Pose], Optional[str]] = lambda p: None) -> NavResult:
+        """Drive along a map-frame path (explore.py's plan) in the vendor's smart velocity mode, at our ceiling
+        (`lim.vx`): the same preflight as follow plus a localised map pose, the dead-man and the one-mover lock, the
+        gate / stop word / health every TWIST_DT, the TwistLink watchdog, and our LiDAR watch capping the speed (a hit
+        holds the base; still in the way after WATCH_HOLD_S: blocked). `abort(pose)` -> a reason ends the drive early
+        with status "replan" (the explorer's frontier was seen on the way). A path of one point only turns to
+        `goal_yaw`. No velocity mode: refused (the explorer then uses normal_navi legs when supervised)."""
+        from roplay.runtime.navigation.path_follow import PathFollower
+
+        self.events = []
+        if why := self.preflight(nav=False):
+            self._note(f"refused: {why}")
+            return NavResult("refused", why, self.poses.pose())
+        if why := self.poses.why_not_localised():
+            return NavResult("refused", f"{NOT_LOCALISED} ({why})", None)
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why, self.poses.pose())
+        try:
+            try:
+                self.v.chassis_control(SMART_MODE)
+            except Exception as e:  # noqa: BLE001
+                self._note(f"smart velocity mode refused ({e})")
+                return NavResult("refused", f"no velocity mode: {e}", self.poses.pose())
+            self.mode = "smart"
+            r = self._drive_smart(PathFollower(path, self.lim, goal_yaw), cancel, abort)
+            r.events = list(self.events) + r.events
+            self._note(f"drive_path {r.status}: {r.why}, top speed {r.max_speed:.2f} m/s, {r.t:.1f} s")
+            return r
+        finally:
+            self.mode = None
+            self.v_now = 0.0
+            if took:
+                self.gate.release_motion()
+
+    def back_off(self, dist: float, cancel: threading.Event) -> NavResult:
+        """Reverse `dist` m straight back at BACKOFF_SPEED in velocity mode (after a drive ended blocked with something
+        just ahead: forward is the one way it can't go). Our watch looks backwards; the gate, dead-man and the stop
+        word as drive_path."""
+        self.events = []
+        if why := self.preflight(nav=False):
+            return NavResult("refused", why, self.poses.pose())
+        p0 = self.poses.pose()
+        if p0 is None:
+            return NavResult("refused", NOT_LOCALISED, None)
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why, p0)
+        res = NavResult("failed", "", p0)
+        try:
+            try:
+                self.v.chassis_control(SMART_MODE)
+            except Exception as e:  # noqa: BLE001
+                return NavResult("refused", f"no velocity mode: {e}", p0)
+            self.mode = "smart"
+            link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
+            t0 = self.clock()
+            self.guard.reset()
+            try:
+                while True:
+                    woke = self._wait(cancel, TWIST_DT)
+                    t_seen, now = time.perf_counter(), self.clock()
+                    self.gate.active(self.who)
+                    halt = self._halt(cancel, woke, t_seen, link, res, now - t0, self.poses.pose, p0, "backing off")
+                    if halt == HALT_END:
+                        return res
+                    if halt == HALT_HOLD:
+                        continue
+                    p = self.poses.pose()
+                    if p is None or now - t0 > START_S + dist / BACKOFF_SPEED:
+                        link.zero()
+                        res.status, res.why = "failed", "no pose" if p is None else "too slow backing off"
+                        return res
+                    left = dist - math.dist(p[:2], p0[:2])
+                    if left <= 0.0:
+                        link.zero()
+                        self._standstill(p)
+                        res.status, res.why, res.pose, res.t = "done", f"backed off {dist:.2f} m", self.poses.pose(), now - t0
+                        return res
+                    hit = self.guard.check((-1.0, 0.0), BACKOFF_SPEED, left)
+                    if hit.stop:
+                        link.zero()
+                        res.status, res.why, res.pose = "blocked", "something behind", p
+                        return res
+                    link.send(-min(BACKOFF_SPEED, self.lim.v_for_room(left) + MIN_BACKOFF), 0.0, 0.0)
+            finally:
+                link.close()
+                self._end_remote()
+        finally:
+            self.mode = None
+            self.v_now = 0.0
+            if took:
+                self.gate.release_motion()
+
+    def _drive_smart(self, fol, cancel: threading.Event, abort: Callable[[Pose], Optional[str]]) -> NavResult:
+        t0 = self.clock()
+        p = self.poses.pose()
+        res = NavResult("failed", "", p)
+        link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
+        lost_since: Optional[float] = None
+        held_since: Optional[float] = None
+        tick = 0
+        room = math.inf
+        # a path's fixed allowance: driving it at NAVI_MIN_SPEED, and half a turn on the spot at every corner
+        limit = START_S + fol.length() / NAVI_MIN_SPEED + len(fol.path) * math.pi / self.lim.wz
+        turn_near: Any = _UNCHECKED
+        if self.guard is not None:
+            self.guard.reset()
+        try:
+            while True:
+                woke = self._wait(cancel, TWIST_DT)
+                t_seen = time.perf_counter()
+                now = self.clock()
+                tick += 1
+                self.gate.active(self.who)
+                if now - t0 > limit:
+                    link.zero()
+                    res.brake_m = self._standstill(p or (0.0, 0.0, 0.0))
+                    res.status, res.why, res.pose, res.t = "failed", f"not at the path's end after {limit:.0f} s", \
+                        self.poses.pose(), now - t0
+                    return res
+                halt = self._halt(cancel, woke, t_seen, link, res, now - t0, self.poses.pose, p, "driving")
+                if halt == HALT_END:
+                    return res
+                if halt == HALT_HOLD:
+                    continue
+                if why_lost := self.poses.why_not_localised():
+                    link.zero()
+                    lost_since = lost_since if lost_since is not None else now
+                    if now - lost_since >= LOC_LOST_S:
+                        res.brake_m = self._standstill(p or (0.0, 0.0, 0.0))
+                        res.status, res.why, res.t = "failed", f"lost localisation while driving: {why_lost}", now - t0
+                        return res
+                    continue
+                lost_since = None
+                p = self.poses.pose()
+                if (why := abort(p)) is not None:
+                    link.zero()
+                    res.brake_m = self._standstill(p)
+                    res.status, res.why, res.pose, res.t = "replan", why, self.poses.pose(), now - t0
+                    return res
+                cmd = fol.step(p, room)
+                if cmd.done:
+                    link.zero()
+                    self._standstill(p)
+                    res.pose, res.t = self.poses.pose(), self.clock() - t0
+                    res.status, res.why = "done", "at the path's end"
+                    return res
+                vx = cmd.vx
+                if tick % WATCH_EVERY == 0 or vx > 0:
+                    hit = self.guard.check((1.0, 0.0), max(vx, self.v_now), fol.straight_left(p[0], p[1])) \
+                        if vx > 0 else None
+                    room = hit.distance if hit is not None and hit.distance is not None else math.inf
+                    if hit is not None and hit.stop:
+                        vx = 0.0
+                        held_since = held_since if held_since is not None else now
+                        if now - held_since >= WATCH_HOLD_S:
+                            link.zero()
+                            res.brake_m = self._standstill(p)
+                            res.status, res.why, res.pose, res.t = \
+                                "blocked", f"something stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
+                                self.poses.pose(), now - t0
+                            return res
+                    elif vx > 0:
+                        held_since = None
+                if vx == 0.0 and abs(cmd.turn) > TURN_GUARD_MIN:  # turning on the spot: room for the corners?
+                    if tick % WATCH_EVERY == 0 or turn_near is _UNCHECKED:  # (the LiDAR's rate; kept between checks)
+                        turn_near = self.guard.turn_blocked()
+                    near = turn_near
+                    if near is not None:
+                        held_since = held_since if held_since is not None else now
+                        link.zero()
+                        if now - held_since >= WATCH_HOLD_S:
+                            res.status, res.why, res.pose, res.t = \
+                                "blocked", f"no room to turn: something {near:.2f} m from the base's centre", \
+                                self.poses.pose(), now - t0
+                            return res
+                        continue
+                    held_since = None
+                vx = min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT)
+                link.send(vx, 0.0, cmd.wz)
+                self.v_now = vx
+                res.max_speed = max(res.max_speed, self.poses.speed())
         finally:
             link.close()
             res.events += [f"watchdog stalls {link.stalls}"]

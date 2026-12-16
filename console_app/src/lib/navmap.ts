@@ -17,7 +17,16 @@ export interface NavMsg {
   job?: string | null; since?: number | null; target?: { name: string; pose: Pose } | null; start_dist?: number | null
   last?: NavLast | null; can_follow?: boolean; places: NavPlace[]
   setting?: string; session_scenario?: string | null; session_arm?: string | null
+  landmarks?: NavLandmark[]; items?: NavItem[]
 }
+/** A place the robot suggests from what it saw (navigation 3, landmarks.py LandmarkStore): never a drive target until
+    accepted. Its footprint (x, y, yaw, depth along yaw, length), the spot it would stand at, the looks for / against. */
+export interface NavLandmark {
+  id: string; label: string; name: string; status: 'suggested' | 'accepted' | 'rejected' | string
+  x: number; y: number; yaw: number; depth: number; length: number; stand: Pose; hits: number; misses: number
+}
+/** Where a thing was last seen (object_memory.py layer): confidence now (it decays), its age, the place by it. */
+export interface NavItem { label: string; x: number; y: number; z: number; age_s: number; conf: number; place?: string | null }
 export interface NavTable { name: string; pose: Pose; depth: number; length: number; shelf: boolean }
 /** GET /nav/map: the venue the places are drawn on. */
 export interface NavMap { map_id: string; source: string; size: [number, number]; bounds: [number, number, number, number]; home: Pose; standoff: number; tables: NavTable[]; bin: { pose: Pose; size: [number, number] }; stations: NavPlace[]; error?: string }
@@ -114,4 +123,18 @@ export function pushTrail(tr: [number, number][], p: Pose | undefined): [number,
   const l = tr[tr.length - 1]
   if (!l || Math.hypot(l[0] - p[0], l[1] - p[1]) >= TRAIL_STEP_M) { tr.push([p[0], p[1]]); if (tr.length > TRAIL_MAX) tr.shift() }
   return tr
+}
+
+/* ---- navigation 3: suggested places and last-seen items */
+export const ITEM_MIN_ALPHA = 0.25  // the faintest an item is drawn (its confidence near the memory's forget level)
+/** The suggestions still waiting for an answer, the best supported first. */
+export function suggested(nav: NavMsg | null): NavLandmark[] {
+  return (nav?.landmarks || []).filter(l => l.status === 'suggested').sort((a, b) => b.hits - a.hits || a.name.localeCompare(b.name))
+}
+/** How strongly an item is drawn: its confidence, never fainter than ITEM_MIN_ALPHA. */
+export const itemAlpha = (conf: number) => Math.max(ITEM_MIN_ALPHA, Math.min(1, conf))
+/** "12 s" / "4 min" / "2 h": an item's age as said on the map. */
+export function ageWord(s: number): string {
+  if (!isFinite(s) || s < 0) return '?'
+  return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`
 }

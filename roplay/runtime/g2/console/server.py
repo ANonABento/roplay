@@ -2265,7 +2265,8 @@ class Console:
             return await skillview.edit_cmd(self, ws, m)
         if cmd == "drive":
             return await self.drive(ws, m)
-        if cmd in ("nav_go", "nav_follow", "nav_stop", "place_teach", "place_forget") and self.navdesk is not None:
+        if cmd in ("nav_go", "nav_follow", "nav_stop", "place_teach", "place_forget", "landmark_accept",
+                   "landmark_rename", "landmark_reject") and self.navdesk is not None:  # (landmark_*: navigation 3)
             return await self.navdesk.command(ws, m)  # Places / the nav task (navdesk.py): the base via the nav lane
         if cmd in ("factory_run", "factory_cancel"):  # factory jobs on this machine (factorydesk.py): never the robot, never the Thor
             return await self.factorydesk.command(ws, m)

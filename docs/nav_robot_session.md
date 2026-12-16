@@ -28,10 +28,25 @@ failure and do what its row says. Every stage was rehearsed against the fake ven
 | 8 | `track --secs 120` (N6; test 8) | base still. The user walks 1-4 m around; someone crosses once; stop on taped ranges when asked | person kept ≥ 90 % of frames; range within 10 cm at the tapes | lost or switched: send `summary.json` (rows). Range off: the head depth scale / LiDAR extrinsics |
 | 9 | `follow --secs 60` (N8; tests 9-10) | open space: "follow me", walk 5 m, turn, stop; type `stop`. Then once more with a crossing person and a box | stopped by `stop`; zero twist ≤ 50 ms; never over 0.3 m/s; closest ≥ 1.15 m; holds 1.0-1.6 m when the user stands | too close: stop; send it. Lost often: the head isn't turned while following (the base turns instead); tell us |
 
+**Navigation 3 rows (12-15): explore, landmarks, find.** After rows 0-2 and 6-7 pass (velocity mode accepted, our
+watch stops it). Every motion here is real_nav's velocity mode at **0.3 m/s** (the ceiling holds: no supervised flag
+needed), under the same dead-man, PAUSE / STOP, charger, carry-pose and LiDAR-watch rules. Twin first: every row's
+logic passed in the two-room MuJoCo house (`explore_twin`, `landmarks_twin`, `find_twin`; results/nav_twin/*.json).
+
+| # | stage | do | pass bar | on failure |
+|---|---|---|---|---|
+| E1 | `explore --yes --bound 5 --budget 600` | **user's OK first: this replaces the current map.** Robot on the home tape, room cleared of people and loose cables, e-stop in hand. It maps, picks frontiers by itself, drives to them, comes home and saves | slam_state 1 then 2; ends "done" (no frontier) or "budget"; home ≤ 10 cm; plan ms p95 ≤ 50; integrate ms p95 ≤ 10; a new map id; 0 touches (watch it) | velocity mode refused **while mapping**: tell us (the explorer can drive `normal_navi` legs supervised instead: a code switch). Home off: relocalise is next anyway; write down `home_off_m`. A touch: STOP, send `summary.json` (its `grid` and `events`). `vendor_grid_while_mapping` in the summary: tells us whether the GDK hands out its live map (null: ours is used, as in the twin) |
+| E2 | `reloc --tries 3` on the new map | as row 2, on E1's map | 3/3 as row 2 | as row 2 |
+| L1 | `look --secs 60` | step-pad the base round the room: tables, a shelf, a counter, a bin, a door in view. It looks through the head feed with SAM 3's text head (11 words: 6 landmarks, 5 items) | look p95 ≤ 2.5 s; GPU share at one look per 1.5 m at 0.3 m/s ≤ 0.25; ≥ 1 landmark suggested, the operator says which are right | over 2.5 s or the share over 0.25: send `summary.json` (`look_ms`): we cut the words per look (`detect.budget_words`) or look every 2.5 m. Wrong suggestions: the summary's `suggestions` with hits / misses |
+| L2 | the session with `ROPLAY_NAV=1 ROPLAY_NAV_REAL=1`, Places page | the console's Places → **Suggested places**: rename / ✓ accept / × reject what L1 and E1 suggested | an accepted one shows as places (its 4 spots for a table); go_to drives to it (supervised: row 4); a rejected one never comes back | not listed: the session's map folder (`$ROPLAY_DATA/robot/maps/<id>/landmarks.json`) |
+| F1 | the session with also `ROPLAY_NAV_FIND=1` | put a soda can on an accepted table. Say "find the soda can"; then "where is the soda can?" (memory); move it to another table and ask again; hide it and answer "on the counter" when asked | found and said in ≤ 60 s from the first word; the second ask answered from memory in ≤ 5 s; the moved can found; the answer remembered (`objects.json` usually_at) | not found where it stood: the look's distance (find.LOOK_BACK_M) or pitch (PLACE_PITCH); send the log lines `[voice] find` |
+
 **Then the voice session** (test 11):
 - Start it with `ROPLAY_NAV=1 ROPLAY_NAV_REAL=1`.
 - Until N4 passes, also set `ROPLAY_NAV_SUPERVISED=1`: the same 0.7 m/s caveat as step 4.
 - After step 9, also set `ROPLAY_NAV_FOLLOW=1`.
+- After F1, also set `ROPLAY_NAV_FIND=1` ("find the mug", "pass me the soda can" in demo 2's flow: find, then go_to,
+  fetch, hand over).
 - Try: "go to the drink shelf" … "stop"; "remember this as the window"; "follow me" … "stop".
 - The console's Places page drives the same lane: hold-to-go, Follow me, Stop base, and the robot's map with its pose. Reload the page once the session runs, so it fetches the robot's map.
 - The arms refuse to move while the base has a job.

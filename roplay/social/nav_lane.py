@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from typing import Dict, Optional
 
 from roplay.runtime.navigation import nav_link
@@ -73,6 +74,7 @@ def twin_driver(cfg: Dict, venue=None, pose=None):
 REAL_ENV = "ROPLAY_NAV_REAL"  # "1": the real arm's session offers the robot's base driver (real_nav)
 DRIVER_ENV = "ROPLAY_NAV_DRIVER"  # "fake": the twin lane drives real_nav on the fake vendor GDK (twin proof)
 FOLLOW_ENV = "ROPLAY_NAV_FOLLOW"  # "1": follow on the robot (head feed + LiDAR person tracker; runbook N6 / N8)
+FIND_ENV = "ROPLAY_NAV_FIND"  # "1": find(object, where) (navigation 3: object memory + head looks; runbook F1-F3)
 
 
 def _env_on(name: str) -> bool:
@@ -127,9 +129,56 @@ def fake_robot_driver(cfg: Dict, venue):
     return d
 
 
-def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -> Optional[NavTools]:
+def robot_finder(session, driver, places: PlaceMap):
+    """find on the robot: the map's object memory ($ROPLAY_DATA/robot/maps/<map id>/objects.json), looks through the
+    head feed (robot_eyes.FrameView) with SAM 3's text head (detect.Sam3Detector), drives by the driver's go_to (the
+    vendor's normal_navi under real_nav: supervised at the ceiling, nav2 decision 1). The head isn't turned by find yet
+    (no head owner in this lane: looks at other yaws are skipped and the base turns instead)."""
+    from roplay.runtime.g2.head_feed import real_feed
+    from roplay.runtime.navigation import real_nav
+    from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Sam3Detector
+    from roplay.runtime.navigation.find import Finder
+    from roplay.runtime.navigation.landmarks import LandmarkRig
+    from roplay.runtime.navigation.object_memory import ObjectMemory
+    from roplay.runtime.navigation.robot_eyes import head_grab
+
+    feed = real_feed(session.robot)
+
+    def frames():
+        got = feed.frames()
+        dp = feed.depth()
+        return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
+    memory = ObjectMemory(places.map_id, real_nav.maps_root())  # (wall-clock stamps: kept across sessions)
+    rig = LandmarkRig(head_grab(frames, driver.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
+                      clock=time.time)
+
+    def goto(pose, cancel):
+        return driver.go_to(pose, cancel).status
+
+    def turn(yaw, cancel):
+        p = driver.pose()
+        return driver.go_to((p[0], p[1], yaw), cancel).status
+    return Finder(memory, places, goto, rig.look_now, driver.pose, ask=None, turn=turn, clock=time.time,
+                  log=lambda s: log.info("[voice] find    %s", s))
+
+
+def make_finder(session, driver, places: PlaceMap):
+    """The Finder for this session's driver, or None (with the reason logged): the robot's (real_nav), else none (the
+    twin lane's kinematic base has no camera model; the house twin's find runs in find_twin)."""
+    if getattr(driver, "kind", "twin") == "robot" and session.real:
+        try:
+            return robot_finder(session, driver, places)
+        except Exception as e:  # noqa: BLE001 -- go_to and the rest still offered
+            log.warning("[voice] social  nav: find not offered: %s: %s", type(e).__name__, e)
+            return None
+    log.info("[voice] social  nav: find not offered: this lane's driver has no eyes (twin bench: find_twin)")
+    return None
+
+
+def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None, finder=None) -> Optional[NavTools]:
     """Offer the nav tools in this session (None: off, or no driver for this arm). `driver` / `places`: given
-    (tests), else the robot's (real arm, $ROPLAY_NAV_REAL=1) or the twin's on the configured venue."""
+    (tests), else the robot's (real arm, $ROPLAY_NAV_REAL=1) or the twin's on the configured venue. `finder`: given
+    (tests), else made when $ROPLAY_NAV_FIND=1 (`make_finder`); find is offered only with one."""
     if not nav_on(cfg):
         return None
     n = cfg["nav"]
@@ -156,7 +205,9 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -
     if link and getattr(driver, "kind", "twin") != "robot":  # taught places persist under the console's data
         nav_link.load_taught(places, os.environ.get(nav_link.PLACES_ENV))
     brain = session.brain
-    tools = NavTools(places, driver, on_done=brain.say_aside)
+    if finder is None and _env_on(FIND_ENV):
+        finder = make_finder(session, driver, places)
+    tools = NavTools(places, driver, on_done=brain.say_aside, finder=finder)
     wire(brain, tools, cfg)
     if link:
         session.nav_link = nav_link.start_for(tools, places.map_id, on_places=lambda: refresh_specs(brain, tools),
@@ -180,7 +231,9 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None) -
                           "speed": {"vx": lim.vx, "wz": lim.wz} if lim is not None else None, "places": places.names()}
     if getattr(driver, "kind", "") == "robot" and session.real:  # arms and wheels take turns (RealG2._need_motion)
         session.robot.base_busy = tools.job
-    log.info("[voice] social  nav: go_to / follow / remember_place offered; places: %s", ", ".join(places.names()))
+    session.out["nav"]["find"] = finder is not None
+    log.info("[voice] social  nav: go_to / follow / remember_place%s offered; places: %s",
+             " / find" if finder is not None else "", ", ".join(places.names()))
     return tools
 
 
@@ -188,7 +241,7 @@ def refresh_specs(brain, tools: NavTools) -> None:
     """A place taught or forgotten from the console: go_to's description lists the known places again (the enum
     itself is read live: SocialToolBox.choices)."""
     tb = brain.tb
-    new = nav_specs(tools.places)
+    new = nav_specs(tools.places, tools.finder is not None)
     tb.specs.update({k: v for k, v in new.items() if k in tb.specs})
     tb.offered.update({k: v for k, v in new.items() if k in tb.offered})
 
@@ -197,7 +250,7 @@ def wire(brain, tools: NavTools, cfg: Dict) -> None:
     """The brain side alone (no session): the specs, the dispatch, the barge-in's job and stop, the prompt line."""
     tb = brain.tb
     tb.nav = tools
-    specs = nav_specs(tools.places)
+    specs = nav_specs(tools.places, getattr(tools, "finder", None) is not None)
     tb.offered.update(specs)
     tb.specs.update(specs)
     brain.nav = tools

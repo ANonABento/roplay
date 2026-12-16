@@ -76,7 +76,7 @@ class SocialToolBox(ToolBox):
         """A call outside the skill set is refused, said to the brain and logged as a refusal the console shows
         (`[voice] skillset {...}`); a nav tool goes to NavTools (names matched loosely there, never guessed); everything
         else as before."""
-        from roplay.runtime.navigation.nav_tools import NAV_TOOLS, nav_specs
+        from roplay.runtime.navigation.nav_tools import FIND_TOOL, NAV_TOOLS, nav_specs
 
         if self.skill_set is not None and name in self.offered:
             r = self.skill_set.refuses(name, args)
@@ -88,11 +88,12 @@ class SocialToolBox(ToolBox):
                                                                "persona": self.skill_set.persona,
                                                                "scenario": self.skill_set.scenario}))
                 return self._refuse(name, args, f"{r['why']}." + (f" Choose: {choose}." if choose else ""))
-        if self.nav is None or name not in NAV_TOOLS or name not in self.specs:
+        if self.nav is None or name not in NAV_TOOLS + (FIND_TOOL,) or name not in self.specs:  # (find: when offered)
             return super()._call(name, args)
         r = self.nav.call(name, args)
         if name == "remember_place" and r.status == "done":  # a new name joins go_to's enum and description
-            self.specs.update({k: v for k, v in nav_specs(self.nav.places).items() if k in self.specs})
+            self.specs.update({k: v for k, v in nav_specs(self.nav.places, getattr(self.nav, "finder", None) is not None).items()
+                               if k in self.specs})
         return r
 
 
