@@ -2,8 +2,9 @@
    the step pad kept). One page for where the robot can go:
    - the map (NavMap): the twin venue until relocalisation is checked on the robot (Q34), the places, the base and its
      job; a click selects a place, a click on the floor (drag to aim) starts a new one;
-   - Now: the base's job, how far, Stop base, Follow me (hold);
-   - Places: each with its kind and distance; the page's one primary: Hold to go to the selected place (a 1 s hold, then
+   - Now: the base's job, where it stands (x, y in m, heading in deg), how far, Stop base, Follow me (hold);
+   - Places: each with its kind, its stand-off when it has one (nav4: read tolerantly, navmap placeSpots) and its
+     distance from the base; the page's one primary: Hold to go to the selected place (a 1 s hold, then
      one command the robot checks: navdesk.py; greyed with why first: navmap.ts goBlock); forget a taught place;
    - Teach: the clicked point, named; or where the base stands now (while a nav session runs);
    - Step pad: the real base's manual steps and the LiDAR map (the Navigation pane's, unchanged), opened on demand so
@@ -16,7 +17,7 @@ import { useEffect, useState } from 'react'
 import { send, linkLost } from '../../lib/link'
 import { prefs, useStore } from '../../lib/store'
 import { onKey } from '../../lib/safety'
-import { goBlock, jobLabel, laneState, nameBlock, progress, suggested, PLACE_NAME_MAX, type NavLandmark, type NavPlace } from '../../lib/navmap'
+import { goBlock, jobLabel, laneState, nameBlock, placeSpots, poseWords, progress, suggested, PLACE_NAME_MAX, type NavLandmark, type NavPlace } from '../../lib/navmap'
 import { HoldButton } from '../../ui/HoldButton'
 import { useTick } from '../../ui/util'
 import { NavMap, useNavMap, type Draft } from './NavMap'
@@ -75,6 +76,7 @@ function Now() {
   return <section className="pl-card" aria-label="The base now">
     <h3 className="pl-h">Now<small>{nav?.live ? `${nav.driver || 'twin'} base · ${nav.map_id}` : laneState(nav).why}</small></h3>
     <div className="pl-row"><span className="pl-k">job</span><span className="pl-v" data-job={nav?.job || ''}>{nav?.live ? jobLabel(nav.job) : '—'}</span></div>
+    <div className="pl-row"><span className="pl-k">pose</span><span className="pl-v" data-pose title="Where the base stands on this map (the map frame: metres, heading in degrees)">{nav?.live && nav.pose ? poseWords(nav.pose) : '—'}</span></div>
     {p && <>
       {p.frac != null && <div className="pl-prog" title="Share of the way done, from where it began"><i style={{ width: `${p.frac * 100}%` }} /></div>}
       <div className="pl-row"><span className="pl-k">progress</span><span className="pl-v">{p.dist != null ? `${p.dist.toFixed(2)} m to go` : 'no target'}{p.speed != null ? ` · ${p.speed.toFixed(2)} m/s` : ''}{nav?.lim ? ` (cap ${nav.lim.vx} m/s)` : ''}{p.secs != null ? ` · ${p.secs.toFixed(0)} s` : ''}</span></div>
@@ -91,13 +93,13 @@ function Now() {
 function PlaceList({ places, sel, setSel, gateBlock }: { places: NavPlace[]; sel: string | null; setSel: (n: string | null) => void; gateBlock: string | null }) {
   const nav = useStore(s => s.nav)
   const pose = nav?.live ? nav.pose : undefined
-  const dist = (p: NavPlace) => pose ? Math.hypot(p.pose[0] - pose[0], p.pose[1] - pose[1]) : null
+  const dist = (p: NavPlace) => { const f = placeSpots(p).final; return pose ? Math.hypot(f[0] - pose[0], f[1] - pose[1]) : null }
   return <section className="pl-card pl-list" aria-label="Places">
-    <h3 className="pl-h">Places<small>{places.length} on this map · click one here or on the map</small></h3>
+    <h3 className="pl-h">Places<small>{places.length} on this map · distance from the base · click one here or on the map</small></h3>
     <div className="pl-rows" role="listbox" aria-label="Places">
-      {places.map(p => { const d = dist(p); return <div key={p.name} role="option" aria-selected={p.name === sel} className={'pl-place' + (p.name === sel ? ' on' : '')} data-place={p.name} onClick={() => setSel(p.name === sel ? null : p.name)}
-        title={`${p.kind} · x ${p.pose[0].toFixed(2)} y ${p.pose[1].toFixed(2)} m, facing ${deg(p.pose[2])} deg${p.aliases?.length ? ' · also: ' + p.aliases.join(', ') : ''}`}>
-        <b>{p.name}</b><span className="pl-kind">{p.kind}</span><span className="pl-d">{d != null ? `${d.toFixed(1)} m` : ''}</span>
+      {places.map(p => { const d = dist(p), sp = placeSpots(p); return <div key={p.name} role="option" aria-selected={p.name === sel} className={'pl-place' + (p.name === sel ? ' on' : '')} data-place={p.name} onClick={() => setSel(p.name === sel ? null : p.name)}
+        title={`${p.kind} · ${poseWords(sp.final)}${sp.standoff ? ` · the planner stops ${sp.gap_m!.toFixed(2)} m short (${poseWords(sp.standoff)}), the dock finishes` : ''}${p.aliases?.length ? ' · also: ' + p.aliases.join(', ') : ''}`}>
+        <b>{p.name}{sp.standoff && <small className="pl-so" data-standoff={sp.gap_m!.toFixed(2)}> · stand-off {sp.gap_m!.toFixed(1)} m</small>}</b><span className="pl-kind">{p.kind}</span><span className="pl-d">{d != null ? `${d.toFixed(1)} m` : ''}</span>
         {p.kind !== 'station' && <button className="pl-x" aria-label={'Forget ' + p.name} title="Forget this place (venue stations stay)" onClick={e => { e.stopPropagation(); send({ cmd: 'place_forget', name: p.name }) }}>×</button>}
       </div> })}
     </div>

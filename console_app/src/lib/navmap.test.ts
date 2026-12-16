@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ageWord, aimYaw, fit, goBlock, itemAlpha, ITEM_MIN_ALPHA, suggested, inBounds, jobLabel, laneState, nameBlock, normalise, progress, pushTrail, rectCorners, toMap, toPx, TRAIL_MAX, yawPx, type NavMsg } from './navmap'
+import { ageWord, aimYaw, asPose, placeSpots, poseWords, fit, goBlock, itemAlpha, ITEM_MIN_ALPHA, suggested, inBounds, jobLabel, laneState, nameBlock, normalise, progress, pushTrail, rectCorners, toMap, toPx, TRAIL_MAX, yawPx, type NavMsg } from './navmap'
 
 const B: [number, number, number, number] = [-1.5, -1.5, 1.5, 1.5]
 const live = (x: Partial<NavMsg> = {}): NavMsg => ({ live: true, age_s: 0.1, places: [{ name: 'shelf', pose: [-0.5, 0.9, 1.57], kind: 'station' }], can_follow: false, ...x })
@@ -102,5 +102,23 @@ describe('navigation 3: suggestions and items', () => {
     expect(ageWord(600)).toBe('10 min')
     expect(ageWord(7200)).toBe('2 h')
     expect(ageWord(-1)).toBe('?')
+  })
+})
+
+describe('nav4: stand-off and final spots, read tolerantly', () => {
+  it('reads [x, y, yaw] and {x, y, yaw} under any of the names, else none', () => {
+    expect(asPose([1, 2, 0.5])).toEqual([1, 2, 0.5])
+    expect(asPose({ x: 1, y: 2 })).toEqual([1, 2, 0])
+    expect(asPose({ pose: [1, 2, 3] })).toEqual([1, 2, 3])
+    expect(asPose('near the table')).toBeNull(); expect(asPose([1, 'a'])).toBeNull(); expect(asPose(null)).toBeNull()
+    const p = { name: 'table', pose: [1, 0, 0] as [number, number, number], kind: 'table' }
+    expect(placeSpots(p)).toEqual({ final: [1, 0, 0], standoff: null, gap_m: null })  // today's places: no stand-off
+    const a = placeSpots({ ...p, standoff: [0.4, 0, 0], final: { x: 1, y: 0, yaw: 0 } })
+    expect(a.standoff).toEqual([0.4, 0, 0]); expect(a.final).toEqual([1, 0, 0]); expect(a.gap_m).toBeCloseTo(0.6)
+    expect(placeSpots({ ...p, approach: [0.5, 0, 0] }).gap_m).toBeCloseTo(0.5)  // another name, the pose as final
+    expect(placeSpots({ ...p, stand_off: [1.01, 0, 0] }).standoff).toBeNull()  // the same spot: not drawn twice
+  })
+  it('says a pose with units', () => {
+    expect(poseWords([1.234, -0.4, Math.PI / 2])).toBe('x 1.23 m · y -0.40 m · facing 90°')
   })
 })
