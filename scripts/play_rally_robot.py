@@ -37,6 +37,11 @@ G2 = ROOT / "roplay" / "runtime" / "g2"
 EXTRINSICS_FILE = ROOT / "data" / "robot" / "g2_2026-11-28" / "sensor_extrinsics.json"
 STEREO_KEYS = ("kHeadLeftStereoToHeadLink3", "kHeadRightStereoToHeadLink3", "kHeadLeftStereoToHeadRightStereo")
 SAFE_ABORTS = ("voice_stop_word", "person_in_reach", "person_near")  # a point called off on purpose, not a fault
+# 12-16: on the robot the ball tracker and the person watch run in their own processes (roplay.rally.sense_procs: no
+# GIL shared with the control loop or each other; small results over a pipe). ROPLAY_SENSE_PROCS=0: the 12-15 threads
+SENSE_PROCS = os.environ.get("ROPLAY_SENSE_PROCS", "1") != "0"
+STEREO_DECODE_THREADS = 2  # the pair's two JPEGs decode at once (StereoTracker decode_threads; Mac replay of the 12-15
+#                            recording: tracker p50 20 -> 10 ms, p90 30 -> 18 ms, the same CPU)
 # a person-watch source older than its keep_s = a stop. None: each source's own, from its measured timing
 # (roplay.rally.watch_timing: latency + period + processing; 12-15 real: head depth 0.16 s, LiDAR 0.35 s), and every
 # point pays for its age in distance (v_h x age). Was a flat 0.5 s (0.2 s planned for the rally: the LiDAR can't meet
@@ -221,8 +226,16 @@ class Rig:
             eyes.tracker.set_head(head_pose_table(joints, table))  # the calibrated table, as on the robot
             self.tw.tracker = eyes
             return eyes, _TwinStereoSource(eyes)
+        if SENSE_PROCS:  # its own process, opening its own GDK camera (roplay.rally.sense_procs)
+            from roplay.rally.sense_procs import TrackerProc
+
+            tp = TrackerProc({"calib": calib, "T_head": head_pose_table(joints, table).tolist(),
+                              "source": "roplay.rally.sense_procs:gdk_stereo",
+                              "source_kw": {"record_dir": str(record_dir) if record_dir else None},
+                              "tracker_kw": {"decode_threads": STEREO_DECODE_THREADS}}, now=lambda: self.now())
+            return tp, tp  # the tracker (poll, seen, proc_ms) and the source (start, stop, pairs, unpaired, errors)
         rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
-        tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0)
+        tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0, decode_threads=STEREO_DECODE_THREADS)
         from roplay.rally.stereo_robot import GdkStereoSource
 
         return tracker, GdkStereoSource(tracker, now=self.now, gdk=self.g, record_dir=str(record_dir) if record_dir else None)
@@ -311,18 +324,15 @@ def geometry(joints: dict, table):
 
 def paddle_at(kin, table):
     """joints -> (blade centre, blade rotation) in the table frame, or (None, None) without the arm's joints."""
-    def f(j):
-        try:
-            p, R = kin.fk({n: j[n] for n in kin.joints})
-        except KeyError:
-            return None, None
-        return table.to_table(p), table.rot_to_table(R)
-    return f
+    from roplay.rally.robot_rig import paddle_at as at
+
+    return at(kin, table)
 
 
 def blade_from(kin, table, joints_fn):
-    at = paddle_at(kin, table)
-    return lambda: at(joints_fn())
+    from roplay.rally.robot_rig import blade_from as bf
+
+    return bf(kin, table, joints_fn)
 
 
 CAPTURE_MSG = ("empty-scene capture ({secs:.0f} s): everyone at least 2 m from the robot, nothing moving near it, "
@@ -333,23 +343,37 @@ def person_watch(rig: Rig, gate, table, kin, joints_fn, lines: "dict | None" = N
     """The person watch and its thread, after the empty-scene step (roplay.rally.scene_mask): a short capture with
     nobody near learns the still clutter near the arm (the table's end frame, a cable) so it isn't read as a person.
     lines: gets the `scene_mask` pass line. Refused -> no mask (the clutter then reads as a person: no motion)."""
-    from roplay.rally.head_depth import PersonWatch
-    from roplay.rally.robot_rig import CAPTURE_S, SenseLoop, capture_scene_mask
+    from roplay.rally.robot_rig import CAPTURE_S
 
-    from roplay.rally.head_depth import _robot
-
-    _robot().self_filter  # built once (~10 s): before the thread, or the watch reads silent meanwhile (= stop)
-    watch = PersonWatch(gate.shoulder_table, table, keep_s=WATCH_KEEP_S, sources=("head_depth", "lidar_front", "lidar_rear"))
+    sources = ("head_depth", "lidar_front", "lidar_rear")
     secs = (0.0 if rig.twin_mode else CAPTURE_S) if capture_s is None else capture_s  # the twin: the minimum frames
     print("  " + CAPTURE_MSG.format(secs=max(secs, 1.0)), flush=True)
     t0 = time.perf_counter()
-    ok, why = capture_scene_mask(rig.sensors, watch, paddle_at(kin, table), rig.now, rig.wait, secs=secs)
+    if not rig.twin_mode and SENSE_PROCS:
+        # 12-16: its own process with its own GDK senses and paddle kinematics (the same measured joints the threads
+        # read on the robot); fails closed if it dies or goes silent (roplay.rally.sense_procs.WatchProc). The child
+        # learns the empty-scene mask from its own frames before it reports ready (spec capture_s)
+        from roplay.rally.sense_procs import WatchProc
+
+        wp = WatchProc({"sensors": "roplay.rally.sense_procs:gdk_sensors", "table": (table.R.tolist(), table.t.tolist()),
+                        "keep_s": WATCH_KEEP_S, "sources": list(sources), "capture_s": secs},
+                       gate.shoulder_table, now=lambda: rig.now())
+        wp.start()
+        watch = sense = wp  # PersonWatch's interface and SenseLoop's
+        ok, why = wp.scene_mask if wp.scene_mask is not None else (False, "the watch process sent no capture verdict")
+    else:
+        from roplay.rally.head_depth import PersonWatch, _robot
+        from roplay.rally.robot_rig import SenseLoop, capture_scene_mask
+
+        _robot().self_filter  # built once (~10 s): before the thread, or the watch reads silent meanwhile (= stop)
+        watch = PersonWatch(gate.shoulder_table, table, keep_s=WATCH_KEEP_S, sources=sources)
+        ok, why = capture_scene_mask(rig.sensors, watch, paddle_at(kin, table), rig.now, rig.wait, secs=secs)
+        sense = SenseLoop(rig.sensors, watch, blade_from(kin, table, joints_fn), paddle_at=paddle_at(kin, table))
     print(f"  scene mask: {'OK' if ok else 'REFUSED'}: {why} ({time.perf_counter() - t0:.1f} s)", flush=True)
     if lines is not None:
         lines["scene_mask"] = line(why, "the still scene learned with nobody near (refused if something moves, or if it "
                                         "would hide > 2 % of the stop sphere)", ok)
-    sense = SenseLoop(rig.sensors, watch, blade_from(kin, table, joints_fn), paddle_at=paddle_at(kin, table))
-    if not rig.twin_mode:
+    if not rig.twin_mode and sense is not watch:
         sense.start()
     return watch, sense
 
@@ -652,6 +676,103 @@ def cmd_sensors(a) -> int:
         lines["stereo_errors"] = line(src.errors[:3], "none", False)
     return report(d, lines, {"stamp_clock": src.clock.domain, "sense_errors": sense.errors[:10], "head_joints":
                              {k: v for k, v in joints.items() if "_head_" in k}})
+
+
+# --- 12-16: the CPU budget (everything at once, no motion) ----------------------------------------------------
+def cmd_budget(a) -> int:
+    """Tracker + watch processes on the real sensors, the planner pool running recorded plan jobs back to back, and a
+    100 Hz control-loop stand-in, all at once; per-process CPU, cores 11-13 and the vendor's processes on them, and the
+    timings against roplay.rally.budget.BARS. One window per --plan-procs count. No motion; the gate isn't touched.
+    --replay-watch / --replay-stereo (the Mac): the 12-15 recordings in place of the GDK."""
+    from roplay.rally import budget as B
+    from roplay.rally.geometry import TableFrame
+    from roplay.rally.robot_rig import head_pose_table, paddle_geometry
+    from roplay.rally.sense_procs import TrackerProc, WatchProc, measure_pipe
+
+    d = out_dir("budget")
+    replay = bool(a.replay_watch or a.replay_stereo)
+    if replay:
+        meta = json.loads((Path(a.replay_watch) / "meta.json").read_text())
+        table, joints = TableFrame(np.array(meta["table_R"]), np.array(meta["table_t"])), meta["joints"]
+        from roplay.rally.stereo_sim import SIM_K
+
+        calib = {"intrinsics": {"left": SIM_K, "right": SIM_K}, "extrinsics": json.loads(EXTRINSICS_FILE.read_text())}
+        t0 = time.monotonic()
+        now = lambda: time.monotonic() - t0  # noqa: E731
+        watch_src = ("roplay.rally.sense_procs:replay_sensors", {"run": a.replay_watch})
+        stereo_src = ("roplay.rally.sense_procs:replay_stereo", {"run": a.replay_stereo})
+    else:
+        rig = Rig(False, arm=False)
+        calib = latest_calib(rig)
+        sp = session_path(a.session)
+        if sp is not None:
+            from roplay.rally.table_setup import session_table
+
+            table = session_table(sp)
+        else:
+            from roplay.rally.robot_rig import calibrate_table
+
+            fit, _ = calibrate_table(rig.sensors, wait=rig.wait)
+            if fit is None:
+                return report(d, {"table": line(None, "a table fit (or --session)", False)}, {})
+            table = fit.table
+        joints, now = rig.sensors.joints(), (lambda: rig.now())
+        watch_src = ("roplay.rally.sense_procs:gdk_sensors", {})
+        stereo_src = ("roplay.rally.sense_procs:gdk_stereo", {})
+    procs = [int(x) for x in str(a.plan_procs).split(",") if x != ""]
+    lines: dict = {}
+    extra: dict = {"bars": B.BARS, "plan_procs": procs, "secs": a.secs, "replay": replay}
+    jobs, rally, lc = [], None, None
+    if procs and not a.no_plan:  # the plan jobs, recorded before any window (a twin dry run: ~1 min on the Mac)
+        sys.path.insert(0, str(ROOT / "scripts" / "analysis"))
+        from plan_async_probe import record
+
+        from roplay.rally.robot_play import _warm_jit
+
+        print(f"plan jobs: recording a twin {a.job_stage} dry run ({a.job_points} points) ...")
+        rally, jobs = record(a.job_stage, a.job_points, a.seed)
+        lc = rally.planner._obj if hasattr(rally.planner, "_obj") else rally.planner
+        _warm_jit()
+        extra["jobs_recorded"] = len(jobs)
+    extra["pipe"] = measure_pipe()
+    print(f"pipe handoff alone: {extra['pipe']}")
+    _, _, gate = paddle_geometry(joints, table)
+    wp = WatchProc({"sensors": watch_src[0], "sensors_kw": watch_src[1], "table": (table.R.tolist(), table.t.tolist()),
+                    "keep_s": a.keep_s, "sources": ["head_depth", "lidar_front", "lidar_rear"], "max_hz": a.watch_hz,
+                    "capture_s": a.capture_s},
+                   gate.shoulder_table, now)
+    tp = TrackerProc({"calib": calib, "T_head": head_pose_table(joints, table).tolist(), "source": stereo_src[0],
+                      "source_kw": stereo_src[1], "tracker_kw": {"decode_threads": STEREO_DECODE_THREADS}}, now)
+    runs = []
+    try:
+        print("sensor processes: starting (the watch builds its self filter first) ...")
+        wp.start()
+        extra["scene_mask"] = wp.scene_mask  # (ok, why): the watch measured as the play stages run it (masked)
+        print(f"scene mask: {wp.scene_mask}")
+        tp.start()
+        time.sleep(2.0)  # both streaming before the first window
+        if rally is None:  # sensors only: a rally on the twin's model for the loop's per-tick work
+            from roplay.rally.twin import RallyTwin
+            from roplay.rally.robot_rig import build_rally
+
+            tw = RallyTwin(seed=a.seed)
+            rally = build_rally(tw.robot, table, tp, None)
+            procs = [0]
+        for n in procs:
+            print(f"window: {a.secs:.0f} s, planner pool {n} ...")
+            res = B.window(rally, a.secs, wp, tp, lc, jobs if lc is not None else (), n, a.plan_budget, now)
+            print(B.table(res))
+            runs.append(res)
+            lines.update(B.lines(res, a.plan_budget, line))
+    finally:
+        wp.stop()
+        tp.stop()
+    extra["windows"] = runs
+    if len(runs) > 1:  # the pool size by measured plan p90 (ties: fewer processes)
+        best = min(runs, key=lambda r: (r["plan_ms"]["p90"] if r["plan_ms"]["p90"] is not None else 1e9, r["plan_procs"]))
+        extra["best_plan_procs"] = best["plan_procs"]
+        print(f"planner pool by plan p90: {best['plan_procs']} processes")
+    return report(d, lines, extra)
 
 
 def flight_coverage(seen) -> dict:
@@ -1465,6 +1586,7 @@ def main(argv=None) -> int:
             p.add_argument("--points", type=int, default=20)
     from roplay.rally.plan_async import PLAN_BUDGET_S
     from roplay.rally.plan_pool import POOL_PROCS
+    from roplay.rally.robot_rig import CAPTURE_S
     from roplay.rally.robot_play import ACC_RAD_S2 as P_ACC, MORNING_CAP_RAD_S, MAX_HITS
 
     p = sub.add_parser("stance")  # 12-14: the twin base's body posture, before R3
@@ -1508,6 +1630,26 @@ def main(argv=None) -> int:
                        "every build try (all)")
         p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
+    p = sub.add_parser("budget")  # 12-16: the CPU budget, everything at once (no motion)
+    p.add_argument("--secs", type=float, default=30.0, help="s per window")
+    p.add_argument("--plan-procs", default=str(POOL_PROCS), help="planner pool sizes, one window each (e.g. 1,2,3; 0 = "
+                   "the worker thread alone)")
+    p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: the plan bar (play's --plan-budget)")
+    p.add_argument("--no-plan", action="store_true", help="sensors only (no plan jobs)")
+    p.add_argument("--job-stage", default="shadow", choices=["shadow", "returns", "rally"], help="the twin dry run the "
+                   "plan jobs are recorded from")
+    p.add_argument("--job-points", type=int, default=3)
+    p.add_argument("--keep-s", type=float, default=WATCH_KEEP_S, help="the watch's keep_s (default: each source's own, "
+                   "roplay.rally.watch_timing)")
+    p.add_argument("--capture-s", type=float, default=CAPTURE_S, help="s of the empty-scene capture in the watch process "
+                   "before the windows (nobody near; the play stages' mask)")
+    p.add_argument("--watch-hz", type=float, default=None, help="cap each watch source at this many frames/s "
+                   "(sense_procs.Throttled; default: every frame) -- what a cap would free")
+    p.add_argument("--session", default=None, help="the setup's session (its table) instead of a head depth fit")
+    p.add_argument("--seed", type=int, default=2)
+    p.add_argument("--replay-watch", default=None, help="the Mac: a watchrec recording dir in place of the GDK")
+    p.add_argument("--replay-stereo", default=None, help="the Mac: a stereo recording dir (a sensors run's stereo/)")
+    p.add_argument("--yes", action="store_true")
     p = sub.add_parser("points")
     p.add_argument("run", help="a shadow / returns / rally run dir: its points/ -> points_analysis.json")
     p = sub.add_parser("analyse")
@@ -1517,7 +1659,7 @@ def main(argv=None) -> int:
     if getattr(a, "twin", False):
         a.yes = True
     return {"check": cmd_check, "sensors": cmd_sensors, "setup": cmd_setup, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
-            "zone": cmd_zone, "stance": cmd_stance, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points}[a.cmd](a)
+            "zone": cmd_zone, "stance": cmd_stance, "budget": cmd_budget, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points}[a.cmd](a)
 
 
 if __name__ == "__main__":

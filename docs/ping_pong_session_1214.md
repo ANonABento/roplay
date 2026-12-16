@@ -139,3 +139,27 @@ What changed (measured on the 12-15 recordings replayed on the Mac, `scripts/wat
 | W3 | R0 sensors, the `approach` phase | as W2: walk to the right side ~0.8 m, then the table's near right corner by the paddle | `person_seen` < 1.1 m (12-15 replays: right side 0.75 m, by the paddle 0.22-0.50 m, left 0.82 m, behind 0.75 m) | not seen: STOP, nothing moves until it is (send the run dir) | in R0 |
 | W4 | R0 sensors: timing | as W2 | `watch_age` PASS: head depth p99 <= 0.16 s, LiDARs p99 <= 0.35 s; `watch_ms_p90` <= 100 | `watch_age` fails: the watch can't keep up (send `watch_ms_p90`, `top` of cores 11-13); it fails safe (stops), but the stages will stop all the time: the separate watch process (pp6-compute) is the fix | in R0 |
 | W5 | the play stages: `self_filter_registration` line | shadow / returns / rally summaries | arm offset <= 0.03 m (the joint record's spacing at the cap) | > 0.03 m: the moving arm may read as a person in the LiDARs (false stops, never a missed person): note how often `person_in_reach` aborted with nobody near | -- |
+
+### Compute (pp6-compute): the play stages on our 3 Thor cores
+What changed (robot runs untested; Mac numbers in `pp6_compute_REPORT.md`):
+- On the robot the ball tracker and the person watch run in **their own processes** (`roplay/rally/sense_procs.py`), each
+  with its own GDK. Only small records cross a pipe (the watch: each source's stamp + its 16 nearest person points;
+  the tracker: one observation per pair). The watch **fails closed**: a dead watch process reads as a point at the
+  shoulder at once, a silent one after keep_s, and old sensor stamps still read as a stop (PersonWatch's own rule).
+  `ROPLAY_SENSE_PROCS=0` puts back the 12-15 threads.
+- The stereo pair's two JPEGs decode at once (2 threads): tracker latency about halves at the same CPU.
+- `play_rally_robot.py budget`: everything at once, no motion: per-process CPU, cores 11-13, the vendor's processes
+  there, and tracker / watch / plan / control-loop timings against named bars (`roplay/rally/budget.py` BARS).
+- `roplay/runtime/g2/pingpong_mode.sh on | off | status`: stops the voice loop, the local LLM / TTS sidecar and the
+  Edge-LLM unit for play, logs a CPU snapshot before / after (what it freed), and brings them back.
+- The cores themselves (vendor side, sudo): `docs/research/pp6_thor_cores.md`.
+
+| # | step | command | pass line | if it fails | time |
+|---|---|---|---|---|---|
+| C1 | baseline snapshot (no motion) | `cd ~/roplay_git && /data/roplay/venv/bin/python -m roplay.rally.cpu_budget --secs 10 --cores 11-13` | prints every process on 11-13 with its CPU; note the vendor total (12-15: ~90 %) | no output: not Linux / wrong venv | 1 min |
+| C2 | budget, as things run today | `python scripts/play_rally_robot.py budget --session latest --plan-procs 1,2,3 --secs 30` (first run: the plan jobs come from a twin dry run, ~2-10 min incl. the swing library) | per window: tracker p90 <= 25 ms, >= 25 pairs/s, watch p90 <= 100 ms, watch stale <= 1 % of ticks, watch handoff p90 <= 12 ms, plan p90 <= 50 ms, 0 control ticks over 15 ms, cores 11-13 mean busy <= 90 %. It prints the best pool size by plan p90 | sensor processes don't start: `ROPLAY_SENSE_PROCS=0` for the session and send the error line; tracker p90 over: C4 then C5; plan p90 over: use the printed best `--plan-procs` and `--plan-budget` = its p90 rounded up on R3-R5; control ticks over 15 ms: run once more with `ROPLAY_SENSE_NICE=0` (sensor processes at nice 3 by default: unproven on the Mac) and keep the better | 5 min + the dry run |
+| C3 | ping pong mode on | `bash roplay/runtime/g2/pingpong_mode.sh on` (`--keep-llm` keeps Edge-LLM: it takes ~10 min to load again) | prints running before / after and two snapshots: the difference is what it freed (log `/data/roplay/pingpong_mode.log`) | a service won't stop: `status`, stop it by hand, note which | 1 min |
+| C4 | budget again, ping pong mode on | the C2 command | the C2 bars; compare `others` and `ours` with C2 | still over: C5 (the cores) | 5 min |
+| C5 | (user, sudo) widen the cores | read-only checks then the commands in `docs/research/pp6_thor_cores.md` (two of cores 1, 3-8; never 0, 2, 9, 10) | `systemctl show user.slice -p EffectiveCPUs` lists the new cores; C2 passes | perfguard puts 11-13 back: the persistent drop-in / quota file in that doc | 10 min |
+| C6 | sensors with the processes | step 3 (`sensors --secs-clear 20 --secs-walk 15`) | as step 3; `sense_errors` empty | as step 3; a process error: `ROPLAY_SENSE_PROCS=0` and send the summary | 5 min |
+| C7 | after play | `bash roplay/runtime/g2/pingpong_mode.sh off` | Edge-LLM starting (if it was running); voice: the console's Start session | -- | 1 min |

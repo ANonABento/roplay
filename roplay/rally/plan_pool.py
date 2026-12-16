@@ -32,6 +32,8 @@ import numpy as np
 # processes: the Thor's free CPU cores for planning (orchestrator brief 12-14: 3); the worker thread in the robot
 # process only dispatches and builds / checks the winning option
 POOL_PROCS = 3
+POOL_NICE = int(__import__("os").environ.get("ROPLAY_POOL_NICE", "0"))  # 12-16: the planner processes' nice (see
+#                                                                         pp6_compute_REPORT.md for the measured choice)
 START_TIMEOUT_S = 120.0  # a process imports roplay, compiles the arm model and loads the numba cache (~3-6 s here)
 SETTINGS = ("plan_use", "directions", "jacobian", "push_ref", "off_centre", "off_mode", "max_candidates", "scales")
 
@@ -50,7 +52,7 @@ def _spec(lc) -> Dict[str, Any]:
     return {"profile": r.kin.profile, "cfg": r.cfg, "q0_full": np.array(r.kin.q0_full, float),
             "table": (np.array(r.table.R, float), np.array(r.table.t, float)), "names": list(r.names),
             "lib": (lib.origin, tuple(lib.shape), lib.normals, list(lib.names), lib.Q, lib.ok, lib.loose),
-            "prm": lc._prm(), "settings": _settings(lc)}
+            "prm": lc._prm(), "settings": _settings(lc), "nice": POOL_NICE}
 
 
 class _Kit:
@@ -117,6 +119,10 @@ class _Kit:
 
 
 def _serve(conn, spec) -> None:
+    if spec.get("nice"):
+        import os
+
+        os.nice(int(spec["nice"]))  # below the control process (12-16: the control loop wins wakeup races)
     try:
         kit = _Kit(spec)
     except Exception as e:  # noqa: BLE001 -- reported to the pool, which then isn't used

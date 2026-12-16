@@ -215,6 +215,38 @@ def calibrate_table(sensors, frames: int = 5, wait: Callable[[float], None] = ti
 
 
 # --- people ------------------------------------------------------------------------------------------
+def paddle_geometry(joints: Dict[str, float], table: TableFrame):
+    """(cfg, PaddleKin, SafetyGate) at the robot's pose now (torso, head, other arm frozen): what
+    play_rally_robot.geometry builds, for processes that build their own (roplay.rally.sense_procs)."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.rally.config import load_rally
+    from roplay.rally.paddle import PaddleKin
+    from roplay.rally.safety_gate import SafetyGate
+
+    cfg, prof = load_rally(), load_profile("agibot_g2_omnipicker")
+    body = prof.groups["body"] + prof.groups["head"]
+    other = [n for a, s in prof.arms.items() if a != cfg.arm for n in s.joints]
+    kin = PaddleKin(prof, cfg, {n: joints[n] for n in body + other if n in joints})
+    return cfg, kin, SafetyGate(cfg, kin, table)
+
+
+def paddle_at(kin, table: TableFrame):
+    """joints -> (blade centre, blade rotation) in the table frame, or (None, None) without the arm's joints."""
+    def f(j: Dict[str, float]):
+        try:
+            p, R = kin.fk({n: j[n] for n in kin.joints})
+        except KeyError:
+            return None, None
+        return table.to_table(p), table.rot_to_table(R)
+    return f
+
+
+def blade_from(kin, table: TableFrame, joints_fn: Callable[[], Dict[str, float]]):
+    """() -> (blade centre, blade rotation) in the table frame from the joints now, or (None, None)."""
+    at = paddle_at(kin, table)
+    return lambda: at(joints_fn())
+
+
 SENSE_IDLE_S = 0.01  # SenseLoop's sleep when a pass found no new frame (watch_timing.POLL_S)
 CAPTURE_S = 5.0  # the empty-scene capture: 150 head depth frames, 50 scans per LiDAR (16 windows of 3)
 JOINT_KEEP_S = 1.0  # joint record history: past the LiDAR's worst stamp -> processing age (~0.35 s)

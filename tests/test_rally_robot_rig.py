@@ -175,6 +175,9 @@ def _fake_thor(monkeypatch):
     mg.state = lambda: None
     monkeypatch.setitem(sys.modules, "g2common", g2c)
     monkeypatch.setitem(sys.modules, "motion_gate", mg)
+    # the fake GDK lives in this process only: the threads path (sense_procs' own tests cover the process path)
+
+    monkeypatch.setattr(P, "SENSE_PROCS", False)
     return tw
 
 
