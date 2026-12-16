@@ -108,3 +108,34 @@ The twin doesn't ask for it: today's base returns **less** above 1.5 (gentle 57.
 The evidence goes into `speed_caps.measured_stops` as `[cap, metres, seconds]`; lifting a play cap above 2.0 also needs
 `HARD_CEILING_RAD_S` (roplay/embodiment/profile.py), `g2math.HARD_CEILING` and the transit class speed raised in the
 same change. `robot_play.speed_refusal` reads the evidence; nothing else in the play path changes.
+
+## 12-16 fixes
+
+### Person watch (pp6-watch): empty-scene mask, per-source timing, one pass per frame
+
+What changed (measured on the 12-15 recordings replayed on the Mac, `scripts/watch_replay.py`):
+- **Empty-scene step** at the start of every stage that builds the watch (sensors, glide, zone, shadow, returns,
+  rally): a 5 s capture with nobody near learns the still clutter near the arm (12-15: the table's end frame past its
+  fitted footprint, and a ~1.5 cm cable on the robot's right side by its leg: the Ethernet tether / a charger cable,
+  not a self-filter gap) and ignores those 4 cm cells. Pass line `scene_mask`. It refuses if something moves during the
+  capture, if a person-sized still thing is within 1.5 m of the arm, or if the mask would hide > 2 % of the 1.1 m stop
+  sphere (12-15: 0.29 %). A refused mask stops a motion stage before anything moves.
+- **Each frame once:** the GDK getters hand back the same frame until the next one lands and the stamp jittered by
+  microseconds, so every LiDAR scan was processed ~5 times and every head depth frame ~1.8 times (part of the 86 %
+  watch-only CPU). Stamps are held stable now and repeats are skipped.
+- **Timing per source** instead of the flat 0.5 s: a source is silent (= stop) when older than its own measured
+  latency + frame period + processing budget: head depth 0.16 s, LiDAR 0.35 s. Every point is pulled toward the
+  shoulder by 1.6 m/s x its age, so a 0.3 s old LiDAR point counts ~0.5 m nearer than seen. The old 0.2 s rally rule
+  can't be met by the LiDAR at all (its newest scan is 0.10-0.23 s old before the watch does anything): head depth is
+  the near source in front, the LiDARs the backup beside / behind, each paying for its own age.
+- New lines: `watch_age` (each source's p99 age when processed vs its keep_s) and `self_filter_registration` (the arm's
+  possible offset from its model in a frame at the stage's cap, vs the 3 cm pad) in sensors and the play stages.
+
+| # | step | command | pass | on failure | time |
+|---|---|---|---|---|---|
+| W0 | before R0: unplug the Ethernet tether / charger cable from the robot's right side if you can | -- | nothing hanging off the robot's right side (the mask copes with a still cable; a swinging one refuses the capture) | leave it plugged in, keep it still and away from the right arm's side | 1 min |
+| W1 | every stage's start (sensors, shadow, returns, rally): **the empty-scene capture** | printed `empty-scene capture (5 s): everyone at least 2 m from the robot...` | `scene_mask` PASS: `masked {...} cells (< 2 % of the stop sphere); unexplained {all 0.0}` | `something moved`: everyone back > 2 m, nothing swinging (the cable), run the stage again. `person-sized still thing`: move the bag / chair / person it names (base frame coordinates). `> 2 % of the stop sphere`: send the summary (the scene has more clutter than a table: decide with us) | 5 s + ~1 s learning |
+| W2 | R0 sensors, the `clear` phase (nobody within 2 m) | `python scripts/play_rally_robot.py sensors --secs-clear 20 --secs-walk 15` | `false_person_frac` <= 0.02 (12-15: 1.0; replay of the same scene with the mask: 0.0) | > 0.02: send the run dir; record `watch_rec.py empty 30` and `watch_rec.py walk 40` for the replay (`scripts/watch_replay.py RUN --learn-s 5`) | in R0 |
+| W3 | R0 sensors, the `approach` phase | as W2: walk to the right side ~0.8 m, then the table's near right corner by the paddle | `person_seen` < 1.1 m (12-15 replays: right side 0.75 m, by the paddle 0.22-0.50 m, left 0.82 m, behind 0.75 m) | not seen: STOP, nothing moves until it is (send the run dir) | in R0 |
+| W4 | R0 sensors: timing | as W2 | `watch_age` PASS: head depth p99 <= 0.16 s, LiDARs p99 <= 0.35 s; `watch_ms_p90` <= 100 | `watch_age` fails: the watch can't keep up (send `watch_ms_p90`, `top` of cores 11-13); it fails safe (stops), but the stages will stop all the time: the separate watch process (pp6-compute) is the fix | in R0 |
+| W5 | the play stages: `self_filter_registration` line | shadow / returns / rally summaries | arm offset <= 0.03 m (the joint record's spacing at the cap) | > 0.03 m: the moving arm may read as a person in the LiDARs (false stops, never a missed person): note how often `person_in_reach` aborted with nobody near | -- |

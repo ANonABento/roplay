@@ -29,13 +29,21 @@ LIDARS = ("lidar_front", "lidar_rear")
 LIDAR_STEP = 22  # bytes per GDK LiDAR point: x y z f32, reflectivity u8, tag u8, timestamp u64
 
 
+OFFSET_RESYNC_S = 2e-3  # the wall offset is re-read only when it moved this much (a clock step), see StampClock
+
+
 class StampClock:
     """Sensor stamps (ns) -> the robot clock (`now()`, seconds). Wall-clock stamps (within 5 s of
-    time.time()) are shifted by (robot clock - wall clock); others by the smallest (read - stamp) seen."""
+    time.time()) are shifted by (robot clock - wall clock); others by the smallest (read - stamp) seen.
+
+    The wall offset is held (re-read only if it moved > OFFSET_RESYNC_S: a clock step): read afresh on every call it
+    differs by the microseconds between the two clock reads, so the same frame got a new stamp each time the getter
+    returned it again and SenseLoop processed every LiDAR scan ~5 times (12-15 recording: 5.1 reads per scan)."""
 
     def __init__(self, now: Callable[[], float]):
         self.now = now
         self.min_lag: Optional[float] = None
+        self.offset: Optional[float] = None
         self.domain = "unknown"
 
     def __call__(self, stamp_ns: int) -> float:
@@ -43,7 +51,10 @@ class StampClock:
         t_robot, t_wall = self.now(), time.time()
         if abs(s - t_wall) < 5.0:
             self.domain = "wall"
-            return s + (t_robot - t_wall)
+            off = t_robot - t_wall
+            if self.offset is None or abs(off - self.offset) > OFFSET_RESYNC_S:
+                self.offset = off
+            return s + self.offset
         self.domain = "other"
         lag = t_robot - s
         self.min_lag = lag if self.min_lag is None else min(self.min_lag, lag)
@@ -204,42 +215,144 @@ def calibrate_table(sensors, frames: int = 5, wait: Callable[[float], None] = ti
 
 
 # --- people ------------------------------------------------------------------------------------------
-class SenseLoop:
-    """A thread feeding PersonWatch: head depth (as fast as it comes, ~15 Hz on the Mac) and each
-    LiDAR sweep. `paddle()` -> (blade centre, blade rotation) in the table frame, or (None, None)."""
+SENSE_IDLE_S = 0.01  # SenseLoop's sleep when a pass found no new frame (watch_timing.POLL_S)
+CAPTURE_S = 5.0  # the empty-scene capture: 150 head depth frames, 50 scans per LiDAR (16 windows of 3)
+JOINT_KEEP_S = 1.0  # joint record history: past the LiDAR's worst stamp -> processing age (~0.35 s)
 
-    def __init__(self, sensors, watch: PersonWatch, paddle: Callable[[], Tuple], lidars=LIDARS):
+
+class JointRecord:
+    """Joint readings with their robot-clock times, so a frame is placed with the joints at its capture (the
+    self-filter and the paddle boxes; watch_timing rule 3) rather than the joints when it was processed."""
+
+    def __init__(self, keep_s: float = JOINT_KEEP_S):
+        self.keep_s = keep_s
+        self.t: List[float] = []
+        self.q: List[Dict[str, float]] = []
+
+    def note(self, t: float, q: Dict[str, float]) -> None:
+        if self.t and t <= self.t[-1]:
+            return
+        self.t.append(float(t))
+        self.q.append(q)
+        while self.t and self.t[0] < t - self.keep_s:
+            self.t.pop(0)
+            self.q.pop(0)
+
+    def at(self, t: float) -> Optional[Dict[str, float]]:
+        """The reading nearest t (None: no record)."""
+        if not self.t:
+            return None
+        i = int(np.searchsorted(self.t, t))
+        if i <= 0:
+            return self.q[0]
+        if i >= len(self.t):
+            return self.q[-1]
+        return self.q[i] if self.t[i] - t < t - self.t[i - 1] else self.q[i - 1]
+
+    def window(self, t0: float, t1: float) -> List[Dict[str, float]]:
+        """Every reading in [t0, t1], plus the nearest at each end (a LiDAR scan's span)."""
+        if not self.t:
+            return []
+        i0, i1 = int(np.searchsorted(self.t, t0)), int(np.searchsorted(self.t, t1, side="right"))
+        out = [self.at(t0)] + self.q[i0:i1] + [self.at(t1)]
+        uniq, seen = [], set()
+        for q in out:
+            if id(q) not in seen:
+                seen.add(id(q))
+                uniq.append(q)
+        return uniq
+
+    def gap_s(self) -> float:
+        """The record's worst spacing (s): how far a frame's joints can be from its capture."""
+        return float(np.max(np.diff(self.t))) if len(self.t) > 1 else float("inf")
+
+
+class SenseLoop:
+    """A thread feeding PersonWatch: head depth (as fast as it comes) and each LiDAR sweep, each frame once (the
+    getters repeat a frame until the next lands; stamps within DUP_STAMP_S are the same frame).
+    `paddle()` -> (blade centre, blade rotation) in the table frame, or (None, None); `paddle_at(joints)`: the same at
+    given joints (used with the frame's own joints when there is a joint record). `now`: the robot clock (default:
+    the sensors' StampClock's) -- with it the joints are recorded with their times and each frame is placed with the
+    joints at its capture; `age` collects each frame's stamp -> processed age per source (the watch_age line)."""
+
+    def __init__(self, sensors, watch: PersonWatch, paddle: Callable[[], Tuple], lidars=LIDARS,
+                 paddle_at: Optional[Callable[[Dict[str, float]], Tuple]] = None,
+                 now: Optional[Callable[[], float]] = None):
+        from roplay.rally.watch_timing import SOURCE_TIMING
+
         self.sensors, self.watch, self.paddle, self.lidars = sensors, watch, paddle, lidars
+        self.paddle_at = paddle_at
+        clock = getattr(sensors, "clock", None)
+        self.now = now if now is not None else getattr(clock, "now", None)
+        self.record = JointRecord()
+        self.span = {k: v.span_s for k, v in SOURCE_TIMING.items()}
         self._stop = threading.Event()
         self._t: Optional[threading.Thread] = None
         self.errors: List[str] = []
         self.nearest: List[Tuple[float, float]] = []  # (stamp, nearest person point to the shoulder)
+        self.age: Dict[str, List[float]] = {}
         self._last: Dict[str, float] = {}
 
-    def step(self) -> None:
+    def _new(self, name: str, stamp: float) -> bool:
+        from roplay.rally.watch_timing import DUP_STAMP_S
+
+        last = self._last.get(name)
+        if last is not None and abs(stamp - last) < DUP_STAMP_S:
+            return False
+        self._last[name] = stamp
+        return True
+
+    def _place(self, name: str, stamp: float, joints: Dict[str, float]):
+        """(joints at the capture, joints across its span or None, blade, blade R)."""
+        q, win = joints, None
+        if self.now is not None:
+            q = self.record.at(stamp) or joints
+            sp = self.span.get(name, 0.0)
+            if sp > 0:
+                win = self.record.window(stamp, stamp + sp) or None
+        if self.paddle_at is not None:  # at the capture's joints (a scan: at its stamp; the paddle box has a 4 cm pad)
+            p, R = self.paddle_at(q)
+        else:
+            p, R = self.paddle()
+        return q, win, p, R
+
+    def step(self) -> bool:
+        """One pass over the sources; True if any frame was new."""
         joints = self.sensors.joints()
-        p, R = self.paddle()
+        t_now = self.now() if self.now is not None else None
+        if t_now is not None:
+            self.record.note(t_now, joints)
+        got = False
         r = self.sensors.head_depth()
-        if r is not None and r[0] != self._last.get("head_depth"):
-            self._last["head_depth"] = r[0]
-            pts = self.watch.update(r[0], r[1], joints, p, R)
-            self._note(r[0], pts)
+        if r is not None and self._new("head_depth", r[0]):
+            q, _, p, R = self._place("head_depth", r[0], joints)
+            pts = self.watch.update(r[0], r[1], q, p, R)
+            self._done("head_depth", r[0], pts)
+            got = True
         for name in self.lidars:
             r = self.sensors.lidar(name)
-            if r is not None and r[0] != self._last.get(name):
-                self._last[name] = r[0]
-                pts = self.watch.update_points(name, r[0], r[1], joints, p, R)
-                self._note(r[0], pts)
+            if r is not None and self._new(name, r[0]):
+                q, win, p, R = self._place(name, r[0], joints)
+                pts = self.watch.update_points(name, r[0], r[1], q, p, R, joints_window=win)
+                self._done(name, r[0], pts)
+                got = True
+        return got
 
-    def _note(self, stamp, pts):
+    def _done(self, name, stamp, pts):
+        if self.now is not None:
+            self.age.setdefault(name, []).append(self.now() - stamp)
         if pts:
             d = min(float(np.linalg.norm(q.pos_table_m - self.watch.shoulder)) for q in pts)
             self.nearest.append((stamp, d))
 
+    def _note(self, stamp, pts):  # kept for callers of the old name
+        self._done("?", stamp, pts)
+
     def _run(self) -> None:
         while not self._stop.is_set():
             try:
-                self.step()
+                if not self.step():
+                    time.sleep(SENSE_IDLE_S)
             except Exception as e:  # noqa: BLE001 -- keep watching; a silent source fails closed anyway
                 self.errors.append(f"{type(e).__name__}: {e}")
                 time.sleep(0.05)
@@ -252,6 +365,51 @@ class SenseLoop:
         self._stop.set()
         if self._t:
             self._t.join(1.0)
+
+
+def capture_frames(sensors, secs: float, now: Callable[[], float], wait: Callable[[float], None],
+                   lidars=LIDARS, min_frames: Optional[Dict[str, int]] = None) -> list:
+    """Unique frames (watch_replay.Frame) of the head depth and the LiDARs for secs of robot clock (and at least
+    min_frames per source, up to 3 x secs), each with the joints read when it arrived."""
+    from roplay.rally.watch_replay import Frame
+    from roplay.rally.watch_timing import DUP_STAMP_S
+
+    frames: list = []
+    last: Dict[str, float] = {}
+    n: Dict[str, int] = {}
+    t0 = now()
+    need = min_frames or {}
+    while True:
+        t = now()
+        if t - t0 >= secs and all(n.get(k, 0) >= v for k, v in need.items()):
+            break
+        if t - t0 >= 3 * secs:
+            break
+        joints = sensors.joints()
+        reads = [("head_depth", sensors.head_depth())] + [(k, sensors.lidar(k)) for k in lidars]
+        for name, r in reads:
+            if r is None or (name in last and abs(r[0] - last[name]) < DUP_STAMP_S):
+                continue
+            last[name] = r[0]
+            n[name] = n.get(name, 0) + 1
+            frames.append(Frame(name, float(r[0]), float(now()), r[1], dict(joints)))
+        wait(SENSE_IDLE_S)
+    return frames
+
+
+def capture_scene_mask(sensors, watch: PersonWatch, paddle_at, now: Callable[[], float],
+                       wait: Callable[[float], None], secs: float = CAPTURE_S):
+    """The empty-scene step of a stage (nobody near, the arm still): capture, learn, set watch.scene_mask.
+    Returns (ok, why). Refused -> the watch keeps no mask (it then reads the scene's still clutter as people: no
+    motion), and the caller's pass line fails."""
+    from roplay.rally.scene_mask import MIN_FRAMES, learn_from_frames
+
+    lidars = tuple(k for k in watch.latest if k != "head_depth")
+    need = {k: v for k, v in MIN_FRAMES.items() if k in watch.latest}
+    frames = capture_frames(sensors, secs, now, wait, lidars=lidars, min_frames=need)
+    mask, why = learn_from_frames(watch, frames, paddle_at)
+    watch.scene_mask = mask
+    return mask is not None, why
 
 
 # --- the rally -----------------------------------------------------------------------------------------

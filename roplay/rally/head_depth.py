@@ -235,17 +235,33 @@ def table_from_depth(pts_base: np.ndarray, at_border: Optional[np.ndarray] = Non
 class PersonWatch:
     """3D person points (rally.persons) from any depth source in base_link: the head depth camera
     (`update`) and the chassis LiDARs (`update_points`, source "lidar_front" / "lidar_rear": they see
-    beside and behind the robot, which the head can't). `points(now)`: every source's latest clumps;
-    any registered source silent for keep_s -> a point at the shoulder (fail closed: no motion)."""
+    beside and behind the robot, which the head can't). `points(now)`: every source's latest clumps, each pulled
+    toward the shoulder by how far a person may have walked since its frame (watch_timing rule 2); any registered
+    source older than its keep_s -> a point at the shoulder (fail closed: no motion).
 
-    def __init__(self, shoulder_table: np.ndarray, table: TableFrame, keep_s: float = 0.2,
+    keep_s: one number for every source, or {source: s}; None = each source's own from its measured timing
+    (watch_timing.keep_s). scene_mask: the empty scene learned at the stage's start (roplay.rally.scene_mask), or None.
+    Process-agnostic: frames in, points out; nothing here reads a sensor or a clock."""
+
+    def __init__(self, shoulder_table: np.ndarray, table: TableFrame, keep_s=None,
                  robot_mask: bool = True, blade_box=(0.155, 0.155, 0.012), handle_box=(0.030, 0.100, 0.024),
-                 sources=("head_depth",)):
+                 sources=("head_depth",), person_speed_m_s: Optional[float] = None):
+        from roplay.rally import watch_timing as wt
+
         self.shoulder = np.asarray(shoulder_table, float)
         self.blade_box, self.handle_box = blade_box, handle_box  # profile rally.paddle_*_box_m
-        self.table, self.keep_s, self.use_mask = table, keep_s, robot_mask
+        self.table, self.use_mask = table, robot_mask
+        if keep_s is None:
+            self.keep = {k: (wt.keep_s(k) if k in wt.SOURCE_TIMING else wt.keep_s("head_depth")) for k in sources}
+        elif isinstance(keep_s, dict):
+            self.keep = {k: float(keep_s[k]) for k in sources}
+        else:
+            self.keep = {k: float(keep_s) for k in sources}
+        self.keep_s = max(self.keep.values())  # the loosest one, for callers that print a single number
+        self.person_speed = wt.PERSON_SPEED_M_S if person_speed_m_s is None else float(person_speed_m_s)
         self.latest: Dict[str, Tuple[float, List[PersonPoint]]] = {k: (-math.inf, []) for k in sources}
         self.proc_ms: List[float] = []
+        self.scene_mask = None
 
     def _in_paddle(self, p: np.ndarray, pos: np.ndarray, R: Optional[np.ndarray]) -> np.ndarray:
         if R is None:  # no orientation: the sphere the whole paddle fits in (blade + handle: 26 cm)
@@ -258,10 +274,20 @@ class PersonWatch:
             out |= np.all(np.abs(loc - c) <= np.array([sx, sy, sz]) / 2 + PADDLE_PAD, axis=1)
         return out
 
-    def find_points(self, pb: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
-                    stamp: float = 0.0, blade_R: Optional[np.ndarray] = None, min_points: int = CLUMP_MIN,
-                    min_extent: float = CLUMP_MIN_M) -> List[PersonPoint]:
-        """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net or floor."""
+    @staticmethod
+    def frame_points(source: str, data: np.ndarray, joints: Dict[str, float]) -> np.ndarray:
+        """base_link points of a frame: head depth (mm image) at WATCH_STRIDE, or a LiDAR sweep as it is."""
+        if source == "head_depth":
+            return head_depth_points(data, joints, stride=WATCH_STRIDE)
+        return np.asarray(data, float)
+
+    def residual(self, source: Optional[str], pb: np.ndarray, joints: Dict[str, float],
+                 blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                 use_scene: bool = True, joints_window: Optional[List[Dict[str, float]]] = None
+                 ) -> Tuple[np.ndarray, np.ndarray]:
+        """(table frame, base_link) points near the shoulder that aren't robot, paddle, table, net, floor or (use_scene)
+        the learned empty scene. joints_window: joint readings across the frame's capture (a LiDAR scan): the robot
+        and the paddle are dropped where they were at any of them (watch_timing rule 3)."""
         p = pb @ self.table.R.T + self.table.t  # table frame
         near = np.linalg.norm(p - self.shoulder, axis=1) < WATCH_RADIUS
         p, pb = p[near], pb[near]
@@ -274,10 +300,22 @@ class PersonWatch:
         drop |= p[:, 2] < -TABLE_TOP + 0.08  # the floor
         if blade_table is not None:  # the paddle (not in the robot model): its blade and handle boxes + 4 cm
             drop |= self._in_paddle(p, blade_table, blade_R)
+        if use_scene and self.scene_mask is not None and source is not None:
+            drop |= self.scene_mask.drop(source, pb)
         p, pb = p[~drop], pb[~drop]
         if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter); last,
             R = _robot()                # on what's left (it's most of the time)
-            p = p[~R.self_filter.mask(pb + [0, 0, R.base_z], joints)]
+            fl = pb + [0, 0, R.base_z]
+            rob = R.self_filter.mask(fl, joints)
+            for q in joints_window or ():
+                if q is not joints and (~rob).any():
+                    rob[~rob] = R.self_filter.mask(fl[~rob], q)
+            p, pb = p[~rob], pb[~rob]
+        return p, pb
+
+    def clumps(self, p: np.ndarray, stamp: float, min_points: int = CLUMP_MIN,
+               min_extent: float = CLUMP_MIN_M) -> List[PersonPoint]:
+        """Clumps (VOXEL cells, 26-connected) of table-frame points bigger than a ball: each one's nearest point."""
         if len(p) < min_points:
             return []
         ijk = np.floor(p / VOXEL).astype(int)
@@ -298,13 +336,32 @@ class PersonWatch:
             out.append(PersonPoint(stamp, q[i].copy(), "body"))
         return out
 
+    def find_points(self, pb: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
+                    stamp: float = 0.0, blade_R: Optional[np.ndarray] = None, min_points: int = CLUMP_MIN,
+                    min_extent: float = CLUMP_MIN_M, source: Optional[str] = None,
+                    joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
+        """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net, floor or (with a
+        source) its learned empty scene."""
+        p, _ = self.residual(source, pb, joints, blade_table, blade_R, joints_window=joints_window)
+        return self.clumps(p, stamp, min_points, min_extent)
+
+    def find_source(self, source: str, data: np.ndarray, joints: Dict[str, float],
+                    blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                    stamp: float = 0.0, joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
+        """One frame of any source -> its clumps (no state changed)."""
+        lidar = source != "head_depth"
+        return self.find_points(self.frame_points(source, data, joints), joints, blade_table, stamp, blade_R,
+                                min_points=8 if lidar else CLUMP_MIN,
+                                min_extent=LIDAR_CLUMP_MIN_M if lidar else CLUMP_MIN_M, source=source,
+                                joints_window=joints_window)
+
     def find(self, depth_u16: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
              stamp: float = 0.0, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
-        return self.find_points(head_depth_points(depth_u16, joints, stride=WATCH_STRIDE), joints, blade_table, stamp, blade_R)
+        return self.find_source("head_depth", depth_u16, joints, blade_table, blade_R, stamp)
 
     def update(self, stamp: float, depth_u16: np.ndarray, joints: Dict[str, float],
                blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
-        """A head depth frame."""
+        """A head depth frame (joints: at its capture)."""
         t0 = time.perf_counter()
         pts = self.find(depth_u16, joints, blade_table, stamp, blade_R)
         self.latest["head_depth"] = (stamp, pts)
@@ -312,11 +369,12 @@ class PersonWatch:
         return pts
 
     def update_points(self, source: str, stamp: float, points_base: np.ndarray, joints: Dict[str, float],
-                      blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None) -> List[PersonPoint]:
-        """A LiDAR sweep (or any point source) already in base_link (roplay.perception.lidar.scan_to_base)."""
+                      blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                      joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
+        """A LiDAR sweep (or any point source) already in base_link (roplay.perception.lidar.scan_to_base).
+        joints_window: the joints across the sweep's capture (SenseLoop's joint record), if known."""
         t0 = time.perf_counter()
-        pts = self.find_points(points_base, joints, blade_table, stamp, blade_R, min_points=8,
-                               min_extent=LIDAR_CLUMP_MIN_M)
+        pts = self.find_source(source, points_base, joints, blade_table, blade_R, stamp, joints_window)
         self.latest[source] = (stamp, pts)
         self.proc_ms.append((time.perf_counter() - t0) * 1e3)
         return pts
@@ -324,7 +382,13 @@ class PersonWatch:
     def points(self, now: float) -> List[PersonPoint]:
         out = []
         for src, (stamp, pts) in self.latest.items():
-            if now - stamp > self.keep_s:
+            age = now - stamp
+            if age > self.keep[src]:
                 return [PersonPoint(now, self.shoulder.copy(), f"no {src}")]
-            out += pts
+            pull = self.person_speed * max(0.0, age)  # watch_timing rule 2: where they may have walked since
+            for q in pts:
+                v = q.pos_table_m - self.shoulder
+                d = float(np.linalg.norm(v))
+                out.append(q if pull <= 0 or d <= 0 else
+                           PersonPoint(q.stamp_s, self.shoulder + v * (max(0.0, d - pull) / d), q.name))
         return out

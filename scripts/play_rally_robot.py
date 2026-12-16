@@ -37,8 +37,11 @@ G2 = ROOT / "roplay" / "runtime" / "g2"
 EXTRINSICS_FILE = ROOT / "data" / "robot" / "g2_2026-11-28" / "sensor_extrinsics.json"
 STEREO_KEYS = ("kHeadLeftStereoToHeadLink3", "kHeadRightStereoToHeadLink3", "kHeadLeftStereoToHeadRightStereo")
 SAFE_ABORTS = ("voice_stop_word", "person_in_reach", "person_near")  # a point called off on purpose, not a fault
-WATCH_KEEP_S = 0.5  # a person-watch source silent this long = a stop (0.2 s in the rally at speed; at 0.3 rad/s
-#                     the arm moves < 15 cm meanwhile, and the Thor's watch loop time isn't measured yet: 0b does)
+# a person-watch source older than its keep_s = a stop. None: each source's own, from its measured timing
+# (roplay.rally.watch_timing: latency + period + processing; 12-15 real: head depth 0.16 s, LiDAR 0.35 s), and every
+# point pays for its age in distance (v_h x age). Was a flat 0.5 s (0.2 s planned for the rally: the LiDAR can't meet
+# it at all -- its newest scan is 0.10-0.23 s old before any processing)
+WATCH_KEEP_S = None
 
 # pass lines; docs/research/ping_pong_robot_day.md quotes these
 PASS = {
@@ -306,9 +309,9 @@ def geometry(joints: dict, table):
     return cfg, kin, SafetyGate(cfg, kin, table)
 
 
-def blade_from(kin, table, joints_fn):
-    def f():
-        j = joints_fn()
+def paddle_at(kin, table):
+    """joints -> (blade centre, blade rotation) in the table frame, or (None, None) without the arm's joints."""
+    def f(j):
         try:
             p, R = kin.fk({n: j[n] for n in kin.joints})
         except KeyError:
@@ -317,18 +320,60 @@ def blade_from(kin, table, joints_fn):
     return f
 
 
-def person_watch(rig: Rig, gate, table, kin, joints_fn):
+def blade_from(kin, table, joints_fn):
+    at = paddle_at(kin, table)
+    return lambda: at(joints_fn())
+
+
+CAPTURE_MSG = ("empty-scene capture ({secs:.0f} s): everyone at least 2 m from the robot, nothing moving near it, "
+               "the arm still")
+
+
+def person_watch(rig: Rig, gate, table, kin, joints_fn, lines: "dict | None" = None, capture_s: "float | None" = None):
+    """The person watch and its thread, after the empty-scene step (roplay.rally.scene_mask): a short capture with
+    nobody near learns the still clutter near the arm (the table's end frame, a cable) so it isn't read as a person.
+    lines: gets the `scene_mask` pass line. Refused -> no mask (the clutter then reads as a person: no motion)."""
     from roplay.rally.head_depth import PersonWatch
-    from roplay.rally.robot_rig import SenseLoop
+    from roplay.rally.robot_rig import CAPTURE_S, SenseLoop, capture_scene_mask
 
     from roplay.rally.head_depth import _robot
 
     _robot().self_filter  # built once (~10 s): before the thread, or the watch reads silent meanwhile (= stop)
     watch = PersonWatch(gate.shoulder_table, table, keep_s=WATCH_KEEP_S, sources=("head_depth", "lidar_front", "lidar_rear"))
-    sense = SenseLoop(rig.sensors, watch, blade_from(kin, table, joints_fn))
+    secs = (0.0 if rig.twin_mode else CAPTURE_S) if capture_s is None else capture_s  # the twin: the minimum frames
+    print("  " + CAPTURE_MSG.format(secs=max(secs, 1.0)), flush=True)
+    t0 = time.perf_counter()
+    ok, why = capture_scene_mask(rig.sensors, watch, paddle_at(kin, table), rig.now, rig.wait, secs=secs)
+    print(f"  scene mask: {'OK' if ok else 'REFUSED'}: {why} ({time.perf_counter() - t0:.1f} s)", flush=True)
+    if lines is not None:
+        lines["scene_mask"] = line(why, "the still scene learned with nobody near (refused if something moves, or if it "
+                                        "would hide > 2 % of the stop sphere)", ok)
+    sense = SenseLoop(rig.sensors, watch, blade_from(kin, table, joints_fn), paddle_at=paddle_at(kin, table))
     if not rig.twin_mode:
         sense.start()
     return watch, sense
+
+
+def watch_age_lines(watch, sense, cap_rad_s: float) -> dict:
+    """watch_age: each source's frame age when processed (p99) vs its keep_s (watch_timing rule 1); the joint record's
+    worst spacing and what it means for the self-filter at this stage's cap (rule 3)."""
+    from roplay.rally.watch_timing import misregistration_m
+    from roplay.perception.eyes.self_filter import PAD
+
+    out = {}
+    if not sense.age:
+        return out
+    p99 = {k: round(float(np.percentile(v, 99)), 3) for k, v in sense.age.items() if v}
+    ok = all(p99[k] <= watch.keep[k] for k in p99)
+    out["watch_age"] = line({"p99_s": p99, "keep_s": {k: round(v, 3) for k, v in watch.keep.items()}},
+                            "every source's p99 age <= its keep_s", ok)
+    gap = sense.record.gap_s()
+    if np.isfinite(gap):
+        mis = {k: round(misregistration_m(k, cap_rad_s, gap), 3) for k in p99}
+        out["self_filter_registration"] = line({"joint_gap_s": round(gap, 3), "arm_off_model_m": mis},
+                                               f"<= the self-filter pad {PAD} m at {cap_rad_s:g} rad/s (else the arm "
+                                               f"reads as a person: false stops)", max(mis.values()) <= PAD)
+    return out
 
 
 def table_lines(fit, fits) -> dict:
@@ -542,7 +587,7 @@ def cmd_sensors(a) -> int:
     joints = rig.sensors.joints()
     save_table(d, fit, joints)
     cfg, kin, gate = geometry(joints, fit.table)
-    watch, sense = person_watch(rig, gate, fit.table, kin, rig.sensors.joints)
+    watch, sense = person_watch(rig, gate, fit.table, kin, rig.sensors.joints, lines=lines)
     tracker, src = rig.stereo(fit.table, calib, record_dir=d / "stereo")
     src.start()
     phases = [("clear", a.secs_clear, "Everyone at least 2 m from the robot. Toss or gently hit balls over the "
@@ -600,6 +645,9 @@ def cmd_sensors(a) -> int:
                                     f"<= {PASS['table_drift_m'] * 100:.0f} cm / {PASS['table_drift_deg']} deg", r.ok)
     wm = float(np.percentile(watch.proc_ms, 90)) if watch.proc_ms else float("inf")
     lines["watch_ms_p90"] = line(round(wm, 1), f"<= {PASS['watch_ms_p90']}", wm <= PASS["watch_ms_p90"])
+    from roplay.rally.robot_play import MORNING_CAP_RAD_S
+
+    lines.update(watch_age_lines(watch, sense, MORNING_CAP_RAD_S))  # the play stages' default cap
     if getattr(src, "errors", None):
         lines["stereo_errors"] = line(src.errors[:3], "none", False)
     return report(d, lines, {"stamp_clock": src.clock.domain, "sense_errors": sense.errors[:10], "head_joints":
@@ -755,7 +803,11 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
     joints_fn = (lambda: dict(zip(rally.names, rig.arm.joint_positions(rally.names)))) if rig.twin_mode else rig.sensors.joints
     # the watch's thread gets its own kinematics: PaddleKin's FK mutates its solver state (not thread-safe)
     _, kin_watch, _ = geometry(rig.sensors.joints(), table)
-    watch, sense = person_watch(rig, rally.gate, table, kin_watch, lambda: {**rig.sensors.joints(), **joints_fn()})
+    watch, sense = person_watch(rig, rally.gate, table, kin_watch, lambda: {**rig.sensors.joints(), **joints_fn()},
+                                lines=lines)
+    if not lines["scene_mask"]["ok"]:
+        sense.stop()
+        return d, rig, None, None, None, lines, None
     rally.persons = watch
     clear = {"table": float("inf"), "near": float("inf"), "net": float("inf"), "n": 0}
 
@@ -1339,6 +1391,7 @@ def cmd_play(a) -> int:
             pool.close()
     faults = [r for r in rows if r["outcome"] == "aborted" and r["abort"] in ENDS_STAGE]
     lines["no_faults"] = line(ended or len(faults), "0 (no refusal, trip or safety stop)", not faults and ended is None)
+    lines.update(watch_age_lines(watch, sense, a.cap))
     swung = [r for r in rows if r["outcome"] not in ("aborted", "timeout") and "no swing" not in r["notes"]]
     extra = {"points": rows, "config": cfg, "cap": a.cap, "link_limit_m_s": lv, "operator_only": op,
              "planner_stats": dict(lc.stats), "rally_plan_stats": dict(getattr(rally, "plan_stats", {}) or {}),
