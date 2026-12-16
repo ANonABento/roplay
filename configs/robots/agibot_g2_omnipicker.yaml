@@ -385,7 +385,9 @@ contact_watch:
 # the line"): the paddle is set before the hit and held; it never chases the ball.
 rally:
   arm: right
-  paddle_out_m: 0.12                  # blade centre beyond the right tool tcp, along its approach axis
+  paddle_out_m: 0.111                 # blade centre beyond the right tool tcp, along its approach axis. Measured 12-15 on robot 1
+  #                                     (head depth, blade plane fit vs FK at grip B): the sleeve pushed in to its stop = 11.1 cm,
+  #                                     face 3 deg; the user's setup rule from then on (was 0.12, the design value)
   paddle_blade_box_m: [0.155, 0.155, 0.012]
   paddle_handle_box_m: [0.026, 0.0975, 0.025]   # run 8: the measured handle (mount.MEASURED_HANDLE_M)
   paddle_mount_deg: [0.0, 90.0]       # run 8 grip B: the fingers on the handle's flat faces = twist 90 (tilt 0)

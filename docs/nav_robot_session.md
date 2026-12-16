@@ -84,6 +84,20 @@ Our side has **never streamed the torso** on the robot: P1 is its own row, base 
 | V1 | on the Thor, no motion: `python -m roplay.social.nav_voice_twin --url http://127.0.0.1:18090/v1/chat/completions --parser gemma4 --out /data/roplay/nav/voice_v1.json` | the Edge-LLM answers the 24 scripted lines against the twin booth (nothing on the robot moves) | ≥ 22 / 24 right tool; every failure said plainly (unknown place, blocked, lost, not found) | send `voice_v1.json`: its rows say which line got which tool and what was said |
 | C1 | Places with the session of P3 / F1 | the map: the robot's pose (Now → pose, x / y in m, heading in deg), places, suggested places to accept, last-seen items; once `arrive`'s places carry a stand-off, a small square with a dotted line to the place | the pose row matches `status`; Follow me / Stop base / hold-to-go work as in row L2 | a place without its stand-off square: the places file has no `standoff` / `final` (that is the arrive step's) |
 
+**nav5: the replanning drive core** (`ROPLAY_NAV_REPLAN=1`, off by default; after rows 9 and H1). Follow-me plans a
+path to the person 2x a second (cut 1.2 m short along it) instead of steering straight at them, falls back to the
+straight steering in open space, works through a recovery ladder when held (wait 2 s, mark + replan x2, back up 0.3 m,
+then **asks out loud**), and searches for a person it lost (last-seen point, look, the openings near their heading).
+"Go around" (the answer to "Should I wait, or go around?") is a tool: the same core to the blocked goal in velocity
+mode, the blocker marked. Twin: `python -m roplay.runtime.navigation.replan_twin --goal` (docs: the nav5 report).
+
+| # | stage | do | pass bar | on failure |
+|---|---|---|---|---|
+| R1 | `ROPLAY_NAV_REPLAN=1 python scripts/nav_robot.py follow --secs 90` | a doorway (0.8-0.9 m). The user starts ~2 m from it, 45 deg off its axis, walks through at an angle and on 3 m into the next room, then turns and stops; `stop` | the robot goes through the doorway's middle (by eye: never closer than ~5 cm to a jamb), no touch, no silent stop longer than 10 s; ends within 1.6 m of the user; never over 0.3 m/s; the summary's `costmap_ms` p95 ≤ 15 and `replan_step_ms` p95 ≤ 40 (twin Mac: plan 13-17 ms p90 at 2 Hz) | a touch: STOP, send `summary.json` (events: the route, the ladder). Held at the jamb then "I can't get through here...": the door is under 0.8 m or the robot drifted (send it: `replan.DRIVE_INFLATE` / `ALIGN_TOL`). Budgets over: send it (REPLAN_HZ 2 -> 1) |
+| R2 | as R1 | the user walks through, **stops in the doorway** for 10 s, then walks on | holds 1.2-1.6 m behind them (the gap along the path), never pushes into the doorway, follows on within 3 s once they walk | crept closer than 1.15 m: STOP, send it. Asked "I can't get through" while they stood there: the person's own LiDAR points weren't cleared (`costmap.PERSON_CLEAR_R`): send it |
+| R3 | the session with `ROPLAY_NAV=1 ROPLAY_NAV_REAL=1 ROPLAY_NAV_REPLAN=1` (+ row 4's flags) | a box (~40 cm, taller than 30 cm) in a ≥ 2.5 m wide passage between the robot and a place. "go to <place>": the drive is held, it says "... Should I wait, or go around?"; answer "go around" | the go_around tool runs ("Going around."); drives round the box (≥ 10 cm from it by eye), arrives within 5 cm / 3 deg ("I'm at the ..."); at 0.3 m/s max | refused "no velocity mode": row 6. "I can't get around it": the gap was too narrow for the watch (under ~1 m beside a wall: twin `around_tight`), say so. Arrived off the bar: send the `[voice] base` log + summary |
+| R4 | as R3 | block the passage completely (boxes wall to wall), "go to <place>", then "go around" | within 20 s of standing still it says "I can't get around it. Can you move what's in the way?" (follow: "I can't get through here. Can you come back, or move what's in the way?"); then ~30 s later the end line; never a silent hold; moving a box away during the wait lets it drive on | silent for over 20 s held: STOP, send it (the events show the ladder's steps; the bug the nav4 review found was 4 minutes silent) |
+
 **The landmark looks' GPU** (nav3 L1: ~43 % of the Thor's GPU at one look per 1.5 m): `ROPLAY_NAV_LOOKS` =
 `sparse` (default: at stops and after turns, at most one per 7.6 s: one look's Thor GPU time / 0.25), `dense` (nav3's every 1.5 m) or `on_request` (only
 find's looks / on arrival). Twin numbers in results/nav_twin/landmarks_modes.json.
@@ -91,7 +105,7 @@ find's looks / on arrival). Twin numbers in results/nav_twin/landmarks_modes.jso
 **Then the voice session** (test 11):
 - Start it with `ROPLAY_NAV=1 ROPLAY_NAV_REAL=1`.
 - Until N4 passes, also set `ROPLAY_NAV_SUPERVISED=1`: the same 0.7 m/s caveat as step 4.
-- After step 9, also set `ROPLAY_NAV_FOLLOW=1`; after H1, `ROPLAY_FOLLOW_HEAD=1`; after P3, `ROPLAY_DRIVE_POSTURE=1` if wanted.
+- After step 9, also set `ROPLAY_NAV_FOLLOW=1`; after H1, `ROPLAY_FOLLOW_HEAD=1`; after P3, `ROPLAY_DRIVE_POSTURE=1` if wanted; after R1-R4, `ROPLAY_NAV_REPLAN=1` (follow by the planner, "go around").
 - The floor watch is on in the session too (needs the head feed; `ROPLAY_NAV_FLOOR=0` off). A drive our watch holds until it gives up is said with what blocked it and a question: "I stopped on the way to the shelf: something low stayed in the way (0.42 m ahead, 3 s). Should I wait, or go around?" ("go around" -> the model sends go_to again; the vendor plans round it).
 - After F1, also set `ROPLAY_NAV_FIND=1` ("find the mug", "pass me the soda can" in demo 2's flow: find, then go_to,
   fetch, hand over).
