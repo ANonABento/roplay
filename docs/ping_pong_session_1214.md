@@ -163,3 +163,35 @@ What changed (robot runs untested; Mac numbers in `pp6_compute_REPORT.md`):
 | C5 | (user, sudo) widen the cores | read-only checks then the commands in `docs/research/pp6_thor_cores.md` (two of cores 1, 3-8; never 0, 2, 9, 10) | `systemctl show user.slice -p EffectiveCPUs` lists the new cores; C2 passes | perfguard puts 11-13 back: the persistent drop-in / quota file in that doc | 10 min |
 | C6 | sensors with the processes | step 3 (`sensors --secs-clear 20 --secs-walk 15`) | as step 3; `sense_errors` empty | as step 3; a process error: `ROPLAY_SENSE_PROCS=0` and send the summary | 5 min |
 | C7 | after play | `bash roplay/runtime/g2/pingpong_mode.sh off` | Edge-LLM starting (if it was running); voice: the console's Start session | -- | 1 min |
+
+### Sensing: ball tracker, table fit, setup spot (pp6-sensing)
+
+What changed, from replaying the 12-15 / 12-16 recordings (`data/robot/pp_1215/*_sensors`) on the Mac
+(`scripts/ball_replay_eval.py`):
+- **The tracker followed the paddle, not the ball.** The red paddle passed the old colour rule, so the tracker locked
+  onto it for 83-88 % of every run. After the colour fix it locked onto a wooden counter edge and a sign beside the
+  table instead. Now: a colour rule measured on the real ball (hue ~28-38 deg; the paddle is ~0 deg, skin is ~22 deg at
+  low saturation). Still ball-coloured scenery is learned during the run and skipped. A track that stops moving is
+  dropped. A new track may only start over the table or behind the server's end. The tracked ball's own window uses a
+  looser rule. Main serve run (`20261216_154420`): tracked flights that cross to the robot's half went 1 -> 38;
+  coverage inside those flights is 0.84.
+- **Tracker time is mostly JPEG decoding.** Each 1920x1536 frame is ~470 KB, ~8 ms per view on this Mac at any scale.
+  Both views now decode in parallel threads. Same frames, same load: p50/p90 is 0.6x the 12-15 tracker.
+- **Table fit:** each look is now fitted on its own and the fits are fused. Fitting the median depth image repeated 3x
+  worse on real looks. 9 looks repeat within 0.65 cm / 0.60 deg (empty-room recording).
+  `table_repeat` now compares the odd looks' fused fit with the even looks' fused fit.
+- **Setup:** the spot is now chosen *with* the view as a constraint, in the play posture. It is the nearest spot to
+  the scorecard's spot where one head pose sees every play point and the arm reaches 3 zones. Before, the view was
+  checked afterwards, at whatever torso pose setup ran in. The placement comes from fused per-frame fits.
+
+| # | step | command | pass | on failure | time |
+|---|---|---|---|---|---|
+| S1 | copy the lens to the Mac | after `check`: copy `<check run>/stereo_calib.json` back with the run dirs | file present | the Mac replays use an assumed lens (fx 1014, no distortion): metres are approximate | 1 min |
+| S2 | setup (head only) | `python scripts/play_rally_robot.py setup` | `view` passes: every play point, including `contact_1`; summary `spot`: cost <= 0.05 m and the reason given; `placement` within 5 cm / 3 deg over 2 rounds without contradicting itself (the roll advice doesn't flip between rounds) | `spot.sees_all_play` false: note `spot.view` (which point, how many px outside) and stop the play stages: the head can't cover the play from any spot near the scorecard's | 5-10 min |
+| S3 | sensors, a serving block | `python scripts/play_rally_robot.py sensors --secs-clear 180 --secs-walk 15`: serve from the far end, one bounce each side, in bursts of 6-7 balls (see "serve recording" below) | `table_repeat` (fused halves) <= 2 cm / 1.0 deg with >= 2/3 of looks fitting; `found_in_flight` >= 0.85 with >= 3 flights; `track_ms_p90` <= 25 | `track_ms_p90` only: note it and the core load (`top -H` on cores 11-13). The tracker is decode-bound (two ~470 KB JPEGs): the fix is hardware JPEG decode (NVJPG) or a smaller stream, not tuning | 5 min |
+| S4 | replay on the Mac (no robot) | `PYTHONPATH=. .venv/bin/python scripts/ball_replay_eval.py <run> --calib <check>/stereo_calib.json --legacy --montage out/pp_replay` | `serves_followed` close to the serves you counted; `false_sightings` <= 3 % of sightings; montages: the magenta rings sit on the ball | rings on scenery: send the montage to the vision owner (the scenery map / acquire box didn't catch it) | 10 min |
+
+Serve recording, for the next tuning pass: 5 minutes at least (~60 serves), in bursts of 6-7 with the pause to collect
+the balls. Mix: 2/3 good serves (one bounce each side) spread over the robot's whole half (forehand, middle, backhand,
+short and deep), 1/3 failed ones (into the net, off the table) as negatives. Then 30 s of nobody serving with balls
+lying on the table and floor (for still-ball false tracks). Keep the robot still the whole time.

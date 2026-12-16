@@ -38,6 +38,32 @@ G_TABLE = np.array([0.0, 0.0, -9.81])  # gravity in the table frame (z up)
 PRED_GATE_M = 0.6  # with a track: a fix this far from the prediction isn't the ball (a paddle
 # reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz)
 Image = Union[np.ndarray, bytes]  # RGB uint8 (H, W, 3) or JPEG bytes
+# the ball's colour (orange_mask; 12-16, the real head stereo, pp_1215 sensors runs: see there)
+BALL_HUE = (45, 75)  # (g-b)/(r-b) in percent: hue ~27-45 deg (real skin ~0.35 at saturation <= 0.30; the twin's skin 0.43)
+BALL_SAT_MIN = 33  # (r-b)/r in percent
+BALL_VAL_MIN = 70  # r (0-255): the ball's darkest pixels in that dim room were ~88
+TRACK_HUE = (38, 85)  # the looser rule in a tracked ball's windows (orange_mask_near)
+TRACK_SAT_MIN = 22
+TRACK_VAL_MIN = 55
+# still ball-coloured things are learned from the whole-frame searches and skipped there (StaticMap). 12-15 robot
+# frames: a wooden counter's edge and an orange sign at the side of the room were paired into 'balls' in 70 % of the
+# frames once the paddle was no longer taken for one. A ball in flight moves >= ~11 full-res px a frame even at 1 m/s
+# and 3 m (fx ~1014, 30 Hz), so it lifts a block for 1-2 frames; a server's toss is still for ~3 frames.
+STATIC_BLOCK = 8  # decoded px (16 full-res px at scale 2)
+STATIC_RATE = 0.1  # running share per search frame: ~7 frames (0.23 s) of presence reach STATIC_SHARE
+STATIC_SHARE = 0.5
+STILL_DROP = 10  # a track that moved slower than STILL_V_MS over its last this many sightings is scenery or a held
+# ball, not play: dropped, and its spot seeded into the StaticMap
+STILL_V_MS = 0.4  # m/s (a served ball never drops under ~1 m/s between toss and the robot)
+# a new track starts only here (table frame, m): over the table (ITTF 2.74 x 1.525, top at z 0) and the server's
+# end -- the toss rises behind the far end line. 12-15 robot replays: the false tracks that remained were paired
+# edges of a counter 0.8-2 m beside the table. Once tracked, the ball is followed anywhere in in_play_volume.
+ACQUIRE_X = 1.37 + 1.2
+ACQUIRE_Y = 0.76 + 0.5
+ACQUIRE_Z = (-0.03, 1.6)
+MAX_SEARCH_BLOBS = 6  # the largest moving candidates kept per view
+LEGACY_1215 = dict(colour="1215", static_sites=False, lazy_right=False, parallel_decode=False)  # StereoTracker as the
+# robot ran it on 12-15 (scripts/ball_replay_eval.py --legacy)
 
 
 def quat_xyzw_to_R(q) -> np.ndarray:
@@ -147,19 +173,48 @@ def decode(img: Image, scale: int) -> np.ndarray:
 
 
 def orange_mask(rgb: np.ndarray) -> np.ndarray:
+    """The ball's colour, as hue / saturation / value ratios (integer maths, no HSV conversion).
+
+    12-16 (pp6), measured on the real head stereo (data/robot/pp_1215/*_sensors, a dim room, the orange ball at grey
+    levels ~90-150): the ball's pixels sit at hue ~28-38 deg ((g-b)/(r-b) ~0.47-0.63), saturation (r-b)/r
+    ~0.38-0.80. Distractors in the same frames: the red paddle at hue ~0-2 deg (g/r ~0.43: it passed the 12-15 rule,
+    `orange_mask_1215`, and the tracker sat on it for 83-88 % of every run), an orange wall ~22 deg, skin ~22 deg
+    at saturation ~0.27. The twin's rendered ball (rgba 1 .55 .1) is at ~30 deg, saturation ~0.9."""
+    return _hue_mask(rgb, BALL_VAL_MIN, BALL_SAT_MIN, BALL_HUE)
+
+
+def _hue_mask_np(rgb: np.ndarray, val_min: int, sat_min: int, hue) -> np.ndarray:
+    """The reference (numpy). int16 holds every term: 255 * 100 = 25500."""
+    r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
+    rb, gb = r - b, g - b
+    return (r > val_min) & (g <= r) & (gb >= 0) & (rb * 100 > sat_min * r) & \
+        (gb * 100 >= hue[0] * rb) & (gb * 100 <= hue[1] * rb)
+
+
+def _hue_mask(rgb: np.ndarray, val_min: int, sat_min: int, hue) -> np.ndarray:
+    """The hue / saturation / value rule: one compiled pass when numba is there (pp6-compute: 960x768 1.9 -> 0.6 ms
+    on the Mac), the same mask bit for bit as _hue_mask_np (tests/test_rally_sense_procs.py)."""
     k = _mask_jit()
     if k is not None and rgb.dtype == np.uint8 and rgb.ndim == 3:
-        return k(rgb)
-    return orange_mask_np(rgb)
+        return k(np.ascontiguousarray(rgb), val_min, sat_min, hue[0], hue[1])
+    return _hue_mask_np(rgb, val_min, sat_min, hue)
 
 
-def orange_mask_np(rgb: np.ndarray) -> np.ndarray:
-    """The reference (numpy). int16 holds every term: 255 * 100 = 25500."""
+def orange_mask_near(rgb: np.ndarray) -> np.ndarray:
+    """The ball's colour, looser (TRACK_*), for the right view's window around a tracked ball, once the left view (strict
+    rule) has it: stereo pairing and the prediction gate rule out strays there, and a far or bouncing ball's few pixels
+    are mixed with the table (12-16 serve replay: the misses were near the far bounce, where the strict rule kept the
+    left view's ball and lost the right's; loose in both windows tracked 38 vs 30 crossings but 13 % false sightings)."""
+    return _hue_mask(rgb, TRACK_VAL_MIN, TRACK_SAT_MIN, TRACK_HUE)
+
+
+def orange_mask_1215(rgb: np.ndarray) -> np.ndarray:
+    """The 12-15 colour rule (replays of that day: `LEGACY_1215`)."""
     r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
     return (r > 90) & ((r - b) * 100 > 60 * r) & (g * 100 > 40 * r) & (g * 100 < 80 * r)
 
 
-USE_MASK_JIT = True  # 12-16: one compiled pass, the same mask bit for bit (960x768: 1.9 -> 0.6 ms on the Mac)
+USE_MASK_JIT = True  # pp6-compute: the colour rule in one compiled pass (ROPLAY_NO_JIT=1: numpy)
 _MASK_JIT = None
 
 
@@ -176,13 +231,15 @@ def _mask_jit():
             import numba
 
             @numba.njit(cache=True, nogil=True)
-            def k(rgb):
+            def k(rgb, val_min, sat_min, hue0, hue1):
                 h, w = rgb.shape[0], rgb.shape[1]
                 m = np.zeros((h, w), np.bool_)
                 for i in range(h):
                     for j in range(w):
                         r, g, b = np.int32(rgb[i, j, 0]), np.int32(rgb[i, j, 1]), np.int32(rgb[i, j, 2])
-                        if r > 90 and (r - b) * 100 > 60 * r and g * 100 > 40 * r and g * 100 < 80 * r:
+                        rb, gb = r - b, g - b
+                        if (r > val_min and g <= r and gb >= 0 and rb * 100 > sat_min * r
+                                and gb * 100 >= hue0 * rb and gb * 100 <= hue1 * rb):
                             m[i, j] = True
                 return m
 
@@ -192,14 +249,23 @@ def _mask_jit():
     return _MASK_JIT or None
 
 
+MASKS = {"ball": orange_mask, "1215": orange_mask_1215}
+NEAR_MASKS = {"ball": orange_mask_near, "1215": orange_mask_1215}
+
+
 def find_blobs(rgb: np.ndarray, scale: int, roi: Optional[Tuple[int, int, int, int]] = None,
-               min_area: int = 3, max_blobs: int = 6) -> List[Blob]:
-    """Orange blobs in an image at 1/scale; roi = (u0, v0, u1, v1) in that image's pixels."""
+               min_area: int = 3, max_blobs: int = 6, mask_fn: Callable[[np.ndarray], np.ndarray] = None) -> List[Blob]:
+    """Ball-coloured blobs in an image at 1/scale; roi = (u0, v0, u1, v1) in that image's pixels."""
     u0, v0 = 0, 0
     if roi is not None:
         u0, v0, u1, v1 = roi
         rgb = rgb[v0:v1, u0:u1]
-    mask = orange_mask(rgb)
+    return blobs_in_mask((mask_fn or orange_mask)(rgb), scale, u0, v0, min_area, max_blobs)
+
+
+def blobs_in_mask(mask: np.ndarray, scale: int, u0: int = 0, v0: int = 0, min_area: int = 3,
+                  max_blobs: int = 6) -> List[Blob]:
+    """find_blobs on a ready mask whose top-left pixel is (u0, v0) of the image at 1/scale."""
     rows, cols = np.flatnonzero(mask.any(1)), np.flatnonzero(mask.any(0))
     if len(rows) == 0:
         return []
@@ -228,6 +294,58 @@ def find_blobs(rgb: np.ndarray, scale: int, roi: Optional[Tuple[int, int, int, i
         out.append(Blob(u=(cu + u0 + 0.5) * scale - 0.5, v=(cv + v0 + 0.5) * scale - 0.5,
                         r_px=float(np.sqrt(a / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w))))
     return out
+
+
+class StaticMap:
+    """Ball-coloured scenery for the whole-frame search, learned from the searches themselves (no scene-specific
+    mask): each search's colour mask, reduced to STATIC_BLOCK-px blocks, feeds a per-block running share
+    (STATIC_RATE a frame); a blob whose centre block is over STATIC_SHARE is scenery (a wooden counter edge, a sign, a
+    chair, a ball held before the toss). A ball crossing a block for 1-2 frames lifts it to ~0.2 at most. A tracked
+    ball is searched in its own window, not here; a track that stops moving is handed here by `seed` (StereoTracker:
+    STILL_DROP)."""
+
+    def __init__(self, block: int = STATIC_BLOCK, rate: float = STATIC_RATE, share: float = STATIC_SHARE):
+        self.block, self.rate, self.share = block, rate, share
+        self.m: Optional[np.ndarray] = None
+
+    def update(self, mask: np.ndarray) -> None:
+        b = self.block
+        h, w = (mask.shape[0] // b) * b, (mask.shape[1] // b) * b
+        occ = mask[:h, :w].reshape(h // b, b, w // b, b).any(axis=(1, 3))
+        occ = ndimage.binary_dilation(occ, np.ones((3, 3), bool)).astype(np.float32)  # flickering thin edges
+        if self.m is None or self.m.shape != occ.shape:
+            self.m = np.zeros_like(occ)
+        self.m += self.rate * (occ - self.m)
+
+    def _cell(self, u: float, v: float, scale: int):
+        i, j = int((v + 0.5) / scale // self.block), int((u + 0.5) / scale // self.block)
+        if self.m is None or not (0 <= i < self.m.shape[0] and 0 <= j < self.m.shape[1]):
+            return None
+        return i, j
+
+    def still(self, b: Blob, scale: int) -> bool:
+        c = self._cell(b.u, b.v, scale)
+        return c is not None and self.m[c] >= self.share
+
+    def seed(self, b: Blob, scale: int) -> None:
+        """A blob known to be still (a track that stopped): its block and neighbours count as scenery now."""
+        c = self._cell(b.u, b.v, scale)
+        if c is not None:
+            i, j = c
+            self.m[max(0, i - 1):i + 2, max(0, j - 1):j + 2] = 1.0
+
+
+_POOL = None
+
+
+def _decoder():
+    """One worker thread for the second JPEG (cv2.imdecode releases the GIL: both views decode at once)."""
+    global _POOL
+    if _POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+
+        _POOL = ThreadPoolExecutor(max_workers=1, thread_name_prefix="jpeg")
+    return _POOL
 
 
 def triangulate(rig: StereoRig, bl: Blob, br: Blob) -> Tuple[np.ndarray, float]:
@@ -302,19 +420,26 @@ class StereoTracker:
     def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
                  px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
                  refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None,
-                 decode_threads: int = 1):
+                 colour: str = "ball", static_sites: bool = True, lazy_right: bool = True, parallel_decode: bool = True):
         """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
         -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
         the learned eye, whole frame each pair; pairing, gating and covariance are the same).
         head_at (12-13, a moving head): head_at(stamp) -> the head's pose in the table frame at that frame's time (the
-        head joints' record interpolated at the camera stamp); None: the pose set by set_head (a still head)."""
+        head joints' record interpolated at the camera stamp); None: the pose set by set_head (a still head).
+        12-16 (pp6, from the 12-15 robot recordings; colour blobs only): colour "ball" (orange_mask) or "1215" (that
+        day's rule); static_sites: skip still ball-coloured scenery in whole-frame searches (StaticMap) and drop
+        tracks that stand still (STILL_DROP);
+        lazy_right: with no track, search the right view only when the left one has a candidate, and then only along
+        each candidate's epipolar band (decoded only then too, unless parallel_decode); parallel_decode: decode both
+        views at once (a second thread; cv2 releases the GIL). LEGACY_1215 turns all four off."""
         self.head_at = head_at
-        # 12-16, decode_threads=2: the right JPEG decodes on a second thread while the left decodes (each ~8 ms on the
-        # Mac, the larger part of a pair's time): the pair's latency drops by about one decode; the CPU is the same
-        self.decode_threads, self._dec_pool = int(decode_threads), None
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
         self.net_win = net_win  # with a track: the detector looks at this window around the prediction (0: whole frame)
+        self.mask_fn, self.near_fn = MASKS[colour], NEAR_MASKS[colour]
+        self.static = StaticMap() if static_sites else None
+        self._hist: List[Tuple[float, np.ndarray]] = []  # this track's recent sightings (the still check)
+        self.lazy_right, self.parallel_decode = lazy_right, parallel_decode
         self.refine = refine  # re-place the right blob by patch correlation with the left (refine_right)
         self._prev: Optional[Tuple[np.ndarray, np.ndarray]] = None
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
@@ -324,6 +449,7 @@ class StereoTracker:
         self.last: Optional[Tuple[float, np.ndarray, Optional[np.ndarray]]] = None  # stamp, p_table, v_table (12-13:
         # in the table frame, so a frame taken after the head turned still predicts where the ball is)
         self.proc_ms: List[float] = []
+        self.last_uv: Optional[Tuple[float, float]] = None  # the last sighting's left blob (full-resolution px)
         self.frames = self.found = 0
         self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
 
@@ -339,6 +465,11 @@ class StereoTracker:
             return False
         # the head can't see under the table top
         return not (abs(p_table[0]) < 1.35 and abs(p_table[1]) < 0.74 and p_table[2] < -0.03)
+
+    @staticmethod
+    def acquirable(p_table: np.ndarray) -> bool:
+        """Where a new track may start (ACQUIRE_*): over the table or the server's end, above the top."""
+        return abs(p_table[0]) < ACQUIRE_X and abs(p_table[1]) < ACQUIRE_Y and ACQUIRE_Z[0] < p_table[2] < ACQUIRE_Z[1]
 
     # --- per frame ---------------------------------------------------------------------------
     def _predict(self, stamp: float) -> Optional[np.ndarray]:
@@ -388,6 +519,8 @@ class StereoTracker:
                 pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
                 if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
                     continue
+                if pred is None and self.static is not None and not self.acquirable(pt):
+                    continue  # a new track: only where a served ball can first be seen
                 if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
                     continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
                 r_exp = self.rig.left.fx * BALL_R / z
@@ -398,21 +531,54 @@ class StereoTracker:
                     best = (cost, p, bl, br)
         return best
 
+    def _band(self, bl: Blob, shape) -> Optional[Tuple[int, int, int, int]]:
+        """The right view's window (decoded px) where a left blob's ball can be: its ray from 0.2 m to max_range."""
+        T = np.linalg.inv(self.rig.T_lr)
+        d = self.rig.left.ray((bl.u, bl.v))
+        ends = [T[:3, :3] @ (d * z / d[2]) + T[:3, 3] for z in (0.2, self.max_range)]
+        if min(e[2] for e in ends) < 0.05:
+            return None
+        uv = self.rig.right.project(np.array(ends)) / self.scale
+        m = (bl.r_px * 2.0 + 8.0) / self.scale  # the blob's size (a smear) + calibration slack
+        h, w = shape[:2]
+        u0, v0 = int(max(0, uv[:, 0].min() - m)), int(max(0, uv[:, 1].min() - m))
+        u1, v1 = int(min(w, uv[:, 0].max() + m + 1)), int(min(h, uv[:, 1].max() + m + 1))
+        return (u0, v0, u1, v1) if u1 - u0 > 2 and v1 - v0 > 2 else None
+
+    def _search_colour(self, left: Image, right: Image, R_fut, L=None, R=None):
+        """Whole-frame search, colour blobs: the left view, scenery skipped; the right only along each candidate's
+        epipolar band (decoded only if there is a candidate, when lazy). -> (bls, brs, L, R)."""
+        L = decode(left, self.scale) if L is None else L
+        mask = self.mask_fn(L)
+        bls = blobs_in_mask(mask, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
+        if self.static is not None:
+            self.static.update(mask)
+            bls = [b for b in bls if not self.static.still(b, self.scale)]
+        bls = bls[:MAX_SEARCH_BLOBS]
+        if not bls:
+            return [], [], L, R
+        if R is None:
+            R = R_fut.result() if R_fut is not None else decode(right, self.scale)
+        if not self.lazy_right:
+            return bls, find_blobs(R, self.scale, mask_fn=self.mask_fn), L, R
+        brs: List[Blob] = []
+        for bl in bls:
+            roi = self._band(bl, R.shape)
+            if roi is None:
+                continue
+            for b in find_blobs(R, self.scale, roi, mask_fn=self.mask_fn):
+                if all(abs(b.u - c.u) > 1 or abs(b.v - c.v) > 1 for c in brs):
+                    brs.append(b)
+        return bls, brs, L, R
+
     def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position, covariance) in the table frame, or None."""
-        if self.decode_threads > 1 and not isinstance(right, np.ndarray):
-            if self._dec_pool is None:
-                from concurrent.futures import ThreadPoolExecutor
-
-                self._dec_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stereo-decode")
-            fut = self._dec_pool.submit(decode, right, self.scale)  # cv2.imdecode drops the GIL: both at once
-            L = decode(left, self.scale)
-            R = fut.result()
-        else:
-            L, R = decode(left, self.scale), decode(right, self.scale)
         if self.head_at is not None:
             self.set_head(self.head_at(stamp))
         pred = self._predict(stamp)
+        if self.detector is None and self.lazy_right:
+            return self._locate_colour(stamp, left, right, pred)
+        L, R = decode(left, self.scale), decode(right, self.scale)
         I4 = np.eye(4)
         net = None
         if self.detector is not None:
@@ -438,9 +604,9 @@ class StereoTracker:
                 rl, rr = self._roi(self.rig.left, I4, pred, L.shape), self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
                 if rl is None or rr is None:
                     continue
-                bls, brs = find_blobs(L, self.scale, rl), find_blobs(R, self.scale, rr)
+                bls, brs = find_blobs(L, self.scale, rl, mask_fn=self.mask_fn), find_blobs(R, self.scale, rr, mask_fn=self.mask_fn)
             else:
-                bls, brs = find_blobs(L, self.scale), find_blobs(R, self.scale)
+                bls, brs = find_blobs(L, self.scale, mask_fn=self.mask_fn), find_blobs(R, self.scale, mask_fn=self.mask_fn)
             best = self._pair(bls, brs, pred)
             while best is None and net is not None and hasattr(self.detector, "fallback"):
                 # no stereo-consistent pair from the detector: its extra candidates (e.g. the colour blobs for a
@@ -451,27 +617,66 @@ class StereoTracker:
                 net = ex
                 best = self._pair(ex[0], ex[1], pred)
             if best is not None:
-                _, p, bl, br = best
-                if self.refine:
-                    br2 = refine_right(L, R, bl, br, self.scale)
-                    if br2 is not None:
-                        p2, gap2 = triangulate(self.rig, bl, br2)
-                        if 0.2 < p2[2] < self.max_range and np.linalg.norm(p2 - p) < 0.25:
-                            p, br = p2, br2
-                v = None
-                p_t = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
-                if self.last is not None and 0 < stamp - self.last[0] < 0.12:
-                    v = (p_t - self.last[1]) / (stamp - self.last[0])
-                self.last = (stamp, p_t, v)
-                f, B, z = self.rig.left.fx, self.rig.baseline, p[2]
-                sp = self.px_sigma * self.scale * max(1.0, bl.elong / 2)  # smeared blobs: less certain
-                s_lat = z / f * sp
-                s_z = z * z / (f * B) * sp * np.sqrt(2)
-                C_cam = np.diag([s_lat ** 2, s_lat ** 2, s_z ** 2])
-                Rt = self.T_cam_table[:3, :3]
-                return (self.T_cam_table @ np.append(p, 1.0))[:3], Rt @ C_cam @ Rt.T
+                return self._accept(stamp, best, L, R)
         self.last = None if self.last is None or stamp - self.last[0] > 0.12 else self.last
         return None
+
+    def _locate_colour(self, stamp: float, left: Image, right: Image, pred) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """The colour-blob path with lazy / parallel decoding (12-16): with a track, both views in their windows
+        (decoded at once when parallel_decode); without one, or if the windows are empty, _search_colour."""
+        R_fut = None
+        L = R = None
+        if self.parallel_decode and not isinstance(right, np.ndarray):
+            # the right view decodes beside the left (cv2 releases the GIL). 12-15 serve replay: the left view had a
+            # candidate in 79 % of frames, so decoding the right only on demand saved little CPU and cost latency
+            R_fut = _decoder().submit(decode, right, self.scale)
+        if pred is not None:
+            L = decode(left, self.scale)
+            rl = self._roi(self.rig.left, np.eye(4), pred, L.shape)
+            if rl is not None:
+                bls = find_blobs(L, self.scale, rl, mask_fn=self.mask_fn)  # strict: the left view leads
+                if bls:
+                    R = R_fut.result() if R_fut is not None else decode(right, self.scale)
+                    rr = self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
+                    brs = find_blobs(R, self.scale, rr, min_area=2, mask_fn=self.near_fn) if rr is not None else []
+                    best = self._pair(bls, brs, pred)
+                    if best is not None:
+                        return self._accept(stamp, best, L, R)
+        bls, brs, L, R = self._search_colour(left, right, R_fut, L, R)
+        best = self._pair(bls, brs, pred) if bls and brs else None
+        if best is not None:
+            return self._accept(stamp, best, L, R)
+        self.last = None if self.last is None or stamp - self.last[0] > 0.12 else self.last
+        return None
+
+    def _accept(self, stamp: float, best, L, R) -> Tuple[np.ndarray, np.ndarray]:
+        """A sighting: refine (optional), update the track, the table-frame position and its covariance."""
+        _, p, bl, br = best
+        if self.refine:
+            br2 = refine_right(L, R, bl, br, self.scale)
+            if br2 is not None:
+                p2, gap2 = triangulate(self.rig, bl, br2)
+                if 0.2 < p2[2] < self.max_range and np.linalg.norm(p2 - p) < 0.25:
+                    p, br = p2, br2
+        v = None
+        p_t = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
+        if self.last is not None and 0 < stamp - self.last[0] < 0.12:
+            v = (p_t - self.last[1]) / (stamp - self.last[0])
+        self.last = (stamp, p_t, v)
+        self.last_uv = (float(bl.u), float(bl.v))
+        if self.static is not None:
+            self._hist = (self._hist if v is not None else [])[-(STILL_DROP - 1):] + [(stamp, p_t)]
+            t0, p0 = self._hist[0]
+            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * (stamp - t0):
+                self.static.seed(bl, self.scale)  # not a ball in play: forget it, and skip it in the searches
+                self.last, self._hist = None, []
+        f, B, z = self.rig.left.fx, self.rig.baseline, p[2]
+        sp = self.px_sigma * self.scale * max(1.0, bl.elong / 2)  # smeared blobs: less certain
+        s_lat = z / f * sp
+        s_z = z * z / (f * B) * sp * np.sqrt(2)
+        C_cam = np.diag([s_lat ** 2, s_lat ** 2, s_z ** 2])
+        Rt = self.T_cam_table[:3, :3]
+        return (self.T_cam_table @ np.append(p, 1.0))[:3], Rt @ C_cam @ Rt.T
 
     def submit(self, stamp: float, left: Image, right: Image) -> Optional[BallObservation]:
         t0 = time.perf_counter()

@@ -17,7 +17,6 @@ from __future__ import annotations
 
 import threading
 import time
-import warnings
 from typing import Callable, Dict, List, Optional, Tuple
 
 import numpy as np
@@ -191,9 +190,17 @@ class TwinSensors:
 
 
 # --- table ------------------------------------------------------------------------------------------
-def calibrate_table(sensors, frames: int = 5, wait: Callable[[float], None] = time.sleep) -> Tuple[Optional[TableFit], List]:
-    """The table from `frames` head depth looks (median depth, full resolution); also each look's own
-    fit, for repeatability. Returns (fit of the median, [per-frame fits])."""
+TABLE_LOOKS = 9  # head depth looks per table calibration (12-16: fused, 0.65 cm / 0.60 deg repeat on real looks;
+# ~0.1 s of frames at the head depth's rate, plus one fit per look)
+
+
+def calibrate_table(sensors, frames: int = TABLE_LOOKS, wait: Callable[[float], None] = time.sleep
+                    ) -> Tuple[Optional[TableFit], List]:
+    """The table from `frames` head depth looks: each look's own fit, fused (head_depth.fuse_fits: the per-corner
+    median as a rigid table; 12-16, replaces the fit of the per-pixel median depth, which repeated 3x worse on the
+    12-15 real looks). Returns (fused fit, [per-look fits, None where a look didn't fit])."""
+    from roplay.rally.head_depth import fuse_fits
+
     deps, singles = [], []
     joints = sensors.joints()
     for _ in range(frames * 4):
@@ -206,12 +213,7 @@ def calibrate_table(sensors, frames: int = 5, wait: Callable[[float], None] = ti
         wait(0.07)
     if not deps:
         return None, []
-    st = np.stack(deps).astype(float)
-    st[st == 0] = np.nan
-    with warnings.catch_warnings():  # pixels with no reading in any look: 0, as the camera gives them
-        warnings.simplefilter("ignore", RuntimeWarning)
-        med = np.nan_to_num(np.nanmedian(st, 0), nan=0).astype(np.uint16)
-    return table_from_depth(*head_depth_points(med, joints, stride=1, border=True)), singles
+    return fuse_fits(singles), singles
 
 
 # --- people ------------------------------------------------------------------------------------------

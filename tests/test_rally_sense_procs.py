@@ -209,15 +209,15 @@ def test_the_tracker_process_gives_what_the_tracker_gives_in_process(frames):
     assert len(tp.poll(1e9)) == tp.found and tp.poll(1e9) == []
 
 
-def test_two_decode_threads_give_the_same_observations(frames):
+def test_parallel_decode_gives_the_same_observations(frames):
     from roplay.rally.stereo import StereoTracker
     from roplay.rally.stereo_sim import jpeg
 
     _, head, e = frames
     z = np.load(frames[0])
     out = []
-    for th in (1, 2):
-        tr = StereoTracker(e.rig, head, decode_threads=th)
+    for par in (False, True):
+        tr = StereoTracker(e.rig, head, parallel_decode=par)
         res = []
         for k in range(len(z["L"])):
             tr.last = None
@@ -234,10 +234,13 @@ def test_the_compiled_orange_mask_is_the_numpy_one_bit_for_bit():
     rng = np.random.default_rng(0)
     img = rng.integers(0, 256, (97, 131, 3), dtype=np.uint8)
     img[10:30, 10:30] = (230, 140, 40)  # orange
-    assert S.orange_mask_np(img)[15, 15]
+    assert S._hue_mask_np(img, S.BALL_VAL_MIN, S.BALL_SAT_MIN, S.BALL_HUE)[15, 15]
     if S._mask_jit() is None:
         pytest.skip("numba missing: the numpy mask is the only one")
-    assert np.array_equal(S.orange_mask(img), S.orange_mask_np(img))
+    assert np.array_equal(S.orange_mask(img), S._hue_mask_np(img, S.BALL_VAL_MIN, S.BALL_SAT_MIN, S.BALL_HUE))
+    assert np.array_equal(S.orange_mask_near(img), S._hue_mask_np(img, S.TRACK_VAL_MIN, S.TRACK_SAT_MIN, S.TRACK_HUE))
+    assert np.array_equal(S.orange_mask(img[5:60, 7:90]), S._hue_mask_np(img[5:60, 7:90], S.BALL_VAL_MIN,
+                                                                          S.BALL_SAT_MIN, S.BALL_HUE))  # a window
 
 
 def test_the_pipe_handoff_is_atomic_and_fast():

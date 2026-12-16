@@ -40,8 +40,6 @@ SAFE_ABORTS = ("voice_stop_word", "person_in_reach", "person_near")  # a point c
 # 12-16: on the robot the ball tracker and the person watch run in their own processes (roplay.rally.sense_procs: no
 # GIL shared with the control loop or each other; small results over a pipe). ROPLAY_SENSE_PROCS=0: the 12-15 threads
 SENSE_PROCS = os.environ.get("ROPLAY_SENSE_PROCS", "1") != "0"
-STEREO_DECODE_THREADS = 2  # the pair's two JPEGs decode at once (StereoTracker decode_threads; Mac replay of the 12-15
-#                            recording: tracker p50 20 -> 10 ms, p90 30 -> 18 ms, the same CPU)
 # a person-watch source older than its keep_s = a stop. None: each source's own, from its measured timing
 # (roplay.rally.watch_timing: latency + period + processing; 12-15 real: head depth 0.16 s, LiDAR 0.35 s), and every
 # point pays for its age in distance (v_h x age). Was a flat 0.5 s (0.2 s planned for the rally: the LiDAR can't meet
@@ -231,11 +229,11 @@ class Rig:
 
             tp = TrackerProc({"calib": calib, "T_head": head_pose_table(joints, table).tolist(),
                               "source": "roplay.rally.sense_procs:gdk_stereo",
-                              "source_kw": {"record_dir": str(record_dir) if record_dir else None},
-                              "tracker_kw": {"decode_threads": STEREO_DECODE_THREADS}}, now=lambda: self.now())
+                              "source_kw": {"record_dir": str(record_dir) if record_dir else None}},
+                             now=lambda: self.now())  # StereoTracker's defaults: both JPEGs decode at once (pp6)
             return tp, tp  # the tracker (poll, seen, proc_ms) and the source (start, stop, pairs, unpaired, errors)
         rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
-        tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0, decode_threads=STEREO_DECODE_THREADS)
+        tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0)
         from roplay.rally.stereo_robot import GdkStereoSource
 
         return tracker, GdkStereoSource(tracker, now=self.now, gdk=self.g, record_dir=str(record_dir) if record_dir else None)
@@ -400,21 +398,30 @@ def watch_age_lines(watch, sense, cap_rad_s: float) -> dict:
     return out
 
 
+TABLE_LOOKS_FIT_MIN = 2 / 3  # of the looks must fit on their own (12-15 empty room: 47/60 single looks fit -- a look
+# that misses the side edge in the depth noise is dropped from the fusion, not a failure)
+
+
 def table_lines(fit, fits) -> dict:
+    """table_found; table_repeat (12-16): the fused fit of the odd looks vs that of the even ones -- the
+    repeatability of what is used (a fusion of half the looks: pessimistic), not of single looks (~1 deg alone)."""
     from roplay.rally.config import load_rally
+    from roplay.rally.head_depth import fuse_fits
     from roplay.rally.table_cal import check_drift
 
     if fit is None:
         return {"table_found": line(False, "a table fit from the head depth", False)}
     ok = [f for f in fits if f is not None]
-    worst, cfg = (0.0, 0.0), load_rally()
-    for f in ok:
-        r = check_drift(fit.corners, f.corners, cfg)
-        worst = max(worst[0], r.shift_m), max(worst[1], r.tilt_deg, r.yaw_deg)
+    a, b = fuse_fits(fits[0::2]), fuse_fits(fits[1::2])
+    r = check_drift(a.corners, b.corners, load_rally()) if a is not None and b is not None else None
+    share = len(ok) / max(1, len(fits))
+    val = (f"{len(ok)}/{len(fits)} looks fit; odd vs even looks {r.shift_m * 100:.1f} cm / "
+           f"{max(r.tilt_deg, r.yaw_deg):.2f} deg" if r else f"{len(ok)}/{len(fits)} looks fit; no halves to compare")
+    good = r is not None and share >= TABLE_LOOKS_FIT_MIN and r.shift_m <= PASS["table_drift_m"] and \
+        max(r.tilt_deg, r.yaw_deg) <= PASS["table_drift_deg"]
     return {"table_found": line(f"sides seen {fit.sides_seen}, end line rms {fit.edge_rms_m * 1e3:.1f} mm", "a fit", True),
-            "table_repeat": line(f"{len(ok)}/{len(fits)} single looks fit; worst {worst[0] * 100:.1f} cm / {worst[1]:.2f} deg",
-                                 f"all fit, <= {PASS['table_drift_m'] * 100:.0f} cm / {PASS['table_drift_deg']} deg",
-                                 len(ok) == len(fits) and worst[0] <= PASS["table_drift_m"] and worst[1] <= PASS["table_drift_deg"])}
+            "table_repeat": line(val, f">= {TABLE_LOOKS_FIT_MIN:.0%} of looks fit, halves <= {PASS['table_drift_m'] * 100:.0f}"
+                                      f" cm / {PASS['table_drift_deg']} deg", good)}
 
 
 def save_table(d: Path, fit, joints) -> None:
@@ -532,6 +539,10 @@ def cmd_setup(a) -> int:
         lines["table_height"] = line(f"{res.table_h:.3f} m (crouch {res.crouch_dz * 100:+.1f} cm), net {res.net_h}",
                                      "0.73-0.79 m", 0.72 <= res.table_h <= 0.80)
         lines["reach"] = line(res.reach, "3 zones along the end line", bool(res.reach.get("ok")))
+        sp = res.spot or {}
+        lines["spot"] = line({k: sp.get(k) for k in ("standoff", "y", "cost_m", "sees_all_play", "note")},
+                             "the spot sees every play point (view as a constraint) within 5 cm of the scorecard's",
+                             bool(sp.get("sees_all_play")) and sp.get("cost_m", 1.0) <= 0.05)
         blind = [k for k, m in res.view.items() if m < 0 and k.startswith(ts.PLAY_POINTS)]
         lines["view"] = line(f"head {({k: round(v, 3) for k, v in res.head.items()})}; can't see {blind or 'nothing'}",
                              "the person's hit, the net and the contact window in both images", not blind)
@@ -742,7 +753,7 @@ def cmd_budget(a) -> int:
                     "capture_s": a.capture_s},
                    gate.shoulder_table, now)
     tp = TrackerProc({"calib": calib, "T_head": head_pose_table(joints, table).tolist(), "source": stereo_src[0],
-                      "source_kw": stereo_src[1], "tracker_kw": {"decode_threads": STEREO_DECODE_THREADS}}, now)
+                      "source_kw": stereo_src[1]}, now)
     runs = []
     try:
         print("sensor processes: starting (the watch builds its self filter first) ...")

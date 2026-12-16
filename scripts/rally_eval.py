@@ -29,7 +29,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's 
 # held-out footage (net v3 + stereo refine, whole DeepMind flights: median 3-D error 1.6 / 9 / 13 mm at < 1.5 /
 # 1.5-2.5 / 2.5-3.5 m vs the colour tracker's 7 / 16 / 29): ~0.45x the colour model at far range. Unverified on
 # real frames.
-EYES = {"colour": (0.004, 0.003), "net": (0.003, 0.0013)}
+# "real_1216": the real colour tracker's scatter on 12-16 serves (scripts/ball_replay_eval.py, data/robot/pp_1215/
+# 20261216_154420 + 153004: median 3-D residual 11-14 mm at < 1.5 m, 44-48 mm at 1.5-2.5 m; per axis ~ /1.54), with an
+# ASSUMED lens (fx 1014, no distortion: the robot's stereo_calib.json wasn't on the Mac) -- ~2.5-3x "colour".
+EYES = {"colour": (0.004, 0.003), "net": (0.003, 0.0013), "real_1216": (0.001, 0.007)}
 
 
 def one_seed(args):
