@@ -32,7 +32,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's 
 # "real_1216": the real colour tracker's scatter on 12-16 serves (scripts/ball_replay_eval.py, data/robot/pp_1215/
 # 20261216_154420 + 153004: median 3-D residual 11-14 mm at < 1.5 m, 44-48 mm at 1.5-2.5 m; per axis ~ /1.54), with an
 # ASSUMED lens (fx 1014, no distortion: the robot's stereo_calib.json wasn't on the Mac) -- ~2.5-3x "colour".
-EYES = {"colour": (0.004, 0.003), "net": (0.003, 0.0013), "real_1216": (0.001, 0.007)}
+from roplay.rally.twin_real import EYE_NOISE_REAL_1216  # noqa: E402 -- one source for the measured scatter
+
+EYES = {"colour": (0.004, 0.003), "net": (0.003, 0.0013), "real_1216": EYE_NOISE_REAL_1216}
 
 
 def one_seed(args):
@@ -242,6 +244,21 @@ def one_seed_lowcap(args):
         place = {"standoff": tr["standoff"], "y_off": tr["y"], "table_yaw": tr["yaw"], "table_h": tr["table_h"],
                  "believed_table": session_table(f)}
         posture = {**(posture or {}), **{k: float(v) for k, v in sess["posture"].items()}}
+    if a.get("place_err") or a.get("belief_err"):  # 12-16 (pp6-twinreal, twin): the measured placement / table-fit
+        # errors (roplay.rally.twin_real), a fixed random direction per seed
+        import yaml
+
+        from roplay.rally.twin import VENUE
+        from roplay.rally.twin_real import place_offsets
+
+        st = yaml.safe_load(VENUE.read_text())[a.get("lc_stand") or "rally_stand"]
+        so = st["standoff"] if place.get("standoff") is None else place["standoff"]
+        yo = st["y"] if place.get("y_off") is None else place["y_off"]
+        if a.get("place_err"):
+            ds, dy, dyaw = place_offsets(seed, *a["place_err"], salt=1)
+            place.update(standoff=so + ds, y_off=yo + dy, table_yaw=place.get("table_yaw", 0.0) + dyaw)
+        if a.get("belief_err"):
+            place["belief_offset"] = place_offsets(seed, *a["belief_err"], salt=2)
     tw = RallyTwin(seed=seed, vel_override=override, stand_name=a.get("lc_stand") or "rally_stand", contact=a["contact"],
                    camera_hz=a.get("camera_hz"), posture=posture, mount=mount_arg(a), **place)
     if a.get("prior"):  # run 5: the paddle IK's human posture prior (null space of the blade's position + face)
@@ -429,9 +446,27 @@ def one_seed_lowcap(args):
         # head tracker, roplay.rally.head_view) + the contact-prediction probe; read-only apart from the head itself
         from roplay.rally import head_view
 
+        rig = None
+        if a.get("head_lens") == "vendor":  # 12-16: the vendor's lens figure (twin_real.LENS_FX_VENDOR) for the view
+            from roplay.rally.twin_real import real_lens_rig
+
+            rig = real_lens_rig()
         hv = head_view.install_view(tw, a["head"], sync_s=float(a.get("head_sync_ms") or 0.0) / 1e3,
                                lead=a.get("head_lead"), cap=cap, vmax=a.get("head_vmax"),
-                               body_lag=None if a.get("body_lag") is None else a["body_lag"] == "measured")
+                               body_lag=None if a.get("body_lag") is None else a["body_lag"] == "measured", rig=rig)
+    real_eye = None
+    if a.get("real_eye") or a.get("eye_latency") is not None or a.get("frame_drop") or a.get("flight_miss") \
+            or a.get("eye_noise"):
+        # 12-16 (pp6-twinreal, twin): the robot's ball pipeline as measured 12-15 (roplay.rally.twin_real): the age of
+        # each observation, dropped pairs, whole flights unseen; a preset, then any explicit value on top
+        from roplay.rally.twin_real import EYE_NOISES, PRESETS, RealEye
+
+        pr = dict(PRESETS[a.get("real_eye") or "twin"])
+        for k, kk in (("eye_latency", "latency"), ("frame_drop", "drop"), ("flight_miss", "miss")):
+            if a.get(k) is not None:
+                pr[kk] = float(a[k])
+        real_eye = RealEye(tw, pr["latency"], pr["drop"], pr["miss"], seed,
+                           noise=EYE_NOISES[a["eye_noise"]] if a.get("eye_noise") else None).install()
     if a.get("plan_vsig") is not None or a.get("plan_after") is not None:  # 12-14 (twin option): when the first plan
         # is asked (rally_play.PLAN_VSIG: the track's velocity sigma; PLAN_AFTER: frames)
         import roplay.rally.rally_play as _rp
@@ -607,7 +642,8 @@ def one_seed_lowcap(args):
             "residual_ms": _ms_summary(getattr(lc, "residual_ms", None)) if lc else None,
             "view": hv["fov"].summary() if hv else None,
             "contact_pred": _pred_rows(hv["probe"].errors(), balls) if hv else None,
-            "head_track": hv["tracker"].summary() if hv and hv["tracker"] is not None else None}
+            "head_track": hv["tracker"].summary() if hv and hv["tracker"] is not None else None,
+            "real_eye": real_eye.stats.summary() if real_eye is not None else None}
 
 
 def _ms_summary(d):
@@ -756,6 +792,10 @@ def main_lowcap(a):
                                 "rate_bound_ticks": sum(w["rate_bound_ticks"] for w in ws),
                                 "servo_ticks": sum(w["servo_ticks"] for w in ws),
                                 "shoulder_shift_max_m": max(w["shoulder_shift_max_m"] for w in ws)}
+    if res[0].get("real_eye"):  # 12-16 (pp6-twinreal): what the robot's ball pipeline dropped
+        es = [s["real_eye"] for s in res]
+        tot = {k: sum(e[k] for e in es) for k in ("obs", "dropped", "flights", "flights_missed")}
+        summary["real_eye"] = {**tot, "drop_frac": round(tot["dropped"] / max(1, tot["obs"]), 4)}
     if res[0].get("view"):  # 12-13: the head stereo's view of each incoming flight, and the prediction error at contact
         import numpy as np
 
@@ -992,6 +1032,23 @@ def main():
     ap.add_argument("--link-limit", type=float, default=None, help="lowcap mode, twin (12-14): the robot's link-point "
                     "limit (m/s) as RealG2 enforces it in an operator-only play (profile operator_link_speed_m_s, 1.0); "
                     "default: none (the twin's raised-cap runs drop it)")
+    ap.add_argument("--real-eye", choices=["twin", "today", "today_p90", "today_live", "fixed"], default=None,
+                    help="lowcap (12-16, twin): the ball pipeline as measured on robot 1 12-15 "
+                    "(roplay.rally.twin_real.PRESETS): today = 76 ms per observation, 17.8 %% of pairs dropped; "
+                    "today_p90 = 92 ms; today_live = today + 83 %% of flights unseen (5 of ~30 tracked live); fixed = "
+                    "after pp6-sensing / pp6-compute: 54 ms, 16 %% of in-flight frames missed, 19 %% of flights unseen")
+    ap.add_argument("--eye-noise", choices=["real_1216"], default=None, help="(12-16, twin) the eye's scatter as "
+                    "measured on the 12-16 replays (twin_real.EYE_NOISES; over --eye)")
+    ap.add_argument("--eye-latency", type=float, default=None, help="(12-16, twin) camera stamp -> observation (s), over the preset")
+    ap.add_argument("--frame-drop", type=float, default=None, help="(12-16, twin) share of frames dropped, over the preset")
+    ap.add_argument("--flight-miss", type=float, default=None, help="(12-16, twin) share of flights never seen, over the preset")
+    ap.add_argument("--head-lens", choices=["assumed", "vendor"], default="assumed", help="--head (12-16): the view's "
+                    "lens: the twin's assumed fx 1100 or the vendor's figure fx 1014 (twin_real.LENS_FX_VENDOR)")
+    ap.add_argument("--place-err", type=float, nargs=2, default=None, metavar=("M", "DEG"), help="lowcap (12-16, "
+                    "twin): the robot truly stands this far / turned this much off its spot (12-15 setup: 0.028 2.2), "
+                    "a random direction per seed")
+    ap.add_argument("--belief-err", type=float, nargs=2, default=None, metavar=("M", "DEG"), help="lowcap (12-16, "
+                    "twin): the table the robot believes in is off the true one by this (12-15 table fits: 0.012 1.0)")
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: <= 3)")
     ap.add_argument("--out", default="out/ping_pong/rally_eval.json")
     a = vars(ap.parse_args())

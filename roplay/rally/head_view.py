@@ -415,11 +415,11 @@ def head_limits(profile, arm_cap: float) -> Tuple[float, float]:
 
 
 def install_view(tw, mode: str, sync_s: float = 0.0, lead: Optional[float] = None, cap: float = 1.5,
-                 vmax: Optional[float] = None, body_lag: Optional[bool] = None) -> dict:
+                 vmax: Optional[float] = None, body_lag: Optional[bool] = None, rig=None) -> dict:
     """rally_eval's hook: the FOV tracker (always), the contact probe, and with mode "lead" the head tracker, which
     starts from (and returns to) the head's pose now. Returns {"fov", "probe", "tracker"}. Install after the planner
-    (the probe wraps it)."""
-    fk = HeadFK(tw.robot, tw.table)
+    (the probe wraps it). rig: the head stereo (default stereo_sim.sim_rig, the assumed lens)."""
+    fk = HeadFK(tw.robot, tw.table, rig)
     fov = FovTracker(tw, tw.tracker, fk, sync_s=sync_s)
     tw.tracker = tw.rally.tracker = fov
     out = {"fov": fov, "probe": ContactProbe(tw, fov).install(), "tracker": None}

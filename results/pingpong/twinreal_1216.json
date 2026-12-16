@@ -1,0 +1,600 @@
+{
+ "note": "pp6-twinreal 12-16. Twin only. base + real45: desktop (rlwrld-8), gentle+DM, caps 1.0/1.5, 10 seeds x 30. fx*: Mac fallback (the desktop's Tailscale SSH asked for a browser re-auth at ~01:10), gentle cap 1.5 only, same code and seeds; paired deltas per seed (points). Configs: scripts/rally_scorecard_real.sh.",
+ "desktop": {
+  "base": {
+   "cells": {
+    "dm_c1.0": {
+     "rate": 0.193,
+     "se": 0.022785302280198084,
+     "n": 300,
+     "rally3": 0.0,
+     "why": {
+      "cap_bound": 80,
+      "no_swing": 76,
+      "net_or_wide": 51,
+      "too_fast": 19,
+      "missed": 13,
+      "aborted": 3
+     },
+     "lost": 0,
+     "faults": 0,
+     "aborts": 4,
+     "extra": {
+      "real_eye": null,
+      "view": null,
+      "contact_pred_cm": null,
+      "aborts": {
+       "too_close_to_table": 4
+      }
+     },
+     "paired": null
+    },
+    "dm_c1.5": {
+     "rate": 0.507,
+     "se": 0.028864684304526874,
+     "n": 300,
+     "rally3": 0.1069182389937107,
+     "why": {
+      "no_swing": 52,
+      "missed": 32,
+      "net_or_wide": 27,
+      "too_fast": 22,
+      "cap_bound": 14,
+      "aborted": 1
+     },
+     "lost": 0,
+     "faults": 0,
+     "aborts": 7,
+     "extra": {
+      "real_eye": null,
+      "view": null,
+      "contact_pred_cm": null,
+      "aborts": {
+       "too_close_to_table": 7
+      }
+     },
+     "paired": null
+    },
+    "gentle_c1.0": {
+     "rate": 0.183,
+     "se": 0.022324202113401498,
+     "n": 300,
+     "rally3": 0.004016064257028112,
+     "why": {
+      "no_swing": 103,
+      "cap_bound": 73,
+      "net_or_wide": 58,
+      "missed": 5,
+      "too_fast": 4,
+      "aborted": 2
+     },
+     "lost": 0,
+     "faults": 0,
+     "aborts": 5,
+     "extra": {
+      "real_eye": null,
+      "view": null,
+      "contact_pred_cm": null,
+      "aborts": {
+       "too_close_to_table": 5
+      }
+     },
+     "paired": null
+    },
+    "gentle_c1.5": {
+     "rate": 0.63,
+     "se": 0.027874719729532708,
+     "n": 300,
+     "rally3": 0.2076923076923077,
+     "why": {
+      "no_swing": 62,
+      "net_or_wide": 21,
+      "missed": 16,
+      "too_fast": 10,
+      "cap_bound": 2
+     },
+     "lost": 0,
+     "faults": 0,
+     "aborts": 11,
+     "extra": {
+      "real_eye": null,
+      "view": null,
+      "contact_pred_cm": null,
+      "aborts": {
+       "too_close_to_table": 11
+      }
+     },
+     "paired": null
+    }
+   },
+   "paired_mean": null,
+   "paired_se": null,
+   "n_seeds": 0
+  },
+  "real45": {
+   "cells": {
+    "dm_c1.0": {
+     "rate": 0.143,
+     "se": 0.020211465393022182,
+     "n": 300,
+     "rally3": 0.003861003861003861,
+     "why": {
+      "cap_bound": 87,
+      "no_swing": 85,
+      "net_or_wide": 55,
+      "too_fast": 18,
+      "missed": 12
+     },
+     "lost": 0,
+     "faults": 0,
+     "aborts": 1,
+     "extra": {
+      "real_eye": {
+       "obs": 10062,
+       "dropped": 1759,
+       "flights": 301,
+       "flights_missed": 0,
+       "drop_frac": 0.1748
+      },
+      "view": {
+       "incoming_in_view": 0.8578,
+       "near_in_view": 0.5787,
+       "incoming": 8401,
+       "incoming_seen": 7206,
+       "near": 2834,
+       "near_seen": 1640,
+       "per_seed_in_view": {
+        "2": 0.8664,
+        "7": 0.848,
+        "11": 0.8444,
+        "13": 0.8523,
+        "17": 0.8587,
+        "19": 0.8826,
+        "23": 0.8472,
+        "29": 0.8756,
+        "31": 0.8547,
+        "37": 0.8505
+       },
+       "sync_ms": 0.0,
+       "sync_err_mm_p90_head_moving": 0.0
+      },
+      "contact_pred_cm": {
+       "n": 76,
+       "median": 12.7,
+       "p90": 26.7,
+       "returned_median": 9.2,
+       "missed_median": 20.0,
+       "age_s_median": 0.411
+      },
+      "aborts": {
+       "too_close_to_table": 1
+      }
+     },
+     "paired": [
+      -0.05,
+      0.01875771446237126
+     ]
+    },
+    "gentle_c1.0": {
+     "rate": 0.157,
+     "se": 0.02100404722904612,
+     "n": 300,
+     "rally3": 0.0,
+     "why": {
+      "no_swing": 91,
+      "cap_bound": 79,
+      "net_or_wide": 62,
+      "missed": 15,
+      "too_fast": 5,
+      "aborted": 1
+     },
+     "lost": 0,
+     "faults": 0,
+     "aborts": 3,
+     "extra": {
+      "real_eye": {
+       "obs": 10023,
+       "dropped": 1767,
+       "flights": 301,
+       "flights_missed": 0,
+       "drop_frac": 0.1763
+      },
+      "view": {
+       "incoming_in_view": 0.8517,
+       "near_in_view": 0.5728,
+       "incoming": 8255,
+       "incoming_seen": 7031,
+       "near": 2865,
+       "near_seen": 1641,
+       "per_seed_in_view": {
+        "2": 0.8517,
+        "7": 0.8734,
+        "11": 0.8344,
+        "13": 0.8509,
+        "17": 0.8502,
+        "19": 0.8704,
+        "23": 0.8568,
+        "29": 0.8716,
+        "31": 0.8255,
+        "37": 0.8315
+       },
+       "sync_ms": 0.0,
+       "sync_err_mm_p90_head_moving": 0.0
+      },
+      "contact_pred_cm": {
+       "n": 95,
+       "median": 13.9,
+       "p90": 33.3,
+       "returned_median": 10.2,
+       "missed_median": 18.4,
+       "age_s_median": 0.548
+      },
+      "aborts": {
+       "too_close_to_table": 3
+      }
+     },
+     "paired": [
+      -0.026666666666666672,
+      0.019751543149590194
+     ]
+    }
+   },
+   "paired_mean": -0.038333333333333344,
+   "paired_se": 0.010555555555555556,
+   "n_seeds": 10
+  }
+ },
+ "mac_gentle_c1.5": {
+  "fx45": {
+   "rate": 0.393,
+   "se": 0.028198758837934695,
+   "vs_base": [
+    -23.666666666666664,
+    3.0812054719693442
+   ],
+   "vs_fx45": [
+    0.0,
+    0.0
+   ],
+   "why": {
+    "no_swing": 107,
+    "net_or_wide": 37,
+    "missed": 25,
+    "cap_bound": 6,
+    "too_fast": 4,
+    "aborted": 3
+   },
+   "real_eye": {
+    "obs": 11847,
+    "dropped": 3660,
+    "flights": 306,
+    "flights_missed": 67,
+    "drop_frac": 0.3089
+   },
+   "view": 0.5936,
+   "rally3_longest": 5
+  },
+  "fx_miss": {
+   "rate": 0.517,
+   "se": 0.028850823211825343,
+   "vs_base": [
+    -11.333333333333332,
+    2.119864892037657
+   ],
+   "vs_fx45": [
+    12.333333333333334,
+    3.2603112780269354
+   ],
+   "why": {
+    "no_swing": 85,
+    "net_or_wide": 33,
+    "missed": 15,
+    "too_fast": 7,
+    "cap_bound": 5
+   },
+   "real_eye": {
+    "obs": 12963,
+    "dropped": 2053,
+    "flights": 306,
+    "flights_missed": 0,
+    "drop_frac": 0.1584
+   },
+   "view": 0.6111,
+   "rally3_longest": 5
+  },
+  "fx_drop": {
+   "rate": 0.477,
+   "se": 0.028836955456497136,
+   "vs_base": [
+    -15.333333333333332,
+    1.6629588385661958
+   ],
+   "vs_fx45": [
+    8.333333333333332,
+    2.8218722442667326
+   ],
+   "why": {
+    "no_swing": 98,
+    "net_or_wide": 28,
+    "missed": 22,
+    "cap_bound": 5,
+    "too_fast": 4
+   },
+   "real_eye": {
+    "obs": 12523,
+    "dropped": 1324,
+    "flights": 310,
+    "flights_missed": 50,
+    "drop_frac": 0.1057
+   },
+   "view": 0.6063,
+   "rally3_longest": 7
+  },
+  "fx_noise": {
+   "rate": 0.453,
+   "se": 0.02873969380491031,
+   "vs_base": [
+    -17.666666666666668,
+    2.8566578071516533
+   ],
+   "vs_fx45": [
+    5.999999999999998,
+    3.3259176771323924
+   ],
+   "why": {
+    "no_swing": 93,
+    "net_or_wide": 40,
+    "missed": 14,
+    "too_fast": 12,
+    "cap_bound": 3,
+    "aborted": 2
+   },
+   "real_eye": {
+    "obs": 13155,
+    "dropped": 3510,
+    "flights": 313,
+    "flights_missed": 57,
+    "drop_frac": 0.2668
+   },
+   "view": 0.6098,
+   "rally3_longest": 6
+  },
+  "fx_view": {
+   "rate": 0.453,
+   "se": 0.02873969380491031,
+   "vs_base": [
+    -17.666666666666668,
+    2.7239223715847247
+   ],
+   "vs_fx45": [
+    5.999999999999998,
+    2.4241582476968255
+   ],
+   "why": {
+    "no_swing": 105,
+    "net_or_wide": 33,
+    "missed": 16,
+    "cap_bound": 5,
+    "too_fast": 5
+   },
+   "real_eye": {
+    "obs": 14726,
+    "dropped": 4718,
+    "flights": 306,
+    "flights_missed": 64,
+    "drop_frac": 0.3204
+   },
+   "view": null,
+   "rally3_longest": 7
+  },
+  "fx_place": {
+   "rate": 0.417,
+   "se": 0.02846699843678641,
+   "vs_base": [
+    -21.33333333333333,
+    2.9059326290271152
+   ],
+   "vs_fx45": [
+    2.3333333333333335,
+    2.385656728175988
+   ],
+   "why": {
+    "no_swing": 118,
+    "net_or_wide": 32,
+    "missed": 17,
+    "cap_bound": 3,
+    "too_fast": 3,
+    "aborted": 2
+   },
+   "real_eye": {
+    "obs": 11845,
+    "dropped": 3397,
+    "flights": 305,
+    "flights_missed": 57,
+    "drop_frac": 0.2868
+   },
+   "view": 0.5948,
+   "rally3_longest": 5
+  },
+  "fx_latency": {
+   "rate": 0.4,
+   "se": 0.0282842712474619,
+   "vs_base": [
+    -23.0,
+    2.555555555555556
+   ],
+   "vs_fx45": [
+    0.666666666666666,
+    3.1739681904634893
+   ],
+   "why": {
+    "no_swing": 116,
+    "net_or_wide": 33,
+    "missed": 19,
+    "cap_bound": 5,
+    "too_fast": 5,
+    "aborted": 2
+   },
+   "real_eye": {
+    "obs": 12015,
+    "dropped": 3522,
+    "flights": 303,
+    "flights_missed": 59,
+    "drop_frac": 0.2931
+   },
+   "view": 0.596,
+   "rally3_longest": 5
+  },
+  "fx90": {
+   "rate": 0.413,
+   "se": 0.028427158375984984,
+   "vs_base": [
+    -21.666666666666664,
+    3.522414996477191
+   ],
+   "vs_fx45": [
+    1.9999999999999998,
+    2.341256389522831
+   ],
+   "why": {
+    "no_swing": 108,
+    "net_or_wide": 33,
+    "missed": 24,
+    "cap_bound": 6,
+    "too_fast": 4,
+    "aborted": 1
+   },
+   "real_eye": {
+    "obs": 12140,
+    "dropped": 3612,
+    "flights": 305,
+    "flights_missed": 63,
+    "drop_frac": 0.2975
+   },
+   "view": 0.5964,
+   "rally3_longest": 5
+  },
+  "fx120": {
+   "rate": 0.397,
+   "se": 0.028248362784416375,
+   "vs_base": [
+    -23.333333333333332,
+    2.5819888974716108
+   ],
+   "vs_fx45": [
+    0.3333333333333327,
+    2.7419917065006816
+   ],
+   "why": {
+    "no_swing": 107,
+    "net_or_wide": 39,
+    "missed": 25,
+    "cap_bound": 5,
+    "too_fast": 3,
+    "aborted": 2
+   },
+   "real_eye": {
+    "obs": 11885,
+    "dropped": 3373,
+    "flights": 301,
+    "flights_missed": 56,
+    "drop_frac": 0.2838
+   },
+   "view": 0.5968,
+   "rally3_longest": 8
+  },
+  "fx200": {
+   "rate": 0.23,
+   "se": 0.02429677619218923,
+   "vs_base": [
+    -40.0,
+    1.5713484026367721
+   ],
+   "vs_fx45": [
+    -16.333333333333332,
+    3.1210159789306973
+   ],
+   "why": {
+    "no_swing": 143,
+    "net_or_wide": 51,
+    "missed": 27,
+    "cap_bound": 6,
+    "too_fast": 3,
+    "aborted": 1
+   },
+   "real_eye": {
+    "obs": 10351,
+    "dropped": 3245,
+    "flights": 302,
+    "flights_missed": 56,
+    "drop_frac": 0.3135
+   },
+   "view": 0.5734,
+   "rally3_longest": 4
+  },
+  "fx300": {
+   "rate": 0.073,
+   "se": 0.015018987981884798,
+   "vs_base": [
+    -55.666666666666664,
+    1.7249082995844465
+   ],
+   "vs_fx45": [
+    -31.999999999999996,
+    3.6918328279635886
+   ],
+   "why": {
+    "no_swing": 182,
+    "net_or_wide": 72,
+    "missed": 15,
+    "cap_bound": 6,
+    "too_fast": 2,
+    "aborted": 1
+   },
+   "real_eye": {
+    "obs": 9634,
+    "dropped": 3296,
+    "flights": 301,
+    "flights_missed": 49,
+    "drop_frac": 0.3421
+   },
+   "view": 0.5592,
+   "rally3_longest": 2
+  }
+ },
+ "desktop_real45_from_scorecard_md": {
+  "gentle_c1.5": {
+   "rate": 0.58,
+   "se": 0.028,
+   "paired": [
+    -0.05,
+    0.027
+   ]
+  },
+  "dm_c1.5": {
+   "rate": 0.413,
+   "se": 0.028,
+   "paired": [
+    -0.093,
+    0.021
+   ]
+  },
+  "gentle_c1.0": {
+   "rate": 0.157,
+   "paired": [
+    -0.027,
+    0.02
+   ]
+  },
+  "dm_c1.0": {
+   "rate": 0.143,
+   "paired": [
+    -0.05,
+    0.019
+   ]
+  },
+  "paired_mean": -0.055,
+  "paired_se": 0.009,
+  "verdict": "FAIL (beyond 2 SE)"
+ }
+}

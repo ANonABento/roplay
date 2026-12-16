@@ -42,10 +42,12 @@ BACKDROP = (ROOT / "data/robot/g2_2026-11-28/head_color.jpg", ROOT / "data/robot
 
 
 def _font(size):
-    try:
-        return ImageFont.truetype(FONT, size)
-    except OSError:
-        return ImageFont.load_default()
+    for f in (FONT, "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf"):  # Linux, then macOS
+        try:
+            return ImageFont.truetype(f, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
 
 
 # --- the viewing model ---------------------------------------------------------------------------------------
@@ -192,6 +194,32 @@ def setup_lowcap(a):
     return tw, lambda: rp.play_rally(r, lim, max_hits=8)
 
 
+def setup_eval(a):
+    """12-16 (pp6-twinreal): the twin exactly as `scripts/rally_eval.py` builds it for a scorecard cell (any of its
+    options, e.g. the robot-realistic rows of scripts/rally_scorecard_real.sh), via its `_setup_only` hook: the same
+    planner, arm, eye, view, placement and grip as the numbers the clip is shown next to."""
+    import shlex
+
+    import roplay.rally.rally_play as rp
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import rally_eval
+
+    got = {}
+    saved, rally_eval.main_lowcap = rally_eval.main_lowcap, got.update
+    argv = sys.argv
+    try:
+        sys.argv = ["rally_eval.py", "--mode", "lowcap", "--cap", str(a.cap), "--shots", a.shots,
+                    "--seeds", str(a.seed)] + shlex.split(a.eval_args)
+        rally_eval.main()
+    finally:
+        sys.argv, rally_eval.main_lowcap = argv, saved
+    got["_setup_only"] = True
+    built = rally_eval.one_seed_lowcap((a.seed, got))
+    tw, lim = built["tw"], built["lim"]
+    return tw, lambda: rp.play_rally(tw.rally, lim, max_hits=got.get("max_hits") or 8)
+
+
 def setup_block(a):
     """P1: block the called zone's drive at the robot's own 0.3 rad/s (rally_eval --mode block --contact published;
     the profile's cap, no override)."""
@@ -295,6 +323,11 @@ def outcome_text(b):
     if b["returned"]:
         return "RETURNED"
     end = (b["end"] or ("", ""))[1] or ""
+    how = (b["end"] or ("", ""))[0] or ""
+    if how.startswith("human_missed"):  # 12-16: the person's own shot went out: not the robot's miss
+        return f"the person's ball went out ({end[:20]}): nothing to return"
+    if how.startswith("timeout"):
+        return "no ball came"
     if b["touched"]:
         return "touched, not returned (net or wide)"
     if "swung and missed" in end:
@@ -381,6 +414,8 @@ def render(tw, names, ticks, sel, a, label):
         t0 = b["t_launch"] - a.lead
         k0, k1 = int(np.searchsorted(tt, t0)), int(np.searchsorted(tt, b["t_end"]))
         cap_txt = f"cap {a.cap} rad/s" + (" (robot's own profile)" if a.cap <= 0.3 + 1e-9 else " (twin parameter; robot profile 0.3)")
+        if a.mode == "eval":  # 12-16: the rally's operator-only cap on the robot (play_rally_robot.py, measured stops)
+            cap_txt = f"arm cap {a.cap} rad/s (the robot's rally setting)"
         shot = {"aimed": "gentle feed", "topspin_drive": "topspin drive", "fast_drive": "fast drive"}.get(b["kind"], b["kind"].replace("_", " "))
         if b["kind"].startswith("dm_"):
             shot = "DeepMind human shot (" + b["kind"][3:] + ")"
@@ -432,19 +467,38 @@ def render(tw, names, ticks, sel, a, label):
             dr.text((10, 4 + bar // 2), f"{outcome_text(b)}  |  {ps}", fill=col, font=f_big)
             dr.text((img.width - 10, 4 + bar // 2), f"t = {now - b['t_launch']:+.2f} s   {a.speed_label}", fill=(200, 200, 200),
                     font=f_small, anchor="ra")
+            low = 0
+            if label and a.mode == "eval":  # 12-16: the settings line gets its own strip under the views
+                low = 24
+                img2 = Image.new("RGB", (img.width, img.height + low), (0, 0, 0))
+                img2.paste(img, (0, 0))
+                img, dr = img2, ImageDraw.Draw(img2)
+                dr.text((img.width // 2, H + low // 2), label, fill=(255, 255, 255), font=f_small, anchor="mm")
             dr.text((8, H - 22), "side view", fill=(255, 255, 255), font=f_small)
             dr.text((W + 8, H - 22), "behind the robot", fill=(255, 255, 255), font=f_small)
-            if label:
+            if label and not low:
                 dr.text((img.width - 8, H - 22), label, fill=(255, 255, 255), font=f_small, anchor="ra")
+            if a.banner:  # 12-16: a clip shown next to real footage says what it is on every frame
+                hb = bar // 2 + 6
+                dr.rectangle([0, bar, img.width, bar + hb], fill=(255, 210, 0))
+                dr.text((img.width // 2, bar + hb // 2), a.banner, fill=(0, 0, 0), font=f_big, anchor="mm")
             frames.append(img)
         frames += [frames[-1]] * int(a.fps * 0.4)  # a short hold on the last frame of each ball
     return frames
 
 
 def write(frames, out: Path, fps: int, gif_w: int, gif_fps: int):
-    import imageio_ffmpeg
+    try:
+        import imageio_ffmpeg
 
-    ff = imageio_ffmpeg.get_ffmpeg_exe()
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:  # a venv without it: $FFMPEG or the system's
+        import os
+        import shutil
+
+        ff = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
+        if not ff:
+            raise SystemExit("no ffmpeg: pip install imageio-ffmpeg or set FFMPEG")
     W, H = frames[0].size
     W2, H2 = W - W % 2, H - H % 2
     mp4 = out.parent / (out.name + ".mp4")
@@ -464,7 +518,10 @@ def write(frames, out: Path, fps: int, gif_w: int, gif_fps: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["lowcap", "block", "rally"], default="lowcap")
+    ap.add_argument("--mode", choices=["lowcap", "block", "rally", "eval"], default="lowcap",
+                    help="eval (12-16): the twin as rally_eval builds it from --eval-args (a scorecard cell)")
+    ap.add_argument("--eval-args", default="", help="--mode eval: rally_eval options (one string); --cap / --shots / --seed come from here")
+    ap.add_argument("--banner", default=None, help="a yellow band on every frame (default with --mode eval: says it is a simulation)")
     ap.add_argument("--cap", type=float, default=1.0, help="twin cap rad/s (lowcap; 0.3 = the profile, no override). block: always 0.3")
     ap.add_argument("--vel", type=float, default=2.5, help="rally mode: the old planner's speed limit")
     ap.add_argument("--shots", choices=["gentle", "dm"], default="gentle")
@@ -497,7 +554,9 @@ def main():
     speed = 100.0 / a.every / a.fps
     a.speed_label = "real time" if abs(speed - 1) < 0.05 else f"{1 / speed:.1f}x slow motion" if speed > 1 else f"{1 / speed:.1f}x"
     a.speed_label = f"{1 / speed:.2f}x speed" if speed > 1 else a.speed_label
-    tw, play = {"lowcap": setup_lowcap, "block": setup_block, "rally": setup_rally}[a.mode](a)
+    if a.banner is None and a.mode == "eval":
+        a.banner = "SIMULATION (MuJoCo twin of the G2), not robot footage"
+    tw, play = {"lowcap": setup_lowcap, "block": setup_block, "rally": setup_rally, "eval": setup_eval}[a.mode](a)
     names, ticks, ends = record(tw, play, a.balls, 4 * a.balls)
     balls = balls_of(tw, ticks, ends)
     sel = pick(balls, a.pick, a.kind)
