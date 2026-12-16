@@ -42,6 +42,9 @@ Image = Union[np.ndarray, bytes]  # RGB uint8 (H, W, 3) or JPEG bytes
 BALL_HUE = (45, 75)  # (g-b)/(r-b) in percent: hue ~27-45 deg (real skin ~0.35 at saturation <= 0.30; the twin's skin 0.43)
 BALL_SAT_MIN = 33  # (r-b)/r in percent
 BALL_VAL_MIN = 70  # r (0-255): the ball's darkest pixels in that dim room were ~88
+TRACK_HUE = (38, 85)  # the looser rule in a tracked ball's windows (orange_mask_near)
+TRACK_SAT_MIN = 22
+TRACK_VAL_MIN = 55
 # still ball-coloured things are learned from the whole-frame searches and skipped there (StaticMap). 12-15 robot
 # frames: a wooden counter's edge and an orange sign at the side of the room were paired into 'balls' in 70 % of the
 # frames once the paddle was no longer taken for one. A ball in flight moves >= ~11 full-res px a frame even at 1 m/s
@@ -183,6 +186,17 @@ def orange_mask(rgb: np.ndarray) -> np.ndarray:
         (gb * 100 >= BALL_HUE[0] * rb) & (gb * 100 <= BALL_HUE[1] * rb)
 
 
+def orange_mask_near(rgb: np.ndarray) -> np.ndarray:
+    """The ball's colour, looser (TRACK_*), for the right view's window around a tracked ball, once the left view (strict
+    rule) has it: stereo pairing and the prediction gate rule out strays there, and a far or bouncing ball's few pixels
+    are mixed with the table (12-16 serve replay: the misses were near the far bounce, where the strict rule kept the
+    left view's ball and lost the right's; loose in both windows tracked 38 vs 30 crossings but 13 % false sightings)."""
+    r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
+    rb, gb = r - b, g - b
+    return (r > TRACK_VAL_MIN) & (g <= r) & (gb >= 0) & (rb * 100 > TRACK_SAT_MIN * r) & \
+        (gb * 100 >= TRACK_HUE[0] * rb) & (gb * 100 <= TRACK_HUE[1] * rb)
+
+
 def orange_mask_1215(rgb: np.ndarray) -> np.ndarray:
     """The 12-15 colour rule (replays of that day: `LEGACY_1215`)."""
     r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
@@ -190,6 +204,7 @@ def orange_mask_1215(rgb: np.ndarray) -> np.ndarray:
 
 
 MASKS = {"ball": orange_mask, "1215": orange_mask_1215}
+NEAR_MASKS = {"ball": orange_mask_near, "1215": orange_mask_1215}
 
 
 def find_blobs(rgb: np.ndarray, scale: int, roi: Optional[Tuple[int, int, int, int]] = None,
@@ -368,14 +383,14 @@ class StereoTracker:
         12-16 (pp6, from the 12-15 robot recordings; colour blobs only): colour "ball" (orange_mask) or "1215" (that
         day's rule); static_sites: skip still ball-coloured scenery in whole-frame searches (StaticMap) and drop
         tracks that stand still (STILL_DROP);
-        lazy_right: with no track, decode / search the right view only when the left one has a candidate, and then
-        only along each candidate's epipolar band (most frames hold no ball: ~half the JPEG work); parallel_decode:
-        while tracking, decode both views at once (a second thread). LEGACY_1215 turns all four off."""
+        lazy_right: with no track, search the right view only when the left one has a candidate, and then only along
+        each candidate's epipolar band (decoded only then too, unless parallel_decode); parallel_decode: decode both
+        views at once (a second thread; cv2 releases the GIL). LEGACY_1215 turns all four off."""
         self.head_at = head_at
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
         self.net_win = net_win  # with a track: the detector looks at this window around the prediction (0: whole frame)
-        self.mask_fn = MASKS[colour]
+        self.mask_fn, self.near_fn = MASKS[colour], NEAR_MASKS[colour]
         self.static = StaticMap() if static_sites else None
         self._hist: List[Tuple[float, np.ndarray]] = []  # this track's recent sightings (the still check)
         self.lazy_right, self.parallel_decode = lazy_right, parallel_decode
@@ -565,17 +580,19 @@ class StereoTracker:
         (decoded at once when parallel_decode); without one, or if the windows are empty, _search_colour."""
         R_fut = None
         L = R = None
+        if self.parallel_decode and not isinstance(right, np.ndarray):
+            # the right view decodes beside the left (cv2 releases the GIL). 12-15 serve replay: the left view had a
+            # candidate in 79 % of frames, so decoding the right only on demand saved little CPU and cost latency
+            R_fut = _decoder().submit(decode, right, self.scale)
         if pred is not None:
-            if self.parallel_decode and not isinstance(right, np.ndarray):
-                R_fut = _decoder().submit(decode, right, self.scale)
             L = decode(left, self.scale)
             rl = self._roi(self.rig.left, np.eye(4), pred, L.shape)
             if rl is not None:
-                bls = find_blobs(L, self.scale, rl, mask_fn=self.mask_fn)
+                bls = find_blobs(L, self.scale, rl, mask_fn=self.mask_fn)  # strict: the left view leads
                 if bls:
                     R = R_fut.result() if R_fut is not None else decode(right, self.scale)
                     rr = self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
-                    brs = find_blobs(R, self.scale, rr, mask_fn=self.mask_fn) if rr is not None else []
+                    brs = find_blobs(R, self.scale, rr, min_area=2, mask_fn=self.near_fn) if rr is not None else []
                     best = self._pair(bls, brs, pred)
                     if best is not None:
                         return self._accept(stamp, best, L, R)

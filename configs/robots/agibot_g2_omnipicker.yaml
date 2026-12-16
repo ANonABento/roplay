@@ -399,7 +399,7 @@ rally:
   person_reach_m: 1.10                # no arm motion while a tracked person point is this close to the shoulder. ASSUMED until robot day
   max_safe_ball_speed_ms: 6.5         # faster: the point is called off (the arm already holds still)
   camera_rate_hz: 30                  # head stereo publishes 30 fps JPEG (docs/g2_robot.md)
-  pipeline_latency_s: 0.05            # decode + detect + EKF; unmeasured on the Thor
+  pipeline_latency_s: 0.05            # capture -> observation. 12-16 measured (data/robot/pp_1215/*_sensors, index.jsonl): camera stamp -> read 24 ms p50 / 40 ms p90; + tracker on the Thor ~19-30 ms p50 after the pp6 fixes (est. from Mac replays x the 12-15 Thor/Mac ratio 1.3) = ~45-55 ms p50, ~75 ms p90
   post_contact_hold_s: 0.30
   serve_timeout_s: 10.0
   drift_check_pos_m: 0.02             # v4: head depth at ~2 m can't see 5 mm; ArUco would

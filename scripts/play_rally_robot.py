@@ -472,6 +472,10 @@ def cmd_setup(a) -> int:
         lines["table_height"] = line(f"{res.table_h:.3f} m (crouch {res.crouch_dz * 100:+.1f} cm), net {res.net_h}",
                                      "0.73-0.79 m", 0.72 <= res.table_h <= 0.80)
         lines["reach"] = line(res.reach, "3 zones along the end line", bool(res.reach.get("ok")))
+        sp = res.spot or {}
+        lines["spot"] = line({k: sp.get(k) for k in ("standoff", "y", "cost_m", "sees_all_play", "note")},
+                             "the spot sees every play point (view as a constraint) within 5 cm of the scorecard's",
+                             bool(sp.get("sees_all_play")) and sp.get("cost_m", 1.0) <= 0.05)
         blind = [k for k, m in res.view.items() if m < 0 and k.startswith(ts.PLAY_POINTS)]
         lines["view"] = line(f"head {({k: round(v, 3) for k, v in res.head.items()})}; can't see {blind or 'nothing'}",
                              "the person's hit, the net and the contact window in both images", not blind)

@@ -127,7 +127,7 @@ def is_serve(t: Dict) -> bool:
         return False
     span = float(np.hypot(*(uv.max(0) - uv.min(0))))
     steps = np.hypot(*np.diff(uv, axis=0).T) / np.maximum(1, np.diff(t["i"]))
-    return span >= SERVE_MIN_SPAN_PX and uv[-1, 1] - uv[0, 1] >= SERVE_MIN_DV_PX and float(steps.mean()) >= SERVE_MIN_STEP_PX
+    return bool(span >= SERVE_MIN_SPAN_PX and uv[-1, 1] - uv[0, 1] >= SERVE_MIN_DV_PX and float(steps.mean()) >= SERVE_MIN_STEP_PX)
 
 
 def _smooth(i: np.ndarray, uv: np.ndarray, W: int = 7) -> float:
@@ -218,6 +218,7 @@ def evaluate(job) -> dict:
                        "max": round(float(np.max(wall)), 1)},
         "flight_coverage_summary_rule": _coverage(tr.seen),
         "px_noise_half_scale": px_noise([uv_tr[i] for i in range(len(uv_tr))], stamps),
+        "noise_by_range_m": _residuals(tr.seen, T[:3, 3]),
         "recording": {"pairs_per_s": round((len(idx) - 1) / (stamps[-1] - stamps[0]), 2),
                       "read_minus_stamp_ms": np.round(np.percentile((reads - stamps) * 1e3, [10, 50, 90]), 1).tolist(),
                       "frame_gap_counts": np.bincount(gaps).tolist()},
@@ -226,6 +227,15 @@ def evaluate(job) -> dict:
     if montage:
         _montage(run, idx, flights, uv_tr, Path(montage))
     return out
+
+
+def _residuals(seen, head) -> dict:
+    import importlib.util
+
+    spec = importlib.util.spec_from_file_location("prr", Path(__file__).with_name("play_rally_robot.py"))
+    m = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(m)
+    return m.flight_residuals(seen, head)
 
 
 def _runs(ix: List[int]) -> int:
@@ -297,7 +307,7 @@ def main(argv=None) -> int:
         res = pool.map(evaluate, jobs)
     out = Path(a.out) if a.out else Path(a.runs[0]).parent / "replay_eval.json"
     out.write_text(json.dumps({"lens": "robot calib" if calib else "ASSUMED_K (fx 1014, no distortion)", "runs": res},
-                              indent=1))
+                              indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     for r in res:
         print(f"{r['run']} [{r['tracker']}]: serves {r['serves']} followed {r['serves_followed']} found after acquire "
               f"{r['serve_found_after_acquire']} (acquired after {r['serve_acquire_after_frames_median']} frames); ref flights {r['flights_ref']}, followed {r['flights_followed']}, found "

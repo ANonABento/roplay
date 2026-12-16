@@ -88,7 +88,7 @@ def test_no_candidate_in_the_left_view_means_the_right_one_is_never_decoded(rig_
     empty = np.full((1536, 1920, 3), 40, np.uint8)
     for k in range(5):
         assert tr.locate(k / 30, empty, empty) is None
-    assert len(calls) == 5  # left only
+    assert len(calls) == 5  # left only (arrays: nothing to decode in parallel)
     legacy = StereoTracker(rig, T, **stereo.LEGACY_1215)
     calls.clear()
     legacy.locate(0.0, empty, empty)
