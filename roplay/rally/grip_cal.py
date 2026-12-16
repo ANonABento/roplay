@@ -14,7 +14,7 @@ Robot facts (12-15, `docs/ping_pong_session_1214.md` "12-16 fixes"):
 The model (`axes`): three tool axes, each a GripSlip axis (roplay.rally.grip_slip):
     y  (pinch axis)   "friction": 2 x mu x N x r_patch (both fingers; r_patch = the mean distance of a uniform-pressure
                       patch from its centre), or "stop": friction inside +-backlash, then a wall bears (no re-seat)
-    x  (tip hinges)   "passive": a spring k = N x TIP_ARM_M (the squeeze's restoring moment over the tip segment) +
+    x  (tip hinges)   "passive": a spring k = TIP_K_NM_RAD x N / N(0.85) (from the 12-15 static face check) +
                       joint friction TIP_FRICTION_NM inside +-TIP_PLAY_DEG, then the linkage's end stop
     z  (approach)     seated (turning needs the fingers to open: run 7's z seat at this hold's mu)
 
@@ -41,7 +41,8 @@ FULL_SCALE_N = 30.0  # vendor OmniPicker force full scale (12-15 HAL config: for
 FORCE_NOW = 0.85  # 12-15 robot 1 `default_force_data`
 SQUEEZE_CREPT_N = FULL_SCALE_N * FORCE_NOW * 7.0 / 22.4  # ~8 N: the squeeze once the fingers reach their target
 TIP_PLAY_DEG = 5.0  # run 8 estimate of the V tips' play about x (plausible 3-8 deg)
-TIP_ARM_M = 0.015  # ASSUMED: the tip segment's length from its passive hinge to the contact (wrist photos: ~15 mm)
+TIP_K_NM_RAD = 3.0  # CALIBRATED (12-15 blade check): held still at grip B the face sat 1-3 deg off with gravity ~0.1-0.17
+# N*m about x -> k ~ 0.15 N*m / 3 deg ~ 3 N*m/rad at force 0.85 (plausible 1.5-6); scaled with the squeeze
 TIP_FRICTION_NM = 0.02  # ASSUMED: friction in the tip hinges (small; underactuated linkages run on plain bushings)
 Z_SEAT_DEG = 1.5  # run 7's SEAT_DEG: a flat face seated between the pads
 Z_HALF_W = 0.015  # run 7: the z seat's friction lever (half the section across the finger)
@@ -91,7 +92,7 @@ def axes(hold: str, squeeze: float, mu: float = None) -> List[dict]:
     if h["kind"] == "stop":
         y.update(backlash=math.radians(h["backlash_deg"]), reseat=False)
     x = {"name": "x", "a": np.array([1.0, 0, 0]), "kind": "passive", "cap": TIP_FRICTION_NM,
-         "k": squeeze * TIP_ARM_M, "backlash": math.radians(TIP_PLAY_DEG), "reseat": False}
+         "k": TIP_K_NM_RAD * squeeze / squeeze_n(FORCE_NOW), "backlash": math.radians(TIP_PLAY_DEG), "reseat": False}
     z = {"name": "z", "a": np.array([0.0, 0, 1]), "kind": "stop", "cap": 2 * max(m, 0.425) * squeeze * Z_HALF_W,
          "backlash": math.radians(Z_SEAT_DEG)}
     return [y, x, z]

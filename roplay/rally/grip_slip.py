@@ -296,7 +296,7 @@ class GripSlip(GripLoadLog):
             "face_err_at_hit_deg": {"med": round(float(np.median(self.face_err)), 3) if self.face_err else None,
                                     "p90": round(float(np.percentile(self.face_err, 90)), 3) if self.face_err else None,
                                     "max": round(float(max(self.face_err)), 3) if self.face_err else None},
-            "contact": self.contact, "start": self.start, "hold": self.hold, "backlash_deg": {ax["name"]: round(math.degrees(ax.get("backlash", 0.0)), 2) for ax in self.axes},
+            "contact": self.contact, "start": self.start, "hold": self.hold, "squeeze_N": round(self.squeeze, 2), "backlash_deg": {ax["name"]: round(math.degrees(ax.get("backlash", 0.0)), 2) for ax in self.axes},
             "assumed": {"squeeze_N": self.squeeze, "mu": MU, "mu_t_m": self.mu_t, "v_deg": V_DEG, "tip_line_m": TIP_LINE_M, "pad_m": L_PAD, "mu_tpu": MU_TPU,
                         "mu_t_tpu_m": MU_T_TPU, "backlash_deg": BACKLASH_DEG, "seat_deg": SEAT_DEG,
                         "reseat_s": RESEAT_S, "lost_deg": LOST_DEG}}
