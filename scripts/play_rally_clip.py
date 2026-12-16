@@ -42,10 +42,12 @@ BACKDROP = (ROOT / "data/robot/g2_2026-11-28/head_color.jpg", ROOT / "data/robot
 
 
 def _font(size):
-    try:
-        return ImageFont.truetype(FONT, size)
-    except OSError:
-        return ImageFont.load_default()
+    for f in (FONT, "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf"):  # Linux, then macOS
+        try:
+            return ImageFont.truetype(f, size)
+        except OSError:
+            continue
+    return ImageFont.load_default()
 
 
 # --- the viewing model ---------------------------------------------------------------------------------------
