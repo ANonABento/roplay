@@ -71,6 +71,17 @@ to a live voice session:
   a plain no drops the order. While the read-back is said and answered the eyes check the ordered words
   (`readback_seen`: one look for all of them where the eyes can, else the early look of the first): at the yes, a
   word that matches nothing seen gets "I don't see a cap. Did you mean the cup?" instead of motion.
+- **The pick rehearses while the read-back is said and answered** (`_rehearse_early`; $ROPLAY_EARLY_REHEARSE=0:
+  off). Once the early look is back and a read-back waits whose first item is the look's, the twin rehearsal of that
+  pick runs in the background on that look, from the robot's joints then (twin-only: nothing moves, nothing is said;
+  one at a time). At the yes the fetch's look step claims the early look as before and then the early rehearsal --
+  used only if it was made from that very look (no closer look changed it since), for the same item, nothing moved
+  and no PAUSE since it began, and the person said yes to the very read-back it was made for with the same words (a
+  no, a correction, a new order or an expired yes: thrown away). Still running then: the look step waits for it (it
+  ends sooner than a new one would). Then the pick holds it to the same rule as a ready plan
+  (roplay.runtime.g2.ready_plans.mismatch: the same inputs -- scene, joints, item, grips to avoid, arms, speed cap,
+  end pose, code and settings -- or it rehearses afresh), and everything after that is unchanged: the gate, the
+  look checked again right before the arm moves, the tube, the drop check. Only the first item of a request gains.
 - **Home at the end.** `close()` (session over, SIGTERM from the console) holds any move in flight,
   waits for the brain, takes the arm home -- not while the hand holds an item, and not after an
   operator stop or a refusal -- and logs the session to $ROPLAY_DATA/a4/<time>_live_*.json.
@@ -123,6 +134,14 @@ FRESH_TOOLS = ("fetch", "pick")  # tools that reach into the table: on the real 
 # well inside the profile's look-age limit (120 s), which freshlook still checks at the claim and before the arm moves
 PRELOOK_MAX_AGE_S = float(os.environ.get("ROPLAY_PRELOOK_MAX_AGE_S", "30"))
 SEEN_WAIT_MIN_S = 3.0  # the read-back's yes waits at least this for its look of the ordered words (readback.SEEN_WAIT_S)
+# the pick rehearsed while the read-back is said and answered (`_rehearse_early`; module doc): 12-15 a pick's rehearsal
+# cost 14-16 s per item after the yes. $ROPLAY_EARLY_REHEARSE=0: off (read at each start)
+EARLY_ENV = "ROPLAY_EARLY_REHEARSE"
+EARLY_WAIT_S = 120.0  # the look step waits at most this long for an early rehearsal still running for its very look
+
+
+def early_rehearse_on() -> bool:
+    return os.environ.get(EARLY_ENV, "1").strip().lower() not in ("0", "off", "false", "no")
 STILL_TOOLS = ("order", "say", "look", "fetch", "recall")  # tools that move nothing themselves (fetch's steps do)
 CLEAR_WORD = "everything"  # the order word for "clear the table" (roplay.orchestrator.tools.CLEAR_WORDS)
 CLEAR_PHRASE = "the thing"  # ... the eyes' phrase for it: any thing the hand could hold (eyes.objects.find)
@@ -306,6 +325,9 @@ class TableLive:
         self._moves = 0  # tools that may have moved something (the robot, the table) so far: a prelook's must match
         self._pre: Optional[Dict[str, Any]] = None  # the look started early (prelook), until a look step claims it
         self._pre_lock = threading.Lock()
+        self._early: Optional[Dict[str, Any]] = None  # the pick rehearsed on the early look during the read-back
+        self._early_lock = threading.Lock()
+        self._claimed_pre: Optional[Dict[str, Any]] = None  # the early look the current look step claimed
         self._eyes_lock = threading.Lock()  # one look at a time (the eyes' worker serves one)
         # the drop check: capture() -> drop_check.Frame (the head depth now) or None; set by open() / the harness
         self.capture: Optional[Callable[[], Any]] = None
@@ -365,6 +387,9 @@ class TableLive:
             pre = self._pre
             if pre is not None:
                 pre["paused"] = True  # and so is a look started early
+            ep = getattr(self, "_early", None)
+            if ep is not None:
+                ep["paused"] = True  # ... and a pick rehearsed early on it
         elif what == "resume":
             if c.is_set() and self.reflex.system_cancel(getattr(c, "set_at", None)):
                 c.clear()
@@ -608,7 +633,10 @@ class TableLive:
                 r.cancel(f"{name} may move the arm")
         self._tools_in = getattr(self, "_tools_in", 0) + 1  # (getattr: sessions built without __init__ in tests)
         try:
-            return self._on_motion(self._call_guarded, name, args)
+            rc = self._on_motion(self._call_guarded, name, args)
+            if name == "order":  # a read-back may wait now: the pick rehearses while it is said and answered
+                self._rehearse_early("the order was read back")
+            return rc
         finally:
             self._tools_in -= 1
             if r is not None:
@@ -703,7 +731,7 @@ class TableLive:
         """Must a gesture's pre-rehearsal (a twin run in the background) wait: a tool running (a pick rehearses on
         the same CPU), the arm or a gesture moving, a look in flight, the session ending or the arm out of service."""
         return bool(self._closed or self.down or getattr(self, "_tools_in", 0) or getattr(self.skills, "activity", "")
-                    or self._eyes_lock.locked())
+                    or self._eyes_lock.locked() or self.early_running())
 
     def _one_mover(self, name: str, args) -> Optional[str]:
         """One mover (with the gesture player attached): why `name` may not start now, else None.
@@ -1288,10 +1316,13 @@ class TableLive:
                     self._pre = None  # (an early look for it is not needed)
         else:
             res = None
+        pre_used = None
         if res is None:
             self._say("Let me take a look.")
             res, early_p = self._claim_prelook(word)
             early.update(early_p)
+            if res is not None:
+                pre_used = self._claimed_pre
         if res is None:
             res = self._eyes_look_now(phrase)
         rec = {"t": round(time.time() - self.t0, 1), "word": word, **res.to_dict(), **early}
@@ -1306,6 +1337,8 @@ class TableLive:
             why = self._adopt(res, word)
             if why is None:
                 rec["adopted"] = True
+                if plan is None and pre_used is not None:  # the pick rehearsed on this very look during the read-back
+                    plan = self._claim_early(pre_used, word, res, rec)
                 if plan is not None:  # the pick checks every input against the plan before it uses it
                     self.skills.ready_plan = plan
                 log.info("[voice] eyes    %r is %s (%s): the session's table now%s", word, res.chosen, res.scene,
@@ -1553,12 +1586,14 @@ class TableLive:
             log.info("[voice] eyes    early look for %r: %s in %.1f s", pre["word"], r.kind, r.secs)
         finally:
             pre["done"].set()
+        self._rehearse_early("the early look is back")
 
     def _claim_prelook(self, word: str):
         """(LookResult, record fields) of the early look, if the look step may use it for `word` now --
         the freshness rule (module doc) -- else (None, record fields): look again."""
         with self._pre_lock:
             pre, self._pre = self._pre, None
+        self._claimed_pre = None
         if pre is None:
             return None, {}
         age = time.time() - pre["t0"]  # the frame was captured after the look began: at most this old
@@ -1594,11 +1629,161 @@ class TableLive:
             log.info("[voice] eyes    early look for %r not used: %s: looking again", pre["word"], why)
             return None, rec
         rec["early"]["used"] = True
+        self._claimed_pre = pre
         rec["early"]["waited_s"] = round(time.time() - pre["t0"] - age, 2)
         self.out.setdefault("early_looks", []).append(dict(rec["early"], t=round(time.time() - self.t0, 1)))
         log.info("[voice] eyes    using the early look for %r (began %.1f s before the look step, waited %.1f s)",
                  pre["word"], age, rec["early"]["waited_s"])
         return pre["res"], rec
+
+    # -- the pick rehearsed while the read-back is said and answered (module doc) -----------------------------------
+    def early_running(self) -> bool:
+        """An early rehearsal is running now (the twin, in the background)."""
+        ep = getattr(self, "_early", None)
+        return ep is not None and not ep["done"].is_set()
+
+    def _rehearse_early(self, trigger: str) -> bool:
+        """Start the twin rehearsal of the pick on the early look, in the background, when the look is back (chosen:
+        one thing named), a read-back waits whose first item is the look's, and nothing moved, holds or pauses. Called
+        when the early look is back, when an order was written (its read-back asked) and when an early rehearsal
+        ends (a newer read-back may want one). Nothing is said or moved. True: started."""
+        if not early_rehearse_on() or not hasattr(self.skills, "plan_ahead") or getattr(self, "ready", None) is not None:
+            return False  # (ready plans on: the background loop rehearses every item already)
+        rb = getattr(self.brain.tb, "readback", None)
+        p = getattr(rb, "pending", None)
+        with self._pre_lock:
+            pre = self._pre
+        if p is None or pre is None or not pre["done"].is_set():
+            return False
+        res = pre["res"]
+        if res is None or res.kind != "chosen" or not res.chosen or not res.scene:
+            return False
+        why = ("the read-back asks about an unseen word" if p.asked != "order" else
+               "the read-back's first item isn't the early look's" if not (p.items and self._same_item(p.items[0], pre["word"])) else
+               "the session is ending" if self._closed else
+               "the arm is out of service" if self.down else
+               "holding something" if self.brain.tb.world.holding is not None else
+               "the arm is moving" if getattr(self.skills, "activity", "") else
+               "the system is paused" if self.reflex.paused_at is not None or pre["paused"] else
+               "something moved since the early look" if pre["moves"] != self._moves else None)
+        with self._early_lock:
+            cur = self._early
+            if why is None and cur is not None and cur["pre"] is pre and cur["ask_n"] == p.n:
+                return False  # (one for this look and this read-back already)
+            if why is None and cur is not None and not cur["done"].is_set():
+                why = "one is running (the next starts when it ends)"
+            if why is not None:
+                log.info("[voice] arm     no early rehearsal for %r (%s): %s", pre["word"], trigger, why)
+                return False
+            ep = {"pre": pre, "word": pre["word"], "oid": res.chosen, "res": res, "scene": res.scene,
+                  "moves": self._moves, "ask_n": p.n, "items": list(p.items), "paused": False, "t0": time.time(),
+                  "done": threading.Event(), "plan": None, "error": None, "secs": None}
+            pre["early"] = ep
+            self._early = ep
+        log.info("[voice] arm     early rehearsal of %r (%s) on the early look, while the read-back waits (%s)",
+                 pre["word"], res.chosen, trigger)
+        threading.Thread(target=self._run_early, args=(ep,), daemon=True, name="early-rehearsal").start()
+        return True
+
+    def _run_early(self, ep: Dict[str, Any]) -> None:
+        """The early rehearsal (twin only): the very rehearsal the pick would run on the early look from the joints now
+        (RehearsedSkills.plan_ahead), kept as a plan (ready_plans.ReadyPlan) for the look step to claim."""
+        from roplay.runtime.g2.ready_plans import ReadyPlan, fingerprint
+        from roplay.sim.rehearse import memo_on
+        from roplay.sim.tabletop import load
+
+        t0 = time.perf_counter()
+        try:
+            sk, res = self.skills, ep["res"]
+            if self.real:
+                from roplay.runtime.g2.freshlook import check_look
+
+                v = check_look(res.scene)
+                if not v["ok"]:
+                    ep["error"] = f"the look isn't fresh: {v['why']}"
+                    return
+            meas = load(res.scene)
+            if not any(i.name == ep["oid"] for i in meas.items):
+                ep["error"] = f"{ep['oid']} isn't an item of the look"
+                return
+            if hasattr(sk, "head_settled"):
+                sk.head_settled()  # (the look's head turning back: the joints the pick would start from come after it)
+            names = list(sk.P.joints)
+            joints = dict(zip(names, self.robot.joint_positions(names), strict=True))
+            tb = self.brain.tb
+            word = tb._menu_word(ep["word"]) or ep["word"]
+            rest = list(tb._missing()) if tb.world.order.items else []
+            if word in rest:
+                rest.remove(word)  # (as the fetch sets then_ready: more of the order after this one)
+            fp = fingerprint(sk)
+            t1 = time.perf_counter()
+            inp, result = sk.plan_ahead(meas, ep["oid"], joints, memo={} if memo_on() else None, ready=bool(rest))
+            secs = time.perf_counter() - t1
+            ep["plan"] = ReadyPlan(word=ep["word"], phrase=self._phrase(ep["word"]), oid=ep["oid"],
+                                   look_id=os.path.basename(os.path.dirname(res.scene)), look_t=ep["pre"]["t0"],
+                                   scene_path=res.scene, meas=meas, inputs=inp, result=result, fp=fp, rehearse_s=secs)
+            log.info("[voice] arm     early rehearsal of %r (%s): %s in %.1f s", ep["word"], ep["oid"],
+                     "passed" if ep["plan"].ok else f"refused ({str((result[0] or {}).get('why'))[:120]})", secs)
+        except Exception as e:  # noqa: BLE001 -- early work is a bonus: the pick rehearses as before
+            log.exception("[voice] arm     early rehearsal failed")
+            ep["error"] = f"{type(e).__name__}: {e}"[:200]
+        finally:
+            ep["secs"] = round(time.perf_counter() - t0, 2)
+            ep["done"].set()
+        self._rehearse_early("the last early rehearsal ended")  # (a newer read-back may want one)
+
+    def _early_why_not(self, ep: Dict[str, Any], word: str, res) -> Optional[str]:
+        """Why the early rehearsal `ep` may not serve the pick of `word` on the look `res` just adopted (None: it may;
+        the pick then checks every input against it, ready_plans.mismatch)."""
+        rb = getattr(self.brain.tb, "readback", None)
+        return ("it was for another item" if not self._same_item(ep["word"], word) else
+                "it was made on another look" if ep["res"] is not res else
+                "the look changed after it (a closer look)" if res.scene != ep["scene"] else
+                f"it was for {ep['oid']}" if res.chosen != ep["oid"] else
+                "something moved since it began" if ep["moves"] != self._moves else
+                "the system was paused since it began" if ep["paused"] else
+                "no read-back" if rb is None else
+                "the yes wasn't to the read-back it was made for (a no, a correction or a new order since)"
+                if rb.confirmed_n != ep["ask_n"] else
+                "the order's words changed" if list(rb.confirmed) != ep["items"] else None)
+
+    def _claim_early(self, pre: Dict[str, Any], word: str, res, rec: Dict[str, Any]):
+        """The look step, the early look just adopted: the early rehearsal made on it, as plans for the pick
+        ([ReadyPlan]), if it may serve this pick (`_early_why_not`; still running: waited for), else None (the pick
+        rehearses as before). Judged once."""
+        ep = pre.get("early")
+        if ep is None:
+            return None
+        with self._early_lock:
+            if self._early is ep:
+                self._early = None
+        why = self._early_why_not(ep, word, res)
+        t_w = time.time()
+        if why is None and not ep["done"].is_set():  # still rehearsing this very pick: sooner than a new one
+            self._say("Practising it first.")
+            t_end = t_w + EARLY_WAIT_S
+            while not ep["done"].wait(0.05) and time.time() < t_end:
+                if self._closed or self.brain.cancel.is_set():
+                    break
+            why = ("the session is ending" if self._closed else
+                   "the person spoke" if self.brain.cancel.is_set() else
+                   "it did not finish" if not ep["done"].is_set() else self._early_why_not(ep, word, res))
+        plan = ep["plan"]
+        if why is None and plan is None:
+            why = f"it failed ({ep['error'] or 'no result'})"
+        if why is None and not plan.ok:
+            why = "its rehearsal didn't pass (rehearsing it again)"
+        out = {"t": round(time.time() - self.t0, 1), "word": word, "item": ep["oid"], "used": why is None,
+               "began_s_before": round(t_w - ep["t0"], 2), "waited_s": round(time.time() - t_w, 2),
+               "rehearse_s": round(plan.rehearse_s, 2) if plan is not None else None}
+        if why is not None:
+            out["why_not"] = why
+        rec["early_rehearsal"] = out
+        self.out.setdefault("early_rehearsals", []).append(out)
+        log.info("[voice] arm     early rehearsal of %r %s", word,
+                 f"handed to the pick (began {out['began_s_before']:.1f} s before the look step, waited "
+                 f"{out['waited_s']:.1f} s): it checks every input" if why is None else f"not used: {why}")
+        return [plan] if why is None else None
 
     def _adopt(self, res, word: str) -> Optional[str]:
         """The look becomes the session's table (real: the arm's mirror, the rehearsal's scene; twin:

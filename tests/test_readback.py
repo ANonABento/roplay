@@ -370,3 +370,31 @@ def test_no_answers_the_read_back_and_stops_a_job():
             assert b.tb.world.order.items == [] and b.tb.readback.pending is None
         else:
             assert b.tb.world.order.items == ["cup"] and b.tb.readback.pending is not None
+
+
+def test_each_read_back_is_numbered_and_the_yes_says_which_one_it_confirmed():
+    """Work done early for a read-back (the live session's early rehearsal) is used only for a yes to that very one:
+    a correction, a no or an expired yes is another read-back (or none)."""
+    clock = Clock()
+    b, sk = brain(by_turn([Decision("Sure.", "order", {"items": "can, cube"})],
+                          [Decision("Got it.", "order", {"items": "can, cup"})],
+                          [Decision("", "fetch", {"item": "can"}), Decision("Done.")]), clock=clock)
+    rb = b.tb.readback
+    b.hear("The can and the cube.")
+    assert rb.pending.n == 1 and rb.confirmed_n is None
+    b.hear("No, the can and the cup.")
+    assert rb.pending.n == 2 and rb.confirmed_n is None
+    b.hear("Yes.")
+    assert rb.confirmed_n == 2 and rb.confirmed == ["can", "cup"]
+
+    b, sk = brain(by_turn([Decision("Sure.", "order", {"items": "can"})], [Decision("unused")],
+                          [Decision("Sure.", "order", {"items": "can"})], [Decision("unused")]), clock=clock)
+    rb = b.tb.readback
+    b.hear("The can.")
+    b.hear("No.")
+    assert rb.confirmed_n is None and rb.pending is None
+    b.hear("The can.")
+    assert rb.pending.n == 2
+    clock.t += 45
+    b.hear("Yes.")  # expired: read back again (a new one), nothing confirmed
+    assert rb.pending.n == 3 and rb.confirmed_n is None

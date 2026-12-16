@@ -836,3 +836,191 @@ def test_no_early_look_while_holding_paused_or_already_looking(real, monkeypatch
     assert not t.prelook("red box")
     t.brain.tb.world.holding = None
     t.close(bv)
+
+
+# --- the pick rehearsed while the read-back is said and answered (early rehearsal) --------------------------------
+ORDER_CUBE = Decision("Sure.", "order", {"items": "white cube"})
+FETCH_CUBE = Decision("", "fetch", {"item": "white cube"})
+DONE = Decision("Done.")
+
+
+def _open_rb(decide, eyes):
+    """The session with the read-back on (the live default)."""
+    t = TableLive.open(SCENE, "rookie", ScriptedDecider(decide), arm="real", eyes=eyes, readback=True)
+    return t, BrainVoice(t.brain, progress_after_s=1e9)
+
+
+def _early_done(t):
+    return _wait_for(lambda: t._early is not None and t._early["done"].is_set())
+
+
+def _read_back_with_early(t, bv, eyes, words="Put the white cube in the bin."):
+    """The early look (the prefetch named the cube), then the request: the order is read back, and the pick
+    rehearses on the early look while the read-back waits for its answer."""
+    assert t.prelook("white cube") and _wait_for(lambda: t._pre is not None and t._pre["done"].is_set())
+    said = _say(bv, words)
+    assert "white cube" in said and t.brain.tb.readback.pending is not None, said
+    assert _early_done(t)
+    return t._early
+
+
+def test_the_pick_rehearses_while_the_read_back_waits_and_the_yes_uses_it(real, monkeypatch, tmp_path):
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    n0 = len(arm.sent)
+    ep = _read_back_with_early(t, bv, eyes)
+    assert ep["plan"] is not None and ep["plan"].ok and ep["ask_n"] == 1 and ep["items"] == ["white cube"]
+    assert seen == [("TabletopMeas", "obj_2")]  # rehearsed on the early look, before the yes
+    assert len(arm.sent) == n0 and moves == []  # ... and nothing moved
+    assert "yes wasn't" in t._early_why_not(ep, "white cube", ep["res"])  # (no yes yet: not usable)
+    _say(bv, "Yes.")
+    rc = _receipts(t)
+    assert rc[-1].tool == "fetch" and rc[-1].status == "done", [(r.tool, r.say) for r in rc]
+    assert seen == [("TabletopMeas", "obj_2")]  # the yes didn't rehearse again
+    assert [m[0] for m in moves] == ["pick", "discard"] and moves[0][3] == "top_0"  # the early rehearsal's grip
+    assert eyes.phrases == ["the white cube"]  # one look in all: the early one
+    er = t.out["early_rehearsals"]
+    assert len(er) == 1 and er[0]["used"] and er[0]["item"] == "obj_2"
+    assert t.skills.rehearsals[-1].get("ready_plan")  # the pick held it to every input (ready_plans.mismatch)
+    t.close(bv)
+
+
+def test_an_early_rehearsal_is_thrown_away_when_something_moved(real, monkeypatch, tmp_path):
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    ep = _read_back_with_early(t, bv, eyes)
+    t.call("act", {"clip": "small_nod"})  # a tool that may move the robot, while the read-back waits
+    assert "moved" in t._early_why_not(ep, "white cube", ep["res"])
+    _say(bv, "Yes.")
+    assert len(eyes.phrases) == 2 and len(seen) == 2  # a fresh look and a fresh rehearsal, as before
+    assert [m[0] for m in moves] == ["pick", "discard"] and not t.out.get("early_rehearsals")
+    assert not t.skills.rehearsals[-1].get("ready_plan")
+    t.close(bv)
+
+
+def test_a_no_throws_the_early_rehearsal_away_and_the_next_read_back_rehearses_again(real, monkeypatch, tmp_path):
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [DONE], [ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    n0 = len(arm.sent)
+    ep1 = _read_back_with_early(t, bv, eyes)
+    _say(bv, "No.")
+    assert t.brain.tb.readback.pending is None and t.brain.tb.world.order.items == []
+    assert "yes wasn't" in t._early_why_not(ep1, "white cube", ep1["res"])  # a no: never used
+    _say(bv, "Put the white cube in the bin.")  # the same order again: a new read-back, its own early rehearsal
+    assert _wait_for(lambda: t._early is not ep1 and t._early is not None and t._early["done"].is_set())
+    ep2 = t._early
+    assert ep2["ask_n"] == 2 and len(seen) == 2 and len(arm.sent) == n0 and moves == []
+    _say(bv, "Yes.")
+    assert len(seen) == 2 and [m[0] for m in moves] == ["pick", "discard"]
+    assert t.out["early_rehearsals"][0]["used"] and t._claimed_pre["early"] is ep2
+    t.close(bv)
+
+
+def test_an_early_rehearsal_is_not_used_when_the_order_names_another_item(real, monkeypatch, tmp_path):
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [Decision("Got it.", "order", {"items": "red box"})],
+                             [Decision("", "fetch", {"item": "red box"}), DONE]), eyes)
+    n0 = len(arm.sent)
+    _read_back_with_early(t, bv, eyes)
+    _say(bv, "No, the red box.")  # a correction to another item: its read-back gets no early rehearsal on the cube
+    assert t.brain.tb.readback.pending.items == ["red box"] and len(seen) == 1
+    _say(bv, "Yes.")  # the fetch looks for the box (two could be it: asks), nothing rehearsed or moved
+    assert eyes.phrases == ["the white cube", "the red box"] and len(seen) == 1
+    assert len(arm.sent) == n0 and moves == [] and not t.out.get("early_rehearsals")
+    t.close(bv)
+
+
+def test_the_early_rehearsal_rule_item_look_words_pause(real, monkeypatch, tmp_path):
+    """The look step's rule (`_early_why_not`), each part on its own; the pick's own input check after it."""
+    import dataclasses
+
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    ep = _read_back_with_early(t, bv, eyes)
+    res = ep["res"]
+    rb = t.brain.tb.readback
+    rb.confirmed, rb.confirmed_n = ["white cube"], ep["ask_n"]  # (as the yes to it leaves them)
+    assert t._early_why_not(ep, "the white cube", res) is None
+    assert t._early_why_not(ep, "red box", res) == "it was for another item"
+    assert t._early_why_not(ep, "white cube", dataclasses.replace(res)) == "it was made on another look"
+    scene0 = res.scene
+    res.scene = scene0 + ".closer"
+    assert "closer look" in t._early_why_not(ep, "white cube", res)
+    res.scene = scene0
+    rb.confirmed = ["white cube", "red box"]
+    assert t._early_why_not(ep, "white cube", res) == "the order's words changed"
+    rb.confirmed = ["white cube"]
+    t.on_system("pause")
+    t.on_system("resume")
+    assert "paused" in t._early_why_not(ep, "white cube", res)
+    rb.confirmed, rb.confirmed_n = [], None
+    t.close(bv)
+
+
+def test_the_pick_still_checks_every_input_of_an_early_rehearsal(real, monkeypatch, tmp_path):
+    """The look step hands the early rehearsal over; the pick holds it to the inputs a rehearsal now would have
+    (ready_plans.mismatch): the arm not where it was rehearsed from -> rehearsed afresh, then the pick."""
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    ep = _read_back_with_early(t, bv, eyes)
+    j = next(iter(ep["plan"].inputs["joints"]))
+    ep["plan"].inputs["joints"][j] += 0.05  # (as if the robot stood elsewhere when it was rehearsed)
+    _say(bv, "Yes.")
+    assert t.out["early_rehearsals"][0]["used"]  # handed over by the look step ...
+    assert len(seen) == 2 and not t.skills.rehearsals[-1].get("ready_plan")  # ... refused by the pick: rehearsed afresh
+    assert [m[0] for m in moves] == ["pick", "discard"]
+    t.close(bv)
+
+
+def test_no_early_rehearsal_when_switched_off(real, monkeypatch, tmp_path):
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    monkeypatch.setenv(table_live.EARLY_ENV, "0")
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    assert t.prelook("white cube") and _wait_for(lambda: t._pre is not None and t._pre["done"].is_set())
+    _say(bv, "Put the white cube in the bin.")
+    assert t._early is None and seen == []
+    _say(bv, "Yes.")
+    assert len(seen) == 1 and [m[0] for m in moves] == ["pick", "discard"] and eyes.phrases == ["the white cube"]
+    t.close(bv)

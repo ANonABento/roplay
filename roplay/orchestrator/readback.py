@@ -179,6 +179,7 @@ class Pending:
     seen: Dict[str, Seen] = field(default_factory=dict)
     check_s: Optional[float] = None
     said_out: bool = True  # False: the person cut in before the read-back was said (ReadBack.unsaid)
+    n: int = 0  # which read-back of the session this is (ReadBack.asks when it was asked)
 
 
 @dataclass
@@ -211,6 +212,10 @@ class ReadBack:
         # #23); None: SEEN_WAIT_S
         self.seen_wait: Optional[Callable[[], float]] = None
         self.confirmed: List[str] = []  # the last order the person said yes to (what's left of it)
+        # read-backs asked so far (each one's Pending.n), and which one the confirmed order was said yes to: work done
+        # early for one read-back (TableLive's early rehearsal) is used only if the person said yes to that very one
+        self.asks = 0
+        self.confirmed_n: Optional[int] = None
         self.vouched: set = set()  # words the person named again after "I don't see": not asked about again
         self.log: List[Dict[str, Any]] = []  # every read-back, answer and verdict (the session record)
         self._t0 = clock()
@@ -244,8 +249,9 @@ class ReadBack:
         items = list(items)
         self.pending = None
         said = WHILE_LINE.format(items=spoken_list(items))
+        self.asks += 1
         self._event("read back while starting", said=said, items=items)
-        self._confirm(items)
+        self._confirm(items, self.asks)
         return said
 
     def ask(self, items: Sequence[str], again: bool = False) -> str:
@@ -254,8 +260,9 @@ class ReadBack:
         items = list(items)
         rounds = (self.pending.rounds + (0 if again else 1)) if self.pending is not None else 1
         said = line(items, self.persona) if not again else EXPIRED_LINE.format(items=spoken_list(items))
-        self.pending = p = Pending(items, said, self.clock(), rounds=rounds)
-        self.confirmed = []
+        self.asks += 1
+        self.pending = p = Pending(items, said, self.clock(), rounds=rounds, n=self.asks)
+        self.confirmed, self.confirmed_n = [], None
         self._event("read back", said=said, items=items, round=rounds)
         if self.seen is not None:
             todo = [w for w in items if w not in self.vouched]
@@ -302,7 +309,7 @@ class ReadBack:
     def cleared(self) -> None:
         """The order was cancelled or finished: nothing waits."""
         self.pending = None
-        self.confirmed = []
+        self.confirmed, self.confirmed_n = [], None
 
     # --- the person's answer --------------------------------------------------------------------------------
     def stale_yes(self, text: str) -> bool:
@@ -327,7 +334,7 @@ class ReadBack:
             new = [p.fix.get(w, w) for w in p.items]
             self.pending = None
             tb.write_order(new)  # (no new read-back: they just said yes to the swap)
-            self._confirm(new)
+            self._confirm(new, p.n)
             return self._verdict("fix")
         if kind == "yes":
             unseen = self._unseen(p)
@@ -339,7 +346,7 @@ class ReadBack:
                 p.said = (UNSEEN_SUGGEST.format(a=a, word=w, suggest=sug) if sug else UNSEEN_ASK.format(a=a, word=w))
                 return self._verdict("unseen", p.said)
             self.pending = None
-            self._confirm(p.items)
+            self._confirm(p.items, p.n)
             return self._verdict("yes")
         if kind == "no" and p.asked == "seen" and p.fix:  # "did you mean the cup?" -> no
             w = next(iter(p.fix))
@@ -388,8 +395,8 @@ class ReadBack:
             out.append((w, sug))
         return out
 
-    def _confirm(self, items: List[str]) -> None:
-        self.confirmed = list(items)
+    def _confirm(self, items: List[str], n: Optional[int] = None) -> None:
+        self.confirmed, self.confirmed_n = list(items), n
         self._event("confirmed", items=list(items))
 
     def _verdict(self, kind: str, say: str = "") -> Verdict:
