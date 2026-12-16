@@ -108,3 +108,23 @@ The twin doesn't ask for it: today's base returns **less** above 1.5 (gentle 57.
 The evidence goes into `speed_caps.measured_stops` as `[cap, metres, seconds]`; lifting a play cap above 2.0 also needs
 `HARD_CEILING_RAD_S` (roplay/embodiment/profile.py), `g2math.HARD_CEILING` and the transit class speed raised in the
 same change. `robot_play.speed_refusal` reads the evidence; nothing else in the play path changes.
+
+## 12-16 fixes: the paddle grip (pp6-grip, twin + desk only; nothing here has run on the robot)
+
+Why: on 12-15 the TPU sleeve turned about the pinch axis when pushed side to side by hand, and it was very hard to get
+off the handle. After ~1 h of holding, the fingers read -0.069 at release (the close target). The TPU had crept until
+the fingers reached their position target, where the squeeze drops (effort ~7 of ~22). The twin's calibrated holds
+(`roplay/rally/grip_cal.py`) reproduce the slip: the sleeve holds 0.27 N m (0.19-0.32) about the pinch axis against a
+hand push of 0.3-0.5 N m (estimate).
+
+The parts and the print note are in `cad/pingpong/` (`PRINT.md`). The twin comparison and the pick are in the pp6-grip
+report.
+
+| # | step | how | pass line | if it fails | time |
+|---|---|---|---|---|---|
+| G0 | measure + fit gauge (desk) | Print `fit_gauge.stl` (PETG, 15 min). Caliper the fingertip width / thickness, the handle 26 x 25 mm and the old sleeve's bore (`PRINT.md` "Measure"). Re-render the caps if `finger_w` / `channel_w` differ: `PYTHONPATH=. python scripts/cad/pp_grip_cad.py --finger-w W --channel-w C` | a gauge slot the fingertip drops into with no side play; a channel the bare handle slides through with a light push | fingertip > 23.5 or < 21: change `finger_w` and print the gauge again | 30 min |
+| G1 | mount the fingertip caps (robot powered, arm still, gripper open) | Push a cap onto each right fingertip, lips toward the other finger. Cable-tie each through its groove. Close the **empty** gripper at low force, slowly, and watch the lips | the caps don't move when tugged by hand; the lips don't jam each other | a cap rocks on the finger: a tighter `finger_w` (-0.5) or a second tie; the lips collide before the fingers stop: lower `lip_h` to 6 and reprint | 5 min |
+| G2 | the paddle in (bare, grip B) | Open, slide the bare handle between the lips until its butt meets the palm, close with the usual command (force 0.85 in the HAL config; 1.0 if G3 fails). Read the finger position and effort | position steady and **short of the close target by >= 0.02 rad** (the force limit is what holds, not the position target); effort >= 15 | the fingers reach the target (effort ~7): the close target is too shallow for the caps; close further, or the caps are thinner than measured | 2 min |
+| G3 | static checks (no motion) | (a) Head camera blade check: `blade_check.py` on a `capture_view` shot. (b) Push the blade side to side by hand at its edge, firmly (~3-4 N), then flap it face to face | (a) blade 11.4-12.0 cm past the TCP (the palm stop puts it ~11.75 by design; profile 11.6), face <= 3 deg; (b) it turns <= ~3 deg and springs back, never stays turned | (a) outside 11.4-12.0: put the measured value in `paddle_out_m` (a profile change: its own commit) before any swing; (b) it stays turned: force 1.0 and repeat; still turns: Route B (G5) | 5 min |
+| G4 | between swing sets (R3-R5) | After every set: the blade check again, and read the finger position + effort | blade within 1 cm and 3 deg of G3; finger position within 0.01 rad of G2; effort >= 15 | out of either: open, re-seat the paddle (butt to the palm), close, redo G3 before the next set. The position creeping toward the target = something compressing: stop and look | 1 min a set |
+| G5 | backup: the quick-release clamshell (Route B) | Two `clamshell_half.stl` halves round the handle, butt cap on the butt, two rubber bands in the grooves. Push it into the hand until the fingertips meet the slots' closed ends, close. Then G3 and G4 as above | as G3: blade 11.4-11.9 cm (the slot ends sit where the old pocket ended), face <= 3 deg, hand push springs back | the blade reads < 11.4: the butt cap meets the palm first: set `butt_t` 0 and reprint | 5 min |
