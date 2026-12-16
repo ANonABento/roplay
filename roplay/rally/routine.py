@@ -313,6 +313,12 @@ class Rally:
         Returns (waypoints, None) or (None, the last refusal)."""
         return self._route(self._q_cmd(), q_t, self.zones[zone], f"the {zone} zone")
 
+    def route_to(self, q_t: Dict[str, float], what: str):
+        """route() to any arm pose (12-15: the paddle handover's offer pose), not only a zone: the same checks on
+        every leg. Returns (waypoints, None) or (None, the refusal)."""
+        pos, _ = self.kin.fk(q_t)
+        return self._route(self._q_cmd(), q_t, self.table.to_table(pos), what)
+
     def route_home(self, q_home: Dict[str, float]):
         """The way back (e.g. the travel tuck): the way in from q_home to where the arm is, reversed --
         the same checks on every leg (each is symmetric). Returns (waypoints, None) or (None, the refusal)."""
