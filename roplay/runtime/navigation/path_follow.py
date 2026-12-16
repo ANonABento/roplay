@@ -48,13 +48,18 @@ class PathFollower:
     (explore.Planner keeps vertices where the footprint's corners clear a turn), never part-way along a leg."""
 
     def __init__(self, path: Sequence[Tuple[float, float]], lim: Limits, goal_yaw: Optional[float] = None,
-                 end_pos: float = END_POS):
+                 end_pos: float = END_POS, turn_to: Optional[float] = None, sharp_at: Sequence[int] = ()):
         self.path: List[Tuple[float, float]] = [tuple(p) for p in path]  # type: ignore[misc]
         self.lim, self.goal_yaw, self.end_pos = lim, goal_yaw, end_pos
+        # nav5: a turn on the spot, once begun, goes on until the heading error is under `turn_to` (None: until under
+        # TURN_FIRST, as before). The replanning core lines up this closely before a doorway (7 cm a side)
+        self.turn_to = turn_to
+        self._turning = False
         self.seg = 0  # the segment the base was last projected on
         self.passed = 0  # sharp vertices up to this index are behind the base
         self.at_end = len(self.path) < 2
         self.sharp = {k for k in range(1, len(self.path) - 1) if self._turn_at(k) > TURN_FIRST}
+        self.sharp |= {k for k in sharp_at if 0 < k < len(self.path) - 1}  # nav5: corners the caller wants turned on the spot
 
     def _turn_at(self, k: int) -> float:
         (ax, ay), (bx, by), (cx, cy) = self.path[k - 1], self.path[k], self.path[k + 1]
@@ -141,7 +146,8 @@ class PathFollower:
             return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "final", err)
         tx, ty = self._target(x, y)
         err = wrap(math.atan2(ty - y, tx - x) - th)
-        if abs(err) > TURN_FIRST or math.hypot(tx - x, ty - y) < CORNER_TOL / 2:
+        self._turning = abs(err) > TURN_FIRST or (self._turning and self.turn_to is not None and abs(err) > self.turn_to)
+        if self._turning or math.hypot(tx - x, ty - y) < CORNER_TOL / 2:
             return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "turn", err)
         left = self.straight_left(x, y)
         v = min(self.lim.vx, self.lim.v_for_room(left), self.lim.v_for_room(room - ROOM_MARGIN)) * math.cos(err)

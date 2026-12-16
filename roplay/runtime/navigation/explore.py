@@ -351,33 +351,10 @@ class Planner:
                                                                              max(0, sy - r):sy + r + 1] & (
             clear[max(0, sx - r):sx + r + 1, max(0, sy - r):sy + r + 1] > INFLATE * 0.8)  # the base's own spot
         stand[sx, sy] = True
-        soft = 1.0 + SOFT_COST * np.clip((SOFT_R - clear) / (SOFT_R - INFLATE), 0.0, 1.0)
-        nx, ny = stand.shape
-        idx = np.full(stand.shape, -1, np.int64)
-        ii, jj = np.nonzero(stand)
-        idx[ii, jj] = np.arange(len(ii))
-        rows, cols, w = [], [], []
-        for di, dj in ((1, 0), (0, 1), (1, 1), (1, -1)):
-            a_i, a_j = ii, jj
-            b_i, b_j = ii + di, jj + dj
-            ok = (b_i >= 0) & (b_i < nx) & (b_j >= 0) & (b_j < ny)
-            a_i, a_j, b_i, b_j = a_i[ok], a_j[ok], b_i[ok], b_j[ok]
-            ok = stand[b_i, b_j]
-            if di and dj:  # no corner cutting
-                ok &= stand[a_i + di, a_j] & stand[a_i, a_j + dj]
-            a_i, a_j, b_i, b_j = a_i[ok], a_j[ok], b_i[ok], b_j[ok]
-            step = res * math.hypot(di, dj)
-            cost = step * 0.5 * (soft[a_i, a_j] + soft[b_i, b_j])
-            rows += [idx[a_i, a_j], idx[b_i, b_j]]
-            cols += [idx[b_i, b_j], idx[a_i, a_j]]
-            w += [cost, cost]
-        n = len(ii)
-        G = csr_matrix((np.concatenate(w), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
-        dist, pred = dijkstra(G, directed=True, indices=int(idx[sx, sy]), return_predecessors=True)
-        D = np.full(stand.shape, np.inf)
-        D[ii, jj] = dist
+        soft = soft_cost(clear, INFLATE)
+        D, pred, idx, nodes = grid_dijkstra(stand, soft, (sx, sy), res)
         self.turn_ok = stand & (clear > TURN_CLEAR)
-        return D, pred, idx, (ii, jj), stand
+        return D, pred, idx, nodes, stand
 
     def plan(self, pose: Pose, current: Optional[Frontier] = None) -> Plan:
         t0 = time.perf_counter()
@@ -462,6 +439,43 @@ class Planner:
         if path is not None and math.dist(path[-1], goal_xy) <= ROUTE_SNAP_M:
             path[-1] = tuple(goal_xy)  # (else it ends at the nearest reachable cell: the caller sees how far off)
         return path
+
+
+def soft_cost(clear: np.ndarray, inflate: float = INFLATE) -> np.ndarray:
+    """Per-cell cost factor: 1 in the open, up to 1 + SOFT_COST at `inflate` from an obstacle (paths keep to the
+    middle of doorways and gaps)."""
+    return 1.0 + SOFT_COST * np.clip((SOFT_R - clear) / (SOFT_R - inflate), 0.0, 1.0)
+
+
+def grid_dijkstra(stand: np.ndarray, soft: np.ndarray, root_ij: Tuple[int, int], res: float):
+    """Dijkstra over the 8-connected standable cells (no corner cutting), each step weighted by the mean `soft` of its
+    two cells, from `root_ij` (which must be standable). Returns (D: cost per cell, inf where unreached; pred: the
+    predecessor of each node toward the root; idx: node index per cell, -1 off the graph; nodes: (ii, jj))."""
+    nx, ny = stand.shape
+    idx = np.full(stand.shape, -1, np.int64)
+    ii, jj = np.nonzero(stand)
+    idx[ii, jj] = np.arange(len(ii))
+    rows, cols, w = [], [], []
+    for di, dj in ((1, 0), (0, 1), (1, 1), (1, -1)):
+        a_i, a_j = ii, jj
+        b_i, b_j = ii + di, jj + dj
+        ok = (b_i >= 0) & (b_i < nx) & (b_j >= 0) & (b_j < ny)
+        a_i, a_j, b_i, b_j = a_i[ok], a_j[ok], b_i[ok], b_j[ok]
+        ok = stand[b_i, b_j]
+        if di and dj:  # no corner cutting
+            ok &= stand[a_i + di, a_j] & stand[a_i, a_j + dj]
+        a_i, a_j, b_i, b_j = a_i[ok], a_j[ok], b_i[ok], b_j[ok]
+        step = res * math.hypot(di, dj)
+        cost = step * 0.5 * (soft[a_i, a_j] + soft[b_i, b_j])
+        rows += [idx[a_i, a_j], idx[b_i, b_j]]
+        cols += [idx[b_i, b_j], idx[a_i, a_j]]
+        w += [cost, cost]
+    n = len(ii)
+    G = csr_matrix((np.concatenate(w), (np.concatenate(rows), np.concatenate(cols))), shape=(n, n))
+    dist, pred = dijkstra(G, directed=True, indices=int(idx[root_ij[0], root_ij[1]]), return_predecessors=True)
+    D = np.full(stand.shape, np.inf)
+    D[ii, jj] = dist
+    return D, pred, idx, (ii, jj)
 
 
 def shorten(path: List[Tuple[float, float]], stand: np.ndarray, g: OccGrid,
@@ -763,4 +777,5 @@ def vendor_grid(vendor) -> Optional[np.ndarray]:
 
 
 __all__ = ["ExploreResult", "Explorer", "Frontier", "GridNav", "MapBuilder", "OccGrid", "Plan", "Planner", "clip_path",
+           "grid_dijkstra", "soft_cost",
            "standable", "vendor_grid"]

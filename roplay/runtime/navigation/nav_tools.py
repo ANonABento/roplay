@@ -31,6 +31,10 @@ NO_FOLLOW_LINE = "I can't follow anyone yet: I have no way to keep track of you 
 # a drive our watch (LiDAR / floor) or the vendor's guard held until it gave up: say what, then ask (user 12-15: "should
 # I wait or go around?" -- the answer comes back as a normal turn: go_to again, or nothing)
 BLOCKED_ASK = "Should I wait, or go around?"
+# nav5: "go around" (the answer): the replanning core drives round what blocked the last trip, in our velocity mode, the
+# blocker marked in its costmap. Offered only with $ROPLAY_NAV_REPLAN=1 and a driver that has go_around (real_nav)
+AROUND_TOOL = "go_around"
+NO_AROUND_LINE = "I'm not stuck on anything right now."
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
 
 
@@ -44,9 +48,10 @@ def stopped_line(where: str, r, to: str = "to ") -> str:
     return f"{line} {BLOCKED_ASK}" if getattr(r, "status", "") == "blocked" else line
 
 
-def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False) -> Dict[str, ToolSpec]:
+def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False, around: bool = False) -> Dict[str, ToolSpec]:
     """The specs to offer, the known places in go_to's description (an enum the model picks from, never coordinates).
-    `find`: the find tool too (navigation 3: a Finder on this driver); `pick` (with find): pass_me too."""
+    `find`: the find tool too (navigation 3: a Finder on this driver); `pick` (with find): pass_me too; `around`: go_around
+    (nav5)."""
     known = ", ".join(places.names()) or "none yet"
     out = {
         "go_to": ToolSpec("go_to", f"Drive to a named place (known: {known}). It runs while you keep talking.",
@@ -66,6 +71,10 @@ def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False) -> Dict[
              Arg("where", "text", f"a known place to look first if the person said one ({known}), else anywhere")))
     #  (nav4: "anywhere", not empty: every arg is required, and a call written into the text with an empty one is
     #  dropped by the speech rule -- dialects.valid_args; "anywhere" is no known place, so the search goes everywhere)
+    if around:
+        out[AROUND_TOOL] = ToolSpec(
+            AROUND_TOOL, "Drive around whatever blocked your last trip and carry on to where you were going (when you "
+                         "asked 'Should I wait, or go around?' and the person said go around).", ())
     if find and pick:
         out[PASS_TOOL] = ToolSpec(
             PASS_TOOL, "Bring the person an object: find it, drive there, pick it up and hand it over. It runs while "
@@ -75,7 +84,9 @@ def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False) -> Dict[
 
 def specs_for(tools) -> Dict[str, ToolSpec]:
     """nav_specs for a NavTools (find with its Finder, pass_me with a Finder and a pick)."""
-    return nav_specs(tools.places, getattr(tools, "finder", None) is not None, getattr(tools, "pick", None) is not None)
+    can = getattr(tools, "can_go_around", None)
+    return nav_specs(tools.places, getattr(tools, "finder", None) is not None, getattr(tools, "pick", None) is not None,
+                     bool(callable(can) and can()))
 
 
 @dataclass
@@ -99,6 +110,10 @@ class NavTools:
         self.log: List[str] = []
         self.on_end: List[Callable[[str, object], None]] = []  # (name, result) after every job, still inside it
         #   (nav4: drive_posture crouches back here once the base arrived)
+        self.blocked: Optional[Dict[str, object]] = None  # nav5: the last trip that ended blocked (go_around's goal)
+        self._trip: Optional[Dict[str, object]] = None  # the running trip's goal (label, pose, place)
+        if hasattr(driver, "on_say"):  # nav5: the replanning core's mid-drive lines (the ask) are said like an end line
+            driver.on_say = lambda line: self.on_done(line)
 
     # --- for the barge-in judge and the brain ------------------------------------------------------------------
     def job(self) -> Optional[str]:
@@ -141,6 +156,8 @@ class NavTools:
             return self.come_back()
         if name == PASS_TOOL:
             return self.pass_me(args.get("object", ""))
+        if name == AROUND_TOOL:
+            return self.go_around()
         return Receipt(tool=name, args=args, status="refused", say=f"I have no {name} tool.")
 
     def go_to(self, place: str) -> Receipt:
@@ -152,6 +169,7 @@ class NavTools:
                            say=f"I don't know a place called {tidy(place) or place!r}. "
                                + (f"I know: {listed}." if known else "I don't know any places yet."))
         place_kw = {"place": p} if getattr(self.driver, "takes_place", False) else {}  # (real_nav: the dock's anchor)
+        self._trip = {"label": f"the {p.name}", "pose": tuple(p.pose), "place": p}
         self._start(f"go_to:{p.name}", lambda cancel: self.driver.go_to(p.pose, cancel, **place_kw),
                     lambda r: f"I'm at the {p.name}." if r.status == "done" else stopped_line(f"the {p.name}", r))
         return Receipt(tool="go_to", args={"place": place}, status="done", say=f"On my way to the {p.name}.",
@@ -187,6 +205,7 @@ class NavTools:
         goal = self.came_from or (tuple(home.pose) if home is not None else None)
         if goal is None:
             return Receipt(tool="come_back", status="refused", say=NO_BACK_LINE)
+        self._trip = {"label": "back", "pose": tuple(goal), "place": None}
         self._start("come_back", lambda cancel: self.driver.go_to(goal, cancel),
                     lambda r: "I'm back." if r.status == "done" else stopped_line("back", r, to=""), trip=False)
         return Receipt(tool="come_back", status="done", say="Coming back.", data={"running": True, "pose": list(goal)})
@@ -219,6 +238,30 @@ class NavTools:
         self._start(f"{PASS_TOOL}:{word}", run, lambda r: r.line(word))
         return Receipt(tool=PASS_TOOL, args=args, status="done", say=f"Let me get the {word}.", data={"running": True})
 
+    def can_go_around(self) -> bool:
+        """go_around is offered: $ROPLAY_NAV_REPLAN=1 and the driver can (real_nav)."""
+        from roplay.runtime.navigation import replan
+
+        return replan.enabled() and callable(getattr(self.driver, "go_around", None))
+
+    def go_around(self) -> Receipt:
+        """'Go around' (the answer to BLOCKED_ASK): the last blocked trip's goal again, by the replanning core with the
+        blocker marked (nav5)."""
+        if not self.can_go_around():
+            return Receipt(tool=AROUND_TOOL, status="refused", say="I can't plan my own way around things here.")
+        b = self.blocked
+        if b is None:
+            return Receipt(tool=AROUND_TOOL, status="refused", say=NO_AROUND_LINE)
+        label, pose = str(b["label"]), tuple(b["pose"])  # type: ignore[arg-type]
+        to = "" if label == "back" else "to "
+        self._trip = dict(b)
+        self._start(f"{AROUND_TOOL}:{label}",
+                    lambda cancel: self.driver.go_around(pose, cancel, b.get("blocker"), b.get("place")),
+                    lambda r: (f"I'm at {label}." if label != "back" else "I'm back.") if r.status == "done" else
+                    (f"I couldn't get round it {to}{label}: {r.why}." if r.status == "blocked" else
+                     stopped_line(label, r, to=to)), trip=False)
+        return Receipt(tool=AROUND_TOOL, status="done", say="Going around.", data={"running": True, "pose": list(pose)})
+
     def remember_place(self, name: str) -> Receipt:
         if self.job():
             return Receipt(tool="remember_place", args={"name": name}, status="refused",
@@ -234,6 +277,7 @@ class NavTools:
 
     def _start(self, name: str, run: Callable[[threading.Event], object], line: Callable[[object], str],
                trip: bool = True) -> None:
+        goal_trip, self._trip = self._trip, None  # (this job's goal, kept with it: a replacing job sets its own)
         if trip and not self.job():  # a trip from standing still: where come_back returns to (not a replaced job's)
             try:
                 self.came_from = tuple(self.driver.pose())
@@ -250,6 +294,11 @@ class NavTools:
             except Exception as e:  # noqa: BLE001 -- the job's end is said, never raised into the voice loop
                 job.result = _Failed("failed", f"a fault: {e}")
             self.log.append(f"{name}: {getattr(job.result, 'status', '?')} {getattr(job.result, 'why', '')}")
+            trip = goal_trip if name.split(":")[0] in ("go_to", "come_back", AROUND_TOOL) else None
+            if trip is not None and getattr(job.result, "status", "") == "blocked":
+                self.blocked = dict(trip, blocker=getattr(job.result, "blocker", None))  # (go_around's goal)
+            elif trip is not None and getattr(job.result, "status", "") == "done":
+                self.blocked = None
             said = line(job.result) if not cancel.is_set() else ""
             if said:
                 self.on_done(said)
