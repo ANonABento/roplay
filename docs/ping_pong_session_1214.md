@@ -78,7 +78,7 @@ its extra planning (+27-41 ms p90 per plan) costs -8.5 (`pp_learn_REPORT.md`). L
 
 | # | step | command | pass line | if it fails | time |
 |---|---|---|---|---|---|
-| 0 | physical | paddle in the TPU sleeve, **grip B** (fingers on the handle's flat faces); robot at the table's end, ~0.76 m behind the end line, ~0.30 m left of centre; e-stop in the operator's hand; console page open | the profile's `rally:` block is grip B (`paddle_mount_deg: [0, 90]`, `paddle_grip: sleeve`) | fix the mount before anything moves | 10 min |
+| 0 | physical | paddle in the TPU sleeve, **grip B** (fingers on the handle's flat faces; 12-15: hand it over with `take`, see "Take the paddle" below, or mount it by hand); robot at the table's end, ~0.76 m behind the end line, ~0.30 m left of centre; e-stop in the operator's hand; console page open | the profile's `rally:` block is grip B (`paddle_mount_deg: [0, 90]`, `paddle_grip: sleeve`) | fix the mount before anything moves | 10 min |
 | 1 | check (if no stereo calibration yet) | `python scripts/play_rally_robot.py check` | ALL PASS (stereo lens read, baseline 5.5-6.5 cm, depth, LiDARs, head joints) | see `docs/research/ping_pong_robot_day.md` 0a | 2 min |
 | 2 | setup (head moves only) | `python scripts/play_rally_robot.py setup`, roll it as it says, repeat | "good spot": placement within 5 cm / 3 deg, table 0.73-0.79 m, reach 3 zones, round <= 15 s | > 4 rounds: tape-measure the spot by hand; a table error > 3 cm against a tape: stop | 5-10 min |
 | 3 | R0 sensors, short (no motion) | `python scripts/play_rally_robot.py sensors --secs-clear 20 --secs-walk 15` | ALL PASS: 25+ pairs/s, tracker p90 <= 25 ms, 85 % found in flight, no false person, person seen < 1.1 m, watch p90 <= 100 ms | stereo / tracker numbers: stop (the play stages need them); person watch: re-run once, then stop | 5 min |
@@ -92,6 +92,37 @@ its extra planning (+27-41 ms p90 per plan) costs -8.5 (`pp_learn_REPORT.md`). L
 People: the operator stays at the e-stop and the console, out of the arm's reach (the rally gate holds the arm while any
 tracked point is within 1.1 m of its shoulder). The feeder stays behind the far end line. Operator-only mode means
 only the operator may come near.
+
+## Take the paddle (12-15): hold it out, the robot grips and checks it (replaces step 0's manual mount + the tape)
+
+`python scripts/play_rally_robot.py take` (`--session latest` after a setup). The rally arm (the profile's `rally: arm:`,
+right today) glides at 0.3 rad/s to a handover pose at chest height, out on its side. It moves only while nobody is
+within 1.1 m (the rally's person watch holds it). It opens to the sleeve plus 15 mm, and you push the sleeve in.
+**It closes only when you press Enter or type `ok`.** `stop`, `n` or console STOP / PAUSE: nothing closes, nothing
+opens, nothing moves. The close is the manual mount's own command (`close-log --width 0.032`), walked in slowly.
+
+Then two checks, said in plain words:
+- **Grip feel.** The settled angle and effort against the 12-15 reading on the seated sleeve (-0.143 rad, 22.4).
+- **Wrist camera.** The blade's red face against the model. Each frame and its overlay are saved in the run dir as
+  `try1_wrist.jpg` / `try1_overlay.jpg`.
+
+On a wrong grip it says what is wrong and asks to open (it opens only on your confirm). You get 3 tries. Once both
+checks pass, step back past 1.1 m: the arm then wiggles the wrist (+-0.1 rad, twice) and checks the paddle didn't move,
+then glides back to where it started. `take --release` glides to the offer and opens on your confirm.
+
+| # | step | command | pass line | if it fails | time |
+|---|---|---|---|---|---|
+| T1 | first take | `python scripts/play_rally_robot.py take --session latest`; hand it over in **grip B** (fingers on the sleeve's flat panels, fingertips in the pockets) | ALL PASS: offer solved and gated, grip feel within 0.010 rad of -0.143 with effort >= 17.9, camera "square in my hand" (twist / tilt / flap <= 5 deg), hold check (<= HOLD bars), robot time <= 30 s (twin 21-26 s) | look at `try1_overlay.jpg`: green = what it took for the blade, yellow = the model, blue = the fit. **No green on the blade** (the red face turned away, odd light): re-run with `--blade-hsv` set from the frame, or turn the paddle so its red face is toward the camera. **Grip feel off on a grip you trust**: note `angle_rad` / `effort` from `summary.json` (the gate's reference is one reading; it needs a few). Any doubt: the manual mount below | 2 min |
+| T2 | wrong grips (once, to see it say them) | `take` again: (a) hand it over in grip A (turned 90 deg); (b) pushed in 2 cm short; (c) the bare handle without the sleeve | (a) "turned 90 degrees ... grip A"; (b) "stopped N mm wider ... too far out"; (c) "closed N mm further ... is the sleeve on"; each asks to open and opens on Enter | a wrong grip it calls right: stop, note which, use the manual mount and the tape | 4 min |
+| T3 | hand back | `python scripts/play_rally_robot.py take --release` | glides to the offer, opens only after your Enter | -- | 1 min |
+
+The camera can't check how far the paddle sits along the handle in grip B. It looks along the handle at the blade
+edge-on, and in the twin 1-2 cm out read as 6-9 mm. The grip feel catches 2 cm (the sleeve's wedge) and 1 cm only
+just. When the along-handle position matters (a new sleeve, a changed mount), keep the tape check once.
+
+**Fallback: the manual mount (as before).** Put the sleeve between the fingers in grip B, run
+`python roplay/runtime/g2/gripper.py right close-log --width 0.032`, then
+`python scripts/play_rally_robot.py paddle` (stage 1a): the tape must agree within 1 cm.
 
 ## What every point records (P5)
 
