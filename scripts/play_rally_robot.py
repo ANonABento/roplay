@@ -8,6 +8,8 @@ depth and LiDAR, SimRobot, no motion gate), which is how it was tested.
     python scripts/play_rally_robot.py analyse RUN_DIR          # 0c (Mac or Thor): replay; noise numbers for the twin
     python scripts/play_rally_robot.py setup                    # 12-13: calibrate to the table (head looks; says where to roll it)
     python scripts/play_rally_robot.py paddle                   # 1a: paddle on: model vs tape, < 1 cm. No motion.
+    python scripts/play_rally_robot.py take                     # 12-15: hold the paddle out; it grips + checks itself
+    python scripts/play_rally_robot.py take --release           # ... and hands it back (opens on confirm)
     python scripts/play_rally_robot.py glide                    # 1b: paddle on, 0.3 rad/s, every stop tested
     python scripts/play_rally_robot.py zone --points 20         # 2: the zone game (rung 0)
 
@@ -1383,6 +1385,335 @@ def cmd_play(a) -> int:
     return report(d, lines, extra)
 
 
+# --- take (12-15): the person hands the paddle over; the robot grips it and checks the grip itself ------------------
+TAKE_PASS = {"robot_time_s": 30.0}  # the user's budget for the whole take (robot time; a person's waits not counted)
+TAKE_TRIES = 3  # wrong grips the take offers to open and retry before it ends
+CONFIRM_WORDS = ("", "ok", "okay", "y", "yes", "go")
+DECLINE_WORDS = ("q", "n", "no", "quit")
+CLEAR_TIMEOUT_S = 30.0  # the person must step back past the watch distance within this (wait_clear's)
+
+
+def confirm(msg: str, auto: bool, rig, twin_answer: str = "ok") -> str:
+    """'ok' only on an explicit Enter / typed ok; 'no' on q / n; 'stop' on a stop word or a closed motion gate (console
+    STOP / PAUSE): the caller then opens nothing and moves nothing. Never times out into a yes."""
+    import queue
+
+    from roplay.rally.routine import heard_stop
+
+    print(f"\n>>> {msg}", flush=True)
+    if auto:
+        print(f"    (twin: {twin_answer!r})")
+        return twin_answer
+    s = stdin()
+    s.stop_t = None
+    print("    Enter or `ok` = yes, n = no, `stop` = stop: ", end="", flush=True)
+    while True:
+        if s.stop_t is not None or rig.gate_state() is not None:
+            return "stop"
+        try:
+            ln = s.q.get(timeout=0.1).strip().lower()
+        except queue.Empty:
+            continue
+        if heard_stop(ln):
+            return "stop"
+        if ln in CONFIRM_WORDS:
+            return "ok"
+        if ln in DECLINE_WORDS:
+            return "no"
+        print("    (Enter / ok, n, or stop): ", end="", flush=True)
+
+
+class TakeKit:
+    """What the take needs besides the rally rig: the rally arm's gripper (ParallelGripper on RealG2; on the twin, on a
+    SleeveHand that stalls where the case's sleeve is), the wrist camera (GDK frame; twin render) and the estimator."""
+
+    def __init__(self, rig, rally, a):
+        from roplay.embodiment.end_effector import ParallelGripper
+        from roplay.rally import handover as H
+
+        self.H, self.rig, self.rally, self.cfg = H, rig, rally, rally.cfg
+        prof = rally.kin.profile
+        self.tool = prof.arms[self.cfg.arm].end_effector
+        spec = prof.end_effectors[self.tool]
+        self.case = getattr(a, "twin_case", "seated")
+        self.render = None
+        body_q = {n: v for n, v in rig.sensors.joints().items() if n not in rally.names}
+        try:  # the twin's camera; on the robot only its finger mask (needs GL: without it, no mask)
+            self.render = H.WristRender(prof, self.cfg, body_q)
+        except Exception as e:  # noqa: BLE001 -- RenderUnavailable on a robot without EGL
+            if rig.twin_mode:
+                raise
+            print(f"  (no twin render for the finger mask: {e})")
+        if rig.twin_mode:
+            section, delta, seen = H.TWIN_CASES[self.case]
+            self.hand_robot = H.SleeveHand(prof, self.tool, None, seed=a.seed, start_width=0.0)
+            self.twin_section, self.twin_delta, self.twin_seen = H.section_for(section), dict(delta), seen
+            rng = np.random.default_rng(a.seed)
+            if a.twin_mount_err:  # the camera mount's calibration error (the twin study's spread)
+                self.render.set_mount_error(rng.normal(0, 0.001, 3), rng.normal(0, 0.5, 3))
+            self.rng = rng
+        else:
+            self.hand_robot = rig.arm
+        self.hand = ParallelGripper(self.hand_robot, self.tool, spec)
+        self.est = None
+        self.blade_hsv = H.BLADE_HSV if not a.blade_hsv else tuple(tuple(int(x) for x in b.split(",")) for b in a.blade_hsv.split(";"))
+        self._cam = None
+
+    def hand_time(self) -> float:
+        return self.hand_robot.t if self.rig.twin_mode else 0.0  # the robot's gripper time is wall time (in the stage's)
+
+    def person_inserts(self) -> None:
+        """Twin: the person pushes the sleeve in (the case's section between the fingers, the paddle at its delta)."""
+        if self.rig.twin_mode:
+            self.hand_robot.section = self.twin_section
+            self.render.set_paddle(self.twin_delta)
+            self.render.show_paddle(self.twin_seen)
+
+    def person_removes(self) -> None:
+        if self.rig.twin_mode:
+            self.hand_robot.section = None
+            self.render.show_paddle(False)
+
+    def frame(self) -> np.ndarray:
+        """One wrist colour frame (RGB) of the rally arm's camera."""
+        q = dict(zip(self.rally.names, self.rig.arm.joint_positions(self.rally.names)))
+        if self.rig.twin_mode:
+            from roplay.sim.sensors import noisy_color
+
+            return noisy_color(self.render.render(q), 1.0, np.ones(3), self.rng)
+        import cv2
+
+        g = self.rig.g
+        ct = g.CameraType.kHandRightColor if self.cfg.arm == "right" else g.CameraType.kHandLeftColor
+        if self._cam is None:
+            self._cam = g.Camera([ct])
+        for _ in range(30):  # the first frames take a moment
+            im = self._cam.get_latest_image(ct, 2000)
+            if im is not None:
+                break
+            time.sleep(0.1)
+        if im is None:
+            raise RuntimeError("no wrist camera frame")
+        buf = np.frombuffer(bytes(im.data), np.uint8)
+        if buf.size == im.height * im.width * 3:
+            return buf.reshape(im.height, im.width, 3).copy()
+        return cv2.cvtColor(cv2.imdecode(buf, cv2.IMREAD_COLOR), cv2.COLOR_BGR2RGB)
+
+    def estimator(self):
+        if self.est is None:
+            q = dict(zip(self.rally.names, self.rig.arm.joint_positions(self.rally.names)))
+            fm = self.render.finger_mask(q) if self.render is not None else None
+            self.est = self.H.PoseEstimator(self.rally.kin, finger_mask=fm, blade_hsv=self.blade_hsv)
+        return self.est
+
+
+def cmd_take(a) -> int:
+    """The person hands the paddle over (roplay.rally.handover): the rally arm glides to the offer pose at the cap (the
+    rally's guarded glide: motion gate, dead-man, the gate's checks, held while anyone is within the watch distance),
+    opens to the sleeve's width + a margin; the person pushes the sleeve in; the hand closes ONLY on an explicit
+    confirm; the width reading, then the wrist camera, check the grip against the model (in place of the tape); a wrong
+    grip is said and the hand opens on confirm; once the person has stepped back, a small slow wiggle checks the hold;
+    then the arm glides back to where it started. `--release`: the arm glides to the offer and opens on confirm."""
+    import cv2
+
+    from roplay.robot.interface import Interrupted
+
+    d, rig, rally, ws, _, lines, clear = build_motion_rig(a, "take" if not a.release else "take_release", with_ball=False)
+    if rally is None:
+        return report(d, lines, {})
+    watch, sense = ws
+    if not rig.twin_mode:
+        stdin().rally = rally  # a typed `stop` holds the arm
+    kit = TakeKit(rig, rally, a)
+    H = kit.H
+    log, robot_s, timing = [], {}, {}
+    q_start = rally._q_cmd()
+
+    def clock(key, t0, hand0=0.0):
+        robot_s[key] = round(robot_s.get(key, 0.0) + rig.now() - t0 + kit.hand_time() - hand0, 2)
+
+    def glide_to(q_t, what) -> str:
+        path, refusal = rally.route_to(q_t, what)
+        if refusal is not None:
+            log.append((what, "refused", refusal.detail))
+            print(f"  {what}: refused by the gate ({refusal.detail})")
+            return "refused"
+        t0 = rig.now()
+        try:
+            rally.glide(path)
+            rig.arm.end_servo()  # the stream ends with the glide: the take then waits (the twin's watchdog counts gaps)
+        except Interrupted as e:
+            log.append((what, "stopped", str(e)))
+            print(f"  {what}: STOPPED ({e}); the arm holds")
+            return "stopped"
+        finally:
+            clock(what, t0)
+        print(f"  {what}: done in {rig.now() - t0:.1f} s")
+        return "done"
+
+    def open_hand(what) -> bool:
+        if rig.gate_state() is not None:  # console STOP / PAUSE: nothing opens
+            print(f"  {what}: the motion gate is closed ({rig.gate_state()}): the hand stays as it is")
+            return False
+        t0, h0 = rig.now(), kit.hand_time()
+        kit.hand.open_to(H.open_width())
+        kit.hand._settled_width()
+        clock(what, t0, h0)
+        return True
+
+    def check(label) -> tuple:
+        frame = kit.frame()
+        t0 = time.perf_counter()
+        est = kit.estimator().estimate(frame)
+        timing[f"{label}_estimate_ms"] = round((time.perf_counter() - t0) * 1e3, 1)
+        robot_s[label] = round(robot_s.get(label, 0.0) + timing[f"{label}_estimate_ms"] / 1e3, 2)
+        cv2.imwrite(str(d / f"{label}_wrist.jpg"), cv2.cvtColor(frame, cv2.COLOR_RGB2BGR))  # (run dir, never the repo)
+        cv2.imwrite(str(d / f"{label}_overlay.jpg"), cv2.cvtColor(kit.estimator().overlay(frame, est["delta"]), cv2.COLOR_RGB2BGR))
+        return est
+
+    ok, q_offer, problems = H.offer_pose(rally.kin, q_start)
+    lines["offer_pose"] = line(problems or "solved", "the IK solves the offer (limits, 1 cm body gap with the paddle)", ok)
+    g = rally.gate.pose(q_offer) if ok else None
+    if g is not None:
+        lines["offer_gate"] = line(g.detail or f"table clearance {g.table_clearance:.2f} m", "the rally gate passes the offer", g.ok)
+    ended, result = None, {}
+    try:
+        if not ok or not g.ok:
+            raise RuntimeError("no offer pose")
+        if ask(f"OFFER: the {rally.cfg.arm} arm glides to the handover pose at {rally.vel} rad/s. Nobody within "
+               f"{rally.cfg.person_reach_m:.1f} m of it.", a.yes) == "q":
+            raise KeyboardInterrupt
+        if glide_to(q_offer, "glide to the offer") != "done":
+            raise RuntimeError("the glide to the offer didn't finish")
+        if a.release:
+            result["release"] = release(a, rig, kit, open_hand, sense, watch)
+        else:
+            result = take_loop(a, rig, rally, kit, H, open_hand, check, sense, watch, log, robot_s)
+        if result.get("back", True) and ask("BACK: the arm glides back to where it started", a.yes) != "q":
+            if not wait_clear(rig, watch, sense, rally.cfg.person_reach_m, CLEAR_TIMEOUT_S):
+                raise RuntimeError("the person watch didn't clear: the arm stays")
+            path, refusal = rally.route_home(q_start)
+            if refusal is None:
+                t0 = rig.now()
+                rally.glide(path)
+                rig.arm.end_servo()
+                timing["back_s"] = round(rig.now() - t0, 2)  # reported apart: the next stage may start from the offer
+    except KeyboardInterrupt:
+        ended = "quit by the operator"
+    except Exception as e:  # noqa: BLE001 -- MotionStopped (STOP), SafetyViolation, the stage's own: the arm holds
+        ended = f"{type(e).__name__}: {e}"
+        print(f"  ended: {ended}")
+    finally:
+        sense.stop()
+    if a.release:
+        r = result.get("release", "not run")
+        lines["released"] = line(r, "opened on the person's confirm", r == "opened")
+    else:
+        for k in ("width_gate", "pose_gate", "hold_check"):
+            v = result.get(k)
+            lines[k] = line(v.say if v else "not run", {"width_gate": f"reading within {H.WIDTH_TOL_M * 1e3:.1f} mm of a "
+                            f"seated sleeve's {H.expected_reading() * 1e3:.1f} mm", "pose_gate": f"blade within "
+                            f"{H.POS_BAR_M * 100:.0f} cm along the handle and {H.ANGLE_BAR_DEG:.0f} deg of the model",
+                            "hold_check": f"after the wiggle within {H.HOLD_POS_BAR_M * 1e3:.0f} mm / {H.HOLD_ANGLE_BAR_DEG} deg"}[k],
+                            bool(v and v.ok))
+    total = round(sum(robot_s.values()), 1)
+    lines["robot_time_s"] = line({"total": total, **robot_s}, f"<= {TAKE_PASS['robot_time_s']:.0f} s (a person's waits not "
+                                 "counted; the way back apart)", total <= TAKE_PASS["robot_time_s"])
+    lines["no_faults"] = line(ended or 0, "the stage ended normally", ended is None)
+    lines["robot_receipt"] = receipt_line(rig)
+    return report(d, lines, {"log": log, "timing": timing, "twin_case": kit.case if rig.twin_mode else None,
+                             "verdicts": {k: (v.__dict__ if hasattr(v, "__dict__") else v) for k, v in result.items()},
+                             "sense_errors": sense.errors[:10]})
+
+
+def take_loop(a, rig, rally, kit, H, open_hand, check, sense, watch, log, robot_s) -> dict:
+    """Open, wait for the insert, close on confirm, the two gates, the hold check; up to TAKE_TRIES wrong grips."""
+    out: dict = {}
+    for k in range(TAKE_TRIES):
+        if not open_hand(f"open to {H.open_width() * 1e3:.0f} mm"):
+            out["back"] = False
+            return out
+        speak("Please hand me the paddle: push the sleeve between my fingers until the fingertips sit in its pockets, "
+              "then say ok.")
+        if rig.twin_mode:
+            rig.sensors.person_xy = PERSON_AT_HAND  # the person at the hand: only the gripper may act now
+        kit.person_inserts()
+        ans = confirm("CLOSE the hand on the sleeve?", rig.twin_mode, rig)
+        if ans != "ok":
+            log.append(("close", ans))
+            print(f"  {'stopped' if ans == 'stop' else 'not confirmed'}: the hand stays open, the arm holds")
+            out["back"] = False  # the person may still be at the hand: nothing moves
+            return out
+        t0, h0 = rig.now(), kit.hand_time()
+        kit.hand.grasp(H.SLEEVE_TIP_W_M, expect_m=H.expected_reading(), squeeze_effort=kit.hand.spec.squeeze_effort)
+        robot_s["close"] = round(robot_s.get("close", 0.0) + rig.now() - t0 + kit.hand_time() - h0, 2)
+        stalled = kit.hand.contact_m is not None
+        out["width_gate"] = wv = H.width_verdict(kit.hand.contact_m, stalled)
+        out["pose_gate"] = pv = H.pose_verdict(check(f"try{k + 1}"))
+        log.append(("try", k + 1, wv.detail, pv.detail.get("est")))
+        bad = [v for v in (wv, pv) if not v.ok]
+        if not bad:
+            speak(f"Got it. {pv.say} Please step back.")
+            break
+        speak(" ".join(v.say for v in bad) + " Shall I open my hand?")
+        if confirm("OPEN the hand (the grip is wrong)?", rig.twin_mode, rig) != "ok":
+            print("  not opened: the hand keeps the paddle; the arm holds")
+            out["back"] = False
+            return out
+        open_hand("open (wrong grip)")
+        kit.person_removes()
+        if rig.twin_mode:  # the twin's person corrects the grip on the next try
+            kit.twin_section, kit.twin_delta, kit.twin_seen = H.section_for("seated"), {}, True
+    else:
+        out["back"] = False
+        return out
+    # the hold check: the person steps back first; the arm stays still until the watch reads clear
+    if rig.twin_mode:
+        rig.after(PERSON_STEP_BACK_S, lambda: setattr(rig.sensors, "person_xy", None))
+    if not wait_clear(rig, watch, sense, rally.cfg.person_reach_m, CLEAR_TIMEOUT_S):
+        raise RuntimeError("the person watch didn't clear within 30 s: no wiggle")
+    before = out["pose_gate"].detail["est"]
+    q = rally._q_cmd()
+    path = H.wiggle_path(q, H.wiggle_joints(rally.kin), rally.kin.profile)
+    if not path:
+        out["hold_check"] = H.Verdict(False, "my wrist is too near its limits here to wiggle the paddle")
+        return out
+    for p in path:  # the wiggle's poses through the rally gate first
+        r = rally.gate.path(q, p)
+        if not r.ok:
+            out["hold_check"] = H.Verdict(False, f"the wiggle would break the gate: {r.detail}")
+            return out
+    t0 = rig.now()
+    rally.glide(path)
+    rig.arm.end_servo()
+    robot_s["wiggle"] = round(rig.now() - t0, 2)
+    if rig.twin_mode and a.twin_slip_deg:  # the twin study: the paddle turned in the fingers during the wiggle
+        kit.render.set_paddle({**kit.twin_delta, "flap_deg": kit.twin_delta.get("flap_deg", 0.0) + a.twin_slip_deg})
+    out["hold_check"] = H.hold_verdict(before, check("hold"))
+    speak(out["hold_check"].say)
+    return out
+
+
+PERSON_AT_HAND = (-1.9, -0.9)  # twin: a person point at the robot's right side (glide's own person test spot)
+PERSON_STEP_BACK_S = 2.0  # twin: the person steps back this long after "step back"
+
+
+def release(a, rig, kit, open_hand, sense, watch) -> str:
+    speak("Here is the paddle: hold it, then say ok and I'll open my hand.")
+    if rig.twin_mode:
+        rig.sensors.person_xy = PERSON_AT_HAND
+    ans = confirm("OPEN the hand (the person holds the paddle)?", rig.twin_mode, rig)
+    if ans != "ok":
+        print(f"  {'stopped' if ans == 'stop' else 'not confirmed'}: the hand keeps the paddle")
+        return ans
+    if not open_hand("open (hand back)"):
+        return "gate closed"
+    kit.person_removes()
+    if rig.twin_mode:
+        rig.after(PERSON_STEP_BACK_S, lambda: setattr(rig.sensors, "person_xy", None))
+    return "opened"
+
+
 def cmd_points(a) -> int:
     """P5 (Mac or Thor): every logged point of a run -> points_analysis.json (arm lag, ball pipeline, outcomes)."""
     from roplay.rally.point_log import analyse
@@ -1455,6 +1786,19 @@ def main(argv=None) -> int:
                        "every build try (all)")
         p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
+    p = sub.add_parser("take")  # 12-15: the person hands the paddle over; the robot grips it and checks the grip
+    p.add_argument("--release", action="store_true", help="hand the paddle back: glide to the offer, open on confirm")
+    p.add_argument("--session", default=None, help="the setup's session file (or 'latest') in place of this stage's own table fit")
+    p.add_argument("--blade-hsv", default=None, help="the blade's colour on the wrist image, 'h,s,v;h,s,v;h,s,v;h,s,v' "
+                   "(two OpenCV HSV bands, lo/hi each); default handover.BLADE_HSV (red rubber)")
+    from roplay.rally.handover import TWIN_CASES
+
+    p.add_argument("--twin-case", choices=sorted(TWIN_CASES), default="seated", help="--twin: how the person inserts the paddle")
+    p.add_argument("--twin-mount-err", action="store_true", help="--twin: the wrist camera off its mount (1 mm / 0.5 deg sigma)")
+    p.add_argument("--twin-slip-deg", type=float, default=0.0, help="--twin: the paddle turns this much in the fingers during the wiggle")
+    p.add_argument("--seed", type=int, default=2)
+    p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
+    p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps (the close and open confirms still ask)")
     p = sub.add_parser("points")
     p.add_argument("run", help="a shadow / returns / rally run dir: its points/ -> points_analysis.json")
     p = sub.add_parser("analyse")
@@ -1464,7 +1808,7 @@ def main(argv=None) -> int:
     if getattr(a, "twin", False):
         a.yes = True
     return {"check": cmd_check, "sensors": cmd_sensors, "setup": cmd_setup, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
-            "zone": cmd_zone, "stance": cmd_stance, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points}[a.cmd](a)
+            "zone": cmd_zone, "stance": cmd_stance, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points, "take": cmd_take}[a.cmd](a)
 
 
 if __name__ == "__main__":
