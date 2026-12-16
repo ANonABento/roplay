@@ -448,16 +448,18 @@ def one_seed_lowcap(args):
                                lead=a.get("head_lead"), cap=cap, vmax=a.get("head_vmax"),
                                body_lag=None if a.get("body_lag") is None else a["body_lag"] == "measured", rig=rig)
     real_eye = None
-    if a.get("real_eye") or a.get("eye_latency") is not None or a.get("frame_drop") or a.get("flight_miss"):
+    if a.get("real_eye") or a.get("eye_latency") is not None or a.get("frame_drop") or a.get("flight_miss") \
+            or a.get("eye_noise"):
         # 12-16 (pp6-twinreal, twin): the robot's ball pipeline as measured 12-15 (roplay.rally.twin_real): the age of
         # each observation, dropped pairs, whole flights unseen; a preset, then any explicit value on top
-        from roplay.rally.twin_real import PRESETS, RealEye
+        from roplay.rally.twin_real import EYE_NOISES, PRESETS, RealEye
 
         pr = dict(PRESETS[a.get("real_eye") or "twin"])
         for k, kk in (("eye_latency", "latency"), ("frame_drop", "drop"), ("flight_miss", "miss")):
             if a.get(k) is not None:
                 pr[kk] = float(a[k])
-        real_eye = RealEye(tw, pr["latency"], pr["drop"], pr["miss"], seed).install()
+        real_eye = RealEye(tw, pr["latency"], pr["drop"], pr["miss"], seed,
+                           noise=EYE_NOISES[a["eye_noise"]] if a.get("eye_noise") else None).install()
     if a.get("plan_vsig") is not None or a.get("plan_after") is not None:  # 12-14 (twin option): when the first plan
         # is asked (rally_play.PLAN_VSIG: the track's velocity sigma; PLAN_AFTER: frames)
         import roplay.rally.rally_play as _rp
@@ -1006,10 +1008,13 @@ def main():
     ap.add_argument("--link-limit", type=float, default=None, help="lowcap mode, twin (12-14): the robot's link-point "
                     "limit (m/s) as RealG2 enforces it in an operator-only play (profile operator_link_speed_m_s, 1.0); "
                     "default: none (the twin's raised-cap runs drop it)")
-    ap.add_argument("--real-eye", choices=["twin", "today", "today_p90", "today_live"], default=None, help="lowcap "
-                    "(12-16, twin): the ball pipeline as measured on robot 1 12-15 (roplay.rally.twin_real.PRESETS): "
-                    "today = 76 ms per observation, 17.8 %% of pairs dropped; today_p90 = 92 ms; today_live = today + "
-                    "83 %% of flights unseen (5 of ~30 tracked live)")
+    ap.add_argument("--real-eye", choices=["twin", "today", "today_p90", "today_live", "fixed"], default=None,
+                    help="lowcap (12-16, twin): the ball pipeline as measured on robot 1 12-15 "
+                    "(roplay.rally.twin_real.PRESETS): today = 76 ms per observation, 17.8 %% of pairs dropped; "
+                    "today_p90 = 92 ms; today_live = today + 83 %% of flights unseen (5 of ~30 tracked live); fixed = "
+                    "after pp6-sensing / pp6-compute: 54 ms, 16 %% of in-flight frames missed, 19 %% of flights unseen")
+    ap.add_argument("--eye-noise", choices=["real_1216"], default=None, help="(12-16, twin) the eye's scatter as "
+                    "measured on the 12-16 replays (twin_real.EYE_NOISES; over --eye)")
     ap.add_argument("--eye-latency", type=float, default=None, help="(12-16, twin) camera stamp -> observation (s), over the preset")
     ap.add_argument("--frame-drop", type=float, default=None, help="(12-16, twin) share of frames dropped, over the preset")
     ap.add_argument("--flight-miss", type=float, default=None, help="(12-16, twin) share of flights never seen, over the preset")

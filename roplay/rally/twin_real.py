@@ -37,6 +37,18 @@ CAMERA_HZ = 30.0  # stamp period p50 33.4 ms in every run
 PAIRS_PER_S = 24.6  # summary.json pairs_per_s: 24.4 / 24.7 / 24.5 / 24.6 / 25.6 / 24.6
 FRAME_DROP_TODAY = round(1.0 - PAIRS_PER_S / 29.94, 3)  # 0.178: pairs that never reach the tracker
 FLIGHT_MISS_TODAY = round(1.0 - 5.0 / 30.0, 3)  # 0.833: ~5 of ~30 serves tracked live (12-15 session notes)
+# after the fixes (pp6-sensing report 12-16, Mac replay of the 12-15 serve run 154420 with the new tracker; pp6-compute's
+# tracker process): the eye the first robot run should have, if those branches are merged and S3 passes
+TRACK_P90_FIXED_S = 0.030  # Thor estimate: ~25-35 ms p90 (12-15's Thor/Mac ratio 1.3-1.5x on 23.6 / 38.0 ms Mac p50 /
+#                            p90, its own process): ASSUMED until S3 reads the Thor
+EYE_LATENCY_FIXED_S = TRANSPORT_P50_S + TRACK_P90_FIXED_S  # 0.054 s (sensing: ~45-55 ms p50, ~75 ms p90)
+FRAME_MISS_FIXED = 0.16  # 1 - found_in_flight 0.836-0.838 (crossing flights): frames inside a flight without the ball;
+#                          the grab rate back at ~30 pairs/s with the tracker in its own process (pp6-compute, ASSUMED)
+FLIGHT_MISS_FIXED = round(1.0 - 21.0 / 26.0, 3)  # 0.192: 21 of 26 reference serve tracks followed (pp6-sensing)
+EYE_NOISE_REAL_1216 = (0.001, 0.007)  # sigma0 (m) + k r^2 per axis: the real tracker's scatter on 12-16 serves,
+#   median 3-D residual 11-14 mm at < 1.5 m, 44-48 mm at 1.5-2.5 m with an ASSUMED lens (pp6-sensing EYES["real_1216"],
+#   ~2.5-3x the twin's "colour" (0.004, 0.003))
+EYE_NOISES = {"real_1216": EYE_NOISE_REAL_1216}
 # the view: the head at the setup's pick (the twin's fixed head, roplay.rally.head_view), the vendor lens figure
 HEAD_YAW_SETUP = -0.21  # rad: the setup's head pick (docs/ping_pong_mvp_plan.md P2 B: "lands on -0.21")
 LENS_FX_VENDOR = 1014.0  # px at 1920x1536: the vendor's ISX031 figure (docs/research/vendor_assets_thor_1212.md s7);
@@ -55,6 +67,7 @@ PRESETS: Dict[str, Dict[str, float]] = {
     "today": {"latency": EYE_LATENCY_TODAY_S, "drop": FRAME_DROP_TODAY, "miss": 0.0},
     "today_p90": {"latency": EYE_LATENCY_P90_S, "drop": FRAME_DROP_TODAY, "miss": 0.0},
     "today_live": {"latency": EYE_LATENCY_TODAY_S, "drop": FRAME_DROP_TODAY, "miss": FLIGHT_MISS_TODAY},
+    "fixed": {"latency": EYE_LATENCY_FIXED_S, "drop": FRAME_MISS_FIXED, "miss": FLIGHT_MISS_FIXED},
 }
 
 
@@ -78,8 +91,11 @@ class RealEye:
     and the twin keep their tracker object), so it composes with the field of view. Its random stream is its own: the
     twin's ball, noise and person draws are unchanged for the same seed."""
 
-    def __init__(self, tw, latency: Optional[float] = None, drop: float = 0.0, miss: float = 0.0, seed: int = 0):
+    def __init__(self, tw, latency: Optional[float] = None, drop: float = 0.0, miss: float = 0.0, seed: int = 0,
+                 noise: Optional[Tuple[float, float]] = None):
         self.tw, self.tr = tw, tw.tracker
+        if noise is not None:  # the eye's scatter, sigma0 + k r^2 per axis (SimBallTracker's model)
+            self.tr.sigma0, self.tr.k = (float(v) for v in noise)
         self.drop, self.miss = float(drop), float(miss)
         self.rng = np.random.default_rng(seed + 77_000)
         self.stats = RealEyeStats()
