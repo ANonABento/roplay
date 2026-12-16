@@ -37,3 +37,24 @@ failure and do what its row says. Every stage was rehearsed against the fake ven
 - The arms refuse to move while the base has a job.
 
 **Bring back:** every `$ROPLAY_DATA/nav/*/summary.json` (small JSON, no footage).
+
+## Robot results, 12-15 (robot 1, map 4, the laptop's Ethernet tether still plugged in)
+
+| step | result |
+|---|---|
+| map (`scripts/nav_automap.py map`) | map 4 saved: a full circle + 47 cm; the second leg was refused by the vendor's check (a table 0.97 m ahead) |
+| reloc | 5 / 5 agree within 1 mm / 0.01 deg; the vendor's `loc_state` reads **1** while localised (`LOC_OK = 1`, was guessed 0) |
+| status | 8 / 8: pose poll 0.23 ms, watch 6.4 ms, 0.2 core |
+| goto 1 m (normal_navi, 0.7 m/s vendor) | arrived 1.4 cm / 0.2 deg, top 0.57 m/s, 6.7 s |
+| PAUSE / RESUME | the vendor's `pause_task` / `resume_task` work; arrived 3.6 cm / 0.8 deg |
+| STOP | our cancel is sent at once; the vendor's log stops the drive controller 72 ms and the stop controller 173 ms after it; `cancel_task` itself blocks 0.45-0.9 s (post-cancel tidy-up): timed apart now |
+| velmode A (smart mode 2) | mode 2 accepted and it IS the collision-checked mode: commanded 0.3 m/s at a box, the vendor slowed from ~1 m and stopped 0.40 m short (our watch never had to act) |
+| velmode B (kill the sender) | moving 0.36 m/s, wheels still 0.60 s after the kill, rolled 19 cm: ~0.5 m/s^2 (watch.DECEL's 0.5 guess holds) |
+| places | `home` (the tape, map origin) and `open floor` taught |
+| go to `home` | refused: "No valid path" for the last 0.44 m -- home is 0.57 m from the table edge, inside the vendor planner's margin |
+
+Findings to act on:
+1. **The tether**: the Ethernet cable at the back-right corner reads as an obstacle to our watch (fixed: `ROPLAY_NAV_TETHER=1`) **and to the vendor's costmap** (not fixable from our side): every vendor collision refusal today came with the cable near the base. Cable-free (a phone hotspot / travel router; the robot's Wi-Fi change needs its admin password) before more vendor-nav tests. Tailscale works (userspace, `~/tailscale`, node g2-robot1) but goes through a peer relay in Seoul (~320 ms): not for the dead-man.
+2. **Places near furniture**: the vendor won't plan to a spot inside its margin (~0.6 m from a table). Teach a stand spot with clearance and finish with our dock (the plan's "arrival = stance").
+3. **Low obstacles**: a 21 cm box 0.75 m ahead gave the LiDARs 7 points (the watch needs 8): low things near the base are nearly invisible -> the head depth camera should watch the floor ahead while driving.
+4. **Speed**: commanded 0.30 m/s, map-pose speed read 0.36-0.37 twice: check against wheel odometry before any raise.
