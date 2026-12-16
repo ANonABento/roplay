@@ -282,25 +282,62 @@ def stand_spot(label: str, rect, looks_from: Sequence[Tuple[float, float]],
 
 
 # --- looks while driving ---------------------------------------------------------------------------------------------------
-class LookScheduler:
-    """Due every `every_m` driven or `turn` turned since the last look."""
+# nav4: the looks' GPU budget. nav3's looks every 1.5 m took ~43 % of the Thor's GPU (L1 bar 0.25); one setting picks
+# when the looks run while driving (`ROPLAY_NAV_LOOKS`): find's own looks (`look_now`) run in every mode.
+ON_REQUEST, SPARSE, DENSE = "on_request", "sparse", "dense"
+LOOK_MODES = (ON_REQUEST, SPARSE, DENSE)
+LOOKS_ENV = "ROPLAY_NAV_LOOKS"
+LOOKS_DEFAULT = SPARSE  # twin 12-15 (results/nav_twin/landmarks_modes.json): sparse's recall within 1 landmark of dense
+STOP_M = 0.03  # m moved within STOP_S that still counts as standing (3 x the 1 cm SLAM scatter of a parked base)
+STOP_S = 0.5  # s standing before a sparse look is due (the explorer's replans and arrivals stop the base ~1 s+)
+SPARSE_MIN_GAP_S = 4.0  # s between two sparse looks at least (<= 0.25 Hz: a look's ~2.7 s of Thor GPU x 0.25 Hz ~ 0.6
+#                         share while it stands, ~0 while it drives straight)
 
-    def __init__(self, every_m: float = LOOK_EVERY_M, turn: float = LOOK_TURN):
-        self.every_m, self.turn = every_m, turn
+
+def looks_mode(env=None) -> str:
+    import os
+
+    v = (os.environ if env is None else env).get(LOOKS_ENV, "").strip().lower()
+    return v if v in LOOK_MODES else LOOKS_DEFAULT
+
+
+class LookScheduler:
+    """When a look is due while driving. `dense` (nav3): every `every_m` driven or `turn` turned since the last look.
+    `sparse`: when the base has stood still for STOP_S (a stop, an arrival, a replan) or turned `turn` since the last
+    look, at most one per SPARSE_MIN_GAP_S. `on_request`: never (only find's / the operator's `look_now`)."""
+
+    def __init__(self, every_m: float = LOOK_EVERY_M, turn: float = LOOK_TURN, mode: str = DENSE):
+        if mode not in LOOK_MODES:
+            raise ValueError(f"look mode {mode!r}: one of {LOOK_MODES}")
+        self.every_m, self.turn, self.mode = every_m, turn, mode
         self.last: Optional[Pose] = None
+        self.last_t = -math.inf
         self.path_m = 0.0
         self.prev: Optional[Pose] = None
+        self.anchor: Optional[Tuple[float, Pose]] = None  # (t, pose) where the base last started standing
 
-    def due(self, pose: Pose) -> bool:
+    def due(self, pose: Pose, t: Optional[float] = None) -> bool:
         if self.prev is not None:
             self.path_m += math.dist(self.prev[:2], pose[:2])
         self.prev = pose
-        if self.last is None:
-            return True
-        return self.path_m >= self.every_m or abs(wrap(pose[2] - self.last[2])) >= self.turn
+        if self.mode == ON_REQUEST:
+            return False
+        if self.mode == DENSE:
+            if self.last is None:
+                return True
+            return self.path_m >= self.every_m or abs(wrap(pose[2] - self.last[2])) >= self.turn
+        t = time.monotonic() if t is None else t
+        if self.anchor is None or math.dist(self.anchor[1][:2], pose[:2]) > STOP_M:
+            self.anchor = (t, pose)
+        if t - self.last_t < SPARSE_MIN_GAP_S:
+            return False
+        standing = t - self.anchor[0] >= STOP_S and (self.last is None or self.path_m > STOP_M)
+        turned = self.last is not None and abs(wrap(pose[2] - self.last[2])) >= self.turn
+        return standing or turned
 
-    def took(self, pose: Pose) -> None:
+    def took(self, pose: Pose, t: Optional[float] = None) -> None:
         self.last, self.path_m = pose, 0.0
+        self.last_t = time.monotonic() if t is None else t
 
 
 class LandmarkRig:
@@ -310,11 +347,13 @@ class LandmarkRig:
 
     def __init__(self, grab: Callable[..., Optional[Tuple[object, Pose]]], detector, memory=None,
                  words: Sequence[str] = LANDMARKS + ITEM_WORDS, every_m: float = LOOK_EVERY_M,
-                 clock: Callable[[], float] = time.monotonic, place_of: Optional[Callable] = None):
+                 clock: Callable[[], float] = time.monotonic, place_of: Optional[Callable] = None,
+                 mode: Optional[str] = None):
         self.grab, self.detector, self.memory, self.words, self.clock = grab, detector, memory, tuple(words), clock
         self.place_of = place_of
         self.lmap = LandmarkMap(tuple(w for w in words if w in LANDMARKS))
-        self.sched = LookScheduler(every_m)
+        self.mode = looks_mode() if mode is None else mode
+        self.sched = LookScheduler(every_m, mode=self.mode)
         self.busy = threading.Event()
         self.ms: List[float] = []
         self.looks = 0
@@ -327,12 +366,13 @@ class LandmarkRig:
         self.explorer = explorer
 
     def on_pose(self, pose: Pose) -> None:
-        if not self.sched.due(pose):
+        t = self.clock()
+        if not self.sched.due(pose, t):
             return
         if self.busy.is_set():
             self.skipped += 1
             return
-        self.sched.took(pose)
+        self.sched.took(pose, t)
         self.busy.set()
         th = threading.Thread(target=self._look, name="nav-look", daemon=True)
         self._threads.append(th)

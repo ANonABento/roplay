@@ -21,19 +21,20 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, TwinDetector
-from roplay.runtime.navigation.landmarks import LOOK_EVERY_M, LOOK_PITCH, LandmarkRig, grade
+from roplay.runtime.navigation.landmarks import DENSE, LOOK_EVERY_M, LOOK_MODES, LOOK_PITCH, ON_REQUEST, LandmarkRig, grade
 
 from roplay.perception.eyes.sweep import HEAD_VEL, SETTLE_S as HEAD_SETTLE_S  # noqa: E402  (the head's sweep speed)
 
 ENCODE_S, PER_WORD_S = 0.8, 0.1  # s on the Thor: SAM 3 image encode, one text prompt (docs 12-05; warm unmeasured)
 FOUND_BAR, FALSE_BAR = 4 / 5, 1
+ARRIVAL_YAWS = (0.0, 0.6, -0.6)  # rad: on_request's looks on arrival (table_eyes.PEOPLE_YAWS: ahead, left, right)
 
 
 def look_gpu_s(words: int) -> float:
     return ENCODE_S + PER_WORD_S * words
 
 
-def rig_factory(every_m: float, seed: int, memory=None, detector=None):
+def rig_factory(every_m: float, seed: int, memory=None, detector=None, mode: str = DENSE):
     """A rig for explore_twin.run: looks from the twin's true pose, lifted with the driver's map pose; the detector's
     Thor time is waited in sim time (the look worker is busy that long: looks never pile up)."""
     def make(sim, world, driver):
@@ -52,21 +53,27 @@ def rig_factory(every_m: float, seed: int, memory=None, detector=None):
             view = sim.look(world.true, yaw, pitch)
             world.wait(threading.Event(), move_s + busy_s)  # the head's move and the detector's time on the Thor
             return view, pose
-        return LandmarkRig(grab, det, memory, words, every_m, clock=world.clock)
+        return LandmarkRig(grab, det, memory, words, every_m, clock=world.clock, mode=mode)
     return make
 
 
-def run(seed: int, every_m: float = LOOK_EVERY_M, speedup: float = 4.0, log=lambda s: None) -> Dict:
+def run(seed: int, every_m: float = LOOK_EVERY_M, speedup: float = 4.0, log=lambda s: None, mode: str = DENSE) -> Dict:
     from roplay.runtime.navigation import explore_twin
     from roplay.runtime.navigation.explore import standable
     from roplay.runtime.navigation.house_twin import House
 
-    r = explore_twin.run(seed, speedup, rig=rig_factory(every_m, seed), log=log)
+    r = explore_twin.run(seed, speedup, rig=rig_factory(every_m, seed, mode=mode), log=log, keep=True)
     ex, rig = r.pop("_explorer"), r.pop("_rig")
+    try:
+        if mode == ON_REQUEST:  # the look on arrival (home): ahead and to both sides (find's look yaws)
+            for yaw in ARRIVAL_YAWS:
+                rig.look_now(yaw)
+    finally:
+        r.pop("_driver").close(), r.pop("_world").close(), r.pop("_sim").close()
     sugg = rig.lmap.suggestions(standable(ex.grid))
     g = grade(sugg, House.two_rooms().landmarks)
     busy = rig.looks * look_gpu_s(len(rig.words))
-    return {"seed": seed, "every_m": every_m, "explore": {k: r[k] for k in ("status", "coverage", "contacts",
+    return {"seed": seed, "every_m": every_m, "mode": mode, "explore": {k: r[k] for k in ("status", "coverage", "contacts",
                                                                              "home_off_m", "sim_s")},
             "looks": rig.looks, "skipped_busy": rig.skipped, "look_ms": _p(rig.ms), "errors": rig.errors[:5],
             "gpu_share_thor": round(busy / max(1e-9, r["sim_s"]), 3), **g,
@@ -90,22 +97,23 @@ def main() -> None:
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--every", default=str(LOOK_EVERY_M))
     ap.add_argument("--speedup", type=float, default=4.0)
+    ap.add_argument("--modes", default=DENSE, help=f"comma list of {LOOK_MODES}")
     ap.add_argument("--out", default="")
     a = ap.parse_args()
     runs = []
-    for every in [float(x) for x in a.every.split(",")]:
+    for every, mode in [(float(x), m) for x in a.every.split(",") for m in a.modes.split(",")]:
         for s in _seeds(a.seeds):
-            r = run(s, every, a.speedup)
+            r = run(s, every, a.speedup, mode=mode)
             print(json.dumps({k: v for k, v in r.items() if k not in ("suggestions", "entries")}), flush=True)
             runs.append(r)
     by = {}
     for r in runs:
-        b = by.setdefault(r["every_m"], {"found": [], "false": [], "pass": [], "gpu": []})
+        b = by.setdefault(f"{r['mode']}@{r['every_m']}", {"found": [], "false": [], "pass": [], "gpu": []})
         b["found"].append(r["n_found"])
         b["false"].append(r["n_false"])
         b["pass"].append(r["pass"])
         b["gpu"].append(r["gpu_share_thor"])
-    summary = {"by_every_m": {k: {"found_min": min(v["found"]), "false_max": max(v["false"]), "all_pass": all(v["pass"]),
+    summary = {"by_every_m": {k: {"found": v["found"], "found_min": min(v["found"]), "false_max": max(v["false"]), "all_pass": all(v["pass"]),
                                   "gpu_share_mean": round(float(np.mean(v["gpu"])), 3)} for k, v in by.items()},
                "runs": runs}
     print(json.dumps(summary["by_every_m"]))
