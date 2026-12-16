@@ -17,8 +17,8 @@ dead-man, and another process's head move (`gate.head_busy`: it yields). The hea
 
 **The slew** (`HeadSlew`, pure): toward the follow controller's head yaw at most HEAD_YAW_VEL / HEAD_YAW_ACC (the
 maker's own factory gestures' p95 head-yaw peaks: natural, docs/research/vendor_envelope_1212.md §1) and never above
-the robot's joint speed cap in force (`speed_cap.current_cap`: 0.3 rad/s until the caps are measured, home.HEAD_VEL),
-inside the vendor's yaw limit (follow.HEAD_YAW_MAX).
+FOLLOW_HEAD_VEL (user 12-15: the maker's own head speed, not our 0.3 rad/s joint cap; head yaw only), inside the
+vendor's yaw limit (follow.HEAD_YAW_MAX).
 
 **The twin difference** (`twin_eval`): the follow controller against scripted walkers (turns, side-steps, a loop
 round the robot, a pillar, a stop-and-go, someone crossing), with the head fixed (today) / slewed at the cap now / at
@@ -47,6 +47,10 @@ HEAD_JOINTS = ("idx11_head_joint1", "idx12_head_joint2", "idx13_head_joint3")  #
 HEAD_YAW_VEL = 0.66  # rad/s: the maker's factory gestures' p95 head-yaw peak (vendor_envelope_1212 §1; their top 0.85,
 #                      the planning limit 2.5)
 HEAD_YAW_ACC = 3.4  # rad/s^2: the same gestures' p95 head-yaw acceleration (vendor_envelope_1212 §1)
+# rad/s: the follow head's speed. User decision 12-15: the vendor's own head speed (HEAD_YAW_VEL, the maker's gestures,
+# vendor_envelope_1212 §1) instead of our 0.3 rad/s joint cap -- head yaw only, never the arms, behind ROPLAY_FOLLOW_HEAD
+# (twin: back in view in a 0.1 s median vs 0.45 s at the cap)
+FOLLOW_HEAD_VEL = HEAD_YAW_VEL
 HOME_TOL = 0.01  # rad: recentred
 RECENTRE_MAX_S = 6.0  # s: a recentre gives up after this (HEAD_YAW_MAX at the 0.3 rad/s cap takes ~4.4 s)
 DRIVING_V = 0.05  # m/s: the twin base counts as driving forward above this (twin_eval's min_gap_driving)
@@ -88,17 +92,26 @@ class RobotHead:
     guard's base_busy (module doc). Called from the follow loop's thread at its tick (real_nav.TWIST_DT)."""
 
     def __init__(self, robot, dt: Optional[float] = None, say_log: Callable[[str], None] = print):
-        from roplay.robot.speed_cap import current_cap
         from roplay.runtime.navigation.real_nav import TWIST_DT
 
         self.r, self.dt, self.say_log = robot, float(dt or TWIST_DT), say_log
-        q = [float(x) for x in robot.joint_positions(list(HEAD_JOINTS))]
-        self.hold = q[1:]  # roll, pitch as read: never moved here
-        self.home = q[0]
-        self.slew = HeadSlew(vel=min(HEAD_YAW_VEL, current_cap(robot)), yaw=q[0])
+        self.slew = HeadSlew(vel=FOLLOW_HEAD_VEL)  # (not the joint cap: user 12-15, FOLLOW_HEAD_VEL)
+        self._read()
+        self._fresh = False  # read again at a follow's first tick (review nav4: see _read)
         self.sent = 0
         self.skipped: Dict[str, int] = {}
         self.call_ms: List[float] = []
+
+    def _read(self) -> None:
+        """The head as it is now: roll and pitch to hold, the yaw to start from and come back to. Read at every follow's
+        first tick, not once when the lane attached (review nav4: the session's head pitch moves between follows -- the
+        home pose's 0.3535 rad, a look -- and every tick would have snapped it back to the pitch read at session start,
+        unslewed)."""
+        q = [float(x) for x in self.r.joint_positions(list(HEAD_JOINTS))]
+        self.hold = q[1:]  # roll, pitch as read: never moved here
+        self.home = q[0]
+        self.slew.yaw, self.slew.v = q[0], 0.0
+        self._fresh = True
 
     def _skip(self, why: str) -> None:
         if why not in self.skipped:
@@ -117,6 +130,8 @@ class RobotHead:
         if (other := g.head_busy()) is not None:  # another process's head move: it goes first
             self._skip(f"the head is busy ({other})")
             return
+        if not self._fresh:  # a new follow: start from the head as it is now
+            self._read()
         q = self.slew.step(yaw, self.dt)
         g.head_moving("follow head", time.time() + HEAD_HOLD_S)
         t0 = time.perf_counter()
@@ -137,6 +152,7 @@ class RobotHead:
                 break
             sleep(self.dt)
         self.r.gate.head_still()
+        self._fresh = False  # the next follow reads the head again
         return abs(self.slew.yaw - self.home) <= HOME_TOL
 
     def summary(self) -> Dict:

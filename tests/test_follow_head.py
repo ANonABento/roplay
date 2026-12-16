@@ -84,12 +84,12 @@ def robot(monkeypatch):
 
 def test_robot_head_sends_the_yaw_alone_at_the_cap_and_yields_to_stops(robot):
     h = fh.RobotHead(robot, dt=0.05, say_log=lambda s: None)
-    assert h.slew.vel == pytest.approx(0.3)  # min(the maker's 0.66, the cap in force)
+    assert h.slew.vel == pytest.approx(fh.FOLLOW_HEAD_VEL) == pytest.approx(0.66)  # the maker's, not the 0.3 cap (user 12-15)
     for _ in range(10):
         h(1.0)
     assert len(robot.sent) == 10
     assert all(q[1:] == [0.01, -0.2] and dt == 0.05 for q, dt in robot.sent)  # roll, pitch held as read
-    assert max(abs(b[0][0] - a[0][0]) for a, b in zip(robot.sent, robot.sent[1:])) <= 0.3 * 0.05 + 1e-9
+    assert max(abs(b[0][0] - a[0][0]) for a, b in zip(robot.sent, robot.sent[1:])) <= fh.FOLLOW_HEAD_VEL * 0.05 + 1e-9
     robot.gate.closed = "stop: console"
     h(1.0)
     robot.gate.closed, robot.gate.busy = None, "capture_view pid 9"
@@ -118,8 +118,8 @@ def test_attach_is_off_by_default_and_recentres_after_a_follow(robot, monkeypatc
 
 def test_twin_the_turned_head_keeps_the_person_in_view_and_reacquires_sooner():
     """The bar for the flag: in view more of the time and back in view sooner than the fixed head, never closer."""
-    rec = fh.twin_eval(speeds=(1.0,), modes=("fixed", "cap"))
-    f, c = rec["summary"]["fixed"], rec["summary"]["cap"]
+    rec = fh.twin_eval(speeds=(1.0,), modes=("fixed", "natural"))
+    f, c = rec["summary"]["fixed"], rec["summary"]["natural"]  # what the flag runs (user 12-15)
     assert c["in_view_pct"] > f["in_view_pct"] and c["view_losses"] <= f["view_losses"]
     assert c["reacquire_s_median"] < f["reacquire_s_median"]
     assert c["min_gap_driving"] >= PED_STOP - 0.05 and f["min_gap_driving"] >= PED_STOP - 0.05
@@ -127,16 +127,16 @@ def test_twin_the_turned_head_keeps_the_person_in_view_and_reacquires_sooner():
 
 def test_twin_follow_stops_for_a_stopping_person_goes_on_and_says_when_it_lost_them():
     w, others, secs = fh.scenarios(1.0)["stop_go"]
-    r = fh.run_follow(w, others, secs, "cap", 0.3)
+    r = fh.run_follow(w, others, secs, "natural", 0.3)
     assert r.hold_gaps and min(r.hold_gaps) >= PED_STOP - 0.05 and max(r.hold_gaps) <= PED_RESUME + 0.05
     assert "following" in r.states[r.states.index("holding"):]  # went on once they walked on
     from roplay.runtime.navigation.twin_drive import Walker
 
     gone = Walker([(1.5, 0.0), (5.0, 0.0)], speed=1.0, hidden=[(3.0, 99.0)])
-    r = fh.run_follow(gone, [], 20.0, "cap", 0.3)
+    r = fh.run_follow(gone, [], 20.0, "natural", 0.3)
     assert r.lost and r.said == [LOST_LINE]
     back = Walker([(1.5, 0.0), (3.5, 0.0), (3.5, -3.0)], speed=1.0, hidden=[(2.0, 3.6)])  # turned while hidden
-    r = fh.run_follow(back, [], 15.0, "cap", 0.3)
+    r = fh.run_follow(back, [], 15.0, "natural", 0.3)
     assert not r.lost and not math.isinf(max(r.reacquire_s or [0.0]))
 
 
@@ -149,3 +149,19 @@ def test_head_test_turns_left_right_and_back_and_reports_the_trail(robot):
     rec = fh.head_test(robot, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
     assert rec["ok"] and rec["trail_max_rad"] == 0.0 and robot.yaw == 0.0
     assert max(q[0] for q, _ in robot.sent) == pytest.approx(0.5) and min(q[0] for q, _ in robot.sent) == pytest.approx(-0.5)
+
+
+def test_each_follow_holds_the_pitch_the_head_has_then_not_the_one_at_attach(robot, monkeypatch):
+    """Review nav4: roll / pitch are read at a follow's first tick. Before the fix they were read once when the lane
+    attached, so a follow after the head pitch changed (home's 0.3535 rad, a look) snapped it back to the old pitch."""
+    now = {"q": [0.0, 0.01, -0.2]}
+    monkeypatch.setattr(robot, "joint_positions", lambda names: list(now["q"]))
+    h = fh.RobotHead(robot, dt=0.05, say_log=lambda s: None)
+    now["q"] = [0.1, 0.0, 0.3535]  # the head moved after the lane attached
+    h(0.5)
+    assert robot.sent[-1][0][1:] == [0.0, 0.3535]  # pitch held where it is now
+    assert abs(robot.sent[-1][0][0] - 0.1) <= fh.FOLLOW_HEAD_VEL * 0.05 + 1e-9  # the yaw slews from where it is now
+    assert h.recentre(sleep=lambda s: None) and robot.sent[-1][0][0] == pytest.approx(0.1)  # back to its start
+    now["q"] = [0.0, 0.0, 0.45]  # a look between two follows
+    h(0.0)
+    assert robot.sent[-1][0][1:] == [0.0, 0.45]
