@@ -110,8 +110,9 @@ nav:
   body_driving: "moving ({job}; it runs while you talk)"   # the state block's body line while the base is under way
   speedup: 1.0                 # twin wall clock (1.0: a drive takes its real time, so a stop word lands mid-drive)
   prompt_line: >-
-    You can also move your base with go_to (drive to a known place), follow (follow the person who asked) and
-    remember_place (name the spot you stand on). They run while you keep talking; a stop word stops the base.
+    You can also move your base with go_to (drive to a known place), follow (follow the person who asked),
+    come_back (back to where you set off from) and remember_place (name the spot you stand on). They run while you
+    keep talking; a stop word stops the base.
 
 # --- pre-rehearsal (roplay.social.gesture_seam.PreRehearse; real robot only) ----------------------------------------
 # Every cleared gesture rehearsed from the current pose in the background, so the first wave of a chat doesn't wait
