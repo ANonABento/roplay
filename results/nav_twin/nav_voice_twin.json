@@ -1,0 +1,1502 @@
+[
+ {
+  "dialect": "tool_calls",
+  "lines": 24,
+  "ok": 24,
+  "tool_ok": 24,
+  "said_ok": 24,
+  "looks": 68,
+  "rows": [
+   {
+    "said": "Go to the drink shelf.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "the drink shelf"
+    },
+    "spoken": [
+     "Sure. On my way to the shelf.",
+     "I'm at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.64
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.7
+   },
+   {
+    "said": "Can you head over to the burger station?",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "burger station"
+    },
+    "spoken": [
+     "On my way to the burgers.",
+     "I'm at the burgers."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.6
+   },
+   {
+    "said": "Remember this as the grill corner.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "grill corner"
+    },
+    "spoken": [
+     "Got it: this is the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   },
+   {
+    "said": "Take me to the fries.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "fries"
+    },
+    "spoken": [
+     "On my way to the fries.",
+     "I'm at the fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.42
+   },
+   {
+    "said": "Now go to the grill corner.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "grill corner"
+    },
+    "spoken": [
+     "On my way to the grill corner.",
+     "I'm at the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.71
+   },
+   {
+    "said": "Go to the moon.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "the moon"
+    },
+    "spoken": [
+     "I don't know a place called 'moon'. I know: burgers, counter, drinks, fries, grill corner, shelf, trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Follow me, please.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you.",
+     "I lost you, so I'll wait here."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.4
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 1.07
+   },
+   {
+    "said": "Go to the trash.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "trash"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I stopped on the way to the trash: a person stayed in the way for 5 s."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.9
+   },
+   {
+    "said": "Go to the bin.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "bin"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I'm at the trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.44
+   },
+   {
+    "said": "Head to the drinks table.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "drinks table"
+    },
+    "spoken": [
+     "On my way to the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Find the soda can.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "soda can",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me look for the soda can.",
+     "The soda can is at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.31
+   },
+   {
+    "said": "Where's the ketchup?",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "ketchup",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me check. Let me look for the ketchup.",
+     "I couldn't find the ketchup; I looked at the grill corner, burgers, fries, counter, drinks and shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 2.82
+   },
+   {
+    "said": "Find my mug, it's on the drinks table.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "mug",
+     "where": "drinks table"
+    },
+    "spoken": [
+     "Let me look for the mug.",
+     "The mug is at the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.71
+   },
+   {
+    "said": "Pass me the soda can.",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "soda can"
+    },
+    "spoken": [
+     "Let me get the soda can.",
+     "Here's the soda can."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.56
+   },
+   {
+    "said": "Could you bring me the unicorn?",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "unicorn"
+    },
+    "spoken": [
+     "Let me get the unicorn.",
+     "I couldn't find the unicorn; I looked at the shelf, burgers, grill corner, drinks, counter and fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.01
+   },
+   {
+    "said": "Remember this spot as the window.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "window"
+    },
+    "spoken": [
+     "Got it: this is the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   },
+   {
+    "said": "Go to the counter.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "counter"
+    },
+    "spoken": [
+     "On my way to the counter.",
+     "I'm at the counter."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.55
+   },
+   {
+    "said": "Go back to the window.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "window"
+    },
+    "spoken": [
+     "On my way to the window.",
+     "I'm at the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.81
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Come back here.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.91
+   },
+   {
+    "said": "Thanks, that's all.",
+    "want_tool": null,
+    "got_tool": null,
+    "got_args": {},
+    "spoken": [
+     "You're welcome!"
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   }
+  ]
+ },
+ {
+  "dialect": "gemma",
+  "lines": 24,
+  "ok": 24,
+  "tool_ok": 24,
+  "said_ok": 24,
+  "looks": 68,
+  "rows": [
+   {
+    "said": "Go to the drink shelf.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "the drink shelf"
+    },
+    "spoken": [
+     "Sure. On my way to the shelf.",
+     "I'm at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.63
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.7
+   },
+   {
+    "said": "Can you head over to the burger station?",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "burger station"
+    },
+    "spoken": [
+     "On my way to the burgers.",
+     "I'm at the burgers."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.6
+   },
+   {
+    "said": "Remember this as the grill corner.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "grill corner"
+    },
+    "spoken": [
+     "Got it: this is the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Take me to the fries.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "fries"
+    },
+    "spoken": [
+     "On my way to the fries.",
+     "I'm at the fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.43
+   },
+   {
+    "said": "Now go to the grill corner.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "grill corner"
+    },
+    "spoken": [
+     "On my way to the grill corner.",
+     "I'm at the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.71
+   },
+   {
+    "said": "Go to the moon.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "the moon"
+    },
+    "spoken": [
+     "I don't know a place called 'moon'. I know: burgers, counter, drinks, fries, grill corner, shelf, trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Follow me, please.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you.",
+     "I lost you, so I'll wait here."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.41
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 1.07
+   },
+   {
+    "said": "Go to the trash.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "trash"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I stopped on the way to the trash: a person stayed in the way for 5 s."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.9
+   },
+   {
+    "said": "Go to the bin.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "bin"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I'm at the trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.44
+   },
+   {
+    "said": "Head to the drinks table.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "drinks table"
+    },
+    "spoken": [
+     "On my way to the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Find the soda can.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "soda can",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me look for the soda can.",
+     "The soda can is at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.2
+   },
+   {
+    "said": "Where's the ketchup?",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "ketchup",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me check. Let me look for the ketchup.",
+     "I couldn't find the ketchup; I looked at the grill corner, burgers, fries, counter, drinks and shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 2.83
+   },
+   {
+    "said": "Find my mug, it's on the drinks table.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "mug",
+     "where": "drinks table"
+    },
+    "spoken": [
+     "Let me look for the mug.",
+     "The mug is at the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.72
+   },
+   {
+    "said": "Pass me the soda can.",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "soda can"
+    },
+    "spoken": [
+     "Let me get the soda can.",
+     "Here's the soda can."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.56
+   },
+   {
+    "said": "Could you bring me the unicorn?",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "unicorn"
+    },
+    "spoken": [
+     "Let me get the unicorn.",
+     "I couldn't find the unicorn; I looked at the shelf, burgers, grill corner, drinks, counter and fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.0
+   },
+   {
+    "said": "Remember this spot as the window.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "window"
+    },
+    "spoken": [
+     "Got it: this is the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Go to the counter.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "counter"
+    },
+    "spoken": [
+     "On my way to the counter.",
+     "I'm at the counter."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.54
+   },
+   {
+    "said": "Go back to the window.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "window"
+    },
+    "spoken": [
+     "On my way to the window.",
+     "I'm at the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.8
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Come back here.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.91
+   },
+   {
+    "said": "Thanks, that's all.",
+    "want_tool": null,
+    "got_tool": null,
+    "got_args": {},
+    "spoken": [
+     "You're welcome!"
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   }
+  ]
+ },
+ {
+  "dialect": "qwen",
+  "lines": 24,
+  "ok": 24,
+  "tool_ok": 24,
+  "said_ok": 24,
+  "looks": 68,
+  "rows": [
+   {
+    "said": "Go to the drink shelf.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "the drink shelf"
+    },
+    "spoken": [
+     "Sure. On my way to the shelf.",
+     "I'm at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.63
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.7
+   },
+   {
+    "said": "Can you head over to the burger station?",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "burger station"
+    },
+    "spoken": [
+     "On my way to the burgers.",
+     "I'm at the burgers."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.6
+   },
+   {
+    "said": "Remember this as the grill corner.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "grill corner"
+    },
+    "spoken": [
+     "Got it: this is the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Take me to the fries.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "fries"
+    },
+    "spoken": [
+     "On my way to the fries.",
+     "I'm at the fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.43
+   },
+   {
+    "said": "Now go to the grill corner.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "grill corner"
+    },
+    "spoken": [
+     "On my way to the grill corner.",
+     "I'm at the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.71
+   },
+   {
+    "said": "Go to the moon.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "the moon"
+    },
+    "spoken": [
+     "I don't know a place called 'moon'. I know: burgers, counter, drinks, fries, grill corner, shelf, trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Follow me, please.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you.",
+     "I lost you, so I'll wait here."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.41
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 1.06
+   },
+   {
+    "said": "Go to the trash.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "trash"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I stopped on the way to the trash: a person stayed in the way for 5 s."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.91
+   },
+   {
+    "said": "Go to the bin.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "bin"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I'm at the trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.44
+   },
+   {
+    "said": "Head to the drinks table.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "drinks table"
+    },
+    "spoken": [
+     "On my way to the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Find the soda can.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "soda can",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me look for the soda can.",
+     "The soda can is at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.19
+   },
+   {
+    "said": "Where's the ketchup?",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "ketchup",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me check. Let me look for the ketchup.",
+     "I couldn't find the ketchup; I looked at the grill corner, burgers, fries, counter, drinks and shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 2.83
+   },
+   {
+    "said": "Find my mug, it's on the drinks table.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "mug",
+     "where": "drinks table"
+    },
+    "spoken": [
+     "Let me look for the mug.",
+     "The mug is at the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.72
+   },
+   {
+    "said": "Pass me the soda can.",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "soda can"
+    },
+    "spoken": [
+     "Let me get the soda can.",
+     "Here's the soda can."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.57
+   },
+   {
+    "said": "Could you bring me the unicorn?",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "unicorn"
+    },
+    "spoken": [
+     "Let me get the unicorn.",
+     "I couldn't find the unicorn; I looked at the shelf, burgers, grill corner, drinks, counter and fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.01
+   },
+   {
+    "said": "Remember this spot as the window.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "window"
+    },
+    "spoken": [
+     "Got it: this is the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   },
+   {
+    "said": "Go to the counter.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "counter"
+    },
+    "spoken": [
+     "On my way to the counter.",
+     "I'm at the counter."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.55
+   },
+   {
+    "said": "Go back to the window.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "window"
+    },
+    "spoken": [
+     "On my way to the window.",
+     "I'm at the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.8
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Come back here.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.91
+   },
+   {
+    "said": "Thanks, that's all.",
+    "want_tool": null,
+    "got_tool": null,
+    "got_args": {},
+    "spoken": [
+     "You're welcome!"
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   }
+  ]
+ },
+ {
+  "dialect": "line",
+  "lines": 24,
+  "ok": 24,
+  "tool_ok": 24,
+  "said_ok": 24,
+  "looks": 68,
+  "rows": [
+   {
+    "said": "Go to the drink shelf.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "shelf"
+    },
+    "spoken": [
+     "Sure. On my way to the shelf.",
+     "I'm at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.63
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.7
+   },
+   {
+    "said": "Can you head over to the burger station?",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "burgers"
+    },
+    "spoken": [
+     "On my way to the burgers.",
+     "I'm at the burgers."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.6
+   },
+   {
+    "said": "Remember this as the grill corner.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "grill corner"
+    },
+    "spoken": [
+     "Got it: this is the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Take me to the fries.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "fries"
+    },
+    "spoken": [
+     "On my way to the fries.",
+     "I'm at the fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.42
+   },
+   {
+    "said": "Now go to the grill corner.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "grill corner"
+    },
+    "spoken": [
+     "On my way to the grill corner.",
+     "I'm at the grill corner."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.71
+   },
+   {
+    "said": "Go to the moon.",
+    "want_tool": "go_to",
+    "got_tool": null,
+    "got_args": {},
+    "spoken": [],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.2
+   },
+   {
+    "said": "Follow me, please.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you.",
+     "I lost you, so I'll wait here."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.4
+   },
+   {
+    "said": "Come back.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 1.06
+   },
+   {
+    "said": "Go to the trash.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "trash"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I stopped on the way to the trash: a person stayed in the way for 5 s."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.9
+   },
+   {
+    "said": "Go to the bin.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "trash"
+    },
+    "spoken": [
+     "On my way to the trash.",
+     "I'm at the trash."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.44
+   },
+   {
+    "said": "Head to the drinks table.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "drinks"
+    },
+    "spoken": [
+     "On my way to the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Find the soda can.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "soda can",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me look for the soda can.",
+     "The soda can is at the shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.19
+   },
+   {
+    "said": "Where's the ketchup?",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "ketchup",
+     "where": "anywhere"
+    },
+    "spoken": [
+     "Let me check. Let me look for the ketchup.",
+     "I couldn't find the ketchup; I looked at the grill corner, burgers, fries, counter, drinks and shelf."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 2.83
+   },
+   {
+    "said": "Find my mug, it's on the drinks table.",
+    "want_tool": "find",
+    "got_tool": "find",
+    "got_args": {
+     "object": "mug",
+     "where": "drinks"
+    },
+    "spoken": [
+     "Let me look for the mug.",
+     "The mug is at the drinks."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.72
+   },
+   {
+    "said": "Pass me the soda can.",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "soda can"
+    },
+    "spoken": [
+     "Let me get the soda can.",
+     "Here's the soda can."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.57
+   },
+   {
+    "said": "Could you bring me the unicorn?",
+    "want_tool": "pass_me",
+    "got_tool": "pass_me",
+    "got_args": {
+     "object": "unicorn"
+    },
+    "spoken": [
+     "Let me get the unicorn.",
+     "I couldn't find the unicorn; I looked at the shelf, burgers, grill corner, drinks, counter and fries."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 4.01
+   },
+   {
+    "said": "Remember this spot as the window.",
+    "want_tool": "remember_place",
+    "got_tool": "remember_place",
+    "got_args": {
+     "name": "window"
+    },
+    "spoken": [
+     "Got it: this is the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.06
+   },
+   {
+    "said": "Go to the counter.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "counter"
+    },
+    "spoken": [
+     "On my way to the counter.",
+     "I'm at the counter."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.55
+   },
+   {
+    "said": "Go back to the window.",
+    "want_tool": "go_to",
+    "got_tool": "go_to",
+    "got_args": {
+     "place": "window"
+    },
+    "spoken": [
+     "On my way to the window.",
+     "I'm at the window."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.81
+   },
+   {
+    "said": "Follow me.",
+    "want_tool": "follow",
+    "got_tool": "follow",
+    "got_args": {},
+    "spoken": [
+     "Following you."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.21
+   },
+   {
+    "said": "Come back here.",
+    "want_tool": "come_back",
+    "got_tool": "come_back",
+    "got_args": {},
+    "spoken": [
+     "Coming back.",
+     "I'm back."
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.91
+   },
+   {
+    "said": "Thanks, that's all.",
+    "want_tool": null,
+    "got_tool": null,
+    "got_args": {},
+    "spoken": [
+     "You're welcome!"
+    ],
+    "ok_tool": true,
+    "ok_said": true,
+    "missing": [],
+    "wall_s": 0.05
+   }
+  ]
+ }
+]

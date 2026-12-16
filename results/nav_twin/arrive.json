@@ -1,0 +1,1689 @@
+{
+ "bar": {
+  "pos_m": 0.03,
+  "yaw_deg": 2.0,
+  "standoff_clear_m": 0.69,
+  "stand_m": 0.46
+ },
+ "date": "2026-12-15",
+ "note": "standoff = nav4 default; direct = normal_navi to the place (before). nopath re-run with starts whose straight way is clear up to the stand-off (the fake has no planner round things)",
+ "summary": {
+  "standoff/counter": {
+   "n": 10,
+   "pass": 10,
+   "contacts": 0,
+   "status": {
+    "done": 10
+   },
+   "off_cm": {
+    "p50": 1.48,
+    "max": 2.64
+   },
+   "off_deg": {
+    "p50": 0.15,
+    "max": 0.33
+   }
+  },
+  "standoff/replay": {
+   "n": 1,
+   "pass": 1,
+   "contacts": 0,
+   "status": {
+    "done": 1
+   },
+   "off_cm": {
+    "p50": 1.26,
+    "max": 1.26
+   },
+   "off_deg": {
+    "p50": 0.22,
+    "max": 0.22
+   }
+  },
+  "standoff/table": {
+   "n": 10,
+   "pass": 10,
+   "contacts": 0,
+   "status": {
+    "done": 10
+   },
+   "off_cm": {
+    "p50": 0.46,
+    "max": 1.04
+   },
+   "off_deg": {
+    "p50": 0.26,
+    "max": 0.28
+   }
+  },
+  "standoff/nopath": {
+   "n": 10,
+   "pass": 9,
+   "contacts": 0,
+   "status": {
+    "done": 9,
+    "blocked": 1
+   },
+   "off_cm": {
+    "p50": 0.62,
+    "max": 1.15
+   },
+   "off_deg": {
+    "p50": 0.25,
+    "max": 0.27
+   }
+  },
+  "direct/counter": {
+   "n": 10,
+   "pass": 0,
+   "contacts": 0,
+   "status": {
+    "blocked": 6,
+    "failed": 4
+   },
+   "off_cm": null,
+   "off_deg": null
+  },
+  "direct/table": {
+   "n": 10,
+   "pass": 0,
+   "contacts": 0,
+   "status": {
+    "failed": 10
+   },
+   "off_cm": null,
+   "off_deg": null
+  },
+  "direct/replay": {
+   "n": 1,
+   "pass": 0,
+   "contacts": 0,
+   "status": {
+    "failed": 1
+   },
+   "off_cm": null,
+   "off_deg": null
+  },
+  "direct/nopath": {
+   "n": 10,
+   "pass": 0,
+   "contacts": 0,
+   "status": {
+    "failed": 10
+   },
+   "off_cm": null,
+   "off_deg": null
+  }
+ },
+ "runs": [
+  {
+   "seed": 0,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "right end",
+   "table": {
+    "depth": 0.82,
+    "length": 1.12,
+    "yaw_deg": -27.5
+   },
+   "status": "done",
+   "why": "docked in 3 steps, face 0.456 m, 0.1 deg; 2.6 cm from the place on the map",
+   "off_true_m": 0.0157,
+   "off_true_deg": 0.06,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.028,
+   "sim_s": 16.3,
+   "wall_s": 5.6,
+   "events": [
+    "dock: docked in 3 steps, face 0.456 m, 0.1 deg"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 1,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "far side",
+   "table": {
+    "depth": 0.76,
+    "length": 1.94,
+    "yaw_deg": -21.4
+   },
+   "status": "done",
+   "why": "docked in 1 steps, face 0.456 m, -0.0 deg (table ends not clear (face 1.66 m long): side position from navigation); 1.0 cm from the place on the map",
+   "off_true_m": 0.014,
+   "off_true_deg": 0.09,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.051,
+   "sim_s": 13.3,
+   "wall_s": 4.6,
+   "events": [
+    "dock: docked in 1 steps, face 0.456 m, -0.0 deg (table ends not clear (face 1.66 m long): side position from navigation)"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "far side",
+   "table": {
+    "depth": 0.63,
+    "length": 1.16,
+    "yaw_deg": 18.9
+   },
+   "status": "done",
+   "why": "docked in 1 steps, face 0.462 m, -0.2 deg (table ends not clear (face 1.09 m long): side position from navigation); 1.2 cm from the place on the map",
+   "off_true_m": 0.0264,
+   "off_true_deg": 0.33,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.057,
+   "sim_s": 16.5,
+   "wall_s": 5.7,
+   "events": [
+    "dock: docked in 1 steps, face 0.462 m, -0.2 deg (table ends not clear (face 1.09 m long): side position from navigation)"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 3,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.54,
+    "length": 1.08,
+    "yaw_deg": 18.1
+   },
+   "status": "done",
+   "why": "docked in 4 steps, face 0.461 m, 0.4 deg (still 1 mm / 0.4 deg off); 2.2 cm from the place on the map",
+   "off_true_m": 0.0027,
+   "off_true_deg": 0.19,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.06,
+   "sim_s": 19.7,
+   "wall_s": 6.8,
+   "events": [
+    "dock: docked in 4 steps, face 0.461 m, 0.4 deg (still 1 mm / 0.4 deg off)"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 4,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.97,
+    "length": 1.41,
+    "yaw_deg": 28.6
+   },
+   "status": "done",
+   "why": "docked in 2 steps, face 0.465 m, 0.2 deg; 0.4 cm from the place on the map",
+   "off_true_m": 0.0217,
+   "off_true_deg": 0.08,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.064,
+   "sim_s": 15.6,
+   "wall_s": 5.3,
+   "events": [
+    "dock: docked in 2 steps, face 0.465 m, 0.2 deg"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 5,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.9,
+    "length": 1.77,
+    "yaw_deg": 0.9
+   },
+   "status": "done",
+   "why": "docked in 3 steps, face 0.459 m, -0.1 deg; 4.2 cm from the place on the map",
+   "off_true_m": 0.0121,
+   "off_true_deg": 0.29,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.045,
+   "sim_s": 18.4,
+   "wall_s": 6.2,
+   "events": [
+    "dock: docked in 3 steps, face 0.459 m, -0.1 deg"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 6,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "edge",
+   "table": {
+    "depth": 0.77,
+    "length": 1.21,
+    "yaw_deg": -7.9
+   },
+   "status": "done",
+   "why": "docked in 1 steps, face 0.457 m, -0.3 deg (table ends not clear (face 1.12 m long): side position from navigation); 1.5 cm from the place on the map",
+   "off_true_m": 0.0179,
+   "off_true_deg": 0.33,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.055,
+   "sim_s": 13.2,
+   "wall_s": 4.5,
+   "events": [
+    "dock: docked in 1 steps, face 0.457 m, -0.3 deg (table ends not clear (face 1.12 m long): side position from navigation)"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 7,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.81,
+    "length": 1.88,
+    "yaw_deg": 16.5
+   },
+   "status": "done",
+   "why": "docked in 3 steps, face 0.464 m, 0.2 deg; 2.3 cm from the place on the map",
+   "off_true_m": 0.0157,
+   "off_true_deg": 0.01,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.064,
+   "sim_s": 16.1,
+   "wall_s": 5.5,
+   "events": [
+    "dock: docked in 3 steps, face 0.464 m, 0.2 deg"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 8,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "edge",
+   "table": {
+    "depth": 0.66,
+    "length": 1.98,
+    "yaw_deg": -10.9
+   },
+   "status": "done",
+   "why": "docked in 2 steps, face 0.464 m, -0.2 deg (table ends not clear (face 1.74 m long): side position from navigation); 1.9 cm from the place on the map",
+   "off_true_m": 0.0046,
+   "off_true_deg": 0.29,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.062,
+   "sim_s": 20.3,
+   "wall_s": 7.0,
+   "events": [
+    "dock: docked in 2 steps, face 0.464 m, -0.2 deg (table ends not clear (face 1.74 m long): side position from navigation)"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 9,
+   "family": "counter",
+   "mode": "standoff",
+   "kind": "counter",
+   "spot": "far side",
+   "table": {
+    "depth": 0.94,
+    "length": 1.14,
+    "yaw_deg": 6.2
+   },
+   "status": "done",
+   "why": "docked in 3 steps, face 0.464 m, 0.3 deg (table ends not clear (face 1.07 m long): side position from navigation); 0.4 cm from the place on the map",
+   "off_true_m": 0.0054,
+   "off_true_deg": 0.12,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.064,
+   "sim_s": 18.5,
+   "wall_s": 6.3,
+   "events": [
+    "dock: docked in 3 steps, face 0.464 m, 0.3 deg (table ends not clear (face 1.07 m long): side position from navigation)"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 0,
+   "family": "replay",
+   "mode": "standoff",
+   "kind": "table",
+   "spot": "home",
+   "table": {
+    "depth": 0.8,
+    "length": 1.2,
+    "yaw_deg": 0.0
+   },
+   "status": "done",
+   "why": "arrived 1.3 cm / 0.2 deg off",
+   "off_true_m": 0.0126,
+   "off_true_deg": 0.22,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.1,
+   "sim_s": 17.6,
+   "wall_s": 6.1,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-0.20, 0.00), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 1000,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.499,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.76,
+    "length": 1.52,
+    "yaw_deg": -1.7
+   },
+   "status": "done",
+   "why": "arrived 0.4 cm / 0.2 deg off",
+   "off_true_m": 0.0021,
+   "off_true_deg": 0.24,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.097,
+   "sim_s": 14.1,
+   "wall_s": 4.8,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1001,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.548,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.81,
+    "length": 0.82,
+    "yaw_deg": -18.7
+   },
+   "status": "done",
+   "why": "arrived 0.6 cm / 0.3 deg off",
+   "off_true_m": 0.0059,
+   "off_true_deg": 0.26,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.15,
+   "sim_s": 14.0,
+   "wall_s": 4.9,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1002,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.486,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.69,
+    "length": 1.23,
+    "yaw_deg": 14.9
+   },
+   "status": "done",
+   "why": "arrived 0.6 cm / 0.2 deg off",
+   "off_true_m": 0.0042,
+   "off_true_deg": 0.22,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.089,
+   "sim_s": 13.4,
+   "wall_s": 4.7,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1003,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.508,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.59,
+    "length": 1.11,
+    "yaw_deg": -0.3
+   },
+   "status": "done",
+   "why": "arrived 0.6 cm / 0.3 deg off",
+   "off_true_m": 0.0073,
+   "off_true_deg": 0.28,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.114,
+   "sim_s": 14.8,
+   "wall_s": 5.1,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1004,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.478,
+   "kind": "table",
+   "spot": "far side",
+   "table": {
+    "depth": 0.5,
+    "length": 0.96,
+    "yaw_deg": -21.7
+   },
+   "status": "done",
+   "why": "arrived 0.6 cm / 0.2 deg off",
+   "off_true_m": 0.0066,
+   "off_true_deg": 0.24,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.082,
+   "sim_s": 11.5,
+   "wall_s": 4.0,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1005,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.483,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.54,
+    "length": 1.92,
+    "yaw_deg": -12.8
+   },
+   "status": "done",
+   "why": "arrived 0.6 cm / 0.3 deg off",
+   "off_true_m": 0.0048,
+   "off_true_deg": 0.25,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.086,
+   "sim_s": 10.2,
+   "wall_s": 3.5,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1006,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.517,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.67,
+    "length": 1.52,
+    "yaw_deg": -12.1
+   },
+   "status": "done",
+   "why": "arrived 0.1 cm / 0.3 deg off",
+   "off_true_m": 0.0013,
+   "off_true_deg": 0.27,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.116,
+   "sim_s": 14.5,
+   "wall_s": 5.0,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1007,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.523,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.54,
+    "length": 1.78,
+    "yaw_deg": 8.6
+   },
+   "status": "done",
+   "why": "arrived 0.8 cm / 0.2 deg off",
+   "off_true_m": 0.0104,
+   "off_true_deg": 0.21,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.131,
+   "sim_s": 11.6,
+   "wall_s": 4.0,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1008,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.516,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.58,
+    "length": 1.78,
+    "yaw_deg": -17.0
+   },
+   "status": "done",
+   "why": "arrived 0.8 cm / 0.3 deg off",
+   "off_true_m": 0.0045,
+   "off_true_deg": 0.28,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.119,
+   "sim_s": 16.1,
+   "wall_s": 5.5,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 1009,
+   "family": "table",
+   "mode": "standoff",
+   "gap_m": 0.539,
+   "kind": "table",
+   "spot": "right end",
+   "table": {
+    "depth": 0.53,
+    "length": 1.19,
+    "yaw_deg": -27.0
+   },
+   "status": "done",
+   "why": "arrived 0.4 cm / 0.3 deg off",
+   "off_true_m": 0.0027,
+   "off_true_deg": 0.28,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.14,
+   "sim_s": 9.2,
+   "wall_s": 3.2,
+   "events": [],
+   "pass_": true
+  },
+  {
+   "seed": 2000,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.595,
+   "kind": "table",
+   "spot": "right end",
+   "table": {
+    "depth": 0.79,
+    "length": 1.59,
+    "yaw_deg": -28.4
+   },
+   "status": "done",
+   "why": "arrived 0.5 cm / 0.2 deg off",
+   "off_true_m": 0.006,
+   "off_true_deg": 0.21,
+   "standoff_m": 0.75,
+   "contacts": 0,
+   "min_clearance_m": 0.126,
+   "sim_s": 25.2,
+   "wall_s": 8.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (0.01, -1.43), 0.75 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2001,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.6,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.71,
+    "length": 1.04,
+    "yaw_deg": -1.5
+   },
+   "status": "done",
+   "why": "arrived 0.8 cm / 0.2 deg off",
+   "off_true_m": 0.0092,
+   "off_true_deg": 0.22,
+   "standoff_m": 0.9,
+   "contacts": 0,
+   "min_clearance_m": 0.104,
+   "sim_s": 25.6,
+   "wall_s": 8.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-0.52, -0.94), 0.90 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2002,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.506,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.94,
+    "length": 1.95,
+    "yaw_deg": 9.5
+   },
+   "status": "done",
+   "why": "arrived 0.9 cm / 0.2 deg off",
+   "off_true_m": 0.0064,
+   "off_true_deg": 0.21,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.111,
+   "sim_s": 14.3,
+   "wall_s": 4.9,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-1.51, -0.00), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2003,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.489,
+   "kind": "table",
+   "spot": "far side",
+   "table": {
+    "depth": 0.65,
+    "length": 1.86,
+    "yaw_deg": 9.1
+   },
+   "status": "done",
+   "why": "arrived 0.2 cm / 0.2 deg off",
+   "off_true_m": 0.0029,
+   "off_true_deg": 0.25,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.09,
+   "sim_s": 15.4,
+   "wall_s": 5.4,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (1.50, 0.64), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2004,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.541,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.82,
+    "length": 1.15,
+    "yaw_deg": 25.0
+   },
+   "status": "done",
+   "why": "arrived 0.4 cm / 0.2 deg off",
+   "off_true_m": 0.0022,
+   "off_true_deg": 0.25,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.106,
+   "sim_s": 17.4,
+   "wall_s": 6.1,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-0.88, -0.44), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2005,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.531,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.86,
+    "length": 1.38,
+    "yaw_deg": 18.3
+   },
+   "status": "done",
+   "why": "arrived 0.7 cm / 0.3 deg off",
+   "off_true_m": 0.0046,
+   "off_true_deg": 0.26,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.203,
+   "sim_s": 15.5,
+   "wall_s": 5.4,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-0.71, -0.77), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2006,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.471,
+   "kind": "table",
+   "spot": "right end",
+   "table": {
+    "depth": 0.94,
+    "length": 1.47,
+    "yaw_deg": -11.8
+   },
+   "status": "done",
+   "why": "arrived 0.8 cm / 0.3 deg off",
+   "off_true_m": 0.0085,
+   "off_true_deg": 0.26,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.077,
+   "sim_s": 15.9,
+   "wall_s": 5.5,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-0.53, -1.59), 0.25 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2007,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.561,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.88,
+    "length": 1.38,
+    "yaw_deg": -17.0
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.02 m ahead, 5 s)",
+   "off_true_m": 0.9223,
+   "off_true_deg": 166.89,
+   "standoff_m": 0.8,
+   "contacts": 0,
+   "min_clearance_m": 0.011,
+   "sim_s": 11.0,
+   "wall_s": 3.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (1.29, 0.75), 0.80 m out"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2008,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.546,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.95,
+    "length": 1.62,
+    "yaw_deg": 20.8
+   },
+   "status": "done",
+   "why": "arrived 0.8 cm / 0.2 deg off",
+   "off_true_m": 0.0062,
+   "off_true_deg": 0.25,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.159,
+   "sim_s": 16.7,
+   "wall_s": 5.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-0.96, 1.22), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 2009,
+   "family": "nopath",
+   "mode": "standoff",
+   "gap_m": 0.555,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.61,
+    "length": 1.52,
+    "yaw_deg": 29.1
+   },
+   "status": "done",
+   "why": "arrived 1.1 cm / 0.3 deg off",
+   "off_true_m": 0.0115,
+   "off_true_deg": 0.27,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.108,
+   "sim_s": 17.4,
+   "wall_s": 6.1,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+    "no path to the place: its stand-off from our LiDAR is (-1.00, -0.68), 0.20 m out"
+   ],
+   "pass_": true
+  },
+  {
+   "seed": 0,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "right end",
+   "table": {
+    "depth": 0.82,
+    "length": 1.12,
+    "yaw_deg": -27.5
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.56 m ahead, 5 s)",
+   "off_true_m": 0.4321,
+   "off_true_deg": 39.66,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.254,
+   "sim_s": 3.4,
+   "wall_s": 2.9,
+   "events": [],
+   "pass_": false
+  },
+  {
+   "seed": 1,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "far side",
+   "table": {
+    "depth": 0.76,
+    "length": 1.94,
+    "yaw_deg": -21.4
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.59 m ahead, 5 s)",
+   "off_true_m": 0.4838,
+   "off_true_deg": 60.55,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.2,
+   "sim_s": 3.2,
+   "wall_s": 2.9,
+   "events": [],
+   "pass_": false
+  },
+  {
+   "seed": 2,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "far side",
+   "table": {
+    "depth": 0.63,
+    "length": 1.16,
+    "yaw_deg": 18.9
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.7494,
+   "off_true_deg": 80.89,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.181,
+   "sim_s": 5.7,
+   "wall_s": 2.0,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 3,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.54,
+    "length": 1.08,
+    "yaw_deg": 18.1
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.8534,
+   "off_true_deg": 104.17,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.099,
+   "sim_s": 8.7,
+   "wall_s": 3.1,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 4,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.97,
+    "length": 1.41,
+    "yaw_deg": 28.6
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.49 m ahead, 5 s)",
+   "off_true_m": 0.3228,
+   "off_true_deg": 45.47,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.183,
+   "sim_s": 4.0,
+   "wall_s": 3.1,
+   "events": [],
+   "pass_": false
+  },
+  {
+   "seed": 5,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.9,
+    "length": 1.77,
+    "yaw_deg": 0.9
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.60 m ahead, 5 s)",
+   "off_true_m": 0.3977,
+   "off_true_deg": 39.92,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.218,
+   "sim_s": 4.8,
+   "wall_s": 3.4,
+   "events": [],
+   "pass_": false
+  },
+  {
+   "seed": 6,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "edge",
+   "table": {
+    "depth": 0.77,
+    "length": 1.21,
+    "yaw_deg": -7.9
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.55 m ahead, 5 s)",
+   "off_true_m": 0.4706,
+   "off_true_deg": 55.77,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.193,
+   "sim_s": 3.4,
+   "wall_s": 2.9,
+   "events": [],
+   "pass_": false
+  },
+  {
+   "seed": 7,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "left end",
+   "table": {
+    "depth": 0.81,
+    "length": 1.88,
+    "yaw_deg": 16.5
+   },
+   "status": "blocked",
+   "why": "something stayed in the way (0.54 m ahead, 5 s)",
+   "off_true_m": 0.3978,
+   "off_true_deg": 48.71,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.228,
+   "sim_s": 3.2,
+   "wall_s": 2.9,
+   "events": [],
+   "pass_": false
+  },
+  {
+   "seed": 8,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "edge",
+   "table": {
+    "depth": 0.66,
+    "length": 1.98,
+    "yaw_deg": -10.9
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.7942,
+   "off_true_deg": 81.69,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.211,
+   "sim_s": 6.6,
+   "wall_s": 2.3,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 9,
+   "family": "counter",
+   "mode": "direct",
+   "kind": "counter",
+   "spot": "far side",
+   "table": {
+    "depth": 0.94,
+    "length": 1.14,
+    "yaw_deg": 6.2
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.8262,
+   "off_true_deg": 84.88,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.175,
+   "sim_s": 4.5,
+   "wall_s": 1.6,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1000,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.499,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.76,
+    "length": 1.52,
+    "yaw_deg": -1.7
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.4894,
+   "off_true_deg": 78.69,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.193,
+   "sim_s": 5.0,
+   "wall_s": 1.8,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1001,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.548,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.81,
+    "length": 0.82,
+    "yaw_deg": -18.7
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.3337,
+   "off_true_deg": 78.09,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.212,
+   "sim_s": 5.8,
+   "wall_s": 2.1,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1002,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.486,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.69,
+    "length": 1.23,
+    "yaw_deg": 14.9
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.5548,
+   "off_true_deg": 77.53,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.197,
+   "sim_s": 4.5,
+   "wall_s": 1.6,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1003,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.508,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.59,
+    "length": 1.11,
+    "yaw_deg": -0.3
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.7065,
+   "off_true_deg": 91.24,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.173,
+   "sim_s": 5.4,
+   "wall_s": 1.9,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1004,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.478,
+   "kind": "table",
+   "spot": "far side",
+   "table": {
+    "depth": 0.5,
+    "length": 0.96,
+    "yaw_deg": -21.7
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.268,
+   "off_true_deg": 54.66,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.134,
+   "sim_s": 3.6,
+   "wall_s": 1.3,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1005,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.483,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.54,
+    "length": 1.92,
+    "yaw_deg": -12.8
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.1398,
+   "off_true_deg": 9.24,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.172,
+   "sim_s": 3.2,
+   "wall_s": 1.2,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1006,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.517,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.67,
+    "length": 1.52,
+    "yaw_deg": -12.1
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.1815,
+   "off_true_deg": 91.68,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.173,
+   "sim_s": 4.9,
+   "wall_s": 1.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1007,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.523,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.54,
+    "length": 1.78,
+    "yaw_deg": 8.6
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.1323,
+   "off_true_deg": 37.49,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.116,
+   "sim_s": 4.8,
+   "wall_s": 1.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1008,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.516,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.58,
+    "length": 1.78,
+    "yaw_deg": -17.0
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.4056,
+   "off_true_deg": 95.46,
+   "standoff_m": 0.25,
+   "contacts": 0,
+   "min_clearance_m": 0.128,
+   "sim_s": 5.6,
+   "wall_s": 2.0,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 1009,
+   "family": "table",
+   "mode": "direct",
+   "gap_m": 0.539,
+   "kind": "table",
+   "spot": "right end",
+   "table": {
+    "depth": 0.53,
+    "length": 1.19,
+    "yaw_deg": -27.0
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.0845,
+   "off_true_deg": 17.68,
+   "standoff_m": 0.2,
+   "contacts": 0,
+   "min_clearance_m": 0.138,
+   "sim_s": 2.5,
+   "wall_s": 0.9,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 0,
+   "family": "replay",
+   "mode": "direct",
+   "kind": "table",
+   "spot": "home",
+   "table": {
+    "depth": 0.8,
+    "length": 1.2,
+    "yaw_deg": 0.0
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.0512,
+   "off_true_deg": 19.12,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.132,
+   "sim_s": 4.4,
+   "wall_s": 1.6,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2000,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.595,
+   "kind": "table",
+   "spot": "right end",
+   "table": {
+    "depth": 0.79,
+    "length": 1.59,
+    "yaw_deg": -28.4
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.6427,
+   "off_true_deg": 0.82,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.26,
+   "sim_s": 6.4,
+   "wall_s": 2.3,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2001,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.6,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.71,
+    "length": 1.04,
+    "yaw_deg": -1.5
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.0416,
+   "off_true_deg": 32.47,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.129,
+   "sim_s": 4.7,
+   "wall_s": 1.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2002,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.506,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.94,
+    "length": 1.95,
+    "yaw_deg": 9.5
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.1169,
+   "off_true_deg": 86.13,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.221,
+   "sim_s": 3.2,
+   "wall_s": 1.2,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2003,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.489,
+   "kind": "table",
+   "spot": "far side",
+   "table": {
+    "depth": 0.65,
+    "length": 1.86,
+    "yaw_deg": 9.1
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.1096,
+   "off_true_deg": 85.98,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.208,
+   "sim_s": 4.4,
+   "wall_s": 1.6,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2004,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.541,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.82,
+    "length": 1.15,
+    "yaw_deg": 25.0
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.1039,
+   "off_true_deg": 100.1,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.103,
+   "sim_s": 5.9,
+   "wall_s": 2.1,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2005,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.531,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.86,
+    "length": 1.38,
+    "yaw_deg": 18.3
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.5714,
+   "off_true_deg": 10.53,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.238,
+   "sim_s": 6.5,
+   "wall_s": 2.3,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2006,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.471,
+   "kind": "table",
+   "spot": "right end",
+   "table": {
+    "depth": 0.94,
+    "length": 1.47,
+    "yaw_deg": -11.8
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.0596,
+   "off_true_deg": 78.36,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.111,
+   "sim_s": 4.7,
+   "wall_s": 1.6,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2007,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.561,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.88,
+    "length": 1.38,
+    "yaw_deg": -17.0
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 1.0479,
+   "off_true_deg": 161.4,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.075,
+   "sim_s": 4.5,
+   "wall_s": 1.6,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2008,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.546,
+   "kind": "table",
+   "spot": "left end",
+   "table": {
+    "depth": 0.95,
+    "length": 1.62,
+    "yaw_deg": 20.8
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.2319,
+   "off_true_deg": 110.22,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.18,
+   "sim_s": 3.9,
+   "wall_s": 1.4,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  },
+  {
+   "seed": 2009,
+   "family": "nopath",
+   "mode": "direct",
+   "gap_m": 0.555,
+   "kind": "table",
+   "spot": "edge",
+   "table": {
+    "depth": 0.61,
+    "length": 1.52,
+    "yaw_deg": 29.1
+   },
+   "status": "failed",
+   "why": "the base refused: No valid path (goal inside the planner's 0.62 m margin)",
+   "off_true_m": 0.0883,
+   "off_true_deg": 37.32,
+   "standoff_m": null,
+   "contacts": 0,
+   "min_clearance_m": 0.109,
+   "sim_s": 4.8,
+   "wall_s": 1.7,
+   "events": [
+    "the base refused: No valid path (goal inside the planner's 0.62 m margin)"
+   ],
+   "pass_": false
+  }
+ ]
+}

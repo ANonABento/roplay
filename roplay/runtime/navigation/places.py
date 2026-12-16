@@ -79,6 +79,9 @@ class Place:
     aliases: List[str] = field(default_factory=list)
     anchor: Optional[Dict] = None  # TableBox fields + "spot", when the place is a spot of a seen table
     made: float = 0.0  # unix time
+    # nav4: where the vendor's normal_navi is sent when the place is too near furniture for its planner (arrive.py);
+    # None: not known yet (worked out on the way), or the pose itself
+    standoff: Optional[Pose] = None
 
     def table(self) -> Optional[TableBox]:
         if not self.anchor:
@@ -126,6 +129,8 @@ class PlaceMap:
         if self.path is not None and self.path.exists():
             for d in json.loads(self.path.read_text()).get("places", []):
                 d["pose"] = tuple(d["pose"])
+                if d.get("standoff") is not None:
+                    d["standoff"] = tuple(d["standoff"])
                 self.places[d["name"]] = Place(**d)
 
     def save(self) -> None:
@@ -139,7 +144,7 @@ class PlaceMap:
 
     # --- making places ---------------------------------------------------------------------------------------
     def teach(self, name: str, pose: Pose, kind: str = "taught", aliases: Sequence[str] = (),
-              anchor: Optional[Dict] = None) -> Place:
+              anchor: Optional[Dict] = None, standoff: Optional[Pose] = None) -> Place:
         """'Remember this spot as <name>': a new place, or the old one of that name moved here."""
         key = tidy(name)
         if not key:
@@ -147,23 +152,29 @@ class PlaceMap:
         for old in [k for k in self.places if normalise(k) == normalise(key)]:  # "the drinks shelf" = "drink shelf"
             del self.places[old]
         p = Place(key, (float(pose[0]), float(pose[1]), wrap(float(pose[2]))), kind,
-                  sorted({tidy(a) for a in aliases} - {key, ""}), anchor, time.time())
+                  sorted({tidy(a) for a in aliases} - {key, ""}), anchor, time.time(),
+                  None if standoff is None else (float(standoff[0]), float(standoff[1]), wrap(float(standoff[2]))))
         self.places[key] = p
         self.save()
         return p
 
     def add_table(self, name: str, t: TableBox, standoff: float = STANDOFF, aliases: Sequence[str] = ()) -> List[Place]:
         """A seen table's spots as places: '<name>' and '<name> edge' (the near face), '<name> left end', ...
-        Each keeps the table as its anchor for re-anchoring on arrival."""
+        Each keeps the table as its anchor for re-anchoring on arrival, and the stand-off the vendor plans to
+        (arrive.standoff_pose from the table's outline: back from the face until its margin is clear)."""
+        from roplay.runtime.navigation.arrive import box_outline, standoff_pose
+
         key = tidy(name)
         out = []
+        outline = box_outline(t)
         for spot, pose in table_spots(t, standoff).items():
             anchor = dict(asdict(t), spot=spot)
             names = [f"{key} {spot}", f"{spot} of {key}", f"{key} {spot.split()[0]}"]
+            so = standoff_pose(pose, outline)
             if spot == EDGE:
-                out.append(self.teach(key, pose, "table", list(aliases) + names, anchor))
+                out.append(self.teach(key, pose, "table", list(aliases) + names, anchor, so))
             else:
-                out.append(self.teach(names[0], pose, "table", names[1:], anchor))
+                out.append(self.teach(names[0], pose, "table", names[1:], anchor, so))
         return out
 
     def forget(self, name: str) -> bool:

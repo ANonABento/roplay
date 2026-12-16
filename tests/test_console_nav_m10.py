@@ -223,3 +223,20 @@ def test_session_env_turns_the_lane_and_its_link_on(console):
     assert c.session_env()["ROPLAY_NAV"] == "1"
     run({"cmd": "set", "key": "nav", "value": "maybe"})
     assert any("nav is one of" in m.get("why", "") for m in ws.sent if m.get("kind") == "refusal")
+
+
+def test_a_places_stand_off_and_final_spots_pass_through_tolerantly():
+    """nav4: the arrive step adds a stand-off (where the vendor's planner stops, clear of the furniture) and a final spot
+    (the dock's stance); the console passes them on as they come (Places reads them tolerantly, navmap placeSpots)."""
+    import types
+
+    m = {"stations": [{"name": "shelf", "pose": [0, 0, 0], "kind": "station"}]}
+    taught = {"places": [{"name": "table", "pose": [1, 0, 0], "kind": "table", "standoff": [0.4, 0, 0], "final": [1, 0, 0]},
+                         {"name": "window", "pose": [2, 0, 0], "kind": "taught"}]}
+    got = {p["name"]: p for p in navdesk.merged_places(m, taught, {})}
+    assert got["table"]["standoff"] == [0.4, 0, 0] and got["table"]["final"] == [1, 0, 0]
+    assert "standoff" not in got["window"] and "standoff" not in got["shelf"]
+    p = types.SimpleNamespace(name="table", pose=(1, 0, 0), kind="table", aliases=[], anchor={"approach": (0.5, 0, 0)})
+    assert nav_link.place_dict(p)["approach"] == [0.5, 0.0, 0.0]
+    q = types.SimpleNamespace(name="w", pose=(1, 0, 0), kind="taught", aliases=[], anchor=None)
+    assert set(nav_link.place_dict(q)) == {"name", "pose", "kind", "aliases"}  # today's places: unchanged

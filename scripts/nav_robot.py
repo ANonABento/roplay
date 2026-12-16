@@ -17,6 +17,10 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py follow --secs 60             # follow me at <= 0.3 m/s (tests 9-10, N8)
     python scripts/nav_robot.py explore --yes --bound 5      # nav3 E1: frontier exploration while mapping, home, save
     python scripts/nav_robot.py look --secs 60               # nav3 L1: head looks + SAM 3 text head: ms, GPU share, words
+    python scripts/nav_robot.py check                        # nav4: status + watch + tether + localisation, one verdict
+    python scripts/nav_robot.py speed --dist 2.0             # nav4 S1: 0.3 m/s for 2 m: map pose vs odometry vs LiDAR
+    python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
+    python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -76,6 +80,13 @@ PASS = {
     "explore_integrate_ms_p95": 10.0,  # nav3 E1: one sweep into our grid (desktop ~1.9 ms p50, 2.8 p95)
     "look_s_p95": 2.5,             # nav3 L1: one look (frame -> masks for every word) on the Thor's GPU
     "look_gpu_share": 0.25,        # nav3 L1: the looks' share of the GPU at one look per LOOK_EVERY_M at 0.3 m/s
+    "speed_agree_m": 0.03,         # nav4 S1: map pose, odometry and the LiDAR match agree on a 2 m drive (speed_truth.AGREE_M)
+    "speed_gain_tol": 0.05,        # nav4 S1: measured / commanded within 5 % (speed_truth.GAIN_TOL)
+    "floor_near_m": 0.60,          # nav4 D1: the floor view starts within this of base_link (bumper 0.40 + stop 0.20 at 0.3)
+    "floor_ms_p95": 10.0,          # nav4 D1: the floor watch per tick (lift + band + memory) on the Thor
+    "floor_false_pts": 0,          # nav4 D1: obstacle points on a clear floor (after the speck filter)
+    "arrive_fine_m": 0.03,         # nav4 A2: within 3 cm / 2 deg of the place (arrive.ARRIVE_FINE_*)
+    "arrive_fine_deg": 2.0,
 }
 STATUS_S = 5.0  # s the status stage polls and watches for the budgets
 RELOC_SETTLE_S = 2.0  # s after global_local before the pose is read (agibot_self_answers C1 example: sleep 2)
@@ -92,6 +103,8 @@ KILL_AT_SPEED_S = 0.5  # s at speed before the kill
 VEL_HZ = 20.0  # Hz twist rate in the velocity stages (plan §5)
 TRACK_HZ = 10.0  # Hz, the head feed's rate (configs/social/head.yaml)
 FAKE_SPEEDUP = 5.0
+FAKE_TABLE_1215 = (0.57 + 0.4, 0.0, 0.4, 0.6, 0.75)  # fake Box (x, y, hx, hy, h): a table edge 0.57 m ahead of home
+FAKE_START_1215 = (-2.0, 0.5, 0.2)  # the fake base's start for `arrive --fake`
 
 
 # --- plumbing -------------------------------------------------------------------------------------------------------
@@ -161,6 +174,9 @@ class Rig:
                 self.world.localised = True
             if args.stage in ("brake", "velmode"):
                 self.world.obstacles.append(Box(1.6, 0.0))
+            if args.stage == "arrive":  # the 12-15 case: home (the map origin) 0.57 m from a table edge, the base 2 m back
+                self.world.obstacles.append(Box(*FAKE_TABLE_1215))
+                self.world.put(FAKE_START_1215)
             self.g, self.gate, self.health = self.world.g, FakeGate(), lambda r: []
             self.clock, self.wait = self.world.clock, self.world.wait
         else:
@@ -200,9 +216,42 @@ class Rig:
                 self.v, self.gate, health=lambda: self.health(self.v.robot), base=base, arms_ok=self.arms_ok(),
                 scans=real_nav.gdk_scans(self.v), profile=self.profile(), base_z=z, person=person,
                 lim=lim or Limits.ceiling(), supervised=supervised, clock=self.clock, wait=self.wait, who="nav_robot")
+            self._attach_floor(self._driver)
         d = self._driver
         d.lim, d.supervised, d.person = lim or d.lim, supervised, person or d.person
         return d
+
+    def head_frames(self):
+        """The head feed's newest depth as HeadFrames (robot only), or None (no feed)."""
+        if self.fake:
+            return None
+        if getattr(self, "_frames", None) is None:
+            from types import SimpleNamespace
+
+            from roplay.perception.eyes.scene import HeadFrames
+            from roplay.runtime.g2.head_feed import real_feed
+
+            g = self.g
+            cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
+            feed = real_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(), head_camera=lambda: cam))
+
+            def frames():
+                if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
+                    return None
+                return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
+            self._frames = frames
+        return self._frames
+
+    def _attach_floor(self, d: real_nav.RealNavDriver) -> None:
+        """nav4: the head depth floor watch on the driver's LiDAR guard (robot: the head feed; off with ROPLAY_NAV_FLOOR=0)."""
+        from roplay.runtime.navigation import floor_watch
+
+        if self.fake or not floor_watch.floor_on():
+            return
+        try:
+            floor_watch.attach(d, floor_watch.robot_source(self.head_frames(), self.clock))
+        except Exception as e:  # noqa: BLE001 -- the LiDAR watch still runs; said in the summary
+            print(f"  info  no floor watch (head feed: {type(e).__name__}: {e}): the LiDAR watch alone")
 
     def places(self):
         return real_nav.robot_places(self.v.map_id(), DATA.joinpath(*real_nav.MAPS_DIR))
@@ -616,19 +665,7 @@ def _person(rig: Rig, d: real_nav.RealNavDriver):
             a = 2.0 + 0.3 * s
             return [(start[0] + a * math.cos(start[2]), start[1] + a * math.sin(start[2]))], []
         return real_nav.TrackerSource(detect)
-    from types import SimpleNamespace
-
-    from roplay.perception.eyes.scene import HeadFrames
-    from roplay.runtime.g2.head_feed import real_feed
-
-    g = rig.g
-    cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
-    feed = real_feed(SimpleNamespace(g2=rig.g2, robot=rig.v.robot, profile=rig.profile(), head_camera=lambda: cam))
-
-    def frames():
-        if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
-            return None
-        return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
+    frames = rig.head_frames()
     return real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, rig.profile(), d.guard.watch.base_z))
 
 
@@ -787,10 +824,229 @@ def st_look(rig: Rig, L: Lines, out: Dict) -> None:
     L.add("landmarks suggested (operator: right ones?)", [s.label for s in sugg], ">= 1", bool(sugg))
 
 
+# --- nav4 ---------------------------------------------------------------------------------------------------------------
+CHECK_S = 3.0  # s the check stage polls and watches (30 pose polls, 30 watch ticks: enough for a p95)
+TETHER_SEEN_PTS = 10  # LiDAR points in watch.TETHER_BOX that mean the cable is there (12-15: 13-17 points)
+SETTLE_S = 1.2  # s still before / after a measured drive (the speed windows: real_nav.SPEED_FIT_S + a poll)
+
+
+def _tether_points(d: real_nav.RealNavDriver) -> int:
+    import numpy as np
+
+    from roplay.perception.lidar import scan_to_base
+    from roplay.runtime.navigation.watch import TETHER_BOX
+
+    (x0, x1), (y0, y1), (z0, z1) = TETHER_BOX
+    n = 0
+    for sc in d.guard.scans() or []:
+        if len(sc.points):
+            b = scan_to_base(sc, d.guard.watch.profile)
+            z = b[:, 2] + d.guard.watch.base_z
+            n += int(np.sum((b[:, 0] >= x0) & (b[:, 0] <= x1) & (b[:, 1] >= y0) & (b[:, 1] <= y1) & (z >= z0) & (z <= z1)))
+    return n
+
+
+def st_check(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav4: everything before a motion stage in one go (nothing moves): readiness, the map, localisation, the pose poll
+    and watch budgets, both LiDARs, the tether, the floor watch. One verdict line: ready to drive, or the first fix."""
+    from roplay.runtime.navigation.watch import tether_on
+
+    d = rig.driver()
+    fixes: List[str] = []
+
+    def need(ok: bool, fix: str) -> bool:
+        if not ok:
+            fixes.append(fix)
+        return ok
+    r = d.base.readiness()
+    out["readiness"] = r
+    L.add("charger out", r.get("plug"), 0, need(r.get("plug") == 0, "unplug the charger"))
+    L.add("no chassis error", r.get("chassis_error"), "0 / None",
+          need(not r.get("chassis_error"), "clear_hal_error(), then the power-off recipe (row 0, A3)"))
+    try:
+        mid = rig.v.map_id()
+    except Exception as e:  # noqa: BLE001
+        mid = None
+        out["map_error"] = repr(e)[:200]
+    L.add("a current map", mid, "an id", need(mid is not None, "make a map (row 1) or explore (E1)"))
+    sizes: Dict[str, int] = {}
+    t0, c0, w0 = rig.clock(), time.process_time(), time.perf_counter()
+    while rig.clock() - t0 < CHECK_S:
+        sizes.update({sc.name: len(sc.points) for sc in d.guard.scans() or []})
+        d.guard.check((1.0, 0.0), 0.0, 1.0)
+        rig.sleep(1.0 / real_nav.POSE_HZ)
+    cores = (time.process_time() - c0) / max(1e-6, time.perf_counter() - w0)
+    why_loc = d.poses.why_not_localised()
+    L.add("localised", why_loc or "yes", "yes", need(why_loc is None, "put it on the home tape and run reloc (row 2)"))
+    b = d.budget.summary()
+    out.update(budget=b, cpu_cores=cores, points=sizes)
+    pp, wp = b.get("pose_poll_ms", {}).get("p95", 1e9), b.get("watch_ms", {}).get("p95", 1e9)
+    L.add("pose poll ms p95", pp, PASS["pose_poll_ms_p95"], need(pp <= PASS["pose_poll_ms_p95"], "send summary.json (GDK slow)"))
+    L.add("watch ms p95", wp, PASS["watch_ms_p95"], need(wp <= PASS["watch_ms_p95"], "send summary.json (watch slow)"))
+    L.add("cpu cores", round(cores, 3), PASS["cpu_cores"], need(cores <= PASS["cpu_cores"], "send summary.json (CPU)"))
+    for n in ("lidar_front", "lidar_rear"):
+        bar = PASS["points_per_sweep"] if not rig.fake else 1
+        L.add(f"{n} points per sweep", sizes.get(n, 0), f">= {bar}", need(sizes.get(n, 0) >= bar, f"check the {n} Mid-360"))
+    tp = _tether_points(d)
+    cable = tp >= TETHER_SEEN_PTS
+    out["tether"] = {"points": tp, "filter_on": tether_on()}
+    L.add("tether: cable seen -> filter on", f"{tp} points, filter {'on' if tether_on() else 'off'}",
+          f"< {TETHER_SEEN_PTS} points, or ROPLAY_NAV_TETHER=1",
+          need(not cable or tether_on(), "the cable is in view: unplug it, or ROPLAY_NAV_TETHER=1 with the e-stop held "
+               "(the vendor's costmap still sees it)"))
+    fl = d.guard.floor
+    if fl is not None:
+        L.add("floor watch: head depth frames", fl.stats.frames, ">= 1",
+              need(fl.stats.frames >= 1, "head feed down: check the head camera (or ROPLAY_NAV_FLOOR=0: LiDAR only)"))
+    else:
+        print("  info  floor watch: off (the fake has no head camera, or ROPLAY_NAV_FLOOR=0)")
+    out["fixes"] = fixes
+    print("  VERDICT: " + ("ready to drive" if not fixes else "NOT ready: " + fixes[0]
+                           + (f" (and {len(fixes) - 1} more: see the FAIL lines)" if len(fixes) > 1 else "")))
+
+
+def st_speed(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav4 S1: drive straight at the ceiling (0.3 m/s) for --dist m by real_nav.drive_path; the map pose, the odometry
+    and the LiDAR scene match (ICP before / after) side by side; the verdict says whether the base or the reading
+    overshoots (speed_truth.verdict) and what TWIST_GAIN to set."""
+    from roplay.runtime.navigation import speed_truth as st
+
+    d = rig.driver(_lim(rig))
+    if why := d.preflight(nav=False):
+        L.add("ready to drive", why, "ready", False)
+        return
+    rig.typed.ask(f"{rig.args.dist:.1f} m of clear floor straight ahead (+ 1 m), walls / furniture within 8 m in view of "
+                  "the LiDARs; nothing moving. Enter")
+    rig.sleep(SETTLE_S)
+    p0, o0 = rig.mean_pose(), d.base.pose()
+    a = st.scene_xy(d.guard.scans(), d.guard.watch.profile, d.guard.watch.base_z, d.guard.watch.tether)
+    if p0 is None:
+        L.add("a map pose (reloc first)", None, "a pose", False)
+        return
+    goal = (p0[0] + rig.args.dist * math.cos(p0[2]), p0[1] + rig.args.dist * math.sin(p0[2]))
+    r, _ = run_job(rig, lambda ev: d.drive_path([p0[:2], goal], ev, goal_yaw=p0[2]))
+    rig.sleep(SETTLE_S)
+    p1, o1 = rig.mean_pose(), d.base.pose()
+    b = st.scene_xy(d.guard.scans(), d.guard.watch.profile, d.guard.watch.base_z, d.guard.watch.tether)
+    icp = st.icp_shift(a, b, guess=st._rel(o0, o1)) if o0 and o1 else st.icp_shift(a, b)
+    dist = {"map": math.dist(p0[:2], p1[:2]) if p1 else None, "odom": math.dist(o0[:2], o1[:2]) if o0 and o1 else None,
+            "lidar_icp": None if icp is None else math.hypot(icp[0], icp[1])}
+    v = st.verdict(d.lim.vx, r.speeds, dist)
+    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t}, icp=icp, verdict=v,
+               twist_gain=real_nav.TWIST_GAIN)
+    L.add("the drive finished", f"{r.status}: {r.why}", "done", r.status == "done")
+    L.add("map / odometry / LiDAR distances agree (m)", {k: round(x, 3) for k, x in v["dist_m"].items()},
+          f"spread <= {PASS['speed_agree_m']}", v["dist_spread_m"] is not None and v["dist_spread_m"] <= PASS["speed_agree_m"])
+    L.add("base speed / command (odometry, map fit, map)", v["base_gain"], f"1 +- {PASS['speed_gain_tol']}",
+          v["base_gain"] is not None and abs(v["base_gain"] - 1.0) <= PASS["speed_gain_tol"])
+    print(f"  info  per estimate, median / peak x the command: {v['ratio']} / {v['peak']}")
+    print(f"  VERDICT: {v['why']}")
+
+
+def st_floor(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav4 D1 (robot only; nothing moves): the head depth floor watch with the head at the drive pitch (home pose):
+    where its floor view starts, its ms per tick, nothing on a clear floor, then a low box seen."""
+    import numpy as np
+
+    from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, FLOOR_REACH
+    from roplay.runtime.navigation.table_eyes import HEAD_PITCH
+
+    if rig.fake:
+        L.add("a head camera (robot only: the fake has none; the twin bench is floor_watch_twin)", False, True, False)
+        return
+    d = rig.driver()
+    fl = d.guard.floor
+    if fl is None:
+        L.add("floor watch attached (ROPLAY_NAV_FLOOR not 0, head feed up)", None, "attached", False)
+        return
+    f = rig.head_frames()()
+    pitch = None if f is None else f.joints.get(HEAD_PITCH)
+    L.add("head pitch = the drive pitch (home pose)", None if pitch is None else round(pitch, 3),
+          f"{DRIVE_HEAD_PITCH} +- 0.05", pitch is not None and abs(pitch - DRIVE_HEAD_PITCH) <= 0.05)
+
+    def watch(secs: float):
+        n, near, ms = [], [], []
+        t0 = rig.clock()
+        while rig.clock() - t0 < secs:
+            t1 = time.perf_counter()
+            pts = fl.obstacles((1.0, 0.0), 0.0)
+            ms.append((time.perf_counter() - t1) * 1e3)
+            n.append(len(pts))
+            near.append(fl.stats.near_x)
+            rig.sleep(1.0 / real_nav.POSE_HZ)
+        return n, near, ms
+    rig.typed.ask(f"clear floor {FLOOR_REACH:.1f} m ahead of the robot (no box, no feet, no cable). Enter")
+    n, near, ms = watch(rig.args.secs / 2)
+    ms_p95 = float(np.quantile(ms, 0.95)) if ms else None
+    near_m = float(np.median([x for x in near if math.isfinite(x)])) if any(math.isfinite(x) for x in near) else None
+    L.add("floor view starts ahead of base_link (m)", near_m, f"<= {PASS['floor_near_m']}",
+          near_m is not None and near_m <= PASS["floor_near_m"])
+    L.add("floor watch ms p95 (lift + band + memory)", ms_p95, PASS["floor_ms_p95"],
+          ms_p95 is not None and ms_p95 <= PASS["floor_ms_p95"])
+    L.add("obstacle points on the clear floor (max)", max(n) if n else None, PASS["floor_false_pts"],
+          bool(n) and max(n) <= PASS["floor_false_pts"])
+    rig.typed.ask("now a low box (10-20 cm tall) on the floor ~0.8 m ahead, in front of the robot. Enter")
+    n2, _, _ = watch(rig.args.secs / 2)
+    from roplay.runtime.navigation.watch import strip_distance
+
+    dist = strip_distance(fl.obstacles((1.0, 0.0), 0.0), (1.0, 0.0))
+    L.add("the low box seen (strip distance, m)", None if dist is None else round(dist, 3), "seen",
+          dist is not None)
+    out.update(floor={"clear_pts": n, "box_pts": n2, "near_m": near, "ms": ms, "pitch": pitch, "box_dist": dist,
+                      "the_robot_in_view": "check: no arm / chest points in the band (the clear-floor line)"})
+
+
+def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav4 A1 / A2: go to a place near furniture by the stand-off arrival (normal_navi to where the vendor plans, then our
+    final approach in the plain velocity mode, then the LiDAR dock at a table face): within 3 cm / 2 deg."""
+    from roplay.runtime.navigation import arrive as ar
+
+    pm = rig.places()
+    if rig.fake and real_nav.HOME not in pm.places:
+        pm.teach(real_nav.HOME, real_nav.HOME_POSE, kind="home")
+    p = pm.resolve(rig.args.place or real_nav.HOME)
+    if p is None:
+        L.add(f"place {rig.args.place!r} known", None, pm.names(), False)
+        return
+    os.environ.setdefault(ar.ARRIVE_ENV, ar.STANDOFF)
+    d = rig.driver(_lim(rig), supervised=rig.args.supervised)
+    r, _ = run_job(rig, lambda ev: d.go_to(tuple(p.pose), ev, place=p))
+    pm.save()  # (a stand-off worked out on the way is kept on the place)
+    out["drive"] = {"status": r.status, "why": r.why, "off": r.off, "t": r.t, "events": r.events, "speeds": r.speeds,
+                    "standoff": p.standoff}
+    L.add(f"arrived at {p.name}", f"{r.status}: {r.why}", f"done within {PASS['arrive_fine_m'] * 100:.0f} cm / "
+          f"{PASS['arrive_fine_deg']:.0f} deg", r.status == "done")
+    print(f"  info  stand-off {p.standoff}; events: {r.events[-6:]}")
+
+
+# what to do after each stage: (on pass, on fail); printed as the stage's last line
+NEXT = {
+    "status": ("next: check (one verdict), then reloc", "fix the FAIL lines (their row in the runbook), then status again"),
+    "check": ("next: the motion rows in order (goto, velmode, brake; nav4: speed, floor, arrive)",
+              "do the VERDICT's fix, then check again"),
+    "map-start": ("next: drive the loop with the step pad, back to the tape, then map-stop --yes", "see row 1"),
+    "map-stop": ("next: reloc --tries 5 on the home tape", "map-stop again; check get_all_map in status"),
+    "reloc": ("next: repeat (or goto --dist 1.0 --supervised)", "see row 2: write down loc_state / confidence"),
+    "repeat": ("next: goto --dist 1.0 --supervised", "write down the scatter, tell us before goto"),
+    "goto": ("next: places teach x3, then places tour --supervised", "see row 4 (refusal reason, collision wait)"),
+    "places": ("next: velmode --speed 0.2", "see row 5: places file and map id"),
+    "velmode": ("next: brake --speed 0.3", "see row 6: mode numbers / vendor check"),
+    "brake": ("next: speed --dist 2.0 (S1), then track", "stop here: send summary.json (row 7)"),
+    "track": ("next: follow --secs 60", "send summary.json (row 8)"),
+    "follow": ("next: the voice session (test 11)", "send summary.json (row 9)"),
+    "explore": ("next: reloc --tries 3 on the new map (E2)", "see row E1"),
+    "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
+    "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
+    "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
+    "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
+}
+
+
 STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True),
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
-          "explore": st_explore, "look": st_look}
+          "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
+          "arrive": st_arrive}
 
 
 def main(argv=None) -> int:
@@ -807,7 +1063,7 @@ def main(argv=None) -> int:
     ap.add_argument("--marks", type=int, default=3)
     ap.add_argument("--visits", type=int, default=3)
     ap.add_argument("--dist", type=float, default=1.0)
-    ap.add_argument("--place", default="")
+    ap.add_argument("--place", default="", help="goto / arrive: a place name (arrive: home by default)")
     ap.add_argument("--supervised", action="store_true",
                     help="someone at the e-stop: normal_navi (the vendor's 0.7 m/s) allowed under our 0.3 ceiling")
     ap.add_argument("--stop-test", action="store_true", help="goto: cancel by itself after STOP_TEST_S")
@@ -836,6 +1092,9 @@ def main(argv=None) -> int:
     (d / "summary.json").write_text(json.dumps(out, indent=1, default=str))
     print(f"[nav_robot] {'ALL PASSED' if L.ok() else 'NOT PASSED'}: {sum(r['ok'] for r in L.rows)}/{len(L.rows)} "
           f"-> {d / 'summary.json'}", flush=True)
+    nxt = NEXT.get(args.stage)
+    if nxt:
+        print(f"[nav_robot] {nxt[0] if L.ok() else nxt[1]}", flush=True)
     return 0 if L.ok() else 1
 
 

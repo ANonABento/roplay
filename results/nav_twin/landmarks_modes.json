@@ -1,0 +1,1241 @@
+{
+ "date": "2026-12-15",
+ "truth_landmarks": 6,
+ "look_gpu_s_thor": 1.9,
+ "rule": "default sparse if its recall is within 1 landmark of dense",
+ "note": "explore runs vary a lot run to run (the fake runs on the wall clock: the same seed took 135-492 sim s); sparse seed 1 ran twice (the first ended 5.2 m from home: not reproduced in the re-run). on_request: no looks while exploring (find's looks only), 3 arrival looks at home suggest nothing (a suggestion needs 2 hits).",
+ "by_mode": {
+  "dense": {
+   "seeds": [
+    0,
+    1,
+    2
+   ],
+   "found": [
+    5,
+    6,
+    4
+   ],
+   "false": [
+    0,
+    0,
+    0
+   ],
+   "gpu_share": [
+    0.421,
+    0.441,
+    0.479
+   ],
+   "looks": [
+    91,
+    100,
+    34
+   ],
+   "home_off_m": [
+    0.031,
+    0.027,
+    0.025
+   ],
+   "found_mean": 5,
+   "gpu_share_mean": 0.447
+  },
+  "sparse": {
+   "seeds": [
+    0,
+    1,
+    1,
+    2
+   ],
+   "found": [
+    4,
+    5,
+    6,
+    6
+   ],
+   "false": [
+    0,
+    0,
+    1,
+    0
+   ],
+   "gpu_share": [
+    0.237,
+    0.222,
+    0.216,
+    0.223
+   ],
+   "looks": [
+    24,
+    32,
+    56,
+    30
+   ],
+   "home_off_m": [
+    0.023,
+    5.186,
+    0.023,
+    0.018
+   ],
+   "found_mean": 5.25,
+   "gpu_share_mean": 0.225
+  },
+  "on_request": {
+   "seeds": [
+    0,
+    1
+   ],
+   "found": [
+    0,
+    0
+   ],
+   "false": [
+    0,
+    0
+   ],
+   "gpu_share": [
+    0.0,
+    0.019
+   ],
+   "looks": [
+    0,
+    1
+   ],
+   "home_off_m": [
+    0.034,
+    0.018
+   ],
+   "found_mean": 0,
+   "gpu_share_mean": 0.009
+  }
+ },
+ "runs": [
+  {
+   "seed": 0,
+   "every_m": 1.5,
+   "mode": "dense",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9658,
+    "contacts": 0,
+    "home_off_m": 0.031,
+    "sim_s": 410.5
+   },
+   "looks": 91,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 91,
+    "p50": 504.3,
+    "p95": 518.2
+   },
+   "errors": [],
+   "gpu_share_thor": 0.421,
+   "found": [
+    "ping pong table",
+    "counter",
+    "shelf",
+    "table",
+    "door"
+   ],
+   "n_found": 5,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {
+    "ping pong table": 0.035,
+    "counter": 0.079,
+    "shelf": 0.056,
+    "table": 0.0,
+    "door": 0.0
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 5.05,
+     "y": 1.0,
+     "hits": 27,
+     "misses": 2,
+     "stand": [
+      4.25,
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.38,
+     "y": -1.18,
+     "hits": 13,
+     "misses": 2,
+     "stand": [
+      2.38,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 7.03,
+     "y": 2.2,
+     "hits": 22,
+     "misses": 1,
+     "stand": [
+      7.03,
+      1.49,
+      1.57
+     ]
+    },
+    {
+     "label": "table",
+     "x": 7.4,
+     "y": -1.0,
+     "hits": 22,
+     "misses": 0,
+     "stand": [
+      6.34,
+      -1.0,
+      0.0
+     ]
+    },
+    {
+     "label": "counter",
+     "x": 9.73,
+     "y": 0.02,
+     "hits": 22,
+     "misses": 2,
+     "stand": [
+      8.89,
+      0.02,
+      0.0
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 27,
+     "misses": 2
+    },
+    {
+     "label": "ping pong table",
+     "hits": 13,
+     "misses": 2
+    },
+    {
+     "label": "table",
+     "hits": 2,
+     "misses": 6
+    },
+    {
+     "label": "shelf",
+     "hits": 22,
+     "misses": 1
+    },
+    {
+     "label": "table",
+     "hits": 22,
+     "misses": 0
+    },
+    {
+     "label": "bin",
+     "hits": 2,
+     "misses": 2
+    },
+    {
+     "label": "counter",
+     "hits": 22,
+     "misses": 2
+    },
+    {
+     "label": "counter",
+     "hits": 2,
+     "misses": 7
+    }
+   ],
+   "pass": true
+  },
+  {
+   "seed": 1,
+   "every_m": 1.5,
+   "mode": "dense",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9586,
+    "contacts": 0,
+    "home_off_m": 0.027,
+    "sim_s": 431.1
+   },
+   "looks": 100,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 100,
+    "p50": 505.0,
+    "p95": 524.7
+   },
+   "errors": [],
+   "gpu_share_thor": 0.441,
+   "found": [
+    "ping pong table",
+    "bin",
+    "counter",
+    "shelf",
+    "table",
+    "door"
+   ],
+   "n_found": 6,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {
+    "ping pong table": 0.035,
+    "bin": 0.05,
+    "counter": 0.125,
+    "shelf": 0.0,
+    "table": 0.056,
+    "door": 0.05
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 5.0,
+     "y": 1.0,
+     "hits": 34,
+     "misses": 0,
+     "stand": [
+      4.2,
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.38,
+     "y": -1.17,
+     "hits": 28,
+     "misses": 2,
+     "stand": [
+      2.38,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "bin",
+     "x": 4.5,
+     "y": -2.1,
+     "hits": 10,
+     "misses": 0,
+     "stand": [
+      4.5,
+      -1.39,
+      -1.57
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 7.0,
+     "y": 2.25,
+     "hits": 17,
+     "misses": 0,
+     "stand": [
+      7.0,
+      1.54,
+      1.57
+     ]
+    },
+    {
+     "label": "counter",
+     "x": 9.68,
+     "y": 0.0,
+     "hits": 16,
+     "misses": 0,
+     "stand": [
+      8.79,
+      0.0,
+      0.0
+     ]
+    },
+    {
+     "label": "table",
+     "x": 7.43,
+     "y": -0.95,
+     "hits": 14,
+     "misses": 1,
+     "stand": [
+      6.34,
+      -0.95,
+      0.0
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 34,
+     "misses": 0
+    },
+    {
+     "label": "ping pong table",
+     "hits": 28,
+     "misses": 2
+    },
+    {
+     "label": "bin",
+     "hits": 10,
+     "misses": 0
+    },
+    {
+     "label": "shelf",
+     "hits": 17,
+     "misses": 0
+    },
+    {
+     "label": "counter",
+     "hits": 16,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 14,
+     "misses": 1
+    },
+    {
+     "label": "table",
+     "hits": 2,
+     "misses": 12
+    },
+    {
+     "label": "counter",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "bin",
+     "hits": 1,
+     "misses": 7
+    }
+   ],
+   "pass": true
+  },
+  {
+   "seed": 0,
+   "every_m": 1.5,
+   "mode": "sparse",
+   "explore": {
+    "status": "done",
+    "coverage": 0.8967,
+    "contacts": 0,
+    "home_off_m": 0.023,
+    "sim_s": 192.1
+   },
+   "looks": 24,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 24,
+    "p50": 510.2,
+    "p95": 521.1
+   },
+   "errors": [],
+   "gpu_share_thor": 0.237,
+   "found": [
+    "ping pong table",
+    "bin",
+    "shelf",
+    "door"
+   ],
+   "n_found": 4,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {
+    "ping pong table": 0.0,
+    "bin": 0.079,
+    "shelf": 0.049,
+    "door": 0.079
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 4.98,
+     "y": 0.98,
+     "hits": 11,
+     "misses": 0,
+     "stand": [
+      4.18,
+      0.98,
+      0.0
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.4,
+     "y": -1.2,
+     "hits": 10,
+     "misses": 0,
+     "stand": [
+      2.4,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "bin",
+     "x": 4.42,
+     "y": -2.12,
+     "hits": 3,
+     "misses": 0,
+     "stand": [
+      4.42,
+      -1.39,
+      -1.57
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 7.0,
+     "y": 2.2,
+     "hits": 3,
+     "misses": 0,
+     "stand": [
+      5.85,
+      2.25,
+      -0.04
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 11,
+     "misses": 0
+    },
+    {
+     "label": "ping pong table",
+     "hits": 10,
+     "misses": 0
+    },
+    {
+     "label": "bin",
+     "hits": 3,
+     "misses": 0
+    },
+    {
+     "label": "shelf",
+     "hits": 3,
+     "misses": 0
+    },
+    {
+     "label": "counter",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "bin",
+     "hits": 1,
+     "misses": 1
+    }
+   ],
+   "pass": false
+  },
+  {
+   "seed": 1,
+   "every_m": 1.5,
+   "mode": "sparse",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9527,
+    "contacts": 0,
+    "home_off_m": 5.186,
+    "sim_s": 273.7
+   },
+   "looks": 32,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 32,
+    "p50": 506.8,
+    "p95": 525.6
+   },
+   "errors": [],
+   "gpu_share_thor": 0.222,
+   "found": [
+    "ping pong table",
+    "counter",
+    "shelf",
+    "table",
+    "door"
+   ],
+   "n_found": 5,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {
+    "ping pong table": 0.0,
+    "counter": 0.079,
+    "shelf": 0.025,
+    "table": 0.0,
+    "door": 0.035
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 5.03,
+     "y": 1.03,
+     "hits": 11,
+     "misses": 0,
+     "stand": [
+      5.83,
+      1.03,
+      -3.14
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.4,
+     "y": -1.2,
+     "hits": 5,
+     "misses": 1,
+     "stand": [
+      2.4,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "counter",
+     "x": 9.73,
+     "y": -0.02,
+     "hits": 10,
+     "misses": 0,
+     "stand": [
+      8.89,
+      -0.02,
+      0.0
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 7.03,
+     "y": 2.25,
+     "hits": 6,
+     "misses": 0,
+     "stand": [
+      7.03,
+      1.54,
+      1.57
+     ]
+    },
+    {
+     "label": "table",
+     "x": 7.4,
+     "y": -1.0,
+     "hits": 5,
+     "misses": 0,
+     "stand": [
+      7.4,
+      -0.09,
+      -1.57
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 11,
+     "misses": 0
+    },
+    {
+     "label": "ping pong table",
+     "hits": 5,
+     "misses": 1
+    },
+    {
+     "label": "table",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "counter",
+     "hits": 10,
+     "misses": 0
+    },
+    {
+     "label": "shelf",
+     "hits": 6,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 5,
+     "misses": 0
+    }
+   ],
+   "pass": true
+  },
+  {
+   "seed": 0,
+   "every_m": 1.5,
+   "mode": "on_request",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9697,
+    "contacts": 0,
+    "home_off_m": 0.034,
+    "sim_s": 333.9
+   },
+   "looks": 0,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 3,
+    "p50": 0.0,
+    "p95": 0.0
+   },
+   "errors": [],
+   "gpu_share_thor": 0.0,
+   "found": [],
+   "n_found": 0,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {},
+   "suggestions": [],
+   "entries": [],
+   "pass": false
+  },
+  {
+   "seed": 1,
+   "every_m": 1.5,
+   "mode": "on_request",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9316,
+    "contacts": 0,
+    "home_off_m": 0.018,
+    "sim_s": 102.7
+   },
+   "looks": 1,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 3,
+    "p50": 0.0,
+    "p95": 546.5
+   },
+   "errors": [],
+   "gpu_share_thor": 0.019,
+   "found": [],
+   "n_found": 0,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {},
+   "suggestions": [],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "ping pong table",
+     "hits": 1,
+     "misses": 0
+    }
+   ],
+   "pass": false
+  },
+  {
+   "seed": 1,
+   "every_m": 1.5,
+   "mode": "sparse",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9543,
+    "contacts": 0,
+    "home_off_m": 0.023,
+    "sim_s": 492.0
+   },
+   "looks": 56,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 56,
+    "p50": 507.5,
+    "p95": 523.6
+   },
+   "errors": [],
+   "gpu_share_thor": 0.216,
+   "found": [
+    "ping pong table",
+    "bin",
+    "counter",
+    "shelf",
+    "table",
+    "door"
+   ],
+   "n_found": 6,
+   "n_truth": 6,
+   "false": [
+    {
+     "label": "table",
+     "x": 0.82,
+     "y": 1.95,
+     "hits": 2,
+     "misses": 1
+    }
+   ],
+   "n_false": 1,
+   "centre_err_m": {
+    "ping pong table": 0.025,
+    "bin": 0.075,
+    "counter": 0.127,
+    "shelf": 0.0,
+    "table": 0.026,
+    "door": 0.05
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 5.0,
+     "y": 1.0,
+     "hits": 19,
+     "misses": 1,
+     "stand": [
+      4.2,
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.4,
+     "y": -1.17,
+     "hits": 14,
+     "misses": 1,
+     "stand": [
+      2.4,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "counter",
+     "x": 9.68,
+     "y": -0.02,
+     "hits": 12,
+     "misses": 0,
+     "stand": [
+      8.79,
+      -0.02,
+      0.0
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 7.0,
+     "y": 2.25,
+     "hits": 10,
+     "misses": 0,
+     "stand": [
+      7.0,
+      1.54,
+      1.57
+     ]
+    },
+    {
+     "label": "table",
+     "x": 7.41,
+     "y": -0.97,
+     "hits": 8,
+     "misses": 1,
+     "stand": [
+      7.37,
+      -0.06,
+      -1.53
+     ]
+    },
+    {
+     "label": "bin",
+     "x": 4.5,
+     "y": -2.08,
+     "hits": 6,
+     "misses": 0,
+     "stand": [
+      4.5,
+      -1.34,
+      -1.57
+     ]
+    },
+    {
+     "label": "table",
+     "x": 0.82,
+     "y": 1.95,
+     "hits": 2,
+     "misses": 1,
+     "stand": [
+      0.82,
+      0.94,
+      1.57
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 19,
+     "misses": 1
+    },
+    {
+     "label": "ping pong table",
+     "hits": 14,
+     "misses": 1
+    },
+    {
+     "label": "counter",
+     "hits": 12,
+     "misses": 0
+    },
+    {
+     "label": "shelf",
+     "hits": 10,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 8,
+     "misses": 1
+    },
+    {
+     "label": "bin",
+     "hits": 6,
+     "misses": 0
+    },
+    {
+     "label": "bin",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 2,
+     "misses": 1
+    },
+    {
+     "label": "door",
+     "hits": 1,
+     "misses": 0
+    }
+   ],
+   "pass": true
+  },
+  {
+   "seed": 2,
+   "every_m": 1.5,
+   "mode": "sparse",
+   "explore": {
+    "status": "done",
+    "coverage": 0.963,
+    "contacts": 0,
+    "home_off_m": 0.018,
+    "sim_s": 255.1
+   },
+   "looks": 30,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 30,
+    "p50": 507.3,
+    "p95": 525.8
+   },
+   "errors": [],
+   "gpu_share_thor": 0.223,
+   "found": [
+    "ping pong table",
+    "bin",
+    "counter",
+    "shelf",
+    "table",
+    "door"
+   ],
+   "n_found": 6,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {
+    "ping pong table": 0.025,
+    "bin": 0.05,
+    "counter": 0.035,
+    "shelf": 0.0,
+    "table": 0.0,
+    "door": 0.035
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 5.03,
+     "y": 0.98,
+     "hits": 8,
+     "misses": 2,
+     "stand": [
+      4.23,
+      0.98,
+      0.0
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.4,
+     "y": -1.23,
+     "hits": 8,
+     "misses": 0,
+     "stand": [
+      2.4,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "bin",
+     "x": 4.5,
+     "y": -2.1,
+     "hits": 3,
+     "misses": 0,
+     "stand": [
+      4.5,
+      -1.39,
+      -1.57
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 7.0,
+     "y": 2.25,
+     "hits": 5,
+     "misses": 0,
+     "stand": [
+      7.0,
+      1.54,
+      1.57
+     ]
+    },
+    {
+     "label": "counter",
+     "x": 9.77,
+     "y": -0.02,
+     "hits": 3,
+     "misses": 0,
+     "stand": [
+      8.84,
+      -0.02,
+      0.0
+     ]
+    },
+    {
+     "label": "table",
+     "x": 7.4,
+     "y": -1.0,
+     "hits": 2,
+     "misses": 0,
+     "stand": [
+      7.4,
+      -0.09,
+      -1.57
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 8,
+     "misses": 2
+    },
+    {
+     "label": "ping pong table",
+     "hits": 8,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 1,
+     "misses": 2
+    },
+    {
+     "label": "bin",
+     "hits": 3,
+     "misses": 0
+    },
+    {
+     "label": "shelf",
+     "hits": 5,
+     "misses": 0
+    },
+    {
+     "label": "counter",
+     "hits": 3,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 2,
+     "misses": 0
+    },
+    {
+     "label": "counter",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "bin",
+     "hits": 1,
+     "misses": 2
+    },
+    {
+     "label": "bin",
+     "hits": 1,
+     "misses": 0
+    }
+   ],
+   "pass": true
+  },
+  {
+   "seed": 2,
+   "every_m": 1.5,
+   "mode": "dense",
+   "explore": {
+    "status": "done",
+    "coverage": 0.9029,
+    "contacts": 0,
+    "home_off_m": 0.025,
+    "sim_s": 135.0
+   },
+   "looks": 34,
+   "skipped_busy": 0,
+   "look_ms": {
+    "n": 34,
+    "p50": 504.8,
+    "p95": 530.0
+   },
+   "errors": [],
+   "gpu_share_thor": 0.479,
+   "found": [
+    "ping pong table",
+    "bin",
+    "shelf",
+    "door"
+   ],
+   "n_found": 4,
+   "n_truth": 6,
+   "false": [],
+   "n_false": 0,
+   "centre_err_m": {
+    "ping pong table": 0.035,
+    "bin": 0.0,
+    "shelf": 0.056,
+    "door": 0.075
+   },
+   "suggestions": [
+    {
+     "label": "door",
+     "x": 4.98,
+     "y": 1.0,
+     "hits": 11,
+     "misses": 1,
+     "stand": [
+      4.18,
+      1.0,
+      0.0
+     ]
+    },
+    {
+     "label": "ping pong table",
+     "x": 2.38,
+     "y": -1.23,
+     "hits": 14,
+     "misses": 0,
+     "stand": [
+      2.38,
+      0.06,
+      -1.57
+     ]
+    },
+    {
+     "label": "bin",
+     "x": 4.5,
+     "y": -2.15,
+     "hits": 4,
+     "misses": 0,
+     "stand": [
+      3.69,
+      -2.15,
+      0.0
+     ]
+    },
+    {
+     "label": "shelf",
+     "x": 6.95,
+     "y": 2.28,
+     "hits": 2,
+     "misses": 0,
+     "stand": [
+      5.79,
+      2.28,
+      0.0
+     ]
+    }
+   ],
+   "entries": [
+    {
+     "label": "door",
+     "hits": 11,
+     "misses": 1
+    },
+    {
+     "label": "ping pong table",
+     "hits": 14,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 1,
+     "misses": 6
+    },
+    {
+     "label": "bin",
+     "hits": 4,
+     "misses": 0
+    },
+    {
+     "label": "shelf",
+     "hits": 2,
+     "misses": 0
+    },
+    {
+     "label": "table",
+     "hits": 1,
+     "misses": 1
+    },
+    {
+     "label": "counter",
+     "hits": 1,
+     "misses": 0
+    },
+    {
+     "label": "ping pong table",
+     "hits": 1,
+     "misses": 2
+    },
+    {
+     "label": "table",
+     "hits": 1,
+     "misses": 3
+    },
+    {
+     "label": "bin",
+     "hits": 1,
+     "misses": 1
+    }
+   ],
+   "pass": false
+  }
+ ]
+}

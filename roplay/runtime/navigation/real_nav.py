@@ -55,10 +55,12 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.g2 import g2base
+from roplay.runtime.navigation import drive_posture
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
 from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
+from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, SMART_MODE, VendorNav
 
 # --- timing ------------------------------------------------------------------------------------------------------
@@ -78,6 +80,14 @@ STILL_SPEED = 0.05  # m/s: slower than this is standing still: ~3x the speed noi
 #                     SPEED_WINDOW_S (sqrt(2) x 3 mm / 0.3 s = 0.014 m/s per axis; the SLAM's real scatter: N2)
 WATCH_DIR_SPEED = 0.1  # m/s: slower than this the measured heading is noise: the watch looks toward the goal instead
 SPEED_WINDOW_S = 0.3  # s of pose history a speed is measured over (3 polls)
+SPEED_FIT_S = 1.0  # s of poses a drive log's speed is fitted over (10 polls: a least-squares slope, the read-time
+#                    jitter averages out; nav4 speed truth)
+# measured speed / commanded twist of the vendor's velocity mode (nav4 runbook row S1 measures it: odometry and the
+# LiDAR scan match vs the command). 1.0 until then: the 12-15 reading of 0.36 at 0.30 came from the map-pose estimator
+# (read-time jitter, max of short windows), not proven to be the base (speed_truth.py reproduces both on the fake).
+# S1's verdict prints the value to set (ROPLAY_NAV_TWIST_GAIN for the session; then here, with the date)
+TWIST_GAIN_ENV = "ROPLAY_NAV_TWIST_GAIN"
+TWIST_GAIN = float(os.environ.get(TWIST_GAIN_ENV) or 1.0)
 LOC_LOST_S = 1.0  # s of loc_state != 0 while driving before the drive is cancelled
 LOC_CONF_MIN = 50.0  # loc_confidence below this = not localised (navigation_plan_1211 test 2: ">= 50, to calibrate")
 WATCH_HOLD_S = PED_ABORT_S  # s an obstacle may stay in the way before the drive gives up (vendor hold-then-abort)
@@ -92,6 +102,10 @@ TURN_SWEEP_R = 0.53  # m: a turn on the spot sweeps the footprint's corners to h
 BACKOFF_SPEED = 0.10  # m/s reversing after a blocked drive (a third of the ceiling: the rear watch's strip is short)
 MIN_BACKOFF = 0.02  # m/s: the slowest reverse command short of stopping
 TURN_GUARD_MIN = math.radians(10)  # rad: a smaller turn left (a heading trim at a table spot) moves a corner < 9 cm: unguarded
+STANDOFF_BAND = (0.05, 1.80)  # m over the floor: what a stand-off keeps clear of (explore.OBST_BAND: the base and the
+#                               carried arms; the vendor's costmap holds table tops, robot 12-15: refused at a table edge)
+STANDOFF_RANGE = 3.0  # m: LiDAR points this near count for a stand-off (lidar.OBSTACLE_RANGE)
+APPROACH_K_YAW = 1.0  # 1/s: the approach's heading trim gain (capped at arrive.APPROACH_WZ)
 HALT_END, HALT_HOLD = "end", "hold"
 _UNCHECKED = object()  # drive_path's turn guard before its first LiDAR check  # _halt: the velocity loop ends (its result filled) / holds (paused)
 
@@ -103,6 +117,23 @@ NOT_LOCALISED = "I'm not sure where I am; drive me to home and relocalise first"
 
 
 # --- small pieces ---------------------------------------------------------------------------------------------------
+def fit_speed(h: Sequence[Tuple[float, Pose]], window: float) -> Optional[float]:
+    """|v| of a least-squares line through the (t, pose) samples of the last `window` s (None: under 3 samples)."""
+    if len(h) < 3:
+        return None
+    t1 = h[-1][0]
+    w = [(t, p) for t, p in h if t1 - t <= window]
+    if len(w) < 3:
+        return None
+    t = np.array([x[0] for x in w], float)
+    if t[-1] - t[0] <= 1e-6:
+        return None
+    xy = np.array([x[1][:2] for x in w], float)
+    tc = t - t.mean()
+    den = float(tc @ tc)
+    return float(math.hypot(*(tc @ (xy - xy.mean(axis=0)) / den)))
+
+
 class Budget:
     """ms samples per name; `summary()` -> {name: {n, p50, p95, max}}."""
 
@@ -137,12 +168,20 @@ class PoseWatch:
     """The map pose on its own thread at `hz`; readers take the last sample (never block on the GDK)."""
 
     def __init__(self, vendor: VendorNav, clock: Callable[[], float] = time.monotonic, hz: float = POSE_HZ,
-                 budget: Optional[Budget] = None, wait: Optional[Callable[[threading.Event, float], bool]] = None):
+                 budget: Optional[Budget] = None, wait: Optional[Callable[[threading.Event, float], bool]] = None,
+                 odom: Optional[Callable[[], Optional[Pose]]] = None):
         self.v, self.clock, self.period = vendor, clock, 1.0 / hz
         self.budget = budget or Budget()
         self._wait = wait or (lambda ev, s: ev.wait(s))
         self.last = PoseSample(None, -math.inf, error="not read yet")
         self.hist: Deque[Tuple[float, Pose]] = collections.deque(maxlen=int(hz * 2) + 2)
+        # nav4 speed truth: the map poses by their own stamps (when the GDK gives any), the odometry (TF odom: the
+        # vendor's chassis odometry, `odom`), and the speeds of a drive (`begin_drive` / `end_drive`)
+        self.shist: Deque[Tuple[float, Pose]] = collections.deque(maxlen=int(hz * 2) + 2)
+        self.odom = odom
+        self.ohist: Deque[Tuple[float, Pose]] = collections.deque(maxlen=int(hz * 2) + 2)
+        self._drive: Optional[List[Dict[str, float]]] = None
+        self._last_stamped = False
         self._stop = threading.Event()
         self._thread: Optional[threading.Thread] = None
         self.polls = 0
@@ -165,9 +204,9 @@ class PoseWatch:
 
     def poll(self) -> PoseSample:
         t0 = time.perf_counter()
-        pose, err, st, conf = None, None, None, None
+        pose, err, st, conf, stamp = None, None, None, None, None
         try:
-            pose = self.v.pose()
+            pose, stamp = self.v.pose_stamped()
             if pose is None:
                 err = "get_curr_pose gave nothing readable"
         except Exception as e:  # noqa: BLE001 -- "Slam odom is null" (unlocalised) is a state, not a crash
@@ -181,8 +220,22 @@ class PoseWatch:
         s = PoseSample(pose, now, st, conf, err)
         self.last = s
         self.polls += 1
+        self._last_stamped = stamp is not None
         if pose is not None:
             self.hist.append((now, pose))
+            if stamp is not None and (not self.shist or stamp > self.shist[-1][0]):
+                self.shist.append((stamp, pose))
+        if self.odom is not None:
+            t1 = time.perf_counter()
+            try:
+                o = self.odom()
+            except Exception:  # noqa: BLE001 -- odometry is a second opinion: a failed read is a missing sample
+                o = None
+            self.budget.add("odom_poll_ms", (time.perf_counter() - t1) * 1e3)
+            if o is not None:
+                self.ohist.append((now, o))
+        if self._drive is not None and pose is not None:
+            self._drive.append(self.speeds())
         return s
 
     def sample(self) -> PoseSample:
@@ -202,9 +255,8 @@ class PoseWatch:
             return f"localisation confidence {s.confidence:.0f} < {LOC_CONF_MIN:.0f}"
         return None
 
-    def velocity(self) -> Tuple[float, float]:
-        """Map-frame (vx, vy) m/s over the last SPEED_WINDOW_S of samples (0, 0 with too few)."""
-        h = list(self.hist)
+    @staticmethod
+    def _window_velocity(h: Sequence[Tuple[float, Pose]]) -> Tuple[float, float]:
         if len(h) < 2:
             return 0.0, 0.0
         t1, p1 = h[-1]
@@ -214,6 +266,44 @@ class PoseWatch:
         if dt <= 1e-6:
             return 0.0, 0.0
         return (p1[0] - p0[0]) / dt, (p1[1] - p0[1]) / dt
+
+    def _stamped(self) -> bool:
+        """The pose stamps are usable: the last read had one (a repeated stamp = the same SLAM output read twice)."""
+        return len(self.shist) >= 2 and self._last_stamped
+
+    def velocity(self) -> Tuple[float, float]:
+        """Map-frame (vx, vy) m/s over the last SPEED_WINDOW_S of samples (0, 0 with too few): over the poses' own
+        stamps when the GDK gives them (nav4: read times jitter against the SLAM's output and inflate the speed),
+        else over our read times."""
+        return self._window_velocity(list(self.shist) if self._stamped() else list(self.hist))
+
+    def velocity_read(self) -> Tuple[float, float]:
+        """The same over our read times only (nav2/3's estimator: kept to compare in the drive logs)."""
+        return self._window_velocity(list(self.hist))
+
+    def odom_speed(self) -> Optional[float]:
+        """Speed from the odometry (TF odom) over SPEED_FIT_S by a least-squares fit, or None (no odometry)."""
+        return fit_speed(list(self.ohist), SPEED_FIT_S) if self.odom is not None else None
+
+    def speeds(self) -> Dict[str, Optional[float]]:
+        """Every speed estimate now: map pose by stamps (or read times), by read times, by a 1 s fit; odometry."""
+        h = list(self.shist) if self._stamped() else list(self.hist)
+        return {"map": math.hypot(*self.velocity()), "map_read": math.hypot(*self.velocity_read()),
+                "map_fit": fit_speed(h, SPEED_FIT_S), "odom": self.odom_speed()}
+
+    def begin_drive(self) -> None:
+        """Start collecting the speeds of a drive (one sample per poll)."""
+        self._drive = []
+
+    def end_drive(self) -> Dict[str, Dict[str, float]]:
+        """Stop collecting; per estimate: median and max while moving (faster than STILL_SPEED), samples counted."""
+        got, self._drive = self._drive or [], None
+        out: Dict[str, Dict[str, float]] = {}
+        for k in ("map", "map_read", "map_fit", "odom"):
+            v = sorted(x[k] for x in got if x.get(k) is not None and x[k] > STILL_SPEED)
+            if v:
+                out[k] = {"median": round(v[len(v) // 2], 3), "max": round(v[-1], 3), "n": len(v)}
+        return out
 
     def speed(self) -> float:
         return math.hypot(*self.velocity())
@@ -242,7 +332,7 @@ class TwistLink:
     def send(self, vx: float, vy: float, wz: float) -> None:
         with self.lock:
             t0 = time.perf_counter()
-            self.v.twist(vx, vy, wz)
+            self.v.twist(vx / TWIST_GAIN, vy / TWIST_GAIN, wz)  # (the vendor's measured overshoot taken out)
             self.budget.add("twist_send_ms", (time.perf_counter() - t0) * 1e3)
             self.last_t, self.last_cmd = self.clock(), (vx, vy, wz)
 
@@ -281,6 +371,8 @@ class NavResult:
     cancel_call_ms: Optional[float] = None
     fatal: bool = False
     events: List[str] = field(default_factory=list)
+    # nav4 speed truth: per estimate (map by stamps / by read times / fitted, odometry): median and max while moving
+    speeds: Dict[str, Dict[str, float]] = field(default_factory=dict)
 
 
 def _off(pose: Pose, goal: Pose) -> Tuple[float, float]:
@@ -301,7 +393,9 @@ class LidarGuard:
         self.scans, self.budget = scans, budget
         self.watch = ObstacleWatch(profile, base_z)
         self.last_distance: Optional[float] = None
+        self.last_low = False  # the last check's nearest obstacle was the floor watch's alone (a low one)
         self.empty = 0
+        self.floor = None  # nav4: floor_watch.FloorWatch (the head depth's low obstacles), fused into every check
 
     def ready(self) -> Optional[str]:
         got = self.scans()
@@ -331,10 +425,19 @@ class LidarGuard:
         sc = self.scans()
         if not sc:
             self.empty += 1
-        v = self.watch.update(sc or [], direction, speed, remaining)
+        extra = None
+        if self.floor is not None:
+            t1 = time.perf_counter()
+            extra = self.floor.obstacles(direction, speed)
+            self.budget.add("floor_watch_ms", (time.perf_counter() - t1) * 1e3)
+        v = self.watch.update(sc or [], direction, speed, remaining, extra)
         self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
-        self.last_distance = v.distance
+        self.last_distance, self.last_low = v.distance, v.low
         return v
+
+    def what(self) -> str:
+        """What the last check saw, in words for the person (user 12-15: say what blocks the way)."""
+        return "something low" if self.last_low else "something"
 
 
 class RealNavDriver:
@@ -362,7 +465,8 @@ class RealNavDriver:
         self.clock, self.log, self.who = clock, log, who
         self._wait = wait or (lambda ev, s: ev.wait(s))
         self.budget = Budget()
-        self.poses = PoseWatch(vendor, clock, pose_hz, self.budget, self._wait)
+        self.poses = PoseWatch(vendor, clock, pose_hz, self.budget, self._wait,
+                               odom=base.pose if base is not None else None)
         self.guard = LidarGuard(scans, profile, base_z, self.budget) if scans is not None and profile is not None else None
         self.mode: Optional[str] = None  # "navi" / "smart" / "resend" while a job runs
         self.v_now = 0.0
@@ -419,8 +523,6 @@ class RealNavDriver:
             return "robot not healthy: " + "; ".join(bad)
         if why := self._base_why(task_busy_ok):
             return why
-        if why := self.arms_ok():
-            return f"arms not in the carry pose: {why}"
         if self.guard is None:
             return "no obstacle watch (no LiDAR on this driver): the base never moves without it"
         if why := self.guard.ready():
@@ -430,6 +532,12 @@ class RealNavDriver:
                 return f"{NOT_LOCALISED} ({why})"
             if self.lim.vx < VENDOR_VX and not self.supervised:
                 return NAVI_SPEED_WHY
+        # the drive posture last of all the refusals (review nav4: before them, a drive refused for no LiDAR / not
+        # localised / not supervised first stood the robot up for ~8 s), and before the carry check it satisfies
+        if why := drive_posture.before_drive(self):  # ROPLAY_DRIVE_POSTURE=1: upright + chest carry first (nav4)
+            return why
+        if why := self.arms_ok():
+            return f"arms not in the carry pose: {why}"
         return None
 
     def _own(self) -> Tuple[bool, Optional[str]]:
@@ -452,15 +560,16 @@ class RealNavDriver:
             self._note(f"cancel_task({tid}): {e}")
             return False
 
-    def _standstill(self, since: Pose) -> float:
-        """Wait until the base stands still (or BRAKE_WAIT_S); metres rolled since `since`."""
+    def _standstill(self, since: Pose, where: Optional[Callable[[], Optional[Pose]]] = None) -> float:
+        """Wait until the base stands still (or BRAKE_WAIT_S); metres rolled since `since` (a pose from `where`: the
+        map pose by default, the odometry for the final approach)."""
         t0 = self.clock()
         ev = threading.Event()
         while self.clock() - t0 < BRAKE_WAIT_S:
             self._wait(ev, POLL_S)
             if self.poses.speed() < STILL_SPEED and self.clock() - t0 >= SPEED_WINDOW_S:
                 break
-        p = self.poses.pose() or since
+        p = (where or self.poses.pose)() or since
         return math.dist(p[:2], since[:2])
 
     def _gate_closed(self):
@@ -468,7 +577,13 @@ class RealNavDriver:
 
     # --- go_to ---------------------------------------------------------------------------------------------------
     def go_to(self, goal: Pose, cancel: threading.Event, place=None) -> NavResult:
-        """NavTools' go_to: navigate_to, then the dock for a table place (if a docker is given)."""
+        """NavTools' go_to: navigate_to, then the dock for a table place (if a docker is given). Under the `standoff`
+        arrival (nav4, `arrive.py`, the default): normal_navi to the place's stand-off when it is near furniture, then
+        our final approach and the LiDAR dock (`arrive_at`)."""
+        from roplay.runtime.navigation.arrive import DIRECT, arrive_mode
+
+        if arrive_mode() != DIRECT:
+            return self.arrive_at(tuple(goal), cancel, place)  # type: ignore[arg-type]
         r = self.navigate_to(goal, cancel)
         if r.status == "done" and place is not None and getattr(place, "anchor", None) and self.docker is not None:
             ok, why = self.docker(place, r.pose)
@@ -487,11 +602,16 @@ class RealNavDriver:
         if why:
             return NavResult("stopped", why, self.poses.pose())
         self.mode = "navi"
+        self.poses.begin_drive()
+        r = None
         try:
             r = self._navigate(tuple(goal), cancel)  # type: ignore[arg-type]
             r.events = list(self.events) + r.events
             return r
         finally:
+            speeds = self.poses.end_drive()
+            if r is not None:
+                r.speeds = speeds
             self.mode = None
             if took:
                 self.gate.release_motion()
@@ -545,7 +665,12 @@ class RealNavDriver:
             return res
 
         try:
-            before = self._send(goal)
+            try:
+                before = self._send(goal)
+            except RuntimeError as e:  # the vendor refused at once ("No valid path", not localised...): nothing runs
+                res.status, res.why = "refused", f"the base refused: {e}"[:200]
+                self._note(res.why)
+                return res
             tid = self._find_new(before)
             if tid is None:
                 res.status, res.why = "failed", "the vendor took no navigation task (nothing showed in the task state)"
@@ -592,8 +717,14 @@ class RealNavDriver:
                     if hit is not None:
                         stop_now(f"our LiDAR watch: something {hit:.2f} m ahead", "blocked", t_seen, tid)
                         if resends >= WATCH_RESENDS or not self._wait_clear(goal, cancel):
+                            if cancel.is_set() or (g := self._gate_closed()):
+                                # review nav4: a stop word / STOP / PAUSE while waiting for the way to clear is a stop,
+                                # not "blocked" (a blocked end line asks the person "wait, or go around?")
+                                res.status, res.why = "stopped", ("cancelled" if cancel.is_set() else f"{g[0]}: {g[1]}")
+                                res.pose = self.poses.pose()
+                                return res
                             res.status = "blocked"
-                            res.why = f"something stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
+                            res.why = f"{self.guard.what()} stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
                             return res
                         resends += 1
                         self._wait_terminal()
@@ -769,6 +900,8 @@ class RealNavDriver:
         took, why = self._own()
         if why:
             return NavResult("stopped", why)
+        self.poses.begin_drive()
+        r = None
         try:
             try:
                 self.v.chassis_control(SMART_MODE)
@@ -784,6 +917,9 @@ class RealNavDriver:
             r.events = list(self.events) + r.events
             return r
         finally:
+            speeds = self.poses.end_drive()
+            if r is not None:
+                r.speeds = speeds
             self.mode = None
             self.v_now = 0.0
             if took:
@@ -865,7 +1001,7 @@ class RealNavDriver:
             link.zero()
             res.stop_ms = (time.perf_counter() - t_seen) * 1e3
             self.budget.add("stop_to_cancel_ms", res.stop_ms)
-            res.brake_m = self._standstill(where() or p_last or (0.0, 0.0, 0.0))
+            res.brake_m = self._standstill(where() or p_last or (0.0, 0.0, 0.0), where)
             res.status, res.why, res.pose, res.t = "stopped", "cancelled", where(), t
             return HALT_END
         if bad := self.health():
@@ -901,6 +1037,8 @@ class RealNavDriver:
         took, why = self._own()
         if why:
             return NavResult("stopped", why, self.poses.pose())
+        self.poses.begin_drive()
+        r = None
         try:
             try:
                 self.v.chassis_control(SMART_MODE)
@@ -913,6 +1051,12 @@ class RealNavDriver:
             self._note(f"drive_path {r.status}: {r.why}, top speed {r.max_speed:.2f} m/s, {r.t:.1f} s")
             return r
         finally:
+            speeds = self.poses.end_drive()
+            if r is not None:
+                r.speeds = speeds
+                if speeds:
+                    self._note(f"drive_path speeds (median while moving): " + ", ".join(
+                        f"{k} {v['median']:.3f}" for k, v in speeds.items()))
             self.mode = None
             self.v_now = 0.0
             if took:
@@ -932,6 +1076,7 @@ class RealNavDriver:
         if why:
             return NavResult("stopped", why, p0)
         res = NavResult("failed", "", p0)
+        self.poses.begin_drive()
         try:
             try:
                 self.v.chassis_control(SMART_MODE)
@@ -972,6 +1117,7 @@ class RealNavDriver:
                 link.close()
                 self._end_remote()
         finally:
+            res.speeds = self.poses.end_drive()
             self.mode = None
             self.v_now = 0.0
             if took:
@@ -1043,7 +1189,7 @@ class RealNavDriver:
                             link.zero()
                             res.brake_m = self._standstill(p)
                             res.status, res.why, res.pose, res.t = \
-                                "blocked", f"something stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
+                                "blocked", f"{self.guard.what()} stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
                                 self.poses.pose(), now - t0
                             return res
                     elif vx > 0:
@@ -1114,6 +1260,283 @@ class RealNavDriver:
                     tid, last_sent = self._find_new(before), t
         finally:
             self.v_now = 0.0
+
+
+    # --- arriving near furniture (nav4: arrive.py) ---------------------------------------------------------------
+    def arrive_at(self, goal: Pose, cancel: threading.Event, place=None) -> NavResult:
+        """go_to under the `standoff` arrival: normal_navi to where the vendor will plan to (the place's stand-off:
+        stored, or worked out from its table anchor), then our final approach to the place, then the LiDAR dock at a
+        table face. A goal the vendor refuses with "No valid path" (12-15) gets a stand-off from what our LiDAR sees
+        on the spot and is tried once more that way; the stand-off is kept on the place for next time."""
+        from roplay.runtime.navigation import arrive as ar
+
+        t0 = self.clock()
+        events: List[str] = []
+        so = getattr(place, "standoff", None) if place is not None else None
+        if so is None and place is not None and getattr(place, "anchor", None):
+            so = ar.standoff_pose(goal, ar.box_outline(place.table()))
+        target = tuple(so) if so is not None else goal
+        r = self.navigate_to(target, cancel)
+        events += r.events
+        if r.status in ("failed", "refused") and ar.NO_PATH in r.why:
+            so = self.standoff_for(goal, place)
+            if so is None:
+                return self._arrive_end(NavResult("failed", f"the base can't plan to it and nothing within "
+                                                  f"{ar.STANDOFF_MAX_BACK:.1f} m of it is clear of furniture: "
+                                                  f"teach a spot with more room", self.poses.pose()), events, t0)
+            self._note(f"no path to the place: its stand-off from our LiDAR is ({so[0]:.2f}, {so[1]:.2f}), "
+                       f"{math.dist(so[:2], goal[:2]):.2f} m out")
+            events.append(self.events[-1])
+            if place is not None:
+                place.standoff = tuple(so)  # (kept in its PlaceMap: the next save writes it)
+            target = tuple(so)
+            r = self.navigate_to(target, cancel)
+            events += r.events
+        if r.status != "done":
+            return self._arrive_end(r, events, t0)
+        speeds = r.speeds
+        approached = False
+        if math.dist(target[:2], goal[:2]) > ar.SAME_POSE or abs(wrap(target[2] - goal[2])) > ar.APPROACH_YAW:
+            a = self.approach(goal, cancel)
+            events += a.events
+            if a.status != "done":
+                a.why = f"at the stand-off, but the final approach {a.status}: {a.why}"
+                return self._arrive_end(a, events, t0)
+            r, approached = a, True
+        docked = None
+        if place is not None and getattr(place, "anchor", None) and self.guard is not None:
+            ok, why = self._dock_at(place, cancel)
+            events.append(f"dock: {why}")
+            docked = why if ok else None
+        elif not approached:
+            # a place in the open (no stand-off, no table): navigate_to already judged it by the go_to bar
+            # (ARRIVE_POS 5 cm / 3 deg). Review nav4: re-judging it by the stand-off bar (3 cm / 2 deg) failed the
+            # vendor's own 12-15 arrivals (1.4-3.6 cm) at places that need no final approach.
+            return self._arrive_end(r, events, t0)
+        p = self.poses.pose()
+        res = NavResult("failed", "", p, None, 0.0, r.max_speed, events=[], speeds=speeds)
+        if p is None:
+            res.why = "arrived, but no map pose to check it against"
+            return self._arrive_end(res, events, t0)
+        res.off = _off(p, goal)
+        if docked is not None:  # the table face measured it: the place's anchor (the eyes', the map's) is what's off
+            res.status, res.why = "done", f"{docked}; {res.off[0] * 100:.1f} cm from the place on the map"
+            return self._arrive_end(res, events, t0)
+        ok = res.off[0] <= ar.ARRIVE_FINE_POS and res.off[1] <= ar.ARRIVE_FINE_YAW
+        res.status = "done" if ok else "failed"
+        res.why = (f"arrived {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off" if ok else
+                   f"stopped {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off the place (bar "
+                   f"{ar.ARRIVE_FINE_POS * 100:.0f} cm / {math.degrees(ar.ARRIVE_FINE_YAW):.0f} deg)")
+        return self._arrive_end(res, events, t0)
+
+    def _arrive_end(self, r: NavResult, events: List[str], t0: float) -> NavResult:
+        r.events = events + [e for e in r.events if e not in events]
+        r.t = self.clock() - t0
+        self._note(f"arrive {r.status}: {r.why}")
+        return r
+
+    def standoff_for(self, goal: Pose, place=None) -> Optional[Pose]:
+        """A stand-off for `goal` from what the LiDAR sees now (every height the base and its arms could touch: the
+        vendor's costmap holds table tops too) plus the place's table anchor: arrive.standoff_pose. None: none clear
+        within reach, or no pose / no LiDAR."""
+        from roplay.perception.lidar import blocks_base, scan_to_base
+        from roplay.runtime.navigation import arrive as ar
+        from roplay.runtime.navigation.watch import drop_tether
+
+        p = self.poses.pose()
+        if p is None or self.guard is None:
+            return None
+        sets = []
+        for sc in self.guard.scans() or []:
+            if not len(sc.points):
+                continue
+            b = scan_to_base(sc, self.guard.watch.profile)
+            if self.guard.watch.tether:
+                b = drop_tether(b, self.guard.watch.base_z)
+            keep = blocks_base(b, self.guard.watch.base_z, STANDOFF_BAND, STANDOFF_RANGE)
+            sets.append(ar.base_to_map(b[keep], p))
+        if place is not None and getattr(place, "anchor", None):
+            sets.append(ar.box_outline(place.table()))
+        return ar.standoff_pose(goal, ar.obstacles_near(sets))
+
+    def approach(self, goal: Pose, cancel: threading.Event, mode: Optional[int] = None) -> NavResult:
+        """The final approach: a short straight leg to a map pose (sideways too: the wheels steer) with a heading
+        trim, by our own velocity loop at arrive.APPROACH_SPEED in the vendor's plain mode (no vendor check: its smart
+        mode stops ~0.40 m short of furniture, 12-15), closed on the map pose, under our watch along the motion
+        (obstacles past the leg's end don't count: the table being approached), the gate, the dead-man and the stop
+        word. Refused over arrive.APPROACH_MAX (that's navigation). No plain mode: the smart one, said in the events
+        (it stops short of furniture: the result then says blocked)."""
+        from roplay.runtime.navigation import arrive as ar
+
+        self.events = []
+        if why := self.preflight(nav=False):
+            return NavResult("refused", why, self.poses.pose())
+        p0 = self.poses.pose()
+        if p0 is None:
+            return NavResult("refused", f"{NOT_LOCALISED} ({self.poses.why_not_localised()})", None)
+        if self.guard is None:
+            return NavResult("refused", "no LiDAR watch: the final approach drives without the vendor's check", p0)
+        dx, dy, dyaw = ar.leg(p0, goal)
+        if math.hypot(dx, dy) > ar.APPROACH_MAX:
+            return NavResult("refused", f"the approach would be {math.hypot(dx, dy):.2f} m (over "
+                             f"{ar.APPROACH_MAX:.2f} m: that's navigation)", p0)
+        if abs(dyaw) > TURN_GUARD_MIN and (near := self.guard.turn_blocked()) is not None:
+            return NavResult("blocked", f"no room to trim the heading: something {near:.2f} m from the base's centre", p0)
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why, p0)
+        res = NavResult("failed", "", p0)
+        where: Callable[[], Optional[Pose]] = self.poses.pose
+        start = p0
+        if self.base is not None and (o0 := self.base.pose()) is not None:  # the leg on the odometry (smooth)
+            goal, where, start = compose_pose(o0, (dx, dy, dyaw)), self.base.pose, o0
+        mode = ar.PLAIN_MODE if mode is None else mode
+        self.poses.begin_drive()
+        try:
+            try:
+                self.v.chassis_control(mode)
+            except Exception as e:  # noqa: BLE001
+                if mode == SMART_MODE:
+                    return NavResult("refused", f"no velocity mode: {e}", p0)
+                self._note(f"plain velocity mode refused ({e}): approaching in the smart mode (it may stop short)")
+                try:
+                    self.v.chassis_control(SMART_MODE)
+                except Exception as e2:  # noqa: BLE001
+                    return NavResult("refused", f"no velocity mode: {e2}", p0)
+            self.mode = "approach"
+            res = self._approach(goal, cancel, start, where)
+            res.events = list(self.events) + res.events
+            return res
+        finally:
+            res.speeds = self.poses.end_drive()
+            self.mode = None
+            self.v_now = 0.0
+            if took:
+                self.gate.release_motion()
+
+    def _approach(self, goal: Pose, cancel: threading.Event, p0: Pose,
+                  where: Callable[[], Optional[Pose]]) -> NavResult:
+        from roplay.runtime.navigation import arrive as ar
+
+        link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
+        res = NavResult("failed", "", p0)
+        t0 = self.clock()
+        limit = START_S + 2 * (ar.APPROACH_MAX / ar.APPROACH_SPEED + math.pi / ar.APPROACH_WZ)
+        held_since: Optional[float] = None
+        still_since: Optional[float] = None
+        p = p0
+        self.guard.reset()
+        try:
+            while True:
+                woke = self._wait(cancel, TWIST_DT)
+                t_seen, now = time.perf_counter(), self.clock()
+                self.gate.active(self.who)
+                halt = self._halt(cancel, woke, t_seen, link, res, now - t0, where, p, "approaching")
+                if halt == HALT_END:
+                    return res
+                if halt == HALT_HOLD:
+                    continue
+                p = where()
+                if p is None or now - t0 > limit:
+                    link.zero()
+                    res.status, res.why = "failed", "lost the map pose" if p is None else f"not there after {limit:.0f} s"
+                    return res
+                dx, dy, dyaw = ar.leg(p, goal)
+                left = math.hypot(dx, dy)
+                if left <= ar.APPROACH_POS and abs(dyaw) <= ar.APPROACH_YAW:
+                    link.zero()
+                    self._standstill(p, where)
+                    res.off = _off(where() or p, goal)
+                    res.status, res.pose, res.t = "done", self.poses.pose(), self.clock() - t0
+                    res.why = f"approached to {res.off[0] * 1e3:.0f} mm / {math.degrees(res.off[1]):.2f} deg"
+                    return res
+                v = 0.0
+                if left > ar.APPROACH_POS:
+                    v = min(ar.APPROACH_SPEED, self.lim.vx, max(ar.APPROACH_MIN_SPEED, ar.APPROACH_GAIN * left),
+                            self.v_now + self.lim.accel * TWIST_DT)
+                    hit = self.guard.check((dx / left, dy / left), max(v, self.v_now), left)
+                    if hit.stop:
+                        v = 0.0
+                        held_since = held_since if held_since is not None else now
+                        if now - held_since >= WATCH_HOLD_S:
+                            link.zero()
+                            res.brake_m = self._standstill(p, where)
+                            res.status, res.why, res.pose = "blocked", \
+                                f"{self.guard.what()} stayed in the way ({hit.distance:.2f} m ahead)", self.poses.pose()
+                            return res
+                    else:
+                        held_since = None
+                # commanded but not moving (the vendor's own check holding it, the smart-mode fallback): blocked
+                if v > 0 and self.v_now >= ar.APPROACH_MIN_SPEED and self.poses.speed() < ar.APPROACH_MIN_SPEED / 2:
+                    still_since = still_since if still_since is not None else now
+                    if now - still_since >= WATCH_HOLD_S:
+                        link.zero()
+                        res.status, res.why = "blocked", "the base didn't move (the vendor's own check?)"
+                        res.pose = self.poses.pose()
+                        return res
+                else:
+                    still_since = None
+                wz = math.copysign(min(ar.APPROACH_WZ, max(ar.APPROACH_MIN_WZ, APPROACH_K_YAW * abs(dyaw))), dyaw)
+                if abs(dyaw) <= ar.APPROACH_YAW:
+                    wz = 0.0
+                link.send(v * dx / left if left > 0 else 0.0, v * dy / left if left > 0 else 0.0, wz)
+                self.v_now = v
+                res.max_speed = max(res.max_speed, self.poses.speed())
+        finally:
+            link.close()
+            self._end_remote()
+
+    def _dock_at(self, place, cancel: threading.Event) -> Tuple[bool, str]:
+        """The LiDAR dock (dock.scan_dock) on the place's table face, its shifts by our approach. (ok, what it did):
+        no face seen leaves the base where the approach put it (on the map)."""
+        from roplay.runtime.navigation import dock
+        from roplay.runtime.navigation.places import EDGE, FAR_SIDE, STANDOFF
+
+        t = place.table()
+        spot = place.anchor.get("spot", EDGE)
+        length = t.length if spot in (EDGE, FAR_SIDE) else t.depth
+        rb = _DockBase(self, cancel)
+        try:
+            got = dock.scan_dock(rb, self.guard.watch.base_z, STANDOFF, length, fallback=(0.0, 0.0, 0.0))
+        except _ShiftFailed as e:
+            return False, f"a dock step failed: {e}"
+        last = got.fits[-1] if got.fits else None
+        what = (f"{'docked' if got.ok else 'not docked'} in {got.steps} steps"
+                + (f", face {last.distance:.3f} m, {math.degrees(last.angle):.1f} deg" if last else "")
+                + (f" ({'; '.join(got.notes)})" if got.notes else ""))
+        return got.ok, what
+
+
+class _ShiftFailed(RuntimeError):
+    pass
+
+
+class _DockBase:
+    """dock.scan_dock's robot (lidar_scan, profile, wait, shift_base) on the driver: the newest GDK sweeps, the
+    driver's clock, and every shift a final approach (our watch, the gate)."""
+
+    def __init__(self, d: RealNavDriver, cancel: threading.Event):
+        self.d, self.cancel = d, cancel
+        self.profile = d.guard.watch.profile
+
+    def lidar_scan(self, name: str):
+        from roplay.robot.interface import LidarScan
+
+        for sc in self.d.guard.scans() or []:
+            if sc.name == name:
+                return sc
+        return LidarScan(name, 0.0, np.zeros((0, 3), np.float32))
+
+    def wait(self, s: float) -> None:
+        self.d._wait(threading.Event(), s)
+
+    def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
+        p = self.d.poses.pose()
+        if p is None:
+            raise _ShiftFailed("no map pose")
+        r = self.d.approach(compose_pose(p, (dx, dy, dyaw)), self.cancel)  # (driven on the odometry: approach)
+        if r.status != "done":
+            raise _ShiftFailed(f"{r.status}: {r.why}")
 
 
 # --- the person for follow --------------------------------------------------------------------------------------------

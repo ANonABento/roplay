@@ -24,8 +24,16 @@ What it models (and where each number comes from; GUESS = ours until the robot s
   reach the obstacle no sooner than TTC_WARN_S. `smart_ok=False`: the mode is refused (the fallback path).
 - **LiDAR.** Both Mid-360 sweeps of the room's walls and the obstacle boxes, in each sensor's own frame (the profile's
   mounts), 22-byte GDK points.
-- **Injections**: `charger`, `chassis_error`, `navi_refuse`, `smart_ok`, `pause_ok`, `lose_loc_at`, `force_collision`,
-  `obstacles`, `park_roll`.
+- **The planner's goal margin** (nav4): `normal_navi` to a goal closer than NAV_GOAL_CLEAR to furniture drives until
+  the base itself would enter that margin, then fails "No valid path" (12-15: home 0.57 m from a table edge, refused for
+  the last 0.44 m). NAV_GOAL_CLEAR = the vendor footprint's circumscribed radius + its base inflation (arrive.py).
+- **Plain velocity mode** (`request_chassis_control(0)`, nav4's final approach): the same twists, no collision check
+  (navigation_plan_1211 §2: remote_control.xml mode 0). `plain_ok=False`: refused.
+- **Speed truth** (nav4): `twist_gain` (the base drives gain x the commanded twist), `odom_scale` (TF odometry reads
+  scale x the true motion), `pose_jitter_s` (get_curr_pose returns the pose of up to this long ago, uniformly, with its
+  own `timestamp_ns`: a SLAM output that isn't in step with our poll).
+- **Injections**: `charger`, `chassis_error`, `navi_refuse`, `smart_ok`, `plain_ok`, `pause_ok`, `lose_loc_at`,
+  `force_collision`, `obstacles`, `park_roll`, `twist_gain`, `odom_scale`, `pose_jitter_s`, `goal_margin`.
 """
 
 from __future__ import annotations
@@ -69,6 +77,9 @@ BASE_Z = 0.067  # m, base_link over the floor in the twin model (tests/test_navi
 LIDAR_PERIOD_S = 0.1  # s, a Mid-360 sweep (profile lidars.rate_hz 10)
 GRID = dict(origin=(-10.0, -10.0), resolution=0.05, width=400, height=400)  # the 12-08 map's origin (agibot_self_answers C1)
 ODOM_ORIGIN: Pose = (0.7, -1.3, 2.0)  # the odom frame in the world: anything but the identity (twin_hw.ODOM_ORIGIN)
+PLAIN_MODE = 0  # request_chassis_control: plain remote control, no collision check (navigation_plan_1211 §2)
+NOPATH_STEP = 0.01  # m between the points checked along the way for the planner's margin
+POSE_HIST_S = 1.0  # s of true poses kept for a jittered get_curr_pose (pose_jitter_s must stay under it)
 
 
 def NS(**kw):
@@ -134,6 +145,14 @@ class FakeWorld:
         self.lose_loc_at: Optional[float] = None
         self.force_collision = False  # the vendor's own check sees something our LiDAR watch doesn't (low, glass)
         self.park_roll = PARK_ROLL
+        self.plain_ok = True
+        self.twist_gain = 1.0
+        self.odom_scale = 1.0
+        self.pose_jitter_s = 0.0
+        self.goal_margin: Optional[float] = None  # None: arrive.VENDOR_GOAL_CLEAR; 0: the planner takes any goal
+        self._hist: List[Tuple[float, Pose]] = []
+        self._odom_acc: Pose = compose(inverse(ODOM_ORIGIN), tuple(start))  # type: ignore[assignment]
+        self._nopath_left: Optional[float] = None  # m short of the goal where the planner's path ends (None: none)
         self.obstacles: List[Box] = []
         # a world to sense instead of the square room (house_twin.HouseSim: ray-cast LiDAR with occlusion, its solids'
         # outlines for the vendor's own collision check); None: the room's walls and `obstacles` as before
@@ -184,7 +203,48 @@ class FakeWorld:
         return compose(self.map_origin, map_pose)
 
     def odom_pose(self) -> Pose:
-        return compose(inverse(ODOM_ORIGIN), self.true)
+        if self.odom_scale == 1.0:
+            return compose(inverse(ODOM_ORIGIN), self.true)
+        return self._odom_acc  # (integrated from scaled steps: a wheel-radius error)
+
+    def put(self, pose: Pose) -> None:
+        """Set the base down at a world pose (a trial's start), odometry with it."""
+        with self.lock:
+            self.true = tuple(pose)  # type: ignore[assignment]
+            self._odom_acc = compose(inverse(ODOM_ORIGIN), self.true)
+            self._hist.clear()
+
+    def clearance(self, x: float, y: float) -> float:
+        """Distance from a floor point to the nearest furniture footprint (the scene's solids, or the boxes): what the
+        vendor's planner inflates around."""
+        if self.scene is not None:
+            return float(self.scene.house.clearance(np.array([x]), np.array([y]))[0])
+        best = math.inf
+        for b in self.obstacles:
+            ex, ey = max(abs(x - b.x) - b.hx, 0.0), max(abs(y - b.y) - b.hy, 0.0)
+            best = min(best, math.hypot(ex, ey))
+        return best
+
+    def _no_path_left(self) -> Optional[float]:
+        """For a goal inside the planner's margin: how far short of it the straight way first enters the margin (0:
+        the base is in it already), else None. (The fake drives straight lines; the vendor plans round things, but a
+        goal inside the margin has no path whichever way.)"""
+        margin = self._goal_clear()
+        goal = self.to_world(self.goal)
+        if margin <= 0 or self.clearance(goal[0], goal[1]) >= margin:
+            return None
+        x, y = self.true[:2]
+        d = math.hypot(goal[0] - x, goal[1] - y)
+        for k in range(int(d / NOPATH_STEP) + 1):
+            f = k * NOPATH_STEP / max(d, 1e-9)
+            if self.clearance(x + f * (goal[0] - x), y + f * (goal[1] - y)) < margin:
+                return max(0.0, d - k * NOPATH_STEP)
+        return 0.0
+
+    def _goal_clear(self) -> float:
+        from roplay.runtime.navigation.arrive import VENDOR_GOAL_CLEAR
+
+        return VENDOR_GOAL_CLEAR if self.goal_margin is None else self.goal_margin
 
     # --- the world -----------------------------------------------------------------------------------------------------
     @staticmethod
@@ -237,6 +297,9 @@ class FakeWorld:
         mid = th + 0.5 * self.wz * dt
         c, s = math.cos(mid), math.sin(mid)
         self.true = (x + (c * self.vx - s * self.vy) * dt, y + (s * self.vx + c * self.vy) * dt, wrap(th + self.wz * dt))
+        if self.odom_scale != 1.0:
+            k = self.odom_scale
+            self._odom_acc = compose(self._odom_acc, (k * self.vx * dt, k * self.vy * dt, self.wz * dt))
 
     def _still(self) -> bool:
         return abs(self.vx) < 1e-3 and abs(self.vy) < 1e-3
@@ -244,13 +307,18 @@ class FakeWorld:
     def step(self, dt: float) -> None:
         with self.lock:
             self.t += dt
+            if self.pose_jitter_s > 0:
+                self._hist.append((self.t, self.true))
+                while self._hist and self.t - self._hist[0][0] > POSE_HIST_S:
+                    self._hist.pop(0)
             if self.lose_loc_at is not None and self.t >= self.lose_loc_at:
                 self.localised = False
             st = self.task
             if st.type == 3 and st.state == 2:  # velocity mode
                 fresh = self.t - self.cmd_t <= SMART_TIMEOUT_S
                 vx, vy, wz = self.cmd if fresh else (0.0, 0.0, 0.0)
-                if vx > 0:
+                vx, vy = vx * self.twist_gain, vy * self.twist_gain
+                if vx > 0 and self.mode != PLAIN_MODE:  # (the smart mode's check; plain mode has none)
                     room = self.ahead((1.0, 0.0)) - VENDOR_STOP / 2
                     vx = min(vx, max(0.0, room / TTC_WARN_S))
                 self._move(dt, vx, vy, wz)
@@ -286,7 +354,19 @@ class FakeWorld:
             if self.phase_t >= 0.5 and self._still():
                 st.state, st.message, self.phase = 9, "", ""
             return
-        if (self.force_collision or self.ahead((1.0, 0.0)) < VENDOR_STOP) and d > GOAL_TOL and self.phase != "turn":
+        dv = d  # the distance it plans to drive: short of the goal when the goal is inside the planner's margin
+        if self._nopath_left is not None and self.phase != "turn":
+            dv = d - self._nopath_left
+            if dv <= GOAL_TOL:  # its path ends at the margin: it stops there and gives up (robot 12-15)
+                self._move(dt, 0.0, 0.0, 0.0)
+                if self._still():
+                    st.state = 8
+                    st.message = f"No valid path (goal inside the planner's {self._goal_clear():.2f} m margin)"
+                return
+        hd_err = wrap(math.atan2(goal[1] - y, goal[0] - x) - th)
+        turning_first = abs(hd_err) > TURN_FIRST and abs(self.vx) < 1e-2  # (on the spot: nothing ahead is driven at)
+        if (self.force_collision or (not turning_first and self.ahead((1.0, 0.0)) < VENDOR_STOP)) and d > GOAL_TOL \
+                and self.phase != "turn":
             self._move(dt, 0.0, 0.0, 0.0)
             self.blocked_since = self.t if self.blocked_since is None else self.blocked_since
             st.message = "collision detected"
@@ -301,9 +381,9 @@ class FakeWorld:
             if abs(err) > TURN_FIRST and abs(self.vx) < 1e-2:
                 self._move(dt, 0.0, 0.0, K_HEAD * err)
                 return
-            v = min(VENDOR_VX, math.sqrt(2 * VENDOR_BRAKE * max(0.0, d - GOAL_TOL))) * max(0.0, math.cos(err))
-            if d < 0.05:
-                v = min(v, d / 0.2)
+            v = min(VENDOR_VX, math.sqrt(2 * VENDOR_BRAKE * max(0.0, dv - GOAL_TOL))) * max(0.0, math.cos(err))
+            if dv < 0.05:
+                v = min(v, dv / 0.2)
             self._move(dt, v, 0.0, K_HEAD * err)
             return
         self.phase = "turn"
@@ -349,6 +429,7 @@ class FakeWorld:
                     self._new(1)
                     p, q = req.target.position, req.target.orientation
                     w.goal = (p.x, p.y, 2 * math.atan2(q.z, q.w))
+                    w._nopath_left = w._no_path_left()
 
             def pause_task(self, tid):
                 w._call("pause_task")
@@ -377,7 +458,7 @@ class FakeWorld:
             def request_chassis_control(self, mode):
                 w._call("request_chassis_control", NAVI_CALL_S)
                 with w.lock:
-                    if not w.smart_ok or mode != 2:
+                    if not ((mode == 2 and w.smart_ok) or (mode == PLAIN_MODE and w.plain_ok)):
                         raise RuntimeError("RequestChassisControl failed")
                     self._new(3)
                     w.mode = mode
@@ -397,9 +478,14 @@ class FakeWorld:
                 with w.lock:
                     if not w.localised:
                         raise RuntimeError("Slam odom is null")
-                    x, y, th = w.map_pose()
+                    t_pose, true = w.t, w.true
+                    if w.pose_jitter_s > 0 and w._hist:  # an older pose, stamped with its own time
+                        want = w.t - w.rng.uniform(0.0, w.pose_jitter_s)
+                        t_pose, true = min(w._hist, key=lambda h: abs(h[0] - want))
+                    x, y, th = compose(inverse(w.map_origin), true)
                     n = w.rng.normal(0.0, POSE_NOISE, 2)
-                    return NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th))
+                    return NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th),
+                              timestamp_ns=int(t_pose * 1e9))
 
             def get_odom_info(self):
                 w._call("get_odom_info")

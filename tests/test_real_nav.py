@@ -461,3 +461,52 @@ def test_tether_box_drops_only_the_cable_and_only_when_on():
     kept = drop_tether(np.vstack([cable, beside]), base_z)
     assert len(kept) == 2 and np.allclose(kept, beside)
     assert tether_on({"ROPLAY_NAV_TETHER": "1"}) and not tether_on({})
+
+
+def test_the_voice_lane_drives_with_the_floor_watch_too(monkeypatch):
+    """Review nav4 (the arrive step's proposal): the voice lane's robot driver gets the head depth floor watch like the
+    runbook's stages (before: only with follow on was a head feed even made, and never for the watch)."""
+    from roplay.runtime.g2 import head_feed
+    from roplay.runtime.navigation import floor_watch, real_nav
+    from roplay.runtime.navigation.fake_vendor import fake_driver
+    from roplay.social import nav_lane
+
+    d, w, _ = fake_driver()
+    made = []
+    monkeypatch.setattr(real_nav, "robot_driver", lambda *a, **k: made.append(1) or d)
+    monkeypatch.setattr(head_feed, "real_feed", lambda r: types.SimpleNamespace(frames=lambda: None, depth=lambda: None))
+    d.v.map_id = lambda: "3"
+    d.v.grid = lambda m: {"map_id": m}
+    robot = types.SimpleNamespace(g2=types.SimpleNamespace(g=None, health=lambda r: []), gate=None, profile=w.profile())
+    session = types.SimpleNamespace(robot=robot)
+    monkeypatch.delenv(nav_lane.FOLLOW_ENV, raising=False)
+    monkeypatch.delenv(floor_watch.FLOOR_ENV, raising=False)
+    try:
+        got, _, _ = nav_lane.robot_driver(session, {"nav": {}})
+        assert made and got is d and isinstance(d.guard.floor, floor_watch.FloorWatch) and d.person is None
+        d.guard.floor = None
+        monkeypatch.setenv(nav_lane.FOLLOW_ENV, "1")
+        monkeypatch.setenv(floor_watch.FLOOR_ENV, "0")
+        nav_lane.robot_driver(session, {"nav": {}})
+        assert d.guard.floor is None and d.person is not None  # follow's tracker on the same feed; the watch off
+    finally:
+        d.close()
+        w.close()
+
+
+def test_a_stop_while_waiting_for_the_way_to_clear_is_a_stop_not_blocked(made):
+    """Review nav4 (dogfood): "stop" while go_to waited for a box to clear ended "blocked: something stayed in the
+    way" -- and a blocked end line now asks "Should I wait, or go around?", wrong after a STOP."""
+    d, w, g = made()
+    w.obstacles.append(Box(1.4, 0.0))
+    cancel = threading.Event()
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("r", d.go_to((2.5, 0.0, 0.0), cancel)))
+    th.start()
+    t0 = time.monotonic()
+    while not any("our LiDAR watch" in e for e in list(d.events)) and time.monotonic() - t0 < 20:
+        time.sleep(0.01)
+    cancel.set()
+    th.join(20)
+    r = out["r"]
+    assert r.status == "stopped" and r.why == "cancelled", (r.status, r.why)

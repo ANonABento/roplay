@@ -159,7 +159,9 @@ class Finder:
                 continue
             tried.append(name)
             if (got := self._at(word, (p.pose, name), f"place:{name}", res, cancel)) is not None:
-                res.how, res.place = f"place:{name}", name
+                # (named by the place nearest what was seen, not the one looked from: nav4 twin, the booth's places
+                # stand ~1 m apart and a look from one sees the next one's table)
+                res.how, res.place = f"place:{name}", self._place_near(got) or name
                 return got
         # 5. ask
         if self.ask is not None:

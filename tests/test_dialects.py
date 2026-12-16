@@ -357,3 +357,23 @@ def test_the_nav_receipts_and_end_lines_are_said_as_they_are():
             for how in FULL:
                 said, dec = _streamed(text, how, tools=_nav_schemas(places), d=d.name)
                 assert said == text and dec.tool is None, (d.name, how, text)
+
+
+@pytest.mark.parametrize("d", sorted(DIALECTS))
+def test_an_open_enum_lets_a_written_place_through_for_the_tool_to_resolve(d):
+    """Review nav4 (the posture step's proposal): go_to's place enum lists the known names, but NavTools resolves the
+    words people use (aliases) and refuses an unknown place out loud. With the enum opened (nav_lane.wire), a call
+    written into the text with an alias or an unknown place reaches it instead of being dropped silently; the colon
+    form stays enum-only (prose like "go_to: now" isn't a call); other tools' enums are untouched."""
+    from roplay.models.dialects import open_enum
+
+    places, _ = _nav_tools()
+    open_enum("go_to", "place")
+    tools = offered(_nav_schemas(places))
+    for text, calls in [("Sure. `go_to(place='the drink shelf')`", [("go_to", {"place": "the drink shelf"})]),
+                        ("go_to(place='the moon')", [("go_to", {"place": "the moon"})]),
+                        ("Sure. go_to:moon", [])]:
+        got = dialect(d).parse_message({"content": text}, tools)
+        assert got.calls == calls and "go_to" not in got.say, (text, got)
+    act = {"type": "object", "properties": {"clip": {"type": "string", "enum": ["wave"]}}, "required": ["clip"]}
+    assert not valid_args(act, {"clip": "x"}, "act") and valid_args(act, {"clip": "wave"}, "act")

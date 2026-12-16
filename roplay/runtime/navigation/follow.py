@@ -36,6 +36,11 @@ K_TURN = 1.5  # 1/s, turn rate per radian of bearing (ours, twin-tuned: 20 deg -
 TRACK_ALPHA, TRACK_BETA = 0.6, 0.2  # alpha-beta filter gains on the person's floor position (ours, twin-tuned)
 HEAD_YAW_MAX = 1.2217  # rad, the head yaw command limit (vendor MC/model/head_yaw.yaml, vendor_assets_thor_1212 #1)
 LOST_LINE = "I lost you, so I'll wait here."
+COAST_S = 0.5  # s: unseen this long, the track stops moving on its last speed and holds where it got to (a person
+#                hidden by someone crossing is ~0.4 s behind them at 1.2 m/s; past that the speed is a guess)
+GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus the head's detection scatter (twin:
+#              people_seen's spread on a still person is ~2-4 cm; a walk at WALK_MAX covers 0.15 m per frame)
+WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
 
 
 @dataclass
@@ -49,22 +54,28 @@ class FollowCmd:
 
 
 class PersonTrack:
-    """Constant-velocity (alpha-beta) track of one person on the floor, odom frame."""
+    """Constant-velocity (alpha-beta) track of one person on the floor, odom frame. Unseen, it runs on at its last
+    speed for COAST_S only, then holds there; the gate a detection must fall in grows from GATE0 at WALK_MAX per
+    unseen second, capped by TRACK_GATE (nav4: before, the prediction ran on forever under a fixed 2 m gate, so a
+    person who turned while hidden was never taken back -- twin follow_head `pillar_turn` at 1.3 m/s: LOST)."""
 
     def __init__(self, t: float, xy: Tuple[float, float]):
         self.t, self.x, self.y, self.vx, self.vy = t, float(xy[0]), float(xy[1]), 0.0, 0.0
         self.last_seen = t
 
     def predict(self, t: float) -> Tuple[float, float]:
-        dt = t - self.t
+        dt = min(t, max(self.t, self.last_seen + COAST_S)) - self.t
         return self.x + self.vx * dt, self.y + self.vy * dt
+
+    def gate(self, t: float) -> float:
+        return min(TRACK_GATE, GATE0 + WALK_MAX * max(0.0, t - self.last_seen))
 
     def update(self, t: float, xy: Optional[Tuple[float, float]]) -> bool:
         """Fold in a detection (None: unseen). False: it was too far from the prediction (someone else), ignored."""
         if xy is None:
             return False
         px, py = self.predict(t)
-        if math.hypot(xy[0] - px, xy[1] - py) > TRACK_GATE:
+        if math.hypot(xy[0] - px, xy[1] - py) > self.gate(t):
             return False
         dt = max(t - self.t, 1e-3)
         rx, ry = xy[0] - px, xy[1] - py
