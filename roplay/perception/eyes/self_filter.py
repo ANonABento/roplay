@@ -283,5 +283,10 @@ class SelfFilter:
     def _moved_bodies(self, q0: Mapping[int, float], q1: Mapping[int, float]) -> set:
         changed = [j for j in q1 if q0.get(j) != q1[j]]
         changed += [f for j in changed for f, _ in self.follow.get(j, [])]
-        roots = {int(self.m.jnt_bodyid[j]) for j in changed}
-        return {b.bid for b in self.bodies if any(self._under(b.bid, r) for r in roots)}
+        roots = frozenset(int(self.m.jnt_bodyid[j]) for j in changed)
+        # the same unknown joints every look (the fingers): the body tree walk was ~3 ms of a ~12 ms person-watch
+        # frame (12-15 replay), so it's kept per set of moved roots
+        memo = self.__dict__.setdefault("_moved_memo", {})
+        if roots not in memo:
+            memo[roots] = {b.bid for b in self.bodies if any(self._under(b.bid, r) for r in roots)}
+        return memo[roots]

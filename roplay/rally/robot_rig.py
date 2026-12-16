@@ -377,13 +377,14 @@ def capture_frames(sensors, secs: float, now: Callable[[], float], wait: Callabl
     frames: list = []
     last: Dict[str, float] = {}
     n: Dict[str, int] = {}
-    t0 = now()
+    t0, w0 = now(), time.monotonic()
     need = min_frames or {}
+    limit = 3 * max(secs, 1.0)  # also on the wall clock: a stand-in robot clock may not run while we wait
     while True:
-        t = now()
-        if t - t0 >= secs and all(n.get(k, 0) >= v for k, v in need.items()):
+        el = max(now() - t0, time.monotonic() - w0)
+        if el >= secs and all(n.get(k, 0) >= v for k, v in need.items()):
             break
-        if t - t0 >= 3 * secs:
+        if el >= limit:
             break
         joints = sensors.joints()
         reads = [("head_depth", sensors.head_depth())] + [(k, sensors.lidar(k)) for k in lidars]
