@@ -472,9 +472,17 @@ def render(tw, names, ticks, sel, a, label):
 
 
 def write(frames, out: Path, fps: int, gif_w: int, gif_fps: int):
-    import imageio_ffmpeg
+    try:
+        import imageio_ffmpeg
 
-    ff = imageio_ffmpeg.get_ffmpeg_exe()
+        ff = imageio_ffmpeg.get_ffmpeg_exe()
+    except ImportError:  # a venv without it: $FFMPEG or the system's
+        import os
+        import shutil
+
+        ff = os.environ.get("FFMPEG") or shutil.which("ffmpeg")
+        if not ff:
+            raise SystemExit("no ffmpeg: pip install imageio-ffmpeg or set FFMPEG")
     W, H = frames[0].size
     W2, H2 = W - W % 2, H - H % 2
     mp4 = out.parent / (out.name + ".mp4")
