@@ -526,6 +526,13 @@ def cmd_setup(a) -> int:
     def wait(dt):
         rig.wait(dt)
 
+    nudged = None
+    if getattr(a, "nudge", False):  # pp6 (12-16, opt-in): drive the last cm into the spot first (roplay.rally.table_nudge)
+        nudged = setup_nudge(a, rig, lambda: ts.run_setup(
+            rig.sensors, head_to, prof, float(_robot().base_z), stereo,
+            lambda q, table: head_pose_table({**rig.sensors.joints(), **q}, table), float(j0[HEAD_NAMES[2]]),
+            reach=None, contact_x=READY_X, wait=wait))
+        speak(nudged.say)
     res = ts.run_setup(rig.sensors, head_to, prof, float(_robot().base_z), stereo,
                        lambda q, table: head_pose_table({**rig.sensors.joints(), **q}, table),
                        float(j0[HEAD_NAMES[2]]), reach=reach, contact_x=READY_X, wait=wait)
@@ -547,7 +554,44 @@ def cmd_setup(a) -> int:
         lines["view"] = line(f"head {({k: round(v, 3) for k, v in res.head.items()})}; can't see {blind or 'nothing'}",
                              "the person's hit, the net and the contact window in both images", not blind)
     lines["time"] = line(res.timing, f"<= {SETUP_MAX_S:.0f} s", res.timing.get("total_s", 1e9) <= SETUP_MAX_S)
-    return report(d, lines, {"say": res.say, "posture": res.posture, "session": str(d / "session_cal.json")})
+    extra = {"say": res.say, "posture": res.posture, "session": str(d / "session_cal.json")}
+    if nudged is not None:
+        lines["nudge"] = line(f"{nudged.say} ({sum('nudge' in r for r in nudged.rounds)} nudges, {len(nudged.rounds)} averaged measurements)", "a good spot by itself", nudged.ok)
+        extra["nudge"] = nudged.rounds
+    return report(d, lines, extra)
+
+
+def setup_nudge(a, rig: "Rig", measure):
+    """setup --nudge: measure, nudge, re-measure (roplay.rally.table_nudge.settle: the arm's FK + paddle box vs the
+    table before each move, plain velocity mode at a tiny speed, our LiDAR watch, the gate and the dead-man). The twin:
+    the fake vendor's base in a room with the table, the rally twin's table following what it drove."""
+    from roplay.rally import table_nudge as tn
+
+    def kin_fn(table):
+        j = rig.sensors.joints()
+        cfg, kin, _ = geometry(j, table)
+        return kin, cfg, {n: j[n] for n in kin.joints}
+
+    if rig.twin_mode:
+        tb = tn.TwinTableBase(rig.tw.table, twist_gain=a.twin_twist_gain)
+        driver, done = tb.driver, tb.close
+    else:
+        ask(f"NUDGE: the base drives itself up to {tn.NUDGE_MAX_CM} cm / {tn.NUDGE_MAX_DEG:.0f} deg near the table "
+            "(plain mode, our LiDAR watch, the gate). E-stop in hand, console page open, START pressed?", a.yes)
+        driver = tn.robot_driver(rig.g, rig.gdk_robot)
+        tb, done = None, driver.close
+    go = tn.make_nudge(driver, kin_fn)
+
+    def nudge(move, table):
+        out = go(move, table)
+        if tb is not None:  # the twin: the table where the base really drove to (head depth renders it there)
+            rig.tw.table = tb.table_now()
+            rig.sensors.r = type(rig.sensors.r)(rig.tw.table, rig.sensors.joints())
+        return out
+    try:
+        return tn.settle(measure, nudge, rounds=a.nudge_rounds, say=speak)
+    finally:
+        done()
 
 
 def table_corners_base(table) -> np.ndarray:
@@ -1588,6 +1632,11 @@ def main(argv=None) -> int:
             p.add_argument("--twin-standoff", type=float, default=0.95, help="--twin: where the twin robot was wheeled (m behind the end line)")
             p.add_argument("--twin-y", type=float, default=0.05, help="--twin: m left of the centre line")
             p.add_argument("--twin-yaw-deg", type=float, default=-8.0, help="--twin: turned (deg, + = left)")
+            p.add_argument("--nudge", action="store_true", help="(pp6, opt-in) drive the last few cm / deg into the spot "
+                           "itself: measure, nudge, re-measure (roplay.rally.table_nudge; refuses past 10 cm / 5 deg)")
+            p.add_argument("--nudge-rounds", type=int, default=3, help="--nudge: nudges at most")
+            p.add_argument("--twin-twist-gain", type=float, default=1.22, help="--twin --nudge: the base drives this x "
+                           "the command (12-15: the vendor move overshot 22 %%)")
         p.add_argument("--twin", action="store_true", help="rehearse on the twin (Mac): no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
         if name == "sensors":

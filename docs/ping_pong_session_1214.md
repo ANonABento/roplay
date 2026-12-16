@@ -238,3 +238,30 @@ this; the password is never printed or written down). Do O1-O4 once, before S3 o
 | O5 | reboot test (**your OK**; also puts a newly written gripper force in force) | `security find-generic-password -a agi -s roplay-thor-sudo -w \| $TH 'sudo -S -p "" reboot'`; when ssh answers: `scripts/console.sh status` | without anyone starting it: the console up under `roplay-console`, gate START; Edge-LLM loading; then the session start's S2-S5 | console down: `$TH 'systemctl --user status roplay-console; tail -20 /data/roplay/console.log'`, start it by hand (`scripts/console.sh up`) and carry on | 5 min + Edge-LLM ~10 min |
 | O6 | preflight | `.venv/bin/python scripts/preflight.py --pingpong` | `0 FAIL` in ~15 s (two ssh reads + one GDK read; `--no-gdk` skips the GDK) | each FAIL line names its fix | 1 min |
 
+
+### pp6-nudge: setup drives the last few cm into its spot itself (no hand pushing)
+
+`python scripts/play_rally_robot.py setup --nudge` measures (2 setup readings averaged: single ones wander 2-5 cm),
+nudges by what setup says, measures again, at most 3 nudges (`--nudge-rounds`), then says "good spot" or why not, and
+runs the normal setup. The nudge (`roplay/runtime/navigation/nudge.py`, the loop in `roplay/rally/table_nudge.py`):
+- the vendor's **plain** velocity mode (0), our own loop closed on **odometry** (the map pose isn't needed), at
+  **0.027 m/s** = 2 cm / 0.75 s (one LiDAR sweep + one tick + the 12-15 wheels-still time 0.60 s, counted as if it
+  didn't brake at all); the turn capped so no checked point, the paddle included, moves faster than that;
+- at most **10 cm and 5 deg** per nudge (more: refused, "drive.py move, or roll me");
+- **before it moves**: the base outline, every collision part of the posed body and the paddle's box (the arm's FK,
+  `paddle_out_m` 0.116) swept over every pose the motion can take, plus 22 % / 2 cm of overshoot; refused if any comes
+  within **5 cm** of the table (from the floor up to its top, setup's fit);
+- **while it moves**: our LiDAR watch on every sweep, anything with 8+ points within **14 cm** of the footprint at any
+  pose still ahead holds it (a leg beside the base, not only in its path), the table's own points left out (its fit
+  grown by 7 cm) only for this checked motion; held 5 s = blocked; the gate (PAUSE holds, STOP ends), the dead-man, the
+  stop word; commanded but no progress for 1.5 s = blocked and said (a deadband, or the vendor's own check).
+Twin: `setup --twin --nudge --twin-standoff 0.82 --twin-y 0.26 --twin-yaw-deg -3` (fake vendor base, ray-cast table,
+the base driving 1.22 x the command): good spot after 1 nudge, 3 mm off the target.
+
+| # | step | command | pass line | if it fails | time |
+|---|---|---|---|---|---|
+| N0 | refusal, no motion | robot ~20 cm off the spot: `python scripts/play_rally_robot.py setup --nudge` | "more than a nudge" said, `nudge` line FAIL, **the wheels never move** | the wheels move: e-stop, stop all nudging | 1 min |
+| N1 | **first nudge, the user watching, e-stop in hand** | robot 4-8 cm / <= 3 deg off (the vendor `drive.py move` or by hand), the paddle held as for play, console page open, START: `python scripts/play_rally_robot.py setup --nudge --nudge-rounds 1` | `summary.json` `nudge[0].nudge`: status `done`, mode `plain` (no "plain velocity mode refused" event), `moved` within 5 mm / 0.3 deg of the plan, `max_speed` <= 0.035 m/s (0.027 x the twist gain); the base visibly creeps | `didn't move`: the base has a deadband under 0.027 m/s: note it, **don't raise the speed** (that needs a new stop measurement: your call); mode `smart`: plain mode refused, the smart one stops short near the table: stop, ask AgiBot about mode 0; anything touches: e-stop, stop | 3 min |
+| N2 | stop and pause | during an N1-type nudge: PAUSE on the console mid-way, then RESUME; next one: STOP mid-way | PAUSE: the base stops, RESUME finishes `done`; STOP: `stopped`, the wheels still within ~0.6 s, rolled <= 2 cm after the press (`moved` vs where it was) | rolled > 2 cm: the stop time is longer than 12-15's 0.60 s: stop nudging (NUDGE_SPEED comes from it) | 3 min |
+| N3 | a person steps in | during a nudge, someone puts a leg ~10 cm beside the base (not in its path), takes it away after 2 s; then again and stays | first: a `held at ...` event, then `clear again`, `done`; second: `blocked` ("something stayed beside my path") after 5 s | not held: stop all nudging, record `watch_rec.py` with the leg there (the LiDAR points) | 3 min |
+| N4 | the closed loop | robot ~8 cm / 4 deg off: `python scripts/play_rally_robot.py setup --nudge` | "good spot" in <= 2 nudges, then the normal setup ALL PASS; a tape check of the spot within 3 cm | rounds run out: read `nudge[].spread` (the readings' wander): > 5 cm is the sensing (pp6-sensing), not the nudge | 5 min |
