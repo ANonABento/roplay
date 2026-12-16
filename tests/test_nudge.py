@@ -131,6 +131,19 @@ def test_someone_staying_in_the_ring_blocks_it_after_the_hold():
         d.close()
 
 
+def test_the_lidar_going_silent_mid_nudge_holds_then_blocks():
+    """Plain mode has no vendor obstacle stop: no sweep at all is a hold (fail closed), never a clear path."""
+    d, w, _ = _world()
+    try:
+        _at(w, 0.8, lambda: setattr(d.guard, "scans", lambda: []))
+        r = nd.drive_nudge(d, _base_plan((0.08, 0.0, 0.0)), threading.Event())
+        assert r.status == "blocked" and "no LiDAR sweep" in r.why, r
+        assert any("no LiDAR sweep" in e for e in r.events)
+        assert math.hypot(*r.moved[:2]) < 0.08
+    finally:
+        d.close()
+
+
 def test_the_tables_own_points_are_left_out_only_for_the_checked_motion():
     # the table's legs / apron 10 cm ahead of the front: inside the ring; a sideways nudge along it
     table = Box(0.40 + 0.10 + 0.30, 0.0, 0.30, 0.76, 0.7)

@@ -238,12 +238,20 @@ class NudgeWatch:
         self.d, self.keepout = driver, keepout
         self.last_n = 0
         self.last_near: Optional[float] = None
+        self.blind = False  # the last check had no LiDAR sweep at all
 
     def check(self, o0: Pose, cur_rel: Pose, goal_rel: Pose, direction: Tuple[float, float], speed: float) -> bool:
-        """True: something (not the keepout) is in the ring ahead. cur_rel / goal_rel: start frame."""
+        """True: something (not the keepout) is in the ring ahead, or no LiDAR sweep came (plain mode has no vendor
+        obstacle stop: this watch is the only one, so a blind check holds -- fail closed). cur_rel / goal_rel: start
+        frame."""
         g = self.d.guard
         t0 = time.perf_counter()
-        obst = g.watch.obstacles(g.scans() or [])
+        sc = g.scans()
+        self.blind = not sc
+        if self.blind:
+            self.last_n, self.last_near = 0, None
+            return True
+        obst = g.watch.obstacles(sc)
         if g.floor is not None:
             fl = g.floor.obstacles(direction, speed)
             if fl is not None and len(fl):
@@ -411,8 +419,8 @@ def _loop(d, plan: NudgePlan, cancel: threading.Event, link, mode: str) -> Nudge
                 if watch.check(o0, cur, goal_rel, direction, max(v_now, NUDGE_SPEED)):
                     if held_since is None:
                         res.stop_ms = (time.perf_counter() - t_seen) * 1e3
-                        res.events.append(f"held at {now - t0:.2f} s: {watch.last_n} points "
-                                          f"{(watch.last_near or 0.0):.2f} m away")
+                        res.events.append(f"held at {now - t0:.2f} s: " + ("no LiDAR sweep" if watch.blind else
+                                          f"{watch.last_n} points {(watch.last_near or 0.0):.2f} m away"))
                         held_since = now
                 elif held_since is not None:
                     res.held_s += now - held_since
@@ -426,8 +434,9 @@ def _loop(d, plan: NudgePlan, cancel: threading.Event, link, mode: str) -> Nudge
                 t_progress = now
                 if now - held_since >= HOLD_S:
                     res.held_s += now - held_since
-                    return finish("blocked", f"something stayed beside my path ({watch.last_n} points, "
-                                             f"{(watch.last_near or 0.0):.2f} m away) for {HOLD_S:.0f} s")
+                    return finish("blocked", (f"no LiDAR sweep for {HOLD_S:.0f} s: I can't watch my path" if watch.blind
+                                              else f"something stayed beside my path ({watch.last_n} points, "
+                                                   f"{(watch.last_near or 0.0):.2f} m away) for {HOLD_S:.0f} s"))
                 continue
             # progress: the distance left plus the turn left (as metres at r_eq) must shrink while we command it
             prog = left + r_eq * abs(lyaw)
