@@ -125,6 +125,8 @@ class RallyTwin:
                 "paddle_grip": mount.get("grip", "handle")})
             if mount.get("handle_box"):  # run 8: the measured handle (twin-only; the profile file is not written)
                 self.cfg = self.cfg.model_copy(update={"paddle_handle_box_m": tuple(float(v) for v in mount["handle_box"])})
+            if mount.get("paddle_out"):  # pp6: a grip that holds the handle elsewhere (the crosswise grip; twin-only)
+                self.cfg = self.cfg.model_copy(update={"paddle_out_m": float(mount["paddle_out"])})
         # the robot walks up to the table with its arms in the travel tuck (as on the floor), so
         # nothing starts over the table; the rally takes the right arm from there
         from roplay.sim.view import TRAVEL
