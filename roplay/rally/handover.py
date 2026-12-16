@@ -36,11 +36,12 @@ from roplay.rally import mount as mnt
 
 # --- the offer -------------------------------------------------------------------------------------------------
 # The blade centre relative to the rally arm's shoulder joint (base frame: x forward, y left, z up), the side sign
-# taken from the arm: out = away from the body's middle. Twin (12-15, rally_stand, the G2 model): the shoulder sits
-# 1.34 m over the floor; 0.25 m under it puts the blade at ~1.09 m (a standing adult's chest is 1.1-1.3 m), 0.30 m
+# taken from the arm: out = away from the body's middle. Twin (12-15, rally_stand, the G2 model): the shoulder joint sits
+# 1.34 m up in the base frame; 0.25 m under it puts the blade at ~1.09 m (a standing adult's chest: ~1.1-1.3 m), 0.30 m
 # forward and 0.30 m out keeps the paddle clear of the torso (the IK's 1 cm body gap) and of the table (the rally
-# gate's 12 cm: it's ~0.37 m over the table top at the end line), and the arm well inside its reach (~0.45 m from
-# the shoulder of the ~0.6 m arm). tests/test_rally_handover.py checks the pose solves and passes the gate.
+# gate's 12 cm: it's ~0.37 m over the table top at the end line), ~0.49 m from the shoulder, inside the arm's reach
+# (the IK solves it with no limit or body-gap problem). tests/test_rally_handover.py: it solves; the twin take: the
+# rally gate passes it and the guarded route reaches it from the travel tuck.
 OFFER_FWD_M = 0.30
 OFFER_OUT_M = 0.30
 OFFER_DOWN_M = 0.25
