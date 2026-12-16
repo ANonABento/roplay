@@ -194,7 +194,8 @@ def test_a_block_by_a_low_box_is_said_as_such_and_asks_the_person():
     assert line == f"I stopped on the way to the shelf: something low stayed in the way. {BLOCKED_ASK}"
     assert BLOCKED_ASK not in stopped_line("the shelf", types.SimpleNamespace(status="stopped", why="cancelled"))
     assert stopped_line("the shelf", types.SimpleNamespace(status="refused", why="no LiDAR")) == \
-        "I couldn't set off to the shelf: no LiDAR."  # (never "stopped on the way" when it never set off)
+        "I couldn't set off to the shelf: I can't watch for obstacles right now."  # (never "stopped on the way" when
+    #   it never set off; nav5: the reason in plain words, spoken.plain)
 
 
 def test_real_nav_names_a_low_block_when_the_floor_watch_held_it():
