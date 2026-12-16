@@ -173,7 +173,7 @@ def test_delayed_robot_shifts_commands_and_flushes():
 def test_table_step_dry_run_on_the_twin(tmp_path, monkeypatch):
     """scripts/rally_r1_kit.py table --twin: rendered stereo, the published table recovered, every line passes."""
     monkeypatch.setenv("ROPLAY_DATA", str(tmp_path))
-    os.environ.setdefault("MUJOCO_GL", "egl")
+    monkeypatch.setenv("MUJOCO_GL", os.environ.get("MUJOCO_GL", "egl"))  # (restored after: it leaked into later tests' subprocesses -- review nav4)
     sys.path.insert(0, str(ROOT / "scripts"))
     import play_rally_robot
     import rally_r1_kit
