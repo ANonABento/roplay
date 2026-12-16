@@ -492,3 +492,21 @@ def test_the_voice_lane_drives_with_the_floor_watch_too(monkeypatch):
     finally:
         d.close()
         w.close()
+
+
+def test_a_stop_while_waiting_for_the_way_to_clear_is_a_stop_not_blocked(made):
+    """Review nav4 (dogfood): "stop" while go_to waited for a box to clear ended "blocked: something stayed in the
+    way" -- and a blocked end line now asks "Should I wait, or go around?", wrong after a STOP."""
+    d, w, g = made()
+    w.obstacles.append(Box(1.4, 0.0))
+    cancel = threading.Event()
+    out = {}
+    th = threading.Thread(target=lambda: out.setdefault("r", d.go_to((2.5, 0.0, 0.0), cancel)))
+    th.start()
+    t0 = time.monotonic()
+    while not any("our LiDAR watch" in e for e in list(d.events)) and time.monotonic() - t0 < 20:
+        time.sleep(0.01)
+    cancel.set()
+    th.join(20)
+    r = out["r"]
+    assert r.status == "stopped" and r.why == "cancelled", (r.status, r.why)

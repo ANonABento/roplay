@@ -35,7 +35,11 @@ KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than 
 
 
 def stopped_line(where: str, r, to: str = "to ") -> str:
-    """A drive's end short of its goal, said: why; and when it was blocked, what's in the way and a question."""
+    """A drive's end short of its goal, said: why; and when it was blocked, what's in the way and a question. A drive
+    refused before the wheels turned is said as that (review nav4 dogfood: "I stopped on the way" after a refusal
+    sounded as if it had driven)."""
+    if getattr(r, "status", "") == "refused":
+        return f"I couldn't set off {to}{where}: {r.why}."
     line = f"I stopped on the way {to}{where}: {r.why}."
     return f"{line} {BLOCKED_ASK}" if getattr(r, "status", "") == "blocked" else line
 

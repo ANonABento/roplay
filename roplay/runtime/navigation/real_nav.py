@@ -717,6 +717,12 @@ class RealNavDriver:
                     if hit is not None:
                         stop_now(f"our LiDAR watch: something {hit:.2f} m ahead", "blocked", t_seen, tid)
                         if resends >= WATCH_RESENDS or not self._wait_clear(goal, cancel):
+                            if cancel.is_set() or (g := self._gate_closed()):
+                                # review nav4: a stop word / STOP / PAUSE while waiting for the way to clear is a stop,
+                                # not "blocked" (a blocked end line asks the person "wait, or go around?")
+                                res.status, res.why = "stopped", ("cancelled" if cancel.is_set() else f"{g[0]}: {g[1]}")
+                                res.pose = self.poses.pose()
+                                return res
                             res.status = "blocked"
                             res.why = f"{self.guard.what()} stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
                             return res
