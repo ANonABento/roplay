@@ -123,6 +123,7 @@ def main():
     ap.add_argument("--mount", type=float, nargs=3, default=None, metavar=("TILT", "TWIST", "OFFSET"),
                     help="run 6: paddle mount (deg, deg, m), rigid paddle model")
     ap.add_argument("--paddle-grip", default="handle", choices=["handle", "in_hand", "sleeve", "tube"], help="run 7: how the fingers hold the paddle")
+    ap.add_argument("--paddle-out", type=float, default=None, help="pp6, with --mount: blade centre past the TCP, m (default: the profile's)")
     ap.add_argument("--handle", default="profile", choices=["profile", "measured"], help="run 8: the profile's handle box or the measured one")
     ap.add_argument("--hold-frac", type=float, default=None, help="run 8 (grip-aware ready pose): keep the paddle's gravity torque about every "
                     "friction axis of the grip (roplay.rally.grip_slip.static_hold) under this share of its capacity, in the library seed and the pick")
@@ -146,6 +147,8 @@ def main():
         from roplay.rally.mount import MEASURED_HANDLE_M
 
         mount["handle_box"] = MEASURED_HANDLE_M
+    if mount and a.paddle_out:  # pp6: the crosswise grip holds the handle nearer its end
+        mount["paddle_out"] = a.paddle_out
     tw = natural_twin(a.seed, a.cap, standoff=a.standoff, mount=mount, stance=not a.upright, kin_prior=not a.upright)
     tw.rally_spread = a.spread
     r = tw.rally
@@ -236,7 +239,7 @@ def main():
            "fails": {w: sum(1 for x in rows if not x["ok"] and x["why"] == w) for w in {x.get("why") for x in rows if not x["ok"]}},
            # run 6: each study stroke's contact (table frame) and backswing pose -> roplay.rally.split_step
            "split_names": list(names), "split_set": [{"p": x["p"], "x_pre": np.round(x["x_pre"], 5).tolist()} for x in good],
-           "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "upright": a.upright,
+           "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "paddle_out": a.paddle_out, "upright": a.upright,
            "hold_frac": a.hold_frac, "handle": a.handle, "grip_contact": a.grip_contact,
            "hold_at_pick": __import__("roplay.rally.grip_slip", fromlist=["static_hold"]).static_hold(
                tw.cfg, R, contact=a.grip_contact, mu_t=a.grip_mu_t),

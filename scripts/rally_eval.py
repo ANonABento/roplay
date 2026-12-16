@@ -195,6 +195,8 @@ def mount_arg(a):
         from roplay.rally.mount import MEASURED_HANDLE_M
 
         out["handle_box"] = MEASURED_HANDLE_M
+    if a.get("paddle_out"):  # pp6: blade centre past the TCP for this grip (the crosswise grip holds the handle nearer its end)
+        out["paddle_out"] = a["paddle_out"]
     return out
 
 
@@ -540,9 +542,15 @@ def one_seed_lowcap(args):
         if a.get("grip_slip"):  # run 7 option: the excess turns the paddle in the fingers; the twin plays on with it
             from roplay.rally.grip_slip import GripSlip
 
+            hold = {}
+            if a.get("grip_hold"):  # pp6: a hold calibrated to robot 1, at the vendor force (or a given squeeze)
+                from roplay.rally.grip_cal import squeeze_n
+
+                hold = {"hold": a["grip_hold"], "hold_mu": a.get("grip_hold_mu"),
+                        "squeeze": a.get("grip_squeeze") or squeeze_n(a.get("grip_force") or 0.85)}
             grip = GripSlip(tw, **({"mu_t": a["grip_mu_t"]} if a.get("grip_mu_t") else {}),
                             contact=a.get("grip_contact") or "pad", trace=bool(a.get("grip_trace")),
-                            start=a.get("grip_slip_from") or "start")
+                            start=a.get("grip_slip_from") or "start", **hold)
             tw.grip_slip = grip
         else:
             grip = GripLoadLog(tw)
@@ -903,6 +911,17 @@ def main():
     ap.add_argument("--grip-slip-from", default=None, choices=["start", "serve"], help="run 8, with --grip-slip: slip from the twin's "
                     "first tick (default, run 7: the walk-up to the ready pose included) or from the first ball (the paddle seated at the ready pose)")
     ap.add_argument("--grip-trace", default=None, help="run 8, with --grip-slip: save each seed's grip load trace here (offline friction sweeps)")
+    ap.add_argument("--paddle-out", type=float, default=None, help="pp6, with --mount: the blade centre this far past "
+                    "the TCP along the handle, m (default: the profile's paddle_out_m)")
+    ap.add_argument("--grip-hold", default=None, choices=["sleeve_now", "bare", "flatcaps", "lipcaps", "lock"],
+                    help="pp6 (12-16), with --grip-slip: a hold calibrated to robot 1 (roplay.rally.grip_cal): passive tip "
+                         "hinges about x, the pinch axis by this hold's friction / stop (default: run 8's grip_axes)")
+    ap.add_argument("--grip-force", type=float, default=None, help="pp6, with --grip-hold: vendor gripper force "
+                    "fraction (squeeze = x 30 N; default 0.85, 12-15)")
+    ap.add_argument("--grip-squeeze", type=float, default=None, help="pp6, with --grip-hold: squeeze in N (overrides "
+                    "--grip-force; e.g. 8 = the crept sleeve, grip_cal.SQUEEZE_CREPT_N)")
+    ap.add_argument("--grip-hold-mu", type=float, default=None, help="pp6, with --grip-hold: the pinch axis' friction "
+                    "coefficient (default: the hold's)")
     ap.add_argument("--grip-load", action="store_true", help="lowcap mode (run 6): the torque the gripper must hold on the paddle (roplay.rally.grip_load)")
     ap.add_argument("--record", default=None, help="lowcap mode (stroke learning): write every incoming ball's start state, commands and final plan here (roplay.rally.stroke_residual.Recorder)")
     ap.add_argument("--record-horizon", type=int, default=None, help="run 8, with --record: servo ticks kept after each launch (default 190)")

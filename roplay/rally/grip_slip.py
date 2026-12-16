@@ -170,7 +170,7 @@ class GripSlip(GripLoadLog):
     """GripLoadLog plus the relative rotation it implies (see the module doc). Read by RallyTwin._sync_paddle."""
 
     def __init__(self, tw, squeeze: float = N_SQUEEZE, mu_t=None, contact: str = "pad", trace: bool = False,
-                 start: str = "start"):
+                 start: str = "start", hold: str = None, hold_mu: float = None):
         super().__init__(tw)
         # run 8: "start" (run 7) = the paddle can slip from the twin's first tick (the walk-up from the travel tuck to
         # the ready pose included); "serve" = from the first ball launched (the paddle seated at the ready pose, as
@@ -178,7 +178,13 @@ class GripSlip(GripLoadLog):
         self.start = start
         self.squeeze, self.contact = squeeze, contact
         self.mu_t = default_mu_t(tw.cfg, contact) if mu_t is None else mu_t
-        self.axes = grip_axes(tw.cfg, squeeze, self.mu_t, contact)
+        self.hold = hold
+        if hold:  # pp6 (12-16): a hold calibrated to robot 1 (roplay.rally.grip_cal): passive tip hinges about x
+            from roplay.rally import grip_cal
+
+            self.axes = grip_cal.axes(hold, squeeze, hold_mu)
+        else:
+            self.axes = grip_axes(tw.cfg, squeeze, self.mu_t, contact)
         self.trace = {"t": [], "tau": [], "hit_t": [], "hit_L": []} if trace else None  # run 8: offline friction sweeps
         for ax in self.axes:
             ax["I"] = float(ax["a"] @ self.I_tcp() @ ax["a"])
@@ -226,7 +232,12 @@ class GripSlip(GripLoadLog):
     def _step(self, ax, tau, dt):
         a_need = -float(tau @ ax["a"])  # torque on the paddle if the grip gave nothing
         kind = "stop" if (ax["kind"] == "corner" and ax["seated"]) else ax["kind"]
-        bias = corner_bias(ax["phi0"] + ax["th"], ax["sec_w"], ax["sec_t"]) if kind == "corner" else 0.0
+        if kind == "corner":
+            bias = corner_bias(ax["phi0"] + ax["th"], ax["sec_w"], ax["sec_t"])
+        elif kind == "passive":  # pp6: a sprung passive joint (the tip hinges): spring toward 0, a stop at +-backlash
+            bias, kind = -ax["k"] * ax["th"], "stop"
+        else:
+            bias = 0.0
         cap, I = ax["cap"], ax["I"]
         drive = a_need + bias
         c = ax.get("centre", 0.0)
@@ -285,7 +296,7 @@ class GripSlip(GripLoadLog):
             "face_err_at_hit_deg": {"med": round(float(np.median(self.face_err)), 3) if self.face_err else None,
                                     "p90": round(float(np.percentile(self.face_err, 90)), 3) if self.face_err else None,
                                     "max": round(float(max(self.face_err)), 3) if self.face_err else None},
-            "contact": self.contact, "start": self.start, "backlash_deg": {ax["name"]: round(math.degrees(ax.get("backlash", 0.0)), 2) for ax in self.axes},
+            "contact": self.contact, "start": self.start, "hold": self.hold, "squeeze_N": round(self.squeeze, 2), "backlash_deg": {ax["name"]: round(math.degrees(ax.get("backlash", 0.0)), 2) for ax in self.axes},
             "assumed": {"squeeze_N": self.squeeze, "mu": MU, "mu_t_m": self.mu_t, "v_deg": V_DEG, "tip_line_m": TIP_LINE_M, "pad_m": L_PAD, "mu_tpu": MU_TPU,
                         "mu_t_tpu_m": MU_T_TPU, "backlash_deg": BACKLASH_DEG, "seat_deg": SEAT_DEG,
                         "reseat_s": RESEAT_S, "lost_deg": LOST_DEG}}
