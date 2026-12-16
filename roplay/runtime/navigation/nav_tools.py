@@ -1,4 +1,5 @@
-"""The voice tools for the base: go_to(place), follow(), remember_place(name), find(object, where) (navigation 3), stop (docs/research/navigation_plan_1212.md
+"""The voice tools for the base: go_to(place), follow(), remember_place(name), come_back(), find(object, where)
+(navigation 3), pass_me(object) (nav4: find + the pick), stop (docs/research/navigation_plan_1212.md
 §6). They run **off the turn**, like a gesture (charctl M0: the next turn never waits for a body job): the tool returns
 at once with a short receipt ("On my way to the drink shelf."), the drive runs on its own thread, and its end is said
 off the turn (`on_done`). While it runs, `job()` names it for the barge-in judge (BrainVoice.tool_running /
@@ -21,16 +22,18 @@ from roplay.orchestrator.tools import Arg, ToolSpec
 from roplay.runtime.navigation.places import PlaceMap, tidy
 from roplay.storage.schemas import Receipt
 
-NAV_TOOLS = ("go_to", "follow", "remember_place")
+NAV_TOOLS = ("go_to", "follow", "remember_place", "come_back")  # (come_back: nav4, "come back")
 FIND_TOOL = "find"  # navigation 3: offered only with a Finder ($ROPLAY_NAV_FIND=1), so the default catalog is unchanged
+PASS_TOOL = "pass_me"  # nav4: find + the pick's fetch / hand_over (find.pass_me); offered only with a Finder and a pick
+NO_BACK_LINE = "I don't know where to come back to yet."
 NO_FIND_LINE = "I can't search for things here: I have no eyes for it in this session."
 NO_FOLLOW_LINE = "I can't follow anyone yet: I have no way to keep track of you here."
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
 
 
-def nav_specs(places: PlaceMap, find: bool = False) -> Dict[str, ToolSpec]:
+def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False) -> Dict[str, ToolSpec]:
     """The specs to offer, the known places in go_to's description (an enum the model picks from, never coordinates).
-    `find`: the find tool too (navigation 3: a Finder on this driver)."""
+    `find`: the find tool too (navigation 3: a Finder on this driver); `pick` (with find): pass_me too."""
     known = ", ".join(places.names()) or "none yet"
     out = {
         "go_to": ToolSpec("go_to", f"Drive to a named place (known: {known}). It runs while you keep talking.",
@@ -39,14 +42,27 @@ def nav_specs(places: PlaceMap, find: bool = False) -> Dict[str, ToolSpec]:
         "remember_place": ToolSpec("remember_place", "Remember where you stand now as a named place.",
                                    (Arg("name", "text", "the place's name, e.g. drink shelf"),)),
     }
+    out["come_back"] = ToolSpec("come_back", "Drive back to where you set off from on your last trip (else home), e.g. "
+                                             "when the person says come back.", ())
     if find:
         out["find"] = ToolSpec(
             "find", "Find an object: from what you remember, by looking here and around, then at the places it was "
                     "last seen or usually is. It runs while you keep talking. If the person says where it is, call it "
                     "again with that place (it is remembered).",
             (Arg("object", "text", "what to find, e.g. soda can"),
-             Arg("where", "text", f"a known place to look first if the person said one ({known}), else empty")))
+             Arg("where", "text", f"a known place to look first if the person said one ({known}), else anywhere")))
+    #  (nav4: "anywhere", not empty: every arg is required, and a call written into the text with an empty one is
+    #  dropped by the speech rule -- dialects.valid_args; "anywhere" is no known place, so the search goes everywhere)
+    if find and pick:
+        out[PASS_TOOL] = ToolSpec(
+            PASS_TOOL, "Bring the person an object: find it, drive there, pick it up and hand it over. It runs while "
+                       "you keep talking.", (Arg("object", "text", "what to bring, e.g. soda can"),))
     return out
+
+
+def specs_for(tools) -> Dict[str, ToolSpec]:
+    """nav_specs for a NavTools (find with its Finder, pass_me with a Finder and a pick)."""
+    return nav_specs(tools.places, getattr(tools, "finder", None) is not None, getattr(tools, "pick", None) is not None)
 
 
 @dataclass
@@ -60,8 +76,11 @@ class NavJob:
 class NavTools:
     """go_to / follow / remember_place as off-turn jobs on one driver; `stop(why)` from the barge-in."""
 
-    def __init__(self, places: PlaceMap, driver, on_done: Callable[[str], None] = lambda line: None, finder=None):
+    def __init__(self, places: PlaceMap, driver, on_done: Callable[[str], None] = lambda line: None, finder=None,
+                 pick: Optional[Callable[[str, Dict[str, str]], Receipt]] = None):
         self.places, self.driver, self.on_done, self.finder = places, driver, on_done, finder
+        self.pick = pick  # nav4: the pick's toolbox call (fetch / hand_over) for pass_me; None: pass_me not offered
+        self.came_from: Optional[tuple] = None  # nav4: where the last trip set off from (come_back)
         self._job: Optional[NavJob] = None
         self._lock = threading.Lock()
         self.log: List[str] = []
@@ -105,6 +124,10 @@ class NavTools:
             return self.remember_place(args.get("name", ""))
         if name == FIND_TOOL:
             return self.find(args.get("object", ""), args.get("where", ""))
+        if name == "come_back":
+            return self.come_back()
+        if name == PASS_TOOL:
+            return self.pass_me(args.get("object", ""))
         return Receipt(tool=name, args=args, status="refused", say=f"I have no {name} tool.")
 
     def go_to(self, place: str) -> Receipt:
@@ -145,6 +168,44 @@ class NavTools:
         return Receipt(tool="find", args=args, status="done", say=f"Let me look for the {word}.",
                        data={"running": True})
 
+    def come_back(self) -> Receipt:
+        """Back to where the last trip (go_to / follow / find / pass_me) set off from, else the place called home."""
+        home = self.places.resolve("home")
+        goal = self.came_from or (tuple(home.pose) if home is not None else None)
+        if goal is None:
+            return Receipt(tool="come_back", status="refused", say=NO_BACK_LINE)
+        self._start("come_back", lambda cancel: self.driver.go_to(goal, cancel),
+                    lambda r: "I'm back." if r.status == "done" else f"I stopped on the way back: {r.why}.", trip=False)
+        return Receipt(tool="come_back", status="done", say="Coming back.", data={"running": True, "pose": list(goal)})
+
+    def pass_me(self, obj: str) -> Receipt:
+        """'Pass me the X': find it, go_to its place, then the pick's fetch and hand_over (find.pass_me); the end said
+        plainly whichever step stopped it."""
+        from roplay.runtime.navigation.find import pass_me
+
+        args = {"object": obj}
+        if self.finder is None or self.pick is None:
+            return Receipt(tool=PASS_TOOL, args=args, status="refused",
+                           say=NO_FIND_LINE if self.finder is None else "I can't pick things up in this session.")
+        word = tidy(obj)
+        if not word:
+            return Receipt(tool=PASS_TOOL, args=args, status="refused", say="What should I bring you?")
+
+        def run(cancel: threading.Event):
+            def call(name: str, a: Dict[str, str]):
+                if name != "go_to":
+                    return self.pick(name, a)
+                p = self.places.resolve(a.get("place", ""))
+                if p is None:
+                    return _Failed("refused", f"I don't know the {a.get('place')}")
+                kw = {"place": p} if getattr(self.driver, "takes_place", False) else {}
+                r = self.driver.go_to(p.pose, cancel, **kw)
+                return _Failed("done" if r.status == "done" else r.status, r.why)
+            return _PassResult(pass_me(self.finder, call, word, cancel))
+
+        self._start(f"{PASS_TOOL}:{word}", run, lambda r: r.line(word))
+        return Receipt(tool=PASS_TOOL, args=args, status="done", say=f"Let me get the {word}.", data={"running": True})
+
     def remember_place(self, name: str) -> Receipt:
         if self.job():
             return Receipt(tool="remember_place", args={"name": name}, status="refused",
@@ -158,7 +219,13 @@ class NavTools:
         return Receipt(tool="remember_place", args={"name": name}, status="done",
                        say=f"Got it: this is the {p.name}.", data={"pose": list(p.pose)})
 
-    def _start(self, name: str, run: Callable[[threading.Event], object], line: Callable[[object], str]) -> None:
+    def _start(self, name: str, run: Callable[[threading.Event], object], line: Callable[[object], str],
+               trip: bool = True) -> None:
+        if trip and not self.job():  # a trip from standing still: where come_back returns to (not a replaced job's)
+            try:
+                self.came_from = tuple(self.driver.pose())
+            except Exception:  # noqa: BLE001 -- not localised: come_back falls back to home
+                self.came_from = None
         self.stop(f"replaced by {name}")
         self.wait()
         cancel = threading.Event()
@@ -191,12 +258,49 @@ class _Failed:
     why: str
 
 
+@dataclass
+class _PassResult:
+    """pass_me's receipts (find's result first) as one job result, said plainly at the step that stopped it."""
+    steps: List[object]
+
+    @property
+    def status(self) -> str:
+        last = getattr(self.steps[-1], "status", "failed")
+        if len(self.steps) == 1:
+            return "failed" if last == "found" else last  # (found, but no place to drive to)
+        return "done" if len(self.steps) == 4 and last == "done" else last
+
+    @property
+    def why(self) -> str:
+        return getattr(self.steps[-1], "why", "") or getattr(self.steps[-1], "say", "")
+
+    def line(self, word: str) -> str:
+        f = self.steps[0]
+        if getattr(f, "status", "") == "stopped":
+            return ""
+        if getattr(f, "status", "") != "found":
+            return getattr(f, "say", "") or f"I couldn't find the {word}."
+        if len(self.steps) == 1:  # found, but nowhere it can drive to
+            return f"{f.say} I can't get there from here."
+        last, names = self.steps[-1], ["go_to", "fetch", "hand_over"]
+        step = names[len(self.steps) - 2]
+        if getattr(last, "status", "") == "done" and len(self.steps) == 4:
+            return f"Here's the {word}."
+        if getattr(last, "status", "") == "stopped":
+            return ""
+        why = (getattr(last, "why", "") or getattr(last, "say", "") or getattr(last, "status", "")).rstrip(".")
+        doing = {"go_to": f"on the way to the {f.place}", "fetch": f"picking up the {word}",
+                 "hand_over": f"handing you the {word}"}[step]
+        return f"I found the {word} at the {f.place}, but I stopped {doing}: {why}."
+
+
 class TwinDriver:
     """The twin's driver for NavTools: the kinematic base on a venue, in real time scaled by `speedup` (tests run it
     fast) so a stop word lands mid-drive. Follow runs against a scripted walker."""
 
-    def __init__(self, base, venue, walker=None, speedup: float = 1.0):
+    def __init__(self, base, venue, walker=None, speedup: float = 1.0, people=None):
         self.base, self.venue, self.walker, self.speedup = base, venue, walker, speedup
+        self.people = people  # t -> [(x, y)] standing in the twin (go_to's pedestrian guard), None: nobody
         # each cancel the drive loop took: {"seen": monotonic s when its tick read it, "v": m/s then,
         # "brake_s": twin s to a standstill from there} (the stop-latency bench reads these)
         self.stops: List[Dict[str, float]] = []
@@ -225,7 +329,8 @@ class TwinDriver:
     def go_to(self, goal, ev: threading.Event):
         from roplay.runtime.navigation.twin_drive import go_to
 
-        return go_to(self.base, self.venue, goal, cancel=self._cancel(ev))
+        kw = {"people": self.people} if self.people is not None else {}
+        return go_to(self.base, self.venue, goal, cancel=self._cancel(ev), **kw)
 
     def follow(self, ev: threading.Event):
         from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
