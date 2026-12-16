@@ -14,8 +14,9 @@ Plus, per Go live, the **arm** (twin / real) for a scenario that moves one.
 soda, plus the shelf drink; demo 2), `cleanup` (put what's named on the table in the bin; demo 1, the A4
 table job), `ping_pong` (call a zone, hold the paddle there; twin only until robot day clears the arm).
 
-**Personas (5 + 1):** `rookie`, `hothead`, `burnout`, `mateo` (warm, easygoing, Mexican accent with Spanish
-words mixed in; 12-12), `default` (neutral; the template). `synthetic` is kept for the voice tests and TTS
+**Personas (6 + 1):** `rookie`, `hothead`, `burnout`, `mateo` (warm, easygoing, Mexican accent with Spanish
+words mixed in; 12-12), `glagios` (a cool, dry, quietly unimpressed AI; synthetic's locked voice; 12-15),
+`default` (neutral; the template). `synthetic` is kept for the voice tests and TTS
 benches (`hidden: true`: the console doesn't list it). What a persona's voice does with its accent, words and
 sounds: `scripts/voice/tts_persona_bench.py <persona>` (a page of lines x TTS engines to listen to).
 
