@@ -1,0 +1,895 @@
+{
+ "cap_rad_s": 0.3,
+ "head_yaw_vel": 0.66,
+ "head_yaw_acc": 3.4,
+ "speeds": [
+  0.8,
+  1.0,
+  1.3
+ ],
+ "summary": {
+  "fixed": {
+   "in_view_pct": 96.4,
+   "view_losses": 8,
+   "never_back": 1,
+   "reacquire_s_median": 1.9,
+   "reacquire_s_max": 2.65,
+   "lost_runs": 1,
+   "runs": 18,
+   "min_gap": 0.235,
+   "min_gap_driving": 1.195
+  },
+  "cap": {
+   "in_view_pct": 98.8,
+   "view_losses": 5,
+   "never_back": 1,
+   "reacquire_s_median": 0.45,
+   "reacquire_s_max": 1.25,
+   "lost_runs": 1,
+   "runs": 18,
+   "min_gap": 0.141,
+   "min_gap_driving": 1.183
+  },
+  "natural": {
+   "in_view_pct": 99.1,
+   "view_losses": 4,
+   "never_back": 1,
+   "reacquire_s_median": 0.1,
+   "reacquire_s_max": 0.75,
+   "lost_runs": 1,
+   "runs": 18,
+   "min_gap": 0.141,
+   "min_gap_driving": 1.183
+  },
+  "ideal": {
+   "in_view_pct": 99.3,
+   "view_losses": 2,
+   "never_back": 1,
+   "reacquire_s_median": 0.1,
+   "reacquire_s_max": 0.1,
+   "lost_runs": 1,
+   "runs": 18,
+   "min_gap": 0.141,
+   "min_gap_driving": 1.183
+  }
+ },
+ "rows": [
+  {
+   "scenario": "turn",
+   "speed": 0.8,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 0.8,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 0.8,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 0.8,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 0.8,
+   "mode": "fixed",
+   "in_view_pct": 80.8,
+   "reacquire_s": [
+    2.25,
+    1.6
+   ],
+   "lost": 0,
+   "min_gap": 0.235,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 0.8,
+   "mode": "cap",
+   "in_view_pct": 93.8,
+   "reacquire_s": [
+    1.25
+   ],
+   "lost": 0,
+   "min_gap": 0.141,
+   "min_gap_driving": 1.27,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 0.8,
+   "mode": "natural",
+   "in_view_pct": 96.2,
+   "reacquire_s": [
+    0.75
+   ],
+   "lost": 0,
+   "min_gap": 0.141,
+   "min_gap_driving": 1.27,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 0.8,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 0.141,
+   "min_gap_driving": 1.27,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 0.8,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 0.8,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 0.8,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 0.8,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 0.8,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 0.8,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 0.8,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 0.8,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 0.8,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 0.8,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 0.8,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 0.8,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 0.8,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 0.8,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 0.8,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 0.8,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.0,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.0,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.0,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.0,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.0,
+   "mode": "fixed",
+   "in_view_pct": 86.8,
+   "reacquire_s": [
+    2.65
+   ],
+   "lost": 0,
+   "min_gap": 0.626,
+   "min_gap_driving": 1.251,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.0,
+   "mode": "cap",
+   "in_view_pct": 99.0,
+   "reacquire_s": [
+    0.2
+   ],
+   "lost": 0,
+   "min_gap": 0.177,
+   "min_gap_driving": 1.251,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.0,
+   "mode": "natural",
+   "in_view_pct": 99.8,
+   "reacquire_s": [
+    0.05
+   ],
+   "lost": 0,
+   "min_gap": 0.177,
+   "min_gap_driving": 1.251,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.0,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 0.177,
+   "min_gap_driving": 1.251,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.0,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.0,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.0,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.0,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.0,
+   "mode": "fixed",
+   "in_view_pct": 99.6,
+   "reacquire_s": [
+    0.1
+   ],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.0,
+   "mode": "cap",
+   "in_view_pct": 99.6,
+   "reacquire_s": [
+    0.1
+   ],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.0,
+   "mode": "natural",
+   "in_view_pct": 99.6,
+   "reacquire_s": [
+    0.1
+   ],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.0,
+   "mode": "ideal",
+   "in_view_pct": 99.6,
+   "reacquire_s": [
+    0.1
+   ],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.0,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.0,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.0,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.0,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.0,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.0,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.0,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.0,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.248,
+   "min_gap_driving": 1.248,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.3,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.3,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.3,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "turn",
+   "speed": 1.3,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.3,
+   "mode": "fixed",
+   "in_view_pct": 86.8,
+   "reacquire_s": [
+    2.65
+   ],
+   "lost": 0,
+   "min_gap": 0.694,
+   "min_gap_driving": 1.195,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.3,
+   "mode": "cap",
+   "in_view_pct": 97.8,
+   "reacquire_s": [
+    0.45
+   ],
+   "lost": 0,
+   "min_gap": 0.301,
+   "min_gap_driving": 1.183,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.3,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 0.301,
+   "min_gap_driving": 1.183,
+   "said": []
+  },
+  {
+   "scenario": "side_step",
+   "speed": 1.3,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 0.301,
+   "min_gap_driving": 1.183,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.3,
+   "mode": "fixed",
+   "in_view_pct": 91.4,
+   "reacquire_s": [
+    0.25,
+    1.9
+   ],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.3,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.3,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "loop_round",
+   "speed": 1.3,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.3,
+   "mode": "fixed",
+   "in_view_pct": 61.5,
+   "reacquire_s": [
+    null
+   ],
+   "lost": 1,
+   "min_gap": 1.499,
+   "min_gap_driving": 1.623,
+   "said": [
+    "I lost you, so I'll wait here."
+   ]
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.3,
+   "mode": "cap",
+   "in_view_pct": 61.5,
+   "reacquire_s": [
+    null
+   ],
+   "lost": 1,
+   "min_gap": 1.499,
+   "min_gap_driving": 1.623,
+   "said": [
+    "I lost you, so I'll wait here."
+   ]
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.3,
+   "mode": "natural",
+   "in_view_pct": 61.5,
+   "reacquire_s": [
+    null
+   ],
+   "lost": 1,
+   "min_gap": 1.499,
+   "min_gap_driving": 1.623,
+   "said": [
+    "I lost you, so I'll wait here."
+   ]
+  },
+  {
+   "scenario": "pillar_turn",
+   "speed": 1.3,
+   "mode": "ideal",
+   "in_view_pct": 61.5,
+   "reacquire_s": [
+    null
+   ],
+   "lost": 1,
+   "min_gap": 1.499,
+   "min_gap_driving": 1.623,
+   "said": [
+    "I lost you, so I'll wait here."
+   ]
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.3,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.3,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.3,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "stop_go",
+   "speed": 1.3,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.249,
+   "min_gap_driving": 1.249,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.3,
+   "mode": "fixed",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.3,
+   "mode": "cap",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.3,
+   "mode": "natural",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  },
+  {
+   "scenario": "crossing",
+   "speed": 1.3,
+   "mode": "ideal",
+   "in_view_pct": 100.0,
+   "reacquire_s": [],
+   "lost": 0,
+   "min_gap": 1.25,
+   "min_gap_driving": 1.25,
+   "said": []
+  }
+ ],
+ "wall_s": 0.2
+}

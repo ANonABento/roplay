@@ -28,14 +28,10 @@ import numpy as np
 from scipy import ndimage
 
 from roplay.runtime.navigation.base_limits import TRACK_GATE
-from roplay.runtime.navigation.follow import HEAD_YAW_MAX, PersonTrack
+from roplay.runtime.navigation.follow import COAST_S, GATE0, HEAD_YAW_MAX, WALK_MAX, PersonTrack  # noqa: F401
 from roplay.runtime.navigation.places import Pose, wrap
 
-COAST_S = 0.5  # s: unseen this long, the track stops moving on its last speed and holds where it got to (a person
-#                hidden by someone crossing is ~0.4 s behind them at 1.2 m/s; past that the speed is a guess)
-GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus the head's detection scatter (twin:
-#              people_seen's spread on a still person is ~2-4 cm; a walk at WALK_MAX covers 0.15 m per frame)
-WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
+# COAST_S, GATE0, WALK_MAX: follow.py's (one set for both tracks since nav4; re-exported here)
 TORSO_BAND = (0.80, 1.40)  # m over the floor: hips to chest (twin_walker FRAC hip 0.53 .. shoulder 0.82 x 1.75 m)
 LIDAR_CELL = 0.05  # m, floor grid for torso clumps
 LIDAR_MIN_PTS = 6  # points in a torso clump (a Mid-360 sweep puts ~30-100 on a torso at 2 m in the twin)
