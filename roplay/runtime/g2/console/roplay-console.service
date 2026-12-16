@@ -1,0 +1,31 @@
+# The operator console (127.0.0.1:8790) as a systemd *user* unit, like roplay-edgellm.service (12-16: after the 12-15
+# reboot nobody restarted it). Starts at boot (needs `loginctl enable-linger agi`, already on: Edge-LLM came back),
+# restarts it if it crashes, and comes up with the motion gate in START (closed): a reboot no longer leaves the gate
+# file missing (= OPEN) until someone starts the console. Runs the code in ~/roplay_git (deploy = push + pull, then
+# `scripts/console.sh up` restarts it on the new code). Install / test / remove (on the Thor, no sudo):
+#   bash ~/roplay_git/roplay/runtime/g2/console/console.sh install     # copy, daemon-reload, enable, (re)start
+#   bash ~/roplay_git/roplay/runtime/g2/console/console.sh service-test
+#   bash ~/roplay_git/roplay/runtime/g2/console/console.sh uninstall   # back to hand starts (scripts/console.sh up)
+# Extra settings (ROPLAY_START_POSE=..., ROPLAY_SKILL_CMD=...) go in ~/.config/roplay/console.env, one per line.
+[Unit]
+Description=roplay operator console (127.0.0.1:8790)
+RequiresMountsFor=/data
+
+[Service]
+Type=simple
+WorkingDirectory=%h/roplay_git
+Environment=ROPLAY_DATA=/data/roplay
+EnvironmentFile=-%h/.config/roplay/console.env
+ExecStart=/bin/bash %h/roplay_git/roplay/runtime/g2/console/console.sh serve
+# console.sh appends the server's output to $ROPLAY_DATA/console.log, as a hand start does
+# nice 5 like a hand start: motion and the vendor stack get the CPU first
+Nice=5
+# a stop / restart ends the server only, as console.sh's pkill always did: the voice loop, the robot feed and any
+# motion script it started keep running (a restart must never kill a moving arm's streamer mid-move)
+KillMode=process
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

@@ -2,6 +2,7 @@
 # From the laptop: bring up the operator console on the Thor and open it.
 #   scripts/console.sh            # (re)start it on the Thor, open the ssh tunnel if needed, open the page
 #   scripts/console.sh stop | status | log | beater   (beater: (re)start only the heartbeat helper)
+#   scripts/console.sh install | uninstall | service-test [--crash]   # the Thor's boot service roplay-console (12-16)
 # NO_OPEN=1 skips opening the browser. The Thor side is roplay/runtime/g2/console/console.sh; it runs
 # the code already in $ROPLAY_THOR_ROOT there (default ~/roplay_git, the git checkout: update it with
 # `git push` to the Thor's bare repo + `git -C ~/roplay_git pull --ff-only`; this doesn't copy code over.
@@ -53,5 +54,8 @@ case "${1:-up}" in
     curl -s -o /dev/null --max-time 2 "$URL" && echo "tunnel: $URL answers" || echo "tunnel: no answer on $URL"
     { [ -f "$BPID" ] && kill -0 "$(cat "$BPID")" 2>/dev/null && echo "heartbeat helper: pid $(cat "$BPID"); $(tail -n 1 "$BLOG")"; } || echo "heartbeat helper: not running" ;;
   log) ssh "${K[@]}" "$T" "tail -n 50 -f /data/roplay/console.log" ;;
-  *) sed -n 2,6p "$0"; exit 2 ;;
+  # the boot service (roplay/runtime/g2/console/roplay-console.service): once installed, `up` restarts the console
+  # through it (so it loads the deployed code); after a Thor reboot the console is already up, the gate in START
+  install|uninstall|service-test) ssh "${K[@]}" "$T" "$R $*" ;;
+  *) sed -n 2,7p "$0"; exit 2 ;;
 esac
