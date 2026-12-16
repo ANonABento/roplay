@@ -44,6 +44,8 @@ COSTMAP_RANGE = 4.0  # m: LiDAR points carved / stamped this far (the Mid-360's 
 DECAY_S = 15.0  # s a hit stays without being seen again (out of view): a 3 m detour round it at our 0.3 m/s ceiling + 5 s
 MARK_S = 30.0  # s a blocker mark (the drive held by something the sensors may not keep: low, or gone out of view) lasts
 MARK_R = 0.30  # m: a mark's radius (the watch's quantile distance is the blocker's near face: a 21 cm box + 5 cm)
+HIT_MIN = 2  # sweeps in a row a LiDAR cell must be hit to count (a single range-noise speck at a jamb, sigma 2 cm, would
+#              shut a 0.8 m door: twin nav5); a carving ray resets the count
 PERSON_CLEAR_R = 0.45  # m round the followed person's estimate kept free: a body ~0.5 m across with its arms (person_
 #                        tracker.LIDAR_MAX_WIDE 0.8 / 2) + the track's scatter (~2-4 cm) -- else they block their own path
 
@@ -75,6 +77,7 @@ class LiveCostmap:
         self.x0, self.y0 = centre[0] - n * res / 2, centre[1] - n * res / 2
         self.lidar = np.full(self.shape, -np.inf, np.float64)  # time of the last hit per cell, -inf: none
         self.floor = np.full(self.shape, -np.inf, np.float64)
+        self.hits = np.zeros(self.shape, np.uint8)  # LiDAR hits in a row (HIT_MIN)
         self.seen = np.zeros(self.shape, bool)  # a ray (or the floor view) passed this cell at least once
         self.marks: List[Tuple[float, float, float, float]] = []  # (x, y, r, until)
         self.static: Optional[StaticLayer] = None
@@ -132,9 +135,9 @@ class LiveCostmap:
         if di == 0 and dj == 0:
             return False
         with self.lock:
-            for name in ("lidar", "floor", "seen"):
+            for name in ("lidar", "floor", "seen", "hits"):
                 a = getattr(self, name)
-                b = np.full_like(a, -np.inf if a.dtype != bool else False)
+                b = np.full_like(a, -np.inf if a.dtype == np.float64 else 0)
                 si0, si1 = max(0, di), min(n, n + di)
                 sj0, sj1 = max(0, dj), min(n, n + dj)
                 if si0 < si1 and sj0 < sj1:
@@ -181,8 +184,11 @@ class LiveCostmap:
         hits = self._flat(self.cell(to_map(pts, pose))) if len(pts) else np.zeros(0, np.int64)
         with self.lock:
             self.lidar.reshape(-1)[free] = -np.inf
+            self.hits.reshape(-1)[free] = 0
             self.seen.reshape(-1)[free] = True
-            self.lidar.reshape(-1)[hits] = t
+            h = self.hits.reshape(-1)
+            h[hits] = np.minimum(h[hits].astype(np.int32) + 1, 255).astype(np.uint8)
+            self.lidar.reshape(-1)[hits[h[hits] >= HIT_MIN]] = t
 
     def add_floor(self, t: float, pose: Pose, pts_base: np.ndarray, view: Tuple[float, float, float]) -> None:
         """The head depth's low obstacle points (base frame xy) and the floor area it looked at (`view`: near x, far

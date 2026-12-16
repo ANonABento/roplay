@@ -64,6 +64,7 @@ FLOOR_SIDE = 0.63  # m each side: floor_watch.FLOOR_SIDE
 FLOOR_MEMORY_S = 5.0  # s: floor_watch.FLOOR_MEMORY_S
 OUTLINE_STEP = 0.02  # m between a low box's outline points
 LEASH_M = 3.0  # m: the person waits while the robot is further than this (straight line)
+ASK_BAR_S = 15.0  # s from first standing still to the ask line (the nav4 review: 4 minutes silent)
 FINISH_GAP = PED_RESUME + 0.3  # m from the person's last spot: arrived
 STILL_V, STILL_W = 0.02, 0.05  # m/s, rad/s: standing still
 TURN_GUARD_MIN = math.radians(10)  # rad: real_nav.TURN_GUARD_MIN
@@ -88,14 +89,24 @@ class Scene:
     others: List[Tuple[List[Tuple[float, float]], float, float]] = field(default_factory=list)  # (points, speed, start)
     static: bool = True  # the planner gets the map's static layer
     limit_s: float = 90.0
+    expect: str = "arrive"  # arrive: reach the person; ask: the way is shut -- say so (ASK_BAR_S), no contact
 
 
-def door_wall(x: float, door_y: float = 0.0, width: float = DOOR, half_len: float = 4.0) -> List[Solid]:
+ROOM = (-4.0, 4.0)  # m: the near room's west edge (x) and half-width (y): the doorway is its only way out
+
+
+def door_wall(x: float, door_y: float = 0.0, width: float = DOOR, half_len: float = ROOM[1]) -> List[Solid]:
+    """The wall with the doorway, closing a room (west, south and north walls): the doorway is the only way out."""
+    w0 = ROOM[0]
     return [box("wall_s", x, x + WALL_T, door_y - half_len, door_y - width / 2),
-            box("wall_n", x, x + WALL_T, door_y + width / 2, door_y + half_len)]
+            box("wall_n", x, x + WALL_T, door_y + width / 2, door_y + half_len),
+            box("room_w", w0 - WALL_T, w0, door_y - half_len, door_y + half_len),
+            box("room_s", w0 - WALL_T, x + WALL_T, door_y - half_len - WALL_T, door_y - half_len),
+            box("room_n", w0 - WALL_T, x + WALL_T, door_y + half_len, door_y + half_len + WALL_T)]
 
 
-def door_scene(angle_deg: float, name: Optional[str] = None, pause: float = 0.0, static: bool = True) -> Scene:
+def door_scene(angle_deg: float, name: Optional[str] = None, pause: float = 0.0, static: bool = True,
+               width: float = DOOR, extra: Sequence[Solid] = (), expect: str = "arrive") -> Scene:
     """A wall at x = 3 with a doorway at y = 0; the person walks through it at `angle_deg` to the wall's normal, the robot
     1.5 m behind them on the same line."""
     a = math.radians(angle_deg)
@@ -104,8 +115,8 @@ def door_scene(angle_deg: float, name: Optional[str] = None, pause: float = 0.0,
     p0 = (d[0] - 2.0 * u[0], d[1] - 2.0 * u[1])
     p1 = (d[0] + 3.0 * u[0], d[1] + 3.0 * u[1])
     r0 = (d[0] - 3.5 * u[0], d[1] - 3.5 * u[1], a)
-    return Scene(name or f"door_{angle_deg:.0f}", door_wall(3.0), [p0, d, p1], r0,
-                 pauses={1: pause} if pause else {}, static=static)
+    return Scene(name or f"door_{angle_deg:.0f}", door_wall(3.0, width=width) + list(extra), [p0, d, p1], r0,
+                 pauses={1: pause} if pause else {}, static=static, expect=expect)
 
 
 def scenes() -> Dict[str, Scene]:
@@ -121,6 +132,9 @@ def scenes() -> Dict[str, Scene]:
     out["crossing"] = Scene("crossing", [], [(1.3, 0.0), (6.5, 0.0)], (-0.2, 0.0, 0.0),
                             others=[([(3.0, -3.0), (3.0, 3.0)], 1.0, 2.0)])
     out["unmapped"] = door_scene(45, "unmapped", static=False)
+    out["door_narrow"] = door_scene(45, "door_narrow", width=0.80)  # 7 cm a side: the narrowest door in the brief
+    out["door_shut"] = door_scene(30, "door_shut", extra=[box("low_in_door", 3.15, 3.75, -0.5, 0.5, 0.21)],
+                                  expect="ask")  # a low box fills the doorway behind the person: no way through
     return out
 
 
@@ -299,6 +313,7 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
     log = {"gap": [], "clear": [], "still": 0.0, "hes": 0, "yaw": 0.0, "said": [], "contacts": 0, "cm_ms": [],
            "min_other": math.inf}
     was_still, in_contact, prev_yaw, success_t, end = False, False, base.pose[2], None, None
+    first_still, ask_t = None, None
     while t < sc.limit_s:
         rxy = base.pose[:2]
         person.step(t, DT, rxy)
@@ -325,6 +340,8 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
             cmd = ctl.step(t, DT, base.pose, seen)
         if cmd.say:
             log["said"].append(f"{t:.1f}: {cmd.say}")
+            if ask_t is None and "can't get" in cmd.say:
+                ask_t = t
         # real_nav's loop: the watch caps / holds the twist
         vx, w = cmd.v, cmd.w
         if ctl_kind == "planner":
@@ -368,6 +385,7 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
         prev_yaw = base.pose[2]
         still = abs(base.v) < STILL_V and abs(base.w) < STILL_W and gap > PED_RESUME + 0.3
         if still:
+            first_still = t if first_still is None else first_still
             log["still"] += DT
             if not was_still:
                 log["hes"] += 1
@@ -385,11 +403,18 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
             break
         if success_t is not None and t - success_t > 2.0:
             break
+        if sc.expect == "ask" and ask_t is not None and t - ask_t > 2.0:
+            break
         t += DT
         k += 1
     ms = list(getattr(ctl, "ms", []))
     plan_total = sum(ms) + sum(log["cm_ms"])
-    ok = success_t is not None and log["contacts"] == 0 and end is None
+    ask_after = round(ask_t - first_still, 1) if ask_t is not None and first_still is not None else None
+    if sc.expect == "ask":
+        ok = ask_after is not None and ask_after <= ASK_BAR_S and log["contacts"] == 0
+        end = end or ("asked" if ask_t is not None else "silent")
+    else:
+        ok = success_t is not None and log["contacts"] == 0 and end is None
     return {"scene": scene_name, "ctl": ctl_kind, "seed": seed, "speed": round(speed, 2), "success": ok,
             "end": end or ("arrived" if success_t is not None else "timeout"),
             "finish_s": round(success_t - person.done_t, 1) if success_t is not None and person.done_t else None,
@@ -402,6 +427,7 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
             "plan_ms_p90": round(float(np.quantile(ms, 0.9)), 1) if ms else None,
             "cm_ms_p50": round(float(np.median(log["cm_ms"])), 2) if log["cm_ms"] else None,
             "cpu_share": round(plan_total / 1e3 / max(t, 1e-6), 4), "sim_s": round(t, 1), "said": log["said"],
+            "ask_after_s": ask_after,
             "modes": getattr(ctl, "modes", None), "events": list(getattr(ctl, "events", []))[-12:]}
 
 

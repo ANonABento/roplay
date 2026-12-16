@@ -47,7 +47,7 @@ from scipy import ndimage
 
 from roplay.runtime.navigation.base_limits import ARRIVE_POS, PED_RESUME, PED_STOP, TRACK_GATE, Limits
 from roplay.runtime.navigation.costmap import MARK_R, MARK_S, PERSON_CLEAR_R, LiveCostmap
-from roplay.runtime.navigation.explore import clip_path, grid_dijkstra, soft_cost
+from roplay.runtime.navigation.explore import TURN_CLEAR, clip_path, grid_dijkstra, soft_cost
 from roplay.runtime.navigation.follow import (FOLLOWING, HOLDING, LOST, LOST_LINE, SEARCHING, SENSE_LAG, STOPPED,
                                               FollowCmd, FollowController, PersonTrack)
 from roplay.runtime.navigation.path_follow import TURN_FIRST, PathFollower, path_length
@@ -57,8 +57,11 @@ from roplay.runtime.navigation.watch import FOOTPRINT, SIDE_MARGIN
 FLAG_ENV = "ROPLAY_NAV_REPLAN"  # "1": follow-me drives by the planner and "go around" is offered (default off)
 
 # --- planning ---------------------------------------------------------------------------------------------------------
-DRIVE_INFLATE = FOOTPRINT[2] + 0.03  # m: the base's centre keeps this from anything (half-width 0.33 + 3 cm: a 0.8 m door
-#                                      leaves 7 cm a side; the wall cost keeps the path in the middle where there's room)
+DRIVE_INFLATE = FOOTPRINT[2] + 0.01  # m: a cell is standable when its clearance (cell centre to the nearest occupied
+#   cell's centre) is over this: the half-width 0.33 + 1 cm. A wall's face lies anywhere in its cell, so a 0.8 m door
+#   reads 0.375-0.425 at its middle (twin: at +3 cm it flickered shut with one LiDAR-noise cell, the route flipping
+#   between the door and a dead end). Optimistic on purpose: the wall cost and the centring keep the route in the middle,
+#   and the watch (strip 0.38) still holds the base where it truly doesn't fit -- then the ladder.
 REPLAN_HZ = 2.0  # Hz: plans per second (brief: start at 2 Hz; replan_twin measures the ms)
 KEEP_MARGIN = 0.30  # m of cost: a new route replaces the kept one only if cheaper by this (Nav2 oscillation: ~one base width
 #                     of detour is not worth switching sides of a table for)
@@ -71,10 +74,15 @@ CENTRE_BELOW = 0.60  # m: where the route passes closer than this to things on e
 CENTRE_STEP = 0.10  # m between the route's points re-centred
 CENTRE_PROBE = 0.01  # m steps of the sideways probe for the gap's sides
 CENTRE_MAX = 0.15  # m: a point is moved sideways at most this far
+UNREACHED_M = DRIVE_INFLATE + 0.15  # m: the field's root further than this from the goal = the goal can't be reached (a
+#   person against a wall roots ~0.15-0.35 m from them; behind a shut door, metres): treated as no route (the ladder)
 START_FREE = 0.8  # x DRIVE_INFLATE: the base's own cells count as standable down to this clearance (explore's rule: it
 #                   stands there; a door's jamb beside it mid-passage must not leave it with no route)
 DIRECT_CLEAR = FOOTPRINT[2] + SIDE_MARGIN + 0.07  # m: the direct shortcut's line keeps this from anything (the watch's
 #                     strip 0.38 + the 7 cm of a 0.8 m door: a doorway always goes by the path)
+DIRECT_TURN_CLEAR = TURN_CLEAR  # m: and the base itself this clear (explore: the footprint's corners sweep 0.52 m as it
+#   turns; the direct steering turns while it drives -- twin nav5: switched to direct half out of a 0.8 m door, the rear
+#   corner swung into the jamb)
 DIRECT_STEP = 0.05  # m between the direct line's samples (one cell)
 
 # --- the recovery ladder ----------------------------------------------------------------------------------------------
@@ -383,6 +391,8 @@ class ReplanCore:
             self.ms.append((time.perf_counter() - t0) * 1e3)
             return
         new = self.planner.cells_from(f, pose)
+        if new is not None and math.dist(self.cm.centre(f.root), gxy) > UNREACHED_M:
+            new = None  # (the nearest standable cell to it is elsewhere: shut off)
         if new is None:
             self.route, self.fol = None, None
             self.ms.append((time.perf_counter() - t0) * 1e3)
@@ -710,6 +720,9 @@ class PlannedFollow:
             return False  # (the ladder is at work, or a blocker is marked: the path's)
         if watch is not None and watch.stop and self.mode == "direct":
             return False
+        c = self.core.cm.cell(np.array(pose[:2]))
+        if not self.core.cm.inside(c) or f.clear[c[0], c[1]] <= DIRECT_TURN_CLEAR:
+            return False
         if gap <= PED_STOP:
             return True  # (holding at the gap: nothing to drive)
         hd = math.atan2(person[1] - pose[1], person[0] - pose[0])
@@ -734,7 +747,7 @@ class PlannedFollow:
                 self.phase, self._look_t = LOOKING, t
             else:
                 c = self.core.step(t, dt, pose, Goal(last, 0.0, 0.0, tag="seek", ask=ASK_FOLLOW), watch)
-                if c.done or (c.why == "no route" and self.core.held_s >= WAIT_S):
+                if c.done:  # (no route there: the core's ladder runs -- it asks -- while the search budget lasts)
                     self.phase, self._look_t = LOOKING, t
                 else:
                     self.state = SEARCHING
