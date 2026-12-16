@@ -113,6 +113,7 @@ class ObstacleWatch:
         self._seen = 0
         self._clear = 0
         self.stopped = False
+        self.last_extra: Optional[float] = None
 
     def obstacles(self, scans: Sequence[LidarScan]) -> np.ndarray:
         pts = [scan_to_base(s, self.profile) for s in scans if len(s.points)]
@@ -124,11 +125,20 @@ class ObstacleWatch:
         return obstacles_2d(allp, self.base_z)
 
     def update(self, scans: Sequence[LidarScan], direction: Sequence[float], speed: float,
-               remaining: float) -> Verdict:
+               remaining: float, extra: Optional[np.ndarray] = None) -> Verdict:
         """One sweep. `direction`: where the base is heading (base frame), `speed` m/s,
         `remaining`: how far the base still means to go on this leg. Obstacles past the leg's end
-        (e.g. the table being docked at) don't count."""
-        dist = strip_distance(self.obstacles(scans), direction) if math.hypot(*direction) > 0 else None
+        (e.g. the table being docked at) don't count. `extra`: more base-frame obstacle xy (the head
+        depth's low ones, floor_watch.py), tested on their own (MIN_POINTS of their own) and fused: the
+        nearer distance of the two counts."""
+        dist = None
+        if math.hypot(*direction) > 0:
+            dist = strip_distance(self.obstacles(scans), direction)
+            if extra is not None and len(extra):
+                d2 = strip_distance(np.asarray(extra, float)[:, :2], direction)
+                self.last_extra = d2
+                if d2 is not None and (dist is None or d2 < dist):
+                    dist = d2
         limit = min(stopping_distance(speed), remaining) if not self.stopped else remaining
         blocked = dist is not None and dist < limit
         if blocked:

@@ -83,8 +83,10 @@ SPEED_FIT_S = 1.0  # s of poses a drive log's speed is fitted over (10 polls: a 
 #                    jitter averages out; nav4 speed truth)
 # measured speed / commanded twist of the vendor's velocity mode (nav4 runbook row S1 measures it: odometry and the
 # LiDAR scan match vs the command). 1.0 until then: the 12-15 reading of 0.36 at 0.30 came from the map-pose estimator
-# (read-time jitter, max of short windows), not proven to be the base (speed_truth.py, twin)
-TWIST_GAIN = 1.0
+# (read-time jitter, max of short windows), not proven to be the base (speed_truth.py reproduces both on the fake).
+# S1's verdict prints the value to set (ROPLAY_NAV_TWIST_GAIN for the session; then here, with the date)
+TWIST_GAIN_ENV = "ROPLAY_NAV_TWIST_GAIN"
+TWIST_GAIN = float(os.environ.get(TWIST_GAIN_ENV) or 1.0)
 LOC_LOST_S = 1.0  # s of loc_state != 0 while driving before the drive is cancelled
 LOC_CONF_MIN = 50.0  # loc_confidence below this = not localised (navigation_plan_1211 test 2: ">= 50, to calibrate")
 WATCH_HOLD_S = PED_ABORT_S  # s an obstacle may stay in the way before the drive gives up (vendor hold-then-abort)
@@ -391,6 +393,7 @@ class LidarGuard:
         self.watch = ObstacleWatch(profile, base_z)
         self.last_distance: Optional[float] = None
         self.empty = 0
+        self.floor = None  # nav4: floor_watch.FloorWatch (the head depth's low obstacles), fused into every check
 
     def ready(self) -> Optional[str]:
         got = self.scans()
@@ -420,7 +423,12 @@ class LidarGuard:
         sc = self.scans()
         if not sc:
             self.empty += 1
-        v = self.watch.update(sc or [], direction, speed, remaining)
+        extra = None
+        if self.floor is not None:
+            t1 = time.perf_counter()
+            extra = self.floor.obstacles(direction, speed)
+            self.budget.add("floor_watch_ms", (time.perf_counter() - t1) * 1e3)
+        v = self.watch.update(sc or [], direction, speed, remaining, extra)
         self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
         self.last_distance = v.distance
         return v
