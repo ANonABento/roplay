@@ -45,9 +45,10 @@ UNEXPLAINED_FRAC = 0.1  # refuse if more than this share of a source's frames ke
 STOP_R_M = 1.1  # the rally's person_reach_m (rally config): the sphere the cap is about
 NEAR_MARGIN_M = 0.4  # unexplained clumps are looked for this far past it (the LiDAR's age cost, watch_timing)
 # a still person in the near zone during the capture would be learned as scene: refuse any masked group there that is
-# person-sized (a standing body spans > 0.8 m up and > 0.25 m across; the 12-15 masked things: the table's end frame
-# ~0.15 m tall, the cable by the robot ~0.4 m tall and ~0.15 m across)
-PERSON_TALL_M, PERSON_WIDE_M = 0.8, 0.25
+# person-sized: > 0.5 m up and > 0.25 m across. 0.5 m covers a crouching (~0.9-1.0 m) or seated (~1.2 m) person, not
+# only a standing one; the 12-15 masked things stay under it: the table's end frame ~0.15 m tall, the cable by the robot
+# ~0.4 m tall and ~0.15 m across
+PERSON_TALL_M, PERSON_WIDE_M = 0.5, 0.25
 MAX_NEAR_FRAC = 0.02  # masked volume / stop-sphere volume, at most (12-15 real: see the report's numbers)
 
 
