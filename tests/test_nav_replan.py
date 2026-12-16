@@ -6,13 +6,12 @@ vendor. No robot."""
 from __future__ import annotations
 
 import math
-import threading
 
 import numpy as np
 import pytest
 
 from roplay.runtime.navigation import replan
-from roplay.runtime.navigation.base_limits import PED_STOP, Limits
+from roplay.runtime.navigation.base_limits import PED_STOP
 from roplay.runtime.navigation.costmap import HIT_MIN, LiveCostmap, StaticLayer
 from roplay.runtime.navigation.replan import (ASK_FOLLOW, ASK_GOAL, ASK_HOLD_S, BACKING, BLOCKED, REPLAN_TRIES, WAIT_S,
                                               Goal, PlannedFollow, ReplanCore, Watch, cut_short, rdp)

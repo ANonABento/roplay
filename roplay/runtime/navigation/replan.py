@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import math
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
 import numpy as np
@@ -51,7 +51,7 @@ from roplay.runtime.navigation.costmap import MARK_R, MARK_S, PERSON_CLEAR_R, Li
 from roplay.runtime.navigation.explore import SOFT_R, TURN_CLEAR, clip_path, grid_dijkstra, soft_cost
 from roplay.runtime.navigation.follow import (FOLLOWING, HOLDING, LOST, LOST_LINE, SEARCHING, SENSE_LAG, STOPPED,
                                               FollowCmd, FollowController, PersonTrack)
-from roplay.runtime.navigation.path_follow import TURN_FIRST, PathFollower, path_length
+from roplay.runtime.navigation.path_follow import PathFollower, path_length
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.navigation.watch import FOOTPRINT, SIDE_MARGIN
 
