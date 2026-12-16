@@ -359,7 +359,7 @@ def sim_clocks(hw, gdk):
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
         cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None,
         torso: bool = False, readback: bool = False, ready: bool = False, requests: str = "order",
-        ready_wait_s: float = 300.0) -> Dict:
+        ready_wait_s: float = 300.0, prelook: bool = False, answer_s: float = 0.0, look_extra_s: float = 0.0) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
     clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
@@ -374,6 +374,12 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     while the session is idle); the person speaks once the loop says every item has a plan (at most `ready_wait_s`:
     an idle robot). `requests`: "order" (one request for all three, as always) or "single" (one request per item, in
     turn, each after the session went idle again -- the background re-plans what is left after each pick).
+    `prelook`: the early look for the request's first item starts at its words, as the live voice's prefetch starts it
+    (TableLive.prelook; with the read-back on, the pick then rehearses on it while the read-back waits). `answer_s`:
+    the person says yes this long after the read-back was asked (the live read-back is said and answered in ~3-5 s;
+    0: at once, after its look, as before). `look_extra_s`: every eyes look takes this much longer (a stand-in for the
+    Thor's looks, 8-24 s, against TwinEyes' ~1 s). Per item, `yes_to_first_motion_s`: from the yes to its first arm
+    motion command (the robot's time).
     Per item (`timeline`): the robot's time (SimGDK.robot_t: this Mac's wall time, the arm's streams at the twin's
     time) from the words of its request to its first motion and to the moment it is in the bin."""
     tmp = tempfile.mkdtemp(prefix="three_twin_")
@@ -484,6 +490,8 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     def look(phrase, **kw):  # (kw: a closer look's aim / frames / bound, roplay.runtime.g2.closer_look)
         t0 = time.time()
         try:
+            if look_extra_s > 0:
+                time.sleep(look_extra_s)
             return look0(phrase, **kw)
         finally:
             import threading as _th
@@ -626,10 +634,13 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                 break
             if rb.pending is not None:
                 p = rb.pending
-                if p.check is not None:  # the read-back's look runs while the line is said and answered (~3-5 s
+                if answer_s > 0:  # the person answers this long after the read-back (the yes waits for its look itself)
+                    time.sleep(max(0.0, answer_s - (rb.clock() - p.t)))
+                elif p.check is not None:  # the read-back's look runs while the line is said and answered (~3-5 s
                     p.check.join(60)  # on the robot); this bench's person answers at once: let it finish first
                 ans = realism.answer(p.said, p) if realism is not None and hasattr(realism, "answer") else "Yes."
                 dialogue.append({"robot": p.said, "person": ans})
+                answers.append(round(gdk.robot_t(), 2))
                 turn = brain.hear(ans)
                 dialogue[-1]["verdict"] = turn.readback
             elif turn.readback in ("give_up", "no") and realism is not None and hasattr(realism, "again"):
@@ -642,6 +653,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
     err = None
     dialogue: List[Dict] = []
+    answers: List[float] = []  # the robot's time of each answer to a read-back
     request = "Put the cube, the can and the sock roll in the bin, please." if realism is None else realism.request(words)
     idle_until_ready("the request" if requests != "single" else f"the {words[0]}")
     t0, s0 = time.time(), len(robot.late)
@@ -654,10 +666,14 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                     idle_until_ready(f"the {w}")
                 single.update(word=w, ordered=False, fetched=0)
                 req_at["t"] = round(gdk.robot_t(), 2)
+                if prelook:
+                    t.prelook(w)
                 r = f"Put the {w} in the bin, please."
                 turn = answer_readback(brain.hear(r), r)
         else:
             req_at["t"] = 0.0
+            if prelook:
+                t.prelook(words[0])
             turn = answer_readback(brain.hear(request), request)
     except Exception as e:  # noqa: BLE001
         err = f"{type(e).__name__}: {e}"
@@ -670,6 +686,10 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
             tl["first_motion_t"] = round(fm[1], 2)
             tl["words_to_first_motion_s"] = round(fm[1] - (tl.get("request_t") or 0.0), 2)
             tl["fetch_to_first_motion_s"] = round(fm[1] - tl["fetch_t"], 2)
+            yes = [a for a in answers if (tl.get("request_t") or 0.0) <= a <= tl["fetch_t"]]
+            if yes:
+                tl["yes_t"] = yes[-1]
+                tl["yes_to_first_motion_s"] = round(fm[1] - yes[-1], 2)
         ib = next((v for n, v in in_bin_at.items() if names_of.get(n) == word), None)
         if ib is not None:
             tl["in_bin_t"] = ib
@@ -705,9 +725,11 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans", "swing") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"},
            "ready_plans": ready, "requests": requests, "timeline": timeline, "idle_waits": idle_waits,
-           "ready_summary": (closing.get("ready_plans") or {})}
+           "ready_summary": (closing.get("ready_plans") or {}),
+           "prelook": prelook, "answer_s": answer_s, "look_extra_s": look_extra_s,
+           "early_rehearsals": closing.get("early_rehearsals") or [], "early_looks": closing.get("early_looks") or []}
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{'_ready' if ready else ''}{'_single' if requests == 'single' else ''}{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
+    tag = f"{'_prelook' if prelook else ''}{f'_ans{answer_s:g}' if answer_s else ''}{f'_lookx{look_extra_s:g}' if look_extra_s else ''}{'' if table_live.early_rehearse_on() else '_noearly'}{'_ready' if ready else ''}{'_single' if requests == 'single' else ''}{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
@@ -760,6 +782,12 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="ready plans: a look kept fresh and every item rehearsed in the background while idle")
     ap.add_argument("--requests", choices=("order", "single"), default="order",
                     help="one request for the three items (order) or one request per item in turn (single)")
+    ap.add_argument("--prelook", action="store_true",
+                    help="the early look for the request's first item starts at its words (as the voice's prefetch)")
+    ap.add_argument("--answer-s", type=float, default=0.0,
+                    help="the person says yes this long after the read-back (live: ~3-5 s); 0: at once")
+    ap.add_argument("--look-extra-s", type=float, default=0.0,
+                    help="every eyes look takes this much longer (a stand-in for the Thor's slower looks)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
     ap.add_argument("--scenes", default=str(KEPT_SCENES),
@@ -774,7 +802,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     logging.basicConfig(level=logging.WARNING, format="%(message)s")
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
     res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock,
-               fetches=a.fetches, torso=a.torso, readback=a.readback, ready=a.ready, requests=a.requests)
+               fetches=a.fetches, torso=a.torso, readback=a.readback, ready=a.ready, requests=a.requests,
+               prelook=a.prelook, answer_s=a.answer_s, look_extra_s=a.look_extra_s)
            for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
