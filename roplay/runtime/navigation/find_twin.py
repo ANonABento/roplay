@@ -51,6 +51,7 @@ def run(seed: int = 0, trials: int = 20, every_m: float = 1.5, speedup: float = 
     from roplay.runtime.navigation import explore_twin
     from roplay.runtime.navigation.explore import INFLATE, GridNav, Planner, standable
     from roplay.runtime.navigation.find import Finder
+    from roplay.runtime.navigation.find_words import ItemWords
     from roplay.runtime.navigation.landmarks import LandmarkStore
     from roplay.runtime.navigation.landmarks_twin import rig_factory
     from roplay.runtime.navigation.object_memory import ObjectMemory
@@ -115,7 +116,8 @@ def run(seed: int = 0, trials: int = 20, every_m: float = 1.5, speedup: float = 
                 w.wait(feed_stop, POSE_FEED_S)
         threading.Thread(target=feed, daemon=True).start()
         finder = Finder(mem, places, nav.go, rig.look_now, d.pose, ask=ask, turn=turn, clock=w.clock, log=log,
-                        place_of=place_of, can_stand=standable(ex.grid, INFLATE), label_of=label_of)
+                        place_of=place_of, can_stand=standable(ex.grid, INFLATE), label_of=label_of,
+                        words=ItemWords(lambda: rig.words))
         free, _, _ = ex.grid.classes()
         cand = np.argwhere(free)
         out = []

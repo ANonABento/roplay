@@ -20,6 +20,7 @@ from typing import Callable, Dict, List, Optional
 
 from roplay.orchestrator.tools import Arg, ToolSpec
 from roplay.runtime.navigation.places import PlaceMap, tidy
+from roplay.runtime.navigation.spoken import PLAIN, known_reason, plain
 from roplay.storage.schemas import Receipt
 
 NAV_TOOLS = ("go_to", "follow", "remember_place", "come_back")  # (come_back: nav4, "come back")
@@ -41,11 +42,27 @@ KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than 
 def stopped_line(where: str, r, to: str = "to ") -> str:
     """A drive's end short of its goal, said: why; and when it was blocked, what's in the way and a question. A drive
     refused before the wheels turned is said as that (review nav4 dogfood: "I stopped on the way" after a refusal
-    sounded as if it had driven)."""
+    sounded as if it had driven). The reason is said in plain words (nav5: `spoken.plain`; the driver's technical why
+    stays in the job log), except a block's, which names what was in the way before it asks (user 12-15)."""
+    if getattr(r, "status", "") == "blocked":
+        return f"I stopped on the way {to}{where}: {r.why}. {BLOCKED_ASK}"
+    said = plain(r)
     if getattr(r, "status", "") == "refused":
-        return f"I couldn't set off {to}{where}: {r.why}."
-    line = f"I stopped on the way {to}{where}: {r.why}."
-    return f"{line} {BLOCKED_ASK}" if getattr(r, "status", "") == "blocked" else line
+        return f"I couldn't set off {to}{where}" + (f": {said}." if said else ".")
+    return f"I stopped on the way {to}{where}" + (f": {said}." if said else ".")
+
+
+def follow_line(r) -> str:
+    """Follow's end, said (nothing for the person's own stop): its own plain lines as they are ("I lost you, so I'll
+    wait here."), any other reason in plain words (nav5: a refused follow said real_nav's preflight why aloud)."""
+    status, why = getattr(r, "status", ""), str(getattr(r, "why", "") or "")
+    if status == "stopped" or (status == "done" and not why):
+        return ""
+    if why in PLAIN:
+        return why
+    said = plain(r)
+    lead = "I can't follow you" if status == "refused" else "I stopped following"
+    return f"{lead}: {said}." if said else f"{lead}."
 
 
 def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False, around: bool = False) -> Dict[str, ToolSpec]:
@@ -179,8 +196,7 @@ class NavTools:
         can = getattr(self.driver, "can_follow", None)
         if callable(can) and not can():  # no person source on this driver: refused, never a fault said aloud
             return Receipt(tool="follow", status="refused", say=NO_FOLLOW_LINE)
-        self._start("follow", lambda cancel: self.driver.follow(cancel),
-                    lambda r: "" if r.status == "stopped" else r.why)
+        self._start("follow", lambda cancel: self.driver.follow(cancel), follow_line)
         return Receipt(tool="follow", status="done", say="Following you.", data={"running": True})
 
     def find(self, obj: str, where: str = "") -> Receipt:
@@ -195,9 +211,16 @@ class NavTools:
         place = (where or "").strip() or None
         if place and self.places.resolve(place) is None:
             place = None  # a place it doesn't know: searched without it (the end line names what it tried)
+        # nav5: the word resolved and the memory read now (~0.1 ms): the receipt answers at once ("I saw a mug at the
+        # counter; let me check there."), a word no look asks for is refused, a sighting seconds old is the answer
+        plan = self.finder.plan(word, place) if hasattr(self.finder, "plan") else None
+        if plan is not None and plan.refused:
+            return Receipt(tool="find", args=args, status="refused", say=plan.say)
+        if plan is not None and plan.trusted:
+            return Receipt(tool="find", args=args, status="done", say=plan.say)
         self._start(f"find:{word}", lambda cancel: self.finder.find(word, place, cancel), lambda r: r.say)
-        return Receipt(tool="find", args=args, status="done", say=f"Let me look for the {word}.",
-                       data={"running": True})
+        return Receipt(tool="find", args=args, status="done",
+                       say=plan.say if plan is not None else f"Let me look for the {word}.", data={"running": True})
 
     def come_back(self) -> Receipt:
         """Back to where the last trip (go_to / follow / find / pass_me) set off from, else the place called home."""
@@ -222,6 +245,9 @@ class NavTools:
         word = tidy(obj)
         if not word:
             return Receipt(tool=PASS_TOOL, args=args, status="refused", say="What should I bring you?")
+        plan = self.finder.plan(word) if hasattr(self.finder, "plan") else None
+        if plan is not None and plan.refused:  # nav5: a thing no look asks for: said now, no search
+            return Receipt(tool=PASS_TOOL, args=args, status="refused", say=plan.say)
 
         def run(cancel: threading.Event):
             def call(name: str, a: Dict[str, str]):
@@ -229,7 +255,7 @@ class NavTools:
                     return self.pick(name, a)
                 p = self.places.resolve(a.get("place", ""))
                 if p is None:
-                    return _Failed("refused", f"I don't know the {a.get('place')}")
+                    return _Failed("refused", f"no place {a.get('place')!r}", f"I don't know the {a.get('place')}")
                 kw = {"place": p} if getattr(self.driver, "takes_place", False) else {}
                 r = self.driver.go_to(p.pose, cancel, **kw)
                 return _Failed("done" if r.status == "done" else r.status, r.why)
@@ -270,6 +296,9 @@ class NavTools:
             p = self.places.teach(name, self.driver.pose())
         except ValueError as e:
             said = str(e)  # (capitalised by its first letter only: .capitalize() would say "where i am")
+            if (got := known_reason(said)) is not None:  # a driver's reason (not localised): plain, detail logged
+                self.log.append(f"remember_place refused: {said}")
+                said = got
             return Receipt(tool="remember_place", args={"name": name}, status="refused",
                            say=said[:1].upper() + said[1:].rstrip(".") + ".")
         return Receipt(tool="remember_place", args={"name": name}, status="done",
@@ -292,7 +321,7 @@ class NavTools:
             try:
                 job.result = run(cancel)
             except Exception as e:  # noqa: BLE001 -- the job's end is said, never raised into the voice loop
-                job.result = _Failed("failed", f"a fault: {e}")
+                job.result = _Failed("failed", f"a fault: {type(e).__name__}: {e}")
             self.log.append(f"{name}: {getattr(job.result, 'status', '?')} {getattr(job.result, 'why', '')}")
             trip = goal_trip if name.split(":")[0] in ("go_to", "come_back", AROUND_TOOL) else None
             if trip is not None and getattr(job.result, "status", "") == "blocked":
@@ -318,6 +347,7 @@ class NavTools:
 class _Failed:
     status: str
     why: str
+    said: str = ""  # the reason in plain words when it is ours, not a driver's (else spoken.plain)
 
 
 @dataclass
@@ -342,6 +372,8 @@ class _PassResult:
             return ""
         if getattr(f, "status", "") != "found":
             return getattr(f, "say", "") or f"I couldn't find the {word}."
+        if not getattr(f, "exact", True):  # only something like it (nav5): said and asked, never fetched unasked
+            return f"{f.say} Should I bring that?"
         if len(self.steps) == 1:  # found, but nowhere it can drive to
             return f"{f.say} I can't get there from here."
         last, names = self.steps[-1], ["go_to", "fetch", "hand_over"]
@@ -350,7 +382,9 @@ class _PassResult:
             return f"Here's the {word}."
         if getattr(last, "status", "") == "stopped":
             return ""
-        why = (getattr(last, "why", "") or getattr(last, "say", "") or getattr(last, "status", "")).rstrip(".")
+        # (a drive's end: its plain reason; the pick's receipts already say theirs in words)
+        why = ((last.said or plain(last)) if isinstance(last, _Failed) else
+               getattr(last, "say", "") or getattr(last, "status", "")).rstrip(".")
         doing = {"go_to": f"on the way to the {f.place}", "fetch": f"picking up the {word}",
                  "hand_over": f"handing you the {word}"}[step]
         return f"I found the {word} at the {f.place}, but I stopped {doing}: {why}."

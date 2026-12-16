@@ -162,8 +162,10 @@ def robot_finder(session, driver, places: PlaceMap):
     def turn(yaw, cancel):
         p = driver.pose()
         return driver.go_to((p[0], p[1], yaw), cancel).status
+    from roplay.runtime.navigation.find_words import ItemWords
+
     return Finder(memory, places, goto, rig.look_now, driver.pose, ask=None, turn=turn, clock=time.time,
-                  log=lambda s: log.info("[voice] find    %s", s))
+                  log=lambda s: log.info("[voice] find    %s", s), words=ItemWords(lambda: rig.words))
 
 
 def make_finder(session, driver, places: PlaceMap):

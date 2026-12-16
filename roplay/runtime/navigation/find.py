@@ -18,6 +18,11 @@ map: `look()` returns the item sightings and they also go into the object memory
    it names is gone to and looked at.
 Nothing is ever said as found without a sighting in this search, except a memory younger than TRUST_S.
 
+**The person's word** (nav5): before any of that, `find_words.ItemWords` turns it into the word the looks ask the
+detector for ("coke" -> soda can, "the red mug" -> mug, "cup" -> something like it: a mug). A word no look asks for is
+refused at once, said as such ("I don't know what a kettle looks like ..."): never a blind search. `plan()` is the same
+resolution plus the memory, for the tool's immediate answer ("I saw a mug at the counter; let me check there.").
+
 `goto(pose, cancel) -> status` drives (the grid route by velocity in the twin and exploration: explore.GridNav; the
 vendor's go_to on the robot); `look(head_yaw, pitch) -> [Sighting]` is one head look (landmarks.LandmarkRig.look_now);
 `turn(yaw, cancel)` turns the base on the spot. The tool runs off the turn like go_to (nav_tools).
@@ -31,6 +36,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
+from roplay.runtime.navigation.find_words import UNKNOWN, ItemWords, Match, a_or_an, say_list
 from roplay.runtime.navigation.object_memory import ObjectMemory
 from roplay.runtime.navigation.places import PlaceMap, Pose, normalise, tidy, wrap
 
@@ -48,6 +54,7 @@ SEARCH_LABELS = ("ping pong table", "table", "counter", "shelf")  # landmarks th
 NEAR_PLACE_M = 1.5  # m: a place's stand spot this near a remembered spot is "the place by it"
 MAX_PLACES = 6  # places gone to before asking
 SEEN_SAME_M = 0.4  # m: a found sighting this near a memory entry confirms it
+SAY_ITEMS_MAX = 6  # detector item words named back when a word is unknown (a longer spoken list isn't heard: ours)
 
 
 @dataclass
@@ -61,6 +68,17 @@ class FindResult:
     t: float = 0.0
     looks: int = 0
     steps: List[str] = field(default_factory=list)
+    target: str = ""  # the detector word looked for (find_words: "mug" for "cup")
+    exact: bool = True  # the target is the person's thing (False: only something like it, find_words.LIKE)
+
+
+@dataclass
+class FindPlan:
+    """What find will look for and what it remembers, before it moves (`Finder.plan`: microseconds, on the turn)."""
+    match: Match
+    say: str  # the tool's immediate answer
+    refused: bool = False  # nothing to look for (UNKNOWN): said, no search
+    trusted: bool = False  # a sighting younger than TRUST_S: `say` is already the answer
 
 
 class Finder:
@@ -71,11 +89,50 @@ class Finder:
                  clock: Callable[[], float] = time.monotonic, log: Callable[[str], None] = lambda s: None,
                  place_of: Optional[Callable[[float, float], Optional[str]]] = None,
                  can_stand: Optional[Callable[[Pose], bool]] = None,
-                 label_of: Optional[Callable[[str], Optional[str]]] = None):
+                 label_of: Optional[Callable[[str], Optional[str]]] = None,
+                 words: Optional[ItemWords] = None):
         self.memory, self.places, self.goto, self._look, self.pose = memory, places, goto, look, pose
         self.ask, self.turn, self.clock, self.log, self.place_of = ask, turn, clock, log, place_of
         self.can_stand = can_stand or (lambda p: True)  # a table's spot against a wall is never gone to
         self.label_of = label_of or (lambda name: None)  # place name -> its landmark's label (None: taught by a person)
+        if words is None:  # the looks' default words (landmarks.LandmarkRig's)
+            from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS
+
+            words = ItemWords(lambda: LANDMARKS + ITEM_WORDS)
+        self.words = words
+
+    # --- the person's word -> what to look for (nav5) ------------------------------------------------------------------
+    def plan(self, label: str, where: Optional[str] = None) -> FindPlan:
+        """The word resolved and the memory read: the tool's immediate answer (no motion, no look; ~0.1 ms)."""
+        word = tidy(label)
+        m = self.words.resolve(word)
+        self.log(f"[find] {word!r} -> {m.target!r} ({m.how}: {m.why})")
+        if m.how == UNKNOWN:
+            from roplay.runtime.navigation.detect import kind_of
+
+            items = [w for w in self.words.known().values() if kind_of(w) == "item"][:SAY_ITEMS_MAX]
+            return FindPlan(m, f"I don't know what the {word} looks like, so I can't search for it."
+                               + (f" I can spot {say_list(items)}." if items else ""), refused=True)
+        place = self.places.resolve(where) if where else None
+        recs = [r for r in self.memory.recall(m.target, self.clock())
+                if place is None or self._near_place(r.pose, place)]
+        thing = f"the {word}" if m.exact else a_or_an(m.target)
+        lead = "" if m.exact else f"I haven't seen {a_or_an(word)}, but "
+        if recs:
+            r = recs[0]
+            at = r.place or self._place_near(r.pose)
+            where_s = f"at the {at}" if at else "nearby"
+            if r.fresh and r.age_s <= TRUST_S and m.exact:
+                return FindPlan(m, f"The {word} is {where_s}.", trusted=True)
+            if r.fresh:
+                said = f"I saw {thing} {where_s}; let me check there."
+                return FindPlan(m, (lead + said) if lead else said[:1].upper() + said[1:])
+            if m.exact:
+                return FindPlan(m, f"Let me look for the {word}; I last saw it {where_s}.")
+            return FindPlan(m, f"{lead}I saw {thing} {where_s} a while ago; let me look.")
+        if m.exact:
+            return FindPlan(m, f"Let me look for the {word}.")
+        return FindPlan(m, f"I don't know {a_or_an(word)} by sight; I'll look for {a_or_an(m.target)}.")
 
     # --- one search ----------------------------------------------------------------------------------------------------
     def find(self, label: str, where: Optional[str] = None, cancel: Optional[threading.Event] = None) -> FindResult:
@@ -86,22 +143,40 @@ class Finder:
         if not word:
             res.status, res.say = "refused", "What should I look for?"
             return res
+        m = self.words.resolve(word)
+        res.target, res.exact = m.target or "", m.exact
+        if m.how == UNKNOWN:
+            res.status, res.say = "refused", self.plan(word).say
+            self.log(f"[find] {word}: refused, no look asks the detector for it ({m.why})")
+            return res
         try:
-            got = self._search(word, where, cancel, res, t0)
+            got = self._search(m.target, where, cancel, res, t0)
         except _Stopped:
             got = None
             res.status, res.say = "stopped", ""
-        except ValueError as e:  # the driver has no pose ("I'm not sure where I am ..."): said, never raised
+        except ValueError as e:  # the driver has no pose ("I'm not sure where I am ..."): said plainly, never raised
+            from roplay.runtime.navigation.spoken import reason
+
             got = None
-            res.status, res.say = "refused", str(e)
+            res.status, res.say = "refused", reason(str(e)) + "."
+            self.log(f"[find] {word}: refused: {e}")
         res.t = self.clock() - t0
         if got is not None:
             res.status, res.pose = "found", got
             res.place = res.place or (self.place_of(got[0], got[1]) if self.place_of else None) or self._place_near(got)
-            res.say = f"The {word} is {'at the ' + res.place if res.place else 'here'}."
+            at = 'at the ' + res.place if res.place else 'here'
+            res.say = (f"The {word} is {at}." if m.exact else
+                       f"I didn't see {a_or_an(word)}, but there's {a_or_an(m.target)} {at}.")
         elif res.status == "not_found":
+            # (nav5 dogfood: "I looked at the ... counter" when the drive there had found no route: only the places it
+            # reached are said as looked at; the ones it couldn't get to are said as such)
             tried = [s.split(":", 1)[1] for s in res.steps if s.startswith("place:")]
-            res.say = (f"I couldn't find the {word}" + (f"; I looked at the {_and(tried)}" if tried else "") + ".")
+            missed = [n for n in tried if any(s.startswith(f"({n}: ") for s in res.steps)]
+            looked = [n for n in tried if n not in missed]
+            what = f"the {word}" if m.exact else f"{a_or_an(word)} or {a_or_an(m.target)}"
+            res.say = (f"I couldn't find {what}" + (f"; I looked at the {_and(looked)}" if looked else "")
+                       + ((", and couldn't" if looked else "; I couldn't") + f" get to the {_and(missed)}" if missed else "")
+                       + ".")
         self.log(f"[find] {word}: {res.status} {res.how} in {res.t:.0f} s, {res.looks} looks; {', '.join(res.steps)}")
         return res
 
@@ -292,7 +367,7 @@ def pass_me(finder: Finder, call: Callable[[str, Dict[str, str]], object], item:
     (the find's result first)."""
     r = finder.find(item, cancel=cancel)
     out: List[object] = [r]
-    if r.status != "found" or not r.place:
+    if r.status != "found" or not r.place or not r.exact:  # (only something like it: said, never fetched unasked)
         return out
     for name, args in (("go_to", {"place": r.place}), ("fetch", {"item": item}), ("hand_over", {})):
         rc = call(name, args)
@@ -318,4 +393,4 @@ def _and(names: Sequence[str]) -> str:
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
 
 
-__all__ = ["FindResult", "Finder", "pass_me"]
+__all__ = ["FindPlan", "FindResult", "Finder", "pass_me"]
