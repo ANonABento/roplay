@@ -85,7 +85,7 @@ def test_old_sensor_stamps_still_read_as_a_stop(tmp_path):
                        "sources": ["head_depth", "lidar_front"]}, gate.shoulder_table, _now())
     wp.start(timeout=120)
     try:
-        assert _wait(lambda: all(np.isfinite(s) for s, _ in wp._latest.values()))
+        assert _wait(lambda: wp.step() or all(np.isfinite(s) for s, _ in wp._latest.values()))
         pts = wp.points(wp.now())
         assert len(pts) == 1 and pts[0].name.startswith("no "), pts
     finally:
