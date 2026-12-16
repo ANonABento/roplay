@@ -8,15 +8,15 @@ path (12-14, `pp_robot_REPORT.md`, `pp_returns_REPORT.md` and `docs/ping_pong_mv
 
 ## Session start (12-16): deploy -> preflight -> console -> START
 
-From the Mac, in `/Users/bentomac/roplay` on `g2-runtime` (everything merged and committed). About 3 min.
+From the Mac, in `/Users/bentomac/roplay` on the branch being deployed (12-16: `pp6-integration`, see the morning runbook). About 3 min.
 
 | # | what | command (Mac) | pass |
 |---|---|---|---|
-| S1 | deploy | `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime` then `ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'git -C ~/roplay_git pull --ff-only'` | the pull fast-forwards (12-15 the Thor ran 76da613, older than the Mac) |
-| S2 | ping pong mode (voice + Edge-LLM off: cores 11-13 for play; the script comes with the pp6-compute merge) | `ssh ... 'bash ~/roplay_git/roplay/runtime/g2/pingpong_mode.sh on'` | it prints what it stopped |
-| S3 | preflight | `.venv/bin/python scripts/preflight.py --pingpong` | `0 FAIL`; read every WARN (each line says what to do) |
-| S4 | console | `scripts/console.sh up` (restarts it through its boot service on the code just pulled, opens the tunnel, the heartbeat helper and Chrome) | the page is up; the heartbeat chip green |
-| S5 | START | on the page: RESET (arms to the start pose), then START | the gate reads START: ready |
+| B1 | deploy | `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime` then `ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'git -C ~/roplay_git pull --ff-only'` | the pull fast-forwards (12-15 the Thor ran 76da613, older than the Mac) |
+| B2 | ping pong mode (voice + Edge-LLM off: cores 11-13 for play; the script comes with the pp6-compute merge) | `ssh ... 'bash ~/roplay_git/roplay/runtime/g2/pingpong_mode.sh on'` | it prints what it stopped |
+| B3 | preflight | `.venv/bin/python scripts/preflight.py --pingpong` | `0 FAIL`; read every WARN (each line says what to do) |
+| B4 | console | `scripts/console.sh up` (restarts it through its boot service on the code just pulled, opens the tunnel, the heartbeat helper and Chrome) | the page is up; the heartbeat chip green |
+| B5 | START | on the page: RESET (arms to the start pose), then START | the gate reads START: ready |
 
 Vendor tweaks we own (gripper force 0.85, cores, dds_record) are in `configs/thor/vendor_overrides.yaml`; see them with
 `.venv/bin/python scripts/thor_vendor_config.py show` (the preflight runs the same check).
@@ -28,7 +28,7 @@ Vendor tweaks we own (gripper force 0.85, cores, dds_record) are in `configs/tho
 - What a reboot undoes: a widened core set (unless `persist: true`), a stopped `dds_record`, ping pong mode (its state
   file stays: the preflight says so; run `pingpong_mode.sh off`, then `on`). What a reboot puts in force: a gripper force
   written since the last boot.
-- Then the session start above from S2: `thor_vendor_config.py show`, `apply --only <the runtime ones you want>`, S3-S5.
+- Then the session start above from B2: `thor_vendor_config.py show`, `apply --only <the runtime ones you want>`, B3-B5.
 
 ## Before anything: numba on the Thor (12-14)
 
@@ -176,7 +176,12 @@ same change. `robot_play.speed_refusal` reads the evidence; nothing else in the 
 
 ## 12-16 fixes
 
-### Person watch (pp6-watch): empty-scene mask, per-source timing, one pass per frame
+All merged on `pp6-integration` (one branch, overnight 12-16). Order on the robot: the morning runbook
+(`morning_runbook_1216.md` in the integration scratchpad) strings these rows together. Since the merge, the watch's
+empty-scene capture runs **inside the watch process** (row W1's printed line and `scene_mask` pass line are unchanged)
+and the ball tracker decodes both JPEGs at once by default (one decode path).
+
+### Watch W (pp6-watch): empty-scene mask, per-source timing, one pass per frame
 
 What changed (measured on the 12-15 recordings replayed on the Mac, `scripts/watch_replay.py`):
 - **Empty-scene step** at the start of every stage that builds the watch (sensors, glide, zone, shadow, returns,
@@ -202,10 +207,10 @@ What changed (measured on the 12-15 recordings replayed on the Mac, `scripts/wat
 | W1 | every stage's start (sensors, shadow, returns, rally): **the empty-scene capture** | printed `empty-scene capture (5 s): everyone at least 2 m from the robot...` | `scene_mask` PASS: `masked {...} cells (< 2 % of the stop sphere); unexplained {all 0.0}` | `something moved`: everyone back > 2 m, nothing swinging (the cable), run the stage again. `person-sized still thing`: move the bag / chair / person it names (base frame coordinates). `> 2 % of the stop sphere`: send the summary (the scene has more clutter than a table: decide with us) | 5 s + ~1 s learning |
 | W2 | R0 sensors, the `clear` phase (nobody within 2 m) | `python scripts/play_rally_robot.py sensors --secs-clear 20 --secs-walk 15` | `false_person_frac` <= 0.02 (12-15: 1.0; replay of the same scene with the mask: 0.0) | > 0.02: send the run dir; record `watch_rec.py empty 30` and `watch_rec.py walk 40` for the replay (`scripts/watch_replay.py RUN --learn-s 5`) | in R0 |
 | W3 | R0 sensors, the `approach` phase | as W2: walk to the right side ~0.8 m, then the table's near right corner by the paddle | `person_seen` < 1.1 m (12-15 replays: right side 0.75 m, by the paddle 0.22-0.50 m, left 0.82 m, behind 0.75 m) | not seen: STOP, nothing moves until it is (send the run dir) | in R0 |
-| W4 | R0 sensors: timing | as W2 | `watch_age` PASS: head depth p99 <= 0.16 s, LiDARs p99 <= 0.35 s; `watch_ms_p90` <= 100 | `watch_age` fails: the watch can't keep up (send `watch_ms_p90`, `top` of cores 11-13); it fails safe (stops), but the stages will stop all the time: the separate watch process (pp6-compute) is the fix | in R0 |
+| W4 | R0 sensors: timing | as W2 | `watch_age` PASS: head depth p99 <= 0.16 s, LiDARs p99 <= 0.35 s; `watch_ms_p90` <= 100 | `watch_age` fails: the watch can't keep up (send `watch_ms_p90`, `top` of cores 11-13); it fails safe (stops), but the stages will stop all the time: the watch already runs in its own process (pp6-compute, merged): C2 budget, C5 cores | in R0 |
 | W5 | the play stages: `self_filter_registration` line | shadow / returns / rally summaries | arm offset <= 0.03 m (the joint record's spacing at the cap) | > 0.03 m: the moving arm may read as a person in the LiDARs (false stops, never a missed person): note how often `person_in_reach` aborted with nobody near | -- |
 
-### Compute (pp6-compute): the play stages on our 3 Thor cores
+### Compute C (pp6-compute): the play stages on our 3 Thor cores
 What changed (robot runs untested; Mac numbers in `pp6_compute_REPORT.md`):
 - On the robot the ball tracker and the person watch run in **their own processes** (`roplay/rally/sense_procs.py`), each
   with its own GDK. Only small records cross a pipe (the watch: each source's stamp + its 16 nearest person points;
@@ -229,7 +234,7 @@ What changed (robot runs untested; Mac numbers in `pp6_compute_REPORT.md`):
 | C6 | sensors with the processes | step 3 (`sensors --secs-clear 20 --secs-walk 15`) | as step 3; `sense_errors` empty | as step 3; a process error: `ROPLAY_SENSE_PROCS=0` and send the summary | 5 min |
 | C7 | after play | `bash roplay/runtime/g2/pingpong_mode.sh off` | Edge-LLM starting (if it was running); voice: the console's Start session | -- | 1 min |
 
-### Sensing: ball tracker, table fit, setup spot (pp6-sensing)
+### Sensing S (pp6-sensing): ball tracker, table fit, setup spot
 
 What changed, from replaying the 12-15 / 12-16 recordings (`data/robot/pp_1215/*_sensors`) on the Mac
 (`scripts/ball_replay_eval.py`):
@@ -261,11 +266,11 @@ the balls. Mix: 2/3 good serves (one bounce each side) spread over the robot's w
 short and deep), 1/3 failed ones (into the net, off the table) as negatives. Then 30 s of nobody serving with balls
 lying on the table and floor (for still-ball false tracks). Keep the robot still the whole time.
 
-### Ops: a session that comes up right every time (pp6-ops)
+### Ops O (pp6-ops): a session that comes up right every time
 
 Nothing here has run on the robot. `TH='ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101'`. Sudo only as
 `security find-generic-password -a agi -s roplay-thor-sudo -w | $TH 'sudo -S -p "" <cmd>'` (the scripts do exactly
-this; the password is never printed or written down). Do O1-O4 once, before S3 of the session start.
+this; the password is never printed or written down). Do O1-O4 once, before B3 of the session start.
 
 | # | step | command (Mac) | pass | if it fails | time |
 |---|---|---|---|---|---|
@@ -276,11 +281,11 @@ this; the password is never printed or written down). Do O1-O4 once, before S3 o
 | O4 | console boot service | `scripts/console.sh install` (copies `roplay-console.service`, enables it, restarts the console through it, runs the service test), then `scripts/console.sh up` | `== 0 FAIL`: unit installed = the repo's, enabled, linger on, main pid = the console, answers on :8790, gate closed; the page works as before | anything: `scripts/console.sh uninstall` (back to hand starts, as 12-15) and send the console.log tail | 2 min |
 | O4b | the service under load: the page's robot data and Start session | with the console under the service: open the page, wait for joints / battery; Start session (then End) | the robot feed runs and Start session reaches Ready, as with a hand start (the service runs without the ssh session's environment; every GDK / ROS child sources `env.sh` itself) | `uninstall`, send `/data/roplay/console.log` and `journalctl --user -u roplay-console -n 50` | 3 min |
 | O4c | crash test (nothing running, gate START or STOP) | `scripts/console.sh service-test --crash` | the console comes back as a new pid within 20 s (RestartSec 5 s + ~1 s start); the page reconnects | no: `journalctl --user -u roplay-console`; a page that was driving latches STOP (the dead-man, as it should): RESET | 1 min |
-| O5 | reboot test (**your OK**; also puts a newly written gripper force in force) | `security find-generic-password -a agi -s roplay-thor-sudo -w \| $TH 'sudo -S -p "" reboot'`; when ssh answers: `scripts/console.sh status` | without anyone starting it: the console up under `roplay-console`, gate START; Edge-LLM loading; then the session start's S2-S5 | console down: `$TH 'systemctl --user status roplay-console; tail -20 /data/roplay/console.log'`, start it by hand (`scripts/console.sh up`) and carry on | 5 min + Edge-LLM ~10 min |
+| O5 | reboot test (**your OK**; also puts a newly written gripper force in force) | `security find-generic-password -a agi -s roplay-thor-sudo -w \| $TH 'sudo -S -p "" reboot'`; when ssh answers: `scripts/console.sh status` | without anyone starting it: the console up under `roplay-console`, gate START; Edge-LLM loading; then the session start's B2-B5 | console down: `$TH 'systemctl --user status roplay-console; tail -20 /data/roplay/console.log'`, start it by hand (`scripts/console.sh up`) and carry on | 5 min + Edge-LLM ~10 min |
 | O6 | preflight | `.venv/bin/python scripts/preflight.py --pingpong` | `0 FAIL` in ~15 s (two ssh reads + one GDK read; `--no-gdk` skips the GDK) | each FAIL line names its fix | 1 min |
 
 
-### pp6-nudge: setup drives the last few cm into its spot itself (no hand pushing)
+### Nudge N (pp6-nudge): setup drives the last few cm into its spot itself (no hand pushing)
 
 `python scripts/play_rally_robot.py setup --nudge` measures (2 setup readings averaged: single ones wander 2-5 cm),
 nudges by what setup says, measures again, at most 3 nudges (`--nudge-rounds`), then says "good spot" or why not, and
@@ -307,7 +312,7 @@ the base driving 1.22 x the command): good spot after 1 nudge, 3 mm off the targ
 | N3 | a person steps in | during a nudge, someone puts a leg ~10 cm beside the base (not in its path), takes it away after 2 s; then again and stays | first: a `held at ...` event, then `clear again`, `done`; second: `blocked` ("something stayed beside my path") after 5 s | not held: stop all nudging, record `watch_rec.py` with the leg there (the LiDAR points) | 3 min |
 | N4 | the closed loop | robot ~8 cm / 4 deg off: `python scripts/play_rally_robot.py setup --nudge` | "good spot" in <= 2 nudges, then the normal setup ALL PASS; a tape check of the spot within 3 cm | rounds run out: read `nudge[].spread` (the readings' wander): > 5 cm is the sensing (pp6-sensing), not the nudge | 5 min |
 
-## 12-16 fixes: the paddle grip (pp6-grip, twin + desk only; nothing here has run on the robot)
+### Grip G (pp6-grip): the paddle grip (twin + desk only; nothing here has run on the robot)
 
 Why: on 12-15 the TPU sleeve turned about the pinch axis when pushed side to side by hand, and it was very hard to get
 off the handle. After ~1 h of holding, the fingers read -0.069 at release (the close target). The TPU had crept until
@@ -327,7 +332,7 @@ report.
 | G4 | between swing sets (R3-R5) | After every set: the blade check again, and read the finger position + effort | blade within 1 cm and 3 deg of G3; finger position within 0.01 rad of G2; effort >= 15 | out of either: open, re-seat the paddle (butt to the palm), close, redo G3 before the next set. The position creeping toward the target = something compressing: stop and look | 1 min a set |
 | G5 | backup: the quick-release clamshell (Route B) | Two `clamshell_half.stl` halves round the handle, butt cap on the butt, two rubber bands in the grooves. Push it into the hand until the fingertips meet the slots' closed ends, close. Then G3 and G4 as above | as G3: blade 11.4-11.9 cm (the slot ends sit where the old pocket ended), face <= 3 deg, hand push springs back | the blade reads < 11.4: the butt cap meets the palm first: set `butt_t` 0 and reprint | 5 min |
 
-### What to expect on the first returns run (pp6-twinreal)
+### Twin E (pp6-twinreal): what to expect on the first returns run
 
 The twin now plays with the robot's measured numbers (`roplay/rally/twin_real.py`, `scripts/rally_scorecard_real.sh`;
 report `pp6_twinreal_REPORT.md`). Twin, gentle feeds, cap 1.5, acc 22, link 1.5, 10 seeds x 30 balls, clean returns:
