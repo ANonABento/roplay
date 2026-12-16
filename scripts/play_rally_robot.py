@@ -1447,7 +1447,7 @@ class TakeKit:
         if rig.twin_mode:
             section, delta, seen = H.TWIN_CASES[self.case]
             self.hand_robot = H.SleeveHand(prof, self.tool, None, seed=a.seed, start_width=0.0)
-            self.twin_section, self.twin_delta, self.twin_seen = H.section_for(section), dict(delta), seen
+            self.twin_section, self.twin_delta, self.twin_seen = H.section_extra(section), dict(delta), seen
             rng = np.random.default_rng(a.seed)
             if a.twin_mount_err:  # the camera mount's calibration error (the twin study's spread)
                 self.render.set_mount_error(rng.normal(0, 0.001, 3), rng.normal(0, 0.5, 3))
@@ -1465,13 +1465,13 @@ class TakeKit:
     def person_inserts(self) -> None:
         """Twin: the person pushes the sleeve in (the case's section between the fingers, the paddle at its delta)."""
         if self.rig.twin_mode:
-            self.hand_robot.section = self.twin_section
+            self.hand_robot.extra = self.twin_section
             self.render.set_paddle(self.twin_delta)
             self.render.show_paddle(self.twin_seen)
 
     def person_removes(self) -> None:
         if self.rig.twin_mode:
-            self.hand_robot.section = None
+            self.hand_robot.extra = None
             self.render.show_paddle(False)
 
     def frame(self) -> np.ndarray:
@@ -1611,8 +1611,8 @@ def cmd_take(a) -> int:
     else:
         for k in ("width_gate", "pose_gate", "hold_check"):
             v = result.get(k)
-            lines[k] = line(v.say if v else "not run", {"width_gate": f"reading within {H.WIDTH_TOL_M * 1e3:.1f} mm of a "
-                            f"seated sleeve's {H.expected_reading() * 1e3:.1f} mm", "pose_gate": f"blade within "
+            lines[k] = line(v.say if v else "not run", {"width_gate": f"settled angle within {H.ANGLE_TOL_RAD:.3f} rad of the "
+                            f"seated sleeve's {H.HELD_ANGLE_RAD} rad, effort >= {H.EFFORT_MIN_SHARE * H.HELD_EFFORT:.1f} (robot 12-15)", "pose_gate": f"blade within "
                             f"{H.POS_BAR_M * 100:.0f} cm along the handle and {H.ANGLE_BAR_DEG:.0f} deg of the model",
                             "hold_check": f"after the wiggle within {H.HOLD_POS_BAR_M * 1e3:.0f} mm / {H.HOLD_ANGLE_BAR_DEG} deg"}[k],
                             bool(v and v.ok))
@@ -1645,10 +1645,9 @@ def take_loop(a, rig, rally, kit, H, open_hand, check, sense, watch, log, robot_
             out["back"] = False  # the person may still be at the hand: nothing moves
             return out
         t0, h0 = rig.now(), kit.hand_time()
-        kit.hand.grasp(H.SLEEVE_TIP_W_M, expect_m=H.expected_reading(), squeeze_effort=kit.hand.spec.squeeze_effort)
+        angle, effort = H.close_sleeve(kit.hand)
         robot_s["close"] = round(robot_s.get("close", 0.0) + rig.now() - t0 + kit.hand_time() - h0, 2)
-        stalled = kit.hand.contact_m is not None
-        out["width_gate"] = wv = H.width_verdict(kit.hand.contact_m, stalled)
+        out["width_gate"] = wv = H.width_verdict(angle, effort)
         out["pose_gate"] = pv = H.pose_verdict(check(f"try{k + 1}"))
         log.append(("try", k + 1, wv.detail, pv.detail.get("est")))
         bad = [v for v in (wv, pv) if not v.ok]
@@ -1663,7 +1662,7 @@ def take_loop(a, rig, rally, kit, H, open_hand, check, sense, watch, log, robot_
         open_hand("open (wrong grip)")
         kit.person_removes()
         if rig.twin_mode:  # the twin's person corrects the grip on the next try
-            kit.twin_section, kit.twin_delta, kit.twin_seen = H.section_for("seated"), {}, True
+            kit.twin_section, kit.twin_delta, kit.twin_seen = H.section_extra("seated"), {}, True
     else:
         out["back"] = False
         return out
