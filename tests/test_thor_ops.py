@@ -197,6 +197,9 @@ def test_preflight_edgellm_off_is_fine_in_ping_pong_mode():
     off = dict(REMOTE_OK, edgellm_active="inactive", edgellm_http="0")
     assert any(s == "FAIL" and "Edge-LLM" in t for s, t in _lines(off))
     assert not any(s == "FAIL" and "Edge-LLM" in t for s, t in _lines(dict(off, pingpong_mode="on", pingpong_stopped="voice edgellm")))
+    # a state file from before a reboot: what it stopped is back
+    stale = _lines(dict(REMOTE_OK, pingpong_mode="on", pingpong_stopped="edgellm", pingpong_stale="1"))
+    assert any(s == "WARN" and "before the last boot" in t for s, t in stale)
 
 
 def test_preflight_numba_missing_and_busy_cores_and_stale_setup():

@@ -55,7 +55,7 @@ case "${1:-up}" in
     { [ -f "$BPID" ] && kill -0 "$(cat "$BPID")" 2>/dev/null && echo "heartbeat helper: pid $(cat "$BPID"); $(tail -n 1 "$BLOG")"; } || echo "heartbeat helper: not running" ;;
   log) ssh "${K[@]}" "$T" "tail -n 50 -f /data/roplay/console.log" ;;
   # the boot service (roplay/runtime/g2/console/roplay-console.service): once installed, `up` restarts the console
-  # through it; after a Thor reboot the console is already up and `up` only opens the tunnel, helper and page
+  # through it (so it loads the deployed code); after a Thor reboot the console is already up, the gate in START
   install|uninstall|service-test) ssh "${K[@]}" "$T" "$R $*" ;;
   *) sed -n 2,7p "$0"; exit 2 ;;
 esac

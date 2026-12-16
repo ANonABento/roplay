@@ -63,6 +63,7 @@ kv linger "$(loginctl show-user "$(id -un)" -p Linger --value 2>/dev/null)"
 kv edgellm_active "$(systemctl --user is-active roplay-edgellm 2>/dev/null)"
 kv edgellm_http "$(env -u LD_LIBRARY_PATH curl -s --max-time 5 127.0.0.1:18090/v1/models | grep -c '"id"')"
 if [ -f $D/pingpong_mode.state ]; then kv pingpong_mode on; kv pingpong_stopped "$(xargs < $D/pingpong_mode.state)"
+  bt=$(awk '/^btime/ {print $2}' /proc/stat); [ "$(stat -c %Y $D/pingpong_mode.state)" -lt "$bt" ] && kv pingpong_stale 1
 else kv pingpong_mode off; fi
 kv gate "$(python3 "$SRC/roplay/runtime/g2/motion_gate.py" status 2>&1 | tail -1)"
 kv start_pose "$(python3 -c "import json; print(json.load(open('$D/console.json')).get('start_pose') or 'default')" 2>/dev/null || echo default)"
@@ -174,6 +175,9 @@ def evaluate(r: Dict[str, str], mac_head: str, branch: str = "g2-runtime", thor:
     # -- Edge-LLM
     pp_on = r.get("pingpong_mode") == "on"
     llm_up = r.get("edgellm_active") == "active" and (_num(r.get("edgellm_http")) or 0) > 0
+    if pp_on and r.get("pingpong_stale"):
+        say("WARN", "ping pong mode's state file is from before the last boot: what it stopped came back at boot. "
+                    f"bash {THOR_SRC}/roplay/runtime/g2/pingpong_mode.sh off, then on")
     if pp_on:
         say("PASS" if not llm_up else "INFO",
             f"ping pong mode on (stopped: {r.get('pingpong_stopped') or 'nothing'}); Edge-LLM "
@@ -223,7 +227,7 @@ def evaluate(r: Dict[str, str], mac_head: str, branch: str = "g2-runtime", thor:
             say("PASS", f"cores 11-13 {each} % busy (idle vendor load ~30 %)")
         else:
             say("WARN", f"cores 11-13 {each} % busy (> {CORES_BUSY_WARN_PCT} % mean; idle vendor load ~30 %): "
-                        "something of ours is running (preflight of robot_day lists strays; "
+                        "something of ours is running (scripts/robot_day_preflight.sh lists strays; "
                         "python -m roplay.rally.cpu_budget --secs 10 --cores 11-13 names them)")
     say("INFO", f"tailscale: {r.get('tailscale') or 'not on the Thor (optional)'}")
     # -- ping pong pieces
