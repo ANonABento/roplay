@@ -287,7 +287,8 @@ def stand_spot(label: str, rect, looks_from: Sequence[Tuple[float, float]],
 ON_REQUEST, SPARSE, DENSE = "on_request", "sparse", "dense"
 LOOK_MODES = (ON_REQUEST, SPARSE, DENSE)
 LOOKS_ENV = "ROPLAY_NAV_LOOKS"
-LOOKS_DEFAULT = SPARSE  # twin 12-15 (results/nav_twin/landmarks_modes.json): sparse's recall within 1 landmark of dense
+LOOKS_DEFAULT = SPARSE  # twin 12-15 (results/nav_twin/landmarks_modes.json): sparse found 4-6 of 6 (mean 5.25) at GPU
+#                        0.22, dense 4-6 (mean 5.0) at 0.45: within 1 landmark (the user's rule)
 STOP_M = 0.03  # m moved within STOP_S that still counts as standing (3 x the 1 cm SLAM scatter of a parked base)
 STOP_S = 0.5  # s standing before a sparse look is due (the explorer's replans and arrivals stop the base ~1 s+)
 THOR_ENCODE_S, THOR_PER_WORD_S = 0.8, 0.1  # s of Thor GPU per look: the image encode, each word (detect.py's doc)
