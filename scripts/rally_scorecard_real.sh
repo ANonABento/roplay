@@ -28,6 +28,7 @@ declare -A CFG=(
   [fx60]="$R1 --plan-latency 0.060 $FX $VIEW $FPLACE"
   [fx90]="$R1 --plan-latency 0.090 $FX $VIEW $FPLACE"
   [fx120]="$R1 --plan-latency 0.120 $FX $VIEW $FPLACE"
+  [fx200]="$R1 --plan-latency 0.200 $FX $VIEW $FPLACE"
   [fx300]="$R1 --plan-latency 0.300 $FX --eye-latency 0.085 $VIEW $FPLACE"
   [fx_latency]="$R1 --plan-latency 0.045 $FX --eye-latency 0.05 $VIEW $FPLACE"
   [fx_noise]="$R1 --plan-latency 0.045 --real-eye fixed $VIEW $FPLACE"

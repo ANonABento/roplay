@@ -108,3 +108,28 @@ The twin doesn't ask for it: today's base returns **less** above 1.5 (gentle 57.
 The evidence goes into `speed_caps.measured_stops` as `[cap, metres, seconds]`; lifting a play cap above 2.0 also needs
 `HARD_CEILING_RAD_S` (roplay/embodiment/profile.py), `g2math.HARD_CEILING` and the transit class speed raised in the
 same change. `robot_play.speed_refusal` reads the evidence; nothing else in the play path changes.
+
+## 12-16 fixes
+
+### What to expect on the first returns run (pp6-twinreal)
+
+The twin now plays with the robot's measured numbers (`roplay/rally/twin_real.py`, `scripts/rally_scorecard_real.sh`;
+report `pp6_twinreal_REPORT.md`). Twin, gentle feeds, cap 1.5, acc 22, link 1.5, 10 seeds x 30 balls, clean returns:
+
+| what the robot runs with | twin returns (SE) | R4: of 10 fair feeds, expected (80 % range) |
+|---|---|---|
+| today's base twin (the robot's settings, perfect eye) | 63.0 % (2.8) | -- (not the robot) |
+| the 12-15 tracker untouched (5 of ~30 serves tracked live) | ~10 % (58 % x 0.17) | 1 (0-2): R4 fails |
+| pp6-sensing + pp6-compute merged, plan p90 <= 120 ms (2 more cores / Edge-LLM off) | 39-40 % (2.8) | 4 (2-6); P(>= 3) ~ 0.8 |
+| the same, plan p90 ~200 ms | 23.0 % (2.4) | 2 (1-4); P(>= 3) ~ 0.4 |
+| the same, plans on today's 3 pinned cores (plan p90 300-430 ms in pp6-compute's container) | 7.3 % (1.5) | 0-1: R4 fails |
+
+The plan time is a cliff: 45 / 90 / 120 ms score the same (39.3 / 41.3 / 39.7 %: the 85 ms command lead already hides
+it), 200 ms loses 16 points, 300 ms 32. The ranges are the twin's; the real arm, grip and lens are not in them (the
+report's caveats): read them as the best case.
+
+| # | step | command | pass line | if it fails |
+|---|---|---|---|---|
+| E1 | before R3: read the plan time the Thor really has | `play_rally_robot.py budget` (row C2) | plan p90 <= 120 ms | over 120 ms: expect fewer (twin 23 % at 200 ms, 7 % at 300 ms); over 200 ms don't spend the feeding time on R4 expecting the bar. Widen the cores / stop Edge-LLM first (pp6-compute decisions), then re-read |
+| E2 | after S3: flights tracked | S3's `found_in_flight` flights vs serves fed | >= 4 of 5 serves tracked (the twin's expectation assumes 81 %) | fewer: expected returns scale with it (twin 39 % at 81 %, 52 % at 100 %); the tracker is the next fix, not the arm |
+| E3 | R4 count vs the table | R4 as above | inside the 80 % range of the row that matches E1 / E2 | below it: run `points` on the run dir and compare with the twin's miss mix (no swing / net or wide / missed); a no-swing excess is the eye or the plan time, net / wide the stroke or the grip |
