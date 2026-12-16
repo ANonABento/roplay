@@ -29,7 +29,7 @@ import os
 import time
 from typing import Dict, Optional
 
-from roplay.runtime.navigation import nav_link
+from roplay.runtime.navigation import drive_posture, nav_link
 from roplay.runtime.navigation.base_limits import Limits
 from roplay.runtime.navigation.nav_tools import NavTools, TwinDriver, nav_specs
 from roplay.runtime.navigation.places import PlaceMap
@@ -104,6 +104,8 @@ def robot_driver(session, cfg: Dict):
             log.warning("[voice] social  nav: no person tracker for follow: %s: %s", type(e).__name__, e)
     d = real_nav.robot_driver(g2.g, r, r.gate, g2.health, nav_limits(cfg),
                               log=lambda s: log.info("[voice] base    %s", s))
+    if drive_posture.enabled():  # nav4: upright + chest carry for the drive, the crouch again at the goal
+        drive_posture.attach(d, r, say_log=lambda s: log.info("[voice] base    %s", s))
     if person == "pending":
         d.person = real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, r.profile, d.guard.watch.base_z))
     map_id = d.v.map_id()
@@ -231,6 +233,7 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None, f
                           "speed": {"vx": lim.vx, "wz": lim.wz} if lim is not None else None, "places": places.names()}
     if getattr(driver, "kind", "") == "robot" and session.real:  # arms and wheels take turns (RealG2._need_motion)
         session.robot.base_busy = tools.job
+        drive_posture.wire_lane(driver, tools, session.robot)  # (with a posture: its move alone passes the guard)
     session.out["nav"]["find"] = finder is not None
     log.info("[voice] social  nav: go_to / follow / remember_place%s offered; places: %s",
              " / find" if finder is not None else "", ", ".join(places.names()))

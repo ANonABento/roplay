@@ -55,6 +55,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.g2 import g2base
+from roplay.runtime.navigation import drive_posture
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
 from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
@@ -418,6 +419,8 @@ class RealNavDriver:
         if bad := self.health():
             return "robot not healthy: " + "; ".join(bad)
         if why := self._base_why(task_busy_ok):
+            return why
+        if why := drive_posture.before_drive(self):  # ROPLAY_DRIVE_POSTURE=1: upright + chest carry first (nav4)
             return why
         if why := self.arms_ok():
             return f"arms not in the carry pose: {why}"

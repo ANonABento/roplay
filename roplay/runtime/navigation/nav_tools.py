@@ -65,6 +65,8 @@ class NavTools:
         self._job: Optional[NavJob] = None
         self._lock = threading.Lock()
         self.log: List[str] = []
+        self.on_end: List[Callable[[str, object], None]] = []  # (name, result) after every job, still inside it
+        #   (nav4: drive_posture crouches back here once the base arrived)
 
     # --- for the barge-in judge and the brain ------------------------------------------------------------------
     def job(self) -> Optional[str]:
@@ -171,6 +173,11 @@ class NavTools:
             said = line(job.result) if not cancel.is_set() else ""
             if said:
                 self.on_done(said)
+            for f in self.on_end:
+                try:
+                    f(name, job.result)
+                except Exception as e:  # noqa: BLE001 -- said in the log, never raised into the voice loop
+                    self.log.append(f"{name}: end hook: {type(e).__name__}: {e}")
 
         job.thread = threading.Thread(target=body, name=f"nav {name}", daemon=True)
         with self._lock:
