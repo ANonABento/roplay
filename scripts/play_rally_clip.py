@@ -407,6 +407,8 @@ def render(tw, names, ticks, sel, a, label):
         t0 = b["t_launch"] - a.lead
         k0, k1 = int(np.searchsorted(tt, t0)), int(np.searchsorted(tt, b["t_end"]))
         cap_txt = f"cap {a.cap} rad/s" + (" (robot's own profile)" if a.cap <= 0.3 + 1e-9 else " (twin parameter; robot profile 0.3)")
+        if a.mode == "eval":  # 12-16: the rally's operator-only cap on the robot (play_rally_robot.py, measured stops)
+            cap_txt = f"arm cap {a.cap} rad/s (the robot's rally setting)"
         shot = {"aimed": "gentle feed", "topspin_drive": "topspin drive", "fast_drive": "fast drive"}.get(b["kind"], b["kind"].replace("_", " "))
         if b["kind"].startswith("dm_"):
             shot = "DeepMind human shot (" + b["kind"][3:] + ")"
@@ -458,9 +460,16 @@ def render(tw, names, ticks, sel, a, label):
             dr.text((10, 4 + bar // 2), f"{outcome_text(b)}  |  {ps}", fill=col, font=f_big)
             dr.text((img.width - 10, 4 + bar // 2), f"t = {now - b['t_launch']:+.2f} s   {a.speed_label}", fill=(200, 200, 200),
                     font=f_small, anchor="ra")
+            low = 0
+            if label and a.mode == "eval":  # 12-16: the settings line gets its own strip under the views
+                low = 24
+                img2 = Image.new("RGB", (img.width, img.height + low), (0, 0, 0))
+                img2.paste(img, (0, 0))
+                img, dr = img2, ImageDraw.Draw(img2)
+                dr.text((img.width // 2, H + low // 2), label, fill=(255, 255, 255), font=f_small, anchor="mm")
             dr.text((8, H - 22), "side view", fill=(255, 255, 255), font=f_small)
             dr.text((W + 8, H - 22), "behind the robot", fill=(255, 255, 255), font=f_small)
-            if label:
+            if label and not low:
                 dr.text((img.width - 8, H - 22), label, fill=(255, 255, 255), font=f_small, anchor="ra")
             if a.banner:  # 12-16: a clip shown next to real footage says what it is on every frame
                 hb = bar // 2 + 6
