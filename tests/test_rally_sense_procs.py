@@ -212,3 +212,26 @@ def test_budget_lines_name_every_bar():
     res["plan_ms"]["p90"] = 70.0
     assert not B.lines(res, 0.05, line)["[2 plan procs] plan_ms_p90"]["ok"]
     assert "plan procs 2" in B.table(res)
+
+
+def test_the_watch_rate_cap_holds_frames_back_but_keeps_their_stamps():
+    class S:
+        t = 0.0
+
+        def joints(self):
+            return {}
+
+        def head_depth(self):
+            return S.t, "frame"
+
+        def lidar(self, name):
+            return None
+
+    th = SP.Throttled(S(), max_hz=10.0)
+    got = []
+    for k in range(31):  # 30 Hz frames for 1 s
+        S.t = k / 30
+        got.append(th.head_depth()[0])
+    assert len(set(got)) == 11  # 10 Hz (+ the first)
+    assert all(b - a >= 0.1 - 1e-3 for a, b in zip(sorted(set(got)), sorted(set(got))[1:]))
+    assert th.lidar("lidar_front") is None

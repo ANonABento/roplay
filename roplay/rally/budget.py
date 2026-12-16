@@ -113,7 +113,7 @@ def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: f
     from roplay.rally.plan_pool import PlanPool, PoolError
 
     pool, pool_err = None, None
-    if procs > 0:
+    if procs > 0 and lc is not None:
         try:
             pool = PlanPool(lc, procs).attach().attach_checks(rally)
         except PoolError as e:
@@ -139,7 +139,8 @@ def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: f
         w.close()
         if pool is not None:
             pool.close()
-        lc.pool = None
+        if lc is not None:
+            lc.pool = None
         rally.check_pool = None
     jm = np.array(w.stats.wall_ms)
     out = {"plan_procs": procs, "pool_error": pool_err, "cpu": res, "loop": loop,

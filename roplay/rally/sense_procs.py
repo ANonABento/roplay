@@ -55,6 +55,10 @@ POLL_S = 0.002  # a child's sleep when no sensor had anything new (adds <= 2 ms 
 START_TIMEOUT_S = 90.0  # the watch child builds the robot model's self filter (~10 s on the Thor) before it is ready
 READ_S = 0.02  # the parent's tracker reader wakes this often (the control loop's poll reads at its own 100 Hz too)
 STATS_S = 0.5  # the tracker child's counters (pairs, unpaired, errors, drops) this often
+# the sensor processes' nice: the control loop (100 Hz, the HAL's 15 ms watchdog, ~0.2 core) wins any wakeup race with
+# them; CFS still gives them ~2 / 3 of a contested core each. 12-16 Mac container, 3 cores + a 0.9-core vendor
+# stand-in, sensors only: control ticks over 15 ms 47 -> see pp6_compute_REPORT.md
+SENSE_NICE = int(os.environ.get("ROPLAY_SENSE_NICE", "3"))
 _RING = 4096  # stats lists kept (proc_ms, handoff_ms): ~80 s of tracker frames
 
 # records: kind (u8), seq (u32), stamp (robot s), sent (robot s), proc_ms (f32), then per kind
@@ -119,6 +123,8 @@ class _Writer:
 
 
 def _child_setup(spec: Dict[str, Any]) -> None:
+    if spec.get("nice"):
+        os.nice(int(spec["nice"]))  # lower priority than the control process (a process may raise its own nice)
     for p in spec.get("sys_path", []):
         if p not in sys.path:
             sys.path.insert(0, p)
@@ -135,6 +141,8 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
         from roplay.rally.robot_rig import SenseLoop, blade_from, paddle_geometry
 
         sensors = _resolve(spec["sensors"])(now=w.now, **spec.get("sensors_kw", {}))
+        if spec.get("max_hz"):
+            sensors = Throttled(sensors, float(spec["max_hz"]))
         table = TableFrame(np.asarray(spec["table"][0], float), np.asarray(spec["table"][1], float))
         joints = sensors.joints()
         _, kin, gate = paddle_geometry(joints, table)
@@ -240,6 +248,7 @@ class _Child:
     def __init__(self, target, spec: Dict[str, Any], now: Callable[[], float], name: str):
         self.now = now
         spec = dict(spec, off=time.monotonic() - now())
+        spec.setdefault("nice", SENSE_NICE)
         spec.setdefault("sys_path", [p for p in sys.path if p])
         ctx = mp.get_context("spawn")  # the robot process has threads (GDK): never fork it
         r, wconn = ctx.Pipe(duplex=False)
@@ -620,6 +629,33 @@ class FreshSensors:
                 return None
             return None if pc is None else pc.timestamp_ns
         return self._fresh(name, peek, lambda: self.s.lidar(name))
+
+
+class Throttled:
+    """At most `max_hz` frames per source reach the watch (opt-in, default off): a frame newer than the last one handed
+    out by less than 1 / max_hz is held back and the last one is returned again (SenseLoop skips a repeated stamp).
+    The cost: up to 1 / max_hz - (the source's own frame gap) more before a person is seen; the watch's CPU falls about
+    in proportion. The keep_s rule is unchanged (a held frame keeps its true stamp, so it ages)."""
+
+    def __init__(self, s, max_hz: float):
+        self.s, self.gap = s, 1.0 / max_hz
+        self._out: Dict[str, Any] = {}
+
+    def joints(self):
+        return self.s.joints()
+
+    def _take(self, key, r):
+        prev = self._out.get(key)
+        if r is None or (prev is not None and r[0] - prev[0] < self.gap - 1e-4):
+            return prev if r is not None else None
+        self._out[key] = r
+        return r
+
+    def head_depth(self):
+        return self._take("head_depth", self.s.head_depth())
+
+    def lidar(self, name):
+        return self._take(name, self.s.lidar(name))
 
 
 class ReplaySensors:

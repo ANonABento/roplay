@@ -689,7 +689,8 @@ def cmd_budget(a) -> int:
     print(f"pipe handoff alone: {extra['pipe']}")
     _, _, gate = paddle_geometry(joints, table)
     wp = WatchProc({"sensors": watch_src[0], "sensors_kw": watch_src[1], "table": (table.R.tolist(), table.t.tolist()),
-                    "keep_s": a.keep_s, "sources": ["head_depth", "lidar_front", "lidar_rear"]}, gate.shoulder_table, now)
+                    "keep_s": a.keep_s, "sources": ["head_depth", "lidar_front", "lidar_rear"], "max_hz": a.watch_hz},
+                   gate.shoulder_table, now)
     tp = TrackerProc({"calib": calib, "T_head": head_pose_table(joints, table).tolist(), "source": stereo_src[0],
                       "source_kw": stereo_src[1], "tracker_kw": {"decode_threads": STEREO_DECODE_THREADS}}, now)
     runs = []
@@ -704,7 +705,7 @@ def cmd_budget(a) -> int:
 
             tw = RallyTwin(seed=a.seed)
             rally = build_rally(tw.robot, table, tp, None)
-            procs = procs or [0]
+            procs = [0]
         for n in procs:
             print(f"window: {a.secs:.0f} s, planner pool {n} ...")
             res = B.window(rally, a.secs, wp, tp, lc, jobs if lc is not None else (), n, a.plan_budget, now)
@@ -1581,6 +1582,8 @@ def main(argv=None) -> int:
                    "plan jobs are recorded from")
     p.add_argument("--job-points", type=int, default=3)
     p.add_argument("--keep-s", type=float, default=WATCH_KEEP_S, help="the watch's keep_s (0.2: the rally at speed)")
+    p.add_argument("--watch-hz", type=float, default=None, help="cap each watch source at this many frames/s "
+                   "(sense_procs.Throttled; default: every frame) -- what a cap would free")
     p.add_argument("--session", default=None, help="the setup's session (its table) instead of a head depth fit")
     p.add_argument("--seed", type=int, default=2)
     p.add_argument("--replay-watch", default=None, help="the Mac: a watchrec recording dir in place of the GDK")
