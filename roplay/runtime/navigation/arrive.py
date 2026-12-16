@@ -22,7 +22,8 @@ relative leg (the G2's wheels steer: it can slide sideways) with at most a headi
 
 **The final approach** (real_nav.RealNavDriver.approach): our velocity loop at APPROACH_SPEED in the vendor's plain
 mode (PLAIN_MODE: the smart mode 2 stops ~0.40 m short of a box, robot 12-15, so it can't reach a stand spot 6 cm off
-a table), closed on the map pose, under our watch (obstacles past the leg's end don't count: the table itself), the
+a table), the leg measured on the map pose at its start and then driven on the odometry (TF odom: smooth, no SLAM
+scatter; its drift over < 1 m is mm), under our watch (obstacles past the leg's end don't count: the table itself), the
 gate, the dead-man and the stop word. Then the LiDAR dock (`dock.py`) where the place has a table face.
 """
 
@@ -55,8 +56,9 @@ PLAIN_MODE = 0  # request_chassis_control: plain remote control, no vendor colli
 APPROACH_SPEED = 0.10  # m/s: a third of the 0.3 ceiling, as real_nav.BACKOFF_SPEED (our watch's stopping distance at
 #                        0.1 m/s is 0.08 m: watch.stopping_distance)
 APPROACH_WZ = 0.2  # rad/s: the heading trim's rate (0.4 x the 0.5 rad/s ceiling: a corner moves < 0.1 m/s)
-APPROACH_POS = 0.01  # m: the approach ends within this of the final pose (a third of the 3 cm arrival bar)
-APPROACH_YAW = math.radians(0.5)  # rad: same (a quarter of the 2 deg bar)
+APPROACH_POS = 0.005  # m: the approach ends within this of its goal (dock.DONE_POS: a dock step needs it too)
+APPROACH_YAW = math.radians(0.3)  # rad: same (dock.DONE_YAW)
+APPROACH_MIN_WZ = 0.02  # rad/s: the slowest heading trim (0.3 deg in < 0.3 s)
 APPROACH_GAIN = 1.0  # 1/s: speed = gain x distance left, capped (slows over the last 10 cm: no overshoot at 0.1 m/s)
 APPROACH_MIN_SPEED = 0.02  # m/s: the slowest useful command (real_nav.MIN_BACKOFF)
 APPROACH_MAX = STANDOFF_MAX_BACK + 0.05  # m: a longer approach is refused (ARRIVE_POS of navigation on top)

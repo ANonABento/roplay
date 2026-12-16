@@ -59,6 +59,7 @@ from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_A
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
 from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
+from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, SMART_MODE, VendorNav
 
 # --- timing ------------------------------------------------------------------------------------------------------
@@ -541,15 +542,16 @@ class RealNavDriver:
             self._note(f"cancel_task({tid}): {e}")
             return False
 
-    def _standstill(self, since: Pose) -> float:
-        """Wait until the base stands still (or BRAKE_WAIT_S); metres rolled since `since`."""
+    def _standstill(self, since: Pose, where: Optional[Callable[[], Optional[Pose]]] = None) -> float:
+        """Wait until the base stands still (or BRAKE_WAIT_S); metres rolled since `since` (a pose from `where`: the
+        map pose by default, the odometry for the final approach)."""
         t0 = self.clock()
         ev = threading.Event()
         while self.clock() - t0 < BRAKE_WAIT_S:
             self._wait(ev, POLL_S)
             if self.poses.speed() < STILL_SPEED and self.clock() - t0 >= SPEED_WINDOW_S:
                 break
-        p = self.poses.pose() or since
+        p = (where or self.poses.pose)() or since
         return math.dist(p[:2], since[:2])
 
     def _gate_closed(self):
@@ -975,7 +977,7 @@ class RealNavDriver:
             link.zero()
             res.stop_ms = (time.perf_counter() - t_seen) * 1e3
             self.budget.add("stop_to_cancel_ms", res.stop_ms)
-            res.brake_m = self._standstill(where() or p_last or (0.0, 0.0, 0.0))
+            res.brake_m = self._standstill(where() or p_last or (0.0, 0.0, 0.0), where)
             res.status, res.why, res.pose, res.t = "stopped", "cancelled", where(), t
             return HALT_END
         if bad := self.health():
@@ -1276,15 +1278,20 @@ class RealNavDriver:
                 a.why = f"at the stand-off, but the final approach {a.status}: {a.why}"
                 return self._arrive_end(a, events, t0)
             r = a
+        docked = None
         if place is not None and getattr(place, "anchor", None) and self.guard is not None:
             ok, why = self._dock_at(place, cancel)
             events.append(f"dock: {why}")
+            docked = why if ok else None
         p = self.poses.pose()
         res = NavResult("failed", "", p, None, 0.0, r.max_speed, events=[], speeds=speeds)
         if p is None:
             res.why = "arrived, but no map pose to check it against"
             return self._arrive_end(res, events, t0)
         res.off = _off(p, goal)
+        if docked is not None:  # the table face measured it: the place's anchor (the eyes', the map's) is what's off
+            res.status, res.why = "done", f"{docked}; {res.off[0] * 100:.1f} cm from the place on the map"
+            return self._arrive_end(res, events, t0)
         ok = res.off[0] <= ar.ARRIVE_FINE_POS and res.off[1] <= ar.ARRIVE_FINE_YAW
         res.status = "done" if ok else "failed"
         res.why = (f"arrived {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off" if ok else
@@ -1337,6 +1344,8 @@ class RealNavDriver:
         p0 = self.poses.pose()
         if p0 is None:
             return NavResult("refused", f"{NOT_LOCALISED} ({self.poses.why_not_localised()})", None)
+        if self.guard is None:
+            return NavResult("refused", "no LiDAR watch: the final approach drives without the vendor's check", p0)
         dx, dy, dyaw = ar.leg(p0, goal)
         if math.hypot(dx, dy) > ar.APPROACH_MAX:
             return NavResult("refused", f"the approach would be {math.hypot(dx, dy):.2f} m (over "
@@ -1347,6 +1356,10 @@ class RealNavDriver:
         if why:
             return NavResult("stopped", why, p0)
         res = NavResult("failed", "", p0)
+        where: Callable[[], Optional[Pose]] = self.poses.pose
+        start = p0
+        if self.base is not None and (o0 := self.base.pose()) is not None:  # the leg on the odometry (smooth)
+            goal, where, start = compose_pose(o0, (dx, dy, dyaw)), self.base.pose, o0
         mode = ar.PLAIN_MODE if mode is None else mode
         self.poses.begin_drive()
         try:
@@ -1361,7 +1374,7 @@ class RealNavDriver:
                 except Exception as e2:  # noqa: BLE001
                     return NavResult("refused", f"no velocity mode: {e2}", p0)
             self.mode = "approach"
-            res = self._approach(goal, cancel, p0)
+            res = self._approach(goal, cancel, start, where)
             res.events = list(self.events) + res.events
             return res
         finally:
@@ -1371,7 +1384,8 @@ class RealNavDriver:
             if took:
                 self.gate.release_motion()
 
-    def _approach(self, goal: Pose, cancel: threading.Event, p0: Pose) -> NavResult:
+    def _approach(self, goal: Pose, cancel: threading.Event, p0: Pose,
+                  where: Callable[[], Optional[Pose]]) -> NavResult:
         from roplay.runtime.navigation import arrive as ar
 
         link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
@@ -1387,12 +1401,12 @@ class RealNavDriver:
                 woke = self._wait(cancel, TWIST_DT)
                 t_seen, now = time.perf_counter(), self.clock()
                 self.gate.active(self.who)
-                halt = self._halt(cancel, woke, t_seen, link, res, now - t0, self.poses.pose, p, "approaching")
+                halt = self._halt(cancel, woke, t_seen, link, res, now - t0, where, p, "approaching")
                 if halt == HALT_END:
                     return res
                 if halt == HALT_HOLD:
                     continue
-                p = self.poses.pose()
+                p = where()
                 if p is None or now - t0 > limit:
                     link.zero()
                     res.status, res.why = "failed", "lost the map pose" if p is None else f"not there after {limit:.0f} s"
@@ -1401,10 +1415,10 @@ class RealNavDriver:
                 left = math.hypot(dx, dy)
                 if left <= ar.APPROACH_POS and abs(dyaw) <= ar.APPROACH_YAW:
                     link.zero()
-                    self._standstill(p)
+                    self._standstill(p, where)
+                    res.off = _off(where() or p, goal)
                     res.status, res.pose, res.t = "done", self.poses.pose(), self.clock() - t0
-                    res.off = _off(res.pose or p, goal)
-                    res.why = f"approached to {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg"
+                    res.why = f"approached to {res.off[0] * 1e3:.0f} mm / {math.degrees(res.off[1]):.2f} deg"
                     return res
                 v = 0.0
                 if left > ar.APPROACH_POS:
@@ -1416,7 +1430,7 @@ class RealNavDriver:
                         held_since = held_since if held_since is not None else now
                         if now - held_since >= WATCH_HOLD_S:
                             link.zero()
-                            res.brake_m = self._standstill(p)
+                            res.brake_m = self._standstill(p, where)
                             res.status, res.why, res.pose = "blocked", \
                                 f"something stayed in the way ({hit.distance:.2f} m ahead)", self.poses.pose()
                             return res
@@ -1427,11 +1441,12 @@ class RealNavDriver:
                     still_since = still_since if still_since is not None else now
                     if now - still_since >= WATCH_HOLD_S:
                         link.zero()
-                        res.status, res.why, res.pose = "blocked", "the base didn't move (the vendor's own check?)", p
+                        res.status, res.why = "blocked", "the base didn't move (the vendor's own check?)"
+                        res.pose = self.poses.pose()
                         return res
                 else:
                     still_since = None
-                wz = max(-ar.APPROACH_WZ, min(ar.APPROACH_WZ, APPROACH_K_YAW * dyaw))
+                wz = math.copysign(min(ar.APPROACH_WZ, max(ar.APPROACH_MIN_WZ, APPROACH_K_YAW * abs(dyaw))), dyaw)
                 if abs(dyaw) <= ar.APPROACH_YAW:
                     wz = 0.0
                 link.send(v * dx / left if left > 0 else 0.0, v * dy / left if left > 0 else 0.0, wz)
@@ -1486,12 +1501,10 @@ class _DockBase:
         self.d._wait(threading.Event(), s)
 
     def shift_base(self, dx: float, dy: float, dyaw: float) -> None:
-        from roplay.runtime.navigation.twin_hw import compose
-
         p = self.d.poses.pose()
         if p is None:
             raise _ShiftFailed("no map pose")
-        r = self.d.approach(compose(p, (dx, dy, dyaw)), self.cancel)
+        r = self.d.approach(compose_pose(p, (dx, dy, dyaw)), self.cancel)  # (driven on the odometry: approach)
         if r.status != "done":
             raise _ShiftFailed(f"{r.status}: {r.why}")
 
