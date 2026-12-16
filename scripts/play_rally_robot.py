@@ -331,21 +331,30 @@ def person_watch(rig: Rig, gate, table, kin, joints_fn):
     return watch, sense
 
 
+TABLE_LOOKS_FIT_MIN = 2 / 3  # of the looks must fit on their own (12-15 empty room: 47/60 single looks fit -- a look
+# that misses the side edge in the depth noise is dropped from the fusion, not a failure)
+
+
 def table_lines(fit, fits) -> dict:
+    """table_found; table_repeat (12-16): the fused fit of the odd looks vs that of the even ones -- the
+    repeatability of what is used (a fusion of half the looks: pessimistic), not of single looks (~1 deg alone)."""
     from roplay.rally.config import load_rally
+    from roplay.rally.head_depth import fuse_fits
     from roplay.rally.table_cal import check_drift
 
     if fit is None:
         return {"table_found": line(False, "a table fit from the head depth", False)}
     ok = [f for f in fits if f is not None]
-    worst, cfg = (0.0, 0.0), load_rally()
-    for f in ok:
-        r = check_drift(fit.corners, f.corners, cfg)
-        worst = max(worst[0], r.shift_m), max(worst[1], r.tilt_deg, r.yaw_deg)
+    a, b = fuse_fits(fits[0::2]), fuse_fits(fits[1::2])
+    r = check_drift(a.corners, b.corners, load_rally()) if a is not None and b is not None else None
+    share = len(ok) / max(1, len(fits))
+    val = (f"{len(ok)}/{len(fits)} looks fit; odd vs even looks {r.shift_m * 100:.1f} cm / "
+           f"{max(r.tilt_deg, r.yaw_deg):.2f} deg" if r else f"{len(ok)}/{len(fits)} looks fit; no halves to compare")
+    good = r is not None and share >= TABLE_LOOKS_FIT_MIN and r.shift_m <= PASS["table_drift_m"] and \
+        max(r.tilt_deg, r.yaw_deg) <= PASS["table_drift_deg"]
     return {"table_found": line(f"sides seen {fit.sides_seen}, end line rms {fit.edge_rms_m * 1e3:.1f} mm", "a fit", True),
-            "table_repeat": line(f"{len(ok)}/{len(fits)} single looks fit; worst {worst[0] * 100:.1f} cm / {worst[1]:.2f} deg",
-                                 f"all fit, <= {PASS['table_drift_m'] * 100:.0f} cm / {PASS['table_drift_deg']} deg",
-                                 len(ok) == len(fits) and worst[0] <= PASS["table_drift_m"] and worst[1] <= PASS["table_drift_deg"])}
+            "table_repeat": line(val, f">= {TABLE_LOOKS_FIT_MIN:.0%} of looks fit, halves <= {PASS['table_drift_m'] * 100:.0f}"
+                                      f" cm / {PASS['table_drift_deg']} deg", good)}
 
 
 def save_table(d: Path, fit, joints) -> None:

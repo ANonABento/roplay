@@ -100,6 +100,33 @@ class TableFit:
     detail: str = ""
 
 
+def fuse_fits(fits: List[Optional["TableFit"]]) -> Optional["TableFit"]:
+    """One table from several looks' own fits: the per-corner median, rebuilt as a rigid table (axes from the
+    median corners, the ITTF size kept). 12-16 (pp6), the 12-15 empty-room head depth (data/robot/pp_1215/
+    *_watchrec_empty, disjoint groups of looks): fitting the per-pixel median depth of 5 looks repeated within
+    3.2 cm / 1.71 deg (9 looks: 6.3 cm / 2.28 deg -- the median image's edges are not any real look's edges); this
+    within 1.1 cm / 0.91 deg (5 looks) and 0.65 cm / 0.60 deg (9 looks). None if no look fit."""
+    ok = [f for f in fits if f is not None]
+    if not ok:
+        return None
+    if len(ok) == 1:
+        return ok[0]
+    C = np.median(np.array([f.corners for f in ok]), 0)  # near-right, near-left, far-left, far-right (base)
+    o = C.mean(0)
+    ex = (C[2] + C[3]) - (C[0] + C[1])
+    ex /= np.linalg.norm(ex)
+    n = np.cross(ex, (C[1] + C[2]) - (C[0] + C[3]))
+    n /= np.linalg.norm(n)
+    ey = np.cross(n, ex)
+    R = np.vstack([ex, ey, n])
+    table = TableFrame(R, -R @ o)
+    hx, hy = TABLE_L / 2, TABLE_W / 2
+    corners = np.array([table.to_base(c) for c in ([-hx, -hy, 0], [-hx, hy, 0], [hx, hy, 0], [hx, -hy, 0])])
+    seen = (any(f.sides_seen[0] for f in ok), any(f.sides_seen[1] for f in ok))
+    return TableFit(table, corners, seen, int(np.median([f.edge_points for f in ok])),
+                    float(np.median([f.edge_rms_m for f in ok])), f"median of {len(ok)} looks' fits")
+
+
 def _line_fit(y: np.ndarray, x: np.ndarray) -> Tuple[float, float, np.ndarray]:
     """x = a + b y, refit without points > 1.5 cm off (twice)."""
     keep = np.ones(len(y), bool)

@@ -54,6 +54,11 @@ K_MAGNUS = 3.4e-3
 COULOMB_SOLREFFRICTION = "0 -200"
 
 
+# the robot's paddle handle as the head stereo sees it: inside grip B's white printed sleeve and the gripper
+# (12-15 robot frames, data/robot/pp_1215/*_sensors); was bare wood (.55 .4 .25), which is the ball's hue
+HANDLE_RGBA = ".85 .85 .82 1"
+
+
 def _mjcf(contact: str = "soft") -> str:
     hx, hy = TABLE_L / 2, TABLE_W / 2
     srf = f' solreffriction="{COULOMB_SOLREFFRICTION}"' if contact == "published" else ""
@@ -76,7 +81,7 @@ def _mjcf(contact: str = "soft") -> str:
     <body name="paddle" mocap="true" pos="-1.6 0 0.3">
       <geom name="blade" type="box" size="{BLADE[0] / 2} {BLADE[1] / 2} {BLADE[2] / 2}" rgba=".7 .05 .05 1"/>
       <geom name="handle" type="box" size="{HANDLE[0] / 2} {HANDLE[1] / 2} {HANDLE[2] / 2}"
-            pos="0 {-(BLADE[1] + HANDLE[1]) / 2} 0" rgba=".55 .4 .25 1"/>
+            pos="0 {-(BLADE[1] + HANDLE[1]) / 2} 0" rgba="{HANDLE_RGBA}"/>
     </body>
   </worldbody>
   <contact>

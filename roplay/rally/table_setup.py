@@ -69,11 +69,14 @@ def target_stand() -> Dict[str, float]:
 
 # --- 1-2: looks and the table -----------------------------------------------------------------------------------
 def merged_looks(sensors, head_to: Callable[[Dict[str, float]], None], looks: Sequence[Dict[str, float]],
-                 frames: int = LOOK_FRAMES, wait: Callable[[float], None] = time.sleep):
-    """(points base_link, at_border, per-look counts): each look's median head depth as points."""
+                 frames: int = LOOK_FRAMES, wait: Callable[[float], None] = time.sleep, per_frame: Optional[list] = None):
+    """(points base_link, at_border, per-look counts): each look's median head depth as points. per_frame (12-16): if
+    a list, it gets one merged (points, at_border) per frame index k -- every look's k-th frame -- for one table fit
+    each (fused by run_setup: a single reading's wander doesn't drive the roll advice)."""
     from roplay.rally.head_depth import head_depth_points
 
     pts, brd, counts = [], [], []
+    by_frame: List[List[Tuple[np.ndarray, np.ndarray]]] = []
     for q in looks:
         head_to(q)
         deps = []
@@ -87,6 +90,12 @@ def merged_looks(sensors, head_to: Callable[[Dict[str, float]], None], looks: Se
         if not deps:
             counts.append(0)
             continue
+        if per_frame is not None:
+            jq = sensors.joints()
+            for k, dep in enumerate(deps):
+                while len(by_frame) <= k:
+                    by_frame.append([])
+                by_frame[k].append(head_depth_points(dep, jq, stride=1, border=True))
         st = np.stack(deps).astype(float)
         st[st == 0] = np.nan
         with warnings.catch_warnings():
@@ -96,6 +105,8 @@ def merged_looks(sensors, head_to: Callable[[Dict[str, float]], None], looks: Se
         pts.append(p)
         brd.append(b)
         counts.append(len(p))
+    if per_frame is not None:
+        per_frame.extend((np.concatenate([a for a, _ in fr]), np.concatenate([b for _, b in fr])) for fr in by_frame)
     if not pts:
         return np.zeros((0, 3)), np.zeros(0, bool), counts
     return np.concatenate(pts), np.concatenate(brd), counts
@@ -246,6 +257,95 @@ def pick_head(head_T_of: Callable[[Dict[str, float]], np.ndarray], rig, pts: Dic
     return best[1], best[2]
 
 
+def view_margins(T_heads: np.ndarray, rig, P: np.ndarray, edge_px: float = 12.0) -> np.ndarray:
+    """view_of for many head poses at once: (N, 4, 4) head_link3 poses (table frame), (M, 3) points -> (N, M) margins
+    (px from the nearest edge in the worse of the two images; -inf behind / too near a camera)."""
+    out = np.full((len(T_heads), len(P)), np.inf)
+    for cam in (rig.left, rig.right):
+        T = T_heads @ cam.T_head
+        pc = np.einsum("nji,nmj->nmi", T[:, :3, :3], P[None, :, :] - T[:, None, :3, 3])
+        bad = pc[..., 2] < 0.2
+        pc[bad, 2] = 1.0
+        uv = cam.project(pc.reshape(-1, 3)).reshape(len(T_heads), len(P), 2)
+        w, h = cam.size
+        m = np.minimum.reduce([uv[..., 0] - edge_px, w - edge_px - uv[..., 0], uv[..., 1] - edge_px, h - edge_px - uv[..., 1]])
+        m[bad] = -np.inf
+        out = np.minimum(out, m)
+    return out
+
+
+# the spot search (12-16, pp6): spots around the target (the scorecard's, `setup_stand`), nearest first, until one has a
+# head pose that sees every play point and the arm reaches the three zones. Moving the spot costs returns (a leaned
+# shoulder 16 cm nearer the bounce: 14 % / 24 % returns vs ~52 % in the twin, PINGPONG_REPORT_NATURAL.md), so the
+# steps stay small and the cost (cm from the target) is reported with the choice.
+SPOT_BACK_STEPS = (0.0, 0.05, -0.05, 0.10, 0.15)  # m further back (+) / nearer (-) than the target standoff
+SPOT_SIDE_STEPS = (0.0, -0.05, 0.05, -0.10, 0.10, -0.15, 0.15)  # m to the robot's left (+)
+SPOT_REACH_TRIES = 3  # reach (IK, ~2 s each) is checked on the first spots that see everything
+
+
+@dataclass
+class SpotChoice:
+    standoff: float
+    y: float
+    cost_m: float  # from the target spot
+    head: Dict[str, float]
+    view: Dict[str, float]
+    reach: Dict = field(default_factory=dict)
+    sees_all_play: bool = False
+    tried: int = 0
+    note: str = ""
+
+
+def _head_grid(lo: Dict[str, float], hi: Dict[str, float]) -> List[Dict[str, float]]:
+    return [{HEAD_YAW: float(y), HEAD_PITCH: float(p)}
+            for y in np.arange(lo[HEAD_YAW], hi[HEAD_YAW] + 1e-9, HEAD_GRID_STEP)
+            for p in np.arange(lo[HEAD_PITCH], hi[HEAD_PITCH] + 1e-9, HEAD_GRID_STEP)]
+
+
+def pick_spot(head_T_base: Callable[[Dict[str, float]], np.ndarray], rig, target: Dict[str, float], base_z: float,
+              lo: Dict[str, float], hi: Dict[str, float], contact_x: float, zone_ys: Sequence[float],
+              reach: Optional[Callable[[TableFrame, Dict[str, float]], Dict]] = None, posture: Optional[Dict] = None
+              ) -> SpotChoice:
+    """Where to stand, with the view as a constraint (not a check afterwards). head_T_base(q): head_link3 in base_link
+    at head joints q in the play posture; the contact points move with the spot (zone_ys are for the target's y).
+    Nearest spot (to the target) whose best head pose sees every PLAY_POINT in both images, and (reach given) that
+    reaches 3 zones; none: the spot that sees the most play points, nearest first (sees_all_play False)."""
+    grid = _head_grid(lo, hi)
+    Tb = np.array([head_T_base(q) for q in grid])
+    spots = sorted(((target["standoff"] + b, target["y"] + d) for b in SPOT_BACK_STEPS for d in SPOT_SIDE_STEPS),
+                   key=lambda s: math.hypot(s[0] - target["standoff"], s[1] - target["y"]))
+    best, tries = None, 0
+    for sto, y in spots:
+        table = TableFrame.behind_end(standoff=sto, y=y, base_z=base_z)
+        Tt = np.eye(4)
+        Tt[:3, :3], Tt[:3, 3] = table.R, table.t
+        pts = key_points(contact_x, [z + (y - target["y"]) for z in zone_ys])
+        names = list(pts)
+        play = np.array([k.startswith(PLAY_POINTS) for k in names])
+        M = view_margins(Tt[None] @ Tb, rig, np.array([pts[k] for k in names]))
+        score = np.stack([(M[:, play] >= 0).sum(1), (M >= 0).sum(1), M[:, play].min(1)], 1)
+        i = max(range(len(grid)), key=lambda n: tuple(score[n]))
+        cost = math.hypot(sto - target["standoff"], y - target["y"])
+        ch = SpotChoice(round(sto, 3), round(y, 3), round(cost, 3), grid[i], {k: float(M[i, j]) for j, k in enumerate(names)},
+                        sees_all_play=bool(score[i, 0] == play.sum()))
+        if best is None or (score[i, 0], -cost) > (best[0], -best[1].cost_m):
+            best = (score[i, 0], ch)
+        if not ch.sees_all_play:
+            continue
+        if reach is not None:
+            if tries >= SPOT_REACH_TRIES:
+                break
+            tries += 1
+            ch.reach = reach(table, posture or {})
+            if not ch.reach.get("ok", False):
+                continue
+        ch.tried, ch.note = tries, "nearest spot that sees every play point" + (" and reaches 3 zones" if reach else "")
+        return ch
+    ch = best[1]
+    ch.tried, ch.note = tries, "no spot nearby sees every play point and reaches 3 zones: the one seeing the most"
+    return ch
+
+
 # --- 5: reach ----------------------------------------------------------------------------------------------------
 def reach_check(kin, gate, table: TableFrame, seed: Dict[str, float]) -> Dict:
     """The zones the arm can hold along the end line from this stance (routine.zones_for: the rally's own IK + gate)."""
@@ -278,6 +378,8 @@ class SetupResult:
     reach: Dict = field(default_factory=dict)
     timing: Dict[str, float] = field(default_factory=dict)
     looks: List[int] = field(default_factory=list)
+    spot: Dict = field(default_factory=dict)  # 12-16: the spot search's choice (pick_spot)
+    fits_fused: int = 0  # 12-16: per-frame table fits fused into the placement
 
 
 def look_poses(home_pitch: float, lo: Dict[str, float], hi: Dict[str, float]) -> List[Dict[str, float]]:
@@ -293,17 +395,23 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
     """Steps 1-5 (module doc). head_to(q): move the head (and wait until it's there); head_T_of(q, table): head_link3
     in the table frame at head joints q (the robot model's FK); reach(table, posture) -> reach_check's dict (None:
     skipped); contact_x / zone_ys (table frame): where contacts happen (the ready blade's x, the zones' y)."""
-    from roplay.rally.head_depth import LAST_WHY, table_from_depth
+    from roplay.rally.head_depth import LAST_WHY, fuse_fits, table_from_depth
     from roplay.rally.head_view import head_range
 
     t = {}
     t0 = time.perf_counter()
     lo, hi = head_range(profile)
     target = target or target_stand()
-    pts, brd, counts = merged_looks(sensors, head_to, look_poses(home_pitch, lo, hi), wait=wait)
+    per_frame: list = []
+    pts, brd, counts = merged_looks(sensors, head_to, look_poses(home_pitch, lo, hi), wait=wait, per_frame=per_frame)
     t["looks_s"] = time.perf_counter() - t0
     t1 = time.perf_counter()
-    fit = table_from_depth(pts, brd, base_z=base_z) if len(pts) else None
+    # 12-16: one fit per frame set (every look's k-th frame), fused -- the median depth's fit wandered 2-5 cm run to run
+    singles = [table_from_depth(p, b, base_z=base_z) for p, b in per_frame if len(p)]
+    fit = fuse_fits(singles)
+    n_fused = sum(f is not None for f in singles)
+    if fit is None and len(pts):
+        fit = table_from_depth(pts, brd, base_z=base_z)
     if fit is None and len(pts):  # the merged cloud can blur an edge one look sees cleanly: each look, each pair
         fit = _best_subset_fit(pts, brd, counts, base_z)
     t["fit_s"] = time.perf_counter() - t1
@@ -311,18 +419,29 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
         return SetupResult(False, None, fit_detail=f"no table: {LAST_WHY[0]}", say="I can't see a ping pong table. "
                            "Please roll me to its end, facing it, about a metre back.", timing=t, looks=counts)
     res = SetupResult(True, fit.table, fit.corners, table_height(fit.table, base_z), net_height(pts, fit.table),
-                      fit.detail, robot_pose(fit.table), looks=counts)
+                      fit.detail, robot_pose(fit.table), looks=counts, fits_fused=n_fused)
     t2 = time.perf_counter()
     res.posture, res.crouch_dz, res.shoulder_dx = stance_for_table(profile, res.table_h)
-    res.placement_ok, res.say, res.move = advice(res.pose, target, res.shoulder_dx)
     t["stance_s"] = time.perf_counter() - t2
+    # 12-16: the spot with the view as a constraint, in the play posture (the view used to be checked afterwards, at the
+    # head joints of whatever posture the robot stood in during setup)
     t3 = time.perf_counter()
-    res.head, res.view = pick_head(lambda q: head_T_of(q, fit.table), rig, key_points(contact_x, zone_ys), lo, hi)
-    t["head_s"] = time.perf_counter() - t3
+    ident = TableFrame(np.eye(3), np.zeros(3))
+    spot = pick_spot(lambda q: head_T_of({**res.posture, **q}, ident), rig, target, base_z, lo, hi, contact_x, zone_ys,
+                     reach=reach, posture=res.posture)
+    res.spot = asdict(spot)
+    goal = {"standoff": spot.standoff, "y": spot.y, "yaw": target.get("yaw", 0.0)}
+    res.placement_ok, res.say, res.move = advice(res.pose, goal, res.shoulder_dx)
+    t["spot_s"] = time.perf_counter() - t3
+    t4 = time.perf_counter()
+    shift = res.pose["y"] - target["y"]  # the contacts move with the robot
+    res.head, res.view = pick_head(lambda q: head_T_of({**res.posture, **q}, fit.table), rig,
+                                   key_points(contact_x, [z + shift for z in zone_ys]), lo, hi)
+    t["head_s"] = time.perf_counter() - t4
     if reach is not None:
-        t4 = time.perf_counter()
+        t5 = time.perf_counter()
         res.reach = reach(fit.table, res.posture)
-        t["reach_s"] = time.perf_counter() - t4
+        t["reach_s"] = time.perf_counter() - t5
         if not res.reach.get("ok", False) and res.placement_ok:
             res.say = "I'm in the right spot but I can't reach the whole end line. Please check the table and my paddle."
     blind = [k for k, m in res.view.items() if m < 0]
