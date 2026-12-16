@@ -239,7 +239,7 @@ def main():
            "fails": {w: sum(1 for x in rows if not x["ok"] and x["why"] == w) for w in {x.get("why") for x in rows if not x["ok"]}},
            # run 6: each study stroke's contact (table frame) and backswing pose -> roplay.rally.split_step
            "split_names": list(names), "split_set": [{"p": x["p"], "x_pre": np.round(x["x_pre"], 5).tolist()} for x in good],
-           "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "upright": a.upright,
+           "mount": list(a.mount) if a.mount else None, "paddle_grip": a.paddle_grip, "paddle_out": a.paddle_out, "upright": a.upright,
            "hold_frac": a.hold_frac, "handle": a.handle, "grip_contact": a.grip_contact,
            "hold_at_pick": __import__("roplay.rally.grip_slip", fromlist=["static_hold"]).static_hold(
                tw.cfg, R, contact=a.grip_contact, mu_t=a.grip_mu_t),
