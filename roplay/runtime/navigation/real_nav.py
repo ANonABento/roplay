@@ -373,6 +373,7 @@ class NavResult:
     events: List[str] = field(default_factory=list)
     # nav4 speed truth: per estimate (map by stamps / by read times / fitted, odometry): median and max while moving
     speeds: Dict[str, Dict[str, float]] = field(default_factory=dict)
+    blocker: Optional[Tuple[float, float]] = None  # nav5: map xy of what held a blocked drive (go_around marks it)
 
 
 def _off(pose: Pose, goal: Pose) -> Tuple[float, float]:
@@ -396,6 +397,7 @@ class LidarGuard:
         self.last_low = False  # the last check's nearest obstacle was the floor watch's alone (a low one)
         self.empty = 0
         self.floor = None  # nav4: floor_watch.FloorWatch (the head depth's low obstacles), fused into every check
+        self.last_floor: Optional[np.ndarray] = None  # nav5: the last check's floor points (base frame xy), for the costmap
 
     def ready(self) -> Optional[str]:
         got = self.scans()
@@ -429,6 +431,7 @@ class LidarGuard:
         if self.floor is not None:
             t1 = time.perf_counter()
             extra = self.floor.obstacles(direction, speed)
+            self.last_floor = extra
             self.budget.add("floor_watch_ms", (time.perf_counter() - t1) * 1e3)
         v = self.watch.update(sc or [], direction, speed, remaining, extra)
         self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
@@ -438,6 +441,38 @@ class LidarGuard:
     def what(self) -> str:
         """What the last check saw, in words for the person (user 12-15: say what blocks the way)."""
         return "something low" if self.last_low else "something"
+
+    def costmap_points(self) -> Tuple[np.ndarray, np.ndarray]:
+        """nav5: the newest sweeps for the replanning core's costmap, base frame xy: (obstacle points: explore's
+        OBST_BAND -- what the base or its carried arms could touch, the robot's own box removed --, the other returns:
+        free-space evidence). Within costmap.COSTMAP_RANGE."""
+        from roplay.perception.lidar import SELF_BOX, scan_to_base
+        from roplay.runtime.navigation.costmap import COSTMAP_RANGE
+        from roplay.runtime.navigation.explore import OBST_BAND
+        from roplay.runtime.navigation.watch import drop_tether
+
+        w = self.watch
+        pts = [scan_to_base(sc, w.profile) for sc in (self.scans() or []) if len(sc.points)]
+        if not pts:
+            return np.zeros((0, 2)), np.zeros((0, 2))
+        p = np.vstack(pts)
+        if w.tether:
+            p = drop_tether(p, w.base_z)
+        p = p[~((np.abs(p[:, 0]) < SELF_BOX[0]) & (np.abs(p[:, 1]) < SELF_BOX[1]))]
+        h = p[:, 2] + w.base_z
+        r = np.hypot(p[:, 0], p[:, 1])
+        obst = (h > OBST_BAND[0]) & (h < OBST_BAND[1]) & (r < COSTMAP_RANGE)
+        return p[obst, :2], p[~obst, :2]
+
+    def held_points(self, distance: Optional[float], direction: Tuple[float, float] = (1.0, 0.0)) -> np.ndarray:
+        """nav5: the obstacle points (LiDAR and floor) in the strip near a hit: what held the drive (the ladder marks
+        them)."""
+        from roplay.runtime.navigation.replan import strip_points
+
+        pts = self.watch.obstacles(self.scans() or [])
+        if self.last_floor is not None and len(self.last_floor):
+            pts = np.vstack([pts, np.asarray(self.last_floor, float)[:, :2]])
+        return strip_points(pts, distance, direction)
 
 
 class RealNavDriver:
@@ -472,6 +507,10 @@ class RealNavDriver:
         self.v_now = 0.0
         self.events: List[str] = []
         self.on_close: List[Callable[[], None]] = []  # (the fake vendor's world closes with its driver)
+        # nav5 (the replanning core, $ROPLAY_NAV_REPLAN=1): a line to say while a job runs (NavTools wires its on_done),
+        # and the map's occupied cells for the planner's static layer (map frame; None: the live layers alone)
+        self.on_say: Callable[[str], None] = lambda line: None
+        self.static_map: Optional[Callable[[], Any]] = None
         if start:
             self.poses.start()
 
@@ -725,6 +764,7 @@ class RealNavDriver:
                                 return res
                             res.status = "blocked"
                             res.why = f"{self.guard.what()} stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
+                            res.blocker = self._ahead(hit)
                             return res
                         resends += 1
                         self._wait_terminal()
@@ -769,6 +809,16 @@ class RealNavDriver:
             except Exception:  # noqa: BLE001
                 pass
             raise
+
+    def _ahead(self, dist: Optional[float]) -> Optional[Tuple[float, float]]:
+        """nav5: map xy `dist` m past the base's front along its heading (where a blocked drive's watch saw it)."""
+        from roplay.runtime.navigation.watch import FOOTPRINT
+
+        p = self.poses.pose()
+        if p is None or dist is None or not math.isfinite(dist):
+            return None
+        d = FOOTPRINT[0] + dist
+        return (p[0] + d * math.cos(p[2]), p[1] + d * math.sin(p[2]))
 
     def _watch(self, goal: Pose, speed: float) -> Optional[float]:
         """Our LiDAR watch along the measured motion: the distance of a hit, or None."""
@@ -913,7 +963,9 @@ class RealNavDriver:
                 self.mode = "resend"
                 r = self._follow_resend(cancel)
             else:
-                r = self._follow_smart(cancel)
+                from roplay.runtime.navigation import replan
+
+                r = self._follow_planned(cancel) if replan.enabled() else self._follow_smart(cancel)
             r.events = list(self.events) + r.events
             return r
         finally:
@@ -1191,6 +1243,7 @@ class RealNavDriver:
                             res.status, res.why, res.pose, res.t = \
                                 "blocked", f"{self.guard.what()} stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
                                 self.poses.pose(), now - t0
+                            res.blocker = self._ahead(room)
                             return res
                     elif vx > 0:
                         held_since = None
@@ -1216,6 +1269,224 @@ class RealNavDriver:
             link.close()
             res.events += [f"watchdog stalls {link.stalls}"]
             self._end_remote()
+
+    # --- nav5: the replanning core's velocity loop (follow by the planner; go around) ---------------------------------
+    def _costmap(self, centre: Tuple[float, float], map_frame: bool):
+        from roplay.runtime.navigation.costmap import LiveCostmap
+
+        cm = LiveCostmap(centre=centre)
+        if map_frame and self.static_map is not None:
+            try:
+                cm.static = self.static_map()
+            except Exception as e:  # noqa: BLE001 -- the live layers alone
+                self._note(f"no static layer for the planner: {e}")
+        return cm
+
+    def _replan_loop(self, cm, step, cancel: threading.Event, where: Callable[[], Optional[Pose]], doing: str,
+                     limit: float = math.inf) -> NavResult:
+        """The velocity loop around a replanning step (`step(t, pose, watch) -> cmd`, cmd as replan.DriveCmd /
+        PlannedFollow's FollowCmd): every TWIST_DT the stop word / gate / health (`_halt`), the costmap fed from the
+        LiDARs and the floor watch every WATCH_EVERY ticks, our forward watch capping or holding the twist (its
+        `remaining` = how far the core means to go), the rear watch for a back-up, the turn guard for any turn over
+        replan.ARC_GUARD_W, the ceiling, the TwistLink watchdog. The core gets each tick's verdicts back (its ladder)."""
+        from roplay.runtime.navigation.replan import ARC_GUARD_W, BACKUP_M, Watch
+
+        t0 = self.clock()
+        p = where()
+        res = NavResult("failed", "", p)
+        link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
+        rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
+        self.guard.reset()
+        watch, tick, tb_now = Watch(), 0, False
+        try:
+            while True:
+                woke = self._wait(cancel, TWIST_DT)
+                t_seen = time.perf_counter()
+                now = self.clock()
+                tick += 1
+                self.gate.active(self.who)
+                halt = self._halt(cancel, woke, t_seen, link, res, now - t0, where, p, doing)
+                if halt == HALT_END:
+                    return res
+                if halt == HALT_HOLD:
+                    continue
+                t = now - t0
+                p = where()
+                if p is None:
+                    link.zero()
+                    res.status, res.why, res.fatal = "failed", f"lost the pose while {doing}", True
+                    return res
+                if t > limit:
+                    link.zero()
+                    res.brake_m = self._standstill(p, where)
+                    res.status, res.why, res.pose, res.t = "failed", f"not there after {limit:.0f} s", where(), t
+                    return res
+                if tick % WATCH_EVERY == 1:  # (the first tick too)
+                    t1 = time.perf_counter()
+                    obst, free = self.guard.costmap_points()
+                    cm.add_lidar(t, p, obst, free)
+                    fl = self.guard.last_floor
+                    if self.guard.floor is not None and fl is not None:
+                        from roplay.runtime.navigation.floor_watch import FLOOR_REACH, FLOOR_SIDE
+                        from roplay.runtime.navigation.watch import FOOTPRINT
+
+                        near = self.guard.floor.stats.near_x
+                        cm.add_floor(t, p, np.asarray(fl, float).reshape(-1, 2),
+                                     (near if math.isfinite(near) else FOOTPRINT[0], FLOOR_REACH, FLOOR_SIDE))
+                    tb_now = self.guard.turn_blocked() is not None
+                    self.budget.add("costmap_ms", (time.perf_counter() - t1) * 1e3)
+                t2 = time.perf_counter()
+                cmd = step(t, p, watch)
+                self.budget.add("replan_step_ms", (time.perf_counter() - t2) * 1e3)
+                if cmd.say:
+                    self._note(f"said: {cmd.say}")
+                    try:
+                        self.on_say(cmd.say)
+                    except Exception as e:  # noqa: BLE001 -- the drive goes on
+                        self._note(f"say hook: {e}")
+                if getattr(cmd, "done", False):
+                    link.zero()
+                    res.brake_m = self._standstill(p, where)
+                    res.status, res.why, res.pose, res.t = cmd.status or "done", cmd.why, where(), t
+                    if res.status == "blocked":
+                        pts = self.guard.held_points(watch.distance) if watch.stop else np.zeros((0, 2))
+                        if len(pts):
+                            c, s_ = math.cos(p[2]), math.sin(p[2])
+                            mx, my = pts.mean(0)
+                            res.blocker = (p[0] + c * mx - s_ * my, p[1] + s_ * mx + c * my)
+                    return res
+                vx, w = cmd.v, cmd.w
+                room = self._replan_room(step, p, cmd)
+                hit = self.guard.check((1.0, 0.0), max(vx, self.v_now, self.lim.vx), room)
+                if vx > 0:
+                    if hit.stop:
+                        vx = 0.0
+                    elif hit.distance is not None:
+                        vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                rear_stop = False
+                if vx < 0:
+                    rh = rear.check((-1.0, 0.0), max(-vx, BACKOFF_SPEED), BACKUP_M)
+                    rear_stop = rh.stop
+                    if rear_stop:
+                        vx = 0.0
+                if getattr(cmd, "mode", "") != "direct" and tb_now and (
+                        abs(w) > ARC_GUARD_W or (abs(vx) < 1e-3 and abs(getattr(cmd, "turn", 0.0)) > TURN_GUARD_MIN)):
+                    w = 0.0
+                watch = Watch(hit.stop, hit.distance, rear_stop, tb_now,
+                              self.guard.held_points(hit.distance) if hit.stop else None)
+                vx = max(-self.lim.vx, min(vx, self.lim.vx))
+                if vx > 0:
+                    vx = min(vx, self.v_now + self.lim.accel * TWIST_DT)
+                if hasattr(step, "set_v"):
+                    step.set_v(vx)
+                link.send(vx, 0.0, w)
+                if self.person is not None and getattr(self.person, "head", None) is not None and \
+                        getattr(cmd, "head_yaw", None) is not None:
+                    self.person.head(cmd.head_yaw)
+                self.v_now = vx
+                res.max_speed = max(res.max_speed, abs(vx))
+                if cmd.state == LOST and abs(vx) < 1e-6:
+                    res.status, res.why, res.pose, res.t = "failed", LOST_LINE, p, t
+                    return res
+        finally:
+            link.close()
+            res.events += [f"watchdog stalls {link.stalls}"] + list(getattr(step, "events", []))[-20:]
+            self._end_remote()
+
+    @staticmethod
+    def _replan_room(step, p: Pose, cmd) -> float:
+        """How far the core means to go before it stops (the watch's `remaining`)."""
+        if getattr(cmd, "mode", "") == "direct" and getattr(cmd, "gap", None) is not None:
+            return max(0.0, cmd.gap - PED_STOP)
+        core = getattr(step, "core", None)
+        fol = getattr(core, "fol", None)
+        return fol.straight_left(p[0], p[1]) if fol is not None else math.inf
+
+    def _follow_planned(self, cancel: threading.Event) -> NavResult:
+        """Follow by the replanning core (replan.PlannedFollow, $ROPLAY_NAV_REPLAN=1): in follow's frame (odometry
+        with a base, else the map pose: then the static layer too)."""
+        from roplay.runtime.navigation.replan import PlannedFollow
+
+        p = self._follow_pose()
+        if p is None or not self.person.start(0.0, p):
+            self._end_remote()
+            return NavResult("failed", "I can't see you to follow", p)
+        cm = self._costmap(p[:2], map_frame=self.base is None)
+        ctl = PlannedFollow(cm, self.lim)
+        ctl.start(0.0, self.person.where())
+
+        class _Step:
+            core, events = ctl.core, ctl.events
+
+            def __call__(s, t, pose, watch):
+                return ctl.step(t, TWIST_DT, pose, self.person.update(t, pose), watch)
+
+            def set_v(s, v):
+                ctl.v = v
+        r = self._replan_loop(cm, _Step(), cancel, self._follow_pose, "following")
+        if r.status == "stopped":
+            ctl.stop(r.why)
+        r.events.append(f"plan ms p90 {np.quantile(ctl.ms, 0.9):.1f} over {len(ctl.ms)} plans" if ctl.ms else "no plans")
+        return r
+
+    def go_around(self, goal: Pose, cancel: threading.Event, blocker: Optional[Tuple[float, float]] = None,
+                  place=None) -> NavResult:
+        """nav5, the blocked drive's "go around" answer: the replanning core to the goal in our velocity mode (so it
+        works where the vendor's normal_navi refuses), the blocker marked in its costmap, at our ceiling, under every
+        rule drive_path has (preflight, a localised map pose, the dead-man and one-mover lock, the gate / stop word /
+        health, the watchdog, our watches). Ends done at the goal (5 cm / 3 deg), blocked after the core asked and
+        waited, or stopped."""
+        from roplay.runtime.navigation.costmap import MARK_R, MARK_S
+        from roplay.runtime.navigation.replan import ASK_GOAL, ASK_HOLD_S, Goal, ReplanCore
+
+        self.events = []
+        if why := self.preflight(nav=False):
+            self._note(f"refused: {why}")
+            return NavResult("refused", why, self.poses.pose())
+        if why := self.poses.why_not_localised():
+            return NavResult("refused", f"{NOT_LOCALISED} ({why})", None)
+        took, why = self._own()
+        if why:
+            return NavResult("stopped", why, self.poses.pose())
+        self.poses.begin_drive()
+        r = None
+        try:
+            try:
+                self.v.chassis_control(SMART_MODE)
+            except Exception as e:  # noqa: BLE001
+                self._note(f"smart velocity mode refused ({e})")
+                return NavResult("refused", f"no velocity mode: {e}", self.poses.pose())
+            self.mode = "smart"
+            p = self.poses.pose()
+            cm = self._costmap(p[:2], map_frame=True)
+            if blocker is not None:
+                cm.mark(blocker, MARK_R, MARK_S)
+            core = ReplanCore(cm, self.lim)
+            g = Goal((goal[0], goal[1]), yaw=goal[2], tag="goal", ask=ASK_GOAL)
+
+            class _Step:
+                events = core.events
+
+                def __call__(s, t, pose, watch):
+                    return core.step(t, TWIST_DT, pose, g, watch)
+            _Step.core = core
+            limit = START_S + 3.0 * math.dist(p[:2], goal[:2]) / NAVI_MIN_SPEED + ASK_HOLD_S
+            r = self._replan_loop(cm, _Step(), cancel, self.poses.pose, "going around", limit)
+            if r.status == "done":
+                q = self.poses.pose()
+                r.off = _off(q, goal) if q is not None else None
+                r.why = "arrived"
+            r.events = list(self.events) + r.events
+            self._note(f"go_around {r.status}: {r.why}")
+            return r
+        finally:
+            speeds = self.poses.end_drive()
+            if r is not None:
+                r.speeds = speeds
+            self.mode = None
+            self.v_now = 0.0
+            if took:
+                self.gate.release_motion()
 
     def _follow_resend(self, cancel: threading.Event) -> NavResult:
         """Follow by normal_navi goals PED_STOP short of the person, sent again every RESEND_S (map frame)."""

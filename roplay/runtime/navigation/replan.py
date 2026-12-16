@@ -66,6 +66,11 @@ DRIVE_INFLATE = FOOTPRINT[2] + 0.01  # m: a cell is standable when its clearance
 REPLAN_HZ = 2.0  # Hz: plans per second (brief: start at 2 Hz; replan_twin measures the ms)
 KEEP_MARGIN = 0.30  # m of cost: a new route replaces the kept one only if cheaper by this (Nav2 oscillation: ~one base width
 #                     of detour is not worth switching sides of a table for)
+CREEP_M = 0.50  # m rolled straight on (watch ahead clear) to find room to turn: a doorway's depth + the base's length
+CREEP_V = 0.10  # m/s while creeping (a third of the ceiling: BACKUP_SPEED's)
+SNAP_M = 0.15  # m: route vertices this close to the base or the goal are dropped where the line past them is clear
+REJOIN_M = 1.0  # m: a kept route's last metre is planned again to where the goal is now (else, with a goal that moves, its
+#                 end piles up detours: the kept route grew dearer every replan and flipped -- unit test, nav5)
 BLOCK_TOL = 0.05  # m (one cell): a kept route is blocked where its clearance falls this far under DRIVE_INFLATE
 RDP_EPS = 0.04  # m: path thinning tolerance (under the 7 cm a side a 0.8 m door leaves)
 ALIGN_TOL = math.radians(4)  # rad: a turn on the spot at a corner goes on until this close (path_follow.turn_to): 0.5 m on,
@@ -109,6 +114,10 @@ PROGRESS_M = 0.30  # m nearer the goal (straight) than when the hold began: the 
 ARC_GUARD_W = 0.10  # rad/s: a twist turning faster than this, driving or not, is held to w = 0 by the driver while the
 #   turn guard sees something inside the corners' circle (real_nav.TURN_SWEEP_R): at 0.1 rad/s the corners (0.52 m out)
 #   swing 5 cm/s sideways, where the forward watch doesn't look (twin nav5: an arc at 0.5 rad/s by a hallway wall touched)
+STALL_S = 3.0  # s commanding motion with the base not moving (STALL_M / STALL_YAW) counts as held: the vendor's smart
+#   mode stops ~0.40 m short of a box on its own (robot 12-15), where our watch may not -- else a silent hold
+STALL_M = 0.02  # m ...
+STALL_YAW = math.radians(2)  # rad ... moved less than these since the wish began
 MOVE_EPS = 0.02  # m/s: a command under this is no wish to move
 
 ASK_FOLLOW = "I can't get through here. Can you come back, or move what's in the way?"
@@ -131,6 +140,7 @@ REACQUIRE_R = SEARCH_R + TRACK_GATE  # m: lost, a person seen this close to the 
 DRIVING, WAITING, REPLANNING, BACKING, ASKING, DONE, BLOCKED = (
     "driving", "waiting", "replanning", "backing", "asking", "done", "blocked")
 SEEKING, LOOKING = "seeking", "looking"
+CREEPING = "creeping"
 
 
 @dataclass
@@ -344,6 +354,8 @@ class ReplanCore:
         self.next_plan = -math.inf
         self.moving = False
         self.trail: List[Tuple[float, float]] = []
+        self._still: Optional[Tuple[float, Pose]] = None
+        self._creep_from: Optional[Tuple[float, float]] = None  # (since, pose) while it asks to move and the base doesn't
         self._reset_ladder(None)
         self.asked = False
 
@@ -408,6 +420,8 @@ class ReplanCore:
         chosen = new
         if self.route is not None and self.fol is not None and not force and len(self.route) >= 2:
             old = self._remaining(pose)
+            if old is not None and path_length(old) > REJOIN_M:
+                old = clip_path(old, path_length(old) - REJOIN_M)  # (its last metre is re-planned to the goal now)
             if old is not None and not self.planner.blocked(f, old, skip_m=DRIVE_INFLATE):
                 tail = self.planner.cells_from(f, old[-1])
                 if tail is not None:
@@ -419,9 +433,26 @@ class ReplanCore:
         gx, gy = gxy
         if math.dist(route[-1], (gx, gy)) > 1e-6:
             route = route + [(gx, gy)]  # (to the goal itself: the gap is measured to it; the cut drops this leg)
+        route = self._snap_ends(f, route)
         self.route = route
         self._new_follower(goal)
         self.ms.append((time.perf_counter() - t0) * 1e3)
+
+    def _snap_ends(self, f: Field, route: List[Tuple[float, float]]) -> List[Tuple[float, float]]:
+        """Drop the vertices within SNAP_M of the base and of the goal where the straight line past them stays as clear:
+        a cell centre a few cm off the base or the goal is a corner the follower would stop and turn at for nothing
+        (twin nav5: spinning on the spot at the start and at the goal)."""
+        def ok(a, b) -> bool:
+            n = max(2, int(math.dist(a, b) / (self.cm.res * 0.5)) + 1)
+            ij = self.cm.cell(np.c_[np.linspace(a[0], b[0], n), np.linspace(a[1], b[1], n)])
+            if not np.all(self.cm.inside(ij)):
+                return False
+            return bool(np.all(f.clear[ij[:, 0], ij[:, 1]] > self.planner.inflate * START_FREE))
+        while len(route) > 2 and math.dist(route[0], route[1]) < SNAP_M and ok(route[0], route[2]):
+            del route[1]
+        while len(route) > 2 and math.dist(route[-1], route[-2]) < SNAP_M and ok(route[-3], route[-1]):
+            del route[-2]
+        return route
 
     def centred(self, f: Field, route: Sequence[Tuple[float, float]]) -> List[Tuple[float, float]]:
         """The route moved to the middle of every narrow gap it passes (CENTRE_BELOW): at points every CENTRE_STEP, probe
@@ -432,6 +463,7 @@ class ReplanCore:
         cm = self.cm
         occ = f.clear <= cm.res * 0.5  # (the occupied cells themselves: their clearance is 0)
         out = [tuple(route[0])]
+        narrow: set = set()
         for a, b in zip(route[:-1], route[1:]):
             L = math.dist(a, b)
             n = max(1, int(L / CENTRE_STEP))
@@ -459,6 +491,33 @@ class ReplanCore:
                 q = (p[0] + nx * shift, p[1] + ny * shift)
                 qc = cm.cell(np.array(q))
                 out.append(q if cm.inside(qc) and f.clear[qc[0], qc[1]] >= f.clear[c[0], c[1]] - cm.res else p)
+                narrow.add(len(out) - 1)
+        return self._straighten(out, narrow)
+
+    @staticmethod
+    def _straighten(pts: List[Tuple[float, float]], narrow: set) -> List[Tuple[float, float]]:
+        """Each run of re-centred points (a doorway, a gap) put on one straight line (total least squares): the gap's
+        middle averaged over its length, no 5 cm jogs from single probes for the follower to steer at (twin nav5: a jog
+        inside a doorway turned the base where the turn guard then held it)."""
+        out = list(pts)
+        runs, cur = [], []
+        for i in range(len(pts)):
+            if i in narrow:
+                cur.append(i)
+            elif cur:
+                runs.append(cur)
+                cur = []
+        if cur:
+            runs.append(cur)
+        for run in runs:
+            if len(run) < 3:
+                continue
+            P = np.array([pts[i] for i in run])
+            m = P.mean(0)
+            _, _, vt = np.linalg.svd(P - m)
+            u = vt[0]
+            for i, q in zip(run, P):
+                out[i] = tuple(m + u * float(np.dot(q - m, u)))
         return out
 
     def _remaining(self, pose: Pose) -> Optional[List[Tuple[float, float]]]:
@@ -505,6 +564,12 @@ class ReplanCore:
         return path_length(rem) + math.dist(rem[-1], self.route[-1])
 
     # --- one tick ----------------------------------------------------------------------------------------------------
+    def _creep_ok(self, pose: Pose) -> bool:
+        """May it roll on straight (no room to turn)? At most CREEP_M from where the creep began."""
+        if self._creep_from is None:
+            self._creep_from = tuple(pose[:2])
+        return math.dist(self._creep_from, pose[:2]) < CREEP_M
+
     def update_plan(self, t: float, pose: Pose, goal: Goal) -> None:
         """A new goal (tag): plan now, the ladder reset; else plan again when due."""
         if goal.tag != self.tag:
@@ -559,10 +624,27 @@ class ReplanCore:
                 self.held_s = 0.0
                 return DriveCmd(0.0, 0.0, HOLDING, left=L)
             cmd = DriveCmd(c.vx, c.wz, DRIVING, turn=c.turn, left=L)
-            wish = c.vx > MOVE_EPS or abs(c.wz) > ARC_GUARD_W
+            if c.vx <= MOVE_EPS and abs(c.wz) > ARC_GUARD_W and watch.turn_blocked and not watch.stop and \
+                    self._creep_ok(pose):
+                # no room to turn here (a doorway, a gap): roll straight on until there is, the watch ahead clear
+                cmd = DriveCmd(CREEP_V, 0.0, CREEPING, turn=c.turn, left=L)
+            else:
+                self._creep_from = None
+            wish = cmd.v > MOVE_EPS or abs(cmd.w) > ARC_GUARD_W
         # held: what it asks for is what the driver refuses (the same tests: the watch ahead, the turn guard)
         held = wish and (cmd.why == "no route" or (cmd.v > MOVE_EPS and watch.stop) or
                          (cmd.v <= MOVE_EPS and abs(cmd.w) > ARC_GUARD_W and watch.turn_blocked))
+        stalled = False
+        if wish and cmd.why != "no route":
+            if self._still is None or math.dist(self._still[1][:2], pose[:2]) > STALL_M or \
+                    abs(wrap(self._still[1][2] - pose[2])) > STALL_YAW:
+                self._still = (t, pose)
+            stalled = t - self._still[0] >= STALL_S
+        else:
+            self._still = None
+        if stalled and not held:
+            held, cmd.why = True, "not moving"
+            cmd = DriveCmd(0.0, 0.0, cmd.state, turn=cmd.turn, left=cmd.left, why="the base isn't moving")
         if not held:  # (inside a hold episode the held time is kept: a watch that flickers on and off must not reset
             #           the ladder -- only PROGRESS_M moved does; after an ask, likewise)
             if self.episode_at is None:
@@ -576,6 +658,10 @@ class ReplanCore:
             self.episode_left = math.dist(pose[:2], goal.xy)
         self.held_s += dt
         why = cmd.why or ("something ahead" if watch.stop else "no room to turn")
+        if cmd.why == "the base isn't moving":
+            self.held_s = max(self.held_s, WAIT_S - dt)  # (the stall was the wait: the next step at once)
+        if self.held_s + dt >= WAIT_S or self.asked:
+            self._still = None  # (a ladder step: the stall clock starts again)
         if self.asked:
             if self.ask_t is not None and t - self.ask_t >= ASK_HOLD_S:
                 return DriveCmd(0.0, 0.0, BLOCKED, done=True, status="blocked",
