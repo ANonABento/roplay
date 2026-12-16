@@ -323,6 +323,11 @@ def outcome_text(b):
     if b["returned"]:
         return "RETURNED"
     end = (b["end"] or ("", ""))[1] or ""
+    how = (b["end"] or ("", ""))[0] or ""
+    if how.startswith("human_missed"):  # 12-16: the person's own shot went out: not the robot's miss
+        return f"the person's ball went out ({end[:20]}): nothing to return"
+    if how.startswith("timeout"):
+        return "no ball came"
     if b["touched"]:
         return "touched, not returned (net or wide)"
     if "swung and missed" in end:
