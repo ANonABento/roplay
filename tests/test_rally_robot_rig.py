@@ -132,9 +132,14 @@ def _fake_thor(monkeypatch):
         raw[:, :12] = ps.view(np.uint8).reshape(len(ps), 12)
         scans[name] = raw.ravel()
 
+    # 12-16: a few distinct depth frames (a real camera's frames differ: the table calibration fits looks one by one)
+    rng = np.random.default_rng(0)
+    depths = [(np.clip(dd.astype(int) + rng.integers(-2, 3, dd.shape) * (dd > 0), 0, 65535).astype("<u2").view(np.uint8)
+               .ravel(), dd.shape[1], dd.shape[0]) for _ in range(4)]
+
     def image(kind):
         ns = int(int(time.time() * 30) / 30 * 1e9)  # a new frame every 1/30 s
-        data, w, h = pre[kind]
+        data, w, h = depths[(ns // 33_333_333) % 4] if kind == "depth" else pre[kind]
         return types.SimpleNamespace(timestamp_ns=ns, data=data, width=w, height=h)
 
     class Camera:
