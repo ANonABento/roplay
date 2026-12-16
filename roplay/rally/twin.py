@@ -77,7 +77,8 @@ class RallyTwin:
                  controller_damping: bool = True, stand_name: str = "twin_stand", shots: Optional[dict] = None,
                  table_var: bool = False, contact: str = "soft", clear_cap: Optional[float] = None,
                  brake_accel: Optional[float] = None, posture: Optional[dict] = None, mount: Optional[dict] = None,
-                 table_yaw: float = 0.0, table_h: Optional[float] = None, believed_table: Optional[TableFrame] = None):
+                 table_yaw: float = 0.0, table_h: Optional[float] = None, believed_table: Optional[TableFrame] = None,
+                 belief_offset: Optional[Tuple[float, float, float]] = None):
         """contact: the ball scene's contact model -- "soft" (all results before 12-03) or "published"
         (roplay.sim.ping_pong_scene: Coulomb table, analytic rubber, published air; the person aims with
         the same physics). clear_cap: twin-only two caps instead of vel_override -- the profile's own
@@ -94,7 +95,9 @@ class RallyTwin:
         table_yaw / table_h (12-13, the setup step's twin test): the robot turned table_yaw rad (+ = left) at its spot,
         and a table top table_h m over the floor (default: the venue's 0.76). believed_table: where the robot *thinks*
         the table is (a self-calibration with its error): the planner, the gate, the zones and the ball eye's frame use
-        it; the ball scene and every measured clearance stay on the true table. None: belief = truth (today)."""
+        it; the ball scene and every measured clearance stay on the true table. None: belief = truth (today).
+        belief_offset (12-16, pp6-twinreal; with believed_table None): the robot believes its base sits (d standoff m,
+        d y m, d yaw rad) off where it truly is: a table fit's error of a measured size (roplay.rally.twin_real)."""
         if clear_cap and vel_override:
             raise ValueError("clear_cap (two caps) or vel_override (one raised cap), not both")
         from roplay.embodiment.profile import load_profile
@@ -154,6 +157,9 @@ class RallyTwin:
         self.kin = PaddleKin(self.robot.profile, self.cfg, frozen)
         base_z = float(self.robot.d.body(self.robot.profile.base_frame).xpos[2]) - (TABLE_TOP_M if table_h is None else table_h)
         self.table = TableFrame.behind_end(standoff=standoff, y=y_off, base_z=base_z, yaw=table_yaw)
+        if believed_table is None and belief_offset is not None:
+            ds, dy, dyaw = (float(v) for v in belief_offset)
+            believed_table = TableFrame.behind_end(standoff=standoff + ds, y=y_off + dy, base_z=base_z, yaw=table_yaw + dyaw)
         self.belief = believed_table if believed_table is not None else self.table
         self.gate = SafetyGate(self.cfg, self.kin, self.belief)
         self.scene = PingPongScene(contact=contact)

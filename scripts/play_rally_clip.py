@@ -192,6 +192,32 @@ def setup_lowcap(a):
     return tw, lambda: rp.play_rally(r, lim, max_hits=8)
 
 
+def setup_eval(a):
+    """12-16 (pp6-twinreal): the twin exactly as `scripts/rally_eval.py` builds it for a scorecard cell (any of its
+    options, e.g. the robot-realistic rows of scripts/rally_scorecard_real.sh), via its `_setup_only` hook: the same
+    planner, arm, eye, view, placement and grip as the numbers the clip is shown next to."""
+    import shlex
+
+    import roplay.rally.rally_play as rp
+
+    sys.path.insert(0, str(ROOT / "scripts"))
+    import rally_eval
+
+    got = {}
+    saved, rally_eval.main_lowcap = rally_eval.main_lowcap, got.update
+    argv = sys.argv
+    try:
+        sys.argv = ["rally_eval.py", "--mode", "lowcap", "--cap", str(a.cap), "--shots", a.shots,
+                    "--seeds", str(a.seed)] + shlex.split(a.eval_args)
+        rally_eval.main()
+    finally:
+        sys.argv, rally_eval.main_lowcap = argv, saved
+    got["_setup_only"] = True
+    built = rally_eval.one_seed_lowcap((a.seed, got))
+    tw, lim = built["tw"], built["lim"]
+    return tw, lambda: rp.play_rally(tw.rally, lim, max_hits=got.get("max_hits") or 8)
+
+
 def setup_block(a):
     """P1: block the called zone's drive at the robot's own 0.3 rad/s (rally_eval --mode block --contact published;
     the profile's cap, no override)."""
@@ -436,6 +462,10 @@ def render(tw, names, ticks, sel, a, label):
             dr.text((W + 8, H - 22), "behind the robot", fill=(255, 255, 255), font=f_small)
             if label:
                 dr.text((img.width - 8, H - 22), label, fill=(255, 255, 255), font=f_small, anchor="ra")
+            if a.banner:  # 12-16: a clip shown next to real footage says what it is on every frame
+                hb = bar // 2 + 6
+                dr.rectangle([0, bar, img.width, bar + hb], fill=(255, 210, 0))
+                dr.text((img.width // 2, bar + hb // 2), a.banner, fill=(0, 0, 0), font=f_big, anchor="mm")
             frames.append(img)
         frames += [frames[-1]] * int(a.fps * 0.4)  # a short hold on the last frame of each ball
     return frames
@@ -464,7 +494,10 @@ def write(frames, out: Path, fps: int, gif_w: int, gif_fps: int):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--mode", choices=["lowcap", "block", "rally"], default="lowcap")
+    ap.add_argument("--mode", choices=["lowcap", "block", "rally", "eval"], default="lowcap",
+                    help="eval (12-16): the twin as rally_eval builds it from --eval-args (a scorecard cell)")
+    ap.add_argument("--eval-args", default="", help="--mode eval: rally_eval options (one string); --cap / --shots / --seed come from here")
+    ap.add_argument("--banner", default=None, help="a yellow band on every frame (default with --mode eval: says it is a simulation)")
     ap.add_argument("--cap", type=float, default=1.0, help="twin cap rad/s (lowcap; 0.3 = the profile, no override). block: always 0.3")
     ap.add_argument("--vel", type=float, default=2.5, help="rally mode: the old planner's speed limit")
     ap.add_argument("--shots", choices=["gentle", "dm"], default="gentle")
@@ -497,7 +530,9 @@ def main():
     speed = 100.0 / a.every / a.fps
     a.speed_label = "real time" if abs(speed - 1) < 0.05 else f"{1 / speed:.1f}x slow motion" if speed > 1 else f"{1 / speed:.1f}x"
     a.speed_label = f"{1 / speed:.2f}x speed" if speed > 1 else a.speed_label
-    tw, play = {"lowcap": setup_lowcap, "block": setup_block, "rally": setup_rally}[a.mode](a)
+    if a.banner is None and a.mode == "eval":
+        a.banner = "SIMULATION (MuJoCo twin of the G2), not robot footage"
+    tw, play = {"lowcap": setup_lowcap, "block": setup_block, "rally": setup_rally, "eval": setup_eval}[a.mode](a)
     names, ticks, ends = record(tw, play, a.balls, 4 * a.balls)
     balls = balls_of(tw, ticks, ends)
     sel = pick(balls, a.pick, a.kind)
