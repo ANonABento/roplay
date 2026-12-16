@@ -37,12 +37,12 @@ overrides:
   # `apply --only cpus`. persist: false = `systemctl set-property --runtime` (gone at reboot, perfguard's 11-13 back);
   # true = a drop-in /etc/systemd/system.control/user.slice.d/60-roplay-AllowedCPUs.conf (outlives reboots).
   cpus:
-    apply: false
+    apply: true
     kind: slice_cpus
     reboot: false
     unit: user.slice
     persist: false
-    want: "7-8,11-13"                # PLACEHOLDER until the read-only check picks the cores
+    want: "3-7,11-13"                # 12-16: user's pick; idle at boot 3-7 were 17-20 % busy, no vendor RT thread (8 = hal-loop)
     vendor: "11-13"
 
   # The vendor's DDS topic recorder: it runs at idle on our cores (docs/research/teleop_plan_1211.md). Off by default:

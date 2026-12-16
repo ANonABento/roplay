@@ -171,6 +171,44 @@ def own_cpus() -> Optional[Set[int]]:
     return allowed_cpus(os.getpid())
 
 
+CGROUP_ROOT = "/sys/fs/cgroup"
+WIDEN_ENV = "ROPLAY_WIDEN_CPUS"  # "0" keeps the inherited pin
+
+
+def cgroup_cpus() -> Optional[Set[int]]:
+    """The cores this process's cgroup (v2) allows: the nearest cpuset.cpus.effective up the tree (child cgroups without
+    the cpuset controller have an empty one). None off Linux / without cgroup v2."""
+    try:
+        rel = next(l.split("::", 1)[1].strip() for l in open("/proc/self/cgroup") if l.startswith("0::"))
+    except (OSError, StopIteration):
+        return None
+    d = os.path.join(CGROUP_ROOT, rel.lstrip("/"))
+    while d.startswith(CGROUP_ROOT):
+        try:
+            eff = open(os.path.join(d, "cpuset.cpus.effective")).read().strip()
+        except OSError:
+            eff = ""
+        if eff:
+            return parse_cpus(eff)
+        if d == CGROUP_ROOT:
+            break
+        d = os.path.dirname(d)
+    return None
+
+
+def widen_to_cgroup() -> Optional[tuple]:
+    """Spread this process over every core its cgroup allows (12-16: the vendor pins processes to 11-13 by affinity even
+    after user.slice AllowedCPUs is widened, and children inherit the pin). Call before starting threads or processes:
+    they inherit the mask. Returns (before, after) or None when nothing changed / not possible."""
+    if not LINUX or os.environ.get(WIDEN_ENV, "1") == "0":
+        return None
+    want, have = cgroup_cpus(), own_cpus()
+    if not want or not have or want <= have:
+        return None
+    os.sched_setaffinity(0, want)
+    return have, own_cpus()
+
+
 def main(argv=None) -> int:
     """`python -m roplay.rally.cpu_budget [--secs 10] [--cores 11-13]`: every process allowed on those cores and its CPU
     over the window, the cores' busy %, and the total (Linux; the ping pong mode's before / after)."""

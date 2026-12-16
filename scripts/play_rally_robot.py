@@ -2065,6 +2065,10 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     if getattr(a, "twin", False):
         a.yes = True
+    from roplay.rally.cpu_budget import _fmt, widen_to_cgroup
+    widened = widen_to_cgroup()
+    if widened:
+        print(f"cpus: {_fmt(widened[0])} -> {_fmt(widened[1])} (all the cores our cgroup allows; children inherit)")
     return {"check": cmd_check, "sensors": cmd_sensors, "setup": cmd_setup, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
             "zone": cmd_zone, "stance": cmd_stance, "budget": cmd_budget, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points, "take": cmd_take}[a.cmd](a)
 

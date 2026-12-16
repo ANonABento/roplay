@@ -117,9 +117,14 @@ def test_a_person_during_the_capture_refuses_the_mask_and_stays_seen_through_the
         assert wp.keep == {"head_depth": pytest.approx(0.16, abs=0.02), "lidar_front": pytest.approx(0.35, abs=0.03),
                            "lidar_rear": pytest.approx(0.35, abs=0.03)}
         assert _wait(lambda: any(np.linalg.norm(p.pos_table_m - wp.shoulder) < 1.1 for p in wp.points(wp.now())))
-        t = wp.now()
-        pts = wp.points(t)
-        raw = min(float(np.linalg.norm(p.pos_table_m - wp.shoulder)) for _, ps in wp._latest.values() for p in ps)
+        def _both():  # the latest points and the aged ones, read together (either can be empty between updates)
+            pts = wp.points(wp.now())
+            raw = [p for _, ps in wp._latest.values() for p in ps]
+            return (pts, raw) if pts and raw else None
+        got_both = []
+        assert _wait(lambda: got_both.append(_both()) or got_both[-1] is not None)
+        pts, raw_pts = got_both[-1]
+        raw = min(float(np.linalg.norm(p.pos_table_m - wp.shoulder)) for p in raw_pts)
         got = min(float(np.linalg.norm(p.pos_table_m - wp.shoulder)) for p in pts)
         assert got < raw - 0.8 * PERSON_SPEED_M_S * age  # each point paid for its age (>= the synthetic age)
         assert _wait(lambda: np.isfinite(wp.record.gap_s()))
