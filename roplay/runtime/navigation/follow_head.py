@@ -26,6 +26,7 @@ the maker's natural speed / ideal. Reported: the share of time the person is in 
 have them in view again after they left it, LOST count, the closest gap.
 
     python -m roplay.runtime.navigation.follow_head --out results/nav_twin/follow_head.json
+    python -m roplay.runtime.navigation.follow_head head-test --real     # runbook H0 on the Thor (base still)
 """
 
 from __future__ import annotations
@@ -286,11 +287,66 @@ def twin_eval(speeds: Sequence[float] = (0.8, 1.0, 1.3), modes: Sequence[str] = 
             "summary": summary, "rows": rows}
 
 
+HEAD_TEST_YAWS = (0.5, -0.5, 0.0)  # rad: runbook H0's turns (left, right, back), base still
+HEAD_TEST_HOLD_S = 1.0  # s held at each
+
+
+def head_test(robot, sleep: Callable[[float], None] = time.sleep, clock: Callable[[], float] = time.monotonic) -> Dict:
+    """Runbook H0 (base still, nothing else moving): RobotHead at the follow loop's tick to each HEAD_TEST_YAWS and
+    back; the measured head yaw against the command every tick (the 12-12 probe streamed at 100 Hz; follow sends at
+    20 Hz: unmeasured). Returns the record (worst trail, call times, refusals)."""
+    h = RobotHead(robot, say_log=print)
+    worst, rows = 0.0, []
+    for target in HEAD_TEST_YAWS:
+        t_end = None
+        while True:
+            n = h.sent
+            h(target)
+            if h.sent == n:
+                return {"ok": False, "why": f"refused: {h.skipped}", **h.summary()}
+            sleep(h.dt)
+            meas = float(robot.joint_positions([HEAD_YAW_JOINT])[0])
+            worst = max(worst, abs(meas - h.slew.yaw))
+            rows.append((round(h.slew.yaw, 4), round(meas, 4)))
+            if h.slew.yaw == target and h.slew.v == 0.0:
+                t_end = t_end or clock() + HEAD_TEST_HOLD_S
+                if clock() >= t_end:
+                    break
+    robot.gate.head_still()
+    return {"ok": True, "trail_max_rad": round(worst, 4), "ticks": len(rows), **h.summary()}
+
+
+def _real_head_test() -> int:
+    """H0 on the Thor: the head alone, the base still, through a read-only-arm RealG2 (no arm command is sent)."""
+    import sys
+
+    sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "g2"))
+    from g2common import gdk  # noqa: E402  (the vendor GDK: only on the Thor)
+    from real_g2 import RealG2  # noqa: E402
+
+    from roplay.runtime.g2.carry_pose_test import DEMO_TABLE, _open_floor
+    from roplay.sim.tabletop import load, to_scene
+
+    with gdk() as g:
+        robot = RealG2(g.Robot(), to_scene(_open_floor(load(DEMO_TABLE))), torso=False)
+        rec = head_test(robot)
+    print(json.dumps(rec, indent=1))
+    return 0 if rec["ok"] else 1
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("what", nargs="?", default="eval", choices=("eval", "head-test"),
+                    help="eval: the twin difference; head-test: runbook H0 on the Thor (needs --real)")
+    ap.add_argument("--real", action="store_true", help="head-test: move the robot's head (base still, e-stop in hand)")
     ap.add_argument("--cap", type=float, default=0.3, help="the robot's joint speed cap now (rad/s)")
     ap.add_argument("--out", default=None)
     args = ap.parse_args(argv)
+    if args.what == "head-test":
+        if not args.real:
+            print("head-test moves the robot's head: add --real (base still, e-stop in hand)")
+            return 2
+        return _real_head_test()
     t0 = time.perf_counter()
     rec = twin_eval(cap=args.cap)
     rec["wall_s"] = round(time.perf_counter() - t0, 2)

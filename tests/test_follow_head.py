@@ -138,3 +138,14 @@ def test_twin_follow_stops_for_a_stopping_person_goes_on_and_says_when_it_lost_t
     back = Walker([(1.5, 0.0), (3.5, 0.0), (3.5, -3.0)], speed=1.0, hidden=[(2.0, 3.6)])  # turned while hidden
     r = fh.run_follow(back, [], 15.0, "cap", 0.3)
     assert not r.lost and not math.isinf(max(r.reacquire_s or [0.0]))
+
+
+def test_head_test_turns_left_right_and_back_and_reports_the_trail(robot):
+    robot.yaw = 0.0
+    sent = robot.robot.move_head_joint_servo
+    robot.robot.move_head_joint_servo = lambda q, dt: (setattr(robot, "yaw", q[0]), sent(q, dt))[1]
+    robot.joint_positions = lambda names: [robot.yaw] if list(names) == [fh.HEAD_YAW_JOINT] else [robot.yaw, 0.01, -0.2]
+    t = [0.0]
+    rec = fh.head_test(robot, sleep=lambda s: t.__setitem__(0, t[0] + s), clock=lambda: t[0])
+    assert rec["ok"] and rec["trail_max_rad"] == 0.0 and robot.yaw == 0.0
+    assert max(q[0] for q, _ in robot.sent) == pytest.approx(0.5) and min(q[0] for q, _ in robot.sent) == pytest.approx(-0.5)
