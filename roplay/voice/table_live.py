@@ -72,9 +72,10 @@ to a live voice session:
   (`readback_seen`: one look for all of them where the eyes can, else the early look of the first): at the yes, a
   word that matches nothing seen gets "I don't see a cap. Did you mean the cup?" instead of motion.
 - **The pick rehearses while the read-back is said and answered** (`_rehearse_early`; $ROPLAY_EARLY_REHEARSE=0:
-  off). Once the early look is back and a read-back waits whose first item is the look's, the twin rehearsal of that
-  pick runs in the background on that look, from the robot's joints then (twin-only: nothing moves, nothing is said;
-  one at a time). At the yes the fetch's look step claims the early look as before and then the early rehearsal --
+  off). Once the early look is back and a read-back waits whose first item is the look's (or was just said yes to and
+  the look step hasn't claimed the look yet: a look slower than the read-back), the twin rehearsal of that pick runs
+  in the background on that look, from the robot's joints then (twin-only: nothing moves, nothing is said; one at a
+  time). At the yes the fetch's look step claims the early look as before and then the early rehearsal --
   used only if it was made from that very look (no closer look changed it since), for the same item, nothing moved
   and no PAUSE since it began, and the person said yes to the very read-back it was made for with the same words (a
   no, a correction, a new order or an expired yes: thrown away). Still running then: the look step waits for it (it
@@ -1651,15 +1652,23 @@ class TableLive:
             return False  # (ready plans on: the background loop rehearses every item already)
         rb = getattr(self.brain.tb, "readback", None)
         p = getattr(rb, "pending", None)
+        if p is not None:  # the read-back waits for its answer
+            ask_n, items, asked = p.n, list(p.items), p.asked
+        elif rb is not None and rb.confirmed_n is not None and rb.confirmed:
+            # already said yes to, but the look came back after the yes (a look slower than the read-back and its
+            # answer: the Thor's): the pick's look step hasn't claimed it yet -- the rehearsal still starts sooner
+            ask_n, items, asked = rb.confirmed_n, list(rb.confirmed), "order"
+        else:
+            return False
         with self._pre_lock:
             pre = self._pre
-        if p is None or pre is None or not pre["done"].is_set():
+        if pre is None or not pre["done"].is_set():
             return False
         res = pre["res"]
         if res is None or res.kind != "chosen" or not res.chosen or not res.scene:
             return False
-        why = ("the read-back asks about an unseen word" if p.asked != "order" else
-               "the read-back's first item isn't the early look's" if not (p.items and self._same_item(p.items[0], pre["word"])) else
+        why = ("the read-back asks about an unseen word" if asked != "order" else
+               "the read-back's first item isn't the early look's" if not (items and self._same_item(items[0], pre["word"])) else
                "the session is ending" if self._closed else
                "the arm is out of service" if self.down else
                "holding something" if self.brain.tb.world.holding is not None else
@@ -1668,7 +1677,7 @@ class TableLive:
                "something moved since the early look" if pre["moves"] != self._moves else None)
         with self._early_lock:
             cur = self._early
-            if why is None and cur is not None and cur["pre"] is pre and cur["ask_n"] == p.n:
+            if why is None and cur is not None and cur["pre"] is pre and cur["ask_n"] == ask_n:
                 return False  # (one for this look and this read-back already)
             if why is None and cur is not None and not cur["done"].is_set():
                 why = "one is running (the next starts when it ends)"
@@ -1676,7 +1685,7 @@ class TableLive:
                 log.info("[voice] arm     no early rehearsal for %r (%s): %s", pre["word"], trigger, why)
                 return False
             ep = {"pre": pre, "word": pre["word"], "oid": res.chosen, "res": res, "scene": res.scene,
-                  "moves": self._moves, "ask_n": p.n, "items": list(p.items), "paused": False, "t0": time.time(),
+                  "moves": self._moves, "ask_n": ask_n, "items": items, "paused": False, "t0": time.time(),
                   "done": threading.Event(), "plan": None, "error": None, "secs": None}
             pre["early"] = ep
             self._early = ep

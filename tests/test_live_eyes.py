@@ -1008,6 +1008,34 @@ def test_the_pick_still_checks_every_input_of_an_early_rehearsal(real, monkeypat
     t.close(bv)
 
 
+def test_a_look_back_only_after_the_yes_still_rehearses_before_the_pick(real, monkeypatch, tmp_path):
+    """The look slower than the read-back and its answer (the Thor's): it comes back after the yes, before the fetch's
+    look step claims it -- the early rehearsal starts then, for the order the person said yes to."""
+    from tests.test_readback import by_turn
+
+    arm, gate, open_ = real
+    seen, moves = [], []
+    _canned(monkeypatch, seen=seen)
+    _fake_arm_tools(monkeypatch, moves=moves)
+    eyes = SavedLooks(tmp_path / "eyes")
+    t, bv = _open_rb(by_turn([ORDER_CUBE], [FETCH_CUBE, DONE]), eyes)
+    monkeypatch.setenv(table_live.EARLY_ENV, "0")  # (nothing early while the read-back waits, in this test)
+    assert t.prelook("white cube") and _wait_for(lambda: t._pre is not None and t._pre["done"].is_set())
+    _say(bv, "Put the white cube in the bin.")
+    rb = t.brain.tb.readback
+    p = rb.pending
+    assert t._early is None and seen == []
+    rb.pending = None
+    rb._confirm(list(p.items), p.n)  # the yes (as ReadBack.answer leaves it), the look just back
+    monkeypatch.setenv(table_live.EARLY_ENV, "1")
+    assert t._rehearse_early("the early look is back")
+    assert _early_done(t) and t._early["ask_n"] == p.n and len(seen) == 1 and moves == []
+    r = t.call("fetch", {"item": "white cube"})
+    assert r.status == "done" and len(seen) == 1 and [m[0] for m in moves] == ["pick", "discard"]
+    assert t.out["early_rehearsals"][0]["used"]
+    t.close(bv)
+
+
 def test_no_early_rehearsal_when_switched_off(real, monkeypatch, tmp_path):
     from tests.test_readback import by_turn
 
