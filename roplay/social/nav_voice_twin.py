@@ -54,44 +54,40 @@ class Line:
     reply: str = ""  # the model's own words before the call
     expect: Sequence[str] = ()
     setup: Optional[str] = None  # walker_stops / walker_vanishes / blocker / clear
-    canon: Dict[str, str] = field(default_factory=dict)  # the args as the schema's enum has them: what a model
-    #   writing the call into its text must use (the speech rule drops a written call off the enum; the server's
-    #   structured calls and Gemma's native ones reach the toolbox, which resolves the words people use)
-    text_dropped: bool = False  # a call written into the text with this off-enum place is dropped by the speech rule
-    #   (dialects.valid_args): no tool, nothing said -- graded as that, a finding for the dialects (nav4 report)
     then_stop: Optional[str] = None  # a stop word said STOP_AFTER_S after this line (mid-job)
 
 
 SHELF, BURGERS, TRASH, DRINKS = ({"place": n} for n in ("shelf", "burgers", "trash", "drinks"))
 SCRIPT: List[Line] = [
     Line("Go to the drink shelf.", "go_to", {"place": "the drink shelf"}, "Sure.",
-         [r"On my way to the shelf\.", r"I'm at the shelf\."], canon=SHELF),
+         [r"On my way to the shelf\.", r"I'm at the shelf\."]),
     Line("Come back.", "come_back", {}, "Coming.", [r"Coming back\.", r"I'm back\."]),
     Line("Can you head over to the burger station?", "go_to", {"place": "burger station"}, "",
-         [r"On my way to the burgers\.", r"I'm at the burgers\."], canon=BURGERS),
+         [r"On my way to the burgers\.", r"I'm at the burgers\."]),
     Line("Remember this as the grill corner.", "remember_place", {"name": "grill corner"}, "",
          [r"Got it: this is the grill corner\."]),
     Line("Take me to the fries.", "go_to", {"place": "fries"}, "", [r"On my way to the fries\.", r"I'm at the fries\."]),
     Line("Now go to the grill corner.", "go_to", {"place": "grill corner"}, "",
          [r"On my way to the grill corner\.", r"I'm at the grill corner\."]),
     Line("Go to the moon.", "go_to", {"place": "the moon"}, "",
-         [r"I don't know a place called '?moon'?\. I know: .*grill corner"], text_dropped=True),
+         [r"I don't know a place called '?moon'?\. I know: .*grill corner"]),
     Line("Follow me.", "follow", {}, "", [r"Following you\."], setup="walker_stops", then_stop="Stop."),
     Line("Follow me, please.", "follow", {}, "", [r"Following you\.", r"I lost you, so I'll wait here\."],
          setup="walker_vanishes"),
     Line("Come back.", "come_back", {}, "", [r"Coming back\.", r"I'm back\."]),
     Line("Go to the trash.", "go_to", {"place": "trash"}, "",
-         [r"On my way to the trash\.", r"I stopped on the way to the trash: .*person"], setup="blocker"),
+         [r"On my way to the trash\.", r"I stopped on the way to the trash: .*person.*\. Should I wait, or go around\?"],
+         setup="blocker"),
     Line("Go to the bin.", "go_to", {"place": "bin"}, "", [r"On my way to the trash\.", r"I'm at the trash\."],
-         setup="clear", canon=TRASH),
+         setup="clear"),
     Line("Head to the drinks table.", "go_to", {"place": "drinks table"}, "", [r"On my way to the drinks\."],
-         then_stop="Wait.", canon=DRINKS),
+         then_stop="Wait."),
     Line("Find the soda can.", "find", {"object": "soda can", "where": "anywhere"}, "",
          [r"Let me look for the soda can\.", r"The soda can is at the shelf\."]),
     Line("Where's the ketchup?", "find", {"object": "ketchup", "where": "anywhere"}, "Let me check.",
          [r"Let me look for the ketchup\.", r"I couldn't find the ketchup"]),
     Line("Find my mug, it's on the drinks table.", "find", {"object": "mug", "where": "drinks table"}, "",
-         [r"Let me look for the mug\.", r"The mug is at the drinks\."], canon={"where": "drinks"}),
+         [r"Let me look for the mug\.", r"The mug is at the drinks\."]),
     Line("Pass me the soda can.", "pass_me", {"object": "soda can"}, "",
          [r"Let me get the soda can\.", r"Here's the soda can\."]),
     Line("Could you bring me the unicorn?", "pass_me", {"object": "unicorn"}, "",
@@ -119,7 +115,7 @@ def raw_reply(line: Line, dialect: str, i: int = 0) -> dict:
                 "tool_calls": [{"id": f"call_{i}", "type": "function",
                                 "function": {"name": line.tool, "arguments": json.dumps(line.args)}}]}
     call = {"gemma": _gemma_call, "qwen": _qwen_call}.get(dialect)
-    text = call(line.tool, line.args) if call else _line_call(line.tool, {**line.args, **line.canon}, i)
+    text = call(line.tool, line.args) if call else _line_call(line.tool, line.args, i)
     return {"role": "assistant", "content": (line.reply + "\n" if line.reply else "") + text}
 
 
@@ -324,9 +320,8 @@ def run(dialect: str = "tool_calls", script: Sequence[Line] = SCRIPT, decider=No
             got_tool = got.tool if got is not None else None
             said = spoken[n0:]
             text = " ".join(said)
-            dropped = ln.text_dropped and dialect == "line"
-            missing = [p for p in ln.expect if not re.search(p, text)] if not dropped else ([text] if text else [])
-            ok_tool = got_tool == (None if dropped else ln.tool)
+            missing = [p for p in ln.expect if not re.search(p, text)]
+            ok_tool = got_tool == ln.tool
             offered = (getattr(dec, "offered", [])[o0:o0 + 1] or [None])[0]
             if offered is not None and ln.tool and not is_stop(ln.said) and ln.tool not in offered:
                 ok_tool = False  # a model wouldn't have been offered it (the scripted call ran anyway)

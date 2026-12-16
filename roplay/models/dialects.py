@@ -123,9 +123,21 @@ def offered(tools) -> Dict[str, Optional[dict]]:
     return out
 
 
-def valid_args(params: Optional[dict], args: Mapping[str, str]) -> bool:
+# (tool, parameter) pairs whose enum only lists the usual values: the tool itself resolves the words people use and
+# refuses an unknown one out loud, so a call written into the text with another value is still a call (nav4 review:
+# go_to's place -- "the drink shelf" (an alias), "the moon" -- was dropped silently, the robot said nothing, while the
+# same call made natively reached NavTools). Registered by the tool's owner (roplay.social.nav_lane.wire).
+_OPEN_ENUMS: set = set()
+
+
+def open_enum(tool: str, param: str) -> None:
+    """Let `tool`'s `param` take a value off its enum in a written call (the tool resolves it; see _OPEN_ENUMS)."""
+    _OPEN_ENUMS.add((tool, param))
+
+
+def valid_args(params: Optional[dict], args: Mapping[str, str], name: Optional[str] = None) -> bool:
     """Do `args` fit the tool's parameters schema: every required one given, no unknown one, an enum's value one of its
-    values? No schema: yes."""
+    values (unless tool `name` opened that enum: `open_enum`)? No schema: yes."""
     if not isinstance(params, dict):
         return True
     props = params.get("properties") if isinstance(params.get("properties"), dict) else {}
@@ -133,8 +145,8 @@ def valid_args(params: Optional[dict], args: Mapping[str, str]) -> bool:
         return False
     if props and any(k not in props for k in args):
         return False
-    return all(not isinstance((props.get(k) or {}).get("enum"), list) or str(v) in map(str, props[k]["enum"])
-               for k, v in args.items())
+    return all(not isinstance((props.get(k) or {}).get("enum"), list) or (name, k) in _OPEN_ENUMS
+               or str(v) in map(str, props[k]["enum"]) for k, v in args.items())
 
 
 def _args(arg_re, body: str) -> Dict[str, str]:
@@ -176,7 +188,7 @@ def written_calls(text: str, tools=()) -> Tuple[str, List[Tuple[str, Dict[str, s
     found: List[Tuple[str, Dict[str, str]]] = []
 
     def take(name: str, args: Dict[str, str]) -> str:
-        if name in tools and valid_args(tools[name], args) and (name, args) not in found:
+        if name in tools and valid_args(tools[name], args, name) and (name, args) not in found:
             found.append((name, args))
         return ""
 
@@ -366,7 +378,7 @@ class Dialect:
                 name = b.group(1)
                 args = {k: next((v for v in (q, q2, x.strip()) if v), "") for k, q, q2, x in _BRACE_ARG.findall(b.group(2))}
                 text = (text[:b.start()] + text[b.end():]).strip()
-            if (t or b) and name is not None and not every and not valid_args(offered(tool_names).get(name), args):
+            if (t or b) and name is not None and not every and not valid_args(offered(tool_names).get(name), args, name):
                 name, args = None, {}  # a plain-text call with bad args (the speech rule): dropped, as it is not said
         text = _STUB.sub("", _BRACE_CALL.sub("", text)).strip()  # never speak call syntax, known tool or not
         args = {k: str(v) for k, v in (args or {}).items()}

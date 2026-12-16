@@ -85,28 +85,30 @@ def robot_driver(session, cfg: Dict):
     """(driver, places, map info) on the real arm: real_nav on the session's GDK, the vendor map's places."""
     from roplay.runtime.navigation import real_nav
 
+    from roplay.runtime.navigation import floor_watch
+
     r = session.robot
     g2 = r.g2  # g2common (its `gdk` module and `health`)
-    person = None
-    if _env_on(FOLLOW_ENV):
-        try:
-            from roplay.runtime.g2.head_feed import real_feed
-            from roplay.perception.eyes.scene import HeadFrames
+    frames = None  # the head feed's newest depth (HeadFrames): follow's tracker and the floor watch
+    try:
+        from roplay.runtime.g2.head_feed import real_feed
+        from roplay.perception.eyes.scene import HeadFrames
 
-            feed = real_feed(r)
+        feed = real_feed(r)
 
-            def frames():
-                if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
-                    return None
-                return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
-            person = "pending"  # built below on the driver's own LiDAR reader
-        except Exception as e:  # noqa: BLE001 -- follow refused, go_to still offered
-            log.warning("[voice] social  nav: no person tracker for follow: %s: %s", type(e).__name__, e)
+        def frames():
+            if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
+                return None
+            return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
+    except Exception as e:  # noqa: BLE001 -- no follow, no floor watch; go_to still offered (the LiDAR watch)
+        log.warning("[voice] social  nav: no head feed (follow refused, LiDAR watch only): %s: %s", type(e).__name__, e)
     d = real_nav.robot_driver(g2.g, r, r.gate, g2.health, nav_limits(cfg),
                               log=lambda s: log.info("[voice] base    %s", s))
     if drive_posture.enabled():  # nav4: upright + chest carry for the drive, the crouch again at the goal
         drive_posture.attach(d, r, say_log=lambda s: log.info("[voice] base    %s", s))
-    if person == "pending":
+    if frames is not None and floor_watch.attach(d, floor_watch.robot_source(frames, d.clock)) is not None:
+        log.info("[voice] social  nav: the head depth floor watch is on (%s=0 turns it off)", floor_watch.FLOOR_ENV)
+    if frames is not None and _env_on(FOLLOW_ENV):
         d.person = real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, r.profile, d.guard.watch.base_z))
     map_id = d.v.map_id()
     try:
@@ -254,9 +256,12 @@ def refresh_specs(brain, tools: NavTools) -> None:
 
 def wire(brain, tools: NavTools, cfg: Dict) -> None:
     """The brain side alone (no session): the specs, the dispatch, the barge-in's job and stop, the prompt line."""
+    from roplay.models.dialects import open_enum
+
     tb = brain.tb
     tb.nav = tools
     specs = specs_for(tools)
+    open_enum("go_to", "place")  # a written go_to with an alias / an unknown place reaches NavTools (review nav4)
     tb.offered.update(specs)
     tb.specs.update(specs)
     brain.nav = tools

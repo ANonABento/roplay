@@ -175,3 +175,37 @@ def test_nav4_stages_pass_on_the_fake_and_say_what_next(nav_robot, capsys, argv)
     assert "next:" in out
     if argv[0] in ("check", "speed"):
         assert "VERDICT" in out
+
+
+def test_a_block_by_a_low_box_is_said_as_such_and_asks_the_person():
+    """User 12-15: when the floor watch (or the LiDAR watch) blocks a drive, the robot says what it sees and asks."""
+    import types
+
+    from roplay.runtime.navigation.nav_tools import BLOCKED_ASK, stopped_line
+
+    w = ObstacleWatch(profile=None, base_z=0.067)
+    w.obstacles = lambda scans: np.zeros((0, 2))
+    obs, _ = fw.floor_split(np.vstack([_floor(), _box(0.8)]))
+    v = w.update([], (1.0, 0.0), 0.3, 5.0, extra=obs)
+    assert v.low  # the nearest thing came from the head depth alone
+    w.obstacles = lambda scans: np.array([[0.5 + i * 0.001, 0.0] for i in range(20)])  # the LiDAR sees something nearer
+    assert not w.update([], (1.0, 0.0), 0.3, 5.0, extra=obs).low
+    line = stopped_line("the shelf", types.SimpleNamespace(status="blocked", why="something low stayed in the way"))
+    assert line == f"I stopped on the way to the shelf: something low stayed in the way. {BLOCKED_ASK}"
+    assert BLOCKED_ASK not in stopped_line("the shelf", types.SimpleNamespace(status="stopped", why="cancelled"))
+
+
+def test_real_nav_names_a_low_block_when_the_floor_watch_held_it():
+    """real_nav's blocked reason says 'something low' when the floor watch alone saw it (fake vendor: a box the
+    LiDARs miss, put in the floor watch's frame)."""
+    from roplay.runtime.navigation.fake_vendor import fake_driver
+
+    d, w, _ = fake_driver(speedup=10.0)
+    try:
+        box = np.vstack([_floor(), _box(0.45)])  # 5 cm off the bumper: inside the approach's stopping distance
+        d.guard.floor = fw.FloorWatch(lambda: (w.clock(), box), odom=d.base.pose, clock=w.clock)
+        r = d.approach((1.0, 0.0, 0.0), threading.Event())  # a leg straight at it (the box stays ahead)
+        assert r.status == "blocked" and r.why.startswith("something low stayed in the way"), (r.status, r.why)
+    finally:
+        d.close()
+        w.close()

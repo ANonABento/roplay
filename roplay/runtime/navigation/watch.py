@@ -100,6 +100,7 @@ def strip_distance(obstacles: np.ndarray, direction: Sequence[float],
 class Verdict:
     stop: bool
     distance: Optional[float]  # to the nearest obstacle in the strip, m (None = nothing there)
+    low: bool = False  # the nearest one came from `extra` alone (the head depth's floor watch: low, under the LiDARs)
 
 
 class ObstacleWatch:
@@ -131,14 +132,14 @@ class ObstacleWatch:
         (e.g. the table being docked at) don't count. `extra`: more base-frame obstacle xy (the head
         depth's low ones, floor_watch.py), tested on their own (MIN_POINTS of their own) and fused: the
         nearer distance of the two counts."""
-        dist = None
+        dist, low = None, False
         if math.hypot(*direction) > 0:
             dist = strip_distance(self.obstacles(scans), direction)
             if extra is not None and len(extra):
                 d2 = strip_distance(np.asarray(extra, float)[:, :2], direction)
                 self.last_extra = d2
                 if d2 is not None and (dist is None or d2 < dist):
-                    dist = d2
+                    dist, low = d2, True
         limit = min(stopping_distance(speed), remaining) if not self.stopped else remaining
         blocked = dist is not None and dist < limit
         if blocked:
@@ -149,4 +150,4 @@ class ObstacleWatch:
             self.stopped = True
         elif self.stopped and self._clear >= CONFIRM:
             self.stopped = False
-        return Verdict(self.stopped, dist)
+        return Verdict(self.stopped, dist, low)

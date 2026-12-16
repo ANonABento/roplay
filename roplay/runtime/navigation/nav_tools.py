@@ -28,7 +28,16 @@ PASS_TOOL = "pass_me"  # nav4: find + the pick's fetch / hand_over (find.pass_me
 NO_BACK_LINE = "I don't know where to come back to yet."
 NO_FIND_LINE = "I can't search for things here: I have no eyes for it in this session."
 NO_FOLLOW_LINE = "I can't follow anyone yet: I have no way to keep track of you here."
+# a drive our watch (LiDAR / floor) or the vendor's guard held until it gave up: say what, then ask (user 12-15: "should
+# I wait or go around?" -- the answer comes back as a normal turn: go_to again, or nothing)
+BLOCKED_ASK = "Should I wait, or go around?"
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
+
+
+def stopped_line(where: str, r, to: str = "to ") -> str:
+    """A drive's end short of its goal, said: why; and when it was blocked, what's in the way and a question."""
+    line = f"I stopped on the way {to}{where}: {r.why}."
+    return f"{line} {BLOCKED_ASK}" if getattr(r, "status", "") == "blocked" else line
 
 
 def nav_specs(places: PlaceMap, find: bool = False, pick: bool = False) -> Dict[str, ToolSpec]:
@@ -140,7 +149,7 @@ class NavTools:
                                + (f"I know: {listed}." if known else "I don't know any places yet."))
         place_kw = {"place": p} if getattr(self.driver, "takes_place", False) else {}  # (real_nav: the dock's anchor)
         self._start(f"go_to:{p.name}", lambda cancel: self.driver.go_to(p.pose, cancel, **place_kw),
-                    lambda r: f"I'm at the {p.name}." if r.status == "done" else f"I stopped on the way to the {p.name}: {r.why}.")
+                    lambda r: f"I'm at the {p.name}." if r.status == "done" else stopped_line(f"the {p.name}", r))
         return Receipt(tool="go_to", args={"place": place}, status="done", say=f"On my way to the {p.name}.",
                        data={"running": True, "pose": list(p.pose)})
 
@@ -175,7 +184,7 @@ class NavTools:
         if goal is None:
             return Receipt(tool="come_back", status="refused", say=NO_BACK_LINE)
         self._start("come_back", lambda cancel: self.driver.go_to(goal, cancel),
-                    lambda r: "I'm back." if r.status == "done" else f"I stopped on the way back: {r.why}.", trip=False)
+                    lambda r: "I'm back." if r.status == "done" else stopped_line("back", r, to=""), trip=False)
         return Receipt(tool="come_back", status="done", say="Coming back.", data={"running": True, "pose": list(goal)})
 
     def pass_me(self, obj: str) -> Receipt:
