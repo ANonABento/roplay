@@ -1,7 +1,6 @@
 """roplay/runtime/g2/console/console.sh with the boot service: control flow against stub systemctl / pgrep / curl
 (no Thor needed). The real reboot test is a runbook row (docs/ping_pong_session_1214.md, 12-16 fixes)."""
 
-import os
 import shutil
 import subprocess
 from pathlib import Path

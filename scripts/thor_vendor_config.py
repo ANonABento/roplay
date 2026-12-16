@@ -273,7 +273,7 @@ def do_yaml_keys(thor: Thor, ov: dict, name: str, o: dict, live: dict, target: s
             print(f"  ok    {f}: already {target}"); continue
         new = set_yaml_keys(e["text"], values)
         p, flat = e["path"], e["path"].strip("/").replace("/", "__")
-        ok, out = thor.write(f"mkdir -p {bd} && cp -p {shlex.quote(p)} {bd}/{flat} && cat > {bd}/{flat}.new", stdin=new)
+        ok, out = thor.write(f"mkdir -p {bd} && cp --preserve=mode,timestamps {shlex.quote(p)} {bd}/{flat} && cat > {bd}/{flat}.new", stdin=new)
         if not ok:
             print(f"  FAIL  {f}: backup / staging failed: {out[-200:]}"); ok_all = False; continue
         # cp onto the existing file keeps its owner and mode

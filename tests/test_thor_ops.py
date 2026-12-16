@@ -121,7 +121,7 @@ def test_apply_and_undo_yaml_keys_with_backup_and_read_back():
     for p in paths.values():
         assert tvc.read_yaml_keys(thor.files[p], o["want"]) == o["want"]
     # every write is preceded by a backup (cp -p) of the same file; sudo only where the file isn't ours
-    backups = [c for c, _ in thor.cmds if " cp -p " in c]
+    backups = [c for c, _ in thor.cmds if " cp --preserve=mode,timestamps " in c]
     assert len(backups) == 4
     sudo_writes = [c for c, s in thor.cmds if s]
     assert len(sudo_writes) == 2 and all("right_config" in c for c in sudo_writes)
