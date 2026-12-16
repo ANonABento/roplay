@@ -147,8 +147,49 @@ def decode(img: Image, scale: int) -> np.ndarray:
 
 
 def orange_mask(rgb: np.ndarray) -> np.ndarray:
+    k = _mask_jit()
+    if k is not None and rgb.dtype == np.uint8 and rgb.ndim == 3:
+        return k(rgb)
+    return orange_mask_np(rgb)
+
+
+def orange_mask_np(rgb: np.ndarray) -> np.ndarray:
+    """The reference (numpy). int16 holds every term: 255 * 100 = 25500."""
     r, g, b = (rgb[..., i].astype(np.int16) for i in range(3))
     return (r > 90) & ((r - b) * 100 > 60 * r) & (g * 100 > 40 * r) & (g * 100 < 80 * r)
+
+
+USE_MASK_JIT = True  # 12-16: one compiled pass, the same mask bit for bit (960x768: 1.9 -> 0.6 ms on the Mac)
+_MASK_JIT = None
+
+
+def _mask_jit():
+    global _MASK_JIT
+    if not USE_MASK_JIT:
+        return None
+    if _MASK_JIT is None:
+        try:
+            import os
+
+            if os.environ.get("ROPLAY_NO_JIT"):
+                raise ImportError
+            import numba
+
+            @numba.njit(cache=True, nogil=True)
+            def k(rgb):
+                h, w = rgb.shape[0], rgb.shape[1]
+                m = np.zeros((h, w), np.bool_)
+                for i in range(h):
+                    for j in range(w):
+                        r, g, b = np.int32(rgb[i, j, 0]), np.int32(rgb[i, j, 1]), np.int32(rgb[i, j, 2])
+                        if r > 90 and (r - b) * 100 > 60 * r and g * 100 > 40 * r and g * 100 < 80 * r:
+                            m[i, j] = True
+                return m
+
+            _MASK_JIT = k
+        except Exception:  # noqa: BLE001 -- numba missing: the numpy reference
+            _MASK_JIT = False
+    return _MASK_JIT or None
 
 
 def find_blobs(rgb: np.ndarray, scale: int, roi: Optional[Tuple[int, int, int, int]] = None,
@@ -260,13 +301,17 @@ class StereoTracker:
 
     def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
                  px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
-                 refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None):
+                 refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None,
+                 decode_threads: int = 1):
         """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
         -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
         the learned eye, whole frame each pair; pairing, gating and covariance are the same).
         head_at (12-13, a moving head): head_at(stamp) -> the head's pose in the table frame at that frame's time (the
         head joints' record interpolated at the camera stamp); None: the pose set by set_head (a still head)."""
         self.head_at = head_at
+        # 12-16, decode_threads=2: the right JPEG decodes on a second thread while the left decodes (each ~8 ms on the
+        # Mac, the larger part of a pair's time): the pair's latency drops by about one decode; the CPU is the same
+        self.decode_threads, self._dec_pool = int(decode_threads), None
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
         self.net_win = net_win  # with a track: the detector looks at this window around the prediction (0: whole frame)
@@ -355,7 +400,16 @@ class StereoTracker:
 
     def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position, covariance) in the table frame, or None."""
-        L, R = decode(left, self.scale), decode(right, self.scale)
+        if self.decode_threads > 1 and not isinstance(right, np.ndarray):
+            if self._dec_pool is None:
+                from concurrent.futures import ThreadPoolExecutor
+
+                self._dec_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="stereo-decode")
+            fut = self._dec_pool.submit(decode, right, self.scale)  # cv2.imdecode drops the GIL: both at once
+            L = decode(left, self.scale)
+            R = fut.result()
+        else:
+            L, R = decode(left, self.scale), decode(right, self.scale)
         if self.head_at is not None:
             self.set_head(self.head_at(stamp))
         pred = self._predict(stamp)

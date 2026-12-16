@@ -204,6 +204,33 @@ def calibrate_table(sensors, frames: int = 5, wait: Callable[[float], None] = ti
 
 
 # --- people ------------------------------------------------------------------------------------------
+def paddle_geometry(joints: Dict[str, float], table: TableFrame):
+    """(cfg, PaddleKin, SafetyGate) at the robot's pose now (torso, head, other arm frozen): what
+    play_rally_robot.geometry builds, for processes that build their own (roplay.rally.sense_procs)."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.rally.config import load_rally
+    from roplay.rally.paddle import PaddleKin
+    from roplay.rally.safety_gate import SafetyGate
+
+    cfg, prof = load_rally(), load_profile("agibot_g2_omnipicker")
+    body = prof.groups["body"] + prof.groups["head"]
+    other = [n for a, s in prof.arms.items() if a != cfg.arm for n in s.joints]
+    kin = PaddleKin(prof, cfg, {n: joints[n] for n in body + other if n in joints})
+    return cfg, kin, SafetyGate(cfg, kin, table)
+
+
+def blade_from(kin, table: TableFrame, joints_fn: Callable[[], Dict[str, float]]):
+    """() -> (blade centre, blade rotation) in the table frame from the joints now, or (None, None)."""
+    def f():
+        j = joints_fn()
+        try:
+            p, R = kin.fk({n: j[n] for n in kin.joints})
+        except KeyError:
+            return None, None
+        return table.to_table(p), table.rot_to_table(R)
+    return f
+
+
 class SenseLoop:
     """A thread feeding PersonWatch: head depth (as fast as it comes, ~15 Hz on the Mac) and each
     LiDAR sweep. `paddle()` -> (blade centre, blade rotation) in the table frame, or (None, None)."""
