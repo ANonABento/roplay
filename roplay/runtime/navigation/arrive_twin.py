@@ -30,7 +30,8 @@ from typing import Dict, List, Optional
 
 import numpy as np
 
-from roplay.runtime.navigation.arrive import ARRIVE_ENV, ARRIVE_FINE_POS, ARRIVE_FINE_YAW, STANDOFF_CLEAR
+from roplay.runtime.navigation.arrive import (ARRIVE_ENV, ARRIVE_FINE_POS, ARRIVE_FINE_YAW, STANDOFF_CLEAR,
+                                              STANDOFF_MAX_BACK)
 from roplay.runtime.navigation.places import EDGE, SPOTS, STANDOFF, PlaceMap, TableBox, table_spots, wrap
 
 SPEEDUP = 4.0  # sim seconds per wall second (explore_twin.SPEEDUP: the LiDAR casts keep up)
@@ -81,14 +82,18 @@ def _house(furn):
     return House([ROOM], walls + furn, [], (0.0, 0.0, 0.0), {})
 
 
-def _start(rng, house, goal, tries: int = 400):
-    """A start pose on open floor with a clear straight way to `goal` (map = world here)."""
+def _start(rng, house, goal, tries: int = 400, end_skip: float = 0.0):
+    """A start pose on open floor with a clear straight way to `goal` (map = world here), its last `end_skip` m
+    excepted (a goal inside the furniture's margin: the vendor refuses there, as it should)."""
     x0, x1, y0, y1 = ROOM
     for _ in range(tries):
         x, y = rng.uniform(x0 + 0.6, x1 - 0.6), rng.uniform(y0 + 0.6, y1 - 0.6)
         if house.clearance(np.array([x]), np.array([y]))[0] < START_MIN:
             continue
-        f = np.linspace(0.0, 1.0, 40)
+        d = math.hypot(goal[0] - x, goal[1] - y)
+        if d <= end_skip + START_MIN / 2:
+            continue
+        f = np.linspace(0.0, 1.0 - end_skip / d, 40)
         lx, ly = x + f * (goal[0] - x), y + f * (goal[1] - y)
         if house.clearance(lx, ly).min() < START_LINE_CLEAR:
             continue
@@ -144,7 +149,8 @@ def trial(seed: int, family: str, mode: str, speedup: float = SPEEDUP, log=lambd
         place = pm.teach("spot", sp, standoff=so)
         out["gap_m"] = round(gap, 3)
     target = place.standoff or place.pose
-    start = (-2.0, 0.6, 0.3) if family == "replay" else _start(rng, house, target)
+    skip = STANDOFF_MAX_BACK if place.standoff is None and family != "counter" else 0.0
+    start = (-2.0, 0.6, 0.3) if family == "replay" else _start(rng, house, target, end_skip=skip)
     if start is None:
         d.close(), w.close(), sim.close()
         return {**out, "skipped": "no start with a clear straight way"}
