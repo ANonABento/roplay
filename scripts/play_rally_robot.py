@@ -1611,10 +1611,11 @@ def cmd_take(a) -> int:
     else:
         for k in ("width_gate", "pose_gate", "hold_check"):
             v = result.get(k)
-            lines[k] = line(v.say if v else "not run", {"width_gate": f"settled angle within {H.ANGLE_TOL_RAD:.3f} rad of the "
-                            f"seated sleeve's {H.HELD_ANGLE_RAD} rad, effort >= {H.EFFORT_MIN_SHARE * H.HELD_EFFORT:.1f} (robot 12-15)", "pose_gate": f"blade within "
-                            f"{H.POS_BAR_M * 100:.0f} cm along the handle and {H.ANGLE_BAR_DEG:.0f} deg of the model",
-                            "hold_check": f"after the wiggle within {H.HOLD_POS_BAR_M * 1e3:.0f} mm / {H.HOLD_ANGLE_BAR_DEG} deg"}[k],
+            lines[k] = line(v.say if v else "not run", {"width_gate": f"closed to {H.CLOSE_TARGET_RAD} rad: stopped short of it, "
+                            f"effort >= {H.EFFORT_MIN_SHARE * H.HELD_EFFORT:.1f} (robot 12-15); with --held-angle, within "
+                            f"{H.ANGLE_TOL_RAD:.3f} rad of it", "pose_gate": f"blade twist <= "
+                            f"{H.TWIST_BAR_DEG:.0f} deg, tilt <= {H.TILT_BAR_DEG:.0f} deg of the model (along-handle / flap reported)",
+                            "hold_check": f"twist / tilt after the wiggle within {H.HOLD_ANGLE_BAR_DEG} deg of before"}[k],
                             bool(v and v.ok))
     total = round(sum(robot_s.values()), 1)
     lines["robot_time_s"] = line({"total": total, **robot_s}, f"<= {TAKE_PASS['robot_time_s']:.0f} s (a person's waits not "
@@ -1633,8 +1634,8 @@ def take_loop(a, rig, rally, kit, H, open_hand, check, sense, watch, log, robot_
         if not open_hand(f"open to {H.open_width() * 1e3:.0f} mm"):
             out["back"] = False
             return out
-        speak("Please hand me the paddle: push the sleeve between my fingers until the fingertips sit in its pockets, "
-              "then say ok.")
+        speak("Please hand me the paddle: push the sleeve into my hand to its stop, fingers on its flat panels, then "
+              "say ok.")
         if rig.twin_mode:
             rig.sensors.person_xy = PERSON_AT_HAND  # the person at the hand: only the gripper may act now
         kit.person_inserts()
@@ -1647,7 +1648,8 @@ def take_loop(a, rig, rally, kit, H, open_hand, check, sense, watch, log, robot_
         t0, h0 = rig.now(), kit.hand_time()
         angle, effort = H.close_sleeve(kit.hand)
         robot_s["close"] = round(robot_s.get("close", 0.0) + rig.now() - t0 + kit.hand_time() - h0, 2)
-        out["width_gate"] = wv = H.width_verdict(angle, effort)
+        held = a.held_angle if a.held_angle is not None else (H.TWIN_HELD_ANGLE_RAD if rig.twin_mode else None)
+        out["width_gate"] = wv = H.width_verdict(angle, effort, held)
         out["pose_gate"] = pv = H.pose_verdict(check(f"try{k + 1}"))
         log.append(("try", k + 1, wv.detail, pv.detail.get("est")))
         bad = [v for v in (wv, pv) if not v.ok]
@@ -1792,6 +1794,8 @@ def main(argv=None) -> int:
                    "(two OpenCV HSV bands, lo/hi each); default handover.BLADE_HSV (red rubber)")
     from roplay.rally.handover import TWIN_CASES
 
+    p.add_argument("--held-angle", type=float, default=None, help="the gripper angle (rad) a seated sleeve settles "
+                   "at with the take's close (runbook T1 logs it as angle_rad); given, the width gate checks it too")
     p.add_argument("--twin-case", choices=sorted(TWIN_CASES), default="seated", help="--twin: how the person inserts the paddle")
     p.add_argument("--twin-mount-err", action="store_true", help="--twin: the wrist camera off its mount (1 mm / 0.5 deg sigma)")
     p.add_argument("--twin-slip-deg", type=float, default=0.0, help="--twin: the paddle turns this much in the fingers during the wiggle")

@@ -5,8 +5,8 @@ Replaces the manual mount's tape check (`play_rally_robot.py paddle`, stage 1a).
 
     offer_pose(kin, ...)            the rally arm's offer: the blade at chest height, out on the rally arm's side,
                                     the hand open to the sleeve's width + OPEN_MARGIN_M
-    close_sleeve(hand)              the manual mount's close (gripper.py close-log --width 0.032), walked in slowly
-    width_verdict(angle, effort)    first gate: the settled angle + effort vs the robot's seated reading (12-15)
+    close_sleeve(hand)              walk in slowly, then close past contact (-0.07 rad: full effort, robot 12-15)
+    width_verdict(angle, effort)    first gate: stopped by something + full effort (+ the seated angle once measured)
     PoseEstimator(kin)              second gate: the paddle's pose in the hand from one wrist colour frame
                                     (silhouette fit, numpy + OpenCV only: no GL on the Thor)
     pose_verdict(delta)             the estimate vs the model (paddle_mount_deg, paddle_out_m), in plain words
@@ -51,19 +51,27 @@ OFFER_NORMAL_OUT = 1.0  # face normal = this x the out direction (a unit vector)
 OPEN_MARGIN_M = 0.015  # open to the sleeve's widest section + this (ParallelGripper.PRESHAPE_M: item + 15 mm)
 
 # --- the sleeve and the close ------------------------------------------------------------------------------------
-# The robot (12-15): the printed sleeve, ~32 mm across its flat panels (photo), in grip B on the rally arm, closed with
-# `gripper.py <side> close-log --width 0.032` (command = width - 10 mm = 22 mm = -0.147 rad) settled at -0.143 rad,
-# effort ~22.4 steady, status 0. The 150 mm/rad map reads 21.4 mm for that: the reading is NOT the sleeve's width
-# (the pads squash ~10 mm: docs/research/grip_trials_1214.md), so the gate compares angles and efforts with this
-# reading, never a modelled width.
+# The robot (12-15, robot 1, grip B, the printed sleeve ~32 mm across its flat panels, pushed into the hand to its
+# stop: the user's setup rule):
+#   - a close to -0.147 rad (gripper.py close-log --width 0.032: just past contact) settled at -0.143 with effort ~22.4,
+#     then relaxed to ~7 and the paddle wiggled by hand;
+#   - a close to -0.07 rad (well past contact) holds at the drive's full effort, ~22.4, steady at idle.
+# So the take closes to CLOSE_TARGET_RAD and the gate's first test is the effort. The 150 mm/rad map reads ~21 mm for a
+# 32 mm sleeve (the pads squash ~10 mm: docs/research/grip_trials_1214.md): the gate never uses a modelled width.
 SLEEVE_PANEL_W_M = 0.032
-CLOSE_UNDER_M = 0.010  # gripper.py close-log --width: the command sits this much under the item's width
-HELD_ANGLE_RAD = -0.143  # the settled angle on the seated sleeve (robot 12-15)
-HELD_EFFORT = 22.4  # the settled effort there (= the drive's hardest: the spec's squeeze_effort, vendor teleop 12-14)
-# the angle's tolerance: 1.5 mm of reading (ParallelGripper.CONTACT_LAG_M, the drive's contact resolution) at 150 mm/rad.
-# The repeat spread on one sleeve is NOT measured: every take logs angle + effort (summary); refit from them
+CLOSE_TARGET_RAD = -0.07
+HELD_EFFORT = 22.4  # the drive's full effort on the sleeve (= the spec's squeeze_effort; vendor teleop 12-14 too)
+EFFORT_MIN_SHARE = 0.8  # a hold reads at least this share of HELD_EFFORT (12-15: ~7 = it wiggled; teleop 12-14: 6-9 slipped)
+# The fingers stopped by something: settled at least this much more open than the command (an empty hand reaches it).
+# 3 mm of reading at 150 mm/rad, twice ParallelGripper.CONTACT_LAG_M
+BLOCKED_MIN_RAD = 0.003 / 0.150
+# The settled angle on a seated sleeve AT CLOSE_TARGET_RAD is NOT measured yet (-0.143 was at the -0.147 close, a weaker
+# squeeze). Until it is (runbook T1 logs `angle_rad`; pass `take --held-angle A` or set this), the angle is reported,
+# and only "blocked + full effort" is gated. The twin assumes TWIN_HELD_ANGLE_RAD
+HELD_ANGLE_RAD: Optional[float] = None
+TWIN_HELD_ANGLE_RAD = -0.143
+# with a reference: within 1.5 mm of reading (ParallelGripper.CONTACT_LAG_M, the drive's contact resolution)
 ANGLE_TOL_RAD = 0.0015 / 0.150
-EFFORT_MIN_SHARE = 0.8  # a hold reads at least this share of HELD_EFFORT (teleop 12-14: 22.4 held, 6-9 slipped out)
 # what the open fingers must pass: the panels' widest section (part.md: the wedge's back end is 4.4 mm wider than the
 # fingertip line) and the open margin
 OPEN_MARGIN_M = 0.015  # ParallelGripper.PRESHAPE_M: item + 15 mm
@@ -83,14 +91,20 @@ POS_BAR_M = 0.010  # the tape check's 1 cm (stage 1a), along the handle (the onl
 # take_paddle_twin.py). The camera's along-handle number is reported, not gated (CAMERA_GATES_OUT); the width gate's
 # wedge (1 cm out = +1.75 mm of grip) and the fallback tape check carry it
 CAMERA_GATES_OUT = False
-ANGLE_BAR_DEG = 5.0  # twist / tilt / flap: the fingertips' V free play (grip_slip.V_DEG): past it the handle isn't
-#                      where the grip model holds it. Grip A (90 deg) and a cocked insert are far outside
+ANGLE_BAR_DEG = 5.0  # the fingertips' V free play (grip_slip.V_DEG): past it the handle isn't where the grip model
+#                      holds it. The camera can hold it for the tilt (twin p90 3.5 deg with a mount error), not the rest:
+TILT_BAR_DEG = ANGLE_BAR_DEG
+TWIST_BAR_DEG = 20.0  # twin 12-15 (take_paddle_twin.py, 40 frames, 1 mm / 0.5 deg camera mount error): twist error
+#                       median 0.9, p90 ~12 deg; grip A sits at 90. So this catches grip A and a badly cocked insert,
+#                       not a few degrees (the sleeve's flats seat the twist: grip_slip's seated axis)
+GRIP_A_FROM_DEG = 60.0  # twisted past this = the fingers on the handle's edges
+CAMERA_GATES_FLAP = False  # the flap in the blade's plane: twin p90 9-14 deg, repeat sigma 5 deg (an edge-on sheet)
 # --- the hold check -------------------------------------------------------------------------------------------
 WIGGLE_RAD = 0.10  # each of the last two wrist joints out and back by this (inside the 0.3 rad/s cap: the glide)
 WIGGLE_CYCLES = 2
-HOLD_POS_BAR_M = 0.004  # the paddle's estimate after the wiggle vs before: set from the twin's repeat noise (3 sigma
-HOLD_ANGLE_BAR_DEG = 2.0  # of the estimate with the paddle unmoved, rounded up; see the take report) -- a pocket's
-#                           0.5 deg backlash and the seat's 1.5 deg compliance (grip_slip) are under it
+HOLD_ANGLE_BAR_DEG = 3.0  # twist / tilt after the wiggle vs before. Twin repeat (same paddle, fresh noise): tilt
+#                           3 sigma 1.0 deg; the bar sits over it, and over a pocket's 0.5 deg backlash and the seat's 1.5
+#                           deg compliance (grip_slip), which a firm grip may show
 
 DELTA_KEYS = ("out_m", "twist_deg", "tilt_deg", "flap_deg")
 
@@ -131,8 +145,10 @@ def open_width() -> float:
 
 
 def close_width() -> float:
-    """The close command, as a width (the manual mount's: gripper.py close-log --width SLEEVE_PANEL_W_M)."""
-    return SLEEVE_PANEL_W_M - CLOSE_UNDER_M
+    """The close command as a width (CLOSE_TARGET_RAD by the 150 mm/rad map)."""
+    from roplay.runtime.g2.g2math import gripper_width_for_angle
+
+    return gripper_width_for_angle(CLOSE_TARGET_RAD)
 
 
 # --- the width gate ---------------------------------------------------------------------------------------------
@@ -144,19 +160,18 @@ def section_extra(case: str) -> Optional[float]:
 
 
 def close_sleeve(hand) -> Tuple[float, float]:
-    """Close on the sleeve the way the manual mount does (one command at close_width()), but walked in slowly first
-    (ParallelGripper's 1 mm / 40 ms ramp: no snap at a person's fingers) to CLOSE_FAST_M wider than it. Returns the
-    settled (angle rad, effort). The OmniPicker has no force or speed command: the effort is the drive's own."""
-    spec = hand.spec
+    """Walk the fingers in slowly (ParallelGripper's 1 mm / 40 ms ramp: no snap at a person's fingers) to RAMP_TO_M,
+    just wider than the sleeve, then command CLOSE_TARGET_RAD (past contact: the drive holds at full effort). Returns
+    the settled (angle rad, effort). The OmniPicker has no force or speed command: the effort is the drive's own."""
     hand._grasp_target = None
-    hand._ramp_to(close_width() + CLOSE_FAST_M)
+    hand._ramp_to(RAMP_TO_M)
     hand._send_width(close_width())
     hand._settled_width()
     st = hand.robot.end_effector_state(hand.name)
     return float(st.position[0]), float(st.effort[0]) if st.effort else 0.0
 
 
-CLOSE_FAST_M = 0.003  # the ramp ends this much wider than the close command; the last step is the command itself
+RAMP_TO_M = SLEEVE_PANEL_W_M + 0.003  # the slow walk ends 3 mm outside the sleeve's panels; then the close command
 
 
 @dataclass
@@ -166,21 +181,31 @@ class Verdict:
     detail: dict = field(default_factory=dict)
 
 
-def width_verdict(angle: Optional[float], effort: Optional[float], tol: float = ANGLE_TOL_RAD) -> Verdict:
-    """The first gate: the settled angle and effort vs the robot's seated-sleeve reading (HELD_ANGLE_RAD, HELD_EFFORT)."""
+def width_verdict(angle: Optional[float], effort: Optional[float], held_angle: Optional[float] = None,
+                  tol: float = ANGLE_TOL_RAD) -> Verdict:
+    """The first gate: the fingers stopped by something (settled short of the command) and squeezing at full effort;
+    with a measured seated angle (held_angle, else HELD_ANGLE_RAD), the angle within tol of it too."""
+    ref = held_angle if held_angle is not None else HELD_ANGLE_RAD
     d = {"angle_rad": None if angle is None else round(angle, 4), "effort": None if effort is None else round(effort, 2),
-         "held_angle_rad": HELD_ANGLE_RAD, "tol_rad": round(tol, 4), "effort_min": round(EFFORT_MIN_SHARE * HELD_EFFORT, 1)}
-    if angle is None or effort is None or effort < EFFORT_MIN_SHARE * HELD_EFFORT:
-        return Verdict(False, "My fingers aren't squeezing anything firmly: the paddle isn't in my hand.", d)
-    off = angle - HELD_ANGLE_RAD  # + = more closed (0 = closed)
+         "close_target_rad": CLOSE_TARGET_RAD, "held_angle_rad": ref, "tol_rad": round(tol, 4),
+         "effort_min": round(EFFORT_MIN_SHARE * HELD_EFFORT, 1)}
+    if angle is None or effort is None or angle > CLOSE_TARGET_RAD - BLOCKED_MIN_RAD:
+        return Verdict(False, "My fingers closed on nothing: the paddle isn't in my hand.", d)
+    if effort < EFFORT_MIN_SHARE * HELD_EFFORT:
+        return Verdict(False, f"My grip is weak (effort {effort:.0f}, a firm hold reads ~{HELD_EFFORT:.0f}): the paddle "
+                       "would wiggle.", d)
+    if ref is None:
+        return Verdict(True, f"I'm holding something firmly (angle {angle:+.3f} rad: not checked against a seated "
+                       "sleeve yet).", d)
+    off = angle - ref  # + = more closed (0 = closed)
     d["off_rad"] = round(off, 4)
-    mm = abs(off) * 150.0  # (mm of reading: the 150 mm/rad map, for the words only)
+    mm = abs(off) * 150.0  # (mm of reading by the 150 mm/rad map: the words only)
     if off > tol:
         return Verdict(False, f"My fingers closed {mm:.0f} mm further than on a seated sleeve: is the sleeve on the "
                        "handle, and is the handle between my fingertips?", d)
     if off < -tol:
-        return Verdict(False, f"My fingers stopped {mm:.0f} mm wider than on a seated sleeve: the paddle is too far "
-                       "out of my hand, or a fingertip isn't in its pocket.", d)
+        return Verdict(False, f"My fingers stopped {mm:.0f} mm wider than on a seated sleeve: push the sleeve into my "
+                       "hand to its stop, fingertips in the pockets.", d)
     return Verdict(True, "My grip on the sleeve feels right.", d)
 
 
@@ -371,7 +396,7 @@ class PoseEstimator:
                      options={"maxfev": FIT_MAX_EVALS, "xatol": 0.1, "fatol": 1e-4,
                               "initial_simplex": best[1] + np.vstack([np.zeros(4), np.diag([6.0, 6.0, 6.0, 6.0])])})
         v = r.x
-        tw = (v[1] + 180.0) % 360.0 - 180.0
+        tw = (v[1] + 90.0) % 180.0 - 90.0  # the blade is symmetric about the handle: twist 0 and 180 look alike
         res.update(delta={"out_m": round(float(v[0]) * 1e-3, 4), "twist_deg": round(float(tw), 2),
                           "tilt_deg": round(float(v[2]), 2), "flap_deg": round(float(v[3]), 2)},
                    iou=round(1.0 - float(r.fun), 3), evals=int(r.nfev),
@@ -402,43 +427,45 @@ ROI_GROW_PX = 25  # grown by this (half-size px: ~1.5 cm at the blade): tilts / 
 MIN_BLADE_PX = 150  # on the half-size image: fewer blade pixels = the blade isn't seen (twin: ~2-6k when held)
 
 
-def pose_verdict(est: dict, pos_bar: float = POS_BAR_M, angle_bar: float = ANGLE_BAR_DEG) -> Verdict:
-    """The second gate, in plain words: the estimated paddle vs the model."""
+def _fold(tw: float) -> float:
+    return (tw + 90.0) % 180.0 - 90.0
+
+
+def pose_verdict(est: dict, twist_bar: float = TWIST_BAR_DEG, tilt_bar: float = TILT_BAR_DEG) -> Verdict:
+    """The second gate, in plain words: the estimated paddle vs the model. Gated: the twist about the handle (grip A is
+    90 off) and the tilt in the fingers, the two the camera reads well (twin study); the along-handle position and the
+    flap in the blade's plane are reported (CAMERA_GATES_OUT, CAMERA_GATES_FLAP)."""
     dl = est.get("delta")
     if dl is None:
         return Verdict(False, "My wrist camera can't see the paddle's blade: I can't check the grip.", {"est": est})
-    d = {"est": est, "bars": {"out_m": pos_bar, "angle_deg": angle_bar}}
-    tw = dl["twist_deg"]
-    if abs(abs(tw) - 90.0) <= 30.0:
-        return Verdict(False, f"The paddle is turned {abs(tw):.0f} degrees in my hand: my fingers are on the handle's "
-                       "edges (grip A), not on its flat faces (grip B).", d)
-    if abs(tw) > 150.0:
-        return Verdict(False, "The paddle is in my hand back to front (turned half a turn about the handle).", d)
-    out = dl["out_m"]
-    if CAMERA_GATES_OUT and abs(out) > pos_bar:
-        far = "too far out of my hand" if out > 0 else "too deep in my hand"
-        return Verdict(False, f"The paddle is {abs(out) * 100:.1f} cm {far}: push it until the fingertips sit in the "
-                       "sleeve's pockets.", d)
-    bad = [(k, dl[k]) for k in ("twist_deg", "tilt_deg", "flap_deg") if abs(dl[k]) > angle_bar]
-    if bad:
-        words = {"twist_deg": "twisted about the handle", "tilt_deg": "tilted in my fingers", "flap_deg": "turned in its own plane"}
-        k, v = max(bad, key=lambda x: abs(x[1]))
-        return Verdict(False, f"The paddle is {abs(v):.0f} degrees {words[k]}.", d)
-    return Verdict(True, f"The paddle sits square in my hand (within "
-                   f"{max(abs(dl[k]) for k in ('twist_deg', 'tilt_deg', 'flap_deg')):.0f} degrees of my model).", d)
+    d = {"est": est, "bars": {"twist_deg": twist_bar, "tilt_deg": tilt_bar}}
+    tw, ti = abs(_fold(dl["twist_deg"])), abs(dl["tilt_deg"])
+    if tw > GRIP_A_FROM_DEG:
+        return Verdict(False, f"The paddle is turned {tw:.0f} degrees in my hand: my fingers are on the handle's edges "
+                       "(grip A), not on its flat faces (grip B).", d)
+    if tw > twist_bar:
+        return Verdict(False, f"The paddle is {tw:.0f} degrees twisted about the handle.", d)
+    if ti > tilt_bar:
+        return Verdict(False, f"The paddle is {ti:.0f} degrees tilted in my fingers.", d)
+    if CAMERA_GATES_OUT and abs(dl["out_m"]) > POS_BAR_M:
+        return Verdict(False, f"The paddle is {abs(dl['out_m']) * 100:.1f} cm off along the handle.", d)
+    if CAMERA_GATES_FLAP and abs(dl["flap_deg"]) > ANGLE_BAR_DEG:
+        return Verdict(False, f"The paddle is {abs(dl['flap_deg']):.0f} degrees turned in its own plane.", d)
+    return Verdict(True, f"The paddle sits square in my hand (twist {tw:.0f}, tilt {ti:.0f} degrees).", d)
 
 
-def hold_verdict(before: dict, after: dict, pos_bar: float = HOLD_POS_BAR_M, angle_bar: float = HOLD_ANGLE_BAR_DEG) -> Verdict:
-    """The hold check: the paddle's estimate after the wiggle vs before it."""
+def hold_verdict(before: dict, after: dict, angle_bar: float = HOLD_ANGLE_BAR_DEG) -> Verdict:
+    """The hold check: the paddle's twist and tilt after the wiggle vs before it (the camera's steady numbers)."""
     a, b = before.get("delta"), after.get("delta")
     if a is None or b is None:
         return Verdict(False, "I lost sight of the blade during the hold check.", {"before": before, "after": after})
-    dp = abs(b["out_m"] - a["out_m"])
-    da = max(abs(b[k] - a[k]) for k in ("twist_deg", "tilt_deg", "flap_deg"))
-    d = {"moved_m": round(dp, 4), "turned_deg": round(da, 2), "bars": {"m": pos_bar, "deg": angle_bar}}
-    if dp > pos_bar or da > angle_bar:
-        return Verdict(False, f"The paddle moved in my hand when I wiggled it ({dp * 1e3:.0f} mm, {da:.1f} degrees): "
-                       "the grip isn't firm.", d)
+    dtw = abs(_fold(b["twist_deg"] - a["twist_deg"]))
+    dti = abs(b["tilt_deg"] - a["tilt_deg"])
+    d = {"twist_moved_deg": round(dtw, 2), "tilt_moved_deg": round(dti, 2), "bar_deg": angle_bar,
+         "out_moved_m (not gated)": round(abs(b["out_m"] - a["out_m"]), 4)}
+    if max(dtw, dti) > angle_bar:
+        return Verdict(False, f"The paddle turned {max(dtw, dti):.0f} degrees in my hand when I wiggled it: the grip "
+                       "isn't firm.", d)
     return Verdict(True, "The paddle stayed put when I wiggled it.", d)
 
 
@@ -594,7 +621,7 @@ class WristRender:
 class SleeveHand:
     """Twin stand-in for one gripper (the Robot methods ParallelGripper uses), fitted to the robot's 12-15 reading: with
     a sleeve between the fingers and a command narrower than it, the fingers settle at the seated reading
-    (HELD_ANGLE_RAD) shifted by the section's difference from a seated sleeve, squeezing at HELD_EFFORT (the pads absorb
+    (TWIN_HELD_ANGLE_RAD) shifted by the section's difference from a seated sleeve, squeezing at HELD_EFFORT (the pads absorb
     the rest); with nothing, they reach the command at REST_EFFORT. Fingers move at FINGER_SPEED; readings carry
     READING_SIGMA_M. Its own clock (`t`): the take adds it to the robot time."""
 
@@ -617,7 +644,7 @@ class SleeveHand:
     def _block(self) -> Optional[float]:
         if self.extra is None:
             return None
-        return self.spec.width_for_command(HELD_ANGLE_RAD) + self.extra
+        return self.spec.width_for_command(TWIN_HELD_ANGLE_RAD) + self.extra
 
     def _blocked(self) -> bool:
         b = self._block()  # the sleeve is ~10 mm wider than its reading: a command under SLEEVE_PANEL_W_M is blocked

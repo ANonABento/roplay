@@ -26,8 +26,8 @@ from roplay.sim.sensors import noisy_color
 MOUNT_POS_SIGMA_M, MOUNT_ROT_SIGMA_DEG = 0.001, 0.5  # the wrist camera's factory mount error (assumed)
 JITTER = {"out_m": 0.001, "twist_deg": 1.0, "tilt_deg": 1.0, "flap_deg": 1.0}  # a seated grip's spread (uniform +-)
 RANDOM = {"out_m": 0.005, "twist_deg": 3.0, "tilt_deg": 3.0, "flap_deg": 3.0}  # accuracy trials' true offsets (+-)
-SLIPS = ({"flap_deg": 1.0}, {"flap_deg": 2.0}, {"flap_deg": 3.0}, {"flap_deg": 5.0}, {"out_m": 0.003}, {"out_m": 0.005},
-         {"tilt_deg": 3.0})
+SLIPS = ({"tilt_deg": 2.0}, {"tilt_deg": 4.0}, {"tilt_deg": 6.0}, {"twist_deg": 4.0}, {"twist_deg": 8.0},
+         {"flap_deg": 5.0}, {"out_m": 0.005})
 
 
 def uniform(rng, spread):
@@ -36,6 +36,11 @@ def uniform(rng, spread):
 
 def add(a, b):
     return {k: a.get(k, 0.0) + b.get(k, 0.0) for k in H.DELTA_KEYS}
+
+
+def err(k, got, want):
+    e = got - want
+    return H._fold(e) if k == "twist_deg" else e  # the blade looks alike half a turn about the handle
 
 
 def stats(x):
@@ -78,7 +83,7 @@ def main() -> None:
             r = est.estimate(shot(true, mount))
             ms.append(r["ms"])
             for k in H.DELTA_KEYS:
-                errs[k].append(np.nan if r["delta"] is None else r["delta"][k] - true[k])
+                errs[k].append(np.nan if r["delta"] is None else err(k, r["delta"][k], true[k]))
         out[f"A_accuracy_mount_err_{mount}"] = {k: stats(v) for k, v in errs.items()}
         out[f"A_ms_mount_err_{mount}"] = {"p50": round(float(np.median(ms)), 1), "p90": round(float(np.percentile(ms, 90)), 1)}
 
@@ -89,7 +94,7 @@ def main() -> None:
         for i in range(max(10, a.n // 2)):
             sh = H.SleeveHand(prof, prof.arms[cfg.arm].end_effector, H.section_extra(section), seed=int(rng.integers(1 << 30)),
                               start_width=H.open_width())
-            wv = H.width_verdict(*H.close_sleeve(ParallelGripper(sh, sh.tool, sh.spec)))
+            wv = H.width_verdict(*H.close_sleeve(ParallelGripper(sh, sh.tool, sh.spec)), H.TWIN_HELD_ANGLE_RAD)
             pv = H.pose_verdict(est.estimate(shot(add(delta, uniform(rng, JITTER)), True, seen)))
             rows.append((wv.ok, pv.ok, round(sh.t, 2)))
         n = len(rows)
@@ -111,7 +116,7 @@ def main() -> None:
             wr.show_paddle(True)
             r.append(est.estimate(noisy_color(wr.render(q), 1.0, np.ones(3), rng)))
         for k in H.DELTA_KEYS:
-            rep[k].append(r[1]["delta"][k] - r[0]["delta"][k])
+            rep[k].append(err(k, r[1]["delta"][k], r[0]["delta"][k]))
         false_alarms += not H.hold_verdict(r[0], r[1]).ok
     out["C_repeat"] = {k: {"sigma": round(float(np.std(v)), 4), "3sigma": round(3 * float(np.std(v)), 4),
                            "max": round(float(np.max(np.abs(v))), 4)} for k, v in rep.items()}
@@ -156,7 +161,7 @@ def main() -> None:
             r = est.estimate(shot(true, True, True, painter(inside)))
             wrong += not H.pose_verdict(r).ok
             for k in H.DELTA_KEYS:
-                errs[k].append(np.nan if r["delta"] is None else r["delta"][k] - true[k])
+                errs[k].append(np.nan if r["delta"] is None else err(k, r["delta"][k], true[k]))
         out[f"D_clutter_{'inside' if inside else 'outside'}_roi"] = {"seated_flagged": f"{wrong}/{max(10, a.n // 2)}",
                                                                      **{k: stats(v) for k, v in errs.items()}}
     out["wall_s"] = round(time.process_time(), 1)

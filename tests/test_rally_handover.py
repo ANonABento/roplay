@@ -30,29 +30,31 @@ def close_on(prof, cfg, case: str, seed: int = 0):
     return angle, effort, sh
 
 
-def test_the_close_is_the_manual_mounts_command(prof_cfg):
-    """One command at gripper.py close-log --width 0.032's angle (-0.147 rad), walked in slowly; never fully closed."""
+def test_the_close_walks_in_then_goes_past_contact(prof_cfg):
+    """Walked in 1 mm at a time to just outside the sleeve, then one command at -0.07 rad (robot 12-15: holds at full
+    effort; -0.147, just past contact, relaxed to ~7 and wiggled)."""
     prof, cfg = prof_cfg
     _, _, sh = close_on(prof, cfg, "seated")
-    spec = sh.spec
-    assert abs(spec.command_for_width(sh.commands[-1]) - (-0.1467)) < 1e-3
-    assert min(sh.commands) >= H.close_width() - 1e-9 and len(sh.commands) > 5  # the ramp: many 1 mm steps
+    assert abs(sh.spec.command_for_width(sh.commands[-1]) - H.CLOSE_TARGET_RAD) < 1e-6
+    ramp = sh.commands[:-1]
+    assert len(ramp) > 5 and min(ramp) >= H.RAMP_TO_M - 0.0011
 
 
 def test_width_gate_per_insertion(prof_cfg):
-    """Seated passes (the robot's 12-15 reading); nothing, a bare handle, 1-2 cm out and a fingertip off its pocket are
-    flagged by the reading alone. Grip A's T faces are only 1 mm wider than the W faces: the camera's case."""
+    """With the seated angle known (the twin's), seated passes; nothing, a bare handle, 1-2 cm out and a fingertip off
+    its pocket are flagged. Grip A's T faces are only 1 mm wider than the W faces: the camera's case. Without it (the
+    robot until T1 measures it) only "blocked + full effort" is gated."""
     prof, cfg = prof_cfg
     for case, want_ok in (("seated", True), ("empty", False), ("bare", False), ("out_1cm", False), ("out_2cm", False),
                           ("not_seated", False), ("grip_a", True)):
         angle, effort, sh = close_on(prof, cfg, case)
-        v = H.width_verdict(angle, effort)
+        v = H.width_verdict(angle, effort, H.TWIN_HELD_ANGLE_RAD)
         assert v.ok == want_ok, (case, v)
-        assert sh.t < 4.0
+        assert H.width_verdict(angle, effort).ok == (case != "empty")
+        assert sh.t < 5.0
     a, e, _ = close_on(prof, cfg, "empty")
-    assert "isn't in my hand" in H.width_verdict(a, e).say
-    # the robot's own reading passes; a weak squeeze doesn't
-    assert H.width_verdict(-0.143, 22.4).ok and not H.width_verdict(-0.143, 8.0).ok
+    assert "nothing" in H.width_verdict(a, e).say
+    assert not H.width_verdict(-0.143, 7.0).ok  # 12-15: the weak hold that wiggled
 
 
 def test_offer_pose_solves_on_the_rally_arm(prof_cfg):
@@ -90,12 +92,13 @@ def test_pose_verdict_words():
     assert H.pose_verdict(seen).ok
     assert not H.pose_verdict({"delta": None}).ok
     a = {"delta": {"out_m": 0.0, "twist_deg": 0.0, "tilt_deg": 0.0, "flap_deg": 0.0}}
-    b = {"delta": {**a["delta"], "flap_deg": 3.0}}
+    b = {"delta": {**a["delta"], "tilt_deg": 4.0}}
+    assert H.pose_verdict({"delta": {**a["delta"], "twist_deg": 179.0}}).ok  # symmetric blade: half a turn looks alike
     assert H.hold_verdict(a, a).ok and not H.hold_verdict(a, b).ok
 
 
 def test_the_camera_tells_grip_a_and_a_cocked_paddle_from_seated(prof_cfg):
-    """Rendered wrist frames (the twin's lens): seated reads within the bars; grip A and a 9 deg cocked blade are flagged."""
+    """Rendered wrist frames (the twin's lens): seated reads within the bars; grip A and a 10 deg tilt are flagged."""
     from roplay.sim.gl import RenderUnavailable
 
     prof, cfg = prof_cfg
@@ -105,7 +108,7 @@ def test_the_camera_tells_grip_a_and_a_cocked_paddle_from_seated(prof_cfg):
         pytest.skip("no offscreen rendering here")
     ok, q, _ = H.offer_pose(wr.kin, {n: 0.0 for n in wr.kin.joints})
     est = H.PoseEstimator(wr.kin, finger_mask=wr.finger_mask(q))
-    for delta, want_ok in (({}, True), ({"twist_deg": 90.0}, False), ({"tilt_deg": 2.0}, True), ({"flap_deg": 9.0}, False)):
+    for delta, want_ok in (({}, True), ({"twist_deg": 90.0}, False), ({"tilt_deg": 2.0}, True), ({"tilt_deg": 10.0}, False)):
         wr.set_paddle(delta)
         r = est.estimate(wr.render(q))
         assert H.pose_verdict(r).ok == want_ok, (delta, r)
