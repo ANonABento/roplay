@@ -16,6 +16,7 @@ objects so a wrong guess shows in one run):
 | Pnc.pause_task(id) / resume_task(id) | DOCS | the task id, like cancel_task |
 | Pnc.request_chassis_control(int) | DOCS, **mode numbers GUESS** | 2 = "smart" (collision check on), from bt_tree/remote_control.xml |
 | Pnc.move_chassis(Twist) | DOCS, **Twist GUESS** | `g.Twist()` with linear.x/.y, angular.z (m/s, rad/s, base frame) |
+| Slam.get_curr_pose() stamp | **GUESS** (nav4) | `timestamp_ns` / `header.stamp` / `stamp` if any (`stamp_of`); speeds use it |
 | Slam.get_curr_pose() | DOCS, **return GUESS** | a Pose (position + orientation quaternion), maybe wrapped (`.pose`); raises "Slam odom is null" unlocalised (seen 12-08) |
 | Slam.get_odom_info() | **robot 12-15** | `.loc_state` 1 while localised and tracking (not 0: see LOC_OK), `.loc_confidence` (80 then) |
 | Slam.get_slam_state() -> int | CONFIRMED read (12-08: 0) | 1 mapping, 2 mapping stopped, 0 cancelled/idle (docs §1) |
@@ -87,6 +88,27 @@ def pose_of(o) -> Optional[Pose]:
     return out if all(math.isfinite(v) for v in out) else None
 
 
+def stamp_of(o) -> Optional[float]:
+    """The pose's own time stamp (s, the vendor's clock) from what Slam.get_curr_pose() returns, or None (GUESS: a
+    `timestamp_ns` as the GDK's point clouds carry, a ROS-like `header.stamp` {sec, nanosec}, or a `stamp`). Speeds
+    are measured over stamps when there are any (nav4: a SLAM output not in step with our poll reads too fast)."""
+    if o is None or isinstance(o, (list, tuple)):
+        return None
+    ns = _get(o, "timestamp_ns")
+    if isinstance(ns, (int, float)) and ns > 0:
+        return float(ns) * 1e-9
+    st = _get(_get(o, "header"), "stamp")
+    if st is None:
+        st = _get(o, "stamp")
+    if isinstance(st, (int, float)) and st > 0:
+        return float(st)
+    sec, nsec = _get(st, "sec"), _get(st, "nanosec", "nsec")
+    if isinstance(sec, (int, float)) and sec > 0:
+        return float(sec) + float(nsec or 0) * 1e-9
+    inner = _get(o, "pose")
+    return stamp_of(inner) if inner is not None and inner is not o else None
+
+
 def loc_of(o) -> Tuple[Optional[int], Optional[float]]:
     """(loc_state, loc_confidence) from Slam.get_odom_info() (GUESS: the field names of the docs)."""
     if o is None:
@@ -143,6 +165,11 @@ class VendorNav:
     def pose(self) -> Optional[Pose]:
         """The map pose, or None (raises like the GDK when SLAM has no odometry: "Slam odom is null")."""
         return pose_of(self.pose_raw())
+
+    def pose_stamped(self) -> Tuple[Optional[Pose], Optional[float]]:
+        """(map pose, its own stamp in s or None): one get_curr_pose."""
+        raw = self.pose_raw()
+        return pose_of(raw), stamp_of(raw)
 
     def odom_info_raw(self):
         return self.slam.get_odom_info()
