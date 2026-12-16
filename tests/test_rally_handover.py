@@ -98,7 +98,7 @@ def test_pose_verdict_words():
 
 
 def test_the_camera_tells_grip_a_and_a_cocked_paddle_from_seated(prof_cfg):
-    """Rendered wrist frames (the twin's lens): seated reads within the bars; grip A and a 10 deg tilt are flagged."""
+    """Rendered wrist frames (the twin's lens): seated reads within the bars; grip A, a 30 deg twist and a 25 deg tilt are flagged (the edge-on view reads tilt at about half: 15 deg reads ~7)."""
     from roplay.sim.gl import RenderUnavailable
 
     prof, cfg = prof_cfg
@@ -108,7 +108,8 @@ def test_the_camera_tells_grip_a_and_a_cocked_paddle_from_seated(prof_cfg):
         pytest.skip("no offscreen rendering here")
     ok, q, _ = H.offer_pose(wr.kin, {n: 0.0 for n in wr.kin.joints})
     est = H.PoseEstimator(wr.kin, finger_mask=wr.finger_mask(q))
-    for delta, want_ok in (({}, True), ({"twist_deg": 90.0}, False), ({"tilt_deg": 2.0}, True), ({"tilt_deg": 10.0}, False)):
+    for delta, want_ok in (({}, True), ({"twist_deg": 90.0}, False), ({"tilt_deg": 2.0}, True), ({"twist_deg": 30.0}, False),
+                            ({"tilt_deg": 25.0}, False)):
         wr.set_paddle(delta)
         r = est.estimate(wr.render(q))
         assert H.pose_verdict(r).ok == want_ok, (delta, r)

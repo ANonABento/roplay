@@ -93,7 +93,11 @@ POS_BAR_M = 0.010  # the tape check's 1 cm (stage 1a), along the handle (the onl
 CAMERA_GATES_OUT = False
 ANGLE_BAR_DEG = 5.0  # the fingertips' V free play (grip_slip.V_DEG): past it the handle isn't where the grip model
 #                      holds it. The camera can hold it for the tilt (twin p90 3.5 deg with a mount error), not the rest:
-TILT_BAR_DEG = ANGLE_BAR_DEG
+TILT_BAR_DEG = 8.0  # robot 12-15: a grip the user measured good (head-depth fit: 11.1 cm out, face 3 deg off grip B,
+#                     1.2 cm sideways) reads tilt 4.7 deg on the wrist frame (the fit has no sideways term: an offset
+#                     shows as tilt); + the twin's p90 error 3.5 deg. ANGLE_BAR_DEG's 5 would fail that grip. The
+#                     edge-on view reads tilt at about HALF its size (twin: 15 deg -> 7.5, 25 -> 13, -15 -> +5), so this
+#                     catches a tilt of ~20-25 deg or more, not the grip model's 5: the twist is the camera's real check
 TWIST_BAR_DEG = 20.0  # twin 12-15 (take_paddle_twin.py, 40 frames, 1 mm / 0.5 deg camera mount error): twist error
 #                       median 0.9, p90 ~12 deg; grip A sits at 90. So this catches grip A and a badly cocked insert,
 #                       not a few degrees (the sleeve's flats seat the twist: grip_slip's seated axis)

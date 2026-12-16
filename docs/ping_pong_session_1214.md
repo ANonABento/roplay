@@ -110,8 +110,8 @@ Then two checks, said in plain words:
   isn't measured yet: T1 logs it (`angle_rad` in `summary.json`). From then on pass `--held-angle <it>` and the gate also
   checks the angle within 0.010 rad.
 - **Wrist camera.** The blade's red face against the model: the twist about the handle <= 20 deg (grip A is 90) and
-  the tilt <= 5 deg. Each frame and its overlay are saved in the run dir as `try1_wrist.jpg` / `try1_overlay.jpg`. The
-  12-15 frame of the held paddle reads twist 0, tilt 4 deg.
+  the tilt <= 8 deg (the edge-on view reads tilt at about half its size: this catches ~20 deg or more). Each frame and its overlay are saved in the run dir as `try1_wrist.jpg` / `try1_overlay.jpg`. The
+  12-15 frame of the held paddle reads twist 3, tilt 5 deg, 2 mm along the handle (the head-depth fit said face 3 deg, 11.1 cm).
 
 On a wrong grip it says what is wrong and asks to open (it opens only on your confirm). You get 3 tries. Once both
 checks pass, step back past 1.1 m. The arm then wiggles the wrist (+-0.1 rad, twice), checks the twist and tilt haven't
@@ -120,7 +120,7 @@ confirm.
 
 | # | step | command | pass line | if it fails | time |
 |---|---|---|---|---|---|
-| T1 | first take | `python scripts/play_rally_robot.py take --session latest`; hand it over in **grip B**, pushed in to its stop | ALL PASS: offer solved and gated; grip feel stopped short of -0.07 with effort >= 17.9; camera "square in my hand" (twist <= 20, tilt <= 5 deg); hold check (twist / tilt moved <= 3 deg); robot time <= 30 s (twin 21-26 s). **Write down `angle_rad`** from `summary.json` | look at `try1_overlay.jpg`: green = what it took for the blade, yellow = the model, blue = the fit. **No green on the blade** (the red face turned away, odd light): re-run with `--blade-hsv` set from the frame, or turn the paddle so its red face is toward the camera. **Tilt just over 5 deg on a grip you trust** (the 12-15 frame read 4): note it; the bar may need the robot's own spread. **Weak effort**: open, push in to the stop, retry. Any doubt: the manual mount below | 2 min |
+| T1 | first take | `python scripts/play_rally_robot.py take --session latest`; hand it over in **grip B**, pushed in to its stop | ALL PASS: offer solved and gated; grip feel stopped short of -0.07 with effort >= 17.9; camera "square in my hand" (twist <= 20, tilt <= 8 deg); hold check (twist / tilt moved <= 3 deg); robot time <= 30 s (twin 21-26 s). **Write down `angle_rad`** from `summary.json` | look at `try1_overlay.jpg`: green = what it took for the blade, yellow = the model, blue = the fit. **No green on the blade** (the red face turned away, odd light): re-run with `--blade-hsv` set from the frame, or turn the paddle so its red face is toward the camera. **Tilt over 8 deg on a grip you trust** (the 12-15 frame read 4.7): note it; the bar needs the robot's own spread. **Weak effort**: open, push in to the stop, retry. Any doubt: the manual mount below | 2 min |
 | T1b | the angle reference | `take --held-angle <T1's angle_rad>` (twice more) | ALL PASS, angle within 0.010 rad each time | spread > 0.010: send the three `angle_rad` values (the tolerance gets refitted) | 4 min |
 | T2 | wrong grips (once, to hear it say them) | `take --held-angle <...>`: (a) grip A (turned 90 deg); (b) pushed in 2 cm short of the stop; (c) the bare handle, no sleeve; (d) closed on nothing (say ok with nothing in the hand) | (a) "turned 90 degrees ... grip A"; (b) "stopped N mm wider ... push it in to its stop"; (c) "closed N mm further ... is the sleeve on"; (d) "closed on nothing"; each asks to open and opens on Enter | a wrong grip it calls right: stop, note which, use the manual mount | 5 min |
 | T3 | hand back | `python scripts/play_rally_robot.py take --release` | glides to the offer, opens only after your Enter | -- | 1 min |
