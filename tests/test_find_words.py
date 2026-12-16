@@ -172,3 +172,22 @@ def test_a_place_it_couldnt_drive_to_is_not_said_as_looked_at():
     assert r.status == "not_found"
     assert "I looked at the table" in r.say and "couldn't get to the counter" in r.say
     assert "looked at the counter" not in r.say and "counter," not in r.say.split("couldn't")[0]
+
+
+def test_an_unsupervised_go_to_on_the_fake_vendor_says_one_plain_line_and_logs_the_why(tmp_path):
+    """The review's dogfood: real_nav + the fake vendor + NavTools, not supervised (the 0.3 m/s ceiling)."""
+    from roplay.runtime.navigation import real_nav
+    from roplay.runtime.navigation.fake_vendor import fake_driver
+
+    d, w, g = fake_driver(supervised=False)
+    try:
+        said = []
+        tools = NavTools(real_nav.robot_places("3", tmp_path), d, on_done=said.append)
+        tools.places.teach("door", (1.0, 0.5, 0.0))
+        tools.go_to("the door")
+        tools.wait(20)
+        assert said == ["I couldn't set off to the door: I may only drive there with someone at the stop button."]
+        assert any(NAVI_SPEED_WHY in s for s in tools.log)  # the technical why stays in the job log
+    finally:
+        d.close()
+        w.close()
