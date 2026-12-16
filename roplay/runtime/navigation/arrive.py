@@ -52,7 +52,7 @@ SAME_POSE = 0.01  # m: a stand-off this close to the final pose is the final pos
 
 # --- the final approach ---------------------------------------------------------------------------------------------
 PLAIN_MODE = 0  # request_chassis_control: plain remote control, no vendor collision check (navigation_plan_1211 §2,
-#                 bt_tree/remote_control.xml; unconfirmed on the robot: runbook row A1)
+#                 bt_tree/remote_control.xml; unconfirmed on the robot: runbook row A1 shows it in its events)
 APPROACH_SPEED = 0.10  # m/s: a third of the 0.3 ceiling, as real_nav.BACKOFF_SPEED (our watch's stopping distance at
 #                        0.1 m/s is 0.08 m: watch.stopping_distance)
 APPROACH_WZ = 0.2  # rad/s: the heading trim's rate (0.4 x the 0.5 rad/s ceiling: a corner moves < 0.1 m/s)

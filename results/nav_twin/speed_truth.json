@@ -1,0 +1,237 @@
+{
+ "plain": {
+  "ratio": {
+   "map": 0.987,
+   "map_read": 0.983,
+   "map_fit": 0.993,
+   "odom": 1.0
+  },
+  "peak": {
+   "map": 1.097,
+   "map_read": 1.103,
+   "map_fit": 1.02,
+   "odom": 1.0
+  },
+  "base_gain": 0.993,
+  "dist_m": {
+   "map": 2.022668675638718,
+   "odom": 2.0247482953595606,
+   "lidar_icp": 2.0251401767919495
+  },
+  "dist_spread_m": 0.002471501153231248,
+  "why": "the base drives the command; the read-time estimator (nav2/3) peaks at 1.10 x: its jitter, not the base",
+  "status": "done",
+  "truth_m": 2.025,
+  "speeds": {
+   "map": {
+    "median": 0.296,
+    "max": 0.329,
+    "n": 72
+   },
+   "map_read": {
+    "median": 0.295,
+    "max": 0.331,
+    "n": 73
+   },
+   "map_fit": {
+    "median": 0.298,
+    "max": 0.306,
+    "n": 73
+   },
+   "odom": {
+    "median": 0.3,
+    "max": 0.3,
+    "n": 73
+   }
+  },
+  "true_top": 0.329
+ },
+ "slam_out_of_step": {
+  "ratio": {
+   "map": 0.99,
+   "map_read": 0.993,
+   "map_fit": 0.997,
+   "odom": 1.0
+  },
+  "peak": {
+   "map": 1.1,
+   "map_read": 1.29,
+   "map_fit": 1.02,
+   "odom": 1.0
+  },
+  "base_gain": 0.997,
+  "dist_m": {
+   "map": 2.0673315093561127,
+   "odom": 2.0671429615798242,
+   "lidar_icp": 2.0675405831218696
+  },
+  "dist_spread_m": 0.0003976215420453677,
+  "why": "the base drives the command; the read-time estimator (nav2/3) peaks at 1.29 x: its jitter, not the base",
+  "status": "done",
+  "truth_m": 2.067,
+  "speeds": {
+   "map": {
+    "median": 0.297,
+    "max": 0.33,
+    "n": 75
+   },
+   "map_read": {
+    "median": 0.298,
+    "max": 0.387,
+    "n": 76
+   },
+   "map_fit": {
+    "median": 0.299,
+    "max": 0.306,
+    "n": 77
+   },
+   "odom": {
+    "median": 0.3,
+    "max": 0.3,
+    "n": 77
+   }
+  },
+  "true_top": 0.33
+ },
+ "base_overshoots": {
+  "ratio": {
+   "map": 1.173,
+   "map_read": 1.18,
+   "map_fit": 1.19,
+   "odom": 1.2
+  },
+  "peak": {
+   "map": 1.293,
+   "map_read": 1.35,
+   "map_fit": 1.223,
+   "odom": 1.2
+  },
+  "base_gain": 1.19,
+  "dist_m": {
+   "map": 2.0462643922144377,
+   "odom": 2.04648646385476,
+   "lidar_icp": 2.0468799098521626
+  },
+  "dist_spread_m": 0.0006155176377249383,
+  "why": "the base drives 1.19 x the command (odometry and the map pose agree): set ROPLAY_NAV_TWIST_GAIN=1.19 (real_nav.TWIST_GAIN) so the ceiling holds",
+  "status": "done",
+  "truth_m": 2.046,
+  "speeds": {
+   "map": {
+    "median": 0.352,
+    "max": 0.388,
+    "n": 64
+   },
+   "map_read": {
+    "median": 0.354,
+    "max": 0.405,
+    "n": 64
+   },
+   "map_fit": {
+    "median": 0.357,
+    "max": 0.367,
+    "n": 64
+   },
+   "odom": {
+    "median": 0.36,
+    "max": 0.36,
+    "n": 65
+   }
+  },
+  "true_top": 0.388
+ },
+ "base_overshoots_scaled": {
+  "ratio": {
+   "map": 0.99,
+   "map_read": 0.983,
+   "map_fit": 0.993,
+   "odom": 1.0
+  },
+  "peak": {
+   "map": 1.113,
+   "map_read": 1.113,
+   "map_fit": 1.02,
+   "odom": 1.0
+  },
+  "base_gain": 0.993,
+  "dist_m": {
+   "map": 1.9975157766892813,
+   "odom": 2.0001710085297963,
+   "lidar_icp": 2.00056273821497
+  },
+  "dist_spread_m": 0.0030469615256887295,
+  "why": "the base drives the command; the read-time estimator (nav2/3) peaks at 1.11 x: its jitter, not the base",
+  "status": "done",
+  "truth_m": 2.0,
+  "speeds": {
+   "map": {
+    "median": 0.297,
+    "max": 0.334,
+    "n": 74
+   },
+   "map_read": {
+    "median": 0.295,
+    "max": 0.334,
+    "n": 73
+   },
+   "map_fit": {
+    "median": 0.298,
+    "max": 0.306,
+    "n": 74
+   },
+   "odom": {
+    "median": 0.3,
+    "max": 0.3,
+    "n": 74
+   }
+  },
+  "true_top": 0.334
+ },
+ "odometry_scale": {
+  "ratio": {
+   "map": 0.99,
+   "map_read": 0.99,
+   "map_fit": 0.993,
+   "odom": 1.05
+  },
+  "peak": {
+   "map": 1.093,
+   "map_read": 1.093,
+   "map_fit": 1.023,
+   "odom": 1.05
+  },
+  "base_gain": 0.993,
+  "dist_m": {
+   "map": 2.032917916830998,
+   "odom": 2.139221547020631,
+   "lidar_icp": 2.0368125415805007
+  },
+  "dist_spread_m": 0.10630363018963296,
+  "why": "the base drives the command; the read-time estimator (nav2/3) peaks at 1.09 x: its jitter, not the base; the distances disagree by 10.6 cm ({'map': 2.032917916830998, 'odom': 2.139221547020631, 'lidar_icp': 2.0368125415805007}): the odometry's scale or the map is off",
+  "status": "done",
+  "truth_m": 2.037,
+  "speeds": {
+   "map": {
+    "median": 0.297,
+    "max": 0.328,
+    "n": 73
+   },
+   "map_read": {
+    "median": 0.297,
+    "max": 0.328,
+    "n": 73
+   },
+   "map_fit": {
+    "median": 0.298,
+    "max": 0.307,
+    "n": 75
+   },
+   "odom": {
+    "median": 0.315,
+    "max": 0.315,
+    "n": 75
+   }
+  },
+  "true_top": 0.328
+ }
+}

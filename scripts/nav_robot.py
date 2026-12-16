@@ -20,7 +20,7 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py check                        # nav4: status + watch + tether + localisation, one verdict
     python scripts/nav_robot.py speed --dist 2.0             # nav4 S1: 0.3 m/s for 2 m: map pose vs odometry vs LiDAR
     python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
-    python scripts/nav_robot.py arrive --place home --supervised  # nav4 A2: stand-off + our final approach near furniture
+    python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -997,7 +997,7 @@ def st_floor(rig: Rig, L: Lines, out: Dict) -> None:
 
 
 def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
-    """nav4 A2: go to a place near furniture by the stand-off arrival (normal_navi to where the vendor plans, then our
+    """nav4 A1 / A2: go to a place near furniture by the stand-off arrival (normal_navi to where the vendor plans, then our
     final approach in the plain velocity mode, then the LiDAR dock at a table face): within 3 cm / 2 deg."""
     from roplay.runtime.navigation import arrive as ar
 
@@ -1038,7 +1038,7 @@ NEXT = {
     "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
     "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
-    "arrive": ("next: arrive at the other places (A3), then the voice session", "see row A2"),
+    "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
 }
 
 
