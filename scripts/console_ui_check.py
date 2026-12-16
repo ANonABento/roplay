@@ -35,6 +35,7 @@ import asyncio
 import base64
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -1103,6 +1104,7 @@ PLACES_STATE = PRI_JS + r"""(() => ({
   sel: document.querySelector('.pl-place.on')?.dataset.place || null,
   job: document.querySelector('[data-job]')?.dataset.job ?? null,
   last: [...document.querySelectorAll('.pl-row')].map(r => r.textContent).find(t => t.startsWith('last')) || null,
+  pose: document.querySelector('[data-pose]')?.textContent ?? null,
   go: document.querySelector('[data-act=nav-go]')?.getAttribute('aria-disabled') || null,
   goWhy: document.querySelector('[data-why=go]')?.textContent || null,
   follow: document.querySelector('[data-act=nav-follow]')?.getAttribute('aria-disabled') || null,
@@ -1189,6 +1191,9 @@ async def check_places(port: int, cdp: int, out: str) -> list:
             want(dt is not None, "hold 1 s: the base drives (the job on Places)", v.get("job"))
             v, _ = await c.until(PLACES_STATE, lambda v: "nav" in (v.get("owner") or ""), 3)
             want("nav" in (v.get("owner") or ""), "the owner chip: nav", v.get("owner"))
+            v = await c.ev(PLACES_STATE)
+            want(bool(re.fullmatch(r"x -?\d+\.\d\d m · y -?\d+\.\d\d m · facing -?\d+°", v.get("pose") or "")),
+                 "Now: the base's pose in plain words with units (nav4)", v.get("pose"))
             await asyncio.sleep(1.0)
             await c.shot(f"places_driving_{w}x{h}")
             await c.call("Page.navigate", url=f"http://127.0.0.1:{port}/#live")

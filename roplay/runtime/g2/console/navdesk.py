@@ -133,7 +133,8 @@ def merged_places(m: Dict[str, Any], taught_file: Optional[Dict[str, Any]], alia
     for p in (taught_file or {}).get("places", []):
         if isinstance(p, dict) and p.get("kind") != "station" and p.get("name") and p["name"] not in out:
             out[p["name"]] = {"name": p["name"], "pose": list(p.get("pose") or [0, 0, 0]), "kind": p.get("kind", "taught"),
-                              "aliases": list(p.get("aliases") or [])}
+                              "aliases": list(p.get("aliases") or []),
+                              **{k: p[k] for k in nav_link.PLACE_SPOT_KEYS if p.get(k) is not None}}  # (nav4, tolerant)
     return [out[k] for k in sorted(out)]
 
 

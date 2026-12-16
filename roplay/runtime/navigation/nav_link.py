@@ -118,8 +118,18 @@ def post(path: str | Path, cmd: str, clock: Callable[[], float] = time.time, **a
     return seq
 
 
+PLACE_SPOT_KEYS = ("standoff", "stand_off", "approach", "final", "dock")  # nav4: a place's stand-off / final spots,
+#   passed on as they are when the Place (or its anchor) has them (the arrive step adds them; Places reads them tolerantly)
+
+
 def place_dict(p) -> Dict[str, Any]:
-    return {"name": p.name, "pose": [round(float(v), 3) for v in p.pose], "kind": p.kind, "aliases": list(p.aliases)}
+    out = {"name": p.name, "pose": [round(float(v), 3) for v in p.pose], "kind": p.kind, "aliases": list(p.aliases)}
+    for k in PLACE_SPOT_KEYS:
+        v = getattr(p, k, None)
+        v = v if v is not None else (getattr(p, "anchor", None) or {}).get(k)
+        if v is not None:
+            out[k] = [round(float(x), 3) for x in v] if isinstance(v, (list, tuple)) else v
+    return out
 
 
 def load_taught(places, root: Optional[str | Path]) -> Optional[Path]:

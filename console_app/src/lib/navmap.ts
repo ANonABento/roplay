@@ -8,7 +8,12 @@
 import type { Gate } from './store'
 
 export type Pose = [number, number, number]
-export interface NavPlace { name: string; pose: Pose; kind: 'station' | 'taught' | 'table' | string; aliases?: string[] }
+export interface NavPlace {
+  name: string; pose: Pose; kind: 'station' | 'taught' | 'table' | string; aliases?: string[]
+  // nav4 (the arrive step adds them; read tolerantly: any of these names, a [x, y, yaw] or {x, y, yaw}): where the
+  // vendor's planner stops (a stand-off with clearance from the furniture) and where our dock finishes (the stance)
+  standoff?: unknown; stand_off?: unknown; approach?: unknown; final?: unknown; dock?: unknown
+}
 export interface NavLast { job: string; status: string; why: string; at: number; secs?: number }
 /** The {"t": "nav"} message (navdesk.view): the lane's status when it runs, else the places on disk. */
 export interface NavMsg {
@@ -138,3 +143,32 @@ export function ageWord(s: number): string {
   if (!isFinite(s) || s < 0) return '?'
   return s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} h`
 }
+
+/* ---- nav4: a place's stand-off and final spots; poses said with units */
+const STANDOFF_KEYS = ['standoff', 'stand_off', 'approach'] as const
+const FINAL_KEYS = ['final', 'dock'] as const
+export const SAME_SPOT_M = 0.02  // a stand-off this close to the final spot is the same spot (not drawn twice)
+/** A pose as the server may send it: [x, y, yaw] or {x, y, yaw}; null when it isn't one. */
+export function asPose(v: unknown): Pose | null {
+  if (Array.isArray(v) && v.length >= 2 && v.slice(0, 3).every(n => typeof n === 'number' && isFinite(n)))
+    return [v[0], v[1], typeof v[2] === 'number' ? v[2] : 0]
+  if (v && typeof v === 'object') {
+    const o = v as Record<string, unknown>
+    if (typeof o.x === 'number' && typeof o.y === 'number') return [o.x, o.y, typeof o.yaw === 'number' ? o.yaw : 0]
+    if ('pose' in o) return asPose(o.pose)
+  }
+  return null
+}
+/** {final, standoff}: where the robot ends up (the final spot, else the place's pose) and, when the place has one
+    apart from it, the stand-off the vendor's planner drives to first (null: it drives straight to the place). */
+export function placeSpots(p: NavPlace): { final: Pose; standoff: Pose | null; gap_m: number | null } {
+  const rec = p as unknown as Record<string, unknown>
+  const pick = (keys: readonly string[]) => { for (const k of keys) { const q = asPose(rec[k]); if (q) return q } return null }
+  const final = pick(FINAL_KEYS) || p.pose
+  const st = pick(STANDOFF_KEYS)
+  const gap = st ? Math.hypot(st[0] - final[0], st[1] - final[1]) : null
+  return gap != null && gap > SAME_SPOT_M ? { final, standoff: st, gap_m: gap } : { final, standoff: null, gap_m: null }
+}
+const deg = (r: number) => Math.round(r * 180 / Math.PI)
+/** "x 1.23 m · y -0.40 m · facing 90°": a pose in plain words with units. */
+export const poseWords = (p: Pose) => `x ${p[0].toFixed(2)} m · y ${p[1].toFixed(2)} m · facing ${deg(p[2])}°`

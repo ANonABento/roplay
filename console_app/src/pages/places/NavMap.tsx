@@ -1,5 +1,6 @@
 /* The nav map (Places and Live's Nav layout; plan console_redesign_1213 f4, M10): the venue from above (GET /nav/map:
-   tables, the bin, the stations), the places, where the base is and where it goes, its trail. +x (toward the customer)
+   tables, the bin, the stations), the places (nav4: a place's stand-off, when it has one, as a small square with a
+   dotted line to where it finishes), where the base is and where it goes, its trail. +x (toward the customer)
    is up, +y left, as the LiDAR minimap. Grey first (ISA-101): the robot and the target are drawn in ink, a selection is
    a thicker ring, never a colour; amber only when the lane's data is old (NoData).
 
@@ -8,7 +9,7 @@
    selection), all on this laptop. */
 import { useEffect, useRef, useState } from 'react'
 import { getJson } from '../../lib/http'
-import { ageWord, aimYaw, fit, inBounds, itemAlpha, jobLabel, laneState, pushTrail, rectCorners, toMap, toPx, yawPx, type NavMap as Map, type NavMsg, type Pose, type View } from '../../lib/navmap'
+import { ageWord, aimYaw, fit, inBounds, itemAlpha, jobLabel, laneState, placeSpots, pushTrail, rectCorners, toMap, toPx, yawPx, type NavMap as Map, type NavMsg, type Pose, type View } from '../../lib/navmap'
 import { useStore } from '../../lib/store'
 
 let mapP: Promise<Map> | null = null
@@ -65,7 +66,7 @@ export function NavMap({ interactive = false, selected = null, onSelect, draft =
     if (!v) return null
     let best: string | null = null, bd = PICK_PX
     for (const p of nav?.places || []) {
-      const [px, py] = toPx(v, p.pose[0], p.pose[1]), d = Math.hypot(px - (e.clientX - r.left), py - (e.clientY - r.top))
+      const f = placeSpots(p).final, [px, py] = toPx(v, f[0], f[1]), d = Math.hypot(px - (e.clientX - r.left), py - (e.clientY - r.top))
       if (d < bd) { bd = d; best = p.name }
     }
     return best
@@ -156,9 +157,14 @@ function draw(el: HTMLCanvasElement, m: Map, nav: NavMsg | null, selected: strin
     g.beginPath(); g.moveTo(a, b); g.lineTo(a + hx * (r + 8) * dpr, b + hy * (r + 8) * dpr); g.stroke(); g.lineWidth = dpr
   }
   for (const p of nav?.places || []) {
-    const sel = p.name === selected, tgt = nav?.target?.name === p.name
-    mark(p.pose, sel || tgt ? 7 : 5, p.kind !== 'station', sel || tgt ? ink : mute, sel || tgt ? 2.5 : 1.2)
-    if (labels || sel) { const [a, b] = P(p.pose[0], p.pose[1]); g.fillStyle = sel ? ink : mute; g.textAlign = 'left'; g.fillText(p.name, a + 10 * dpr, b - 9 * dpr) }
+    const sel = p.name === selected, tgt = nav?.target?.name === p.name, sp = placeSpots(p), col = sel || tgt ? ink : mute
+    if (sp.standoff) {  // nav4: the vendor's planner stops at the stand-off (a small square), our dock finishes at the place
+      const [a, b] = P(sp.standoff[0], sp.standoff[1]), [c, d] = P(sp.final[0], sp.final[1]), r = 3.5 * dpr
+      g.strokeStyle = col; g.setLineDash([2 * dpr, 3 * dpr]); g.beginPath(); g.moveTo(a, b); g.lineTo(c, d); g.stroke(); g.setLineDash([])
+      g.strokeRect(a - r, b - r, 2 * r, 2 * r)
+    }
+    mark(sp.final, sel || tgt ? 7 : 5, p.kind !== 'station', col, sel || tgt ? 2.5 : 1.2)
+    if (labels || sel) { const [a, b] = P(sp.final[0], sp.final[1]); g.fillStyle = sel ? ink : mute; g.textAlign = 'left'; g.fillText(p.name, a + 10 * dpr, b - 9 * dpr) }
   }
   if (draft) { g.setLineDash([3 * dpr, 3 * dpr]); mark([draft.x, draft.y, draft.yaw], 7, false, ink, 2); g.setLineDash([]) }
   // the base: its footprint to scale (a ring) and a small arrow for its heading (amber when its data is old)

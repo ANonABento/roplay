@@ -46,6 +46,7 @@
 .pl-place.on{background:var(--b3);box-shadow:inset 3px 0 0 var(--t0)}
 .pl-place b{font-weight:500;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pl-kind{font:10px var(--mono);color:var(--t2)}
+.pl-so{font:400 10px var(--mono);color:var(--t1)}
 .pl-d{font:11px var(--mono);color:var(--t1);text-align:right}
 .pl-x{background:none;border:0;color:var(--t2);cursor:pointer;font-size:14px;line-height:1}
 .pl-x:hover{color:var(--t0)}
