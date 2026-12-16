@@ -25,7 +25,8 @@ core wants to move and the watch (or the turn guard) says no, or there is no rou
 2. mark the blocker in the costmap (MARK_R, MARK_S) and plan again, at most REPLAN_TRIES times;
 3. back up BACKUP_M along the way it came (only when the trail it drove lies straight behind it), plan again;
 4. say the goal's ask line out loud and hold, planning again; still held after ASK_HOLD_S: the drive ends "blocked".
-Moving PROGRESS_M since the hold began starts the ladder over.
+Getting PROGRESS_M nearer the goal than when the hold began starts the ladder over; a watch that flickers
+on and off does not.
 
 **PlannedFollow** adds to the core:
 - the **direct shortcut**: the person seen and the straight line to them DIRECT_CLEAR clear of the costmap -> today's
@@ -47,7 +48,7 @@ from scipy import ndimage
 
 from roplay.runtime.navigation.base_limits import ARRIVE_POS, PED_RESUME, PED_STOP, TRACK_GATE, Limits
 from roplay.runtime.navigation.costmap import MARK_R, MARK_S, PERSON_CLEAR_R, LiveCostmap
-from roplay.runtime.navigation.explore import TURN_CLEAR, clip_path, grid_dijkstra, soft_cost
+from roplay.runtime.navigation.explore import SOFT_R, TURN_CLEAR, clip_path, grid_dijkstra, soft_cost
 from roplay.runtime.navigation.follow import (FOLLOWING, HOLDING, LOST, LOST_LINE, SEARCHING, SENSE_LAG, STOPPED,
                                               FollowCmd, FollowController, PersonTrack)
 from roplay.runtime.navigation.path_follow import TURN_FIRST, PathFollower, path_length
@@ -69,6 +70,10 @@ BLOCK_TOL = 0.05  # m (one cell): a kept route is blocked where its clearance fa
 RDP_EPS = 0.04  # m: path thinning tolerance (under the 7 cm a side a 0.8 m door leaves)
 ALIGN_TOL = math.radians(4)  # rad: a turn on the spot at a corner goes on until this close (path_follow.turn_to): 0.5 m on,
 #                              4 deg is 3.5 cm sideways -- half the 7 cm a side of a 0.8 m door
+TIGHT_TURN = math.radians(10)  # rad: a corner turning more than this where things are near (clearance under explore's
+#   SOFT_R) is turned on the spot, not arced, where there is room to turn (TURN_CLEAR): the watch's strip looks straight
+#   ahead along the heading, and an arc toward a corner points it at the wall beside the route (twin nav5: a 26 deg
+#   corner 0.5 m from a hallway wall held the base). Where there's no room to turn (inside a doorway) it still arcs
 CENTRE_BELOW = 0.60  # m: where the route passes closer than this to things on either side, it is moved to the middle of
 #                      the gap (sub-cell: the grid's cell centres alone leave it up to 2.5 cm off)
 CENTRE_STEP = 0.10  # m between the route's points re-centred
@@ -91,7 +96,6 @@ WAIT_S = 2.0  # s held before the ladder acts (a person crossing at 1 m/s clears
 REPLAN_TRIES = 2  # marked replans before backing up
 BACKUP_M = 0.30  # m backed up along the trail (the brief; the stopping strip at 0.3 m/s is 0.155 m)
 BACKUP_SPEED = 0.10  # m/s reversing (real_nav.BACKOFF_SPEED: a third of the ceiling, the rear strip is short)
-BACKUP_CONE = math.radians(25)  # rad: the trail point BACKUP_M back must lie this close to straight behind
 BACKUP_TRAIL_OFF = 0.10  # m: the straight reverse line keeps this close to the trail driven (only cells just driven)
 BACKUP_MAX_S = BACKUP_M / BACKUP_SPEED + 2.0  # s: a back-up gives up after this (the rear watch holding it)
 MARK_POINT_R = 0.05  # m round each obstacle point that held the drive (one cell: the planner's inflation does the rest)
@@ -100,9 +104,12 @@ MARK_DEPTH = 0.15  # m past the hit's distance whose strip points count as the b
 TRAIL_STEP = 0.05  # m between the trail's points
 TRAIL_KEEP_M = 2.0  # m of trail kept
 ASK_HOLD_S = 30.0  # s held after the ask before the drive ends "blocked" (the person had time to come back / clear it)
-PROGRESS_M = 0.30  # m moved since the hold began: the ladder starts over
+PROGRESS_M = 0.30  # m nearer the goal (straight) than when the hold began: the ladder starts over (backing up and
+#                    coming back to the same spot is no progress; a new, shorter route isn't either)
+ARC_GUARD_W = 0.10  # rad/s: a twist turning faster than this, driving or not, is held to w = 0 by the driver while the
+#   turn guard sees something inside the corners' circle (real_nav.TURN_SWEEP_R): at 0.1 rad/s the corners (0.52 m out)
+#   swing 5 cm/s sideways, where the forward watch doesn't look (twin nav5: an arc at 0.5 rad/s by a hallway wall touched)
 MOVE_EPS = 0.02  # m/s: a command under this is no wish to move
-TURN_WISH = math.radians(10)  # rad: a turn on the spot bigger than this is a wish to move (real_nav.TURN_GUARD_MIN)
 
 ASK_FOLLOW = "I can't get through here. Can you come back, or move what's in the way?"
 ASK_GOAL = "I can't get around it. Can you move what's in the way?"
@@ -142,7 +149,8 @@ class Goal:
 
 @dataclass
 class Watch:
-    """The last tick's watch verdicts from the driver: stop ahead (and how far), stop behind, no room to turn."""
+    """The driver's latest watch verdicts: stop ahead (and how far), stop behind, no room to turn (the turn guard,
+    checked every LiDAR sweep whatever was asked: the core needs it while it isn't turning, too)."""
     stop: bool = False
     distance: Optional[float] = None
     rear_stop: bool = False
@@ -344,6 +352,7 @@ class ReplanCore:
         self.held_s = 0.0
         self.level = 0  # 0 driving, 1..REPLAN_TRIES marked replans done, then BACKING, then ASKING
         self.episode_at: Optional[Tuple[float, float]] = None
+        self.episode_left: Optional[float] = None  # m (straight) to the goal when the hold began
         self.backing: Optional[Tuple[float, float, float]] = None  # (x, y, t0) while backing up
         self.backed = False
         self.ask_t: Optional[float] = None
@@ -360,23 +369,21 @@ class ReplanCore:
                 del self.trail[:-n_keep]
 
     def _backup_ok(self, pose: Pose) -> bool:
-        """The trail BACKUP_M back lies straight behind the base, and the straight reverse stays on it."""
-        back, acc, prev = None, 0.0, pose[:2]
-        seg: List[Tuple[float, float]] = []
-        for p in reversed(self.trail):
-            acc += math.dist(prev, p)
-            seg.append(p)
-            prev = p
-            if acc >= BACKUP_M:
-                back = p
-                break
-        if back is None:
+        """Straight back BACKUP_M stays on the trail the base's centre just drove (every point within BACKUP_TRAIL_OFF of
+        it): only cells it has just driven through."""
+        if len(self.trail) < 2:
             return False
-        rear = pose[2] + math.pi
-        if abs(wrap(math.atan2(back[1] - pose[1], back[0] - pose[0]) - rear)) > BACKUP_CONE:
-            return False
-        ux, uy = math.cos(rear), math.sin(rear)
-        return all(abs(-(q[0] - pose[0]) * uy + (q[1] - pose[1]) * ux) <= BACKUP_TRAIL_OFF for q in seg)
+        tr = np.asarray(self.trail, float)
+        a, b = tr[:-1], tr[1:]
+        ab = b - a
+        L2 = np.maximum((ab ** 2).sum(1), 1e-12)
+        c, s_ = math.cos(pose[2]), math.sin(pose[2])
+        for d in np.arange(TRAIL_STEP, BACKUP_M + 1e-9, TRAIL_STEP):
+            p = np.array([pose[0] - d * c, pose[1] - d * s_])
+            f = np.clip(((p - a) * ab).sum(1) / L2, 0.0, 1.0)
+            if float(np.min(np.hypot(*(a + f[:, None] * ab - p).T))) > BACKUP_TRAIL_OFF:
+                return False
+        return True
 
     # --- planning ----------------------------------------------------------------------------------------------------
     def plan(self, t: float, pose: Pose, goal: Goal, force: bool = False) -> None:
@@ -477,7 +484,15 @@ class ReplanCore:
         if len(drive) < 2:
             drive = [drive[0], drive[0]]
         turning = self.fol._turning if self.fol is not None else False
-        self.fol = PathFollower(drive, self.lim, goal.yaw if goal.gap <= 0 else None, turn_to=ALIGN_TOL)
+        tight = []
+        f = self.field
+        for k in range(1, len(drive) - 1):
+            (ax, ay), (bx, by), (cx, cy) = drive[k - 1], drive[k], drive[k + 1]
+            turn = abs(wrap(math.atan2(cy - by, cx - bx) - math.atan2(by - ay, bx - ax)))
+            c = self.cm.cell(np.array(drive[k]))
+            if turn > TIGHT_TURN and f is not None and self.cm.inside(c) and TURN_CLEAR <= f.clear[c[0], c[1]] < SOFT_R:
+                tight.append(k)
+        self.fol = PathFollower(drive, self.lim, goal.yaw if goal.gap <= 0 else None, turn_to=ALIGN_TOL, sharp_at=tight)
         self.fol._turning = turning  # (a turn on the spot carries on across a replan)
 
     def left(self, pose: Pose) -> Optional[float]:
@@ -504,9 +519,10 @@ class ReplanCore:
         watch = watch or Watch()
         self._trail_add(pose)
         self.update_plan(t, pose, goal)
-        if self.episode_at is not None and math.dist(self.episode_at, pose[:2]) >= PROGRESS_M and self.backing is None:
+        if self.episode_at is not None and self.backing is None and self.episode_left is not None and \
+                math.dist(pose[:2], goal.xy) <= self.episode_left - PROGRESS_M:
             if self.level or self.asked:
-                self._note(f"t={t:.1f} moved {PROGRESS_M} m: the ladder starts over")
+                self._note(f"t={t:.1f} {PROGRESS_M} m nearer the goal: the ladder starts over")
             self._reset_ladder(pose)
 
         # backing up (ladder step 3) runs on its own
@@ -543,17 +559,21 @@ class ReplanCore:
                 self.held_s = 0.0
                 return DriveCmd(0.0, 0.0, HOLDING, left=L)
             cmd = DriveCmd(c.vx, c.wz, DRIVING, turn=c.turn, left=L)
-            wish = c.vx > MOVE_EPS or (c.phase in ("turn", "final") and abs(c.turn) > TURN_WISH)
+            wish = c.vx > MOVE_EPS or abs(c.wz) > ARC_GUARD_W
+        # held: what it asks for is what the driver refuses (the same tests: the watch ahead, the turn guard)
         held = wish and (cmd.why == "no route" or (cmd.v > MOVE_EPS and watch.stop) or
-                         (cmd.v <= MOVE_EPS and abs(cmd.turn) > TURN_WISH and watch.turn_blocked))
-        if not held:  # (after an ask, moving again: the ladder stays where it is until PROGRESS_M starts it over)
-            self.held_s = 0.0
+                         (cmd.v <= MOVE_EPS and abs(cmd.w) > ARC_GUARD_W and watch.turn_blocked))
+        if not held:  # (inside a hold episode the held time is kept: a watch that flickers on and off must not reset
+            #           the ladder -- only PROGRESS_M moved does; after an ask, likewise)
+            if self.episode_at is None:
+                self.held_s = 0.0
             return cmd
         return self._ladder(t, dt, pose, goal, watch, cmd)
 
     def _ladder(self, t: float, dt: float, pose: Pose, goal: Goal, watch: Watch, cmd: DriveCmd) -> DriveCmd:
         if self.episode_at is None:
             self.episode_at = tuple(pose[:2])
+            self.episode_left = math.dist(pose[:2], goal.xy)
         self.held_s += dt
         why = cmd.why or ("something ahead" if watch.stop else "no room to turn")
         if self.asked:
@@ -817,5 +837,5 @@ def enabled(env=None) -> bool:
     return (env if env is not None else os.environ).get(FLAG_ENV, "") == "1"
 
 
-__all__ = ["ASK_FOLLOW", "ASK_GOAL", "DriveCmd", "FLAG_ENV", "Goal", "PlannedFollow", "ReplanCore", "RoutePlanner",
+__all__ = ["ARC_GUARD_W", "ASK_FOLLOW", "ASK_GOAL", "DriveCmd", "FLAG_ENV", "Goal", "PlannedFollow", "ReplanCore", "RoutePlanner",
            "Watch", "cut_short", "enabled", "rdp", "strip_points"]

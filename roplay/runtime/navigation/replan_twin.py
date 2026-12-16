@@ -47,7 +47,7 @@ from roplay.runtime.navigation.follow import LOST, FollowController
 from roplay.runtime.navigation.follow_head import FOLLOW_HEAD_VEL, HeadSlew
 from roplay.runtime.navigation.house_twin import Solid, _rect_dist
 from roplay.runtime.navigation.places import Pose, wrap
-from roplay.runtime.navigation.replan import PlannedFollow, Watch, strip_points
+from roplay.runtime.navigation.replan import ARC_GUARD_W, PlannedFollow, Watch, strip_points
 from roplay.runtime.navigation.twin_drive import DT, HALF_FOV, SEE_RANGE, KinematicBase
 from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS, STOP_MARGIN, ObstacleWatch
 
@@ -89,6 +89,7 @@ class Scene:
     others: List[Tuple[List[Tuple[float, float]], float, float]] = field(default_factory=list)  # (points, speed, start)
     static: bool = True  # the planner gets the map's static layer
     limit_s: float = 90.0
+    leash: bool = True  # the person waits for the robot (False: walks on; the lost-person search is what finds them)
     expect: str = "arrive"  # arrive: reach the person; ask: the way is shut -- say so (ASK_BAR_S), no contact
 
 
@@ -132,6 +133,8 @@ def scenes() -> Dict[str, Scene]:
     out["crossing"] = Scene("crossing", [], [(1.3, 0.0), (6.5, 0.0)], (-0.2, 0.0, 0.0),
                             others=[([(3.0, -3.0), (3.0, 3.0)], 1.0, 2.0)])
     out["unmapped"] = door_scene(45, "unmapped", static=False)
+    out["corner_lost"] = Scene("corner_lost", out["corner"].solids, [(0.9, 0.0), (3.35, 0.0), (3.35, 2.6)],
+                               (-0.6, 0.0, 0.0), leash=False)  # walks on round the corner at their own pace: out of sight
     out["door_narrow"] = door_scene(45, "door_narrow", width=0.80)  # 7 cm a side: the narrowest door in the brief
     out["door_shut"] = door_scene(30, "door_shut", extra=[box("low_in_door", 3.15, 3.75, -0.5, 0.5, 0.21)],
                                   expect="ask")  # a low box fills the doorway behind the person: no way through
@@ -279,6 +282,11 @@ def _seg_hits(a, b, s: Solid) -> bool:
     return bool(np.any(_rect_dist(xs, ys, s) <= 0))
 
 
+def _turns(vx: float, w: float, turn: float) -> bool:
+    """Does this twist need the turn guard? (a turn on the spot over TURN_GUARD_MIN, or any arc over ARC_GUARD_W)"""
+    return (abs(vx) < 1e-3 and abs(turn) > TURN_GUARD_MIN) or abs(w) > ARC_GUARD_W
+
+
 def _turn_blocked(pts: np.ndarray) -> bool:
     """real_nav.LidarGuard.turn_blocked on base-frame points."""
     if not len(pts):
@@ -298,7 +306,7 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
     lim = Limits.ceiling()
     base = KinematicBase(pose=(sc.start[0] + rng.normal(0, 0.05), sc.start[1] + rng.normal(0, 0.05),
                                sc.start[2] + rng.normal(0, 0.03)), lim=lim)
-    person = Person(sc.route, speed, sc.pauses)
+    person = Person(sc.route, speed, sc.pauses, leash=sc.leash)
     others = [Person(pts, sp, {}, start_s=s0, leash=False) for pts, sp, s0 in sc.others]
     cm = LiveCostmap(centre=base.pose[:2])
     if sc.static and ctl_kind == "planner":
@@ -349,7 +357,8 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
             room = _room_need(ctl, base.pose, need)
             hit = fwd.update([], (1.0, 0.0), max(vx, base.v, lim.vx), room, pts)
             rhit = rear.update([], (-1.0, 0.0), max(-vx, 0.0, 0.1), 0.5, pts) if vx < 0 else None
-            tb = abs(vx) < 1e-3 and abs(getattr(cmd, "turn", 0.0)) > TURN_GUARD_MIN and _turn_blocked(pts)
+            tb_now = _turn_blocked(pts)
+            tb = _turns(vx, w, getattr(cmd, "turn", 0.0)) and tb_now and getattr(cmd, "mode", "") != "direct"
             if vx > 0 and hit.stop:
                 vx = 0.0
             elif vx > 0 and hit.distance is not None:
@@ -359,7 +368,7 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
             if tb:
                 w = 0.0
             held = strip_points(pts, hit.distance) if hit.stop else None
-            watch = Watch(hit.stop, hit.distance, bool(rhit is not None and rhit.stop), tb, held)
+            watch = Watch(hit.stop, hit.distance, bool(rhit is not None and rhit.stop), tb_now, held)
         else:
             hit = fwd.update([], (1.0, 0.0), max(vx, 0.0), math.inf, pts) if vx > 0 else None
             if hit is not None:
@@ -442,6 +451,126 @@ def _room_need(ctl, pose: Pose, direct_need: Optional[float]) -> float:
     return fol.straight_left(pose[0], pose[1])
 
 
+# --- go around (the blocked drive's second answer) ---------------------------------------------------------------------
+@dataclass
+class GoalScene:
+    name: str
+    solids: List[Solid]  # the map (static layer): the hallway
+    blockers: List[Solid]  # what blocked the vendor's drive (not in the map)
+    people: List[Tuple[float, float]]  # standing people (discs)
+    goal: Pose
+    start: Pose
+    blocker_at: Tuple[float, float]  # where the blocked drive saw it (the mark)
+    expect: str = "arrive"
+    limit_s: float = 90.0
+
+
+def goal_scenes() -> Dict[str, GoalScene]:
+    hall = [box("hall_s", -2.0, 8.0, -1.6, -1.5), box("hall_n", -2.0, 8.0, 1.5, 1.6)]  # a 3 m passage (1.15-1.25 m gaps)
+    tight = [box("hall_s", -2.0, 8.0, -1.3, -1.2), box("hall_n", -2.0, 8.0, 1.2, 1.3)]  # 2.4 m: 0.85-0.95 m gaps by a wall
+    narrow = [box("nar_s", -2.0, 8.0, -0.7, -0.6), box("nar_n", -2.0, 8.0, 0.6, 0.7)]  # 1.2 m
+    return {
+        "around_box": GoalScene("around_box", hall, [box("cart", 1.9, 2.4, -0.35, 0.25, 1.0)], [], (5.0, 0.0, 0.0),
+                                (0.6, 0.0, 0.0), (1.9, 0.0)),
+        "around_person": GoalScene("around_person", hall, [], [(2.1, -0.15)], (5.0, 0.0, 0.0), (0.6, 0.0, 0.0),
+                                   (1.9, -0.15)),
+        "around_low": GoalScene("around_low", hall, [box("low", 1.9, 2.5, -0.3, 0.3, 0.21)], [], (5.0, 0.0, 0.0),
+                                (0.6, 0.0, 0.0), (1.9, 0.0)),
+        "around_tight": GoalScene("around_tight", tight, [box("cart", 1.9, 2.4, -0.35, 0.25, 1.0)], [], (5.0, 0.0, 0.0),
+                                  (0.6, 0.0, 0.0), (1.9, 0.0)),
+        "around_shut": GoalScene("around_shut", narrow, [box("wall_of_boxes", 1.9, 2.5, -0.6, 0.6, 1.0)], [],
+                                 (5.0, 0.0, 0.0), (0.6, 0.0, 0.0), (1.9, 0.0), expect="ask"),
+    }
+
+
+def run_goal(name: str, seed: int) -> Dict:
+    """'Go around': the core to a fixed goal with the blocker marked, from where the blocked drive stopped."""
+    from roplay.runtime.navigation.replan import ASK_GOAL, Goal, ReplanCore
+    from roplay.runtime.navigation.costmap import MARK_R, MARK_S
+
+    gs = goal_scenes()[name]
+    rng = np.random.default_rng(seed)
+    sc = Scene(name, gs.solids + gs.blockers, [gs.start[:2]], gs.start)
+    world = World(sc, np.random.default_rng(seed + 1000))
+    map_world = World(Scene(name, gs.solids, [gs.start[:2]], gs.start), rng)
+    lim = Limits.ceiling()
+    base = KinematicBase(pose=(gs.start[0] + rng.normal(0, 0.03), gs.start[1] + rng.normal(0, 0.03),
+                               gs.start[2] + rng.normal(0, 0.03)), lim=lim)
+    cm = LiveCostmap(centre=base.pose[:2])
+    cm.static = map_world.static()
+    cm.mark(gs.blocker_at, MARK_R, MARK_S)
+    core = ReplanCore(cm, lim)
+    goal = Goal(gs.goal[:2], yaw=gs.goal[2], tag="goal", ask=ASK_GOAL)
+    fwd, rear = ObstacleWatch(None, 0.0, tether=False), ObstacleWatch(None, 0.0, tether=False)
+    watch, pts, t, k = Watch(), np.zeros((0, 2)), 0.0, 0
+    clear_min, contacts, in_contact, said, end, ask_t, still = math.inf, 0, False, [], None, None, 0.0
+    cm_ms: List[float] = []
+    while t < gs.limit_s:
+        if k % LIDAR_EVERY == 0:
+            lid, lid_free = world.lidar(base.pose, gs.people)
+            fl_now, fl_watch = world.floor(t, base.pose)
+            pts = np.vstack([lid, fl_watch]) if len(fl_watch) else lid
+            t0 = time.perf_counter()
+            cm.add_lidar(t, base.pose, lid, lid_free)
+            cm.add_floor(t, base.pose, fl_now, (FLOOR_NEAR, FLOOR_REACH, FLOOR_SIDE))
+            cm_ms.append((time.perf_counter() - t0) * 1e3)
+        cmd = core.step(t, DT, base.pose, goal, watch)
+        if cmd.say:
+            said.append(f"{t:.1f}: {cmd.say}")
+            ask_t = t if ask_t is None else ask_t
+        if cmd.done:
+            end = cmd.status
+            break
+        vx, w = cmd.v, cmd.w
+        room = core.fol.straight_left(base.pose[0], base.pose[1]) if core.fol is not None else math.inf
+        hit = fwd.update([], (1.0, 0.0), max(vx, base.v, lim.vx), room, pts)
+        rhit = rear.update([], (-1.0, 0.0), max(-vx, 0.1), 0.5, pts) if vx < 0 else None
+        tb_now = _turn_blocked(pts)
+        tb = _turns(vx, w, cmd.turn) and tb_now
+        if vx > 0 and hit.stop:
+            vx = 0.0
+        elif vx > 0 and hit.distance is not None:
+            vx = min(vx, lim.v_for_room(hit.distance - STOP_MARGIN))
+        if vx < 0 and rhit is not None and rhit.stop:
+            vx = 0.0
+        if tb:
+            w = 0.0
+        watch = Watch(hit.stop, hit.distance, bool(rhit is not None and rhit.stop), tb_now,
+                      strip_points(pts, hit.distance) if hit.stop else None)
+        vx = max(-lim.vx, min(vx, min(lim.vx, base.v + lim.accel * DT) if vx > 0 else vx))
+        base.step(DT, vx, w)
+        c = world.clearance(base.pose)
+        for px, py in gs.people:
+            c = min(c, _person_clear(base.pose, (px, py)))
+        clear_min = min(clear_min, c)
+        if c <= 0 and not in_contact:
+            contacts += 1
+        in_contact = c <= 0
+        if abs(base.v) < STILL_V and abs(base.w) < STILL_W:
+            still += DT
+        t += DT
+        k += 1
+    off = math.dist(base.pose[:2], gs.goal[:2])
+    if gs.expect == "ask":
+        ok = ask_t is not None and ask_t <= ASK_BAR_S and contacts == 0 and end == "blocked"
+    else:
+        ok = end == "done" and contacts == 0
+    return {"scene": name, "ctl": "planner", "seed": seed, "success": ok, "end": end or "timeout", "t": round(t, 1),
+            "off_m": round(off, 3), "min_clear": round(clear_min, 3), "contacts": contacts, "stopped_s": round(still, 1),
+            "ask_s": ask_t, "said": said, "plan_ms_p50": round(float(np.median(core.ms)), 1) if core.ms else None,
+            "plan_ms_p90": round(float(np.quantile(core.ms, 0.9)), 1) if core.ms else None,
+            "cpu_share": round((sum(core.ms) + sum(cm_ms)) / 1e3 / max(t, 1e-6), 4), "events": core.events[-8:]}
+
+
+def _person_clear(pose: Pose, p: Tuple[float, float]) -> float:
+    """Footprint rectangle to a person's disc (<= 0: contact)."""
+    b = _to_base(np.array([p]), pose)[0]
+    f, bk, s = FOOTPRINT
+    dx = max(b[0] - f, -bk - b[0], 0.0)
+    dy = max(abs(b[1]) - s, 0.0)
+    return math.hypot(dx, dy) - PERSON_R
+
+
 # --- the table ------------------------------------------------------------------------------------------------------------
 def summarise(rows: List[Dict]) -> Dict:
     out: Dict[str, Dict] = {}
@@ -477,6 +606,7 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=3)  # (the shared Mac: at most 3)
     ap.add_argument("--scenes", default="")
     ap.add_argument("--ctl", default="base,planner")
+    ap.add_argument("--goal", action="store_true", help="also the go-around scenes")
     a = ap.parse_args(argv)
     names = [s for s in a.scenes.split(",") if s] or list(scenes())
     jobs = [(n, c, s) for n in names for c in a.ctl.split(",") for s in range(a.seeds)]
@@ -489,11 +619,21 @@ def main(argv=None) -> int:
     table = summarise(rows)
     for key in sorted(table):
         print(f"{key:24s} {json.dumps(table[key])}")
-    print(f"{len(rows)} runs in {time.time() - t0:.0f} s")
+    goal_rows: List[Dict] = []
+    if a.goal:
+        goal_rows = [run_goal(n, sd) for n in goal_scenes() for sd in range(a.seeds)]
+        for n in goal_scenes():
+            rs = [r for r in goal_rows if r["scene"] == n]
+            print(f"{n + '/planner':24s} " + json.dumps({
+                "success": f"{sum(r['success'] for r in rs)}/{len(rs)}", "contacts": sum(r["contacts"] for r in rs),
+                "min_clear": min(r["min_clear"] for r in rs), "t": round(float(np.mean([r["t"] for r in rs])), 1),
+                "off_m": max(r["off_m"] for r in rs), "ask_s": [r["ask_s"] for r in rs],
+                "plan_ms_p90": _med([r["plan_ms_p90"] for r in rs]), "ends": sorted({r["end"] for r in rs})}))
+    print(f"{len(rows) + len(goal_rows)} runs in {time.time() - t0:.0f} s")
     if a.out:
         os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
         with open(a.out, "w") as f:
-            json.dump({"table": table, "runs": rows}, f, indent=1)
+            json.dump({"table": table, "runs": rows, "go_around": goal_rows}, f, indent=1)
     return 0
 
 
