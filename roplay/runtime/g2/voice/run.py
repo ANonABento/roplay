@@ -165,6 +165,19 @@ def build_parser() -> argparse.ArgumentParser:
     return ap
 
 
+def anchor_file_opts(a: argparse.Namespace) -> argparse.Namespace:
+    """Relative file options (--voices, --table-scene, --persona-prompt, a --persona-file path) are the checkout's
+    files whatever the cwd. live.sh runs us from the checkout's root and warm.py digests them so; read relative to the
+    cwd, a run from elsewhere got another file or none -- load_voices then falls back to its defaults silently
+    (roplay.paths). On the Thor: the same files as before."""
+    from roplay.paths import repo_path
+
+    a.voices, a.table_scene, a.persona_prompt = repo_path(a.voices), repo_path(a.table_scene), repo_path(a.persona_prompt)
+    if a.persona_file and os.path.splitext(a.persona_file)[1]:  # a path (a bare name is a persona id)
+        a.persona_file = repo_path(a.persona_file)
+    return a
+
+
 def main(argv=None):
     # first: the arm's motion thread keeps the nice the process started with, every other thread goes to the
     # voice nice ($ROPLAY_VOICE_NICE, set by live.sh) -- roplay.runtime.g2.servo_rt; $ROPLAY_SERVO_RT=off: none
@@ -193,7 +206,7 @@ def main(argv=None):
             a.scenario = a.role = resolve(a.scenario, a.role)
         except ValueError as e:
             ap.error(str(e))
-        return a
+        return anchor_file_opts(a)
 
     args = parse(raw_argv)
     voice = load_voices(args.voices).get(args.persona)
@@ -334,7 +347,7 @@ def main(argv=None):
         from roplay.role import load_role
         from roplay.voice import recheck
 
-        from roplay.voice.vocab import Vocab, load_edits
+        from roplay.voice.vocab import LAYERS, Vocab, load_edits
 
         # boosted words (configs/vocab): core + the role's lists + the persona's + the task's,
         # then the operator's edits from the console's Setup ($ROPLAY_DATA/words.json)
@@ -388,6 +401,8 @@ def main(argv=None):
 
         def hear_table(vocab_now):  # S10 (audit VO-09): each look's item names -> the STT boost and the recheck
             t = live_table()
+            if t is not None and hasattr(t, "known_words"):  # the job's own words are never re-heard as an item
+                t.known_words = lambda v=vocab_now: v.words([k for k in LAYERS if k != "scene"])
             if t is not None and hasattr(t, "on_words"):
                 t.on_words = lambda words, v=vocab_now: v.add_words("scene", words)
                 if getattr(t, "seen_words", None):
@@ -660,6 +675,7 @@ def _build_brain(args, prof, face, ending=None):
                     sys.exit(1)
             respond = BrainVoice(table.brain)
             respond.job_items = table.item_words  # a stop / item word reaches a job with no reply attached too
+            respond.hear_as = table.hear_items  # "The canon." -> "The can." (a misheard name of a seen thing)
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "social":  # checkpoint 1.5: chat, sight, gestures, no table (roplay.social.session_live)

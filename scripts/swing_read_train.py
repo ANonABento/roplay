@@ -20,6 +20,10 @@ from pathlib import Path
 
 import numpy as np
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 VIEWS = {"stereo": 0.0, "stereo_up": 0.18}
 N_PLAYERS, N_TRAIN_PLAYERS = 500, 400
 SAMPLES_PER_CLIP = 3

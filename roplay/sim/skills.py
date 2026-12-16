@@ -138,6 +138,7 @@ def _corner_dip(R: np.ndarray, extents) -> float:
 BIN_LOW_ABOVE_FLOOR_M = 0.010  # m: a low drop spot = the item's bottom this far above the bin's floor (+ the skill's low_z)
 BIN_LOW_FINGER_M = 0.03  # m: an open finger's own thickness outside the opening (link4 + pad; twin geometry, rounded up)
 BIN_LOW_SLACK_M = 0.01  # m: on top of the gate's gap, for the arm's tracking down there (design value 2026-12-12)
+BIN_DEEP_SPOTS = 6  # low / mid spots offered per level once something's in the bin (the planner checks a few of them)
 
 
 def bin_low_on() -> bool:
@@ -841,6 +842,54 @@ class SimSkills:
         Rb = np.array([[c, s_, 0.0], [-s_, c, 0.0], [0.0, 0.0, 1.0]]) @ R
         return Rb[:, 2], Rb[:, 1]
 
+    def _binned_now(self) -> List[Tuple[np.ndarray, float, float]]:
+        """What's in the bin besides the held item: (xy, half width, top z) each. A session's own drops
+        (binned_*) where they were let go, standing (RehearsedSkills._with_binned); anything else where it is."""
+        from roplay.sim.scene import item_extents
+
+        out = []
+        for i in self.r.scene.items:
+            if i.name == (self.held.item if self.held else None) or not self.in_bin(i.name):
+                continue
+            ex = item_extents(i)
+            p = np.asarray(i.pos, float) if i.name.startswith("binned_") else self.r.d.body(i.name).xpos.copy()
+            top = float(p[2]) + 0.5 * ex[2]
+            if i.name.startswith("binned_"):  # (standing on the floor however its spawn height was set)
+                top = max(top, float(self.r.d.body("bin").xpos[2]) + float(getattr(self.r.venue.bin, "wall", 0.0) or 0.0)
+                          + ex[2])
+            # (its half width, not its half diagonal: the held item's side already counts its own half diagonal and
+            # BIN_ITEM_GAP + 15 mm on top, more than a corner sticks out past the side)
+            out.append((p[:2].copy(), 0.5 * float(min(ex[0], ex[1])), top))
+        return out
+
+    def _bin_deep_spots(self, bin_, fx: float, fy: float, z: float, margin: float, robot_xy) -> List[np.ndarray]:
+        """Drop spots at height `z` (the held item's bottom, before the skill's low_z) over the bin's floor, within
+        +-fx / +-fy of its middle (bin frame: where the open hand keeps the gate's gap from the walls), clear of
+        what's already in the bin: the held item's footprint (`margin`) + a binned item's half width + BIN_ITEM_GAP apart,
+        unless that item's top is below the held item and fingers there by the gate's gap and slack (it comes down
+        over it). Nearest the robot first, at most BIN_DEEP_SPOTS."""
+        from roplay.sim.gate import REHEARSE_GAP
+
+        ons = [c for st in self.lib["drop_in_bin"].stages for c in st.constraints if c.kind == "on"]
+        low_z = ons[1].offset_m[2] if len(ons) >= 2 else 0.005
+        # the lowest point of the held item and the hand when it lets go: the item's bottom, or the fingertips if
+        # they reach below it
+        off = self._bottom_from_tcp()
+        lowest = z + low_z + min(0.0, -float(off[2]) - FINGER_BELOW_TCP)
+        there = self._binned_now()
+        cb, sb = math.cos(bin_.pose.yaw), math.sin(bin_.pose.yaw)
+        out = []
+        for u in np.linspace(-fx, fx, 5):
+            for v in np.linspace(-fy, fy, 3):
+                sp = np.array([bin_.pose.x + cb * u - sb * v, bin_.pose.y + sb * u + cb * v, z])
+                if any(np.allclose(sp, o) for o in out):  # (a band too narrow for 3 rows: one)
+                    continue
+                if all(np.hypot(*(sp[:2] - q)) > margin + rq + BIN_ITEM_GAP or tq + REHEARSE_GAP + BIN_LOW_SLACK_M
+                       <= lowest for q, rq, tq in there):
+                    out.append(sp)
+        out.sort(key=lambda sp: np.hypot(sp[0] - robot_xy[0], sp[1] - robot_xy[1]))
+        return out[:BIN_DEEP_SPOTS]
+
     def in_bin(self, item: str) -> bool:
         """Inside the bin's footprint with its lowest point below the rim: resting on the bottom or on
         other things in the bin (a sock on a can lying in an 11 cm bin has its centre above the rim)."""
@@ -961,14 +1010,21 @@ class SimSkills:
                 qpos0[int(r.m.joint(j).qposadr[0])] = v
                 arm_q0[j] = v
 
+        from roplay.motion.ik import reach_prune_on
+
+        prune = reach_prune_on()
+
         def _plan(cands, checks):
             # a deep drop goes into the bin: the hand keeps its usual gap from the bin's walls and floor there (the bin
             # is only `touch` -- may be brushed -- for a release at the opening, as before)
             low = bool(cands) and getattr(cands[0], "_deep", None) is not None
             tch = tuple(t for t in touch if t != "bin") if low else touch
+            # (prune_reach: spots and hand turns provably out of the arm's reach fail their check without the IK's
+            # solves and restarts -- the same spots pass and fail, 12-15 rehearse_speed: the drop's search was the
+            # rehearsal's biggest piece)
             return self.gp.plan_with(qpos0.copy(), cands, tch + (h.item,), min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M), all_spots[0],
                                      bp, r.venue, arm_q=arm_q0, torso_now=self._torso_q(), max_checks=checks,
-                                     held=(h.item,) if tool == "place" else ())
+                                     held=(h.item,) if tool == "place" else (), prune_reach=prune)
 
         def rot_k(o) -> int:
             t_ = re.split(r"spot|low|mid", o.name)[1]
@@ -1816,6 +1872,18 @@ class SimSkills:
             mid = np.array([bin_.pose.x, bin_.pose.y, top])
             if not xy and fx >= 0 and fy >= 0 and not inside:
                 xy = [mid]
+            if inside and fx >= 0 and fy >= 0 and top - low > 0.02:
+                # something's in there already (12-15 session: the clear spots at the opening -- a grid at the
+                # item's own margin from the walls -- all lay outside the band the hand fits low, and the one spot
+                # in it, the middle, was next to the first item: every later item fell the bin's depth). Spots
+                # across that band instead, each level clear of what stands there: on the floor every binned item
+                # counts with its own footprint; half way up only one standing up to that height (the hand comes
+                # down over a lower one). The planner and the rehearsal gate still check the hand and the item
+                # against all of it
+                deep = [(tag, self._bin_deep_spots(bin_, fx, fy, z, margin, (x, y))) for tag, z in
+                        (("low", low), ("mid", 0.5 * (low + top)))]
+                deep = [(tag, sps) for tag, sps in deep if sps]
+                xy = []
             if top - low > 0.02 and xy:  # just above the floor, then half way up (where the hand can't get that deep)
                 deep = [("low", [np.array([sp[0], sp[1], low]) for sp in xy]),
                         ("mid", [np.array([sp[0], sp[1], 0.5 * (low + top)]) for sp in xy])]

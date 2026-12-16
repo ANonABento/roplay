@@ -146,10 +146,13 @@ SIMILAR_MIN = 0.45  # below this a word is no likely mishearing of another ("cap
 
 
 def similar(word: str, cands: Sequence[str], min_score: float = SIMILAR_MIN) -> List[str]:
-    """Candidates that could be a mishearing of `word`, most alike first: difflib on the letters (a stand-in for
-    sound), + 0.2 for a shared last word ("paper cup" / "cup"). Only those scoring `min_score` or more."""
+    """Candidates that could be a mishearing of `word`, most alike first: difflib on the letters, or the sound
+    (roplay.voice.hear_items.similar: "ken" ~ "can"), whichever is closer, + 0.2 for a shared last word ("paper cup"
+    / "cup"). Only those scoring `min_score` or more."""
+    from roplay.voice.hear_items import similar as sounds
+
     def score(c: str) -> float:
-        r = difflib.SequenceMatcher(None, word.lower(), c.lower()).ratio()
+        r = max(difflib.SequenceMatcher(None, word.lower(), c.lower()).ratio(), sounds(word, c))
         return r + (0.2 if word.lower().split()[-1:] == c.lower().split()[-1:] else 0.0)
     return sorted((c for c in cands if c.lower() != word.lower() and score(c) >= min_score), key=score, reverse=True)
 

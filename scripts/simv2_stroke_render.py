@@ -18,6 +18,8 @@ import mujoco
 import numpy as np
 from PIL import Image, ImageDraw
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 ROOT = Path(__file__).resolve().parents[1]
 TIMES = (-0.30, -0.20, -0.10, 0.0, 0.10, 0.20)
 

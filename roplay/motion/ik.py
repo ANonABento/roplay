@@ -21,6 +21,7 @@ The same code runs for the twin and the real robot: we solve, then stream joints
 from __future__ import annotations
 
 import copy
+import os
 import math
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
@@ -78,6 +79,16 @@ TRY_TIE = 1e-9  # m: two IK tries whose errors are this close are equally good (
 ROT_TOL = math.radians(2.0)
 IK_RESTARTS = 6  # more starts (deterministic, RESTART_SEED) when a solve only misses its target (ArmIK.solve)
 RESTART_SEED = 20261206
+REACH_MARGIN = 0.002  # m: ArmIK.out_of_reach says out of reach only this far past its bound (round-off, model slop)
+REACH_SWEEPS = 40  # reach_bound's coordinate-descent sweeps over the axis points
+REACH_T_SPAN = 0.5  # m: how far along a joint's axis each sweep looks for its point
+_REACH_BOUNDS: Dict[bytes, Dict] = {}  # ArmIK.reach_bound's, by the chain's kinematics
+
+
+def reach_prune_on() -> bool:
+    """The drop / place planning skips the IK for waypoints provably out of the arm's reach (ArmIK.out_of_reach,
+    GrabPlanner.plan_with(prune_reach=True)); default on, $ROPLAY_REACH_PRUNE=0: off (every waypoint solved)."""
+    return os.environ.get("ROPLAY_REACH_PRUNE", "1") != "0"
 
 
 def _vel_margin() -> float:
@@ -97,6 +108,20 @@ class IKResult:
     iters: int
     problems: List[str] = field(default_factory=list)
     natural: bool = True  # False: only reachable by giving up the elbow / posture preference
+
+
+IK_MEMO = 2048  # solves remembered per memo (ArmIK.solve: one per solver, or one shared by the tries of a look); cleared when full
+
+
+def ik_memo_on() -> bool:
+    """ArmIK.solve answers a solve it was asked before from its memo (default on; $ROPLAY_IK_MEMO=0: off, every
+    solve run again)."""
+    return os.environ.get("ROPLAY_IK_MEMO", "1") != "0"
+
+
+def _copy_result(r: "IKResult") -> "IKResult":
+    return IKResult(q=dict(r.q), ok=r.ok, pos_err=r.pos_err, rot_err=r.rot_err, iters=r.iters,
+                    problems=list(r.problems), natural=r.natural)
 
 
 class _NullSpace(mink.Task):
@@ -677,6 +702,107 @@ class ArmIK:
                     return float(best)
         return float(best)
 
+    # --- reach bound -----------------------------------------------------------------
+    def reach_bound(self) -> Optional[Dict]:
+        """The arm's reach as a provable bound (made once per solver), or None when the arm isn't a plain chain.
+
+        Take a point on each arm joint's axis (a_1 .. a_n). a_i and a_{i+1} are both fixed in joint i's body (a hinge
+        doesn't move the points on its own axis), so |a_{i+1} - a_i| is the same in every arm pose, and so
+        |a_n - a_1| <= L = the sum of those lengths, whatever the joints. a_n is fixed in the last link, as is the TCP
+        (no joint between them): given the TCP's pose, a_n is where it must be. a_1 is fixed in the first joint's
+        parent (the torso / shoulder mount), so with the torso and base held it doesn't move in a solve. The points
+        along each axis are chosen to make L small (any choice is a valid bound; a smaller one is tighter).
+        Returns {"L", "c_tcp" (a_n in the TCP frame), "a1" (a_1 in the first joint's parent body frame), "par"}."""
+        if "_reach_bound" in self.__dict__:
+            return self._reach_bound
+        self._reach_bound = None
+        m = self.m
+        jids = [int(m.joint(j).id) for j in self.joints]
+        bodies = [int(m.jnt_bodyid[j]) for j in jids]
+        if self.torso or any(int(m.jnt_type[j]) != mujoco.mjtJoint.mjJNT_HINGE for j in jids):
+            return None
+        for k, b in enumerate(bodies):  # one hinge per body, each body the child of the one before
+            if int(m.body_jntnum[b]) != 1 or (k and int(m.body_parentid[b]) != bodies[k - 1]):
+                return None
+        site = int(m.site(self.site).id)
+        b = int(m.site_bodyid[site])
+        rigid = [b]
+        while b != bodies[-1]:  # the TCP rigid with the last link: no joint in between
+            if b <= 0 or int(m.body_jntnum[b]) != 0:
+                return None
+            b = int(m.body_parentid[b])
+            rigid.append(b)
+        import hashlib
+
+        # (a function of the chain's kinematics alone: kept per model make-up, not per solver -- every rehearsal
+        # builds its own solvers on its own copy of the model)
+        h = hashlib.sha1(repr((self.joints, self.site)).encode())
+        chain = sorted(set(bodies + rigid + [int(m.body_parentid[bodies[0]])]))
+        for a in (m.body_pos[chain], m.body_quat[chain], m.body_ipos[chain], m.jnt_pos[jids], m.jnt_axis[jids],
+                  m.site_pos[site], m.site_quat[site]):
+            h.update(np.ascontiguousarray(a, float).tobytes())
+        key = h.digest()
+        if key in _REACH_BOUNDS:
+            self._reach_bound = _REACH_BOUNDS[key]
+            return self._reach_bound
+        d = mujoco.MjData(m)
+        mujoco.mj_kinematics(m, d)
+        P = [d.xanchor[j].copy() for j in jids]
+        U = [d.xaxis[j] / np.linalg.norm(d.xaxis[j]) for j in jids]
+        t = np.zeros(len(jids))
+
+        def pt(i: int, ti: float) -> np.ndarray:
+            return P[i] + ti * U[i]
+
+        def local(i: int, ti: float) -> float:  # the two segments that move with t_i
+            p = pt(i, ti)
+            return (np.linalg.norm(p - pt(i - 1, t[i - 1])) if i else 0.0) + \
+                (np.linalg.norm(pt(i + 1, t[i + 1]) - p) if i + 1 < len(jids) else 0.0)
+
+        for _ in range(REACH_SWEEPS):  # coordinate descent (the sum of lengths is convex in t): deterministic
+            for i in range(len(jids)):
+                lo, hi = t[i] - REACH_T_SPAN, t[i] + REACH_T_SPAN
+                for _ in range(60):  # ternary search on a convex function of t_i
+                    m1, m2 = lo + (hi - lo) / 3, hi - (hi - lo) / 3
+                    if local(i, m1) <= local(i, m2):
+                        hi = m2
+                    else:
+                        lo = m1
+                t[i] = 0.5 * (lo + hi)
+        A = [pt(i, t[i]) for i in range(len(jids))]
+        L = float(sum(np.linalg.norm(A[i + 1] - A[i]) for i in range(len(jids) - 1)))
+        R = d.site_xmat[site].reshape(3, 3)
+        c_tcp = R.T @ (A[-1] - d.site_xpos[site])
+        par = int(m.body_parentid[bodies[0]])
+        a1 = d.xmat[par].reshape(3, 3).T @ (A[0] - d.xpos[par])
+        self._reach_bound = _REACH_BOUNDS[key] = {"L": L, "c_tcp": c_tcp, "a1": a1, "par": par}
+        return self._reach_bound
+
+    def out_of_reach(self, pos, quat_wxyz=None) -> Optional[str]:
+        """Why no solve of this solver can reach the world target (pos, quat) within POS_TOL / ROT_TOL from its
+        current state (torso and base as they are), or None when it might (reach_bound: the point the TCP pose
+        fixes on the last joint's axis is further from the first joint's axis point than the arm can stretch, by
+        more than the tolerances let the TCP stray, plus REACH_MARGIN). Conservative: a None says nothing."""
+        rb = self.reach_bound()
+        if rb is None:
+            return None
+        d = self.cfg.data
+        a1 = d.xpos[rb["par"]] + d.xmat[rb["par"]].reshape(3, 3) @ rb["a1"]
+        p = np.asarray(pos, float)
+        r_c = float(np.linalg.norm(rb["c_tcp"]))
+        if quat_wxyz is None:  # (any hand turn: the point is somewhere within r_c of the TCP)
+            dist, slack = float(np.linalg.norm(p - a1)), POS_TOL + r_c
+        else:
+            R = np.zeros(9)
+            mujoco.mju_quat2Mat(R, np.asarray(quat_wxyz, float))
+            dist = float(np.linalg.norm(p + R.reshape(3, 3) @ rb["c_tcp"] - a1))
+            slack = POS_TOL + r_c * ROT_TOL  # (a turn by ROT_TOL moves that point at most r_c * ROT_TOL)
+        over = dist - rb["L"] - slack - REACH_MARGIN
+        if over <= 0.0:
+            return None
+        return f"out of the arm's reach by {over * 1e3:.0f} mm or more (the wrist point {dist * 1e3:.0f} mm from the " \
+               f"shoulder, the arm stretches {rb['L'] * 1e3:.0f} mm)"
+
     # --- solving ------------------------------------------------------------------
     def _tasks(self, pos, quat, elbow: bool = True):
         T_now = self.cfg.get_transform_frame_to_world(self.site, "site")
@@ -729,7 +855,53 @@ class ArmIK:
         the current state. `ignore`: body-name prefixes the arm may touch (the item being picked).
 
         If the first try fails it retries from the same start with the elbow bent: a straight
-        elbow pinned at its safety cap is the usual dead end."""
+        elbow pinned at its safety cap is the usual dead end.
+
+        A solve is a pure function of the solver's state (the whole scene's qpos, its model) and its arguments (its
+        restarts draw from RESTART_SEED every call; the state is restored at the end): the same solve asked again on
+        this solver (a drop's straight spots checked again among the turned ones; the same carry point over the bin at
+        every level) is answered from `_solve_memo` (`ik_memo_on`), a copy of the very result. The memo may be shared
+        by solvers of one look (roplay.sim.rehearse sets the same dict on every try's solvers): the key holds the
+        solver's own make-up too (arm, torso joints, collisions, its joints' safe ranges)."""
+        memo = self.__dict__.setdefault("_solve_memo", {}) if ik_memo_on() else None
+        if memo is not None:
+            key = self._solve_key(pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural)
+            got = memo.get(key)
+            if got is not None:
+                return _copy_result(got)
+        best = self._solve(pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural)
+        if memo is not None:
+            if len(memo) >= IK_MEMO:
+                memo.clear()
+            memo[key] = _copy_result(best)
+        return best
+
+    def _solve_key(self, pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural) -> bytes:
+        """Everything solve's answer depends on: the solver's whole state (qpos, mocap), the model's geometry and
+        collision filters, what the hand holds, the solver's settings, and every argument."""
+        import hashlib
+
+        m, d = self.m, self.cfg.data
+        h = hashlib.sha1()
+        for a in (d.qpos, d.mocap_pos, d.mocap_quat, m.geom_size, m.geom_pos, m.geom_quat, m.geom_rbound,
+                  m.geom_contype, m.geom_conaffinity, m.body_pos, m.body_quat, m.jnt_range,
+                  np.asarray(pos, float), np.zeros(0) if quat_wxyz is None else np.asarray(quat_wxyz, float)):
+            h.update(np.ascontiguousarray(a).tobytes())
+            h.update(b"|")
+        h.update(repr((frame, quat_wxyz is None, sorted((str(j), float(v)) for j, v in (seed or {}).items()),
+                       tuple(ignore), int(max_iters), sorted((str(j), float(v)) for j, v in (posture or {}).items()),
+                       bool(natural), tuple(self.held), self.restarts, self.use_elbow, reduced_qp())).encode())
+        ident = self.__dict__.get("_memo_ident")
+        if ident is None:  # (the solver's make-up: fixed at construction)
+            ident = self._memo_ident = repr((
+                self.arm, tuple(self.joints), tuple(self.torso), self.site, self.collision_pairs is None,
+                tuple(sorted(self._free_jnt)), tuple(self.profile.safe_range(j) for j in self.joints + self.torso),
+                self.profile.control.max_joint_vel_rad_s)).encode()
+        h.update(ident)
+        return h.digest()
+
+    def _solve(self, pos, quat_wxyz, frame, seed, ignore, max_iters, posture, natural) -> IKResult:
+        """solve's work (no memo)."""
         saved = self.cfg.q.copy()
         if seed:
             self.set_joints(seed)

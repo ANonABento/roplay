@@ -45,6 +45,10 @@ import mink
 import mujoco
 import numpy as np
 
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.embodiment.profile import load_profile
 from roplay.motion.ik import ArmIK
 from roplay.robot.safety import position_violations

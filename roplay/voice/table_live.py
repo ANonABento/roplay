@@ -159,6 +159,27 @@ def p95(xs) -> Optional[float]:
 READBACK = os.environ.get("ROPLAY_READBACK", "1") != "0"
 
 
+def real_frame(robot) -> Callable[[], Any]:
+    """The drop check's frame source on the real arm: RealG2.head_depth_frame (the voice process's own head Camera:
+    ~0.05-0.6 s, the arm's settle included) and, when it can't give one, capture_view.py in a subprocess as the looks
+    take theirs (eyes_look.capture_frame: 1.6 s on the Thor 12-15, 3.0 s before). The frame after the drop is on every
+    item's critical path (12-15 robot: 3.2-3.5 s from the arm's stop to the bin verdict)."""
+    from roplay.runtime.g2.eyes_look import capture_frame
+
+    def grab(label: str = "drop"):
+        own = getattr(robot, "head_depth_frame", None)
+        if callable(own):
+            t0 = time.time()
+            f = own()
+            if f is not None:
+                log.info("[voice] check   head frame in-process in %.0f ms", 1000 * (time.time() - t0))
+                return f
+            log.info("[voice] check   no in-process head frame: capture_view.py")
+        return capture_frame(label)
+
+    return grab
+
+
 def _far_hit(hits) -> Optional[dict]:
     """The eyes' hit for a named thing they see on the table past the arms' reach (objects.Hit.far), or None."""
     return next((h for h in hits or [] if isinstance(h, dict) and h.get("far")), None)
@@ -305,6 +326,16 @@ class TableLive:
         # the STT's boost list, the recheck's prompt and the barge-in's item words)
         self.on_words: Optional[Callable[[List[str]], None]] = None
         self.seen_words: List[str] = []
+        # the latest look's item names only ("yellow perforated ball"): what "the yellow thing" can mean now
+        self.scene_names: List[str] = []
+        # the words the job knows besides the items' (run.py: the vocab's core / role / gesture words): never re-heard
+        self.known_words: Callable[[], List[str]] = lambda: []
+        from roplay.voice.hear_items import ItemEars
+
+        # a misheard item name in a turn -> the seen thing it sounds like, before the brain reads it (run.py sets it as
+        # BrainVoice.hear_as; 12-15 "The can." heard as "The canon." / "The Ken")
+        self.hear_items = ItemEars(names=lambda: self.scene_names + self.seen_words,
+                                   known=lambda: self.known_words(), scene=lambda: self.scene_names)
         # ready plans (roplay.runtime.g2.ready_plans): the background loop that keeps a look fresh and a pick rehearsed
         # for every item while the session is idle; None: off (start_ready turns it on)
         self.ready = None
@@ -361,8 +392,10 @@ class TableLive:
         from roplay.orchestrator.reflex import Ears
         from roplay.orchestrator.table_job import table_brain
         from roplay.sim.skills import SimSkills
+        from roplay.paths import repo_path
         from roplay.sim.tabletop import load, to_scene
 
+        scene_path = repo_path(scene_path)  # a relative one is the checkout's, whatever the cwd (roplay.paths)
         meas = load(scene_path)
         reflex = LiveReflex()
         if arm == "real" and eyes is None:
@@ -414,10 +447,8 @@ class TableLive:
                  ", ".join(it.kind.replace("_", " ") for it in meas.items) or "nothing on it",
                  f"; eyes {eyes if isinstance(eyes, str) else type(eyes).__name__}" if eyes is not None else "")
         t = cls(brain, sk, robot, reflex, meas, arm == "real", home, scene_path)
-        if arm == "real":  # the drop check's frames: capture_view.py, as the looks take theirs
-            from roplay.runtime.g2.eyes_look import capture_frame
-
-            t.capture, t.capture_async = capture_frame, True
+        if arm == "real":  # the drop check's frames: this process's own head camera, else capture_view.py
+            t.capture, t.capture_async = real_frame(robot), True
         else:  # the twin's own head camera
             t.capture = t.twin_frame
         t.wrap_drop_check()
@@ -805,16 +836,21 @@ class TableLive:
                 words += [str(it.kind)] + [str(a) for a in (it.aka or [])]
         except Exception:  # noqa: BLE001 -- words are a bonus, never a reason to fail a look
             log.debug("no labels from %s", res.scene, exc_info=True)
-        if self._looked_word():
-            words.append(self._looked_word())
-        new = []
-        for w in words:
-            w = " ".join(str(w).replace("_", " ").split()).strip().lower()
-            w = strip_articles(w)
-            if w and w not in self.seen_words and w not in ("obj", "object", "item", "thing", "unknown") \
-                    and len(w.split()) <= 3:
-                self.seen_words.append(w)
-                new.append(w)
+        def clean(ws):
+            out = []
+            for w in ws:
+                w = strip_articles(" ".join(str(w).replace("_", " ").split()).strip().lower())
+                if w and w not in out and w not in ("obj", "object", "item", "thing", "unknown") \
+                        and len(w.split()) <= 3:
+                    out.append(w)
+            return out
+
+        now = clean(words)  # this look's own names (the person's word for the chosen one is not one of them)
+        if now:
+            self.scene_names = now
+        new = [w for w in clean(now + ([self._looked_word()] if self._looked_word() else []))
+               if w not in self.seen_words]
+        self.seen_words += new
         if not new:
             return
         log.info("[voice] vocab   the eyes see %s: added to the ears' words (S10)", ", ".join(new))

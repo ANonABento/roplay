@@ -522,8 +522,11 @@ def set_gripper(m: mujoco.MjModel, qpos: np.ndarray, profile: EmbodimentProfile,
 
 
 def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance, option: GripOption,  # noqa: F821
-                    base_pose, touch: Sequence[str] = (), grip_width: "Optional[float] | str" = "max") -> Check:
+                    base_pose, touch: Sequence[str] = (), grip_width: "Optional[float] | str" = "max",
+                    prune_reach: bool = False) -> Check:
     """Run the real arm IK through every waypoint at this stance in a twin of the scene.
+    prune_reach: a waypoint provably out of the arm's reach (ArmIK.out_of_reach) fails the check without a solve;
+    the failed Check then has no `miss` (callers that step the base or lean by the miss must not ask for it).
 
     iks: ArmIK per arm built on the scene model; qpos: the scene state now (robot at base_pose);
     touch: body-name prefixes the finger pads may touch on the grasp/lift waypoints (the item);
@@ -625,6 +628,12 @@ def verify_in_scene(iks: Mapping[str, "ArmIK"], qpos: np.ndarray, stance: Stance
             R0 = mink.SO3(ik.fk(start)[1]).as_matrix()
             ik.sync(saved)
             quat = mink.SO3.from_matrix(turn_z_to(R0, a)).wxyz
+        if prune_reach and (why := ik.out_of_reach(p, quat)) is not None:
+            # provably out of reach (ArmIK.out_of_reach: further than the arm stretches, torso and base as they
+            # are): no solve can pass, so none is run. Only for a caller that never reads the miss (no base nudge,
+            # no lean follow a failed check: GrabPlanner._verify_one), which is all the miss is for
+            problems.append(f"waypoint {i}: {why}")
+            return Check(ok=False, q=qs, problems=problems, body_gap=gap, quat=quat)
         # cheap rejection first: the same solve without the collision limits (most of the cost). If
         # even that can't get within FREE_MISS of the waypoint, the full one can't either
         fik = _free_ik(ik)
@@ -750,6 +759,9 @@ def _free_ik(ik):
         from roplay.motion.ik import ArmIK
 
         f = ik._free_twin = ArmIK(ik.profile, ik.m, ik.arm, collisions=False, torso=ik.torso)
+    shared = ik.__dict__.get("_solve_memo")
+    if shared is not None and f.__dict__.get("_solve_memo") is not shared and getattr(ik, "_memo_shared", False):
+        f._solve_memo, f._memo_shared = shared, True  # (a look's shared IK memo: its own make-up is in the key)
     return f
 
 
@@ -1076,6 +1088,7 @@ class GrabPlanner:
         self.iks = dict(iks) if iks else {a: ArmIK(profile, scene_model, a) for a in profile.arms}
         self._ghosts: Dict[Tuple[str, float], list] = {}
         self._torso_pass = False  # inside the leaning pass of plan_with
+        self._prune_reach = False  # plan_with(prune_reach=True) running: checks skip provably unreachable waypoints
         # optional grip ranking from data (Track D): anything with weight(option_name, kind) in (0, 1];
         # it only reorders the stances to check within a pass, never adds or removes grips
         self.prior = None
@@ -1472,18 +1485,30 @@ class GrabPlanner:
 
     def plan_with(self, qpos: np.ndarray, options: Sequence[GripOption], touch: Sequence[str], grip: float,
                   center_world, base_pose, venue=None, torso_now=None, arm_q=None, max_checks: int = 6,
-                  ride: Sequence[str] = (), push: bool = False, held: Sequence[str] = ()) -> GrabPlan:
+                  ride: Sequence[str] = (), push: bool = False, held: Sequence[str] = (),
+                  prune_reach: bool = False) -> GrabPlan:
         """The search for given grip options (each with its arm set; base_link waypoints for the
         robot at base_pose): drop those whose approach isn't clear (ghost gripper open `grip`,
         `touch` may be touched), stance search over the rest, real IK check of the best stances
-        until one passes. Used by plan() for picks, and directly for place / drop / push moves."""
+        until one passes. Used by plan() for picks, and directly for place / drop / push moves.
+        prune_reach: a shortlisted stance with a waypoint provably out of the arm's reach (ArmIK.out_of_reach) fails
+        its check without the IK's solves (and restarts), when nothing reads the failed check's miss (no base step,
+        no lean after it: _verify_one). The same stances pass and fail, in the same order; only the note of such a
+        failure says "out of the arm's reach" instead of the IK's miss."""
+        if prune_reach != self._prune_reach:
+            was, self._prune_reach = self._prune_reach, prune_reach
+            try:
+                return self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
+                                      max_checks, ride, push, held, prune_reach)
+            finally:
+                self._prune_reach = was
         if self.allow_torso and not self._torso_pass:
             # the crouch as it is first (what works from here keeps working, and the robot doesn't
             # lean for an item it can reach anyway); lean only for what that can't reach
             self.allow_torso = False
             try:
                 still = self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
-                                       max_checks, ride, push, held)
+                                       max_checks, ride, push, held, prune_reach)
             finally:
                 self.allow_torso = True
             if still.ok:
@@ -1491,7 +1516,7 @@ class GrabPlanner:
             self._torso_pass = True
             try:
                 leant = self.plan_with(qpos, options, touch, grip, center_world, base_pose, venue, torso_now, arm_q,
-                                       max_checks, ride, push, held)
+                                       max_checks, ride, push, held, prune_reach)
             finally:
                 self._torso_pass = False
             leant.notes = still.notes + ["leaning:"] + leant.notes
@@ -1603,12 +1628,18 @@ class GrabPlanner:
         oi = cand.option
         opt = options[oi]
         grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
-        chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
+        # (a waypoint provably out of reach fails without the IK -- only when no base step or lean below reads the
+        # failed check's miss: then the same checks pass and fail as with the IK's own miss)
+        prune = self._prune_reach and not (REFINE_STEPS and self.allow_base) and \
+            not (TORSO_REFITS and self.allow_torso and self.chooser.torso_joints)
+        chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip,
+                              prune_reach=prune)
         t = twin(cand.option)
         if not chk.ok and t is not None and not any(c.option == t and c.arm == cand.arm for c in cands):
             c2 = replace(cand, option=t)
             g2 = options[t].open_m or grip0
-            chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2)
+            chk2 = verify_in_scene(self.iks, qpos, c2, options[t], base_pose, touch=tuple(touch), grip_width=g2,
+                                   prune_reach=prune)
             tried += 1
             if chk2.ok:
                 add.append(f"{opt.name}: " + "; ".join(chk.problems))
@@ -1921,6 +1952,8 @@ class GrabPlanner:
             self._tiks[cand.arm] = ArmIK(self.profile, self.m, cand.arm, torso=ch.torso_joints)
         tik, ik = self._tiks[cand.arm], self.iks[cand.arm]
         tik.held = ik.held
+        if getattr(ik, "_memo_shared", False):  # (a look's shared IK memo: its own make-up is in the key)
+            tik._solve_memo, tik._memo_shared = ik._solve_memo, True
         m = tik.m
         q2 = np.array(qpos, float)
         set_gripper(m, q2, self.profile, self.profile.arms[cand.arm].end_effector, grip)

@@ -46,6 +46,10 @@ import urllib.parse
 
 import aiohttp
 
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 CHROMES = ("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/usr/bin/google-chrome", "/usr/bin/chromium",
            "/usr/bin/chromium-browser")
 CHROME = os.environ.get("CONSOLE_CHROME") or next((c for c in CHROMES if os.path.exists(c)), CHROMES[0])

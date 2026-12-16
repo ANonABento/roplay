@@ -126,6 +126,7 @@ NO_RECOVER = ("HalRefused", "OutOfRange", "MotionOwned", "MotionStopped", "Safet
 # --- timing / tolerances (not safety limits) --------------------------------------------------------------------
 SYNC_S = 0.02  # s: the mirror re-reads the robot when its state is older than this
 SETTLE_SPEED = 0.01  # rad/s: slower than this on every arm joint = settled
+HEAD_FRAME_WAIT_S = 1.0  # s head_depth_frame waits for a frame newer than the newest at the arm's stop (~30 fps)
 CONTINUE_RAD = 0.02  # a new servo stream continues from the last command when the arm is this close to it
 # (WATCHDOG_S 0.015 removed (audit RT-23, it was dead): the HAL's command-gap watchdog is the profile's
 # control.watchdog_gap_s; a tick later than (watchdog - servo period) is near it: tick_risk_s())
@@ -259,7 +260,8 @@ class RealG2:
                                                       self.profile.control.joint_servo_rate_hz, log=self.say_log,
                                                       limits=lim)
             log(f"[contact] watch on, LOGGING ONLY: track {lim['track_rad'] * 1e3:.0f} mrad, torque "
-                f"{lim['torque_nm']:g} N*m, {lim['n_ticks']} ticks ({lim['source']}: {lim['provenance']})")
+                f"{lim['torque_nm']:g} N*m (not on {', '.join(lim['torque_skip']) or 'no joint'}), {lim['n_ticks']} "
+                f"ticks ({lim['source']}: {lim['provenance']})")
         # S7: the joint-state staleness check every Servo runs (g2common.Servo._check_fresh), from the profile
         rc, self.runtime_checks_source = profile_extra.section(self.profile, "runtime_checks")
         self.stale_s = profile_extra.stale_s(self.profile)
@@ -618,6 +620,60 @@ class RealG2:
             g = self.g2.g
             self._cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
         return self._cam
+
+    @property
+    def cam_lock(self):
+        """One read at a time on head_camera() (the sight lane's HeadFeed takes the same lock: head_feed.real_feed)."""
+        if getattr(self, "_cam_lock", None) is None:
+            import threading
+
+            self._cam_lock = threading.Lock()
+        return self._cam_lock
+
+    def head_depth_frame(self, wait_s: float = HEAD_FRAME_WAIT_S):
+        """The drop check's frame (roplay.perception.drop_check.Frame: head depth uint16 mm + all joints), read from
+        this process's own head Camera -- no capture_view.py subprocess (12-15 Thor: 1.6-3.0 s each, the frame after
+        the drop on every item's critical path). Taken as capture_view takes its shot: after any head move by
+        another process (motion_gate.wait_head), once the arms are still (settle_time), and a frame newer than the
+        newest one at that moment (one the camera made after the arm stopped). None: not possible here (no camera,
+        a read failed, no new frame within `wait_s`) -- the caller takes the subprocess capture as before."""
+        try:
+            from roplay.perception.drop_check import Frame
+
+            self.gate.wait_head(gate=False)
+            self.settle_time()
+            g = self.g2.g
+            cam = self.head_camera()
+            t_end = time.monotonic() + wait_s
+            with self.cam_lock:
+                first = cam.get_latest_image(g.CameraType.kHeadDepth, 200)
+                stamp0 = None if first is None else int(first.timestamp_ns)
+                im = None
+                while time.monotonic() < t_end:
+                    im = cam.get_latest_image(g.CameraType.kHeadDepth, 100)
+                    if im is not None and stamp0 is not None and int(im.timestamp_ns) != stamp0:
+                        break
+                    im = None
+                    time.sleep(0.005)
+                if im is None:
+                    self._record("head_frame", ok=False, why=f"no new head depth frame in {wait_s:.1f} s")
+                    return None
+                js = {n: float(s["position"]) for n, s in self.g2.joints(self.robot).items()
+                      if s.get("position") is not None}
+            depth = np.frombuffer(bytes(im.data), np.uint16)
+            if depth.size == im.height * im.width:
+                depth = depth.reshape(im.height, im.width).copy()
+            else:
+                import cv2
+
+                depth = cv2.imdecode(np.frombuffer(bytes(im.data), np.uint8), cv2.IMREAD_UNCHANGED)
+            if depth is None or depth.ndim != 2 or not js:
+                self._record("head_frame", ok=False, why="the depth frame or the joints didn't decode")
+                return None
+            return Frame(depth.astype(np.uint16, copy=False), js, time.time())
+        except Exception as e:  # noqa: BLE001 -- the subprocess capture is the fallback, never a crash
+            self._record("head_frame", ok=False, why=f"{type(e).__name__}: {e}")
+            return None
 
     def snap_head_color(self, tag: str) -> Optional[str]:
         """One head colour frame saved as $ROPLAY_DATA/grip_trials/snaps/<time>_<tag>.jpg (the grip trials' picture of

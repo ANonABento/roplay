@@ -195,4 +195,8 @@ def real_feed(robot, cfg: Optional[Dict] = None) -> HeadFeed:
     g = robot.g2.g
     spec = robot.profile.cameras["head_depth"]
     fc = FeedConfig.from_config(cfg["feed"], spec.rate_hz, spec.depth_scale_m)
-    return HeadFeed(robot.head_camera(), (g.CameraType.kHeadColor, g.CameraType.kHeadDepth), gdk_joints(robot), fc)
+    feed = HeadFeed(robot.head_camera(), (g.CameraType.kHeadColor, g.CameraType.kHeadDepth), gdk_joints(robot), fc)
+    lock = getattr(robot, "cam_lock", None)
+    if lock is not None:  # one read at a time on the shared Camera, with the drop check's frames (head_depth_frame)
+        feed.lock = lock
+    return feed

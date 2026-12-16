@@ -19,6 +19,8 @@ import sys
 from dataclasses import asdict
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 from roplay.orchestrator.bakeoff import hard_episodes, score_episodes, score_steps, situations, summary, tidy_episodes
 from roplay.orchestrator.jobbench import job_episodes, rush_episodes, tool_episodes
 from roplay.orchestrator.decider import OpenAIDecider

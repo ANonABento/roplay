@@ -24,6 +24,10 @@ import sys
 import time
 from typing import Any, Dict, List
 
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's roplay, not the venv's install
+
 CLIPS = (4, 12, 25)
 # Thor prefill: Gemma 4 26B-A4B on TensorRT Edge-LLM, 284 tokens in 73.8 ms (docs/research/brain_skills_design.md:969)
 THOR_MS_PER_TOKEN = 73.8 / 284
