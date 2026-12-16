@@ -40,8 +40,6 @@ from typing import Callable, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.runtime.g2 import g2base
-from roplay.runtime.g2.g2base import compose
 from roplay.runtime.navigation.arrive import (APPROACH_MIN_SPEED, APPROACH_MIN_WZ, APPROACH_POS, APPROACH_WZ,
                                               APPROACH_YAW, COSTMAP_CELL, LIDAR_RANGE_NOISE, PLAIN_MODE, leg)
 from roplay.runtime.navigation.places import Pose, wrap
