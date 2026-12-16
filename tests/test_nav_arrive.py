@@ -96,3 +96,24 @@ def test_the_1215_home_is_reached_by_standoff_and_final_approach(replay_1215):
     assert home.standoff is not None and ar.clearance(home.standoff[:2], ar.box_outline(_table_ahead())) >= \
         ar.STANDOFF_CLEAR - ar.LIDAR_RANGE_NOISE * 3  # worked out from the LiDAR on the way, kept on the place
     assert any(n == "request_chassis_control" for _, n in w.calls)  # the final leg by our velocity loop
+
+
+# --- review nav4 ------------------------------------------------------------------------------------------------------
+def test_a_place_in_the_open_keeps_the_go_to_bar_under_standoff(monkeypatch):
+    """Review nav4: a place with no stand-off and no table (open floor) needs no final approach: the vendor's own
+    arrival is judged by the go_to bar (ARRIVE_POS 5 cm), not the stand-off bar (3 cm). 12-15: the vendor arrived 1.4-3.6
+    cm off; a 4 cm parking roll was 'failed' under the standoff default before the fix."""
+    from roplay.runtime.navigation.base_limits import ARRIVE_POS
+
+    monkeypatch.setenv(ar.ARRIVE_ENV, ar.STANDOFF)
+    d, w, _ = fake_driver(speedup=10.0)
+    try:
+        w.park_roll = 0.04  # between the two bars
+        assert ar.ARRIVE_FINE_POS < w.park_roll < ARRIVE_POS
+        spot = PlaceMap("m").teach("shelf", (1.0, 0.0, 0.0))
+        r = d.go_to(spot.pose, threading.Event(), place=spot)
+        assert r.status == "done", (r.why, r.events)
+        assert not any(n == "request_chassis_control" for _, n in w.calls)  # no final approach in the open
+    finally:
+        d.close()
+        w.close()

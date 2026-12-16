@@ -393,6 +393,7 @@ class LidarGuard:
         self.scans, self.budget = scans, budget
         self.watch = ObstacleWatch(profile, base_z)
         self.last_distance: Optional[float] = None
+        self.last_low = False  # the last check's nearest obstacle was the floor watch's alone (a low one)
         self.empty = 0
         self.floor = None  # nav4: floor_watch.FloorWatch (the head depth's low obstacles), fused into every check
 
@@ -431,8 +432,12 @@ class LidarGuard:
             self.budget.add("floor_watch_ms", (time.perf_counter() - t1) * 1e3)
         v = self.watch.update(sc or [], direction, speed, remaining, extra)
         self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
-        self.last_distance = v.distance
+        self.last_distance, self.last_low = v.distance, v.low
         return v
+
+    def what(self) -> str:
+        """What the last check saw, in words for the person (user 12-15: say what blocks the way)."""
+        return "something low" if self.last_low else "something"
 
 
 class RealNavDriver:
@@ -518,10 +523,6 @@ class RealNavDriver:
             return "robot not healthy: " + "; ".join(bad)
         if why := self._base_why(task_busy_ok):
             return why
-        if why := drive_posture.before_drive(self):  # ROPLAY_DRIVE_POSTURE=1: upright + chest carry first (nav4)
-            return why
-        if why := self.arms_ok():
-            return f"arms not in the carry pose: {why}"
         if self.guard is None:
             return "no obstacle watch (no LiDAR on this driver): the base never moves without it"
         if why := self.guard.ready():
@@ -531,6 +532,12 @@ class RealNavDriver:
                 return f"{NOT_LOCALISED} ({why})"
             if self.lim.vx < VENDOR_VX and not self.supervised:
                 return NAVI_SPEED_WHY
+        # the drive posture last of all the refusals (review nav4: before them, a drive refused for no LiDAR / not
+        # localised / not supervised first stood the robot up for ~8 s), and before the carry check it satisfies
+        if why := drive_posture.before_drive(self):  # ROPLAY_DRIVE_POSTURE=1: upright + chest carry first (nav4)
+            return why
+        if why := self.arms_ok():
+            return f"arms not in the carry pose: {why}"
         return None
 
     def _own(self) -> Tuple[bool, Optional[str]]:
@@ -711,7 +718,7 @@ class RealNavDriver:
                         stop_now(f"our LiDAR watch: something {hit:.2f} m ahead", "blocked", t_seen, tid)
                         if resends >= WATCH_RESENDS or not self._wait_clear(goal, cancel):
                             res.status = "blocked"
-                            res.why = f"something stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
+                            res.why = f"{self.guard.what()} stayed in the way ({hit:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
                             return res
                         resends += 1
                         self._wait_terminal()
@@ -1176,7 +1183,7 @@ class RealNavDriver:
                             link.zero()
                             res.brake_m = self._standstill(p)
                             res.status, res.why, res.pose, res.t = \
-                                "blocked", f"something stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
+                                "blocked", f"{self.guard.what()} stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
                                 self.poses.pose(), now - t0
                             return res
                     elif vx > 0:
@@ -1282,18 +1289,24 @@ class RealNavDriver:
         if r.status != "done":
             return self._arrive_end(r, events, t0)
         speeds = r.speeds
+        approached = False
         if math.dist(target[:2], goal[:2]) > ar.SAME_POSE or abs(wrap(target[2] - goal[2])) > ar.APPROACH_YAW:
             a = self.approach(goal, cancel)
             events += a.events
             if a.status != "done":
                 a.why = f"at the stand-off, but the final approach {a.status}: {a.why}"
                 return self._arrive_end(a, events, t0)
-            r = a
+            r, approached = a, True
         docked = None
         if place is not None and getattr(place, "anchor", None) and self.guard is not None:
             ok, why = self._dock_at(place, cancel)
             events.append(f"dock: {why}")
             docked = why if ok else None
+        elif not approached:
+            # a place in the open (no stand-off, no table): navigate_to already judged it by the go_to bar
+            # (ARRIVE_POS 5 cm / 3 deg). Review nav4: re-judging it by the stand-off bar (3 cm / 2 deg) failed the
+            # vendor's own 12-15 arrivals (1.4-3.6 cm) at places that need no final approach.
+            return self._arrive_end(r, events, t0)
         p = self.poses.pose()
         res = NavResult("failed", "", p, None, 0.0, r.max_speed, events=[], speeds=speeds)
         if p is None:
@@ -1443,7 +1456,7 @@ class RealNavDriver:
                             link.zero()
                             res.brake_m = self._standstill(p, where)
                             res.status, res.why, res.pose = "blocked", \
-                                f"something stayed in the way ({hit.distance:.2f} m ahead)", self.poses.pose()
+                                f"{self.guard.what()} stayed in the way ({hit.distance:.2f} m ahead)", self.poses.pose()
                             return res
                     else:
                         held_since = None

@@ -157,3 +157,14 @@ def test_the_arm_guard_lets_only_the_posture_move_through(lane):
     finally:
         hold.set()
         L.tools.wait(5)
+
+
+def test_a_refused_drive_doesnt_stand_up_first(lane):
+    """Review nav4: the posture runs after every other refusal in preflight. Before the fix a drive refused for the
+    speed rule (not supervised at the ceiling), no LiDAR or no localisation first stood the robot up for ~8 s."""
+    L = lane
+    L.d.supervised = False  # go_to (normal_navi at 0.7 m/s) is refused at the 0.3 ceiling unsupervised
+    why = L.d.preflight(nav=True)
+    assert why and "supervised" in why.lower()
+    assert not L.dp.at_drive() and "what" not in L.dp.last  # nothing moved
+    L.d.supervised = True
