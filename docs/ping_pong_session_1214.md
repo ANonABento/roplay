@@ -6,6 +6,30 @@ Motion needs the console page open (the dead-man) and START; PAUSE / STOP / the 
 `stop` + Enter is the stop word. **Nothing here has run on the robot.** The twin rehearsed every step on this code
 path (12-14, `pp_robot_REPORT.md`, `pp_returns_REPORT.md` and `docs/ping_pong_mvp_plan.md`).
 
+## Session start (12-16): deploy -> preflight -> console -> START
+
+From the Mac, in `/Users/bentomac/roplay` on `g2-runtime` (everything merged and committed). About 3 min.
+
+| # | what | command (Mac) | pass |
+|---|---|---|---|
+| S1 | deploy | `GIT_SSH_COMMAND="ssh -i ~/.ssh/id_ed25519_personal" git push agi@10.42.1.101:/data/roplay/roplay.git g2-runtime` then `ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101 'git -C ~/roplay_git pull --ff-only'` | the pull fast-forwards (12-15 the Thor ran 76da613, older than the Mac) |
+| S2 | ping pong mode (voice + Edge-LLM off: cores 11-13 for play; the script comes with the pp6-compute merge) | `ssh ... 'bash ~/roplay_git/roplay/runtime/g2/pingpong_mode.sh on'` | it prints what it stopped |
+| S3 | preflight | `.venv/bin/python scripts/preflight.py --pingpong` | `0 FAIL`; read every WARN (each line says what to do) |
+| S4 | console | `scripts/console.sh up` (restarts it through its boot service on the code just pulled, opens the tunnel, the heartbeat helper and Chrome) | the page is up; the heartbeat chip green |
+| S5 | START | on the page: RESET (arms to the start pose), then START | the gate reads START: ready |
+
+Vendor tweaks we own (gripper force 0.85, cores, dds_record) are in `configs/thor/vendor_overrides.yaml`; see them with
+`.venv/bin/python scripts/thor_vendor_config.py show` (the preflight runs the same check).
+
+## After a Thor reboot
+
+- Wait for ssh (~2 min). The console comes back by itself (the boot service `roplay-console`, once installed: row O4
+  below), with the motion gate at START. Edge-LLM comes back by itself too (~10 min to load).
+- What a reboot undoes: a widened core set (unless `persist: true`), a stopped `dds_record`, ping pong mode (its state
+  file stays: the preflight says so; run `pingpong_mode.sh off`, then `on`). What a reboot puts in force: a gripper force
+  written since the last boot.
+- Then the session start above from S2: `thor_vendor_config.py show`, `apply --only <the runtime ones you want>`, S3-S5.
+
 ## Before anything: numba on the Thor (12-14)
 
 The planner's ball flight is compiled with numba; without it the code silently falls back to numpy and plans run ~3x
@@ -108,3 +132,24 @@ The twin doesn't ask for it: today's base returns **less** above 1.5 (gentle 57.
 The evidence goes into `speed_caps.measured_stops` as `[cap, metres, seconds]`; lifting a play cap above 2.0 also needs
 `HARD_CEILING_RAD_S` (roplay/embodiment/profile.py), `g2math.HARD_CEILING` and the transit class speed raised in the
 same change. `robot_play.speed_refusal` reads the evidence; nothing else in the play path changes.
+
+## 12-16 fixes
+
+### Ops: a session that comes up right every time (pp6-ops)
+
+Nothing here has run on the robot. `TH='ssh -i ~/.ssh/id_ed25519_personal agi@10.42.1.101'`. Sudo only as
+`security find-generic-password -a agi -s roplay-thor-sudo -w | $TH 'sudo -S -p "" <cmd>'` (the scripts do exactly
+this; the password is never printed or written down). Do O1-O4 once, before S3 of the session start.
+
+| # | step | command (Mac) | pass | if it fails | time |
+|---|---|---|---|---|---|
+| O1 | the vendor tweaks, read-only | `.venv/bin/python scripts/thor_vendor_config.py show` | `gripper_force` PASS: all four `uniform_{left,right}_config.yaml` at `default_force: true`, `[0.85]`, written before the last boot; `cpus` PASS at the vendor 11-13; `dds_record` PASS running (not applied) | `gripper_force` WARN "in force only after a reboot": do O5; FAIL "mixed": `apply --only gripper_force` (backs each file up into `/data/roplay/vendor_overrides/`, reads it back), then O5 | 1 min |
+| O2 | which cores to add (read-only) | `.venv/bin/python scripts/thor_vendor_config.py show --cores` | prints per-core busy % and vendor real-time threads; suggests the two quietest eligible cores (never 0, 2, 9, 10) | -- | 1 min |
+| O3 | widen our cores (**your call**, this boot only) | put O2's pick in `configs/thor/vendor_overrides.yaml` `cpus.want`, then `scripts/thor_vendor_config.py apply --only cpus --dry-run`, then without `--dry-run`; a minute later `show` again | read-back `user.slice EffectiveCPUs` = the new list, still there after a minute | back at 11-13 after a minute (perfguard re-applies): `persist: true` and apply again; anything odd: `undo --only cpus` (puts 11-13 back) | 3 min |
+| O3b | stop `dds_record` for this boot (**your call**) | `scripts/thor_vendor_config.py apply --only dds_record --dry-run` (names its unit), then without | `dds_record: not running`; undo `undo --only dds_record` | refuses "not one systemd service" / "also runs ...": leave it (stopping the unit would stop more than the recorder) | 1 min |
+| O4 | console boot service | `scripts/console.sh install` (copies `roplay-console.service`, enables it, restarts the console through it, runs the service test), then `scripts/console.sh up` | `== 0 FAIL`: unit installed = the repo's, enabled, linger on, main pid = the console, answers on :8790, gate closed; the page works as before | anything: `scripts/console.sh uninstall` (back to hand starts, as 12-15) and send the console.log tail | 2 min |
+| O4b | the service under load: the page's robot data and Start session | with the console under the service: open the page, wait for joints / battery; Start session (then End) | the robot feed runs and Start session reaches Ready, as with a hand start (the service runs without the ssh session's environment; every GDK / ROS child sources `env.sh` itself) | `uninstall`, send `/data/roplay/console.log` and `journalctl --user -u roplay-console -n 50` | 3 min |
+| O4c | crash test (nothing running, gate START or STOP) | `scripts/console.sh service-test --crash` | the console comes back as a new pid within 20 s (RestartSec 5 s + ~1 s start); the page reconnects | no: `journalctl --user -u roplay-console`; a page that was driving latches STOP (the dead-man, as it should): RESET | 1 min |
+| O5 | reboot test (**your OK**; also puts a newly written gripper force in force) | `security find-generic-password -a agi -s roplay-thor-sudo -w \| $TH 'sudo -S -p "" reboot'`; when ssh answers: `scripts/console.sh status` | without anyone starting it: the console up under `roplay-console`, gate START; Edge-LLM loading; then the session start's S2-S5 | console down: `$TH 'systemctl --user status roplay-console; tail -20 /data/roplay/console.log'`, start it by hand (`scripts/console.sh up`) and carry on | 5 min + Edge-LLM ~10 min |
+| O6 | preflight | `.venv/bin/python scripts/preflight.py --pingpong` | `0 FAIL` in ~15 s (two ssh reads + one GDK read; `--no-gdk` skips the GDK) | each FAIL line names its fix | 1 min |
+
