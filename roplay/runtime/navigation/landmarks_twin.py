@@ -13,6 +13,7 @@ look's GPU share on the Thor as modelled (LOOK_GPU_S per look over the drive tim
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import threading
 from pathlib import Path
@@ -21,17 +22,13 @@ from typing import Dict, List, Optional
 import numpy as np
 
 from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, TwinDetector
-from roplay.runtime.navigation.landmarks import DENSE, LOOK_EVERY_M, LOOK_MODES, LOOK_PITCH, ON_REQUEST, LandmarkRig, grade
+from roplay.runtime.navigation.landmarks import (DENSE, LOOK_EVERY_M, LOOK_MODES, LOOK_PITCH, ON_REQUEST, LandmarkRig, grade,
+                                                 look_gpu_s)
 
 from roplay.perception.eyes.sweep import HEAD_VEL, SETTLE_S as HEAD_SETTLE_S  # noqa: E402  (the head's sweep speed)
 
-ENCODE_S, PER_WORD_S = 0.8, 0.1  # s on the Thor: SAM 3 image encode, one text prompt (docs 12-05; warm unmeasured)
 FOUND_BAR, FALSE_BAR = 4 / 5, 1
 ARRIVAL_YAWS = (0.0, 0.6, -0.6)  # rad: on_request's looks on arrival (table_eyes.PEOPLE_YAWS: ahead, left, right)
-
-
-def look_gpu_s(words: int) -> float:
-    return ENCODE_S + PER_WORD_S * words
 
 
 def rig_factory(every_m: float, seed: int, memory=None, detector=None, mode: str = DENSE):
@@ -43,6 +40,9 @@ def rig_factory(every_m: float, seed: int, memory=None, detector=None, mode: str
         busy_s = look_gpu_s(len(words))
 
         head = {"yaw": 0.0}
+        # every render on one thread: a CGL context (macOS) stays locked to the thread that first made it current,
+        # and the rig's looks run on a new thread each (12-15 on the Mac: the second look hung in CGLLockContext)
+        render = ThreadPoolExecutor(1, thread_name_prefix="twin-render")
 
         def grab(yaw: float = 0.0, pitch: float = LOOK_PITCH):
             pose = driver.poses.pose()
@@ -50,10 +50,12 @@ def rig_factory(every_m: float, seed: int, memory=None, detector=None, mode: str
                 return None
             move_s = abs(yaw - head["yaw"]) / HEAD_VEL + (HEAD_SETTLE_S if yaw != head["yaw"] else 0.0)
             head["yaw"] = yaw
-            view = sim.look(world.true, yaw, pitch)
+            view = render.submit(sim.look, world.true, yaw, pitch).result()
             world.wait(threading.Event(), move_s + busy_s)  # the head's move and the detector's time on the Thor
             return view, pose
-        return LandmarkRig(grab, det, memory, words, every_m, clock=world.clock, mode=mode)
+        rig = LandmarkRig(grab, det, memory, words, every_m, clock=world.clock, mode=mode)
+        rig.render = render  # (the sim is closed on it too: run)
+        return rig
     return make
 
 
@@ -69,7 +71,10 @@ def run(seed: int, every_m: float = LOOK_EVERY_M, speedup: float = 4.0, log=lamb
             for yaw in ARRIVAL_YAWS:
                 rig.look_now(yaw)
     finally:
-        r.pop("_driver").close(), r.pop("_world").close(), r.pop("_sim").close()
+        r.pop("_driver").close(), r.pop("_world").close()
+        sim = r.pop("_sim")
+        rig.render.submit(sim.close).result()
+        rig.render.shutdown()
     sugg = rig.lmap.suggestions(standable(ex.grid))
     g = grade(sugg, House.two_rooms().landmarks)
     busy = rig.looks * look_gpu_s(len(rig.words))

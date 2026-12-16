@@ -14,7 +14,8 @@ import pytest
 
 from roplay.runtime.navigation import floor_watch as fw
 from roplay.runtime.navigation import speed_truth as st
-from roplay.runtime.navigation.landmarks import DENSE, ON_REQUEST, SPARSE, SPARSE_MIN_GAP_S, LookScheduler, looks_mode
+from roplay.runtime.navigation.landmarks import (DENSE, LOOK_GPU_SHARE_MAX, ON_REQUEST, SPARSE, LookScheduler, look_gpu_s,
+                                                 looks_mode, sparse_gap_s)
 from roplay.runtime.navigation.watch import ObstacleWatch, stopping_distance
 
 
@@ -148,8 +149,8 @@ def test_look_modes():
                 sc.took(p, t)
                 looks[name] += 1
     assert looks["dense"] >= 3  # the start, every 1.5 m, the turn
-    assert 1 <= looks["sparse"] < looks["dense"]  # the stop (and the turn, after SPARSE_MIN_GAP_S)
-    assert SPARSE_MIN_GAP_S > 0
+    assert 1 <= looks["sparse"] < looks["dense"]  # the stop (the turn comes within the gap)
+    assert look_gpu_s(11) / sparse_gap_s(11) == pytest.approx(LOOK_GPU_SHARE_MAX)  # the share cap by construction
 
 
 # --- the runbook's new stages on the fake --------------------------------------------------------------------------------

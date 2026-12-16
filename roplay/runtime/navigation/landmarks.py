@@ -290,8 +290,19 @@ LOOKS_ENV = "ROPLAY_NAV_LOOKS"
 LOOKS_DEFAULT = SPARSE  # twin 12-15 (results/nav_twin/landmarks_modes.json): sparse's recall within 1 landmark of dense
 STOP_M = 0.03  # m moved within STOP_S that still counts as standing (3 x the 1 cm SLAM scatter of a parked base)
 STOP_S = 0.5  # s standing before a sparse look is due (the explorer's replans and arrivals stop the base ~1 s+)
-SPARSE_MIN_GAP_S = 4.0  # s between two sparse looks at least (<= 0.25 Hz: a look's ~2.7 s of Thor GPU x 0.25 Hz ~ 0.6
-#                         share while it stands, ~0 while it drives straight)
+THOR_ENCODE_S, THOR_PER_WORD_S = 0.8, 0.1  # s of Thor GPU per look: the image encode, each word (detect.py's doc)
+LOOK_GPU_SHARE_MAX = 0.25  # the looks' GPU share at most (runbook L1's bar; nav3 dense measured ~0.43 in the twin)
+
+
+def look_gpu_s(words: int) -> float:
+    """Thor GPU seconds of one look for `words` text prompts."""
+    return THOR_ENCODE_S + THOR_PER_WORD_S * words
+
+
+def sparse_gap_s(words: int) -> float:
+    """The least time between two sparse looks: one look's GPU time / LOOK_GPU_SHARE_MAX, so the share stays under it
+    whatever the drive does (11 words: 1.9 s -> 7.6 s)."""
+    return look_gpu_s(words) / LOOK_GPU_SHARE_MAX
 
 
 def looks_mode(env=None) -> str:
@@ -304,12 +315,14 @@ def looks_mode(env=None) -> str:
 class LookScheduler:
     """When a look is due while driving. `dense` (nav3): every `every_m` driven or `turn` turned since the last look.
     `sparse`: when the base has stood still for STOP_S (a stop, an arrival, a replan) or turned `turn` since the last
-    look, at most one per SPARSE_MIN_GAP_S. `on_request`: never (only find's / the operator's `look_now`)."""
+    look, at most one per `gap_s` (sparse_gap_s: the GPU share cap). `on_request`: never (only find's / the operator's
+    `look_now`)."""
 
-    def __init__(self, every_m: float = LOOK_EVERY_M, turn: float = LOOK_TURN, mode: str = DENSE):
+    def __init__(self, every_m: float = LOOK_EVERY_M, turn: float = LOOK_TURN, mode: str = DENSE,
+                 gap_s: float = sparse_gap_s(len(LANDMARKS + ITEM_WORDS))):
         if mode not in LOOK_MODES:
             raise ValueError(f"look mode {mode!r}: one of {LOOK_MODES}")
-        self.every_m, self.turn, self.mode = every_m, turn, mode
+        self.every_m, self.turn, self.mode, self.gap_s = every_m, turn, mode, gap_s
         self.last: Optional[Pose] = None
         self.last_t = -math.inf
         self.path_m = 0.0
@@ -329,7 +342,7 @@ class LookScheduler:
         t = time.monotonic() if t is None else t
         if self.anchor is None or math.dist(self.anchor[1][:2], pose[:2]) > STOP_M:
             self.anchor = (t, pose)
-        if t - self.last_t < SPARSE_MIN_GAP_S:
+        if t - self.last_t < self.gap_s:
             return False
         standing = t - self.anchor[0] >= STOP_S and (self.last is None or self.path_m > STOP_M)
         turned = self.last is not None and abs(wrap(pose[2] - self.last[2])) >= self.turn
@@ -353,7 +366,7 @@ class LandmarkRig:
         self.place_of = place_of
         self.lmap = LandmarkMap(tuple(w for w in words if w in LANDMARKS))
         self.mode = looks_mode() if mode is None else mode
-        self.sched = LookScheduler(every_m, mode=self.mode)
+        self.sched = LookScheduler(every_m, mode=self.mode, gap_s=sparse_gap_s(len(self.words)))
         self.busy = threading.Event()
         self.ms: List[float] = []
         self.looks = 0
