@@ -777,6 +777,10 @@ def main_lowcap(a):
                                 "rate_bound_ticks": sum(w["rate_bound_ticks"] for w in ws),
                                 "servo_ticks": sum(w["servo_ticks"] for w in ws),
                                 "shoulder_shift_max_m": max(w["shoulder_shift_max_m"] for w in ws)}
+    if res[0].get("real_eye"):  # 12-16 (pp6-twinreal): what the robot's ball pipeline dropped
+        es = [s["real_eye"] for s in res]
+        tot = {k: sum(e[k] for e in es) for k in ("obs", "dropped", "flights", "flights_missed")}
+        summary["real_eye"] = {**tot, "drop_frac": round(tot["dropped"] / max(1, tot["obs"]), 4)}
     if res[0].get("view"):  # 12-13: the head stereo's view of each incoming flight, and the prediction error at contact
         import numpy as np
 
