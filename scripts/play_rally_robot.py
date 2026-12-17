@@ -969,7 +969,8 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
     from roplay.rally.robot_rig import build_rally, calibrate_table
 
     d = out_dir(stage)
-    rig = Rig(a.twin, arm=True, contact=contact, twin_cap=twin_cap, twin_posture=twin_posture,
+    # pp9: the twin's feeds follow --seed too (the twin was always seed 2: every seed fed the same balls)
+    rig = Rig(a.twin, arm=True, seed=getattr(a, "seed", 2), contact=contact, twin_cap=twin_cap, twin_posture=twin_posture,
               twin_stand=PLAY_STAND if twin_cap is not None else "rally_stand")
     calib = latest_calib(rig) if with_ball else None
     if table is not None:

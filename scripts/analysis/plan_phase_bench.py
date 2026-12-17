@@ -212,7 +212,7 @@ def main(argv=None) -> int:
                 cpu = (time.process_time() - c0) * 1e3
                 ph = {k: v * 1e3 for k, v in timer.job.items()}
                 ph["other"] = max(0.0, wall - sum(ph.values()))
-                rows.append({"kind": kind, "wall_ms": wall, "cpu_ms": cpu, "phases": ph})
+                rows.append({"kind": kind, "wall_ms": wall, "cpu_ms": cpu, "phases": ph, "outcome": _sig(res)[0]})
                 if rep == 0:
                     sigs.append(_sig(res))
             passes.append(rows)
@@ -245,6 +245,11 @@ def main(argv=None) -> int:
         for r in rows:
             by[r["kind"]].append(r["wall_ms"])
         out["by_kind"] = {k: {"n": len(v), "p50": pct(v, 50), "p90": pct(v, 90)} for k, v in by.items()}
+        # pp9: a job that ends with nothing (no plan, no re-aim) loses nothing when it is late; the budget is for the rest
+        by = defaultdict(list)
+        for r in rows:
+            by[r["outcome"]].append(r["wall_ms"])
+        out["by_outcome"] = {k: {"n": len(v), "p50": pct(v, 50), "p90": pct(v, 90)} for k, v in by.items()}
         return out
 
     res = {"stage": a.stage, "points": a.points, "seed": a.seed, "jobs": len(jobs), "procs": a.procs,
@@ -279,7 +284,8 @@ def main(argv=None) -> int:
         if not s:
             continue
         rows.append(f"{name}: {s['n']} jobs, wall p50/p90/p99 {s['wall_ms']['p50']}/{s['wall_ms']['p90']}/"
-                    f"{s['wall_ms']['p99']} ms, cpu p50 {s['cpu_ms_p50']} ms")
+                    f"{s['wall_ms']['p99']} ms, cpu p50 {s['cpu_ms_p50']} ms; by outcome "
+                    + ", ".join(f"{k} {v['n']}: p50/p90 {v['p50']}/{v['p90']}" for k, v in s["by_outcome"].items()))
         if "phase_ms" in s:
             rows.append("  phase            mean    p50    p90   slowest10%")
             for p in phases:
