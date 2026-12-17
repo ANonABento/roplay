@@ -1554,6 +1554,7 @@ PLAY_PASS = {
 }
 PLAY_STAND = "setup_stand"  # the twin plays where the setup puts the robot (venue: the scorecard's 0.764 m spot)
 RETURNS_FEEDS = 10  # R4's feeds (the twin base: ~57 % at 1.5 rad/s, link limit lifted; see the run's report)
+TWIN_FEED_SPEEDS = "4.0,5.5"  # twin hand feeds (pp9): m/s at the bat (the aim finds ~5.3-5.6: a gentle rally pace)
 SHADOW_SPEEDS, SHADOW_DX, SHADOW_SPREAD = "5.0,6.5", "-0.05,0.05", 0.10  # shadow feeds around the ready blade (pp9)
 SETTLED_RAD_S = 0.05  # every measured arm joint slower than this = the arm holds (the stop's end)
 STOP_RETRIES = 3  # 12-17 (pp9): shadow feeds after the 10th until the stop word lands mid-swing
@@ -1626,6 +1627,36 @@ def _speed_at(plog_npz, t_trig: float, win_s: float = 0.05) -> "float | None":
     v = np.abs(np.diff(m, axis=0)) / np.maximum(np.diff(t), 1e-6)[:, None]
     sel = (t[1:] >= t_trig - win_s) & (t[1:] <= t_trig)
     return round(float(v[sel].max()), 3) if sel.any() else None
+
+
+def twin_hand_feeds(a, tw, rally) -> dict:
+    """returns / rally --twin --twin-feed hand (12-17 pp9, the default): the twin's feeder as the morning's -- behind
+    the far end line, a gentle hand feed (--twin-feed-speeds at the bat) aimed around the ready blade (the robot's
+    forehand window where it stands), as the shadow's feeds. "table": the scorecard twin's (across the centre line,
+    5-6.5 m/s)."""
+    from roplay.rally.sim_launcher import aim
+
+    p, _ = rally.kin.fk(rally._q_rally_ready)
+    b = rally.table.to_table(p)
+    lo, hi = (float(v) for v in a.twin_feed_speeds.split(","))
+    dx = tuple(float(v) for v in a.shadow_dx.split(","))
+    z = float(b[2]) if a.shadow_z is None else a.shadow_z
+    rng = tw.rng
+
+    def target():
+        return np.array([b[0] + rng.uniform(*dx), b[1] + rng.uniform(-a.shadow_spread, a.shadow_spread), z])
+
+    shot0 = tw.human.shot_at
+
+    def shot_at(t, start=None):  # (a person's re-hit in a rally comes from where they met the return: theirs)
+        if start is not None:
+            return shot0(t, start=start)
+        return aim(t, rng, (lo, hi), prm=tw.human.prm) or shot0(t)
+
+    tw._rally_target = target
+    tw.human.shot_at = shot_at
+    return {"aim_xy": [round(float(b[0]), 3), round(float(b[1]), 3)], "dx": list(dx), "spread": a.shadow_spread,
+            "z": round(z, 3), "speeds": [lo, hi]}
 
 
 def shadow_feeds(a, rally):
@@ -1781,6 +1812,8 @@ def cmd_play(a) -> int:
         rally.tracker = vb
     if rig.twin_mode:
         rig.tw.rally_mode, rig.tw.rally_spread = mode != "shadow", P.TWIN_SPREAD_M
+        if mode != "shadow" and a.twin_feed == "hand":
+            cfg["twin_feed"] = twin_hand_feeds(a, rig.tw, rally)
     else:
         stdin().rally = rally  # a typed `stop` holds the arm
     plog = PointLog(rally, rig.arm, rally.tracker, d)
@@ -2353,6 +2386,10 @@ def main(argv=None) -> int:
                        help="required: the vendor's contact detection must read on at MEDIUM+; watch: only the trip watch "
                             "(as picks) -- the user's call after an R3 false trip")
         p.add_argument("--seed", type=int, default=2, help="twin seed / the shadow's software feeds")
+        p.add_argument("--twin-feed", choices=["hand", "table"], default="hand", help="--twin returns / rally: the "
+                       "feeder as the morning's (gentle hand feeds around the ready blade, from behind the far end line) "
+                       "or the scorecard twin's (across the centre line)")
+        p.add_argument("--twin-feed-speeds", default=TWIN_FEED_SPEEDS, help="--twin-feed hand: m/s at the bat (lo,hi)")
         p.add_argument("--build-only", action="store_true", help="build (or load) the swing library for this session's "
                        "table and the body it stands in now, then stop: nothing moves (run it right after `stance`)")
         p.add_argument("--shadow-aim", choices=["ready", "table"], default="ready", help="shadow: feeds around the ready "

@@ -144,6 +144,29 @@ def test_the_stop_point_counts_only_a_word_on_a_moving_arm():
     assert P.STOP_SAY_RAD_S > P.STOP_MOVING_RAD_S  # the twin's word comes when the line will count it
 
 
+def test_the_twin_feeder_feeds_by_hand_at_the_forehand_window():
+    """12-17: the twin's returns feeder aimed across the table's centre line (16 % returned at the 12-17 spot); --twin-feed
+    hand (default) aims gentle feeds from behind the far end line around the ready blade (twin: ~40 %)."""
+    from roplay.rally.geometry import TableFrame
+    from roplay.rally.sim_launcher import SimHuman
+
+    rng = np.random.default_rng(0)
+    human = SimHuman(rng)
+    tw = SimpleNamespace(rng=rng, human=human)
+    table = TableFrame.behind_end(standoff=0.79, y=0.30)
+    blade_base = table.to_base(np.array([-1.59, 0.09, 0.14]))
+    rally = SimpleNamespace(kin=SimpleNamespace(fk=lambda q: (blade_base, np.eye(3))), table=table, _q_rally_ready={})
+    a = SimpleNamespace(twin_feed_speeds=P.TWIN_FEED_SPEEDS, shadow_dx=P.SHADOW_DX, shadow_spread=P.SHADOW_SPREAD,
+                        shadow_z=None)
+    info = P.twin_hand_feeds(a, tw, rally)
+    assert info["aim_xy"] == pytest.approx([-1.59, 0.09], abs=1e-3)
+    for _ in range(5):
+        t = tw._rally_target()
+        assert abs(t[0] + 1.59) <= 0.05 + 1e-9 and abs(t[1] - 0.09) <= P.SHADOW_SPREAD + 1e-9
+        s = tw.human.shot_at(t)
+        assert s.start[0] > 1.37 and np.linalg.norm(s.vel) <= 6.5  # from behind the far end line, gently
+
+
 def test_the_swing_library_key_follows_the_body():
     """12-17: play_rally_robot's rally (robot_rig.build_rally) left the body out of the swing library's cache key: a
     library built in another torso posture was loaded whenever the table and the ready pose matched."""

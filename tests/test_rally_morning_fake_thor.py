@@ -167,4 +167,6 @@ def test_the_morning_runs_through_the_robot_branch(tmp_path, monkeypatch):
     SL = sh["lines"]
     for k in ("speed", "table", "scene_mask", "contact_detection", "trip_watch", "planner_compiled", "no_faults"):
         assert SL[k]["ok"], (k, SL)
-    assert len(sh["points"]) == 2 and SL["min_table_distance_m"]["ok"], sh["points"]
+    # nobody types the stop word here: the stage offers its STOP_RETRIES extra feeds for it (12-17 pp9), then ends
+    assert len(sh["points"]) == 2 + P.STOP_RETRIES and not SL["stop: word mid-swing"]["ok"], sh["points"]
+    assert SL["min_table_distance_m"]["ok"], SL
