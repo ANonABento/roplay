@@ -3,7 +3,7 @@
     eng = engine()                      # None: the numpy path (no torch / no CUDA / ROPLAY_WATCH_GPU=0)
     pts = eng.find_source(watch, source, data, joints, blade_table, blade_R, stamp, joints_window)
 
-ROPLAY_WATCH_GPU: auto (default: CUDA when torch sees one, else numpy) | 0 (numpy) | 1 (CUDA; numpy with a note if
+ROPLAY_WATCH_GPU: auto (CUDA when torch sees one, else numpy) | 0 (numpy; the default, DEFAULT_MODE) | 1 (CUDA; numpy with a note if
 there is none) | torch-cpu (this path on the CPU: tests and equivalence checks on a machine without CUDA).
 
 What runs where, per frame (pp7, 12-16: the Thor's watch was ~1 core across three processes, the target <= 0.1 core
@@ -64,8 +64,12 @@ def _say(msg: str) -> None:
     print(f"[watch_gpu] {msg}", file=sys.stderr, flush=True)
 
 
+DEFAULT_MODE = "0"  # 12-16 robot: the GPU path read a false person in 54 % of the empty-scene frames (numpy: 0.2 %,
+#                    same spot, minutes apart); off until that is found -- "auto" turns it back on
+
+
 def mode() -> str:
-    return os.environ.get(ENV, "auto").strip().lower() or "auto"
+    return os.environ.get(ENV, DEFAULT_MODE).strip().lower() or DEFAULT_MODE
 
 
 def engine() -> Optional["TorchWatch"]:
