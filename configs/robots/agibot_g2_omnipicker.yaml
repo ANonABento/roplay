@@ -404,3 +404,4 @@ rally:
   serve_timeout_s: 10.0
   drift_check_pos_m: 0.02             # v4: head depth at ~2 m can't see 5 mm; ArUco would
   drift_check_angle_deg: 1.0
+  drift_check_side_m: 0.06            # pp9 (check_held): slide along the end line; 2x the ~3 cm worst repeat on a still robot (12-17)

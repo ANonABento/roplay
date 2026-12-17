@@ -42,13 +42,15 @@ def test_check_held_passes_the_robots_stationary_pair_that_check_drift_failed():
     r = check_held(a, b, cfg)
     assert r.ok, r.detail
     assert r.centre_m > 0.02 and r.end_m < 0.02 and r.height_m < 0.01
+    assert 0.02 < r.side_m <= cfg.drift_check_side_m  # its 3.3 cm slide (one side edge seen) is inside the side limit
 
 
 @pytest.mark.parametrize("move,ok", [
     ([0.05, 0, 0], False), ([-0.05, 0, 0], False), ([0.03, 0, 0], False),  # along the table: the end line moved
     ([0, 0, 0.03], False),  # the top 3 cm higher
     ([0.01, 0, 0], True),  # 1 cm: inside the repeat
-    ([0, 0.05, 0], True),  # sideways along the end line: the end face the paddle works behind is where it was
+    ([0, 0.05, 0], True),  # sideways 5 cm: inside the 6 cm side limit (still-robot repeat ~3 cm)
+    ([0, 0.10, 0], False),  # sideways 10 cm: a side edge toward a zone, the bounce zones moved
 ])
 def test_check_held_catches_a_real_move_of_the_near_end_or_the_top(move, ok):
     cfg = load_rally()

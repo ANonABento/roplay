@@ -690,8 +690,8 @@ def held_reference(sess: dict, joints: dict) -> "tuple[np.ndarray | None, str]":
 
 def held_line(sp: Path, fit, joints: dict) -> "tuple[dict, object]":
     """session_held (12-17, pp9): has the table moved where it matters since the setup? This stage's fit against
-    held_reference with table_cal.check_held (the near end line and the top's height at the near corners, the tilt and
-    the turn: the drift limits). The corner mean (the old rule) is printed beside it."""
+    held_reference with table_cal.check_held (the near end line and the top's height at the near corners, the slide
+    along the end line, the tilt and the turn: the drift limits). The corner mean (the old rule) is printed beside it."""
     from roplay.rally.config import load_rally
     from roplay.rally.table_cal import check_drift, check_held
     from roplay.rally.table_setup import load_session, session_table
@@ -703,10 +703,10 @@ def held_line(sp: Path, fit, joints: dict) -> "tuple[dict, object]":
     dr = check_held(ref, fit.corners, cfg)
     old = check_drift(ref, fit.corners, cfg)
     val = (f"{sp.name} vs {what}: near end {dr.end_m * 100:.1f} cm, top {dr.height_m * 100:.1f} cm, tilt "
-           f"{dr.tilt_deg:.2f} deg, turn {dr.yaw_deg:.2f} deg (side {dr.side_m * 100:.1f} cm, corner mean "
+           f"{dr.tilt_deg:.2f} deg, turn {dr.yaw_deg:.2f} deg, side {dr.side_m * 100:.1f} cm (corner mean "
            f"{old.shift_m * 100:.1f} cm: not limited)")
     return line(val, f"the table where the setup found it: near end and top <= {cfg.drift_check_pos_m * 100:.0f} cm, "
-                     f"<= {cfg.drift_check_angle_deg:.0f} deg", dr.ok), dr
+                     f"side <= {cfg.drift_check_side_m * 100:.0f} cm, <= {cfg.drift_check_angle_deg:.0f} deg", dr.ok), dr
 
 
 # --- 1a: paddle mount check (no motion) ---------------------------------------------------------------
