@@ -565,6 +565,74 @@ covers the pick (eyes, rehearsal, outcomes), so each milestone names its own ext
 
 M6 can move earlier if the user wants the new words on screen first. It has no dependency on M3-M5.
 
+### M0 as built (2026-12-16, branch `processes-m0`)
+
+**What exists.** `roplay/processes/`: `process.py` (the 3.1 interface: `Process`, `Budget`, `Event`), `manager.py`
+(`ProcessManager`), `adapters.py` (one `observe_*` per wrapped thing), `__init__.py` (`observe_session`, the switch).
+`roplay/runtime/g2/voice/run.py` calls `observe_session(table, scenario)` once per session (cleanup, social,
+ping_pong), before `_close_on_exit`, so the session's close also closes the manager. Tests: `tests/test_processes_m0.py`.
+
+**How the manager stays out of the way.**
+
+| rule | how |
+|---|---|
+| a hook never waits | `began` / `note` / `ended` append one tuple to a deque: no lock, no logging, no object built. Measured on the Mac: 1.0 us per began + ended pair; the wrappers add 1.6 us per gesture, 2.9 us per rally point, 6.7 us per nav job, 0.24 us per other rally call |
+| nothing on a 100 Hz path | the glance tick, the idle poll, a gesture's or a point's stream are not wrapped. Their progress is read from their own logs and counters (lane `results`, idle `log` / `breaths`, rally `points` / `score`) by the writer thread |
+| no stop path touched | `GestureRunner.stop`, `NavTools.stop`, the reflexes, the gate, the dead-man are not wrapped. A stop reaches the thing as before; the manager sees its effect at the thing's end |
+| the writer | thread "processes", nice 10 on Linux, every 0.5 s: drains the deque, builds the receipts, reads status lines (attribute reads only, no lock a mover holds), logs `[voice] process start / event / status / end ...` and a one-line session summary at close |
+| failure | every adapter, the manager and `observe_session` catch their own errors and log them; the session starts and runs without the manager |
+
+**What is wrapped, and where it is seen** (all from outside: no line changed in `roplay/rally/` or the nav files).
+
+| process | kind | parts (recorded only) | one run is | start / end seen at |
+|---|---|---|---|---|
+| glance | watch | - | the sight lane's life | attach / after `SightLive.stop` |
+| gesture | control | torso, head, l_arm, r_arm | one played gesture | around `GestureRunner.play` (instance attribute), on the runner's thread |
+| idle | control (yields) | torso, head | the idle layer's life | attach / after `IdleLayer.close` |
+| nav | control | base | one job (go_to, follow, find, come_back, pass_me, go_around; brain or console link) | around the job's `run`, on the job's thread (`NavTools._start` wrapped on the instance) |
+| rally | control | r_arm | one `play_point` / `play_rally` call | around `brain.tb.call` for those two names (outside `RallyLive.call`) |
+| senses | watch | - | a `SenseLane`'s life | attach / after `SenseLane.close` |
+
+**Changed from the plan.**
+
+- The M0 row above listed pre-rehearsal, ready plans and the eyes worker. They are not wrapped yet (the brief for
+  this build named the six above instead). Each would be a ~30-line adapter of the same kind.
+- The pose watcher / senses lane is not live in any session (2b). Its adapter exists and is tested; `observe_session`
+  picks up a `session.senses` once one is built. The rally's robot-day `WatchProc` runs outside a brain session
+  (`play_rally_robot.py`), so it has no manager to report to.
+- Ownership is recorded, not enforced: the snapshot carries `parts` (who holds each) and `overlaps` (e.g.
+  `"head: gesture over idle (it yields)"`). The one-mover lock, `HeadOwner` and the body lane still decide.
+- No poll thread at 10 Hz as in 3.2. The writer runs at 2 Hz and only logs; wake events (M3) will need the faster loop.
+- `manager.start` / `manager.stop` exist for processes the manager starts itself. No live caller in M0;
+  `stop` on an observed process is refused ("observed only (M0): its own code stops it").
+- Budget: declared per adapter and logged at start. Measured CPU per run (its threads' `/proc/self/task/<tid>/stat`)
+  is logged at the end on Linux only, so the Thor will give the first real numbers.
+
+**Off switch.** `$ROPLAY_PROCESSES=0`. Default **on**: the tests show the same outputs with it on and off for every
+adapter, the prompt and the decider's messages are byte-identical in a live twin social session, and nav stop latency
+is unchanged (below). The cost is a log line per start / end and one extra thread at nice 10.
+
+**Results.**
+
+| check | off | on |
+|---|---|---|
+| `tests/test_processes_m0.py` (16 tests: interface, manager, each adapter on vs off, social prompts byte-identical) | | 16 passed |
+| nav stop bench (`nav_stop_bench.drive_then_stop`, twin, ceiling, 2 x 10 runs each, interleaved) | stopped 20/20; transcript-to-brake median 3.0 / 0.6 ms, max 5.6 / 13.2 ms | stopped 20/20; median 1.8 / 0.4 ms, max 14.5 / 5.5 ms; manager saw 20 "stopped" |
+| rally point, twin (`test_rally_same_with_the_manager_on_and_off`) | same receipt, same score | same; one "rally" run with the point's receipt |
+| scorecard `m0_98e85a4` vs `deployed_b9e6104` (l1, l2, agree, quick; `results/scorecard/diff_deployed_vs_m0.md`) | | merge rule passes: no kind worse or better beyond noise, no flips. Wall times ~2x (look_s, rehearse_s) from Mac load (other sessions' sweeps + a quick_test beside it); the pick path does not import `roplay.processes` |
+| existing suites for what is wrapped (rally_live, nav_session incl. the stop-within-bar test, social_session, charctl_m0, social_glance, head_owner) + M0 tests | | 97 passed |
+| `scripts/quick_test.sh --pre-deploy` (changed files) | | 300 passed, 4 failed under that load: 3 x `test_a1` twin-vs-rehearsal and the `test_real_g2` "check is cheap" timing (8 ms vs a 1 ms bar). Rerun: 3 of 4 pass, the 4th passes alone; the same 4 pass on the base commit. None imports the changed code |
+
+**For M1+.**
+
+- M1 can read `manager.lines()` straight into the state block; the status lines are already <= 80 chars.
+- The idle breath, the glance and gestures overlap on head / torso all the time by design. Part locks (M4) need the
+  "yields" idea as data, not as an exception.
+- A nav job's end line is still said by `NavTools` itself (decision 5 moves it through the brain: M3).
+- The writer's 2 Hz is enough for logs; wake turns (M3) want events within ~0.1 s, so the hook should also set an
+  Event the loop waits on (still no lock).
+- `RallyLive` keeps the point loop on the brain thread; as a process (M4) it needs its own thread.
+
 ---
 
 ## 7. Open questions for the user
