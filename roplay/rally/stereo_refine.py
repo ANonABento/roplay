@@ -25,6 +25,7 @@ ORB_FEATURES = 3000
 RANSAC_PX = 3.0
 GAP_CLIP_PX = 30.0  # a match this far off is a wrong one: its pull is capped in the fit
 MIN_MATCHES = 200
+MIN_DEPTH_POINTS = 30  # matches with a metric depth for the baseline (a median ratio: 30 already pins it to ~1 %)
 
 
 def _grey(img) -> np.ndarray:
@@ -111,6 +112,62 @@ def refine_right_mount(calib: Dict, ul: np.ndarray, ur: np.ndarray) -> Tuple[Dic
     after = registration(out, ul, ur)
     rep = {"before": before, "after": after, "refined": True, "right_rot_mrad": [round(float(v) * 1e3, 2) for v in rot]}
     out["registration"] = rep
+    return out, rep
+
+
+def metric_depths(calib: Dict, ul: np.ndarray, T_left_base: np.ndarray, pts_base: np.ndarray,
+                  max_px: float = 2.0) -> np.ndarray:
+    """Each left pixel's depth (left camera z, m) from an independent metric sensor's points (base frame, e.g. the head
+    depth camera): the nearest of the points projected into the left image within max_px; NaN where none."""
+    from scipy.spatial import cKDTree
+
+    rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+    q = (np.linalg.inv(T_left_base) @ np.c_[pts_base, np.ones(len(pts_base))].T).T[:, :3]
+    q = q[q[:, 2] > 0.2]
+    if len(q) == 0 or len(ul) == 0:
+        return np.full(len(ul), np.nan)
+    uv = rig.left.project(q)
+    d, i = cKDTree(uv).query(ul, distance_upper_bound=max_px)
+    out = np.full(len(ul), np.nan)
+    k = np.isfinite(d)
+    out[k] = q[i[k], 2]
+    return out
+
+
+def fit_baseline(calib: Dict, ul: np.ndarray, ur: np.ndarray, z_true: np.ndarray) -> Tuple[Dict, Dict]:
+    """The stereo's metric scale from points of known depth: measured disparity = f b / z + f theta, b the effective
+    baseline, theta the right camera's yaw (a disparity offset). Applied: b alone (median of disparity x depth / f; the
+    free b + theta fit is reported, it needs depths spread widely), the right mount moved along the left-right line.
+    12-17 table top (head depth fit): stereo depth / true 0.592 near half, 0.626 far half -> b ~9.7-10.2 cm against the
+    TF's 6.04."""
+    rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+    k = np.isfinite(z_true) & (z_true > 0.3)
+    if k.sum() < MIN_DEPTH_POINTS:
+        return calib, {"scaled": False, "why": f"{int(k.sum())} points of known depth < {MIN_DEPTH_POINTS}"}
+    ul, ur, z = ul[k], ur[k], z_true[k]
+    dl, dr = _rays(rig.left, ul), _rays(rig.right, ur)
+    # disparity along the baseline, in the left camera's normalised x (rays turned into the left frame)
+    drl = dr @ rig.T_lr[:3, :3].T
+    meas = rig.left.fx * (dl[:, 0] / dl[:, 2] - drl[:, 0] / drl[:, 2])
+    A = np.c_[rig.left.fx / z, np.full(len(z), rig.left.fx)]
+    free = np.linalg.lstsq(A, meas, rcond=None)[0]  # with the yaw: ill-conditioned unless the depths spread widely
+    rng = np.random.default_rng(0)
+    draws = [rng.choice(len(z), len(z)) for _ in range(200)]
+    # applied: the baseline alone (the yaw stays the TF's / the registration's): a robust ratio fit
+    sol = np.array([float(np.median(meas * z / rig.left.fx)), 0.0])
+    bs = np.array([[float(np.median(meas[i] * z[i] / rig.left.fx)), 0.0] for i in draws])
+    b0 = rig.baseline
+    out = copy.deepcopy(calib)
+    mL = calib["extrinsics"]["kHeadLeftStereoToHeadLink3"]
+    mR = calib["extrinsics"][RIGHT_KEY]
+    tl, tr = np.array(mL["t"], float), np.array(mR["t"], float)
+    out["extrinsics"] = dict(calib["extrinsics"], **{RIGHT_KEY: {"t": (tl + (tr - tl) * sol[0] / b0).tolist(), "q_xyzw": mR["q_xyzw"]}})
+    out.setdefault("extrinsics_tf", calib.get("extrinsics_tf", calib["extrinsics"]))
+    rep = {"scaled": True, "points": int(len(z)), "baseline_tf_cm": round(b0 * 100, 2), "baseline_cm": round(float(sol[0]) * 100, 2),
+           "baseline_cm_95": [round(float(np.percentile(bs[:, 0], 2.5)) * 100, 2), round(float(np.percentile(bs[:, 0], 97.5)) * 100, 2)],
+           "resid_px_p50": round(float(np.median(np.abs(meas - A @ sol))), 2),
+           "free_fit": {"baseline_cm": round(float(free[0]) * 100, 2), "yaw_mrad": round(float(free[1]) * 1e3, 2)}}
+    out["scale"] = rep
     return out, rep
 
 
