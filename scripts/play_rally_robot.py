@@ -549,9 +549,7 @@ def cmd_setup(a) -> int:
     d = out_dir("setup")
     rig = Rig(a.twin, arm=False, twin_posture=twin_body(a))
     if a.twin:
-        rig.tw.table = ts.TableFrame.behind_end(standoff=a.twin_standoff, y=a.twin_y, base_z=rig.tw.table.t[2],
-                                                yaw=np.radians(a.twin_yaw_deg))
-        rig.sensors.r = type(rig.sensors.r)(rig.tw.table, rig.sensors.joints())  # the moved robot's scene
+        place_twin(rig, a)
     else:
         ask("SETUP: the head turns left, centre, right and to its play pose (no arm motion). Console page open?", a.yes)
     prof = load_profile("agibot_g2_omnipicker")
@@ -574,10 +572,11 @@ def cmd_setup(a) -> int:
     def wait(dt):
         rig.wait(dt)
 
-    # 12-17 (pp8): the view, spot and reach are judged in the body the robot plays in. The twin's later stages command
-    # the stance posture (None: the stance); the robot's don't, so there it's the measured body ({})
-    # 12-17 (pp9): the rehearsal's twin in the real robot's body (--twin-body real) is judged as the robot is
-    play_body = None if (a.twin and twin_body(a) is None) else {}
+    # 12-17 (pp8): the view, spot and reach are judged in the body the robot plays in.
+    # 12-17 (pp9): that is the stance on the robot too (None): `stance` commands the session's torso posture (and, for a
+    # session judged in the stance, its head: stance_target) before shadow / returns / rally, as the twin's stages do.
+    # pp8 judged the robot's in its measured (setup) body ({}): there the arm reached 1 zone where the stance reaches 3
+    play_body = None
     nudged = None
     if getattr(a, "nudge", False):  # pp6 (12-16, opt-in): drive the last cm into the spot first (roplay.rally.table_nudge)
         nudged = setup_nudge(a, rig, lambda: ts.run_setup(
@@ -592,7 +591,27 @@ def cmd_setup(a) -> int:
     lines = {"table_found": line(res.fit_detail, "a table fit from the head depth looks", res.table is not None)}
     if res.table is not None:
         head_to({HEAD_NAMES[0]: res.head[HEAD_NAMES[0]], HEAD_NAMES[2]: res.head[HEAD_NAMES[2]]})
-        ts.write_session(d / "session_cal.json", res, extra={"twin": bool(a.twin)})
+        # 12-17 (pp9): the reference the later stages check the table against -- the same fit they make (calibrate_table)
+        # from the head pose they find it at (setup leaves it here). The 3-look table and a play-pose fit disagree by
+        # ~2 cm / ~1 deg on a robot that didn't move (the head depth's angle differs by head pose), which failed every
+        # stance's drift check; like with like, a stationary robot repeats ~1 cm
+        from roplay.rally.robot_rig import calibrate_table
+
+        ref, ref_fits = calibrate_table(rig.sensors, wait=rig.wait)
+        held_ref = fit_json(ref, ref_fits, rig.sensors.joints()) if ref is not None else None
+        ts.write_session(d / "session_cal.json", res, extra={"twin": bool(a.twin), "held_ref": held_ref})
+        if ref is not None:
+            from roplay.rally.config import load_rally
+            from roplay.rally.table_cal import check_held
+
+            hb = check_held(res.corners_base, ref.corners, load_rally())
+            lines["held_ref"] = line(f"play-pose fit vs the 3-look table: near end {hb.end_m * 100:.1f} cm, top "
+                                     f"{hb.height_m * 100:.1f} cm, side {hb.side_m * 100:.1f} cm, centre {hb.centre_m * 100:.1f}"
+                                     f" cm, {max(hb.tilt_deg, hb.yaw_deg):.2f} deg; sides seen {ref.sides_seen}",
+                                     "a fit at the play head pose (the later stages' drift reference)", True)
+        else:
+            lines["held_ref"] = line("no fit at the play head pose: the later stages compare with the 3-look table",
+                                     "a fit at the play head pose (the later stages' drift reference)", False)
         lines["placement"] = line(f"pose {({k: round(v, 3) for k, v in res.pose.items()})}, move {({k: round(v, 3) for k, v in res.move.items()})}",
                                   f"within {ts.PLACE_TOL_M * 100:.0f} cm / {ts.PLACE_TOL_DEG:.0f} deg of the spot", res.placement_ok)
         lines["table_height"] = line(f"{res.table_h:.3f} m (crouch {res.crouch_dz * 100:+.1f} cm), net {res.net_h}",
@@ -705,6 +724,68 @@ def twin_rehearsal(a) -> bool:
     """The twin placed like the robot (--twin-standoff given): it then reads the setup's session as the robot does and
     starts each motion stage in the session's stance (as after `stance`), instead of its own pre-stance fit."""
     return twin_place(a) is not None
+
+
+def place_twin(rig: "Rig", a) -> None:
+    """--twin: the twin robot where it was wheeled (--twin-standoff / -y / -yaw-deg), the table moved by
+    --twin-table-move (m along its length, + = away; stance only: a table bumped after the setup), and the head depth
+    rendered --twin-head-bias-deg off the --twin-head-bias-joint read (a head error the model doesn't know)."""
+    from roplay.rally.geometry import TableFrame
+
+    move = float(getattr(a, "twin_table_move", 0.0) or 0.0)
+    rig.tw.table = TableFrame.behind_end(standoff=a.twin_standoff + move, y=a.twin_y, base_z=rig.tw.table.t[2],
+                                         yaw=np.radians(a.twin_yaw_deg))
+    rig.sensors.r = type(rig.sensors.r)(rig.tw.table, rig.sensors.joints())  # the moved robot's scene
+    bias = float(getattr(a, "twin_head_bias_deg", 0.0) or 0.0)
+    if bias:
+        j = {"yaw": HEAD_NAMES[0], "roll": HEAD_NAMES[1], "pitch": HEAD_NAMES[2]}[getattr(a, "twin_head_bias_joint", "roll")]
+        rig.sensors.head_bias = {j: np.radians(bias)}
+
+
+def fit_json(fit, fits, joints) -> dict:
+    """A table calibration for the run dir / session (12-17, pp9): the fused fit, every look's own fit, the joints."""
+    from roplay.rally.table_setup import fit_record
+
+    return {**(fit_record(fit) or {"corners_base": None}), "looks": [fit_record(f) for f in fits],
+            "head": {n: round(float(joints[n]), 4) for n in HEAD_NAMES if n in joints},
+            "joints": {k: round(float(v), 5) for k, v in joints.items()}}
+
+
+HELD_HEAD_TOL_RAD = 0.02  # head and torso within this of the setup's reference fit's pose: like with like
+
+
+def held_reference(sess: dict, joints: dict) -> "tuple[np.ndarray | None, str]":
+    """(corners, what they are) to check this stage's fit against: the setup's own fit at the play head pose
+    (session held_ref, 12-17 pp9) when the head and the torso are where it was made, else the session's 3-look table."""
+    ref = sess.get("held_ref")
+    if ref and ref.get("corners_base"):
+        rj = ref.get("joints", {})
+        pose = {**{k: v for k, v in rj.items() if "_body_" in k}, **ref.get("head", {})}
+        if all(abs(joints.get(n, 1e9) - v) <= HELD_HEAD_TOL_RAD for n, v in pose.items()):
+            return np.array(ref["corners_base"], float), "the setup's fit at this head pose"
+        return None, "the setup's 3-look table (head or torso not where the setup's play-pose fit was made)"
+    return None, "the setup's 3-look table" + ("" if ref else " (an older session: no play-pose fit; re-run setup)")
+
+
+def held_line(sp: Path, fit, joints: dict) -> "tuple[dict, object]":
+    """session_held (12-17, pp9): has the table moved where it matters since the setup? This stage's fit against
+    held_reference with table_cal.check_held (the near end line and the top's height at the near corners, the slide
+    along the end line, the tilt and the turn: the drift limits). The corner mean (the old rule) is printed beside it."""
+    from roplay.rally.config import load_rally
+    from roplay.rally.table_cal import check_drift, check_held
+    from roplay.rally.table_setup import load_session, session_table
+
+    cfg = load_rally()
+    ref, what = held_reference(load_session(sp) or {}, joints)
+    if ref is None:
+        ref = table_corners_base(session_table(sp))
+    dr = check_held(ref, fit.corners, cfg)
+    old = check_drift(ref, fit.corners, cfg)
+    val = (f"{sp.name} vs {what}: near end {dr.end_m * 100:.1f} cm, top {dr.height_m * 100:.1f} cm, tilt "
+           f"{dr.tilt_deg:.2f} deg, turn {dr.yaw_deg:.2f} deg, side {dr.side_m * 100:.1f} cm (corner mean "
+           f"{old.shift_m * 100:.1f} cm: not limited)")
+    return line(val, f"the table where the setup found it: near end and top <= {cfg.drift_check_pos_m * 100:.0f} cm, "
+                     f"side <= {cfg.drift_check_side_m * 100:.0f} cm, <= {cfg.drift_check_angle_deg:.0f} deg", dr.ok), dr
 
 
 # --- 1a: paddle mount check (no motion) ---------------------------------------------------------------
@@ -1077,16 +1158,13 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
             return d, rig, None, None, None, lines, None
         table = fit.table
     sp = session_path(getattr(a, "session", None)) if fit is not None else None
+    if fit is not None:
+        (d / "table_fit.json").write_text(json.dumps(fit_json(fit, fits, rig.sensors.joints()), indent=1))
     if sp is not None:  # 12-13: the setup's calibration in place of this stage's own fit; this fit checks it held
-        from roplay.rally.config import load_rally
-        from roplay.rally.table_cal import check_drift
         from roplay.rally.table_setup import session_table
 
         table = session_table(sp)
-        cs = table_corners_base(table)
-        dr = check_drift(cs, fit.corners, load_rally())
-        lines["session_held"] = line(f"{sp.name}: moved {dr.shift_m * 100:.1f} cm / {max(dr.tilt_deg, dr.yaw_deg):.2f} deg",
-                                     "the table where the setup found it (drift rule)", dr.ok)
+        lines["session_held"], dr = held_line(sp, fit, rig.sensors.joints())
         if not dr.ok:
             return d, rig, None, None, None, lines, None
     if fit is not None:
@@ -1372,44 +1450,47 @@ def stance_target(prof, session) -> dict:
     sess = load_session(session) if session else None
     if sess:
         q.update({k: float(v) for k, v in sess.get("posture", {}).items()})
-        # 12-17 (pp9): the head the setup picked FOR the stance body (view_body "stance") is the play head: the
-        # posture's own head pitch (-0.36, a level head) over it left the contact window out of both images (twin, the
-        # 12-17 spot: contact_0-2 and our end blind after `stance`). A head picked for another body isn't used here
-        if sess.get("view_body") == "stance" and sess.get("head"):
-            q.update({k: float(v) for k, v in sess["head"].items()})
+        if sess.get("view_body") == "stance" and sess.get("head"):  # 12-17 (pp9): the head the setup picked for this
+            q.update({k: float(v) for k, v in sess["head"].items()})  # body (else its view judged a camera not used)
     return q
 
 
 def cmd_stance(a) -> int:
     """Torso, left arm and head to the stance at the NEAR cap (0.3 rad/s) through the motion gate and the dead-man;
     RealG2 with its torso mode on (torso=True). Before the torso moves, the paddle (right arm as it stands) is checked
-    against the table along the whole move: every sampled pose's closest corner >= the glide routes' 14 cm."""
+    against the table along the whole move: every sampled pose's closest corner >= the glide routes' 14 cm.
+    12-17 (pp9): with --session, the table check first (session_held: this stage's fit from the setup's play head pose
+    vs the setup's own fit there, table_cal.check_held); the fit and its looks are saved as table_fit.json."""
     from roplay.embodiment.profile import load_profile
     from roplay.rally.geometry import paddle_corners, table_distance
     from roplay.rally.robot_rig import calibrate_table
 
     d = out_dir("stance")
     prof = load_profile("agibot_g2_omnipicker")
-    if not a.twin and ask("STANCE: the torso crouches, the left arm folds, the head pitches (0.3 rad/s). Console page "
+    if not a.twin and ask("STANCE: the head goes to the setup's play pose (if it moved) for the table check, then the "
+                          "torso crouches, the left arm folds, the head pitches (0.3 rad/s). Console page "
                           "open, nobody within 1.5 m?", a.yes) == "q":
         return 1
-    rig = Rig(a.twin, arm=True, torso=True, twin_place=twin_place(a), twin_posture=twin_body(a))
+    rig = Rig(a.twin, arm=True, torso=True, twin_posture=twin_body(a))
+    if a.twin:
+        place_twin(rig, a)
     sp = session_path(a.session)
     target = stance_target(prof, sp)
+    if sp is not None:  # 12-17 (pp9): the check's fit from the head pose the setup's reference fit was made at
+        from roplay.rally.table_setup import load_session
+
+        ref = (load_session(sp) or {}).get("held_ref") or {}
+        now = rig.sensors.joints()
+        if ref.get("head") and any(abs(now[n] - v) > HELD_HEAD_TOL_RAD for n, v in ref["head"].items()):
+            head_mover(rig)(dict(ref["head"]))  # the head only, at the vendor head speed (gate + dead-man on the robot)
+            rig.wait(0.3)
     fit, fits = calibrate_table(rig.sensors, wait=rig.wait)
     lines = table_lines(fit, fits)
+    (d / "table_fit.json").write_text(json.dumps(fit_json(fit, fits, rig.sensors.joints()), indent=1))
     if fit is None:
         return report(d, lines, {})
     if sp is not None:  # the session's table must still be where the setup found it: the play stages use it as is
-        from roplay.rally.config import load_rally
-        from roplay.rally.table_cal import check_drift
-        from roplay.rally.table_setup import session_table
-
-        st = session_table(sp)
-        cs = table_corners_base(st)
-        dr = check_drift(cs, fit.corners, load_rally())
-        lines["session_held"] = line(f"{sp.name}: moved {dr.shift_m * 100:.1f} cm / {max(dr.tilt_deg, dr.yaw_deg):.2f} deg",
-                                     "the table where the setup found it (drift rule)", dr.ok)
+        lines["session_held"], dr = held_line(sp, fit, rig.sensors.joints())
         if not dr.ok:
             return report(d, lines, {"target": target})
     j0 = rig.sensors.joints()
@@ -2142,6 +2223,19 @@ def add_twin_place(p) -> None:
                    "posture or the real robot's pre-stance body (REAL_BODY_1217)")
 
 
+def _twin_place_args(p) -> None:
+    p.add_argument("--twin-standoff", type=float, default=0.95, help="--twin: where the twin robot was wheeled (m behind the end line)")
+    p.add_argument("--twin-y", type=float, default=0.05, help="--twin: m left of the centre line")
+    p.add_argument("--twin-yaw-deg", type=float, default=-8.0, help="--twin: turned (deg, + = left)")
+    p.add_argument("--twin-head-bias-deg", type=float, default=0.0, help="--twin: the head depth rendered this far "
+                   "off the head joint read (a head kinematic / mount error the model doesn't know). A 1 deg roll "
+                   "gives 12-17 robot 1's signature: near end ~0.5 cm, tilt ~1 deg, corner mean 2-3 cm between head poses")
+    p.add_argument("--twin-head-bias-joint", choices=["roll", "pitch", "yaw"], default="roll",
+                   help="--twin: the head joint --twin-head-bias-deg is on")
+    p.add_argument("--twin-body", choices=["twin", "real"], default="twin", help="--twin: the twin's default "
+                   "posture or the real robot's pre-stance body (REAL_BODY_1217)")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -2150,11 +2244,7 @@ def main(argv=None) -> int:
         if name in ("glide", "zone"):
             p.add_argument("--session", default=None, help="the setup's session file (or 'latest') in place of this stage's own table fit (that fit then checks it held)")
         if name == "setup":
-            p.add_argument("--twin-standoff", type=float, default=0.95, help="--twin: where the twin robot was wheeled (m behind the end line)")
-            p.add_argument("--twin-y", type=float, default=0.05, help="--twin: m left of the centre line")
-            p.add_argument("--twin-yaw-deg", type=float, default=-8.0, help="--twin: turned (deg, + = left)")
-            p.add_argument("--twin-body", choices=["twin", "real"], default="twin", help="--twin: the twin's default "
-                           "posture or the real robot's pre-stance body (REAL_BODY_1217)")
+            _twin_place_args(p)
             p.add_argument("--nudge", action="store_true", help="(pp6, opt-in) drive the last few cm / deg into the spot "
                            "itself: measure, nudge, re-measure (roplay.rally.table_nudge; refuses past 10 cm / 5 deg)")
             p.add_argument("--nudge-rounds", type=int, default=3, help="--nudge: nudges at most")
@@ -2177,9 +2267,11 @@ def main(argv=None) -> int:
 
     p = sub.add_parser("stance")  # 12-14: the twin base's body posture, before R3
     p.add_argument("--session", default=None, help="the setup's session file or 'latest' (its posture for the table height)")
-    add_twin_place(p)
     p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
     p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
+    _twin_place_args(p)
+    p.add_argument("--twin-table-move", type=float, default=0.0, help="--twin: the table moved this far since the setup "
+                   "(m along its length, + = away from the robot)")
 
     for name in ("shadow", "returns", "rally"):  # 12-14: R3-R5 at speed (the real path)
         p = sub.add_parser(name)

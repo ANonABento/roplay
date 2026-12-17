@@ -27,7 +27,7 @@ def test_every_stage_after_setup_takes_the_rehearsal_placement():
         orig = getattr(P, cmds[argv[0]])
         setattr(P, cmds[argv[0]], grab)
         try:
-            P.main(argv + ["--twin-standoff", "0.793", "--twin-y", "0.30", "--twin-body", "real"])
+            P.main(argv + ["--twin-standoff", "0.793", "--twin-y", "0.30", "--twin-yaw-deg", "0", "--twin-body", "real"])
         finally:
             setattr(P, cmds[argv[0]], orig)
         assert P.twin_place(ap_args) == pytest.approx((0.793, 0.30, 0.0)), argv
