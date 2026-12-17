@@ -102,11 +102,18 @@ class StereoRenderer:
         return out
 
 
-# 12-17 (pp9): the real head stereo's per-sighting noise (12-16 / 12-17 replays, residuals of incoming flights against a
-# smooth per-axis quadratic): disparity ~0.7-1.9 px, ~6-12 px across the viewing ray (blurred centroids, stamp jitter).
-# The rendered twin is cleaner; RenderedStereo(real_noise=True) / ROPLAY_TWIN_REAL_NOISE=1 adds this to its sightings.
-REAL_NOISE_D_PX = 1.3
-REAL_NOISE_LAT_PX = 9.0
+# 12-17 (pp9): the real head stereo's per-sighting noise, in the REAL camera's pixels (robot 1: fx 1014 px, baseline
+# 6.04 cm). The rendered twin is cleaner; RenderedStereo(real_noise=True) / ROPLAY_TWIN_REAL_NOISE=1 adds this to its
+# sightings. pp9-stamp re-measure (12-16 / 12-17 replays): residuals of incoming flights against a smooth per-segment
+# reference WITH a free acceleration (drag / spin absorbed; the old gravity-only reference counted that model error as
+# noise), dof-corrected, split along / across the viewing ray with the rig's own geometry (the old numbers also used a
+# 10.27 cm baseline). 12-17 (the larger, kept): disparity 1.6 px, 5.6 px across the ray per axis; 12-16: 0.6 / 3.2 px.
+# Was 1.3 / 9.0 px in the twin's own pixels: in metres, depth noise +34 %, lateral -33 %. The frame stamps are not a
+# source (constant-rate to 0.2 ms).
+REAL_NOISE_D_PX = 1.6
+REAL_NOISE_LAT_PX = 5.6
+REAL_NOISE_F_PX = 1014.0  # the real camera these pixels are in
+REAL_NOISE_B_M = 0.0604
 
 
 class RenderedStereo:
@@ -170,7 +177,7 @@ class RenderedStereo:
         p = T[:3, :3].T @ (np.asarray(o.pos_table_m) - T[:3, 3])
         rng_m = float(np.linalg.norm(p))
         e = p / rng_m
-        f, B = self.rig.left.fx, self.rig.baseline
+        f, B = REAL_NOISE_F_PX, REAL_NOISE_B_M  # the real camera's metres, whatever the twin rig's lens
         n = self.noise_rng.normal(size=3)
         lat = n - (n @ e) * e
         d = lat * rng_m / f * REAL_NOISE_LAT_PX + e * self.noise_rng.normal() * p[2] * rng_m / (f * B) * REAL_NOISE_D_PX
