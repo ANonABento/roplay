@@ -102,3 +102,14 @@ def test_no_track_a_right_candidate_is_moved_along_its_own_motion_once_the_gap_i
     tr._pair([], [br0], None)
     tr._stamp = t1
     assert tr._pair([bl], [br], None) is None
+
+
+def test_a_known_zero_gap_turns_it_all_off():
+    """The twin (stereo_sim) renders both views from one state: sync_s=0.0 keeps the pre-pp9 pairing (no slack)."""
+    rig, tr = _tracker(sync_s=0.0)
+    t0, _, br0, p0 = _frame(rig, 0)
+    t1, bl, br, p1 = _frame(rig, 1)
+    tr.last, tr._prev_r, tr._stamp = (t0, p0, V), (t0, br0.u, br0.v), t1
+    assert tr._right_motion(p1) is None and tr._pair([bl], [br], p1) is None
+    tr._learn_sync(bl, br, p1, t1)
+    assert tr.sync_s == 0.0
