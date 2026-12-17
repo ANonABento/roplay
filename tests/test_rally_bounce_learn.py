@@ -78,3 +78,24 @@ def test_the_tracker_wrapper_corrects_the_height_and_writes_the_restitution_when
     raw = [o.pos_table_m[2] for o in obs if o.stamp_s > obs[-1].stamp_s - 0.7]
     assert np.allclose(np.array(raw) - np.array(last), lb.learner.dz(), atol=0.01)
     assert prm.table_e0 < 0.98 and lb.learner.report()["e0_measured"] >= 3
+
+
+def test_ballcheck_and_the_bounce_residual_never_double_count():
+    """A 3 cm stereo-vs-table error. The ballcheck's correction moves the tracker's own frame (ball_check.shifted, in
+    Rig.stereo), so the bounce learner sees sightings already corrected: with the ballcheck's full 3 cm it learns ~0
+    (net ~3 cm); with a ballcheck that caught only 2 cm it adds the rest (net ~3 cm); each bounded on its own
+    (ballcheck +-5 cm, bounces +-3 cm)."""
+    from roplay.rally import ball_check as bc
+
+    T = np.eye(4)
+    T[:3, 3] = [-1.9, 0.3, 0.6]
+    flights = _flights(0.98, 0.03, n=8)
+    for caught in (0.03, 0.02):
+        Tb = bc.shifted(T, caught)  # the tracker's frame after the ballcheck
+        L = BounceLearner()
+        for t, p in flights:
+            p_cam = np.linalg.inv(T) @ np.append(p, 1.0)  # what the camera saw (the error included)
+            L.feed(t, (Tb @ p_cam)[:3])
+        net = caught + L.dz()
+        assert abs(net - 0.03) < 0.01, (caught, L.dz())
+    assert bc.MAX_DZ_M == 0.05 and DZ_MAX_M == 0.03
