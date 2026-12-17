@@ -268,7 +268,9 @@ def test_the_tracker_process_gives_what_the_tracker_gives_in_process(frames):
     from roplay.rally.stereo_sim import EXTRINSICS, SIM_K
 
     f, head, e = frames
-    calib = {"intrinsics": {"left": SIM_K, "right": SIM_K}, "extrinsics": json.loads(EXTRINSICS.read_text())}
+    # the twin's rendered frames: its calib says so, else from_calib applies the robot's stored yaw (pp9-bounce)
+    calib = {"intrinsics": {"left": SIM_K, "right": SIM_K}, "extrinsics": json.loads(EXTRINSICS.read_text()),
+             "source": "twin"}
     tp = SP.TrackerProc({"calib": calib, "T_head": head.tolist(), "source": "roplay.rally.sense_procs:frame_list_stereo",
                          "source_kw": {"frames_npz": str(f), "dt": 0.15}}, _now())
     tp.start()
