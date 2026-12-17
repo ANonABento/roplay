@@ -195,6 +195,25 @@ def test_a_cut_off_body_is_a_person_only_if_the_lidar_sees_a_persons_height():
     assert te.people_seen(hung, (), uv=uv, lidar=_lidar_column(2.0, 1.7)) == []
 
 
+def test_a_person_seen_again_right_at_the_coast_limit_gets_no_made_up_speed():
+    """Hidden exactly COAST_S (a crosser in front: the drive pitch's low view hides the user behind them), then seen
+    10 cm off: the speed comes from the 0.5 s they were unseen, not from the ~1 ms left after the coast's hold."""
+    from roplay.runtime.navigation.follow import COAST_S
+    from roplay.runtime.navigation.person_tracker import PersonTracker
+
+    tr = PersonTracker(use_lidar=False)
+    assert tr.start(0.0, [(2.0, 0.0)], (2.0, 0.0))
+    t = 0.0
+    for k in range(1, 6):  # walking +y at 0.4 m/s
+        t = 0.1 * k
+        tr.update(t, (0, 0, 0), [(2.0, 0.04 * k)])
+    t_back = t + COAST_S + 1e-9  # (float time: just past the coast limit)
+    o = tr.update(t_back, (0, 0, 0), [(2.0, 0.3)])
+    assert o.seen and math.hypot(tr.track.vx, tr.track.vy) < 2.0, (tr.track.vx, tr.track.vy)
+    o = tr.update(t_back + 0.1, (0, 0, 0), [(2.0, 0.32)])
+    assert o.seen and math.dist(o.xy, (2.0, 0.32)) < 0.2
+
+
 # --- the Thor's read-only check, on the twin --------------------------------------------------------------------------
 def test_the_robot_person_view_stage_runs_on_twin_sensors(monkeypatch):
     """scripts/nav_robot.py person-view (the read-only check to run on the Thor before any motion) on a stub rig over
