@@ -676,6 +676,7 @@ def _build_brain(args, prof, face, ending=None):
             respond = BrainVoice(table.brain)
             respond.job_items = table.item_words  # a stop / item word reaches a job with no reply attached too
             respond.hear_as = table.hear_items  # "The canon." -> "The can." (a misheard name of a seen thing)
+            _observe(table, "cleanup")
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "social":  # checkpoint 1.5: chat, sight, gestures, no table (roplay.social.session_live)
@@ -702,6 +703,7 @@ def _build_brain(args, prof, face, ending=None):
                  + ("see" if table.seeing is not None else "text only"))
             respond = BrainVoice(table.brain)
             respond.job_items = table.item_words
+            _observe(table, "social")
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
@@ -719,6 +721,7 @@ def _build_brain(args, prof, face, ending=None):
             table.models = session_models(args)  # into its session record (ping_pong/*_live_*.json)
             step("arm", None, f"{args.arm} arm up")
             respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
+            _observe(table, "ping_pong")
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         else:
@@ -796,6 +799,17 @@ def _session(hold: Optional[str] = None):
         ending.on_signals(system)
         _SESSION = system, ending
     return _SESSION
+
+
+def _observe(table, scenario: str) -> None:
+    """The session's process manager (roplay.processes, M0: observe only; $ROPLAY_PROCESSES=0 turns it off). Before
+    _close_on_exit: the session's close then also closes the manager."""
+    try:
+        from roplay.processes import observe_session
+
+        observe_session(table, scenario)
+    except Exception:  # noqa: BLE001 -- the manager never stops a session starting
+        logging.getLogger("roplay.voice").exception("[voice] process manager not attached")
 
 
 def _close_on_exit(table, respond, ending) -> None:
