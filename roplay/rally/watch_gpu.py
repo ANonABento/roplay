@@ -339,7 +339,9 @@ class TorchWatch:
         flat = torch.where(inb, flat, torch.zeros_like(flat))
         on = ok & inb & B.grid[flat]
         hit = torch.zeros(ws.n + 1, dtype=torch.bool, device=self.dev)
-        hit[torch.where(on, pi, torch.full_like(pi, ws.n))] = True  # misses go to the spare slot
+        # misses go to the spare slot; index_fill_ takes the value as a scalar argument (an index_put_ of `True` makes a
+        # CPU tensor and copies it: refused during graph capture on torch 2.14, the Thor's)
+        hit.index_fill_(0, torch.where(on, pi, torch.full_like(pi, ws.n)), True)
         ws.keep &= ~hit[:ws.n]
 
     # --- stage C: the kept points' 5 cm cells ------------------------------------------------------------------------

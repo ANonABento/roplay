@@ -205,7 +205,9 @@ def main(argv=None) -> int:
             for s in watch.latest:
                 watch.latest[s] = (-np.inf, [])
             per[k] = replay(timed, frames, paddle=paddle)
-        out = {"backend": backend, "warm_s": round(warm_s, 2), "learn_s": round(learn_s, 2), "mask": why,
+        eng = watch._engine()
+        out = {"backend": backend, "backend_after": watch.backend,  # a GPU error mid-run -> numpy (see stderr)
+               "overflow_reruns": getattr(eng, "overflows", None), "warm_s": round(warm_s, 2), "learn_s": round(learn_s, 2), "mask": why,
                "wall_ms_p50_p90_p99": {s: _pct(v) for s, v in timed.ms.items()},
                "cpu_ms_p50_p90_p99": {s: _pct(v) for s, v in timed.cpu.items()},
                "false_person_frac": {k: round(r.false_person_frac(NEAR_M), 4) for k, r in per.items()},
