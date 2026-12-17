@@ -112,7 +112,9 @@ class RenderedStereo:
         self.rig = rig or sim_rig()
         T = twin.head_pose_table()
         self.renderer = StereoRenderer(twin.scene, self.rig, T, person)
-        self.tracker = StereoTracker(self.rig, T, scale=scale, transport_s=transport_s, detector=detector, refine=refine)
+        # sync_s=0.0: both views are rendered from one simulation state (StereoRenderer.render) -- no exposure gap to learn
+        self.tracker = StereoTracker(self.rig, T, scale=scale, transport_s=transport_s, detector=detector, refine=refine,
+                                     sync_s=0.0)
         self.period, self.quality = 1.0 / rate_hz, quality
         self.rng = np.random.default_rng(seed)
         self.next_capture: Optional[float] = None
