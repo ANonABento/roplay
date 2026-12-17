@@ -1146,7 +1146,8 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
     rig = Rig(a.twin, arm=True, seed=getattr(a, "seed", 2), contact=contact, twin_cap=twin_cap, twin_posture=twin_posture,
               twin_stand=PLAY_STAND if twin_cap is not None else "rally_stand", twin_place=twin_place(a))
     calib = latest_calib(rig) if with_ball else None
-    sp0 = session_path(getattr(a, "session", None))
+    # (the twin at its venue stand -- no --twin-standoff -- reads no session: its table is its own)
+    sp0 = session_path(getattr(a, "session", None)) if not rig.twin_mode or twin_place(a) is not None else None
     if table is None and in_stance(rig.sensors.joints(), sp0):
         # 12-17 (pp9): in the stance the head can't see the near edge, and a fit there takes the view's cut across the
         # top for the end line (twin, 12-17 spot: 24 cm into the table, both sides "seen", 31 edge points) -- the
