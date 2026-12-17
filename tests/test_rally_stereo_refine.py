@@ -45,3 +45,36 @@ def test_a_turned_right_mount_is_measured_and_refined_back():
     assert fixed["extrinsics_tf"] == off["extrinsics"]  # the TF's mounts kept beside the refined ones
     few, rep2 = sr.refine_right_mount(off, ul[:50], ur[:50])
     assert few is off and not rep2["refined"]
+
+
+def test_the_baseline_is_measured_against_known_depths():
+    """The TF says 6 cm; images made with a 10 cm baseline: points of known depth (the head depth camera's) give 10."""
+    truth = _calib()
+    m = truth["extrinsics"]
+    tl, tr = np.array(m["kHeadLeftStereoToHeadLink3"]["t"]), np.array(m[sr.RIGHT_KEY]["t"])
+    wide = copy.deepcopy(truth)
+    wide["extrinsics"] = dict(m, **{sr.RIGHT_KEY: {"t": (tl + (tr - tl) * 0.10 / np.linalg.norm(tr - tl)).tolist(),
+                                                   "q_xyzw": m[sr.RIGHT_KEY]["q_xyzw"]}})
+    rig_w = StereoRig.from_robot(wide["intrinsics"], wide["extrinsics"])
+    rng = np.random.default_rng(2)
+    P = np.c_[rng.uniform(-1.5, 1.5, 1200), rng.uniform(-1.0, 1.0, 1200), rng.uniform(0.8, 4.0, 1200)]
+    ul = rig_w.left.project(P)
+    ur = rig_w.right.project((np.linalg.inv(rig_w.T_lr) @ np.c_[P, np.ones(len(P))].T).T[:, :3])
+    k = (ul[:, 0] > 0) & (ul[:, 0] < 1920) & (ur[:, 0] > 0) & (ur[:, 0] < 1920) & (ul[:, 1] > 0) & (ul[:, 1] < 1536)
+    fixed, rep = sr.fit_baseline(truth, ul[k], ur[k] + rng.normal(0, 0.3, (k.sum(), 2)), P[k, 2])
+    assert rep["scaled"] and abs(rep["baseline_cm"] - 10.0) < 0.2 and abs(rep["baseline_tf_cm"] - 6.04) < 0.05
+    assert abs(StereoRig.from_robot(fixed["intrinsics"], fixed["extrinsics"]).baseline - 0.10) < 0.002
+    # metric_depths: a depth sensor's points (here: the true points, given in a base frame = the left camera's)
+    T_left = np.eye(4)
+    z = sr.metric_depths(truth, ul[k][:50], T_left, P[k][:50])
+    assert np.nanmax(np.abs(z - P[k][:50, 2])) < 1e-6
+    _, few = sr.fit_baseline(truth, ul[:10], ur[:10], P[:10, 2])
+    assert not few["scaled"]
+    # a narrow depth band with a yawed right camera: a baseline and a yaw explain it alike -> refused
+    band = k & (P[:, 2] > 1.8) & (P[:, 2] < 2.1)
+    yawed = (np.linalg.inv(rig_w.T_lr) @ np.c_[P, np.ones(len(P))].T).T[:, :3]
+    c, s_ = np.cos(0.024), np.sin(0.024)
+    yawed = yawed @ np.array([[c, 0, -s_], [0, 1, 0], [s_, 0, c]]).T  # the right camera turned 24 mrad about its y
+    ur_y = StereoRig.from_robot(truth["intrinsics"], truth["extrinsics"]).right.project(yawed)
+    same, amb = sr.fit_baseline(truth, ul[band], ur_y[band], P[band, 2])
+    assert not amb["scaled"] and "ambiguous" in amb["why"] and same is truth

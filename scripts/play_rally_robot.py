@@ -460,6 +460,16 @@ def cmd_check(a) -> int:
             cam = g.Camera([g.CameraType.kHeadStereoLeft, g.CameraType.kHeadStereoRight])
             ul, ur = sr.matches(sr.grab_pairs(cam, g))
             calib, reg = sr.refine_right_mount(calib, ul, ur)
+            # the metric scale against the head depth camera (an independent sensor): 12-17 the stereo read 0.6x
+            from roplay.rally.head_depth import _robot, head_depth_points
+            from roplay.rally.stereo import StereoRig as _SR
+
+            hd = rig.sensors.head_depth()
+            if hd is not None:
+                joints = rig.sensors.joints()
+                T_left = _robot().geo.link_pose("head_link3", joints) @ _SR.from_robot(calib["intrinsics"], calib["extrinsics"]).left.T_head
+                z = sr.metric_depths(calib, ul, T_left, head_depth_points(hd[1], joints))
+                calib, reg["scale"] = sr.fit_baseline(calib, ul, ur, z)
         except Exception as e:  # noqa: BLE001 -- the TF mounts stay; the line fails and says why
             reg = {"before": {"gap_px_p50": None}, "why": f"{type(e).__name__}: {e}"}
     (d / "stereo_calib.json").write_text(json.dumps(calib, indent=1))
@@ -472,8 +482,14 @@ def cmd_check(a) -> int:
             {"before": reg["before"], "after": reg.get("after"), "right_rot_mrad": reg.get("right_rot_mrad"),
              "why": reg.get("why")}, f"still scene's left / right rays within {STEREO_GAP_PX} px (median)",
             after["gap_px_p50"] is not None and after["gap_px_p50"] <= STEREO_GAP_PX)
-    b = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"]).baseline
-    lines["stereo_baseline"] = line(f"{b * 100:.1f} cm", "5.5-6.5 cm", 0.055 < b < 0.065)
+        sc = reg.get("scale") or {"scaled": False, "why": "no head depth frame"}
+        # an ambiguous measurement (baseline vs yaw, narrow depths) passes only if its held baseline backs the TF's
+        tf_ok = sc.get("held_baseline_cm") is not None and \
+            abs(sc["held_baseline_cm"] - sc["baseline_tf_cm"]) <= sr.SCALE_AGREE_M * 100
+        lines["stereo_scale"] = line(sc, "the stereo's baseline measured against the head depth camera's depths (or, "
+                                         "if ambiguous, its held fit within 1 cm of the TF's)", bool(sc.get("scaled")) or tf_ok)
+    b = StereoRig.from_robot(calib["intrinsics"], calib.get("extrinsics_tf", calib["extrinsics"])).baseline
+    lines["stereo_baseline"] = line(f"{b * 100:.1f} cm (TF)", "5.5-6.5 cm", 0.055 < b < 0.065)
     r = rig.sensors.head_depth()
     valid = float((r[1] > 0).mean()) if r is not None else 0.0
     lines["head_depth"] = line(f"{valid:.0%} valid pixels", ">= 60%", valid >= 0.6)
