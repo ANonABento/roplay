@@ -655,8 +655,10 @@ class StereoTracker:
         track rules): None = when CUDA is there and ROPLAY_TRACK_GPU isn't 0; only for the colour "ball" rule with
         lazy_right, no detector, no refine (else the CPU path); JPEG pairs only (RGB arrays: the CPU path); False: the
         CPU path; an object with GpuColour.frame (stereo_gpu.CpuPoints: the reference) is used as it is.
-        sync_s (pp9): the right view's exposure minus the left's (s), when known; None: 0 to start, uncertain, and
-        learned from the sightings either way (SYNC_*)."""
+        sync_s (pp9): None (the robot's free-running head stereo): the right view's exposure minus the left's, learned
+        from the sightings, 0 and uncertain to start, and each right candidate moved back by it (SYNC_*); a number: the
+        views are exposed this far apart, known -- 0.0 (the twin, roplay.rally.stereo_sim, renders both views from one
+        simulation state) turns all of it off: no compensation, no slack, no learning, the pre-pp9 pairing."""
         self.head_at = head_at
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
@@ -672,6 +674,7 @@ class StereoTracker:
         self._frame_dt = 1.0 / 30.0  # the camera's frame interval, measured from the stamps (_streak_ok)
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
         self.sync_s = 0.0 if sync_s is None else float(sync_s)
+        self._sync_on = sync_s is None or float(sync_s) != 0.0
         # the gap's least squares (decayed): sum x y, sum x^2, sightings (x: right blob's speed across the epipolar line,
         # px/s; y: its offset from the line, px); a given sync_s counts as SYNC_N0 x 10 sightings at 1000 px/s
         n0 = 0.0 if sync_s is None else 10 * SYNC_N0
@@ -767,6 +770,8 @@ class StereoTracker:
         """With a track and its last right blob recent (the last sighting's, or a later failed frame's closest one):
         (its u, v, k, uk): a right candidate b is moved by -k (b - prev) to the left view's exposure time, with
         +- uk |b - prev| slack in the ray gap. None: no motion known."""
+        if not self._sync_on:
+            return None
         prev = self._prev_r
         if self._soft_r is not None and (prev is None or self._soft_r[0] > prev[0]) and self._soft_r[0] < self._stamp:
             prev = self._soft_r
@@ -793,7 +798,7 @@ class StereoTracker:
         """No track: a right candidate's own motion from the nearest like-sized right candidate of the previous frame, as
         _right_motion's tuple; None if there's none or the gap isn't known to differ from 0 (12-16: ~0 ms -- linking
         only added false pairs)."""
-        if abs(self.sync_s) < self.sync_unc_s():
+        if not self._sync_on or abs(self.sync_s) < self.sync_unc_s():
             return None
         t0, bs = prev
         best, bd = None, SYNC_LINK_PX
@@ -824,7 +829,7 @@ class StereoTracker:
     def _learn_sync(self, bl: Blob, br: Blob, p: np.ndarray, stamp: float) -> None:
         """A tracked sighting's raw right blob against the left blob's epipolar curve: offset = speed across x gap."""
         prev = self._prev_r
-        if prev is None or not 0.0 < stamp - prev[0] <= SYNC_MAX_DT or not p[2] > 0.2:
+        if not self._sync_on or prev is None or not 0.0 < stamp - prev[0] <= SYNC_MAX_DT or not p[2] > 0.2:
             return
         o, n = self._epi_offset(bl, br, p)
         x = float((br.u - prev[1]) * n[0] + (br.v - prev[2]) * n[1])
