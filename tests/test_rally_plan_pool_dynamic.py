@@ -1,8 +1,8 @@
-"""pp9: the planner pool's exact solves without the batch barrier (plan_pool._exacts_dynamic), "push" (the worker hands
-out each rank) and "pull" (the processes take ranks off a shared counter).
+"""pp9: the planner pool's exact solves without the batch barrier (plan_pool._exacts_dynamic, "push": the worker hands
+the next rank to whichever process is free).
 
-The processes are stand-in threads on real pipes running plan_pool's own pull loop (each solve sleeps a per-rank delay,
-so later ranks often finish first; any other op is echoed), so the dispatch logic is tested without the planner:
+The processes are stand-in threads on real pipes (each solve sleeps a per-rank delay, so later ranks often finish
+first; any other op is echoed), so the dispatch logic is tested without the planner:
 results come back in rank order, a caller that stops early leaves nothing stale on the pipes, a call between two yields
 keeps the later results, and a process's error is raised at its rank.
 """
@@ -33,15 +33,13 @@ class _Kit:
         return ex, {"solved": 1}
 
 
-def _server(conn, kit, shared):
+def _server(conn, kit):
     while True:
         msg = conn.recv()
         if msg is None:
             break
         op, args = msg
-        if op == "exacts_pull":
-            plan_pool._pull(conn, kit, shared, *args)
-        elif op == "exact":
+        if op == "exact":
             try:
                 conn.send(("ok", kit.exact(*args)))
             except RuntimeError as e:
@@ -53,11 +51,10 @@ def _server(conn, kit, shared):
 def _pool(procs, delays, fail_rank=None):
     pool = PlanPool.__new__(PlanPool)
     pool._conns, pool._threads = [], []
-    pool._shared = (mp.Value("q", 0, lock=False), mp.Value("q", 0))
     kit = _Kit(delays, fail_rank)
     for _ in range(procs):
         a, b = mp.Pipe()
-        t = threading.Thread(target=_server, args=(b, kit, pool._shared), daemon=True)
+        t = threading.Thread(target=_server, args=(b, kit), daemon=True)
         t.start()
         pool._conns.append(a)
         pool._threads.append(t)
@@ -79,10 +76,9 @@ def _top(n):
     return [SimpleNamespace(rank=k, ci=k % 4) for k in range(n)], cands
 
 
-@pytest.fixture(autouse=True, params=["push", "pull"])
-def _mode(request, monkeypatch):
-    monkeypatch.setattr(plan_pool, "POOL_MODE", request.param)
-    return request.param
+@pytest.fixture(autouse=True)
+def _push(monkeypatch):
+    monkeypatch.setattr(plan_pool, "POOL_MODE", "push")
 
 
 def test_results_in_rank_order_with_later_ranks_finishing_first():

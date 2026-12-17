@@ -55,8 +55,42 @@ SCOPE = os.environ.get("ROPLAY_LOOP_RT_SCOPE", "process").strip().lower()
 # holds it; more only takes cores from the planner / sensor children
 CONTROL_CORES = int(os.environ.get("ROPLAY_LOOP_CORES", "1"))
 
+# pp9 (12-17): the planner pool's processes off the cores every other user process is pinned to. On the Thor the
+# vendor perfguard pins user processes to 11-13 (~160 vendor processes, 70-80 % busy); a planner woken there runs at
+# nice 5 beside nice-0 vendor work. The budget stage (3 planners, loop rt, 30 s windows): plan p90 64.2 / 64.2 / 65.1 /
+# 67.4 / 64.6 / 67.2 ms on all the rest cores -> 54.7 / 56.7 ms on 4-7 (tracker p90 10-12 ms, watch p90 18 -> 22 ms:
+# inside their bars). $ROPLAY_PLAN_CORES: "auto" (default: the rest minus cpu_budget.default_cpus(), the perfguard's
+# pin, if at least PLAN_CORES_MIN cores; else all of the rest), "all" (the pp7 state) or a cpu list ("4-7", inside the
+# rest). $ROPLAY_PLAN_EXCLUSIVE=1: every other child off the planners' cores (53.9 / 53.5 ms, watch p90 24-27 ms: not
+# the default)
+PLAN_CORES_ENV, PLAN_EXCLUSIVE_ENV = "ROPLAY_PLAN_CORES", "ROPLAY_PLAN_EXCLUSIVE"
+PLAN_CORES_MIN = 2
+
 _STATE: Dict[str, Any] = {}
 _LOCK = threading.Lock()
+_PLANNERS: Set[int] = set()
+
+
+def register_planners(pids: Iterable[int]) -> None:
+    """The planner pool's process ids (plan_pool.PlanPool registers its own): $ROPLAY_PLAN_CORES applies to them."""
+    _PLANNERS.update(int(p) for p in pids)
+
+
+def plan_cores(rest: Iterable[int], pinned: Optional[Set[int]] = None,
+               setting: Optional[str] = None) -> Optional[Set[int]]:
+    """The planner processes' cores out of `rest` ($ROPLAY_PLAN_CORES, see PLAN_CORES_ENV), or None: all of rest.
+    pinned: the perfguard's default pin (cpu_budget.default_cpus())."""
+    from roplay.rally.cpu_budget import parse_cpus
+
+    rest = set(rest)
+    v = (os.environ.get(PLAN_CORES_ENV, "auto") if setting is None else setting).strip().lower()
+    if v in ("all", "off", "0"):
+        return None
+    if v in ("", "auto"):
+        got = rest - set(pinned or ())
+        return got if len(got) >= PLAN_CORES_MIN and got != rest else None
+    got = parse_cpus(v) & rest
+    return got or None
 
 
 def policy() -> str:
@@ -185,8 +219,10 @@ def isolate(children: Iterable[int] = (), sample_s: float = SAMPLE_S, enable: Op
         ctrl = set(pick_control_cores(cpus, busy, min(CONTROL_CORES, len(cpus) - 1)))
         rest = set(cpus) - ctrl
         scope = SCOPE if SCOPE in ("process", "thread") else "process"
+        from roplay.rally.cpu_budget import default_cpus
+
         _STATE.update(ctrl=ctrl, rest=rest, cpus=set(cpus), tid=threading.get_native_id(), pid=os.getpid(),
-                      extra=set(int(c) for c in children), scope=scope)
+                      extra=set(int(c) for c in children), scope=scope, pinned=default_cpus())
         info.update(control_core=sorted(ctrl), rest=sorted(rest), scope=scope,
                     busy_pct={c: round(100 * v) for c, v in sorted(busy.items())}, child_nice=CHILD_NICE)
         info.update(_apply())
@@ -209,11 +245,21 @@ def _apply() -> Dict[str, Any]:
     for t in _tids(os.getpid()):
         if t != me and _set(t, others, None):
             moved += 1
+    plan = plan_cores(rest, _STATE.get("pinned"))
+    excl = plan is not None and os.environ.get(PLAN_EXCLUSIVE_ENV, "0") == "1" and bool(set(rest) - plan)
     for pid in set(_children(os.getpid())) | _STATE.get("extra", set()):
         kids += 1
+        cores = rest
+        if plan is not None and pid in _PLANNERS:
+            cores = plan
+        elif excl:
+            cores = set(rest) - plan
         for t in _tids(pid):
-            _set(t, rest, CHILD_NICE)
-    return {"threads_moved": moved, "children": kids}
+            _set(t, cores, CHILD_NICE)
+    out = {"threads_moved": moved, "children": kids}
+    if plan is not None:
+        out.update(plan_cores=sorted(plan), plan_exclusive=excl)
+    return out
 
 
 def active() -> bool:
@@ -247,7 +293,7 @@ def release() -> None:
             for pid in _children(os.getpid()):
                 for t in _tids(pid):
                     _set(t, cpus, None)
-            for k in ("ctrl", "rest", "cpus", "tid", "pid", "extra", "info", "scope"):
+            for k in ("ctrl", "rest", "cpus", "tid", "pid", "extra", "info", "scope", "pinned"):
                 _STATE.pop(k, None)
         g = _STATE.pop("gc", None)
         if g:
