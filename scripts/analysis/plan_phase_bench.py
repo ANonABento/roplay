@@ -26,7 +26,8 @@ Phases (the functions each one times):
 Usage (Mac / desktop / Thor):
     OMP_NUM_THREADS=1 python scripts/analysis/plan_phase_bench.py --reps 3 --out bench.json [--sig-out sig.json]
     ... --sig-ref sig.json     # the same jobs' outcomes against an earlier run's (plans identical?)
-    ... --procs 2              # the planner pool (plan_pool) at 2 processes: job wall time only
+    ... --procs 2              # the planner pool (plan_pool) at 2 processes: the worker thread's side
+                               # (POOL_PHASES: waiting for the screen / an exact / the checks, its own build, ...)
 """
 
 from __future__ import annotations
@@ -118,6 +119,34 @@ def instrument(timer: PhaseTimer, rally) -> None:
     timer.wrap(rp, "_correct", "reaim")
 
 
+POOL_PHASES = ("pool_screen", "pool_exact_wait", "pool_check", "build", "check", "reach", "reaim", "other")
+
+
+def instrument_pool(timer: PhaseTimer) -> None:
+    """pp9: the job's time with the planner pool, from the worker thread's side: waiting for the processes' screen
+    (pool_screen: send + compute + merge), for an exact result (pool_exact_wait: _collect / _take, blocking), for check_plan's
+    samples (pool_check), and the worker's own build / check sampling / reach / re-aim."""
+    import roplay.rally.rally_play as rp
+    import roplay.rally.swing as sw
+    from roplay.rally import lowcap
+    from roplay.rally.plan_pool import PlanPool
+
+    timer.wrap(PlanPool, "options", "pool_screen")
+    timer.wrap(PlanPool, "_collect", "pool_exact_wait")
+    timer.wrap(PlanPool, "_take", "pool_exact_wait")
+    timer.wrap(PlanPool, "check_samples", "pool_check")
+    timer.wrap(lowcap.LowCapStroke, "_build", "build")
+    timer.wrap(sw, "check_plan", "check")
+    timer.wrap(lowcap, "check_plan", "check")
+    timer.wrap(lowcap, "plan_reach", "reach")
+    timer.wrap(rp, "_correct", "reaim")
+
+
+def _bits(x, y) -> bool:
+    """Two job outcomes (plan_pool_check._sig) equal bit for bit."""
+    return x[0] == y[0] and all(np.array_equal(np.asarray(u), np.asarray(v)) for u, v in zip(x[1:], y[1:]))
+
+
 def pct(v, q):
     return round(float(np.percentile(v, q)), 2) if len(v) else None
 
@@ -130,7 +159,7 @@ def main(argv=None) -> int:
     ap.add_argument("--seed", type=int, default=2)
     ap.add_argument("--reps", type=int, default=3, help="passes over the jobs (the first is cold)")
     ap.add_argument("--procs", type=int, default=0, help="planner pool processes (0: the planner in this thread, with "
-                    "the per-phase timer; > 0: job wall time only)")
+                    "the per-phase timer; > 0: the pool's phases, POOL_PHASES)")
     ap.add_argument("--out", default=None)
     ap.add_argument("--sig-out", default=None, help="write every job's outcome (plan / re-aim / none and its numbers)")
     ap.add_argument("--sig-ref", default=None, help="compare every job's outcome with this --sig-out file")
@@ -158,6 +187,9 @@ def main(argv=None) -> int:
     timer = PhaseTimer()
     if pool is None:
         instrument(timer, rally)
+    else:
+        instrument_pool(timer)
+    phases = PHASES if pool is None else POOL_PHASES
     passes = []
     sigs = []
     prof, notes = None, {}
@@ -201,15 +233,14 @@ def main(argv=None) -> int:
         w = [r["wall_ms"] for r in rows]
         out = {"n": len(rows), "wall_ms": {"p50": pct(w, 50), "p90": pct(w, 90), "p99": pct(w, 99), "max": round(max(w), 2)},
                "cpu_ms_p50": pct([r["cpu_ms"] for r in rows], 50)}
-        if pool is None:
-            out["phase_ms"] = {p: {"mean": round(float(np.mean([r["phases"].get(p, 0.0) for r in rows])), 2),
-                                   "p50": pct([r["phases"].get(p, 0.0) for r in rows], 50),
-                                   "p90": pct([r["phases"].get(p, 0.0) for r in rows], 90)} for p in PHASES}
-            # the slowest 10 % of jobs: where their time goes (the p90 is what the budget sees)
-            k = max(1, len(rows) // 10)
-            slow = sorted(rows, key=lambda r: -r["wall_ms"])[:k]
-            out["slowest_10pct_phase_mean_ms"] = {p: round(float(np.mean([r["phases"].get(p, 0.0) for r in slow])), 2)
-                                                  for p in PHASES}
+        out["phase_ms"] = {p: {"mean": round(float(np.mean([r["phases"].get(p, 0.0) for r in rows])), 2),
+                               "p50": pct([r["phases"].get(p, 0.0) for r in rows], 50),
+                               "p90": pct([r["phases"].get(p, 0.0) for r in rows], 90)} for p in phases}
+        # the slowest 10 % of jobs: where their time goes (the p90 is what the budget sees)
+        k = max(1, len(rows) // 10)
+        slow = sorted(rows, key=lambda r: -r["wall_ms"])[:k]
+        out["slowest_10pct_phase_mean_ms"] = {p: round(float(np.mean([r["phases"].get(p, 0.0) for r in slow])), 2)
+                                              for p in phases}
         by = defaultdict(list)
         for r in rows:
             by[r["kind"]].append(r["wall_ms"])
@@ -220,10 +251,7 @@ def main(argv=None) -> int:
            "record_s": round(rec_s, 1), "jit_warm_s": warm_s, "host": os.uname().nodename, "cpus": os.cpu_count(),
            "cold": summ(passes[0]), "warm": summ([r for p in passes[1:] for r in p]) if len(passes) > 1 else None}
     if a.compare:
-        def bits(x, y):
-            return x[0] == y[0] and all(np.array_equal(np.asarray(u), np.asarray(v)) for u, v in zip(x[1:], y[1:]))
-
-        exact = [i for i, (x, y) in enumerate(zip(sigs, ref_sigs)) if not bits(x, y)]
+        exact = [i for i, (x, y) in enumerate(zip(sigs, ref_sigs)) if not _bits(x, y)]
         close = [i for i, (x, y) in enumerate(zip(sigs, ref_sigs)) if not same(x, y)]
         res["compare_reference"] = {"jobs": len(sigs), "bit_identical": len(sigs) - len(exact), "within_1e-6": len(sigs) - len(close),
                                     "different": close[:20], "last_bit_only": [i for i in exact if i not in close][:20]}
@@ -234,8 +262,9 @@ def main(argv=None) -> int:
         ref = [tuple([r[0]] + [np.asarray(x) for x in r[1:]]) for r in ref]
         n = min(len(ref), len(sigs))
         diff = [i for i in range(n) if not same(ref[i], sigs[i])]
-        res["sig_compare"] = {"jobs": n, "same": n - len(diff), "different": diff[:20], "count_ref": len(ref),
-                              "count_now": len(sigs)}
+        exact = [i for i in range(n) if not _bits(ref[i], sigs[i])]
+        res["sig_compare"] = {"jobs": n, "same": n - len(diff), "bit_identical": n - len(exact), "different": diff[:20],
+                              "count_ref": len(ref), "count_now": len(sigs)}
     if a.stats:
         res["planner_notes_cold"] = notes
     print(json.dumps(res, indent=1))
@@ -252,10 +281,10 @@ def main(argv=None) -> int:
         rows.append(f"{name}: {s['n']} jobs, wall p50/p90/p99 {s['wall_ms']['p50']}/{s['wall_ms']['p90']}/"
                     f"{s['wall_ms']['p99']} ms, cpu p50 {s['cpu_ms_p50']} ms")
         if "phase_ms" in s:
-            rows.append("  phase        mean    p50    p90   slowest10%")
-            for p in PHASES:
+            rows.append("  phase            mean    p50    p90   slowest10%")
+            for p in phases:
                 v = s["phase_ms"][p]
-                rows.append(f"  {p:<11} {v['mean']:>6} {v['p50']:>6} {v['p90']:>6} {s['slowest_10pct_phase_mean_ms'][p]:>8}")
+                rows.append(f"  {p:<15} {v['mean']:>6} {v['p50']:>6} {v['p90']:>6} {s['slowest_10pct_phase_mean_ms'][p]:>8}")
     print("\n".join(rows))
     if a.out:
         Path(a.out).write_text(json.dumps(res, indent=1))
