@@ -42,6 +42,7 @@ class RallyConfig(BaseModel):
     serve_timeout_s: float = 10.0
     drift_check_pos_m: float = 0.02
     drift_check_angle_deg: float = 1.0
+    drift_check_side_m: float = 0.06  # pp9: slide along the end line (check_held); 2x the ~3 cm still-robot repeat
 
 
 def load_rally(profile: str | Path = "agibot_g2_omnipicker") -> RallyConfig:

@@ -44,7 +44,7 @@ def read_intrinsics(g, cam) -> Dict[str, dict]:
     for side, t in (("left", g.CameraType.kHeadStereoLeft), ("right", g.CameraType.kHeadStereoRight)):
         k = cam.get_camera_intrinsic(t)
         im = cam.get_latest_image(t, 0.0)
-        out[side] = {"intrinsic": [float(v) for v in k.intrinsic], "distortion": [float(v) for v in k.distortion][:5],
+        out[side] = {"intrinsic": [float(v) for v in k.intrinsic], "distortion": [float(v) for v in k.distortion],
                      "size": [int(im.width), int(im.height)]}
     return out
 
