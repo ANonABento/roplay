@@ -144,6 +144,10 @@ class PinholeCam:
 class StereoRig:
     left: PinholeCam
     right: PinholeCam
+    # 12-17 (pp8): this rig's metres / true metres (its baseline / the robot's measured one). 1.0: true metres (the twin,
+    # or a robot calib carrying its measured baseline); < 1: a TF-baseline lens, whose depths read short -- the
+    # tracker's metre gates shrink with it, so they keep their physical size (StereoTracker)
+    metre_scale: float = 1.0
 
     @property
     def T_lr(self) -> np.ndarray:
@@ -153,6 +157,21 @@ class StereoRig:
     @property
     def baseline(self) -> float:
         return float(np.linalg.norm(self.T_lr[:3, 3]))
+
+    @classmethod
+    def from_calib(cls, calib: dict) -> "StereoRig":
+        """from_robot on a stereo_calib.json dict, with metre_scale: 1.0 if the calib carries the robot's measured
+        baseline (`check` writes metric_baseline_m) or is the twin's; else this rig's baseline / the stored one for
+        ROPLAY_ROBOT (configs/robots/..._stereo_baseline.yaml; none stored: 1.0)."""
+        rig = cls.from_robot(calib["intrinsics"], calib["extrinsics"])
+        if calib.get("metric_baseline_m") or calib.get("source") == "twin":
+            return rig
+        from roplay.rally.stereo_refine import stored_baseline
+
+        st = stored_baseline()
+        if st is not None:
+            rig.metre_scale = rig.baseline / st["baseline_m"]
+        return rig
 
     @classmethod
     def from_robot(cls, intrinsics: dict, extrinsics: Union[str, Path, dict]) -> "StereoRig":
@@ -728,9 +747,9 @@ class StereoTracker:
                     continue
                 if pred is None and self.static is not None and not self.acquirable(pt):
                     continue  # a new track: only where a served ball can first be seen
-                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
+                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M * self.rig.metre_scale:
                     continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
-                r_exp = self.rig.left.fx * BALL_R / z
+                r_exp = self.rig.left.fx * BALL_R * self.rig.metre_scale / z
                 if not (SIZE_GATE[0] * r_exp <= max(bl.r_px, br.r_px) <= SIZE_GATE[1] * r_exp + 2 * self.scale):
                     continue
                 cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
@@ -963,7 +982,7 @@ class StereoTracker:
         if self.static is not None:
             self._hist = (self._hist if v is not None else [])[-(STILL_DROP - 1):] + [(stamp, p_t)]
             t0, p0 = self._hist[0]
-            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * (stamp - t0):
+            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * self.rig.metre_scale * (stamp - t0):
                 self.static.seed(bl, self.scale)  # not a ball in play: forget it, and skip it in the searches
                 self.last, self._hist = None, []
         f, B, z = self.rig.left.fx, self.rig.baseline, p[2]

@@ -152,7 +152,7 @@ def make_tracker(run: Path, calib: Optional[dict], legacy: bool, gpu=False):
     T = head_pose_table(joints, TableFrame(np.array(tb["R"]), np.array(tb["t"])))
     if calib is None:
         calib = {"intrinsics": {"left": ASSUMED_K, "right": ASSUMED_K}, "extrinsics": json.loads(EXTRINSICS.read_text())}
-    rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+    rig = StereoRig.from_calib(calib)
     if legacy:  # as the robot ran on 12-15
         from roplay.rally import stereo
 

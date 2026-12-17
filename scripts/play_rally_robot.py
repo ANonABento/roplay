@@ -235,7 +235,7 @@ class Rig:
                               "source_kw": {"record_dir": str(record_dir) if record_dir else None}},
                              now=lambda: self.now())  # StereoTracker's defaults: both JPEGs decode at once (pp6)
             return tp, tp  # the tracker (poll, seen, proc_ms) and the source (start, stop, pairs, unpaired, errors)
-        rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+        rig = StereoRig.from_calib(calib)
         tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0)
         from roplay.rally.stereo_robot import GdkStereoSource
 
@@ -449,7 +449,12 @@ def cmd_check(a) -> int:
             cam = g.Camera([g.CameraType.kHeadStereoLeft, g.CameraType.kHeadStereoRight])
             ul, ur = sr.matches(sr.grab_pairs(cam, g))
             calib, reg = sr.refine_right_mount(calib, ul, ur)
-            # the metric scale against the head depth camera (an independent sensor): 12-17 the stereo read 0.6x
+            # the metric scale (12-17: the TF's baseline made every depth read 0.6x): the robot's stored, measured
+            # baseline goes into the calib; this check only verifies it against the head depth camera
+            stored = sr.stored_baseline()
+            sc = {"stored": stored, "verified": False}
+            if stored is not None:
+                calib = sr.apply_baseline(calib, stored["baseline_m"])
             from roplay.rally.head_depth import _robot, head_depth_points
             from roplay.rally.stereo import StereoRig as _SR
 
@@ -458,7 +463,11 @@ def cmd_check(a) -> int:
                 joints = rig.sensors.joints()
                 T_left = _robot().geo.link_pose("head_link3", joints) @ _SR.from_robot(calib["intrinsics"], calib["extrinsics"]).left.T_head
                 z = sr.metric_depths(calib, ul, T_left, head_depth_points(hd[1], joints))
-                calib, reg["scale"] = sr.fit_baseline(calib, ul, ur, z)
+                _, fit = sr.fit_baseline(calib, ul, ur, z)
+                sc["measured"] = {k: fit.get(k) for k in ("points", "held_baseline_cm", "free_fit", "depth_spread", "why")}
+                if stored is not None and fit.get("held_baseline_cm") is not None:
+                    sc["verified"] = abs(fit["held_baseline_cm"] / 100 - stored["baseline_m"]) <= stored["verify_tol_m"]
+            reg["scale"] = sc
         except Exception as e:  # noqa: BLE001 -- the TF mounts stay; the line fails and says why
             reg = {"before": {"gap_px_p50": None}, "why": f"{type(e).__name__}: {e}"}
     (d / "stereo_calib.json").write_text(json.dumps(calib, indent=1))
@@ -471,12 +480,15 @@ def cmd_check(a) -> int:
             {"before": reg["before"], "after": reg.get("after"), "right_rot_mrad": reg.get("right_rot_mrad"),
              "why": reg.get("why")}, f"still scene's left / right rays within {STEREO_GAP_PX} px (median)",
             after["gap_px_p50"] is not None and after["gap_px_p50"] <= STEREO_GAP_PX)
-        sc = reg.get("scale") or {"scaled": False, "why": "no head depth frame"}
-        # an ambiguous measurement (baseline vs yaw, narrow depths) passes only if its held baseline backs the TF's
-        tf_ok = sc.get("held_baseline_cm") is not None and \
-            abs(sc["held_baseline_cm"] - sc["baseline_tf_cm"]) <= sr.SCALE_AGREE_M * 100
-        lines["stereo_scale"] = line(sc, "the stereo's baseline measured against the head depth camera's depths (or, "
-                                         "if ambiguous, its held fit within 1 cm of the TF's)", bool(sc.get("scaled")) or tf_ok)
+        sc = reg.get("scale") or {"stored": None, "verified": False}
+        if sc.get("stored") is None:
+            sc["why"] = "NO STORED BASELINE for this robot (ROPLAY_ROBOT): the TF's value is in use and depths read short"
+        elif "measured" not in sc:
+            sc["why"] = "stored baseline in use, NOT VERIFIED (no head depth frame)"
+        elif not sc["verified"]:
+            sc["why"] = "THE MEASURED BASELINE DISAGREES WITH THE STORED ONE: lens / mount changed? re-measure before play"
+        lines["stereo_scale"] = line(sc, "the robot's stored baseline (configs/robots/..._stereo_baseline.yaml) in use and "
+                                         "the head depth camera's held fit within its verify_tol_m", bool(sc.get("verified")))
     b = StereoRig.from_robot(calib["intrinsics"], calib.get("extrinsics_tf", calib["extrinsics"])).baseline
     lines["stereo_baseline"] = line(f"{b * 100:.1f} cm (TF)", "5.5-6.5 cm", 0.055 < b < 0.065)
     r = rig.sensors.head_depth()
@@ -552,7 +564,7 @@ def cmd_setup(a) -> int:
         from roplay.rally.stereo import StereoRig
 
         c = latest_calib(rig)
-        stereo = StereoRig.from_robot(c["intrinsics"], c["extrinsics"])
+        stereo = StereoRig.from_calib(c)
     j0 = rig.sensors.joints()
     head_to = head_mover(rig)
 
@@ -911,7 +923,7 @@ def cmd_analyse(a) -> int:
     table = TableFrame(np.array(tb["R"]), np.array(tb["t"]))
     joints = json.loads((run / "joints.json").read_text())
     T_head = head_pose_table(joints, table)
-    tr = StereoTracker(StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"]), T_head)
+    tr = StereoTracker(StereoRig.from_calib(calib), T_head)
     rows = replay(str(run / "stereo"), tr)
     out = {"pairs": len(rows), "found": sum(o is not None for _, o in rows), "flight_coverage": flight_coverage(tr.seen),
            "track_ms_median": float(np.median(tr.proc_ms)) if tr.proc_ms else None,
