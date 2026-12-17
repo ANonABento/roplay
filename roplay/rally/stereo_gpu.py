@@ -251,7 +251,7 @@ class CpuPoints:
     that isolates the GPU path's two halves -- StereoTracker(gpu=CpuPoints(scale)) must give the CPU path's sightings
     exactly (the labelling and track logic), so any GPU difference is the decode (tests, ball_replay_eval --path points)."""
 
-    fused, overflows, errors = False, 0, 0
+    fused, sleep_waits, overflows, errors = False, False, 0, 0
 
     def __init__(self, scale: int = 2):
         self.scale, self.frames = scale, 0

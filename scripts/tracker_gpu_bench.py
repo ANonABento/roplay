@@ -3,7 +3,7 @@ CPU per stage, the two paths' sightings side by side, GPU memory, and optionally
 generation loop beside it, as when the robot talks).
 
     # on the Thor, a small copy of a recording (make it on the Mac / desktop, then copy the folder over):
-    python scripts/tracker_gpu_bench.py --make-copy data/robot/pp_1215/20261216_154420_sensors /data/roplay/bench/pp_154420 --first 1200 --n 600
+    python scripts/tracker_gpu_bench.py --make-copy data/robot/pp_1215/20261216_154420_sensors <dir> --first 1200 --n 300
     taskset -c 3-7,11-13 /data/roplay/venv/bin/python scripts/tracker_gpu_bench.py /data/roplay/bench/pp_154420
     ... --contend          # + Edge-LLM generations (POST 127.0.0.1:18090/v1/chat/completions, model "local")
 
@@ -30,10 +30,21 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 LLM_URL = "http://127.0.0.1:18090/v1/chat/completions"
 
 
-def make_copy(src: Path, dst: Path, first: int, n: int) -> None:
+def make_copy(src: Path, dst: Path, first: int, n: int, calib=None) -> None:
+    """A small copy of a run, with the tracker's set-up (rig + head pose) resolved into tracker.json: the Thor's venv
+    then needs neither the twin model nor the table fit to build the tracker."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import ball_replay_eval as bre
+
     (dst / "stereo").mkdir(parents=True, exist_ok=True)
     for f in ("table.json", "joints.json"):
         shutil.copy(src / f, dst / f)
+    _, T = bre.make_tracker(src, calib, False, gpu=False)
+    if calib is None:
+        calib = {"intrinsics": {"left": bre.ASSUMED_K, "right": bre.ASSUMED_K},
+                 "extrinsics": json.loads(bre.EXTRINSICS.read_text())}
+    (dst / "tracker.json").write_text(json.dumps({"calib": calib, "T_head": np.asarray(T).tolist(), "source": str(src),
+                                                  "first": first}))
     lines = (src / "stereo" / "index.jsonl").read_text().splitlines()[first:first + n]
     out = []
     for k, line in enumerate(lines):
@@ -107,12 +118,20 @@ def _pct(a) -> dict:
 
 
 def run_path(run: Path, pairs, gpu: bool, pace: bool, calib) -> dict:
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-    import ball_replay_eval as bre
-
     from roplay.rally import stereo as S
 
-    tr, _ = bre.make_tracker(run, calib, False, gpu=gpu)
+    if (run / "tracker.json").exists():  # a --make-copy folder: no twin model / table fit needed
+        from roplay.rally.stereo import StereoRig, StereoTracker
+
+        tj = json.loads((run / "tracker.json").read_text())
+        c = calib or tj["calib"]
+        tr = StereoTracker(StereoRig.from_robot(c["intrinsics"], c["extrinsics"]), np.asarray(tj["T_head"], float),
+                           transport_s=0.0, gpu=gpu)
+    else:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import ball_replay_eval as bre
+
+        tr, _ = bre.make_tracker(run, calib, False, gpu=gpu)
     if gpu and tr.gpu is None:
         raise SystemExit("GPU path asked for but not available (CUDA torch / torchvision?)")
     pix_ms, pix_cpu = [], []
@@ -176,9 +195,14 @@ def run_path(run: Path, pairs, gpu: bool, pace: bool, calib) -> dict:
                                "rest": round(float(np.mean(rest_cpu)), 2)},
            "cores": round(float(np.mean(cpu)) * rate / 1e3, 3), "found": tr.found,
            "seen": [(round(s, 4), None if o is None else np.round(o.pos_table_m, 4).tolist()) for s, o in tr.seen]}
+    import resource
+
+    # peak resident memory so far (on the Thor the GPU's memory is this memory: the CUDA context and nvJPEG's buffers
+    # show up here; Linux reports kB)
+    out["max_rss_mb"] = round(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / (2 ** 20 if sys.platform == "darwin" else 2 ** 10), 1)
     if gpu:
         g = tr.gpu
-        out.update(fused_kernel=g.fused, overflows=g.overflows, gpu_errors=g.errors, gpu_mem_mb=g.memory_mb())
+        out.update(fused_kernel=g.fused, sleep_waits=g.sleep_waits, overflows=g.overflows, gpu_errors=g.errors, gpu_mem_mb=g.memory_mb())
     return out
 
 
@@ -207,7 +231,8 @@ def main(argv=None) -> int:
     ap.add_argument("--out")
     a = ap.parse_args(argv)
     if a.make_copy:
-        make_copy(Path(a.make_copy[0]), Path(a.make_copy[1]), a.first, a.n)
+        make_copy(Path(a.make_copy[0]), Path(a.make_copy[1]), a.first, a.n,
+                  json.loads(Path(a.calib).read_text()) if a.calib else None)
         return 0
     from roplay.rally.stereo_robot import recorded_pairs
 
@@ -227,7 +252,7 @@ def main(argv=None) -> int:
         if p == "contend":
             print("contend:", r)
             continue
-        extra = {k: r[k] for k in ("fused_kernel", "overflows", "gpu_errors", "gpu_mem_mb") if k in r}
+        extra = {k: r[k] for k in ("max_rss_mb", "fused_kernel", "sleep_waits", "overflows", "gpu_errors", "gpu_mem_mb") if k in r}
         print(f"[{p}] {r['pairs']} pairs @ {r['pair_rate_hz']} Hz: total ms {r['total_ms']} | pixels ms {r['pixels_ms']} | "
               f"rest ms {r['rest_ms']} | CPU ms/pair {r['cpu_ms_per_pair']} = {r['cores']} cores | found {r['found']} {extra}")
     if "cpu" in res and "gpu" in res:
