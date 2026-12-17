@@ -34,6 +34,14 @@ import numpy as np
 POOL_PROCS = 3
 POOL_NICE = int(__import__("os").environ.get("ROPLAY_POOL_NICE", "0"))  # 12-16: the planner processes' nice (see
 #                                                                         pp6_compute_REPORT.md for the measured choice)
+# pp9 (12-17): how the exact solves go out; the same options taken in the same order in both modes. "batch": one per
+# process, then wait for the whole batch (12-14); "push": the worker hands the next rank to whichever process is free.
+# $ROPLAY_POOL_MODE. (A "pull" mode -- the processes taking ranks off a shared counter, no worker round trip per solve --
+# measured the same as push on the Thor budget, 12-17: plan p90 64.8 / 65.0 vs 64.2 / 64.2 ms; not kept.)
+POOL_MODES = ("batch", "push")
+POOL_MODE = __import__("os").environ.get("ROPLAY_POOL_MODE", "push").strip().lower()
+if POOL_MODE not in POOL_MODES:
+    POOL_MODE = "push"
 START_TIMEOUT_S = 120.0  # a process imports roplay, compiles the arm model and loads the numba cache (~3-6 s here)
 SETTINGS = ("plan_use", "directions", "jacobian", "push_ref", "off_centre", "off_mode", "max_candidates", "scales")
 
@@ -171,6 +179,9 @@ class PlanPool:
                 raise PoolError(f"a planner process failed to start: {why}")
         self.start_s = time.perf_counter() - t0
         self.lc = lc
+        from roplay.rally import loop_rt
+
+        loop_rt.register_planners(p.pid for p in self._procs)
 
     @property
     def procs(self) -> int:
@@ -187,6 +198,7 @@ class PlanPool:
             and self._conns != []
 
     def _call(self, i: int, op: str, *args):
+        self._drain(i)
         self._conns[i].send((op, args))
 
     def _get(self, i: int):
@@ -194,6 +206,65 @@ class PlanPool:
         if kind != "ok":
             raise PoolError(out)
         return out
+
+    # -- pp9: exact solves without the batch barrier ("push": the worker hands the next rank to a free process) --
+    def _busy_map(self) -> Dict[int, Any]:
+        """{process: (exacts call, rank)} of the exact solves whose results haven't been read yet."""
+        if "_busy" not in self.__dict__:
+            self._busy = {}
+        return self._busy
+
+    def _take(self, i: int) -> None:
+        """Read process i's outstanding exact result: into the running exacts() call's results if it is that call's,
+        else dropped (a solve a finished plan didn't need)."""
+        gen, rank = self._busy_map().pop(i)
+        msg = self._conns[i].recv()
+        sink = self.__dict__.get("_sink")
+        if sink is not None and gen == sink[0]:
+            sink[1][rank] = msg
+
+    def _drain(self, i: int) -> None:
+        """Before anything else goes to process i: its outstanding exact result read first (the pipe is in order)."""
+        if i in self._busy_map():
+            self._take(i)
+
+    def _collect(self) -> None:
+        """Block until at least one outstanding exact result is in; read every one that is."""
+        from multiprocessing.connection import wait
+
+        busy = self._busy_map()
+        ready = wait([self._conns[i] for i in busy])
+        for i in [i for i in list(busy) if self._conns[i] in ready]:
+            self._take(i)
+
+    def _exacts_dynamic(self, lc, top, cands, lim, posture) -> Iterator:
+        """exacts() without the batch barrier: every process takes the next rank as soon as it is free; results are
+        yielded in rank order (the caller takes the first that builds and passes, as before). Solves still running when
+        the caller stops are read and dropped before that process's next call."""
+        busy = self._busy_map()
+        self._gen = gen = self.__dict__.get("_gen", 0) + 1
+        got: Dict[int, Any] = {}
+        nxt = 0
+        self._sink = (gen, got)
+        try:
+            for k in range(len(top)):
+                while k not in got:
+                    for i in range(self.procs):
+                        if nxt < len(top) and i not in busy:
+                            self._conns[i].send(("exact", (top[nxt], cands, lim, posture)))
+                            busy[i] = (gen, nxt)
+                            nxt += 1
+                    self._collect()
+                kind, out = got.pop(k)
+                if kind != "ok":
+                    raise PoolError(out)
+                ex, notes = out
+                for key, v in notes.items():
+                    lc.stats[key] = lc.stats.get(key, 0) + v
+                yield None if ex is None else self._rebind(ex, cands)
+        finally:
+            if self.__dict__.get("_sink") is not None and self._sink[0] == gen:
+                self._sink = None
 
     @staticmethod
     def _rebind(ch, cands):
@@ -214,7 +285,11 @@ class PlanPool:
         return sorted(out, key=lambda c: c.score)
 
     def exacts(self, lc, top, cands, lim, posture) -> Iterator:
-        """The exact choice (or None) for each of `top`, in order; a batch of one per process at a time."""
+        """The exact choice (or None) for each of `top`, in order: POOL_MODE "batch" a batch of one per process at a time,
+        "push" no batches (a process takes the next rank as soon as it is free)."""
+        if POOL_MODE == "push":
+            yield from self._exacts_dynamic(lc, top, cands, lim, posture)
+            return
         n = self.procs
         for b in range(0, len(top), n):
             batch = top[b:b + n]
