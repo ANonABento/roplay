@@ -11,6 +11,7 @@ Every tick goes through robot.servo, so the usual safety checks (limits, speed, 
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 
 import numpy as np
@@ -26,6 +27,17 @@ SHIFT_MIN = 0.01  # m / rad: smaller base shifts are inside the docking error, s
 STAGING_BACK = 0.04  # m behind the pre-grasp where the fast lean+reach move ends
 RETRY_GRASP_ERR = 0.004  # m: the hand ended further than this from the grasp point -> one more try
 REACH_TOL = 0.03  # m: the hand ends the reach further than this from the staging point -> stop there
+# After the grab's base move, the base's real pose against the plan's (after_base_move): how far the waypoints (fixed in
+# the room) moved relative to the arm. Up to REACH_TOL the grab runs as it always ran with docking error: its moves aim
+# at the room-fixed points from the arm as it is, and its own measured checks stop it safely (the reach ending more
+# than REACH_TOL from its staging point, the hand landing LAND_SHORT_M short or MEAS_GRASP_TOL off). Past REACH_TOL the
+# plan's pre-grasp arm shape would leave the hand further from its staging point than the grab's own reach check
+# allows: a plan the grab can't run as verified, so it's checked again from where the base is before anything moves
+# (twin 12-16, fry carton: a re-dock the stop cut 5 cm short ran on blind and aborted at the grasp, landed_short 90 mm).
+# Not tighter: the twin's shift error (2 mm + 3 % of the move, the turn's likewise: ~5-7 mm at the hand, 1 sigma) would
+# re-check about half the picks that shift, at ~0.5 s each (the IK, the reach's dry run and the lines). The real base's
+# 4-6 cm overshoot (11-28) is past it: re-checked (or, a real run replaying its rehearsal, stopped).
+BASE_OFF_TOL = REACH_TOL
 # Before the fingers close, the hand must really be at the grasp point: the joints' readings, not the
 # commands (the commanded pose always reads 0 error; real pick 2026-12-04 12:59 sat 8 mm high on the
 # cube's edge, 9.5 mm off, and closed anyway). After a short settle the measured TCP (FK of the
@@ -1065,13 +1077,65 @@ def _effort_now(tool) -> Optional[float]:
         return None
 
 
+def base_moved(base_pose_then, now) -> Tuple[float, float, float]:
+    """The base's move from base_pose_then to `now` (both x, y, yaw in the room), in base_pose_then's frame."""
+    c, s = math.cos(base_pose_then[2]), math.sin(base_pose_then[2])
+    ex, ey = now[0] - base_pose_then[0], now[1] - base_pose_then[1]
+    yaw = (now[2] - base_pose_then[2] + math.pi) % (2 * math.pi) - math.pi
+    return (c * ex + s * ey, -s * ex + c * ey, yaw)
+
+
+def base_off(option: GripOption, planned, moved) -> float:
+    """How far (m) the grab's waypoints sit from where the plan had them, seen from the robot: the base made the move
+    `moved` instead of `planned` (both in the frame the waypoints were written in). The arm targets move by this
+    relative to the arm (waypoints are fixed in the room)."""
+    from roplay.motion.stance import shift_point
+
+    return max((float(np.linalg.norm(shift_point(w.pos, moved) - shift_point(w.pos, planned))) for w in option.waypoints),
+               default=0.0)
+
+
+def after_base_move(robot: Robot, stance: Stance, option: GripOption, check: Check, base_pose_then, recheck=None,
+                    replaying: bool = False) -> Tuple[Stance, Optional[Check], float]:
+    """After the grab's base move: where the base really is (the twin's pose; on the robot its pose feedback,
+    `base_pose()`: odometry composed with where it was put down) against the planned stance. Within BASE_OFF_TOL of
+    the plan: carry on as planned. Further (the base's obstacle stop cut the move short, a slip, the real base's
+    overshoot): the plan was verified for another spot, so it isn't run blind -- `recheck(moved)` checks the same grip
+    from here (a new Check: the reach goes on from here), else (no recheck, a real run replaying the rehearsal's own
+    reach, or it doesn't hold from here) (stance, None, off): stop, nothing else moved. Logged as `base_check`."""
+    import time as _time
+
+    if not hasattr(robot, "base_pose"):
+        return stance, check, 0.0
+    t0 = _time.perf_counter()
+    now = robot.base_pose()
+    moved = base_moved(base_pose_then, now)
+    off = base_off(option, stance.shift, moved)
+    rec = getattr(robot, "_record", lambda kind, **data: None)
+    data = dict(planned=[round(float(v), 4) for v in stance.shift], moved=[round(float(v), 4) for v in moved],
+                off_m=round(off, 4), tol_m=BASE_OFF_TOL)
+    if off <= BASE_OFF_TOL:
+        rec("base_check", **data, ok=True, ms=round((_time.perf_counter() - t0) * 1e3, 3))
+        return stance, check, off
+    if replaying or recheck is None:
+        rec("base_check", **data, ok=False, replanned=False,
+            why="a real run replays the rehearsal's reach: not from another spot" if replaying else "no recheck")
+        return stance, None, off
+    chk = recheck(moved)
+    rec("base_check", **data, ok=False, replanned=chk is not None, ms=round((_time.perf_counter() - t0) * 1e3, 1))
+    if chk is None:
+        return stance, None, off
+    return replace(stance, shift=tuple(float(v) for v in moved)), chk, off
+
+
 def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOption, check: Check,
          base_pose_then, base_z: float, object_width_m: float, item: Sequence[str] = (),
          gripper_open_m: Optional[float] = None,
          sync=None, speed: float = GRAB_SPEED_M_S, on_stage=None, max_grasp_err: Optional[float] = None,
          stall_m: Optional[float] = None, stall_sigma_m: Optional[float] = None,
          replay_reach=None, lift: bool = True, replay_line=None, replay_back=None,
-         squeeze_m: Optional[float] = None, squeeze_effort: Optional[float] = None) -> Dict[str, float]:
+         squeeze_m: Optional[float] = None, squeeze_effort: Optional[float] = None,
+         recheck=None) -> Dict[str, float]:
     """Run the grab. `base_pose_then` / `base_z`: where the base was when the waypoints were
     written (they're turned into fixed room positions, so docking error after the shift doesn't
     matter). `sync()`: returns the full model state for the IK (the twin's d.qpos), or None.
@@ -1099,7 +1163,9 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     back-off -- streams the given rehearsed samples (the rehearsed motion that ended at the grasp, `replay_back.seg`,
     reversed back to its pre-grasp: `reversed_line`) and returns the last joints, or None (nothing moved: the back-off
     is planned as before). `lift` False: stop after
-    the close (the fingers on it, checked), the lift left to the caller.
+    the close (the fingers on it, checked), the lift left to the caller. `recheck(moved)`: after a base move that ended
+    off the plan (after_base_move), the plan's checks again from where the base is (GrabPlanner.recheck): the new
+    Check or None; None given: such a grab stops there (errs["base_off"]).
     Returns the TCP error (m) at each step and whether the gripper ends up holding something."""
     from roplay.embodiment import make_end_effector
 
@@ -1111,6 +1177,10 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     dx, dy, dyaw = stance.shift
     if (math.hypot(dx, dy) > SHIFT_MIN or abs(dyaw) > SHIFT_MIN) and hasattr(robot, "shift_base"):
         robot.shift_base(dx, dy, dyaw)
+        stance, check, off = after_base_move(robot, stance, option, check, base_pose_then, recheck,
+                                             replaying=replay_reach is not None)
+        if check is None:  # the base ended elsewhere and the plan doesn't hold from there: nothing else moved
+            return {"base_off": off, "aborted": 1.0, "holding": 0.0}
     tool = make_end_effector(robot, robot.profile.arms[stance.arm].end_effector)
     from roplay.motion import payload
 

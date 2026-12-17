@@ -149,6 +149,28 @@ def bin_low_on() -> bool:
     return os.environ.get("ROPLAY_BIN_LOW", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
+def stop_view(robot):
+    """What the base's obstacle stop (runtime.navigation.watch) sees from where the robot stands, for the stance planner
+    (GrabPlanner.stop_obstacles): a callable giving the watch's own obstacles (ObstacleWatch.obstacles of the robot's
+    latest LiDAR sweeps, base frame), read once per robot time and pose. None: no stop to respect here (a backend
+    without LiDAR sweeps -- RealG2 today -- or the stop switched off)."""
+    if not getattr(robot, "obstacle_stop", False) or not getattr(robot.profile, "lidars", None) \
+            or not hasattr(robot, "lidar_scan"):
+        return None
+    from roplay.runtime.navigation.watch import ObstacleWatch
+
+    watch = ObstacleWatch(robot.profile, robot.base_z)
+    memo: Dict[str, object] = {}
+
+    def obstacles():
+        key = (robot.now(), tuple(round(float(v), 5) for v in robot.base_pose()))
+        if memo.get("key") != key:
+            memo["key"], memo["obs"] = key, watch.obstacles([robot.lidar_scan(n) for n in robot.profile.lidars])
+        return memo["obs"]
+
+    return obstacles
+
+
 class SimSkills:
     def __init__(self, robot, library=None, stationary: bool = False, allow_torso: bool = True, arms=None):
         """stationary: the base never moves (demo 1); allow_torso False: the torso stays put;
@@ -159,6 +181,7 @@ class SimSkills:
         self.P = robot.profile
         self.lib = library or load_library()
         self.gp = GrabPlanner(self.P, robot.m, allow_base=not stationary, allow_torso=allow_torso, arms=arms)
+        self.gp.stop_obstacles = stop_view(robot)  # (the base's obstacle stop as a base move from here will meet it)
         self.at: Optional[str] = None
         self.held: Optional[Held] = None
         self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
@@ -672,7 +695,12 @@ class SimSkills:
                        (lambda label: self._replay(lines.get(label), plan.stance.arm, f"{label}_replay")),
                        replay_back=None if reach is None else
                        self._back_replay((lines or {}).get("grasp") or reach, plan.stance.arm),
-                       lift=not self.lift_into_transport)
+                       lift=not self.lift_into_transport,
+                       recheck=lambda moved: self.gp.recheck(r.d.qpos.copy(), plan.stance, opt, bp, moved, plan.touch,
+                                                             plan.grip_width))
+            base_chk = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "base_check"), None)
+            if base_chk is not None:
+                data["base_check"] = base_chk  # where the base ended against the plan (grab.after_base_move)
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:
                 data["probe"] = probe  # the width trace through the lift probe and the lift's acceleration
@@ -698,6 +726,20 @@ class SimSkills:
         tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
         if out.get("probe_slip"):
             return self._probe_slipped(obj, plan, opt, out, data, t0, _again, only)
+        if out.get("base_off") is not None:
+            # the base's move ended off the plan (its obstacle stop cut it short, a slip) and the grip doesn't hold from
+            # there: the arm never reached, nothing was touched. Planned again from where the base is (the grip isn't
+            # to blame: not marked missed, not in the grip log); a pinned grip (a real run) just stops and says why
+            data.update(grip=opt.name, arm=plan.stance.arm, base_off_m=round(out["base_off"], 4))
+            if _again and only is None:
+                again = self._pick_again(obj)
+                if again.status != "failed":
+                    return again
+                data["retry"] = {"say": again.say, "stage": again.stage}
+            return self._rc("pick", "failed", f"The base stopped {out['base_off'] * 100:.0f} cm from where the plan put "
+                                              f"it for {obj.object_id} (something in its way), and the grip doesn't "
+                                              f"hold from there, so the arm didn't reach. Nothing touched it.", t0,
+                            stage="reach", data=data)
         if out.get("aborted"):
             data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
                                                                          if k not in ("holding", "aborted")})
@@ -1066,6 +1108,27 @@ class SimSkills:
         dx, dy, dyaw = st.shift
         if math.hypot(dx, dy) > SHIFT_MIN_PLACE or abs(dyaw) > SHIFT_MIN_PLACE:
             r.shift_base(dx, dy, dyaw)
+            from roplay.motion.grab import after_base_move
+
+            def recheck(moved):  # (the arm as the plan had it: at the top of a lift still to come)
+                q_now = r.d.qpos.copy()
+                for j, v in (lift[-1].items() if lift is not None else ()):
+                    q_now[int(r.m.joint(j).qposadr[0])] = v
+                return self.gp.recheck(q_now, st, opt, bp, moved, plan.touch, plan.grip_width)
+
+            n_log = len(getattr(r, "log", []))
+            st2, chk2, off = after_base_move(r, st, opt, plan.check, bp, recheck, replaying=self.replay_carry is not None)
+            data["base_check"] = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:])
+                                       if e.kind == "base_check"), None)
+            if chk2 is None:  # the base ended off the plan and the drop doesn't hold from there: nothing else moved
+                self._finish_lift()
+                return self._rc(tool, "failed", f"The base stopped {off * 100:.0f} cm from where the plan put it to reach "
+                                                f"{what} (something in its way), and the drop doesn't hold from there. "
+                                                f"Still holding {h.item}.", t0, stage="carry", data=data)
+            if chk2 is not plan.check:  # checked again from where the base is: the carry goes on from here
+                from dataclasses import replace as _replace
+
+                st, plan = st2, _replace(plan, stance=st2, check=chk2)
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         wps = world_waypoints(opt.waypoints, bp, base_z)
         q = np.asarray(plan.check.quat)
@@ -1937,7 +2000,9 @@ class SimSkills:
             out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, plan.option.width or 0.0,
                        item=(tray.object_id, table),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur),
-                       on_stage=on_stage)
+                       on_stage=on_stage,
+                       recheck=lambda moved: self.gp.recheck(r.d.qpos.copy(), plan.stance, plan.option, bp, moved,
+                                                             plan.touch, plan.grip_width, ride=riding))
         except Interrupted as e:  # let go of the rim where it is
             from roplay.embodiment import make_end_effector
 
