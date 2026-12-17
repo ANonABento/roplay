@@ -265,6 +265,12 @@ def tracker_of(t):
     return getattr(t, "tracker", t)  # RenderedStereo wraps the real StereoTracker
 
 
+def ball_history(t):
+    """PersonWatch.ball_source for a tracker: its (stamp, observation or None) history (StereoTracker / TrackerProc)."""
+    T = tracker_of(t)
+    return lambda: getattr(T, "seen", [])
+
+
 def read_calib(rig: Rig) -> dict:
     """Stereo lens (GDK) + mounts (live TF, else the repo's factory dump)."""
     if rig.twin_mode:
@@ -670,7 +676,21 @@ def cmd_sensors(a) -> int:
     cfg, kin, gate = geometry(joints, fit.table)
     watch, sense = person_watch(rig, gate, fit.table, kin, rig.sensors.joints, lines=lines)
     tracker, src = rig.stereo(fit.table, calib, record_dir=d / "stereo")
+    watch.ball_source = ball_history(tracker)  # a clump that is all tracked ball is the ball (head_depth.ball_explains)
     src.start()
+    rec = None
+    if getattr(a, "record_watch", False) and not rig.twin_mode:
+        import threading
+
+        from roplay.rally.watch_replay import record_watch
+
+        rec_stop = threading.Event()
+        meta = {"table_R": fit.table.R.tolist(), "table_t": fit.table.t.tolist(),
+                "corners": np.asarray(fit.corners).tolist(), "joints": joints, "label": "sensors"}
+        rec = threading.Thread(target=record_watch, args=(rig.sensors, d / "watchrec", meta, rig.now, rec_stop.is_set),
+                               daemon=True)
+        rec.start()
+        print(f"  recording the watch's inputs -> {d / 'watchrec'}", flush=True)
     phases = [("clear", a.secs_clear, "Everyone at least 2 m from the robot. Toss or gently hit balls over the "
                                       "table toward the robot from the far end, all over its half."),
               ("approach", a.secs_walk, "One person: walk to the robot's RIGHT side (~0.8 m from the arm), stand 3 s; "
@@ -700,6 +720,9 @@ def cmd_sensors(a) -> int:
             res[name] = {"pairs": src.pairs - n0, "secs": secs, "near": near}
             print(f"  {name}: {src.pairs - n0} pairs, nearest person point {min(near):.2f} m")
     finally:
+        if rec is not None:
+            rec_stop.set()
+            rec.join(timeout=5.0)
         sense.stop()
         src.stop()
     T = tracker_of(tracker)
@@ -990,6 +1013,8 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
         sense.stop()
         return d, rig, None, None, None, lines, None
     rally.persons = watch
+    if with_ball:
+        watch.ball_source = ball_history(tracker)  # a clump that is all tracked ball is the ball (head_depth.ball_explains)
     clear = {"table": float("inf"), "near": float("inf"), "net": float("inf"), "n": 0}
 
     def tick(now):
@@ -1982,6 +2007,9 @@ def main(argv=None) -> int:
         if name == "sensors":
             p.add_argument("--secs-clear", type=float, default=60.0)
             p.add_argument("--secs-walk", type=float, default=20.0)
+            p.add_argument("--record-watch", action="store_true", help="also record the watch's inputs (head depth, "
+                           "both LiDARs, joints) during the phases, beside the stereo pairs: <out>/watchrec "
+                           "(roplay.rally.watch_replay format; read-only, ~15 MB/s)")
         if name == "zone":
             p.add_argument("--points", type=int, default=20)
     from roplay.rally.plan_async import PLAN_BUDGET_S

@@ -32,23 +32,9 @@ if fit is not None:
     meta.update(table_R=fit.table.R.tolist(), table_t=fit.table.t.tolist(), corners=np.asarray(fit.corners).tolist())
 else:
     print("table fit failed: recording without a table (replay with --table-from another run)", flush=True)
-(out / "meta.json").write_text(json.dumps(meta))
-last, n, t_end = {}, {"head_depth": 0, "lidar_front": 0, "lidar_rear": 0}, time.time() + secs
+from roplay.rally.watch_replay import record_watch  # noqa: E402
+
+t_end = time.time() + secs
 print(f"RECORDING {label} for {secs:.0f} s -> {out}", flush=True)
-while time.time() < t_end:
-    j = rig.sensors.joints()
-    r = rig.sensors.head_depth()
-    if r is not None and r[0] != last.get("head_depth"):
-        last["head_depth"] = r[0]
-        n["head_depth"] += 1
-        np.savez(out / f"head_depth_{n['head_depth']:05d}.npz", stamp=r[0], arrival=rig.now(), depth=r[1],
-                 joints=json.dumps(j))
-    for name in ("lidar_front", "lidar_rear"):
-        r = rig.sensors.lidar(name)
-        if r is not None and r[0] != last.get(name):
-            last[name] = r[0]
-            n[name] += 1
-            np.savez(out / f"{name}_{n[name]:05d}.npz", stamp=r[0], arrival=rig.now(),
-                     points=np.asarray(r[1], np.float32), joints=json.dumps(j))
-    time.sleep(0.01)
+n = record_watch(rig.sensors, out, meta, rig.now, lambda: time.time() >= t_end)
 print("DONE", n, out, flush=True)
