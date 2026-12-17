@@ -183,7 +183,39 @@ def _fake_thor(monkeypatch):
     # the fake GDK lives in this process only: the threads path (sense_procs' own tests cover the process path)
 
     monkeypatch.setattr(P, "SENSE_PROCS", False)
+    # 12-17 (pp8): the fake robot's stereo is the TF's (its rendered pair has the 6.04 cm baseline): its stored baseline
+    import tempfile
+
+    from roplay.rally import stereo_refine
+
+    bf = Path(tempfile.mkdtemp(prefix="pp8_baseline_")) / "stereo_baseline.yaml"
+    bf.write_text("verify_tol_m: 0.005\nrobots:\n  fake:\n    baseline_m: 0.0604\n")
+    monkeypatch.setattr(stereo_refine, "BASELINE_FILE", bf)
+    monkeypatch.setenv("ROPLAY_ROBOT", "fake")
     return tw
+
+
+def test_check_fails_loudly_when_the_stored_baseline_disagrees(tmp_path, monkeypatch):
+    """12-17 (pp8): the stored baseline goes into stereo_calib.json; check verifies it against the head depth camera
+    and fails (never falls back to the TF) when they disagree, or when this robot has none stored."""
+    import json
+
+    from roplay.rally import stereo_refine
+
+    _fake_thor(monkeypatch)
+    monkeypatch.setattr(P, "DATA", tmp_path)
+    bf = tmp_path / "baseline.yaml"
+    bf.write_text("verify_tol_m: 0.005\nrobots:\n  fake:\n    baseline_m: 0.1027\n")  # the fake's pair is 6.04 cm
+    monkeypatch.setattr(stereo_refine, "BASELINE_FILE", bf)
+    assert P.main(["check"]) == 1
+    run = sorted(tmp_path.glob("ping_pong/*_check"))[-1]
+    s = json.loads((run / "summary.json").read_text())["lines"]["stereo_scale"]
+    assert not s["ok"] and "DISAGREES" in s["value"]["why"]
+    assert json.loads((run / "stereo_calib.json").read_text())["metric_baseline_m"] == 0.1027  # applied, flagged
+    monkeypatch.setenv("ROPLAY_ROBOT", "unknown")
+    assert P.main(["check"]) == 1
+    s = json.loads((sorted(tmp_path.glob("ping_pong/*_check"))[-1] / "summary.json").read_text())["lines"]["stereo_scale"]
+    assert "NO STORED BASELINE" in s["value"]["why"]
 
 
 def test_the_robot_branch_runs_on_a_fake_thor(tmp_path, monkeypatch):

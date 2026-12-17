@@ -78,3 +78,23 @@ def test_the_baseline_is_measured_against_known_depths():
     ur_y = StereoRig.from_robot(truth["intrinsics"], truth["extrinsics"]).right.project(yawed)
     same, amb = sr.fit_baseline(truth, ul[band], ur_y[band], P[band, 2])
     assert not amb["scaled"] and "ambiguous" in amb["why"] and same is truth
+
+
+def test_the_stored_baseline_sets_true_metres_and_the_gates_follow_the_rig():
+    """The robot's stored baseline goes into a calib (metric_baseline_m, true metres); a TF-baseline calib of the same
+    robot gets metre_scale = TF / stored, and the tracker's metre gates shrink with it (same physical size)."""
+    from roplay.rally import stereo as S
+
+    st = sr.stored_baseline("robot1")
+    assert st is not None and 0.09 < st["baseline_m"] < 0.12 and st["verify_tol_m"] == 0.005
+    assert sr.stored_baseline("no_such_robot") is None
+    tf = _calib()
+    fixed = sr.apply_baseline(tf, st["baseline_m"])
+    rig_true = StereoRig.from_calib(fixed)
+    assert abs(rig_true.baseline - st["baseline_m"]) < 1e-9 and rig_true.metre_scale == 1.0
+    rig_tf = StereoRig.from_calib(tf)  # no metric_baseline_m: robot1 assumed (ROPLAY_ROBOT default)
+    assert abs(rig_tf.metre_scale - rig_tf.baseline / st["baseline_m"]) < 1e-9 and rig_tf.metre_scale < 0.7
+    assert StereoRig.from_calib(dict(tf, source="twin")).metre_scale == 1.0
+    # the prediction gate: a fix 0.8 m off the prediction passes in true metres, not in the TF rig's (0.8 > 1.0 x 0.59)
+    tr = S.StereoTracker(rig_tf, np.eye(4), gpu=False)
+    assert S.PRED_GATE_M * tr.rig.metre_scale < 0.8 < S.PRED_GATE_M
