@@ -52,7 +52,9 @@ def test_tracked_file_loads_and_defaults_are_safe():
     o = ov["overrides"]
     assert o["gripper_force"]["want"] == {"default_force": True, "default_force_data": [0.85]}
     assert o["gripper_force"]["apply"] and o["gripper_force"]["reboot"]
-    assert not o["cpus"]["apply"] and not o["dds_record"]["apply"]  # the user's call, off by default
+    assert not o["dds_record"]["apply"]  # the user's call, off by default
+    # cpus: the user chose 3-7,11-13 on 12-16; applied for this boot only (a reboot brings back the vendor's 11-13)
+    assert not o["cpus"]["apply"] or not o["cpus"]["persist"]
     assert not set(tvc.cpu_list(o["cpus"]["want"])) & set(tvc.NEVER_CORES)
 
 
@@ -73,7 +75,11 @@ def test_judge_and_verdict():
     js = {n: tvc.judge(n, o, live) for n, o in ov["overrides"].items()}
     assert js["gripper_force"]["state"] == "want" and not js["gripper_force"]["pending_reboot"]
     assert tvc.verdict(js["gripper_force"])[0] == "PASS"
-    assert tvc.verdict(js["cpus"])[0] == "PASS"       # vendor 11-13, not applied
+    cpus = ov["overrides"]["cpus"]
+    assert tvc.verdict(tvc.judge("cpus", dict(cpus, apply=False), live))[0] == "PASS"  # vendor 11-13, not applied
+    if cpus["apply"]:  # applied but a reboot brought back the vendor's 11-13: flagged; in force: passes
+        assert tvc.verdict(js["cpus"])[0] == "FAIL"
+        assert tvc.verdict(tvc.judge("cpus", cpus, _live({}, eff=cpus["want"])))[0] == "PASS"
     assert js["dds_record"]["state"] == "want"           # not running
     assert tvc.verdict(js["dds_record"])[0] == "WARN"   # ...though not tracked as stopped
     # written after the boot: pending reboot
@@ -85,7 +91,7 @@ def test_judge_and_verdict():
     j = tvc.judge("gripper_force", ov["overrides"]["gripper_force"], _live(t))
     assert j["state"] == "mixed" and tvc.verdict(j)[0] == "FAIL"
     # cores widened while the record says not applied: WARN
-    j = tvc.judge("cpus", ov["overrides"]["cpus"], _live(t, eff="7-8,11-13"))
+    j = tvc.judge("cpus", dict(cpus, apply=False), _live(t, eff=cpus["want"]))
     assert j["state"] == "want" and tvc.verdict(j)[0] == "WARN"
 
 
