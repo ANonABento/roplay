@@ -25,13 +25,14 @@ import json
 import math
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Callable, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 from scipy import ndimage
 
+from roplay.rally.ballistics import KXY, KZ, TABLE_X, TABLE_Y
 from roplay.rally.schemas import BallObservation
 
 BALL_R = 0.020
@@ -72,6 +73,21 @@ STREAK_SAMPLES = 9
 STREAK_COS = 0.87  # a streak within 30 deg of the predicted image motion is the ball's own blur  # points along a streak tried by the pair match (StereoTracker._pair)
 MOVING_SHARE = 0.5  # share of a blob's pixels new since the last search frame: it moved (StereoTracker._search_order)
 MAX_SEARCH_BLOBS = 6  # the largest moving candidates kept per view
+# 12-17 (pp9): the head stereo's two cameras run free: the pair the GDK hands over (one stamp for both) was exposed
+# up to half a frame apart, and the gap depends on the session (12-16 replay ~0 ms; 12-17 ~15 ms, right first, steady
+# over the run). A fast ball's right blob is then where the ball was then: off the left blob's epipolar line by its
+# image speed x the gap (12-17: 30-90 px near the robot, against a ~10-20 px gate) -- that session's near-end losses.
+# Each right candidate is moved back along its own image motion (StereoTracker._pair): with a track, since the last
+# sighting's right blob (or, after a failed frame, the right blob that came closest); without one, since the nearest
+# like-sized right candidate of the previous frame (only once the learned gap is clearly not 0). The gap is learned
+# from the tracked sightings (StereoTracker._learn_sync).
+SYNC_U0 = 0.5  # the gap's starting uncertainty (frame intervals): anything up to half a frame (the GDK pairs nearest)
+SYNC_N0 = 5.0  # sightings' worth of weight behind that starting uncertainty
+SYNC_U_MIN = 0.05  # frame intervals: the uncertainty never drops under this (the gap may drift)
+SYNC_MIN_MOVE_PX = 8.0  # full-res px across the epipolar line between two right sightings: enough motion to read the gap
+SYNC_DECAY = 0.995  # per learning sighting (~200 sightings' memory)
+SYNC_LINK_PX = 200.0  # full-res px: the farthest a right candidate is linked to the previous frame's (no track)
+SYNC_MAX_DT = 0.12  # s: the last sighting's right blob, older than this, says nothing about this frame's motion
 LEGACY_1215 = dict(colour="1215", static_sites=False, lazy_right=False, parallel_decode=False)  # StereoTracker as the
 # robot ran it on 12-15 (scripts/ball_replay_eval.py --legacy)
 
@@ -623,7 +639,7 @@ class StereoTracker:
                  px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
                  refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None,
                  colour: str = "ball", static_sites: bool = True, lazy_right: bool = True, parallel_decode: bool = True,
-                 gpu=None):
+                 gpu=None, sync_s: Optional[float] = None):
         """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
         -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
         the learned eye, whole frame each pair; pairing, gating and covariance are the same).
@@ -638,7 +654,9 @@ class StereoTracker:
         gpu (pp7): the colour path's decode and colour rule on the GPU (roplay.rally.stereo_gpu; the same pairing and
         track rules): None = when CUDA is there and ROPLAY_TRACK_GPU isn't 0; only for the colour "ball" rule with
         lazy_right, no detector, no refine (else the CPU path); JPEG pairs only (RGB arrays: the CPU path); False: the
-        CPU path; an object with GpuColour.frame (stereo_gpu.CpuPoints: the reference) is used as it is."""
+        CPU path; an object with GpuColour.frame (stereo_gpu.CpuPoints: the reference) is used as it is.
+        sync_s (pp9): the right view's exposure minus the left's (s), when known; None: 0 to start, uncertain, and
+        learned from the sightings either way (SYNC_*)."""
         self.head_at = head_at
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
@@ -653,6 +671,15 @@ class StereoTracker:
         self._prev_flat: Optional[Tuple[np.ndarray, int]] = None  # the last whole-frame search's left mask (_search_order)
         self._frame_dt = 1.0 / 30.0  # the camera's frame interval, measured from the stamps (_streak_ok)
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
+        self.sync_s = 0.0 if sync_s is None else float(sync_s)
+        # the gap's least squares (decayed): sum x y, sum x^2, sightings (x: right blob's speed across the epipolar line,
+        # px/s; y: its offset from the line, px); a given sync_s counts as SYNC_N0 x 10 sightings at 1000 px/s
+        n0 = 0.0 if sync_s is None else 10 * SYNC_N0
+        self._sync = [self.sync_s * 1e6 * n0, 1e6 * n0, n0]
+        self._prev_r: Optional[Tuple[float, float, float]] = None  # the last sighting's right blob: stamp, u, v
+        self._stamp = 0.0
+        self._soft_r: Optional[Tuple[float, float, float]] = None  # a failed tracked frame's closest right blob
+        self._brs_hist: list = []  # [(stamp, right candidates)]: this frame's and the previous one's
         self.set_head(T_head_table)
         self.pending: List[Tuple[float, BallObservation]] = []
         self._lock = threading.Lock()  # submit: the camera thread; poll: the rally's
@@ -689,11 +716,22 @@ class StereoTracker:
 
     # --- per frame ---------------------------------------------------------------------------
     def _predict(self, stamp: float) -> Optional[np.ndarray]:
+        """The track carried to `stamp`, in this frame's camera; None without a recent track. 12-17 (pp9): through the
+        table bounce (ballistics' KZ / KXY) -- many near-end misses came right after the bounce on the robot's half,
+        with the prediction still falling through the table."""
         if self.last is None or stamp - self.last[0] > 0.12:
             return None
         t0, p, v = self.last
         dt = stamp - t0
         pt = p + (v * dt + 0.5 * G_TABLE * dt * dt if v is not None else 0.0)
+        if v is not None and pt[2] < BALL_R <= p[2] and v[2] < 0:
+            g = -G_TABLE[2]
+            tb = (v[2] + math.sqrt(v[2] * v[2] + 2 * g * (p[2] - BALL_R))) / g  # p_z + v_z t - g t^2 / 2 = BALL_R
+            pb = p + v * tb + 0.5 * G_TABLE * tb * tb
+            if tb <= dt and abs(pb[0]) <= TABLE_X and abs(pb[1]) <= TABLE_Y:
+                vb = np.array([v[0] * KXY, v[1] * KXY, -(v[2] - g * tb) * KZ])
+                r = dt - tb
+                pt = np.array([pb[0], pb[1], BALL_R]) + vb * r + 0.5 * G_TABLE * r * r
         R, t = self.T_cam_table[:3, :3], self.T_cam_table[:3, 3]
         return R.T @ (pt - t)  # in this frame's camera
 
@@ -720,15 +758,107 @@ class StereoTracker:
             return None
         return int(np.clip(uv[0] - n / 2, 0, w - n)), int(np.clip(uv[1] - n / 2, 0, h - n))
 
+    def sync_unc_s(self) -> float:
+        """The exposure gap's uncertainty (s)."""
+        n = self._sync[2]
+        return self._frame_dt * max(SYNC_U_MIN, SYNC_U0 * math.sqrt(SYNC_N0 / (SYNC_N0 + n)))
+
+    def _right_motion(self, pred) -> Optional[Tuple[float, float, float, float]]:
+        """With a track and its last right blob recent (the last sighting's, or a later failed frame's closest one):
+        (its u, v, k, uk): a right candidate b is moved by -k (b - prev) to the left view's exposure time, with
+        +- uk |b - prev| slack in the ray gap. None: no motion known."""
+        prev = self._prev_r
+        if self._soft_r is not None and (prev is None or self._soft_r[0] > prev[0]) and self._soft_r[0] < self._stamp:
+            prev = self._soft_r
+        if pred is None or prev is None:
+            return None
+        dt = self._stamp - prev[0]
+        if not 0.0 < dt <= SYNC_MAX_DT:
+            return None
+        return prev[1], prev[2], self.sync_s / dt, self.sync_unc_s() / dt
+
+    def _prev_brs(self, brs):
+        """Remember this frame's right candidates; the previous frame's (within 1.5 frame intervals), or None."""
+        h = self._brs_hist
+        if h and h[-1][0] == self._stamp:
+            h[-1][1].extend(brs)
+        else:
+            h.append((self._stamp, list(brs)))
+            del h[:-2]
+        if len(h) < 2 or not 0.0 < self._stamp - h[0][0] <= 1.5 * self._frame_dt:
+            return None
+        return h[0]
+
+    def _link_right(self, b, prev):
+        """No track: a right candidate's own motion from the nearest like-sized right candidate of the previous frame, as
+        _right_motion's tuple; None if there's none or the gap isn't known to differ from 0 (12-16: ~0 ms -- linking
+        only added false pairs)."""
+        if abs(self.sync_s) < self.sync_unc_s():
+            return None
+        t0, bs = prev
+        best, bd = None, SYNC_LINK_PX
+        for c in bs:
+            d = math.hypot(b.u - c.u, b.v - c.v)
+            if d < bd and 0.5 <= b.r_px / max(c.r_px, 1e-6) <= 2.0:
+                best, bd = c, d
+        if best is None:
+            return None
+        dt = self._stamp - t0
+        return best.u, best.v, self.sync_s / dt, self.sync_unc_s() / dt
+
+    def _epi_offset(self, bl: Blob, br: Blob, p: np.ndarray) -> Tuple[float, np.ndarray]:
+        """The right blob's signed offset (px) from the left blob's epipolar curve near depth p[2], and the curve's unit
+        normal there (right-image px axes, pointing down)."""
+        T = np.linalg.inv(self.rig.T_lr)
+        d = self.rig.left.ray((bl.u, bl.v))
+        q = self.rig.right.project(np.array([T[:3, :3] @ (d * z / d[2]) + T[:3, 3] for z in (p[2], 1.05 * p[2])]))
+        t = q[1] - q[0]
+        nt = float(np.hypot(*t))
+        if nt < 1e-9:
+            return 0.0, np.array([0.0, 1.0])
+        n = np.array([-t[1], t[0]]) / nt
+        if n[1] < 0:
+            n = -n
+        return float((np.array([br.u, br.v]) - q[0]) @ n), n
+
+    def _learn_sync(self, bl: Blob, br: Blob, p: np.ndarray, stamp: float) -> None:
+        """A tracked sighting's raw right blob against the left blob's epipolar curve: offset = speed across x gap."""
+        prev = self._prev_r
+        if prev is None or not 0.0 < stamp - prev[0] <= SYNC_MAX_DT or not p[2] > 0.2:
+            return
+        o, n = self._epi_offset(bl, br, p)
+        x = float((br.u - prev[1]) * n[0] + (br.v - prev[2]) * n[1])
+        if abs(x) < SYNC_MIN_MOVE_PX:
+            return
+        x /= stamp - prev[0]
+        s = self._sync
+        s[0], s[1], s[2] = s[0] * SYNC_DECAY + x * o, s[1] * SYNC_DECAY + x * x, s[2] * SYNC_DECAY + 1.0
+        lim = 0.5 * self._frame_dt
+        self.sync_s = float(np.clip(s[0] / s[1], -lim, lim))
+
     def _pair(self, bls, brs, pred):
-        """The best left / right blob pair that passes the gates: (cost, p_cam, bl, br) or None."""
+        """The best left / right blob pair that passes the gates: (cost, p_cam, bl, br) or None (br: as found)."""
         best = None
         vimg = self._image_velocity(pred)
+        mot = self._right_motion(pred)
+        soft = None  # no pair passes: the right blob that came closest (gap only) to a left blob near the prediction
+        prev_brs = self._prev_brs(brs)
+        cmot = {}
         for bl in bls:
-            for br in brs:
+            for br0 in brs:
+                if mot is None and prev_brs:
+                    if id(br0) not in cmot:
+                        cmot[id(br0)] = self._link_right(br0, prev_brs)
+                    m = cmot[id(br0)]
+                else:
+                    m = mot
+                br, slack = br0, 0.0
+                if m is not None:  # the candidate back at the left view's exposure (SYNC_*)
+                    mu, mv = br0.u - m[0], br0.v - m[1]
+                    br, slack = replace(br0, u=br0.u - m[2] * mu, v=br0.v - m[2] * mv), m[3] * math.hypot(mu, mv)
                 p, gap = triangulate(self.rig, bl, br)
                 z = p[2]
-                tol = 2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px)
+                tol = 2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px) + slack
                 if vimg is not None and 0.2 < z and gap > tol * z / self.rig.left.fx and \
                         (self._streak_ok(bl, vimg) or self._streak_ok(br, vimg)):
                     # 12-17 (pp8): a tracked ball smeared by its own motion: the two exposures may cover different
@@ -741,6 +871,11 @@ class StereoTracker:
                     continue
                 # rays must (nearly) meet: ~2 px at that range, plus the blob's own size
                 if gap > tol * z / self.rig.left.fx:
+                    if pred is not None and float(np.linalg.norm(p - pred)) <= PRED_GATE_M * self.rig.metre_scale \
+                            and 0.5 <= br0.r_px / max(bl.r_px, 1e-6) <= 2.0:
+                        ex = gap * self.rig.left.fx / z / tol
+                        if soft is None or ex < soft[0]:
+                            soft = (ex, br0)
                     continue
                 pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
                 if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
@@ -754,7 +889,9 @@ class StereoTracker:
                     continue
                 cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
                 if best is None or cost < best[0]:
-                    best = (cost, p, bl, br)
+                    best = (cost, p, bl, br0)
+        if best is None and soft is not None:
+            self._soft_r = (self._stamp, float(soft[1].u), float(soft[1].v))
         return best
 
     def _image_velocity(self, pred) -> Optional[np.ndarray]:
@@ -842,6 +979,7 @@ class StereoTracker:
         if self._last_stamp is not None and 0 < stamp - self._last_stamp < 0.2:
             self._frame_dt = stamp - self._last_stamp
         self._last_stamp = stamp
+        self._stamp = stamp
         if self.head_at is not None:
             self.set_head(self.head_at(stamp))
         pred = self._predict(stamp)
@@ -977,6 +1115,8 @@ class StereoTracker:
         p_t = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
         if self.last is not None and 0 < stamp - self.last[0] < 0.12:
             v = (p_t - self.last[1]) / (stamp - self.last[0])
+            self._learn_sync(bl, br, p, stamp)
+        self._prev_r = (stamp, float(br.u), float(br.v))
         self.last = (stamp, p_t, v)
         self.last_uv = (float(bl.u), float(bl.v))
         if self.static is not None:
