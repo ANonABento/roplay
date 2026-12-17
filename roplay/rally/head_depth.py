@@ -285,11 +285,17 @@ def voxel_components(p: np.ndarray, voxel: float) -> Tuple[np.ndarray, int]:
     numbered the same (raster order of each component's first voxel), as ndimage.label on the dense occupancy grid,
     but over the occupied voxels only (12-16: the dense label over a ~3 m radius grid was ~2.3 ms of a ~8 ms Mac
     update, the largest single cost; this is ~0.3 ms)."""
+    return cell_components(np.floor(p / voxel).astype(np.int64))
+
+
+def cell_components(ijk: np.ndarray) -> Tuple[np.ndarray, int]:
+    """voxel_components on integer cells (N, 3): each row's component label 1..k (raster order), and k. The GPU watch
+    (roplay.rally.watch_gpu) hands its unique occupied cells here."""
     from scipy.sparse import coo_matrix
     from scipy.sparse.csgraph import connected_components
 
-    ijk = np.floor(p / voxel).astype(np.int64)
-    ijk -= ijk.min(0)
+    ijk = np.asarray(ijk, np.int64)
+    ijk = ijk - ijk.min(0)
     dims = ijk.max(0) + 1
     key = (ijk[:, 0] * dims[1] + ijk[:, 1]) * dims[2] + ijk[:, 2]  # C order of the dense grid: raster order
     occ, inv = np.unique(key, return_inverse=True)
@@ -322,7 +328,7 @@ class PersonWatch:
 
     def __init__(self, shoulder_table: np.ndarray, table: TableFrame, keep_s=None,
                  robot_mask: bool = True, blade_box=(0.155, 0.155, 0.012), handle_box=(0.030, 0.100, 0.024),
-                 sources=("head_depth",), person_speed_m_s: Optional[float] = None):
+                 sources=("head_depth",), person_speed_m_s: Optional[float] = None, gpu: bool = True):
         from roplay.rally import watch_timing as wt
 
         self.shoulder = np.asarray(shoulder_table, float)
@@ -339,6 +345,7 @@ class PersonWatch:
         self.latest: Dict[str, Tuple[float, List[PersonPoint]]] = {k: (-math.inf, []) for k in sources}
         self.proc_ms: List[float] = []
         self.scene_mask = None
+        self.gpu = gpu  # False: always the numpy path (else roplay.rally.watch_gpu decides: ROPLAY_WATCH_GPU)
 
     def _in_paddle(self, p: np.ndarray, pos: np.ndarray, R: Optional[np.ndarray]) -> np.ndarray:
         if R is None:  # no orientation: the sphere the whole paddle fits in (blade + handle: 26 cm)
@@ -364,7 +371,21 @@ class PersonWatch:
                  ) -> Tuple[np.ndarray, np.ndarray]:
         """(table frame, base_link) points near the shoulder that aren't robot, paddle, table, net, floor or (use_scene)
         the learned empty scene. joints_window: joint readings across the frame's capture (a LiDAR scan): the robot
-        and the paddle are dropped where they were at any of them (watch_timing rule 3)."""
+        and the paddle are dropped where they were at any of them (watch_timing rule 3). On the GPU when there is one
+        (roplay.rally.watch_gpu: the same points kept)."""
+        eng = self._engine()
+        if eng is not None:
+            try:
+                return eng.residual(self, source, pb, joints, blade_table, blade_R, use_scene, joints_window)
+            except Exception as e:  # noqa: BLE001 -- the numpy path below gives the same answer
+                self._gpu_failed(e)
+        return self.residual_np(source, pb, joints, blade_table, blade_R, use_scene, joints_window)
+
+    def residual_np(self, source: Optional[str], pb: np.ndarray, joints: Dict[str, float],
+                    blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                    use_scene: bool = True, joints_window: Optional[List[Dict[str, float]]] = None
+                    ) -> Tuple[np.ndarray, np.ndarray]:
+        """residual on the CPU (numpy): the reference the GPU path is held to."""
         p = pb @ self.table.R.T + self.table.t  # table frame
         near = np.linalg.norm(p - self.shoulder, axis=1) < WATCH_RADIUS
         p, pb = p[near], pb[near]
@@ -415,13 +436,58 @@ class PersonWatch:
                     joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
         """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net, floor or (with a
         source) its learned empty scene."""
-        p, _ = self.residual(source, pb, joints, blade_table, blade_R, joints_window=joints_window)
+        p, _ = self.residual_np(source, pb, joints, blade_table, blade_R, joints_window=joints_window)
         return self.clumps(p, stamp, min_points, min_extent)
+
+    def _engine(self):
+        """The GPU engine (roplay.rally.watch_gpu), or None: the numpy path (no CUDA, ROPLAY_WATCH_GPU=0, or after a
+        GPU error in this process)."""
+        if not self.gpu:
+            return None
+        from roplay.rally import watch_gpu
+
+        return watch_gpu.engine()
+
+    def _gpu_failed(self, e: BaseException) -> None:
+        from roplay.rally import watch_gpu
+
+        watch_gpu.disable(f"{type(e).__name__}: {e}")
+
+    @property
+    def backend(self) -> str:
+        eng = self._engine()
+        return "numpy" if eng is None else f"torch-{eng.dev.type}"
+
+    def warm(self) -> str:
+        """Build what the first frame would (the self filter, the GPU engine, its tables and kernels) before the stage
+        starts: a frame of nothing through each of this watch's sources. Returns the backend."""
+        _robot().self_filter
+        eng = self._engine()
+        if eng is not None:
+            for src in self.latest:  # one pixel / one point: the kernels and tables, not a real frame's size
+                data = np.full((1, 1), 1000, np.uint16) if src == "head_depth" else np.zeros((1, 3))  # 1 m / origin
+                try:
+                    eng.find_source(self, src, data, {})
+                except Exception as e:  # noqa: BLE001
+                    self._gpu_failed(e)
+                    break
+        return self.backend
 
     def find_source(self, source: str, data: np.ndarray, joints: Dict[str, float],
                     blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
                     stamp: float = 0.0, joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
-        """One frame of any source -> its clumps (no state changed)."""
+        """One frame of any source -> its clumps (no state changed). On the GPU when there is one (watch_gpu)."""
+        eng = self._engine()
+        if eng is not None:
+            try:
+                return eng.find_source(self, source, data, joints, blade_table, blade_R, stamp, joints_window)
+            except Exception as e:  # noqa: BLE001 -- the numpy path below gives the same answer
+                self._gpu_failed(e)
+        return self.find_source_np(source, data, joints, blade_table, blade_R, stamp, joints_window)
+
+    def find_source_np(self, source: str, data: np.ndarray, joints: Dict[str, float],
+                       blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                       stamp: float = 0.0, joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
         lidar = source != "head_depth"
         return self.find_points(self.frame_points(source, data, joints), joints, blade_table, stamp, blade_R,
                                 min_points=8 if lidar else CLUMP_MIN,

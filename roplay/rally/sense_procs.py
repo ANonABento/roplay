@@ -570,7 +570,9 @@ def make_watch(shoulder_table, table, keep_s, sources):
     from roplay.rally.head_depth import PersonWatch, _robot
 
     _robot().self_filter  # built before the loop (~10 s on the Thor), or the first frames wait for it
-    return PersonWatch(shoulder_table, table, keep_s=keep_s, sources=sources)
+    watch = PersonWatch(shoulder_table, table, keep_s=keep_s, sources=sources)
+    watch.warm()  # the GPU engine (CUDA context, tables, kernels) before READY too (roplay.rally.watch_gpu)
+    return watch
 
 
 class TrackerProc:
