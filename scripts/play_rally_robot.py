@@ -472,8 +472,11 @@ def cmd_check(a) -> int:
              "why": reg.get("why")}, f"still scene's left / right rays within {STEREO_GAP_PX} px (median)",
             after["gap_px_p50"] is not None and after["gap_px_p50"] <= STEREO_GAP_PX)
         sc = reg.get("scale") or {"scaled": False, "why": "no head depth frame"}
-        lines["stereo_scale"] = line(sc, "the stereo's baseline measured against the head depth camera's depths",
-                                     bool(sc.get("scaled")))
+        # an ambiguous measurement (baseline vs yaw, narrow depths) passes only if its held baseline backs the TF's
+        tf_ok = sc.get("held_baseline_cm") is not None and \
+            abs(sc["held_baseline_cm"] - sc["baseline_tf_cm"]) <= sr.SCALE_AGREE_M * 100
+        lines["stereo_scale"] = line(sc, "the stereo's baseline measured against the head depth camera's depths (or, "
+                                         "if ambiguous, its held fit within 1 cm of the TF's)", bool(sc.get("scaled")) or tf_ok)
     b = StereoRig.from_robot(calib["intrinsics"], calib.get("extrinsics_tf", calib["extrinsics"])).baseline
     lines["stereo_baseline"] = line(f"{b * 100:.1f} cm (TF)", "5.5-6.5 cm", 0.055 < b < 0.065)
     r = rig.sensors.head_depth()
