@@ -100,3 +100,31 @@ def test_split_threads_and_children(monkeypatch, scope):
         ev.set()
         p.terminate()
     assert os.sched_getaffinity(0) == cpus
+
+
+# --- pp9: the planner processes off the cores the perfguard pins everything else to -------------------
+def test_plan_cores_auto_leaves_the_pinned_cores():
+    rest = {4, 5, 6, 7, 11, 12, 13}
+    assert loop_rt.plan_cores(rest, {11, 12, 13}, "auto") == {4, 5, 6, 7}  # the Thor: user processes pinned to 11-13
+    assert loop_rt.plan_cores(rest, None, "auto") is None  # nothing pinned (Mac, desktop): every rest core
+    assert loop_rt.plan_cores(rest, {5, 6, 7, 11, 12, 13}, "auto") is None  # fewer than PLAN_CORES_MIN left
+    assert loop_rt.plan_cores(rest, {11, 12, 13}, "all") is None
+    assert loop_rt.plan_cores(rest, None, "4-6,9") == {4, 5, 6}  # a list, inside the rest only
+
+
+def test_apply_puts_planners_on_their_cores(monkeypatch):
+    sets = {}
+    monkeypatch.setattr(loop_rt, "_children", lambda pid: [101, 102])
+    monkeypatch.setattr(loop_rt, "_tids", lambda pid: [pid])
+    monkeypatch.setattr(loop_rt, "_set", lambda tid, cpus, nice: sets.__setitem__(tid, set(cpus)) or True)
+    monkeypatch.setattr(loop_rt, "_PLANNERS", {101})
+    rest = {4, 5, 6, 7, 11, 12, 13}
+    for k, v in (("ctrl", {3}), ("rest", rest), ("tid", threading.get_native_id()), ("scope", "process"),
+                 ("pinned", {11, 12, 13})):
+        monkeypatch.setitem(loop_rt._STATE, k, v)
+    for env, excl, want_plan, want_other in (("auto", "0", {4, 5, 6, 7}, rest), ("all", "0", rest, rest),
+                                             ("4-6", "1", {4, 5, 6}, {7, 11, 12, 13})):
+        monkeypatch.setenv(loop_rt.PLAN_CORES_ENV, env)
+        monkeypatch.setenv(loop_rt.PLAN_EXCLUSIVE_ENV, excl)
+        out = loop_rt._apply()
+        assert sets[101] == want_plan and sets[102] == want_other and out["children"] == 2

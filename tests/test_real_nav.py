@@ -432,7 +432,7 @@ def test_real_g2_refuses_arm_motion_while_the_base_drives():
     (["repeat", "--marks", "2", "--visits", "2"], 0), (["goto", "--dist", "1.0", "--supervised"], 0),
     (["goto", "--dist", "1.0"], 1), (["goto", "--dist", "2", "--supervised", "--stop-test"], 0),
     (["places", "teach", "shelf"], 0), (["velmode", "--speed", "0.2"], 0), (["brake", "--speed", "0.3"], 0),
-    (["track", "--secs", "4"], 0), (["follow", "--secs", "8"], 0),
+    (["track", "--secs", "4"], 0), (["follow", "--secs", "8"], 0), (["person-view"], 1),
 ])
 def test_every_runbook_stage_rehearses_on_the_fake(tmp_path, argv, rc):
     import json

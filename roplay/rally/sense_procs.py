@@ -42,6 +42,7 @@ import struct
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -61,13 +62,21 @@ STATS_S = 0.5  # the tracker child's counters (pairs, unpaired, errors, drops) t
 # stand-in, sensors only: control ticks over 15 ms 47 -> see pp6_compute_REPORT.md
 SENSE_NICE = int(os.environ.get("ROPLAY_SENSE_NICE", "3"))
 _RING = 4096  # stats lists kept (proc_ms, handoff_ms): ~80 s of tracker frames
+# the parent's pump thread drains each child's pipe this often, so a parent busy elsewhere (a prompt, a long step) never
+# lets the pipe fill: a full pipe drops the child's NEWEST records (its non-blocking write) and the first read after it
+# reads only stale ones -- "watch process silent" (12-16 robot: take's glide stopped 15.9 s after its prompt; the
+# sensors stage's watch_age p99 37-44 s and its 0.00 m "person" at the shoulder). The pipe holds 64 KiB / REC_SIZE
+# (>= 128) records: ~2.5 s of a watch child's; a pump every 50 ms keeps it near empty
+PUMP_S = 0.05
+PUMP_KEEP = 4096  # records kept between the parent's reads (the oldest dropped): ~80 s of a watch child's
 
 # records: kind (u8), seq (u32), stamp (robot s), sent (robot s), proc_ms (f32), then per kind
 K_READY, K_ERROR, K_WATCH, K_HEART, K_FRAME, K_STATS, K_MASK = 1, 2, 3, 4, 5, 6, 7
 HDR = struct.Struct("<BIddf")
 HEART_REC = struct.Struct(HDR.format + "f")  # + the child's joint record's worst spacing (s; SenseLoop.record.gap_s)
 MASK_REC = struct.Struct(HDR.format + "B300s")  # + the empty-scene capture's verdict (ok) and why (scene_mask)
-WATCH_REC = struct.Struct(HDR.format + "BH" + "f" * (3 * MAX_POINTS))  # + source index, n points, xyz table frame
+# + source index, n points, xyz table frame, then each point's clump sphere: centre xyz + radius (inf: unknown)
+WATCH_REC = struct.Struct(HDR.format + "BH" + "f" * (3 * MAX_POINTS) + "f" * (4 * MAX_POINTS))
 FRAME_REC = struct.Struct(HDR.format + "B" + "d" * 12)  # + found, position (3), covariance (9)
 STATS_REC = struct.Struct(HDR.format + "IIII16s")  # + pairs, unpaired, errors, dropped, clock domain
 ERROR_REC = struct.Struct(HDR.format + "200s")
@@ -183,12 +192,17 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
                 continue
             sent[src], new = stamp, True
             pos = np.array([p.pos_table_m for p in pts], float).reshape(-1, 3)
+            sph = np.array([list(p.centre_table_m if p.centre_table_m is not None else (0.0, 0.0, 0.0)) + [p.radius_m]
+                            for p in pts], float).reshape(-1, 4)
             if len(pos) > MAX_POINTS:  # the nearest to the shoulder: the gate's and the speed watch's rule
-                pos = pos[np.argsort(np.linalg.norm(pos - watch.shoulder, axis=1))[:MAX_POINTS]]
+                keep = np.argsort(np.linalg.norm(pos - watch.shoulder, axis=1))[:MAX_POINTS]
+                pos, sph = pos[keep], sph[keep]
             flat = np.zeros(3 * MAX_POINTS, np.float32)
             flat[:pos.size] = pos.ravel()
+            fs = np.full(4 * MAX_POINTS, np.inf, np.float32)
+            fs[:sph.size] = sph.ravel()
             ms = watch.proc_ms[-1] if watch.proc_ms else 0.0
-            w.send(WATCH_REC, K_WATCH, float(stamp), float(ms), index[i], len(pos), *flat)
+            w.send(WATCH_REC, K_WATCH, float(stamp), float(ms), index[i], len(pos), *flat, *fs)
         if len(watch.proc_ms) > 2 * _RING:
             del watch.proc_ms[:_RING]
         now = w.now()
@@ -280,10 +294,27 @@ class _Child:
         self.ready = False
         self.handoff_ms: List[float] = []
         self.eof = False
+        self._q: "deque[Tuple[int, bytes, float]]" = deque(maxlen=PUMP_KEEP)
+        self._lock = threading.Lock()
+        self._pump_stop = threading.Event()
+        threading.Thread(target=self._pump, daemon=True, name=f"{name}-pump").start()
+
+    def _pump(self) -> None:
+        while not self.eof and not self._pump_stop.wait(PUMP_S):
+            with self._lock:
+                self._drain()
 
     def records(self) -> List[Tuple[int, bytes, float]]:
-        """Every whole record waiting: [(kind, record, received robot time)]."""
-        out = []
+        """Every whole record waiting: [(kind, record, received robot time)] -- what the pump kept plus what is in the
+        pipe now (each stamped when it left the pipe)."""
+        with self._lock:
+            self._drain()
+            out = list(self._q)
+            self._q.clear()
+        return out
+
+    def _drain(self) -> None:
+        """Read the pipe dry and parse every whole record into the queue (the caller holds the lock)."""
         while not self.eof:
             try:
                 b = os.read(self.fd, 64 * REC_SIZE)
@@ -313,9 +344,8 @@ class _Child:
                     self.ready = True
                 sent = HDR.unpack(rec[:HDR.size])[3]
                 _push(self.handoff_ms, (t - sent) * 1e3)
-                out.append((kind, rec, t))
+                self._q.append((kind, rec, t))
             self._buf = self._buf[n * REC_SIZE:]
-        return out
 
     def wait_ready(self, timeout: float, drain: Callable[[], None]) -> None:
         t_end = time.monotonic() + timeout
@@ -327,6 +357,7 @@ class _Child:
                 drain()
                 raise RuntimeError(f"{self.proc.name} died while starting: {self.errors[-1:] or self.proc.exitcode}")
             time.sleep(0.02)
+        drain()  # the pump may have seen READY first: the records it queued with it (the mask's verdict) are read now
         if not self.ready:
             raise RuntimeError(f"{self.proc.name} not ready in {timeout:.0f} s")
 
@@ -334,6 +365,7 @@ class _Child:
         return not self.eof and self.proc.exitcode is None
 
     def stop(self) -> None:
+        self._pump_stop.set()
         if self.proc.is_alive():
             self.proc.terminate()
         self.proc.join(timeout=3.0)
@@ -396,7 +428,7 @@ class WatchProc:
         if sorted(flat) != sorted(self.sources):
             raise ValueError(f"watch groups {self.groups} must hold each of {self.sources} once")
         table = TableFrame(np.asarray(spec["table"][0], float), np.asarray(spec["table"][1], float))
-        self._rule = PersonWatch(self.shoulder, table, keep_s=spec.get("keep_s"), sources=tuple(self.sources))
+        self._rule = PersonWatch(self.shoulder, table, keep_s=spec.get("keep_s"), sources=tuple(self.sources), gpu=False)
         self.keep, self.keep_s = self._rule.keep, self._rule.keep_s  # per source; keep_s the loosest
         self._latest: Dict[str, Tuple[float, List[PersonPoint]]] = {k: (-np.inf, []) for k in self.sources}
         self._age: Dict[str, List[float]] = {}
@@ -471,7 +503,10 @@ class WatchProc:
                     stamp, ms, i, n = v[2], v[4], v[5], v[6]
                     src = self.sources[i]
                     pos = np.asarray(v[7:7 + 3 * n], float).reshape(n, 3)
-                    self._latest[src] = (stamp, [PersonPoint(stamp, p, "body") for p in pos])
+                    o = 7 + 3 * MAX_POINTS
+                    sph = np.asarray(v[o:o + 4 * n], float).reshape(n, 4)
+                    self._latest[src] = (stamp, [PersonPoint(stamp, p, "body", c[:3] if np.isfinite(c[3]) else None,
+                                                             float(c[3])) for p, c in zip(pos, sph)])
                     _push(self.proc_ms, ms)
                     _push(self._ms_by.setdefault(src, []), ms)
                     _push(self._age.setdefault(src, []), t - stamp)
@@ -535,6 +570,15 @@ class WatchProc:
         if self.healthy(self.now()) is not None:
             return {k: (-np.inf, []) for k in self.sources}
         return dict(self._latest)
+
+    @property
+    def ball_source(self):
+        """PersonWatch.ball_source on the parent's rule (the tracker's history lives in this process)."""
+        return self._rule.ball_source
+
+    @ball_source.setter
+    def ball_source(self, f) -> None:
+        self._rule.ball_source = f
 
     def points(self, now: float) -> List[PersonPoint]:
         self.step()
@@ -913,7 +957,7 @@ def replay_stereo(tracker, now: Callable[[], float], run: str, n: int = 200, rec
 def _pipe_main(conn, spec) -> None:
     w = _Writer(conn, spec["off"])
     for _ in range(spec["n"]):
-        w.send(WATCH_REC, K_WATCH, w.now(), 0.0, 0, 0, *([0.0] * 3 * MAX_POINTS))
+        w.send(WATCH_REC, K_WATCH, w.now(), 0.0, 0, 0, *([0.0] * 3 * MAX_POINTS), *([float("inf")] * 4 * MAX_POINTS))
         time.sleep(spec["gap_s"])
 
 

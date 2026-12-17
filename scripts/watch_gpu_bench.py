@@ -130,7 +130,8 @@ def main(argv=None) -> int:
     ap.add_argument("--t-max", type=float, default=None, help="only the first S s of each run")
     ap.add_argument("--learn-s", type=float, default=5.0)
     ap.add_argument("--backends", default="numpy,gpu")
-    ap.add_argument("--runs", default="empty,walk,approach", help="which recordings (empty is always the mask's)")
+    ap.add_argument("--runs", default="empty,walk,approach", help="which recordings (*_watchrec_<name>)")
+    ap.add_argument("--mask-run", default="empty", help="the recording whose first --learn-s s learn the mask")
     ap.add_argument("--contend", action="store_true")
     ap.add_argument("--burn", action="store_true", help="a GPU matmul loop in another process (contention without "
                     "an Edge-LLM server: the desktop)")
@@ -154,12 +155,12 @@ def main(argv=None) -> int:
     from roplay.rally.watch_replay import load_recording, replay
 
     runs = {k: sorted(glob.glob(os.path.join(a.data, f"*_watchrec_{k}")))[-1] for k in a.runs.split(",")}
-    empty = sorted(glob.glob(os.path.join(a.data, "*_watchrec_empty")))[-1]
+    empty = sorted(glob.glob(os.path.join(a.data, f"*_watchrec_{a.mask_run}")))[-1]
     meta, learn = load_recording(empty, t_max=a.learn_s)
     loaded = {k: load_recording(v, t_max=a.t_max)[1] for k, v in runs.items()}
     t0e = learn[0].arrival if learn else 0.0
-    if "empty" in loaded:
-        loaded["empty"] = [f for f in loaded["empty"] if f.arrival - t0e > a.learn_s]  # replay after the learning
+    if a.mask_run in loaded:
+        loaded[a.mask_run] = [f for f in loaded[a.mask_run] if f.arrival - t0e > a.learn_s]  # after the learning
     report = {"runs": runs, "frames": {k: len(v) for k, v in loaded.items()}, "backends": {}}
 
     stop, cstats = threading.Event(), {}

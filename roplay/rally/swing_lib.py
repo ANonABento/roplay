@@ -44,6 +44,39 @@ FAMILY_RAD = 0.6  # max joint change between grid neighbours: more is another ar
 FK_TOL = 0.01  # m: an interpolated pose must put the blade this close
 
 
+# pp9 (12-17): the robot-to-table pose a library is built and cached at, on the robot path (build_or_load bucket=True):
+# the setup's table moves a few mm / tenths of a degree between sessions (12-17: 2.9 cm / 0.69 deg after a stance
+# re-check), and a build took 211-243 s on the idle Mac, 770 s loaded
+TABLE_BUCKET_M = 0.01
+TABLE_BUCKET_DEG = 0.5
+
+
+def bucket_table(table):
+    """`table` (TableFrame) snapped: its translation to TABLE_BUCKET_M, its rotation (as a rotation vector, deg) to
+    TABLE_BUCKET_DEG. Tables in one bucket give the same TableFrame (and library key)."""
+    from scipy.spatial.transform import Rotation
+
+    from roplay.rally.geometry import TableFrame
+
+    t = np.round(np.asarray(table.t, float) / TABLE_BUCKET_M) * TABLE_BUCKET_M
+    rv = np.round(np.degrees(Rotation.from_matrix(np.asarray(table.R, float)).as_rotvec()) / TABLE_BUCKET_DEG)
+    R = Rotation.from_rotvec(np.radians(rv * TABLE_BUCKET_DEG)).as_matrix()
+    return TableFrame(R, t + 0.0)  # (+ 0.0: no -0.0 in the key)
+
+
+class _AtTable:
+    """The rally as SwingLibrary.build reads it, at another table: its own table and gate, everything else the rally's."""
+
+    def __init__(self, rally, table):
+        from roplay.rally.safety_gate import SafetyGate
+
+        self._rally, self.table = rally, table
+        self.gate = SafetyGate(rally.cfg, rally.kin, table)
+
+    def __getattr__(self, name):
+        return getattr(self._rally, name)
+
+
 def face(pitch: float, yaw: float) -> np.ndarray:
     p, y = math.radians(pitch), math.radians(yaw)
     return np.array([math.cos(p) * math.cos(y), math.cos(p) * math.sin(y), math.sin(p)])
@@ -82,15 +115,20 @@ class SwingLibrary:
         return hashlib.sha1(blob.encode()).hexdigest()[:16]
 
     @classmethod
-    def build_or_load(cls, rally, ready: Dict[str, float], log=print) -> "SwingLibrary":
+    def build_or_load(cls, rally, ready: Dict[str, float], log=print, bucket: bool = False) -> "SwingLibrary":
+        """bucket (pp9, the robot path): build and key the library at the session table snapped to TABLE_BUCKET_M /
+        TABLE_BUCKET_DEG (bucket_table), so a session whose table moved a few mm reuses it (a build is 4-13 min); the
+        poses are then up to ~1 cm off for the real table: every plan still solves its contact pose exactly (_exact)
+        and passes check_plan against the real table."""
         CACHE.mkdir(parents=True, exist_ok=True)
-        path = CACHE / f"{cls._key(rally, ready)}.npz"
+        src = _AtTable(rally, bucket_table(rally.table)) if bucket else rally
+        path = CACHE / f"{cls._key(src, ready)}.npz"
         if path.exists():
             z = np.load(path, allow_pickle=False)
             lib = cls(z["origin"], tuple(z["shape"]), z["normals"], list(z["names"]), z["Q"], z["ok"])
             lib.loose = z["loose"]
         else:
-            lib = cls.build(rally, ready, log)
+            lib = cls.build(src, ready, log)
             if not lib.ok.any():  # the flood fill starts at the ready blade with READY_FACE: a ready pose whose face
                 # is far from it (e.g. a backswing pose) solves nothing; never cache that as "no reach"
                 raise ValueError("swing library empty from this ready pose (its face is far from READY_FACE): "

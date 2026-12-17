@@ -36,7 +36,11 @@ from roplay.rally import loop_rt
 # The plan budget: a job asked at t is applied at t + budget. 12-14: the planner's wall time on the robot code path
 # (twin dry runs, 5090 desktop, single-threaded BLAS, 3 planner processes: job p90 33-42 ms; one process 55-58 ms);
 # the Thor's is measured by R3 shadow (plan_jobs) and the robot command takes --plan-budget. The twin's cost per
-# budget (returns fall ~0.35 points a ms past ~15 ms): docs/ping_pong_session_1214.md.
+# budget (returns fall ~0.35 points a ms past ~15 ms): docs/ping_pong_session_1214.md -- on the 12-13 base. pp9 (12-17,
+# today's base at the robot settings: --acc 22, link 1.5, cap 1.5, 10 seeds x 30, gentle + DM, paired vs 50 ms): 90 ms
+# -0.2 points (SE 2.5) with the measured eye / view / placement, -0.5 (SE 1.8) with a perfect eye; 120 ms -3.7 (SE 2.1)
+# and -0.8 (SE 1.1).
+# So up to ~90 ms the budget costs no measurable returns; the robot command keeps its budget above the Thor's p90.
 PLAN_BUDGET_S = 0.05
 # The loop thread's GIL turn while a worker thread plans (CPython's default is 5 ms): the loop waits at most about
 # this long for the interpreter after its sleep, well inside a 10 ms tick and the HAL's 15 ms watchdog

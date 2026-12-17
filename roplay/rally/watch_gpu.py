@@ -548,5 +548,6 @@ def clumps_from_cells(rec: np.ndarray, stamp: float, min_points: int, min_extent
             continue
         if float(np.linalg.norm(mx[c] - mn[c])) < min_extent:
             continue
-        out.append(PersonPoint(stamp, rec[best_of[c], 10:13].copy(), "body"))
+        out.append(PersonPoint(stamp, rec[best_of[c], 10:13].copy(), "body", (mn[c] + mx[c]) / 2,
+                               0.5 * float(np.linalg.norm(mx[c] - mn[c]))))
     return out

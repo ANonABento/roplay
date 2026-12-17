@@ -168,11 +168,11 @@ def configure_returns(rally, ready_file: Path = READY_FILE, ball_params: Optiona
         mount.install_route_fallback(rally)
     q_lf, lnote = mount.ready_follows_mount(rally, q_l)
     try:  # the file's library pose (the twin base's); with the body elsewhere its face can leave READY_FACE's reach
-        rally.swing_lib = SwingLibrary.build_or_load(rally, q_lf if q_lf is not None else q_l, log=log)
+        rally.swing_lib = SwingLibrary.build_or_load(rally, q_lf if q_lf is not None else q_l, log=log, bucket=True)
     except ValueError as e:
         lnote = f"library pose unusable here ({e}); built from the ready pose instead"
         log(f"[returns] {lnote}")
-        rally.swing_lib = SwingLibrary.build_or_load(rally, q_ready, log=log)
+        rally.swing_lib = SwingLibrary.build_or_load(rally, q_ready, log=log, bucket=True)
     rally.reach_limit_m = float(rally.cfg.person_reach_m) - REACH_MARGIN_M
     rally.predictor = "spin"
     rally.spin_prior_kind = SPIN_PRIOR
