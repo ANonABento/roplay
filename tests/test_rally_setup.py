@@ -186,3 +186,63 @@ def test_play_rally_robot_setup_stage_on_the_twin(tmp_path, monkeypatch):
     assert prr.main(["setup", "--twin", "--twin-standoff", "0.95", "--twin-y", "0.05", "--twin-yaw-deg", "-8"]) == 1
     s = json.loads((sorted(tmp_path.glob("ping_pong/*_setup"))[-1] / "summary.json").read_text())
     assert "roll me" in s["say"] and "left" in s["say"]
+
+
+def test_flight_corridor_is_served_balls_over_the_net_to_the_contact_plane():
+    """12-17 (pp8): the corridor the head pick weighs: from the person's end over the net, a bounce on our half, on to
+    the contact plane, one point per camera frame."""
+    from roplay.rally.ballistics import NET_H, TABLE_X
+
+    C = ts.flight_corridor(-1.42, (0.0, -0.3, 0.3))
+    assert len(C) > 300
+    assert C[:, 0].min() >= -1.42 and C[:, 0].max() <= TABLE_X + 0.5 + 1e-9
+    at_net = C[np.abs(C[:, 0]) < 0.08]
+    assert len(at_net) and at_net[:, 2].min() > NET_H  # over the net
+    low = C[C[:, 2] < 0.04]
+    assert len(low) and (low[:, 0] < 0).all()  # the bounces are on our half
+    step = np.linalg.norm(np.diff(C, axis=0), axis=1)
+    assert np.median(step) < 0.4  # ~30 frames a second of a ball at a few m/s (between flights: jumps)
+
+
+def test_head_pick_keeps_more_of_the_flight_corridor_in_view():
+    """With the play points all seen either way, the corridor decides: the old tie-break (far corners, edge margin)
+    left ~15 % of the corridor's frames out of a narrow image (pitched down to the near end); the corridor key ~2 %."""
+    from roplay.rally.stereo import PinholeCam, StereoRig, pose
+
+    def head_T_base(q):  # a simple pan-tilt head 1.3 m up (as the spot search test)
+        y, p = q[ts.HEAD_YAW], q[ts.HEAD_PITCH]
+        cy, sy, cp, sp = np.cos(y), np.sin(y), np.cos(p), np.sin(p)
+        Rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+        Ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+        return pose(Rz @ Ry, [0.1, 0.0, 1.3])
+
+    Rc = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], float)
+    rig = StereoRig(PinholeCam(1300, 1300, 959.5, 767.5, (1920, 1080), pose(Rc, [0, 0.03, 0])),
+                    PinholeCam(1300, 1300, 959.5, 767.5, (1920, 1080), pose(Rc, [0, -0.03, 0])))
+    lo = {ts.HEAD_YAW: -1.2, ts.HEAD_PITCH: -0.46}
+    hi = {ts.HEAD_YAW: 1.2, ts.HEAD_PITCH: 0.46}
+    table = TableFrame.behind_end(standoff=0.764, y=0.30, base_z=-0.72)
+    Tt = np.eye(4)
+    Tt[:3, :3], Tt[:3, 3] = table.R, table.t
+    C = ts.flight_corridor(-1.42, (0.0, -0.3, 0.3))
+    kp = ts.key_points(-1.42, (0.0, -0.3, 0.3))
+    got = {}
+    for name, c in (("old", None), ("corridor", C)):
+        q, v = ts.pick_head(lambda q: Tt @ head_T_base(q), rig, kp, lo, hi, corridor=c)
+        play = [m for k, m in v.items() if k.startswith(ts.PLAY_POINTS)]
+        got[name] = (min(play), float(np.mean(ts.view_margins((Tt @ head_T_base(q))[None], rig, C)[0] >= 0)))
+    assert got["old"][0] >= 0 and got["corridor"][0] >= 0  # every play point seen either way
+    assert got["corridor"][1] >= 0.97 and got["corridor"][1] > got["old"][1] + 0.05
+
+
+def test_camera_axis_reads_down_and_left():
+    from roplay.rally.stereo import PinholeCam, StereoRig, pose
+
+    Rc = np.array([[0, 0, 1], [-1, 0, 0], [0, -1, 0]], float)  # the camera looks along head +x
+    rig = StereoRig(PinholeCam(1000, 1000, 960, 768, (1920, 1536), pose(Rc, [0, 0, 0])),
+                    PinholeCam(1000, 1000, 960, 768, (1920, 1536), pose(Rc, [0, -0.06, 0])))
+    p, y = 0.3, 0.2  # pitched down 0.3 rad, turned left 0.2 rad
+    Rz = np.array([[math.cos(y), -math.sin(y), 0], [math.sin(y), math.cos(y), 0], [0, 0, 1]])
+    Ry = np.array([[math.cos(p), 0, math.sin(p)], [0, 1, 0], [-math.sin(p), 0, math.cos(p)]])
+    down, left = ts.camera_axis(pose(Rz @ Ry, [0, 0, 1.0]), rig)
+    assert down == pytest.approx(math.degrees(p), abs=0.1) and left == pytest.approx(math.degrees(y), abs=0.1)

@@ -221,6 +221,48 @@ def key_points(table_contact_x: float, zone_ys: Sequence[float]) -> Dict[str, np
 
 PLAY_POINTS = ("person_hit", "net_top", "contact_")  # key points a rally can't do without (name prefixes)
 
+# 12-17 (pp8): the flight corridor -- the frames between the person's hit and our contact, not only its ends. Served
+# balls from the person's hitting zone (key_points' person_hit x / z, across the middle half of the table) that clear
+# the net by a low / a high margin, bounce on our half and fly on to the contact plane (gravity + the shared ball
+# model's table bounce), sampled at the camera's rate. pick_head ranks poses that see the same play
+# points by the share of these frames inside both images (before 12-17 the tie went to the far corners' count and the
+# largest edge margin, which could tilt the near or the far half of every flight out of the image).
+CORRIDOR_START_Y = (-0.5, 0.0, 0.5)  # x TABLE_Y: the person's hit across the middle half of their end
+CORRIDOR_BOUNCE_X = (-1.0 / 3.0, -2.0 / 3.0)  # x TABLE_X: bounces on our half, net side and end side
+CORRIDOR_NET_CLEAR = (0.10, 0.40)  # m over the net: a flat and a looping ball
+CORRIDOR_FPS = 30.0  # the head stereo's frame rate (frames counted as the tracker gets them)
+
+
+def flight_corridor(contact_x: float, zone_ys: Sequence[float]) -> np.ndarray:
+    """(M, 3) table-frame ball positions, one per camera frame, of model serves from the person's hitting zone over
+    the net to a bounce on our half and on to the contact plane x = contact_x at each zone's y (gravity and the
+    shared model's table bounce; drag is left out: a few cm over these flights, closed form)."""
+    from roplay.rally.ballistics import G, KXY, KZ
+
+    p_hit = key_points(contact_x, ())["person_hit"]
+    out = []
+    for sy in CORRIDOR_START_Y:
+        p0 = np.array([p_hit[0], sy * TABLE_Y, p_hit[2]])
+        for zy in zone_ys:
+            for bx in CORRIDOR_BOUNCE_X:
+                pb = np.array([bx * TABLE_X, float(zy), 0.0])
+                s = p0[0] / (p0[0] - pb[0])  # share of the way at the net (x = 0)
+                for clear in CORRIDOR_NET_CLEAR:
+                    # z along the path: linear + A s (1 - s), A = g T^2 / 2 -> the flight time that clears the net
+                    a = (NET_H + clear - p0[2] * (1 - s) - pb[2] * s) / (s * (1 - s))
+                    if a <= 0:
+                        continue
+                    T = math.sqrt(2.0 * a / G)
+                    v0 = (pb - p0) / T + np.array([0.0, 0.0, 0.5 * G * T])
+                    vb = v0 - np.array([0.0, 0.0, G * T])
+                    v1 = np.array([vb[0] * KXY, vb[1] * KXY, -vb[2] * KZ])  # the shared model's table bounce
+                    t2 = (contact_x - pb[0]) / v1[0] if v1[0] < 0 else 0.0  # bounce -> the contact plane
+                    t = np.arange(0.0, T + max(t2, 0.0), 1.0 / CORRIDOR_FPS)
+                    a1, a2 = t[t <= T, None], t[t > T, None] - T
+                    gz = np.array([0.0, 0.0, -G])
+                    out.append(np.vstack([p0 + v0 * a1 + 0.5 * gz * a1 ** 2, pb + v1 * a2 + 0.5 * gz * a2 ** 2]))
+    return np.concatenate(out) if out else np.zeros((0, 3))
+
 
 def view_of(head_T: np.ndarray, rig, pts: Dict[str, np.ndarray], edge_px: float = 12.0) -> Dict[str, float]:
     """Each key point's margin in both stereo images (px from the nearest edge; < 0: outside one of them)."""
@@ -241,20 +283,31 @@ def view_of(head_T: np.ndarray, rig, pts: Dict[str, np.ndarray], edge_px: float 
 
 
 def pick_head(head_T_of: Callable[[Dict[str, float]], np.ndarray], rig, pts: Dict[str, np.ndarray],
-              lo: Dict[str, float], hi: Dict[str, float]) -> Tuple[Dict[str, float], Dict[str, float]]:
+              lo: Dict[str, float], hi: Dict[str, float], corridor: Optional[np.ndarray] = None
+              ) -> Tuple[Dict[str, float], Dict[str, float]]:
     """The head yaw / pitch (grid, HEAD_GRID_STEP) that sees, in both images, the most of PLAY_POINTS (the person's
-    hit, the net, the contact window: the flight's start and its last frames), then the most key points in all, then
+    hit, the net, the contact window: the flight's start and its last frames), then (corridor given: flight_corridor's
+    frames) the largest share of the flight corridor's frames (to the percent), then the most key points in all, then
     the largest smallest margin of the play points. Returns (pose, each point's margin there)."""
     best = None
+    C = None if corridor is None or len(corridor) == 0 else np.asarray(corridor, float)
     for yaw in np.arange(lo[HEAD_YAW], hi[HEAD_YAW] + 1e-9, HEAD_GRID_STEP):
         for pitch in np.arange(lo[HEAD_PITCH], hi[HEAD_PITCH] + 1e-9, HEAD_GRID_STEP):
             q = {HEAD_YAW: float(yaw), HEAD_PITCH: float(pitch)}
-            v = view_of(head_T_of(q), rig, pts)
+            T = head_T_of(q)
+            v = view_of(T, rig, pts)
             play = [m for k, m in v.items() if k.startswith(PLAY_POINTS)]
-            score = (sum(m >= 0 for m in play), sum(m >= 0 for m in v.values()), min(play))
+            seen = int(round(100 * float(np.mean(view_margins(T[None], rig, C)[0] >= 0)))) if C is not None else 0
+            score = (sum(m >= 0 for m in play), seen, sum(m >= 0 for m in v.values()), min(play))
             if best is None or score > best[0]:
                 best = (score, q, v)
     return best[1], best[2]
+
+
+def camera_axis(head_T: np.ndarray, rig) -> Tuple[float, float]:
+    """The left camera's optical axis in the table frame: (deg below level, deg to the left of the table's +x)."""
+    z = (head_T @ rig.left.T_head)[:3, 2]
+    return round(math.degrees(math.asin(-float(z[2]))), 1), round(math.degrees(math.atan2(float(z[1]), float(z[0]))), 1)
 
 
 def view_margins(T_heads: np.ndarray, rig, P: np.ndarray, edge_px: float = 12.0) -> np.ndarray:
@@ -380,6 +433,9 @@ class SetupResult:
     looks: List[int] = field(default_factory=list)
     spot: Dict = field(default_factory=dict)  # 12-16: the spot search's choice (pick_spot)
     fits_fused: int = 0  # 12-16: per-frame table fits fused into the placement
+    view_body: str = ""  # 12-17: the body the view was judged in (run_setup's play_body: stance / measured / given)
+    view_axis: Tuple[float, float] = (0.0, 0.0)  # 12-17: the left camera's axis there (deg down, deg left; camera_axis)
+    view_corridor: float = 0.0  # 12-17: share of flight_corridor's frames in both images at the chosen head pose
 
 
 def look_poses(home_pitch: float, lo: Dict[str, float], hi: Dict[str, float]) -> List[Dict[str, float]]:
@@ -391,10 +447,13 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
               head_T_of: Callable[[Dict[str, float], TableFrame], np.ndarray], home_pitch: float,
               reach: Optional[Callable[[TableFrame, Dict[str, float]], Dict]] = None, contact_x: float = -1.43,
               zone_ys: Sequence[float] = (0.0, -0.3, 0.3), target: Optional[Dict[str, float]] = None,
-              wait: Callable[[float], None] = time.sleep) -> SetupResult:
+              wait: Callable[[float], None] = time.sleep, play_body: Optional[Dict[str, float]] = None) -> SetupResult:
     """Steps 1-5 (module doc). head_to(q): move the head (and wait until it's there); head_T_of(q, table): head_link3
     in the table frame at head joints q (the robot model's FK); reach(table, posture) -> reach_check's dict (None:
-    skipped); contact_x / zone_ys (table frame): where contacts happen (the ready blade's x, the zones' y)."""
+    skipped); contact_x / zone_ys (table frame): where contacts happen (the ready blade's x, the zones' y).
+    play_body: the body joints the robot will play in, over head_T_of's own joints, for the spot, the head view and the
+    reach. None: the stance posture for this table (`res.posture`, which the twin commands before play); {}: the joints
+    head_T_of already holds (the robot's measured body: the robot doesn't command the stance, cmd_setup)."""
     from roplay.rally.head_depth import LAST_WHY, fuse_fits, table_from_depth
     from roplay.rally.head_view import head_range
 
@@ -424,23 +483,34 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
     res.posture, res.crouch_dz, res.shoulder_dx = stance_for_table(profile, res.table_h)
     t["stance_s"] = time.perf_counter() - t2
     # 12-16: the spot with the view as a constraint, in the play posture (the view used to be checked afterwards, at the
-    # head joints of whatever posture the robot stood in during setup)
+    # head joints of whatever posture the robot stood in during setup).
+    # 12-17 (pp8): in the body the robot will really play in. The robot doesn't command the stance (torso leaned 21 deg
+    # forward, head pitched back): judged in it, the head pose was picked for a camera ~19 deg lower than the robot's
+    # (12-17 setup: modelled axis 34 deg down, real 15.5 deg), so the view / spot lines failed on points the real
+    # images held, and the head sat level with the ceiling in half the frame.
+    body = res.posture if play_body is None else dict(play_body)
     t3 = time.perf_counter()
     ident = TableFrame(np.eye(3), np.zeros(3))
-    spot = pick_spot(lambda q: head_T_of({**res.posture, **q}, ident), rig, target, base_z, lo, hi, contact_x, zone_ys,
-                     reach=reach, posture=res.posture)
+    spot = pick_spot(lambda q: head_T_of({**body, **q}, ident), rig, target, base_z, lo, hi, contact_x, zone_ys,
+                     reach=reach, posture=body)
     res.spot = asdict(spot)
     goal = {"standoff": spot.standoff, "y": spot.y, "yaw": target.get("yaw", 0.0)}
     res.placement_ok, res.say, res.move = advice(res.pose, goal, res.shoulder_dx)
     t["spot_s"] = time.perf_counter() - t3
     t4 = time.perf_counter()
     shift = res.pose["y"] - target["y"]  # the contacts move with the robot
-    res.head, res.view = pick_head(lambda q: head_T_of({**res.posture, **q}, fit.table), rig,
-                                   key_points(contact_x, [z + shift for z in zone_ys]), lo, hi)
+    zones_here = [z + shift for z in zone_ys]
+    corridor = flight_corridor(contact_x, zones_here)
+    res.head, res.view = pick_head(lambda q: head_T_of({**body, **q}, fit.table), rig,
+                                   key_points(contact_x, zones_here), lo, hi, corridor=corridor)
+    T_play = head_T_of({**body, **res.head}, fit.table)
+    res.view_axis = camera_axis(T_play, rig)
+    res.view_corridor = round(float(np.mean(view_margins(T_play[None], rig, corridor)[0] >= 0)), 3) if len(corridor) else 0.0
+    res.view_body = "stance" if play_body is None else ("measured" if not play_body else "given")
     t["head_s"] = time.perf_counter() - t4
     if reach is not None:
         t5 = time.perf_counter()
-        res.reach = reach(fit.table, res.posture)
+        res.reach = reach(fit.table, body)
         t["reach_s"] = time.perf_counter() - t5
         if not res.reach.get("ok", False) and res.placement_ok:
             res.say = "I'm in the right spot but I can't reach the whole end line. Please check the table and my paddle."

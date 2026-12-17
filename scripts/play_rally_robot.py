@@ -534,16 +534,19 @@ def cmd_setup(a) -> int:
     def wait(dt):
         rig.wait(dt)
 
+    # 12-17 (pp8): the view, spot and reach are judged in the body the robot plays in. The twin's later stages command
+    # the stance posture (None: the stance); the robot's don't, so there it's the measured body ({})
+    play_body = None if a.twin else {}
     nudged = None
     if getattr(a, "nudge", False):  # pp6 (12-16, opt-in): drive the last cm into the spot first (roplay.rally.table_nudge)
         nudged = setup_nudge(a, rig, lambda: ts.run_setup(
             rig.sensors, head_to, prof, float(_robot().base_z), stereo,
             lambda q, table: head_pose_table({**rig.sensors.joints(), **q}, table), float(j0[HEAD_NAMES[2]]),
-            reach=None, contact_x=READY_X, wait=wait))
+            reach=None, contact_x=READY_X, wait=wait, play_body=play_body))
         speak(nudged.say)
     res = ts.run_setup(rig.sensors, head_to, prof, float(_robot().base_z), stereo,
                        lambda q, table: head_pose_table({**rig.sensors.joints(), **q}, table),
-                       float(j0[HEAD_NAMES[2]]), reach=reach, contact_x=READY_X, wait=wait)
+                       float(j0[HEAD_NAMES[2]]), reach=reach, contact_x=READY_X, wait=wait, play_body=play_body)
     speak(res.say)
     lines = {"table_found": line(res.fit_detail, "a table fit from the head depth looks", res.table is not None)}
     if res.table is not None:
@@ -559,7 +562,9 @@ def cmd_setup(a) -> int:
                              "the spot sees every play point (view as a constraint) within 5 cm of the scorecard's",
                              bool(sp.get("sees_all_play")) and sp.get("cost_m", 1.0) <= 0.05)
         blind = [k for k, m in res.view.items() if m < 0 and k.startswith(ts.PLAY_POINTS)]
-        lines["view"] = line(f"head {({k: round(v, 3) for k, v in res.head.items()})}; can't see {blind or 'nothing'}",
+        lines["view"] = line(f"head {({k: round(v, 3) for k, v in res.head.items()})}; can't see {blind or 'nothing'}; "
+                             f"body {res.view_body}, camera axis {res.view_axis[0]} deg down, {res.view_axis[1]} deg left, "
+                             f"flight corridor in view {res.view_corridor}",
                              "the person's hit, the net and the contact window in both images", not blind)
     lines["time"] = line(res.timing, f"<= {SETUP_MAX_S:.0f} s", res.timing.get("total_s", 1e9) <= SETUP_MAX_S)
     extra = {"say": res.say, "posture": res.posture, "session": str(d / "session_cal.json")}
