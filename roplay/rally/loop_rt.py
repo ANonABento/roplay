@@ -1,0 +1,235 @@
+"""Keep the rally's 100 Hz control loop on time while the planner pool and the sensor processes load the CPU (pp7, 12-16).
+
+The budget stage on the Thor (8 cores, 12-16): with 1 planner process the control loop had 0 ticks over the HAL's
+15 ms watchdog; with 2-3 it had 7-18. The loop's process is runnable at the same priority as 5-7 busy children
+(tracker, 3 watch sources, 1-3 planners) plus the vendor's ~1.2 cores on 11-13: when the cores are full, the
+scheduler can leave the loop's wakeup (or the plan-worker thread holding the GIL the loop waits for) queued behind a
+child for a slice (CFS: ~3-4 ms per runnable task at this load).
+
+`isolate()` (Linux; nothing elsewhere) splits the cores this process may use, derived at run time, never hardcoded:
+- the control core: the least busy core of our affinity set over a short /proc/stat sample (ties: the lowest number);
+  the control thread (the caller: the loop) alone on it;
+- the other cores: every other thread of this process (the plan worker, GDK client threads, stdin ...) and every child
+  process (all their threads), at CHILD_NICE or above (a nice is only ever raised: any user may);
+- the process's heap frozen (gc.freeze: a full collection then walks only what was made since; a gen-2 pass of this
+  process -- MuJoCo, numba, the twin -- holds the GIL for ms) and gen-0 collections made rarer (GC_GEN0);
+- SCHED_FIFO for the control thread only when the user may (root / RLIMIT_RTPRIO > 0) and asked
+  (ROPLAY_LOOP_RT=fifo); `rt_report()` says what is possible and what would need sudo.
+
+Threads started later by the control thread inherit its single core: `adopt()` (the plan worker calls it at its
+first job) moves the calling thread to the other cores; `sweep()` re-applies the split to every thread / child (the
+play stage calls it per point). With fewer than 2 cores there is nothing to split: the nice / gc parts only.
+
+$ROPLAY_LOOP_RT: "auto" (default: the above), "fifo" (also SCHED_FIFO when allowed), "off" (nothing; the 12-16 state).
+"""
+
+from __future__ import annotations
+
+import gc
+import os
+import sys
+import threading
+import time
+from typing import Any, Dict, Iterable, List, Optional, Set
+
+LINUX = sys.platform.startswith("linux")
+ENV = "ROPLAY_LOOP_RT"
+# the children's nice: above the sensor processes' own 3 (sense_procs.SENSE_NICE) so a planner never wins a wakeup
+# race against the tracker either; the plan worker thread (in this process) stays at the process's nice. CFS weights:
+# nice 0 vs 5 is ~3:1 (each step ~1.25x), so a nice-0 thread runnable next to a nice-5 child gets ~75 % of the core
+CHILD_NICE = int(os.environ.get("ROPLAY_LOOP_CHILD_NICE", "5"))
+GC_GEN0 = 50_000  # gen-0 threshold while isolated (CPython's 2000 -> a young collection every ~25x fewer allocations)
+SAMPLE_S = 0.3  # the /proc/stat sample that picks the control core (30 ticks at USER_HZ 100)
+FIFO_PRIO = 10  # SCHED_FIFO priority asked (servo_rt.FIFO_PRIO's: under the kernel's own threads at 50)
+
+_STATE: Dict[str, Any] = {}
+_LOCK = threading.Lock()
+
+
+def policy() -> str:
+    p = os.environ.get(ENV, "auto").strip().lower()
+    return p if p in ("auto", "fifo", "off") else "auto"
+
+
+def _tids(pid: int) -> List[int]:
+    try:
+        return [int(t) for t in os.listdir(f"/proc/{pid}/task")]
+    except OSError:
+        return []
+
+
+def _children(pid: int) -> List[int]:
+    """Every descendant process of pid (Linux /proc/<pid>/task/*/children)."""
+    out, todo = [], [pid]
+    while todo:
+        p = todo.pop()
+        for t in _tids(p):
+            try:
+                with open(f"/proc/{p}/task/{t}/children") as f:
+                    kids = [int(x) for x in f.read().split()]
+            except OSError:
+                kids = []
+            for k in kids:
+                if k not in out:
+                    out.append(k)
+                    todo.append(k)
+    return out
+
+
+def pick_control_core(cpus: Iterable[int], busy: Optional[Dict[int, float]] = None) -> int:
+    """The least busy core of `cpus` (busy: {core: fraction}; missing = 0); ties: the lowest number."""
+    busy = busy or {}
+    return min(sorted(cpus), key=lambda c: (round(busy.get(c, 0.0), 2), c))
+
+
+def sample_busy(cpus: Iterable[int], secs: float = SAMPLE_S) -> Dict[int, float]:
+    from roplay.rally.cpu_budget import core_ticks
+
+    a = core_ticks()
+    time.sleep(secs)
+    b = core_ticks()
+    return {c: (b[c][0] - a[c][0]) / max(1, b[c][1] - a[c][1]) for c in cpus if c in a and c in b}
+
+
+def _set(tid: int, cpus: Set[int], nice: Optional[int]) -> bool:
+    try:
+        os.sched_setaffinity(tid, cpus)
+        if nice is not None and os.getpriority(os.PRIO_PROCESS, tid) < nice:
+            os.setpriority(os.PRIO_PROCESS, tid, nice)
+        return True
+    except (OSError, PermissionError):
+        return False  # a thread that ended meanwhile / not ours
+
+
+def fifo_allowed() -> bool:
+    if not LINUX:
+        return False
+    try:
+        import resource
+
+        if os.geteuid() == 0:
+            return True
+        soft, _ = resource.getrlimit(resource.RLIMIT_RTPRIO)
+        return soft == resource.RLIM_INFINITY or soft >= FIFO_PRIO
+    except (ImportError, AttributeError, OSError, ValueError):
+        return False
+
+
+def rt_report() -> Dict[str, Any]:
+    """What this user may do for the loop's priority (read-only): nice floor, rtprio limit, FIFO, and the sudo steps."""
+    out: Dict[str, Any] = {"platform": sys.platform}
+    if not LINUX:
+        return out
+    try:
+        import resource
+
+        out["rlimit_rtprio"] = resource.getrlimit(resource.RLIMIT_RTPRIO)
+        out["rlimit_nice"] = resource.getrlimit(resource.RLIMIT_NICE)  # 20 - soft = the lowest nice we may set
+    except (ImportError, AttributeError, OSError, ValueError):
+        pass
+    out["euid"] = os.geteuid()
+    out["fifo_allowed"] = fifo_allowed()
+    try:
+        out["sched_rt_runtime_us"] = int(open("/proc/sys/kernel/sched_rt_runtime_us").read())
+    except (OSError, ValueError):
+        pass
+    if not out["fifo_allowed"]:
+        out["needs_sudo"] = ("SCHED_FIFO for the loop: `rtprio` for this user (/etc/security/limits.d/99-roplay-rt.conf: "
+                             "'<user> - rtprio 20', then a new login) or `sudo setcap cap_sys_nice+ep <python>`; a nice "
+                             "below 0: 'nice -5' in the same file. Neither is changed here (system config).")
+    return out
+
+
+def isolate(children: Iterable[int] = (), sample_s: float = SAMPLE_S) -> Dict[str, Any]:
+    """Split our cores: the calling thread (the control loop) alone on the least busy one, everything else on the rest
+    (module doc). Returns what it did (logged into the run's summary). Idempotent; `release()` undoes it."""
+    with _LOCK:
+        info: Dict[str, Any] = {"policy": policy(), "platform": sys.platform}
+        if policy() == "off":
+            return info
+        if not _STATE.get("gc"):
+            _STATE["gc"] = {"threshold": gc.get_threshold(), "frozen": False}
+            gc.collect()
+            if hasattr(gc, "freeze"):
+                gc.freeze()
+                _STATE["gc"]["frozen"] = True
+            gc.set_threshold(GC_GEN0, *gc.get_threshold()[1:])
+        info["gc"] = {"frozen": _STATE["gc"]["frozen"], "gen0": GC_GEN0}
+        if not LINUX:
+            return info
+        cpus = os.sched_getaffinity(0)
+        info["cpus"] = sorted(cpus)
+        if len(cpus) < 2:
+            info["split"] = "one core: nothing to split"
+            return info
+        busy = sample_busy(cpus, sample_s) if sample_s > 0 else {}
+        ctrl = pick_control_core(cpus, busy)
+        rest = set(cpus) - {ctrl}
+        _STATE.update(ctrl=ctrl, rest=rest, cpus=set(cpus), tid=threading.get_native_id(), pid=os.getpid(),
+                      extra=set(int(c) for c in children))
+        info.update(control_core=ctrl, rest=sorted(rest), busy_pct={c: round(100 * v) for c, v in sorted(busy.items())},
+                    child_nice=CHILD_NICE)
+        info.update(_apply())
+        if policy() == "fifo" and fifo_allowed():
+            try:
+                os.sched_setscheduler(0, os.SCHED_FIFO, os.sched_param(FIFO_PRIO))  # 0 = the calling thread
+                info["fifo"] = FIFO_PRIO
+            except OSError as e:
+                info["fifo_error"] = str(e)
+        _STATE["info"] = info
+        return info
+
+
+def _apply() -> Dict[str, Any]:
+    """The split on every thread of this process and every child process (the caller holds _LOCK)."""
+    ctrl, rest, me = _STATE["ctrl"], _STATE["rest"], _STATE["tid"]
+    moved, kids = 0, 0
+    _set(me, {ctrl}, None)
+    for t in _tids(os.getpid()):
+        if t != me and _set(t, rest, None):
+            moved += 1
+    for pid in set(_children(os.getpid())) | _STATE.get("extra", set()):
+        kids += 1
+        for t in _tids(pid):
+            _set(t, rest, CHILD_NICE)
+    return {"threads_moved": moved, "children": kids}
+
+
+def active() -> bool:
+    return "ctrl" in _STATE
+
+
+def adopt() -> None:
+    """The calling thread (not the control loop) onto the other cores: a thread the control thread started inherits
+    its one core (the plan worker calls this at its first job). Nothing while not isolated."""
+    if not active() or threading.get_native_id() == _STATE.get("tid"):
+        return
+    _set(threading.get_native_id(), _STATE["rest"], None)
+
+
+def sweep() -> Dict[str, Any]:
+    """Re-apply the split (threads / children started since isolate); nothing while not isolated."""
+    with _LOCK:
+        if not active():
+            return {}
+        return _apply()
+
+
+def release() -> None:
+    """Every thread and child back on all the cores isolate() found; gc as it was (tests, the stage's end). Nice values
+    stay (a process can't lower them again)."""
+    with _LOCK:
+        if active():
+            cpus = _STATE["cpus"]
+            for t in _tids(os.getpid()):
+                _set(t, cpus, None)
+            for pid in _children(os.getpid()):
+                for t in _tids(pid):
+                    _set(t, cpus, None)
+            for k in ("ctrl", "rest", "cpus", "tid", "pid", "extra", "info"):
+                _STATE.pop(k, None)
+        g = _STATE.pop("gc", None)
+        if g:
+            if g["frozen"] and hasattr(gc, "unfreeze"):
+                gc.unfreeze()
+            gc.set_threshold(*g["threshold"])

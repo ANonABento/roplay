@@ -228,6 +228,45 @@ class SwingLibrary:
         return dict(zip(self.names, (q / wsum).tolist()))
 
 
+    def lookup_many(self, P: np.ndarray, faces) -> Tuple[np.ndarray, np.ndarray]:
+        """pp7: `lookup(P[i], normals[faces[i]])` (not partial) for every row at once: (poses (k, joints), found (k,)).
+        The same arithmetic per row in the same order (the corner weights, the corner sum from zero, the division),
+        so a found row equals lookup's pose bit for bit (tests/test_rally_plan_fast.py); a row lookup returns None
+        for is not found. The planner's screen looks up ~500 poses a plan: one numpy pass in place of a Python loop."""
+        P = np.asarray(P, float)
+        k, nj = len(P), len(self.names)
+        out, found = np.zeros((k, nj)), np.zeros(k, bool)
+        if not k:
+            return out, found
+        fmap = getattr(self, "_face_of", None)
+        if fmap is None:  # lookup's face_index(normals[f]) per library face (f itself for distinct normals)
+            fmap = self._face_of = np.array([-1 if (g := self.face_index(n)) is None else g for n in self.normals])
+        F = fmap[np.asarray(faces, int)]
+        U = (P - self.origin) / STEP
+        I = np.floor(U)
+        sx, sy, sz = self.shape
+        ok = (F >= 0) & np.isfinite(U).all(axis=1) & (I[:, 0] >= 0) & (I[:, 1] >= 0) & (I[:, 2] >= 0) \
+            & (I[:, 0] + 1 < sx) & (I[:, 1] + 1 < sy) & (I[:, 2] + 1 < sz)
+        rows = np.flatnonzero(ok)
+        if not rows.size:
+            return out, found
+        Ii = I[rows].astype(int)
+        Wt = U[rows] - I[rows]
+        f = F[rows]
+        q, wsum = np.zeros((rows.size, nj)), np.zeros(rows.size)
+        good = np.ones(rows.size, bool)
+        for dx, dy, dz in _CORNERS:
+            c = (f, Ii[:, 0] + dx, Ii[:, 1] + dy, Ii[:, 2] + dz)
+            wd = (Wt[:, 0] if dx else 1 - Wt[:, 0]) * (Wt[:, 1] if dy else 1 - Wt[:, 1]) * (Wt[:, 2] if dz else 1 - Wt[:, 2])
+            good &= self.ok[c]
+            q += wd[:, None] * self.Q[c]
+            wsum += wd
+        good &= wsum >= 0.5
+        out[rows] = q / wsum[:, None]
+        found[rows] = good
+        return out, found
+
+
 _CORNERS = tuple(itertools.product((0, 1), repeat=3))  # lookup's 8 grid corners, in its summation order
 REFINE_ITERS = 8  # IK iterations from the library pose (it starts ~1-3 cm / a few deg off: converges in a few)
 SEED_FACE_DEG = 8.0  # a library face this close to the wanted one is a good enough start

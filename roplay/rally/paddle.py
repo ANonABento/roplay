@@ -142,6 +142,37 @@ class PaddleKin:
         Jn = Rb.T @ np.cross(jr[:, cols].T, n_w).T
         return Rb.T @ (d.site_xpos[self._fk_site] - d.xpos[self._fk_base]), blade_rotation(Rb.T @ Rs), Jp, Jn
 
+    def jacobian_pos(self, q: Dict[str, float]) -> np.ndarray:
+        """pp7: jacobian()'s Jp alone (base frame, columns in q's order), the same numbers: the planner's screen reads
+        only Jp (~250 a plan), so the normal's Jacobian, the blade pose and fk's own outputs aren't computed."""
+        d = getattr(self._fk_local, "d", None)
+        if d is None:
+            d = self._fk_local.d = mujoco.MjData(self.m)
+        qp = d.qpos
+        qp[:] = self.q0_full
+        adr = self._fk_adr
+        for n, v in q.items():
+            a = adr.get(n)
+            if a is None:
+                a = adr[n] = int(self.m.jnt_qposadr[self.m.joint(n).id])
+            qp[a] = v
+        mujoco.mj_kinematics(self.m, d)
+        mujoco.mj_comPos(self.m, d)
+        jp = np.zeros((3, self.m.nv))
+        mujoco.mj_jacSite(self.m, d, jp, None, self._fk_site)
+        key = tuple(q)
+        cols = self._jp_cols.get(key) if hasattr(self, "_jp_cols") else None
+        if cols is None:
+            dof = self._fk_dof
+            cols = []
+            for n in q:
+                a = dof.get(n)
+                if a is None:
+                    a = dof[n] = int(self.m.jnt_dofadr[self.m.joint(n).id])
+                cols.append(a)
+            self.__dict__.setdefault("_jp_cols", {})[key] = cols
+        return d.xmat[self._fk_base].reshape(3, 3).T @ jp[:, cols]
+
     # --- IK --------------------------------------------------------------------------
     def solve(self, pos_base, normal_base, seed: Dict[str, float], iters: int = 300, rounds: int = 4,
               align_cost: float = 0.5, angle_tol: float = ANGLE_TOL_DEG, pos_tol: float = POS_TOL,

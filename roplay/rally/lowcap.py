@@ -74,6 +74,9 @@ JACOBIAN = "fd"  # 12-14: the blade Jacobian of the screen and the exact pose: "
 # differences, 15 FK) or "analytic" (PaddleKin.jacobian, MuJoCo's site Jacobian: within 2e-9 of fd, ~5x faster).
 # The planner's screen computes ~250 a plan (docs/ping_pong_session_1214.md: plan time)
 JAC_CACHE_MAX = 20000  # Jacobians kept per planner (~3.5 MB); cleared past this
+# pp7 (12-16): the screen's vectorized path (_screen_fast / _best: the same choices, bit for bit, ~3x faster);
+# ROPLAY_PLAN_FAST=0 runs the per-row reference (_screen / _evaluate) instead -- the A/B and equality checks
+FAST_SCREEN = __import__("os").environ.get("ROPLAY_PLAN_FAST", "1") != "0"
 
 
 # --- trajectory pieces (the SwingPlan contract: t0, t1, nodes, at(t, names)) -------------------------
@@ -290,12 +293,21 @@ class LowCapStroke:
 
         return task_jacobian(self.rally.kin, self.rally.table, q)[:3]
 
-    def _jac(self, q: Dict[str, float]) -> np.ndarray:
-        key = tuple(np.round([q[j] for j in self.rally.names], 3))
+    def _jac(self, q) -> np.ndarray:
+        """The blade centre's Jacobian (table frame) at q (a pose dict, or pp7: an array in rally.names order)."""
+        names = self.rally.names
+        arr = isinstance(q, np.ndarray)
+        key = tuple(np.round(q if arr else [q[j] for j in names], 3))
         if key not in self._J:
             if len(self._J) > JAC_CACHE_MAX:  # (a session plans thousands of times: bounded memory)
                 self._J.clear()
-            self._J[key] = self._task_jac(q)[0]
+            qd = dict(zip(names, q.tolist())) if arr else q
+            r = self.rally
+            if getattr(self, "fast_screen", FAST_SCREEN) and getattr(self, "jacobian", JACOBIAN) == "analytic" \
+                    and getattr(r.kin, "fast_ok", False) and hasattr(r.kin, "jacobian_pos"):
+                self._J[key] = r.table.R @ r.kin.jacobian_pos(qd)  # pp7: the same Jp, without the parts unused here
+            else:
+                self._J[key] = self._task_jac(qd)[0]
         return self._J[key]
 
     def _jac_at(self, q: Dict[str, float], o: np.ndarray) -> np.ndarray:
@@ -400,8 +412,14 @@ class LowCapStroke:
             return pool.options(self, cands, lim.vel * self.plan_use)
         return self._screen(cands, range(len(cands)), lim.vel * self.plan_use)
 
+    def _fast_ok(self) -> bool:
+        """pp7: the vectorized screen (_screen_fast) covers today's options: the blade centre only, no spread term."""
+        return getattr(self, "fast_screen", FAST_SCREEN) and not self.off_centre and not self.unc_weight
+
     def _screen(self, cands, cis, vmax: float) -> List[Choice]:
         """_options for the candidates `cis` (all of them, or one process's share)."""
+        if self._fast_ok():
+            return self._screen_fast(cands, cis, vmax)
         lib = self.rally.swing_lib
         items = []
         for ci in cis:
@@ -421,6 +439,112 @@ class LowCapStroke:
             if key not in best or ch.score < best[key].score:
                 best[key] = ch
         return sorted(best.values(), key=lambda c: c.score)
+
+    def _screen_fast(self, cands, cis, vmax: float) -> List[Choice]:
+        """pp7: _screen for the blade centre, the same answer (tests/test_rally_plan_fast.py: every choice equal): the
+        library poses in one pass (SwingLibrary.lookup_many) and the rows scored in arrays (_best)."""
+        lib = self.rally.swing_lib
+        pairs = []
+        for ci in cis:
+            v = cands[ci][2]
+            for f, n in enumerate(lib.normals):
+                if float(np.dot(v, n)) >= 0:  # the face must meet the ball
+                    continue
+                pairs.append((ci, f))
+        if not pairs:
+            return []
+        pc = np.array([c for c, _ in pairs])
+        pf = np.array([f for _, f in pairs])
+        P = np.array([cands[c][1] for c in pc]) - lib.normals[pf] * BLADE_OFF - 0.0  # (lookup's point, as _screen)
+        Q, found = lib.lookup_many(P, pf)
+        return self._best([(int(pc[i]), int(pf[i]), Q[i]) for i in np.flatnonzero(found)], cands, vmax)
+
+    def _best(self, items, cands, vmax: float) -> List[Choice]:
+        """pp7: _evaluate followed by _screen's pick -- per (candidate, face) the best-scored landing row (ties: the
+        first row), best first -- with the rows in arrays and a Choice made only for each pick. The same numbers in
+        the same order as _evaluate's per-row loop: the products and the score's sum term by term; the Jacobians from
+        the same cache; `pinv` batched (LAPACK per matrix, as one at a time). Items (centre only): (ci, face, q) with q
+        a pose dict or an array in rally.names order."""
+        r, lib, prm = self.rally, self.rally.swing_lib, self._prm()
+        if not items:
+            return []
+        ref = getattr(self, "push_ref", None)
+        if ref:
+            sc = getattr(self, "scales", SCALES)
+            speeds = np.unique(np.round(np.concatenate([sc * min(vmax, ref), sc * vmax]), 6))
+            norm = float(ref)
+        else:
+            speeds, norm = getattr(self, "scales", SCALES) * vmax, vmax
+        J = np.array([self._jac(it[2]) for it in items])  # (k, 3, joints)
+        F = np.array([it[1] for it in items])
+        Nf = lib.normals[F]
+        dirs = []  # per direction kind, in _dirs' order: (k, joints) directions and which items have one
+        if "vertex" in self.directions:
+            d = np.sign(np.matmul(Nf[:, None, :], J)[:, 0, :])
+            d[d == 0] = 1.0
+            dirs.append((d, np.ones(len(items), bool)))
+        if "normal" in self.directions:
+            d = np.matmul(np.linalg.pinv(J), Nf[:, :, None])[:, :, 0]
+            m = np.abs(d).max(axis=1)
+            has = m > 1e-9
+            dirs.append((d / np.where(has, m, 1.0)[:, None], has))
+        if not dirs:
+            return []
+        # heads in _evaluate's order (item-major, direction-minor), those whose push moves the blade along n
+        D = np.stack([x[0] for x in dirs], 1)  # (k, kinds, joints)
+        H = np.stack([x[1] for x in dirs], 1)
+        G = np.matmul(J[:, None, :, :], D[:, :, :, None])[:, :, :, 0]  # (k, kinds, 3): blade velocity per rad/s
+        H &= np.matmul(G[:, :, None, :], np.broadcast_to(Nf[:, None, :, None], G.shape[:2] + (3, 1)))[:, :, 0, 0] > 0.05
+        hi, hk = np.nonzero(H)  # (row-major: item, then kind)
+        if not hi.size:
+            return []
+        m = len(speeds)
+        DQ = (D[hi, hk][:, None, :] * speeds[None, :, None]).reshape(hi.size * m, -1)
+        U = (G[hi, hk][:, None, :] * speeds[None, :, None]).reshape(hi.size * m, 3)
+        hc = np.array([items[i][0] for i in hi])
+        V = np.repeat(np.array([cands[c][2] for c in hc]), m, axis=0)
+        N = np.repeat(Nf[hi], m, axis=0)
+        rows = np.flatnonzero(np.sum((V - U) * N, 1) < 0)  # approaching: the rest can't land (_evaluate's `approach`)
+        if not rows.size:
+            return []
+        P = np.repeat(np.array([cands[c][1] for c in hc]), m, axis=0)[rows]
+        W = np.repeat(np.array([cands[c][3] for c in hc]), m, axis=0)[rows]
+        V2, W2 = bp.impact(V[rows], W, N[rows], prm.paddle_e0, prm.paddle_e_slope, prm, surface_v=U[rows],
+                           et0=prm.paddle_et0, et_slope=prm.paddle_et_slope)
+        ok, land = bp.landing(P, V2, W2, prm, dt=0.01, net_margin=getattr(self, "net_margin", NET_MARGIN))
+        ok &= (land[:, 0] >= 0.15) & (land[:, 0] <= bl.TABLE_X - LAND_MARGIN) & (np.abs(land[:, 1]) <= bl.TABLE_Y - LAND_MARGIN)
+        sel = np.flatnonzero(ok)
+        if not sel.size:
+            return []
+        k_rows = rows[sel]  # the landing rows' indices among all rows (ascending: _evaluate's order)
+        land = land[sel]
+        item = hi[k_rows // m]
+        turns = {}
+        tv = np.empty(sel.size)
+        for f in np.unique(F[item]):
+            n0 = float(lib.normals[f][0])
+            turns[f] = math.acos(min(1.0, max(-1.0, n0)))
+        for j, f in enumerate(F[item]):
+            tv[j] = turns[f]
+        pw = getattr(self, "push_weight", PUSH_WEIGHT)
+        apex_w = getattr(self, "apex_weight", 0.0)
+        score = np.abs(land[:, 0] - getattr(self, "land_x", LAND_X)) + 0.5 * np.abs(land[:, 1]) + 0.3 * tv \
+            + pw * np.abs(DQ[k_rows]).max(axis=1) / max(norm, 1e-9)
+        if apex_w:
+            vz = np.array([cands[items[i][0]][2][2] for i in item], float)
+            score = score + apex_w * np.abs(vz - APEX_VZ)
+        order = np.argsort(score, kind="stable")  # _evaluate's sort (stable: ties keep row order)
+        key = np.array([items[i][0] for i in item]) * len(lib.normals) + F[item]
+        _, first = np.unique(key[order], return_index=True)
+        names = r.names
+        out = []
+        for j in order[np.sort(first)]:  # each key's first row in score order, kept in that order (_screen's pick)
+            ci, f, q = items[item[j]]
+            t_c, p, v, w = cands[ci]
+            qd = q if isinstance(q, dict) else dict(zip(names, q.tolist()))
+            k = k_rows[j]
+            out.append(Choice(t_c, p, v, w, int(f), qd, DQ[k].copy(), U[k].copy(), land[j], score[j], None, ci=int(ci)))
+        return out
 
     def _evaluate(self, items, cands, vmax: float) -> List[Choice]:
         """Every (item, direction, speed) whose return lands (spin-aware rubber, the blade's full velocity)."""
@@ -504,6 +628,11 @@ class LowCapStroke:
                 self._note("exact: no IK")
                 return None
         ci = ch.ci if ch.ci is not None else next(i for i, c in enumerate(cands) if c[1] is ch.p_ball)
+        if o is None and self._fast_ok():  # pp7: _evaluate's first (best) row, the same Choice
+            opts = self._best([(ci, ch.face, q)], cands, lim.vel * self.plan_use)
+            if not opts:
+                self._note("exact: push no longer lands")
+            return opts[0] if opts else None
         opts = self._evaluate([(ci, ch.face, q) if o is None else (ci, ch.face, q, o)], cands, lim.vel * self.plan_use)
         if not opts:
             self._note("exact: push no longer lands")

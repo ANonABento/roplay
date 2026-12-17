@@ -31,6 +31,8 @@ from typing import Any, Callable, Dict, List, Optional
 
 import numpy as np
 
+from roplay.rally import loop_rt
+
 # The plan budget: a job asked at t is applied at t + budget. 12-14: the planner's wall time on the robot code path
 # (twin dry runs, 5090 desktop, single-threaded BLAS, 3 planner processes: job p90 33-42 ms; one process 55-58 ms);
 # the Thor's is measured by R3 shadow (plan_jobs) and the robot command takes --plan-budget. The twin's cost per
@@ -122,6 +124,7 @@ class PlanWorker:
         self.stats.bump(self.stats.submitted, kind)
         if self.mode == "thread":
             def run(f=fn, t=job.t_apply, j=job, st=self.stats):
+                loop_rt.adopt()  # (pp7) off the control loop's core when loop_rt.isolate() split them; else nothing
                 t0 = time.perf_counter()
                 try:
                     return f(t)

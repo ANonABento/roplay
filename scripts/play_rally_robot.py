@@ -815,12 +815,15 @@ def cmd_budget(a) -> int:
             tw = RallyTwin(seed=a.seed)
             rally = build_rally(tw.robot, table, tp, None)
             procs = [0]
+        rts = [x.strip() not in ("0", "off") for x in str(a.loop_rt).split(",") if x.strip()]
         for n in procs:
-            print(f"window: {a.secs:.0f} s, planner pool {n} ...")
-            res = B.window(rally, a.secs, wp, tp, lc, jobs if lc is not None else (), n, a.plan_budget, now)
-            print(B.table(res))
-            runs.append(res)
-            lines.update(B.lines(res, a.plan_budget, line))
+            for rt in rts:
+                print(f"window: {a.secs:.0f} s, planner pool {n}{', loop rt' if rt else ''} ...")
+                res = B.window(rally, a.secs, wp, tp, lc, jobs if lc is not None else (), n, a.plan_budget, now,
+                               loop_rt=rt)
+                print(B.table(res))
+                runs.append(res)
+                lines.update(B.lines(res, a.plan_budget, line))
     finally:
         wp.stop()
         tp.stop()
@@ -1509,6 +1512,9 @@ def cmd_play(a) -> int:
     rally.on_tick = tick
     if src is not None:
         src.start()
+    from roplay.rally import loop_rt  # pp7: the control loop alone on the least busy core, the planner pool, sensor
+    #                                   processes and other threads on the rest; heap frozen (the twin: unchanged)
+    cfg["loop_rt"] = loop_rt.isolate() if not rig.twin_mode else None
     q_tuck = rally._q_cmd()
     rows, stop_row, ended = [], None, None
     span = rig.arm.pick_span(f"ping pong {mode}") if hasattr(rig.arm, "pick_span") else contextlib.nullcontext()
@@ -1523,6 +1529,7 @@ def cmd_play(a) -> int:
                        "rally": "start a rally: feed gently, then keep hitting its returns back gently"}[mode]
                 if ask(f"{mode.upper()} {k + 1}/{n}: {msg}", a.yes) == "q":
                     break
+                loop_rt.sweep()  # (threads / children started since: off the control core)
                 trig = {}
                 if vb is not None:  # the software feed leaves once the rally holds the ready pose (the READY phase)
                     _arm_on_ready(rally, vb, rig, trig if (last and rig.twin_mode) else None)
@@ -1567,6 +1574,7 @@ def cmd_play(a) -> int:
         plan_async.uninstall(rally)
         if pool is not None:
             pool.close()
+        loop_rt.release()
     faults = [r for r in rows if r["outcome"] == "aborted" and r["abort"] in ENDS_STAGE]
     lines["no_faults"] = line(ended or len(faults), "0 (no refusal, trip or safety stop)", not faults and ended is None)
     lines.update(watch_age_lines(watch, sense, a.cap))
@@ -2028,6 +2036,8 @@ def main(argv=None) -> int:
                    "the worker thread alone)")
     p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: the plan bar (play's --plan-budget)")
     p.add_argument("--no-plan", action="store_true", help="sensors only (no plan jobs)")
+    p.add_argument("--loop-rt", default="1", help="pp7: the control loop on its own core, the rest on the others "
+                   "(roplay.rally.loop_rt; play does this): 1, 0 (the 12-16 state) or 0,1 (both, a window each)")
     p.add_argument("--job-stage", default="shadow", choices=["shadow", "returns", "rally"], help="the twin dry run the "
                    "plan jobs are recorded from")
     p.add_argument("--job-points", type=int, default=3)
