@@ -57,3 +57,21 @@ def test_a_fast_tracked_ball_pairs_along_its_streaks_and_a_still_streak_does_not
     # no track: no streak match (the streak rule needs the track's motion)
     tr.last = None
     assert tr._image_velocity(None) is None
+
+
+def test_the_rational_lens_keeps_all_eight_terms_and_inverts():
+    """12-17 (pp8): the GDK's head stereo lens is OpenCV's 8-term rational model; cut to 5 terms it doesn't invert."""
+    import json
+    from pathlib import Path
+
+    ex = json.loads((Path(__file__).resolve().parents[1] / "data/robot/g2_2026-11-28/sensor_extrinsics.json").read_text())
+    d8 = [4.14, 1.67, 1e-4, 3e-5, 0.057, 4.5, 2.6, 0.25]  # k1 k2 p1 p2 k3 k4 k5 k6 (shape of the GDK's numbers)
+    K = {"intrinsic": [1014.0, 1014.0, 959.5, 767.5], "distortion": d8, "size": [1920, 1536]}
+    rig = S.StereoRig.from_robot({"left": K, "right": K}, ex)
+    assert len(rig.left.dist) == 8 and rig.left.dist[7] == 0.25
+    for uv in ((960.0, 768.0), (1500.0, 1200.0), (200.0, 200.0)):
+        d = rig.left.ray(uv)
+        assert np.allclose(rig.left.project(d[None] / d[2])[0], uv, atol=0.05)
+        assert np.allclose(S._rays(rig.left, np.array([uv]))[0], d, atol=1e-6)
+    K5 = dict(K, distortion=[0.0, 0.0, 0.0, 0.0, 0.0])  # a 5-term lens still reads (k4-k6 = 0)
+    assert len(S.StereoRig.from_robot({"left": K5, "right": K5}, ex).left.dist) == 8

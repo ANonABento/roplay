@@ -65,6 +65,7 @@ ACQUIRE_Z = (-0.03, 1.6)
 STREAK_MIN_PX = 2.0  # decoded px: a shorter smear than this is a round blob (pixel noise in the second moments)
 STREAK_SAMPLES = 9
 STREAK_COS = 0.87  # a streak within 30 deg of the predicted image motion is the ball's own blur  # points along a streak tried by the pair match (StereoTracker._pair)
+MOVING_SHARE = 0.5  # share of a blob's pixels new since the last search frame: it moved (StereoTracker._search_order)
 MAX_SEARCH_BLOBS = 6  # the largest moving candidates kept per view
 LEGACY_1215 = dict(colour="1215", static_sites=False, lazy_right=False, parallel_decode=False)  # StereoTracker as the
 # robot ran it on 12-15 (scripts/ball_replay_eval.py --legacy)
@@ -83,23 +84,35 @@ def pose(R, t) -> np.ndarray:
     return T
 
 
+RAY_ITERS = 20  # fixed-point steps of the undistortion (PinholeCam.ray)
+
+
+def _dist8(d) -> np.ndarray:
+    """Distortion as 8 OpenCV terms (k1 k2 p1 p2 k3 k4 k5 k6), zero-padded (a 5-term lens: k4-k6 = 0)."""
+    d = list(np.asarray(d, float).ravel())[:8]
+    return np.array(d + [0.0] * (8 - len(d)), float)
+
+
 @dataclass
 class PinholeCam:
-    """OpenCV convention: x right, y down, z forward. dist = k1 k2 p1 p2 k3 (as the GDK reports)."""
+    """OpenCV convention: x right, y down, z forward. dist = k1 k2 p1 p2 k3 [k4 k5 k6] (OpenCV order; the rational
+    model's k4-k6 divide: radial = (1 + k1 r2 + k2 r4 + k3 r6) / (1 + k4 r2 + k5 r4 + k6 r6)). 12-17 (pp8): the GDK
+    reports the head stereo's 8-term rational lens; read as its first 5 terms it put the static scene's left / right
+    rays 33 px apart (median) and halved depths."""
     fx: float
     fy: float
     cx: float
     cy: float
     size: Tuple[int, int]  # (w, h)
     T_head: np.ndarray  # camera pose in head_link3 (p_head = T_head @ p_cam)
-    dist: np.ndarray = field(default_factory=lambda: np.zeros(5))
+    dist: np.ndarray = field(default_factory=lambda: np.zeros(8))
 
     def project(self, p_cam: np.ndarray) -> np.ndarray:
         p = np.atleast_2d(p_cam)
         x, y = p[:, 0] / p[:, 2], p[:, 1] / p[:, 2]
-        k1, k2, p1, p2, k3 = self.dist
+        k1, k2, p1, p2, k3, k4, k5, k6 = _dist8(self.dist)
         r2 = x * x + y * y
-        rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
+        rad = (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3) / (1 + k4 * r2 + k5 * r2 * r2 + k6 * r2 ** 3)
         xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
         yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
         return np.column_stack([self.fx * xd + self.cx, self.fy * yd + self.cy])
@@ -108,13 +121,16 @@ class PinholeCam:
         """Unit ray (camera frame) through pixel uv, undistorted (fixed-point inverse)."""
         xd, yd = (uv[0] - self.cx) / self.fx, (uv[1] - self.cy) / self.fy
         x, y = xd, yd
-        k1, k2, p1, p2, k3 = self.dist
+        k1, k2, p1, p2, k3, k4, k5, k6 = _dist8(self.dist)
         if np.any(self.dist):
-            for _ in range(8):
+            for _ in range(RAY_ITERS):
                 r2 = x * x + y * y
-                rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
-                x = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad
-                y = (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
+                rad = (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3) / (1 + k4 * r2 + k5 * r2 * r2 + k6 * r2 ** 3)
+                x1, y1 = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad, (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
+                done = abs(x1 - x) + abs(y1 - y) < 1e-9
+                x, y = x1, y1
+                if done:
+                    break
         d = np.array([x, y, 1.0])
         return d / np.linalg.norm(d)
 
@@ -145,7 +161,7 @@ class StereoRig:
             m = ex[key]
             cams.append(PinholeCam(*k["intrinsic"], size=tuple(k["size"]),
                                    T_head=pose(quat_xyzw_to_R(m["q_xyzw"]), m["t"]),
-                                   dist=np.array((list(k.get("distortion", [])) + [0.0] * 5)[:5], float)))
+                                   dist=_dist8(k.get("distortion", []))))
         return cls(*cams)
 
 
@@ -489,11 +505,11 @@ def _rays(cam: PinholeCam, uv: np.ndarray) -> np.ndarray:
     """PinholeCam.ray for (N, 2) pixels at once -> (N, 3) unit rays."""
     xd, yd = (uv[:, 0] - cam.cx) / cam.fx, (uv[:, 1] - cam.cy) / cam.fy
     x, y = xd.copy(), yd.copy()
-    k1, k2, p1, p2, k3 = cam.dist
+    k1, k2, p1, p2, k3, k4, k5, k6 = _dist8(cam.dist)
     if np.any(cam.dist):
-        for _ in range(8):
+        for _ in range(RAY_ITERS):
             r2 = x * x + y * y
-            rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
+            rad = (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3) / (1 + k4 * r2 + k5 * r2 * r2 + k6 * r2 ** 3)
             x, y = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad, (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
     d = np.stack([x, y, np.ones_like(x)], 1)
     return d / np.linalg.norm(d, axis=1, keepdims=True)
@@ -610,6 +626,7 @@ class StereoTracker:
         self.refine = refine  # re-place the right blob by patch correlation with the left (refine_right)
         self._prev: Optional[Tuple[np.ndarray, np.ndarray]] = None
         self._last_stamp: Optional[float] = None
+        self._prev_flat: Optional[Tuple[np.ndarray, int]] = None  # the last whole-frame search's left mask (_search_order)
         self._frame_dt = 1.0 / 30.0  # the camera's frame interval, measured from the stamps (_streak_ok)
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
         self.set_head(T_head_table)
@@ -735,6 +752,28 @@ class StereoTracker:
             return False
         return 2.0 * b.half_len <= sp * self._frame_dt + 2.0 * self.scale
 
+    def _search_order(self, bls: List[Blob], flat: np.ndarray, width: int) -> List[Blob]:
+        """The whole-frame search's candidates (largest first): scenery (StaticMap) dropped, then the moving ones first,
+        MAX_SEARCH_BLOBS kept. Moved (12-17, pp8): at least MOVING_SHARE of the blob's pixels
+        weren't ball-coloured in the previous search frame (`flat`: this frame's set pixels of the left colour mask, sorted
+        raster indices in an image `width` wide). 12-17 replay: chairs, a counter edge and still hands outranked a small
+        far ball for the 6 places. (Letting moving blobs over scenery blocks back in: flicker read as motion, false
+        sightings x6 in the replay.)"""
+        prev, self._prev_flat = self._prev_flat, (np.asarray(flat), width)
+        moving = [False] * len(bls)
+        if prev is not None and prev[1] == width and len(bls):
+            flat = np.asarray(flat)
+            new = flat[~np.isin(flat, prev[0], assume_unique=True)]
+            nv, nu = np.divmod(new, width)
+            for i, b in enumerate(bls):
+                r = b.r_px / self.scale + 1.0
+                cu, cv = (b.u + 0.5) / self.scale - 0.5, (b.v + 0.5) / self.scale - 0.5
+                inside = int(np.count_nonzero((nu - cu) ** 2 + (nv - cv) ** 2 <= r * r))
+                moving[i] = inside >= MOVING_SHARE * np.pi * (b.r_px / self.scale) ** 2
+        keep = [(not m, i) for i, (b, m) in enumerate(zip(bls, moving))
+                if self.static is None or not self.static.still(b, self.scale)]
+        return [bls[i] for _, i in sorted(keep)][:MAX_SEARCH_BLOBS]
+
     def _band(self, bl: Blob, shape) -> Optional[Tuple[int, int, int, int]]:
         """The right view's window (decoded px) where a left blob's ball can be: its ray from 0.2 m to max_range."""
         T = np.linalg.inv(self.rig.T_lr)
@@ -757,8 +796,7 @@ class StereoTracker:
         bls = blobs_in_mask(mask, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
         if self.static is not None:
             self.static.update(mask)
-            bls = [b for b in bls if not self.static.still(b, self.scale)]
-        bls = bls[:MAX_SEARCH_BLOBS]
+        bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
         if not bls:
             return [], [], L, R
         if R is None:
@@ -887,8 +925,7 @@ class StereoTracker:
         bls = blobs_in_points(pts.left, w, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
         if self.static is not None:
             self.static.update_points(pts.left, pts.shape)
-            bls = [b for b in bls if not self.static.still(b, self.scale)]
-        bls = bls[:MAX_SEARCH_BLOBS]
+        bls = self._search_order(bls, pts.left, w)
         brs: List[Blob] = []
         for bl in bls:
             roi = self._band(bl, pts.shape)
