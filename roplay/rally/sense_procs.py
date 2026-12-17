@@ -209,6 +209,10 @@ def _tracker_main(conn, spec: Dict[str, Any]) -> None:
         rig = StereoRig.from_robot(spec["calib"]["intrinsics"], spec["calib"]["extrinsics"])
         tracker = StereoTracker(rig, np.asarray(spec["T_head"], float), transport_s=spec.get("transport_s", 0.0),
                                 **spec.get("tracker_kw", {}))
+        g = tracker.gpu  # pp7: which pixel path this child runs (the log shows whether the GPU path came up)
+        print(f"[rally-tracker] pixel path: {'cpu' if g is None else 'gpu'}"
+              + (f" (fused kernel {g.fused}, sleeping waits {g.sleep_waits})" if g is not None else ""),
+              file=sys.stderr, flush=True)
         pub = _PublishingTracker(tracker, w)
         src = _resolve(spec["source"])(pub, now=w.now, **spec.get("source_kw", {}))
     except BaseException as e:  # noqa: BLE001

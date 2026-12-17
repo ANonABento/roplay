@@ -296,6 +296,78 @@ def blobs_in_mask(mask: np.ndarray, scale: int, u0: int = 0, v0: int = 0, min_ar
     return out
 
 
+def blobs_in_points(flat: np.ndarray, width: int, scale: int, roi: Optional[Tuple[int, int, int, int]] = None,
+                    min_area: int = 3, max_blobs: int = 6) -> List[Blob]:
+    """find_blobs from a mask's set pixels instead of the mask (pp7: what the GPU colour pass copies back): flat =
+    sorted raster indices (v * width + u) of the set pixels of an image at 1/scale; roi = (u0, v0, u1, v1) as in
+    find_blobs. The same Blobs, bit for bit, as blobs_in_mask on the cropped mask (ndimage.label's 4-connected
+    components, numbered by their first pixel in raster order; same sums in the same order: tests/test_rally_stereo_gpu.py),
+    at a cost in the number of set pixels (~10^3), not the frame (~7 * 10^5)."""
+    vv, uu = np.divmod(np.asarray(flat, np.int64), width)
+    if roi is not None:
+        u0, v0, u1, v1 = roi
+        k = (uu >= u0) & (uu < u1) & (vv >= v0) & (vv < v1)
+        flat, vv, uu = flat[k], vv[k], uu[k]
+    n = len(flat)
+    if n == 0:
+        return []
+    flat = np.asarray(flat, np.int64)
+    # 4-neighbour edges: the right neighbour (same row) and the one below, looked up in the sorted set
+    edges = []
+    for step, same_row in ((1, True), (width, False)):
+        j = np.searchsorted(flat, flat + step)
+        hit = (j < n) & (flat[np.minimum(j, n - 1)] == flat + step)
+        if same_row:
+            hit &= uu < width - 1
+        edges.append((np.flatnonzero(hit), j[hit]))
+    a = np.concatenate([e[0] for e in edges])
+    b = np.concatenate([e[1] for e in edges])
+    lab = _components(n, a, b)
+    m = int(lab.max()) + 1
+    uc, vc = int(uu.min()), int(vv.min())  # the crop blobs_in_mask labels in: its sums are in crop coordinates
+    area = np.bincount(lab, minlength=m)
+    su = np.bincount(lab, uu - uc, minlength=m)
+    sv = np.bincount(lab, vv - vc, minlength=m)
+    keep = np.flatnonzero(area >= min_area)
+    if len(keep) == 0:
+        return []
+    keep = keep[np.argsort(-area[keep])][:max_blobs]
+    order = np.argsort(lab, kind="stable")  # each component's pixels together: bounding boxes in four reductions
+    starts = np.concatenate([[0], np.cumsum(area)[:-1]])
+    us, vs = uu[order], vv[order]
+    bw = np.maximum.reduceat(us, starts) - np.minimum.reduceat(us, starts) + 1
+    bh = np.maximum.reduceat(vs, starts) - np.minimum.reduceat(vs, starts) + 1
+    out = []
+    for k in keep:
+        h, w = int(bh[k]), int(bw[k])
+        a_ = float(area[k])
+        cu, cv = su[k] / a_, sv[k] / a_
+        out.append(Blob(u=(cu + uc + 0.5) * scale - 0.5, v=(cv + vc + 0.5) * scale - 0.5,
+                        r_px=float(np.sqrt(a_ / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w))))
+    return out
+
+
+def _components(n: int, a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    """Connected components of n nodes with edges (a, b), numbered 0.. by each component's smallest node: union-find
+    in whole-array steps (hook every edge's larger root to its smaller one, then compress paths fully; O(log n)
+    rounds). Smallest node = first pixel in raster order for blobs_in_points: ndimage.label's numbering. (scipy's
+    csgraph gave the same components at ~4x the cost: its sparse-matrix set-up dominated at ~10^3 nodes.)"""
+    parent = np.arange(n)
+    while len(a):
+        pa, pb = parent[a], parent[b]
+        lo, hi = np.minimum(pa, pb), np.maximum(pa, pb)
+        diff = lo != hi
+        if not diff.any():
+            break
+        np.minimum.at(parent, hi[diff], lo[diff])
+        while True:
+            pp = parent[parent]
+            if np.array_equal(pp, parent):
+                break
+            parent = pp
+    return np.unique(parent, return_inverse=True)[1].reshape(-1)
+
+
 class StaticMap:
     """Ball-coloured scenery for the whole-frame search, learned from the searches themselves (no scene-specific
     mask): each search's colour mask, reduced to STATIC_BLOCK-px blocks, feeds a per-block running share
@@ -311,7 +383,19 @@ class StaticMap:
     def update(self, mask: np.ndarray) -> None:
         b = self.block
         h, w = (mask.shape[0] // b) * b, (mask.shape[1] // b) * b
-        occ = mask[:h, :w].reshape(h // b, b, w // b, b).any(axis=(1, 3))
+        self._update_occ(mask[:h, :w].reshape(h // b, b, w // b, b).any(axis=(1, 3)))
+
+    def update_points(self, flat: np.ndarray, shape: Tuple[int, int]) -> None:
+        """update() from the mask's set pixels (raster indices in an image of this (h, w)): the same map."""
+        b = self.block
+        h, w = (shape[0] // b) * b, (shape[1] // b) * b
+        vv, uu = np.divmod(np.asarray(flat, np.int64), shape[1])
+        k = (vv < h) & (uu < w)
+        occ = np.zeros((h // b, w // b), bool)
+        occ[vv[k] // b, uu[k] // b] = True
+        self._update_occ(occ)
+
+    def _update_occ(self, occ: np.ndarray) -> None:
         occ = ndimage.binary_dilation(occ, np.ones((3, 3), bool)).astype(np.float32)  # flickering thin edges
         if self.m is None or self.m.shape != occ.shape:
             self.m = np.zeros_like(occ)
@@ -420,7 +504,8 @@ class StereoTracker:
     def __init__(self, rig: StereoRig, T_head_table: np.ndarray, scale: int = 2, transport_s: float = 0.02,
                  px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
                  refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None,
-                 colour: str = "ball", static_sites: bool = True, lazy_right: bool = True, parallel_decode: bool = True):
+                 colour: str = "ball", static_sites: bool = True, lazy_right: bool = True, parallel_decode: bool = True,
+                 gpu=None):
         """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
         -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
         the learned eye, whole frame each pair; pairing, gating and covariance are the same).
@@ -431,7 +516,11 @@ class StereoTracker:
         tracks that stand still (STILL_DROP);
         lazy_right: with no track, search the right view only when the left one has a candidate, and then only along
         each candidate's epipolar band (decoded only then too, unless parallel_decode); parallel_decode: decode both
-        views at once (a second thread; cv2 releases the GIL). LEGACY_1215 turns all four off."""
+        views at once (a second thread; cv2 releases the GIL). LEGACY_1215 turns all four off.
+        gpu (pp7): the colour path's decode and colour rule on the GPU (roplay.rally.stereo_gpu; the same pairing and
+        track rules): None = when CUDA is there and ROPLAY_TRACK_GPU isn't 0; only for the colour "ball" rule with
+        lazy_right, no detector, no refine (else the CPU path); JPEG pairs only (RGB arrays: the CPU path); False: the
+        CPU path; an object with GpuColour.frame (stereo_gpu.CpuPoints: the reference) is used as it is."""
         self.head_at = head_at
         self.rig, self.scale, self.transport = rig, scale, transport_s
         self.detector = detector
@@ -452,6 +541,12 @@ class StereoTracker:
         self.last_uv: Optional[Tuple[float, float]] = None  # the last sighting's left blob (full-resolution px)
         self.frames = self.found = 0
         self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
+        self.gpu = None
+        if gpu is not False and detector is None and lazy_right and not refine and colour == "ball":
+            from roplay.rally import stereo_gpu
+
+            self.gpu = stereo_gpu.make(scale, gpu, warm_size=rig.left.size)
+        self._gpu_errors = 0
 
     def set_head(self, T_head_table: np.ndarray) -> None:
         """The head's pose in the table frame (head joints held still during a rally)."""
@@ -576,6 +671,21 @@ class StereoTracker:
         if self.head_at is not None:
             self.set_head(self.head_at(stamp))
         pred = self._predict(stamp)
+        if self.gpu is not None and not isinstance(left, np.ndarray) and not isinstance(right, np.ndarray):
+            try:
+                pts = self.gpu.frame(left, right, None if pred is None else
+                                     (lambda shape: self._roi(self.rig.right, self.rig.T_lr, pred, shape)))
+                self._gpu_errors = 0
+            except Exception:  # noqa: BLE001 -- a bad JPEG / a GPU error: this pair on the CPU
+                from roplay.rally.stereo_gpu import GPU_MAX_ERRORS
+
+                self.gpu.errors += 1
+                self._gpu_errors += 1
+                if self._gpu_errors >= GPU_MAX_ERRORS:
+                    self.gpu = None  # it keeps failing: the CPU path from now on
+                pts = None
+            if pts is not None:
+                return self._locate_points(stamp, pts, pred)
         if self.detector is None and self.lazy_right:
             return self._locate_colour(stamp, left, right, pred)
         L, R = decode(left, self.scale), decode(right, self.scale)
@@ -646,6 +756,38 @@ class StereoTracker:
         best = self._pair(bls, brs, pred) if bls and brs else None
         if best is not None:
             return self._accept(stamp, best, L, R)
+        self.last = None if self.last is None or stamp - self.last[0] > 0.12 else self.last
+        return None
+
+    def _locate_points(self, stamp: float, pts, pred) -> Optional[Tuple[np.ndarray, np.ndarray]]:
+        """_locate_colour on the GPU pass's set pixels (stereo_gpu.ColourPoints): the same windows, rules, order."""
+        w = pts.shape[1]
+        if pred is not None:
+            rl = self._roi(self.rig.left, np.eye(4), pred, pts.shape)
+            if rl is not None:
+                bls = blobs_in_points(pts.left, w, self.scale, rl)
+                if bls:
+                    rr = pts.near_roi
+                    brs = blobs_in_points(pts.near, w, self.scale, rr, min_area=2) if rr is not None else []
+                    best = self._pair(bls, brs, pred)
+                    if best is not None:
+                        return self._accept(stamp, best, None, None)
+        bls = blobs_in_points(pts.left, w, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
+        if self.static is not None:
+            self.static.update_points(pts.left, pts.shape)
+            bls = [b for b in bls if not self.static.still(b, self.scale)]
+        bls = bls[:MAX_SEARCH_BLOBS]
+        brs: List[Blob] = []
+        for bl in bls:
+            roi = self._band(bl, pts.shape)
+            if roi is None:
+                continue
+            for b in blobs_in_points(pts.right, w, self.scale, roi):
+                if all(abs(b.u - c.u) > 1 or abs(b.v - c.v) > 1 for c in brs):
+                    brs.append(b)
+        best = self._pair(bls, brs, pred) if bls and brs else None
+        if best is not None:
+            return self._accept(stamp, best, None, None)
         self.last = None if self.last is None or stamp - self.last[0] > 0.12 else self.last
         return None
 
