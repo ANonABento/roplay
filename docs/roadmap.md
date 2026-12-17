@@ -891,6 +891,19 @@ comes from the robot's own logged grasps (A3 grip statistics).
 - **Laundry:** cloth in the twin, a cloth keypoint model, folding drafted from video by Track B's
   pipeline.
 - **Decider training** (parked): `docs/teacher_plan.md`.
+- **Dreaming: distil a bigger brain into the small one** (user 12-16, roadmap for now): while the robot is idle
+  (overnight), replay its real turns and tasks, plus variations made from them (other items, accents, changes of
+  mind), through a much bigger, slower teacher model (Spark / 5090 / H100s); score teacher vs. the robot's brain on a
+  brain bench (start from `roplay/orchestrator/bakeoff.py`, `jobbench.py`), then fine-tune the small model on the
+  teacher's answers and keep it only if the bench says it's better. Main payoff: a smaller, faster brain that is as
+  good on our jobs (speed above all). Needs first: training-ready turn logs and a held-out general set so it doesn't
+  learn just the demo. Generalist across jobs, not one demo. Grasp / gesture dreaming is the factory's side of it
+  (Track B).
+- **Our own speech model** (user 12-16: first job, overnight / when nobody's around): fine-tune the streaming ASR
+  (Nemotron 0.6B) on audio heard through the G2's own mics: fans, room echo, the robot's own voice over the person.
+  Record noise, echo and overlap on the robot; mix into lots of clean, varied, licensed speech in software; keep a
+  real played-through-the-robot test set (word error + item-name accuracy) as its gate. Proof that we can train our
+  own models on our own data.
 - **Reacting to what it sees, without the LLM** (idea 12-09, not started): a small body-pose watcher on the head
   camera turns what a person does into events (bowed, waved, walked up, left); the body-language lane
   (`docs/research/brain_skills_design.md`) answers with a registered gesture (a bow or nod back, looking at whoever
