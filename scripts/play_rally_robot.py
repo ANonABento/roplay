@@ -1512,7 +1512,7 @@ def cmd_play(a) -> int:
     rally.on_tick = tick
     if src is not None:
         src.start()
-    from roplay.rally import loop_rt  # pp7, opt-in (ROPLAY_LOOP_RT=auto): the control process on the least busy core,
+    from roplay.rally import loop_rt  # pp7 (ROPLAY_LOOP_RT, default auto; off = none): the control process on the least busy core,
     #                                   the planner pool and sensor processes on the rest; heap frozen (the twin: never)
     cfg["loop_rt"] = loop_rt.isolate() if not rig.twin_mode else None
     q_tuck = rally._q_cmd()

@@ -23,12 +23,12 @@ Scope "thread": threads started later by the control thread inherit its core: `a
 its first job) moves the calling thread to the other cores. `sweep()` re-applies the split to every thread / child (the
 play stage calls it per point). With fewer than 2 cores there is nothing to split: the nice / gc parts only.
 
-$ROPLAY_LOOP_RT: "off" (default for play until the Thor's budget A/B says otherwise: nothing, the 12-16 state), "auto"
-(the above), "fifo" (also SCHED_FIFO when allowed). The budget stage's --loop-rt windows split regardless (enable=True).
+$ROPLAY_LOOP_RT: "auto" (default since the Thor's 12-16 budget A/B: the above), "off" (nothing, the pre-pp7 state), "fifo" (also SCHED_FIFO when allowed). The budget stage's --loop-rt windows split regardless (enable=True).
 Measured so far (12-16, Mac colima container, 4 cores + a 0.9-core vendor stand-in, 20 s windows; the host Mac was
 loaded, so its vCPUs were preempted -- gaps of 50-135 ms happened with the loop alone on its core): ticks over 15 ms
 130 -> 65 (pool 1, loop alone), 263 -> 179 and 245 -> 194 (pools 1 / 2, process scope), 181 -> 178 (pool 3); in a
-saturated box the children lose a core (plan p90 and tracker p90 up). The Thor (8 cores, not saturated) decides.
+saturated box the children lose a core (plan p90 and tracker p90 up). The Thor decided (12-16 budget, 30 s windows,
+off -> auto): plan p90 1 proc 113 -> 101 ms, 2 procs 224 -> 88, 3 procs 253 -> 81; ticks over 15 ms 3 procs 31 -> 0.
 $ROPLAY_LOOP_RT_SCOPE: "process" (default) / "thread". $ROPLAY_LOOP_CORES: the control cores (default 1).
 """
 
@@ -60,7 +60,7 @@ _LOCK = threading.Lock()
 
 
 def policy() -> str:
-    p = os.environ.get(ENV, "off").strip().lower()
+    p = os.environ.get(ENV, "auto").strip().lower()
     return p if p in ("auto", "fifo", "off") else "off"
 
 
