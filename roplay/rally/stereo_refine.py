@@ -14,13 +14,17 @@ in the ball path), which saves the refined mounts in stereo_calib.json and the T
 from __future__ import annotations
 
 import copy
-from typing import Dict, List, Sequence, Tuple
+import os
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
 from roplay.rally.stereo import StereoRig, _rays, pose, quat_xyzw_to_R
 
 RIGHT_KEY = "kHeadRightStereoToHeadLink3"
+LEFT_KEY = "kHeadLeftStereoToHeadLink3"
+BASELINE_FILE = Path(__file__).resolve().parents[2] / "configs" / "robots" / "agibot_g2_omnipicker_stereo_baseline.yaml"
 ORB_FEATURES = 3000
 RANSAC_PX = 3.0
 GAP_CLIP_PX = 30.0  # a match this far off is a wrong one: its pull is capped in the fit
@@ -189,6 +193,35 @@ def fit_baseline(calib: Dict, ul: np.ndarray, ur: np.ndarray, z_true: np.ndarray
            "decided_by": "held (fits agree)" if agree else "free fit (wide depths)"}
     out["scale"] = rep
     return out, rep
+
+
+def stored_baseline(robot: Optional[str] = None) -> Optional[Dict]:
+    """The robot's measured head-stereo baseline (BASELINE_FILE, robot = ROPLAY_ROBOT or robot1): {baseline_m, ci95_m,
+    verify_tol_m, robot} or None."""
+    import yaml
+
+    if not BASELINE_FILE.exists():
+        return None
+    d = yaml.safe_load(BASELINE_FILE.read_text()) or {}
+    robot = robot or os.environ.get("ROPLAY_ROBOT", "robot1")
+    r = (d.get("robots") or {}).get(robot)
+    if not r:
+        return None
+    return {"robot": robot, "baseline_m": float(r["baseline_m"]), "ci95_m": r.get("ci95_m"),
+            "verify_tol_m": float(d.get("verify_tol_m", 0.005))}
+
+
+def apply_baseline(calib: Dict, baseline_m: float) -> Dict:
+    """The calib with the right mount moved along the left-right line to `baseline_m` (the TF's mounts kept as
+    extrinsics_tf) and metric_baseline_m set (StereoRig.from_calib: true metres)."""
+    out = copy.deepcopy(calib)
+    ex = calib["extrinsics"]
+    tl, tr = np.array(ex[LEFT_KEY]["t"], float), np.array(ex[RIGHT_KEY]["t"], float)
+    b0 = StereoRig.from_robot(calib["intrinsics"], ex).baseline
+    out["extrinsics"] = dict(ex, **{RIGHT_KEY: {"t": (tl + (tr - tl) * baseline_m / b0).tolist(), "q_xyzw": ex[RIGHT_KEY]["q_xyzw"]}})
+    out.setdefault("extrinsics_tf", calib.get("extrinsics_tf", ex))
+    out["metric_baseline_m"] = float(baseline_m)
+    return out
 
 
 def grab_pairs(cam, g, n: int = 6, gap_s: float = 0.3) -> List[Tuple[bytes, bytes]]:

@@ -36,8 +36,10 @@ from roplay.rally.schemas import BallObservation
 
 BALL_R = 0.020
 G_TABLE = np.array([0.0, 0.0, -9.81])  # gravity in the table frame (z up)
-PRED_GATE_M = 0.6  # with a track: a fix this far from the prediction isn't the ball (a paddle
-# reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz)
+PRED_GATE_M = 1.0  # with a track: a fix this far from the prediction isn't the ball (a paddle
+# reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz). 12-17 (pp8): 0.6 until the stereo's
+# metric scale was measured -- robot 1's depths had read 0.6x (TF baseline 6.04 cm, measured ~10.3): the gate the robot
+# was tuned with was ~1.0 true metres. Re-tuned on true metres (replay, true flights): 0.6 -> 1.0 m 12-17 0.614 -> 0.743
 Image = Union[np.ndarray, bytes]  # RGB uint8 (H, W, 3) or JPEG bytes
 # the ball's colour (orange_mask; 12-16, the real head stereo, pp_1215 sensors runs: see there)
 BALL_HUE = (45, 75)  # (g-b)/(r-b) in percent: hue ~27-45 deg (real skin ~0.35 at saturation <= 0.30; the twin's skin 0.43)
@@ -55,13 +57,16 @@ STATIC_RATE = 0.1  # running share per search frame: ~7 frames (0.23 s) of prese
 STATIC_SHARE = 0.5
 STILL_DROP = 10  # a track that moved slower than STILL_V_MS over its last this many sightings is scenery or a held
 # ball, not play: dropped, and its spot seeded into the StaticMap
-STILL_V_MS = 0.4  # m/s (a served ball never drops under ~1 m/s between toss and the robot)
+STILL_V_MS = 0.67  # m/s (a served ball never drops under ~1 m/s between toss and the robot); 12-17 (pp8): 0.4 in
+# the 0.6x metres, 0.67 true
 # a new track starts only here (table frame, m): over the table (ITTF 2.74 x 1.525, top at z 0) and the server's
 # end -- the toss rises behind the far end line. 12-15 robot replays: the false tracks that remained were paired
 # edges of a counter 0.8-2 m beside the table. Once tracked, the ball is followed anywhere in in_play_volume.
 ACQUIRE_X = 1.37 + 1.2
 ACQUIRE_Y = 0.76 + 0.5
 ACQUIRE_Z = (-0.03, 1.6)
+SIZE_GATE = (0.45, 3.0)  # a pair's larger blob radius within these x the ball's radius at its depth (+ 2 decoded px).
+# 12-17 (pp8), true metres: the ball's blob / its radius p50 0.95-1.19 (it was 0.35 x a radius 1.66x too big)
 STREAK_MIN_PX = 2.0  # decoded px: a shorter smear than this is a round blob (pixel noise in the second moments)
 STREAK_SAMPLES = 9
 STREAK_COS = 0.87  # a streak within 30 deg of the predicted image motion is the ball's own blur  # points along a streak tried by the pair match (StereoTracker._pair)
@@ -139,6 +144,10 @@ class PinholeCam:
 class StereoRig:
     left: PinholeCam
     right: PinholeCam
+    # 12-17 (pp8): this rig's metres / true metres (its baseline / the robot's measured one). 1.0: true metres (the twin,
+    # or a robot calib carrying its measured baseline); < 1: a TF-baseline lens, whose depths read short -- the
+    # tracker's metre gates shrink with it, so they keep their physical size (StereoTracker)
+    metre_scale: float = 1.0
 
     @property
     def T_lr(self) -> np.ndarray:
@@ -148,6 +157,21 @@ class StereoRig:
     @property
     def baseline(self) -> float:
         return float(np.linalg.norm(self.T_lr[:3, 3]))
+
+    @classmethod
+    def from_calib(cls, calib: dict) -> "StereoRig":
+        """from_robot on a stereo_calib.json dict, with metre_scale: 1.0 if the calib carries the robot's measured
+        baseline (`check` writes metric_baseline_m) or is the twin's; else this rig's baseline / the stored one for
+        ROPLAY_ROBOT (configs/robots/..._stereo_baseline.yaml; none stored: 1.0)."""
+        rig = cls.from_robot(calib["intrinsics"], calib["extrinsics"])
+        if calib.get("metric_baseline_m") or calib.get("source") == "twin":
+            return rig
+        from roplay.rally.stereo_refine import stored_baseline
+
+        st = stored_baseline()
+        if st is not None:
+            rig.metre_scale = rig.baseline / st["baseline_m"]
+        return rig
 
     @classmethod
     def from_robot(cls, intrinsics: dict, extrinsics: Union[str, Path, dict]) -> "StereoRig":
@@ -723,10 +747,10 @@ class StereoTracker:
                     continue
                 if pred is None and self.static is not None and not self.acquirable(pt):
                     continue  # a new track: only where a served ball can first be seen
-                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
+                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M * self.rig.metre_scale:
                     continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
-                r_exp = self.rig.left.fx * BALL_R / z
-                if not (0.35 * r_exp <= max(bl.r_px, br.r_px) <= 3.0 * r_exp + 2 * self.scale):
+                r_exp = self.rig.left.fx * BALL_R * self.rig.metre_scale / z
+                if not (SIZE_GATE[0] * r_exp <= max(bl.r_px, br.r_px) <= SIZE_GATE[1] * r_exp + 2 * self.scale):
                     continue
                 cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
                 if best is None or cost < best[0]:
@@ -958,7 +982,7 @@ class StereoTracker:
         if self.static is not None:
             self._hist = (self._hist if v is not None else [])[-(STILL_DROP - 1):] + [(stamp, p_t)]
             t0, p0 = self._hist[0]
-            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * (stamp - t0):
+            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * self.rig.metre_scale * (stamp - t0):
                 self.static.seed(bl, self.scale)  # not a ball in play: forget it, and skip it in the searches
                 self.last, self._hist = None, []
         f, B, z = self.rig.left.fx, self.rig.baseline, p[2]

@@ -220,7 +220,7 @@ def _tracker_main(conn, spec: Dict[str, Any]) -> None:
     try:
         from roplay.rally.stereo import StereoRig, StereoTracker
 
-        rig = StereoRig.from_robot(spec["calib"]["intrinsics"], spec["calib"]["extrinsics"])
+        rig = StereoRig.from_calib(spec["calib"])
         tracker = StereoTracker(rig, np.asarray(spec["T_head"], float), transport_s=spec.get("transport_s", 0.0),
                                 **spec.get("tracker_kw", {}))
         g = tracker.gpu  # pp7: which pixel path this child runs (the log shows whether the GPU path came up)

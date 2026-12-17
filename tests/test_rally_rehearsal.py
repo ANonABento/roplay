@@ -114,3 +114,46 @@ def test_the_stance_takes_the_head_the_setup_picked_for_it(tmp_path):
         q = P.stance_target(prof, f)
         assert (q["idx13_head_joint3"] == pytest.approx(-0.111)) is applied
         assert (q.get("idx11_head_joint1") == pytest.approx(-0.312)) is applied
+
+
+def test_shadow_feeds_aim_at_the_ready_blade_where_the_robot_stands():
+    """12-17: the shadow's software feeds crossed the table's centre line wherever the robot stood (the 12-17 spot is
+    0.30 m left of it); --shadow-aim ready (default) aims them around the ready blade."""
+    from roplay.rally import ball_physics as bp
+    from roplay.rally.point_log import VirtualBall
+
+    vb = VirtualBall(np.random.default_rng(0), spread=0.10, aim_xy=(-1.59, 0.09), aim_dx=(0.0, 0.10), aim_z=0.25,
+                     speeds=(5.0, 6.5))
+    for _ in range(5):
+        vb.arm(0.0)
+        tgt = np.array(vb.truth[-1]["target"])
+        assert -1.59 <= tgt[0] <= -1.49 and abs(tgt[1] - 0.09) <= 0.10 and tgt[2] == pytest.approx(0.25)
+        ts, ps, *_ = bp.fly(np.array(vb.truth[-1]["start"]), np.array(vb.truth[-1]["vel"]), np.zeros(3), 2.5, vb.prm)
+        k = int(np.argmin(np.abs(ps[:, 0] - tgt[0])))  # the path passes the target's x near its y / height
+        assert np.linalg.norm(ps[k, 1:] - tgt[1:]) < 0.1, (ps[k], tgt)
+    old = VirtualBall(np.random.default_rng(0))  # the 12-14 feeds, unchanged
+    old.arm(0.0)
+    assert abs(old.truth[-1]["target"][1]) <= 0.15
+
+
+def test_the_stop_point_counts_only_a_word_on_a_moving_arm():
+    assert not P.stop_ok(None)
+    assert not P.stop_ok({"abort": "voice_stop_word", "arm_rad_s_at_word": 0.0})
+    assert not P.stop_ok({"abort": "none", "arm_rad_s_at_word": 1.0})
+    assert P.stop_ok({"abort": "voice_stop_word", "arm_rad_s_at_word": 0.6})
+    assert P.STOP_SAY_RAD_S > P.STOP_MOVING_RAD_S  # the twin's word comes when the line will count it
+
+
+def test_the_swing_library_key_follows_the_body():
+    """12-17: play_rally_robot's rally (robot_rig.build_rally) left the body out of the swing library's cache key: a
+    library built in another torso posture was loaded whenever the table and the ready pose matched."""
+    from roplay.rally.robot_rig import build_rally
+    from roplay.rally.swing_lib import SwingLibrary
+    from roplay.rally.twin import RallyTwin
+
+    keys = []
+    for posture in (None, dict(P.REAL_BODY_1217)):
+        tw = RallyTwin(seed=2, posture=posture)
+        r = build_rally(tw.robot, tw.table, SimpleNamespace(poll=lambda now: []), None)
+        keys.append(SwingLibrary._key(r, {"idx21_arm_l_joint1": 0.0}))
+    assert keys[0] != keys[1]

@@ -1,0 +1,16 @@
+# The head stereo's baseline per robot (a physical constant: measured once, verified by every `check`).
+# The TF reports 6.04 cm for the head stereo; robot 1's images say ~10.3 (12-17, pp8): with the TF's value every stereo
+# depth read 0.59-0.63 of true. Which robot this checkout drives: ROPLAY_ROBOT (default robot1).
+# `play_rally_robot.py check` writes the stored value into stereo_calib.json (metric_baseline_m) and passes only if its
+# own held fit against the head depth camera lands within verify_tol_m of it; it never falls back to the TF silently.
+verify_tol_m: 0.005
+robots:
+  robot1:
+    baseline_m: 0.1027
+    ci95_m: [0.1025, 0.1030]
+    measured: >-
+      2026-12-17, the table room: 4435 still table-top features (0.8-2.8 m) against the head-depth table fit
+      (20261217_142837_setup) seen in 20261217_144401_sensors, GDK 8-term lens + the registration-refined right mount.
+      Disparity excess over the TF's 6.04 cm: 46 px at 0.9 m, 15 px at 2.7 m (a baseline predicts 46 / 15, a 24 mrad yaw
+      24 / 24). Baseline alone 10.27 cm (10.25-10.30); baseline + yaw 10.74 cm (10.45-11.05), yaw -5.1 mrad.
+      Corroborated by the ball: its blob radius / the radius at the stereo depth p50 0.95-1.19 with this baseline.
