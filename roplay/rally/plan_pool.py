@@ -102,6 +102,7 @@ class _Kit:
         """swing.check_plan's per-sample checks on `qs` in order: (first failure (index, kind, value) or None, the
         sample with the lowest table clearance (index, GateResult) or None)."""
         from roplay.rally.routine import arm_body_gap
+        from roplay.rally.swing import SWING_EDGE_M
         from roplay.robot.safety import position_violations
 
         kin, worst = self.lc.rally.kin, None
@@ -109,7 +110,7 @@ class _Kit:
             bad = position_violations(kin.profile, q)
             if bad:
                 return (k, "limits", bad[0]), worst
-            r = self.gate.pose(q, margin)
+            r = self.gate.pose(q, margin, edge=SWING_EDGE_M)
             if not r.ok:
                 return (k, "gate", r), worst
             if need is not None:

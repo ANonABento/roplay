@@ -29,7 +29,7 @@ from roplay.rally.ekf import BallEKF
 from roplay.rally.feedforward import derivs
 from roplay.rally.routine import Rally
 from roplay.rally.schemas import RallyPhase, RallyReceipt
-from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, body_need, plan_swing
+from roplay.rally.swing import FAST_MARGIN, SWING_EDGE_M, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
 from roplay.robot.speed_cap import current_cap, current_link_limit, robot_link_step
@@ -492,7 +492,7 @@ def _correct(rally: Rally, lim: Limits, plan: SwingPlan, off, ekf, now: float):
         dt, t, prev, prev_v = 0.01, now, None, None
         while t <= plan.t_end:
             q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
-            if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
+            if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN, edge=SWING_EDGE_M).ok:
                 return "gate / limits"
             if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
                 return "robot body"
