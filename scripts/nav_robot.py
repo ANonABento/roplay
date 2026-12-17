@@ -21,6 +21,7 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py speed --dist 2.0             # nav4 S1: 0.3 m/s for 2 m: map pose vs odometry vs LiDAR
     python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
     python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
+    python scripts/nav_robot.py person-view --secs 10        # read-only: follow's person at the drive posture (12-16)
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -996,6 +997,88 @@ def st_floor(rig: Rig, L: Lines, out: Dict) -> None:
                       "the_robot_in_view": "check: no arm / chest points in the band (the clear-floor line)"})
 
 
+def st_person_view(rig: Rig, L: Lines, out: Dict) -> None:
+    """Follow's person at the drive posture (robot only; nothing moves, no driver): the head pose and where the head's
+    view ends upward, the highest head point by range, people found by the head alone (before 12-16) and with the
+    LiDAR judging a body the view cuts off (table_eyes.people_seen, as `track` / `follow` use it), and their ms; then
+    with nobody in front, people found on the furniture alone."""
+    import numpy as np
+
+    from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH
+    from roplay.runtime.navigation.person_tracker import lidar_people
+    from roplay.runtime.navigation.table_eyes import (HEAD_PITCH, PERSON_MIN_TOP, camera_floor_xy, head_points,
+                                                      people_seen, view_top)
+    from roplay.perception.lidar import scan_to_base
+
+    if rig.fake:
+        L.add("a head camera (robot only: the twin check is tests/test_nav_person_view.py)", False, True, False)
+        return
+    frames, scans, prof = rig.head_frames(), real_nav.gdk_scans(rig.v), rig.profile()
+    base_z = real_nav.base_link_z(prof)
+    f = frames()
+    if f is None:
+        L.add("head feed", None, "frames", False)
+        return
+    pitch = f.joints.get(HEAD_PITCH)
+    body = {k: round(v, 3) for k, v in f.joints.items() if "_body_" in k}
+    vt = view_top(f)
+    print(f"  info  head pitch {pitch and round(pitch, 3)} (drive pitch {DRIVE_HEAD_PITCH}); body {body}")
+    print(f"  info  camera {vt['camera_z']} m over the floor; the view's top-centre ray {vt['top_slope']:+.3f} m/m; "
+          f"a standing person shows up to {vt['top_z_at']} m (by distance from base_link)")
+
+    def look(secs: float):
+        rows = []
+        t0 = rig.clock()
+        while rig.clock() - t0 < secs:
+            f = frames()
+            if f is not None:
+                lid, bodies = [], 0
+                for s in scans() or []:
+                    if len(s.points):
+                        b = scan_to_base(s, prof)
+                        lid.append(b)
+                        bodies += len(lidar_people(b, base_z, (0.0, 0.0, 0.0)))
+                pts, uv = head_points(f)
+                cam = camera_floor_xy(f)
+                t1 = time.perf_counter()
+                old = people_seen(pts, (), (0.0, 0.0, 0.0), cam)
+                t2 = time.perf_counter()
+                new = people_seen(pts, (), (0.0, 0.0, 0.0), cam, uv=uv,
+                                  lidar=np.concatenate(lid) + [0.0, 0.0, base_z] if lid else None)
+                t3 = time.perf_counter()
+                r = np.hypot(pts[:, 0], pts[:, 1])
+                tops = {b: round(float(pts[(r >= b) & (r < b + 0.5), 2].max()), 2)
+                        for b in (1.0, 1.5, 2.0, 2.5, 3.0, 3.5) if np.any((r >= b) & (r < b + 0.5))}
+                rows.append({"old": old, "new": new, "ms_old": (t2 - t1) * 1e3, "ms_new": (t3 - t2) * 1e3,
+                             "lidar_torsos": bodies, "lidar_pts": int(sum(len(b) for b in lid)), "tops": tops})
+            rig.sleep(0.2)
+        return rows
+
+    rig.typed.ask("stand ~2 m in front of the robot, facing it (in the head camera's view). Enter")
+    a = look(rig.args.secs / 2)
+    if not a:
+        L.add("head frames read", 0, "> 0", False)
+        return
+    near = [min((math.hypot(*p) for p in r["new"]), default=None) for r in a]
+    found = float(np.mean([any(1.0 <= math.hypot(*p) <= 4.0 for p in r["new"]) for r in a]))
+    print(f"  info  highest head point by range (m from base_link: m over the floor), last frame: {a[-1]['tops']}; "
+          f"PERSON_MIN_TOP {PERSON_MIN_TOP}")
+    print(f"  info  head alone (before 12-16) found someone on {np.mean([bool(r['old']) for r in a]):.2f} of frames; "
+          f"LiDAR torso clumps per frame (the tracker's range fix, unfiltered) {np.median([r['lidar_torsos'] for r in a])}")
+    L.add("frames with a person 1-4 m (head + LiDAR)", round(found, 3), ">= 0.8", found >= 0.8)
+    L.add("their distance (m, median)", None if not any(near) else round(float(np.median([n for n in near if n])), 2),
+          "the tape", True)
+    ms = [r["ms_new"] for r in a]
+    L.add("people_seen ms p95 (head + LiDAR)", round(float(np.quantile(ms, 0.95)), 2), "<= 15",
+          float(np.quantile(ms, 0.95)) <= 15.0)
+    rig.typed.ask("now step out of the head camera's view (nobody 0-4 m in front; furniture stays). Enter")
+    b = look(rig.args.secs / 2)
+    false = float(np.mean([bool(r["new"]) for r in b])) if b else None
+    L.add("frames with a person on the furniture alone (head + LiDAR)", false, "<= 0.05 (and no worse than head alone: "
+          f"{np.mean([bool(r['old']) for r in b]) if b else None})", false is not None and false <= 0.05)
+    out.update(person_view={"pitch": pitch, "body": body, "view_top": vt, "with_person": a[-100:], "empty": b[-100:]})
+
+
 def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
     """nav4 A1 / A2: go to a place near furniture by the stand-off arrival (normal_navi to where the vendor plans, then our
     final approach in the plain velocity mode, then the LiDAR dock at a table face): within 3 cm / 2 deg."""
@@ -1039,6 +1122,7 @@ NEXT = {
     "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
+    "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),
 }
 
 
@@ -1046,7 +1130,7 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
-          "arrive": st_arrive}
+          "arrive": st_arrive, "person-view": st_person_view}
 
 
 def main(argv=None) -> int:

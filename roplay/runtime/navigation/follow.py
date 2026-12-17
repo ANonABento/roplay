@@ -77,7 +77,10 @@ class PersonTrack:
         px, py = self.predict(t)
         if math.hypot(xy[0] - px, xy[1] - py) > self.gate(t):
             return False
-        dt = max(t - self.t, 1e-3)
+        # the residual built up since they were last seen: after a coast the track's own t is where it stopped (up to
+        # COAST_S after last_seen, maybe a hair before now), and dividing by that left ~1 ms made a ~100 m/s speed
+        # (nav-person-view 12-16: twin N6 seed 1 at the drive pitch, the user hidden 0.5 s by a crosser -> lost)
+        dt = max(t - self.last_seen, 1e-3)
         rx, ry = xy[0] - px, xy[1] - py
         self.x, self.y = px + TRACK_ALPHA * rx, py + TRACK_ALPHA * ry
         self.vx += TRACK_BETA * rx / dt

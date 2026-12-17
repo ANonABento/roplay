@@ -1855,11 +1855,18 @@ def head_lidar_detect(frames: Callable[[], Any], scans: Callable[[], Sequence], 
 
     def detect(pose: Pose):
         f = frames()
-        people = people_seen(head_points(f)[0], (), pose, camera_floor_xy(f)) if f is not None else []
-        clumps = []
+        clumps, lid = [], []
         for s in scans() or []:
             if len(s.points):
-                clumps += lidar_people(scan_to_base(s, profile), base_z, pose)
+                b = scan_to_base(s, profile)
+                clumps += lidar_people(b, base_z, pose)
+                lid.append(b)
+        people = []
+        if f is not None:
+            # the LiDAR (z over the floor) judges a person the head's view cuts off at its top (people_seen doc)
+            lidar = np.concatenate(lid) + [0.0, 0.0, base_z] if lid else None
+            pts, uv = head_points(f)
+            people = people_seen(pts, (), pose, camera_floor_xy(f), uv=uv, lidar=lidar)
         return people, clumps
     return detect
 

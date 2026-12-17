@@ -55,6 +55,13 @@ WIDTH_Q = 0.05  # quantile for that width (a stray point at the edge doesn't wid
 ROBOT_KEEP_OUT = 0.45  # m around base_link: the robot's own arms and chassis (the G2's front is 0.40 m: venue.yaml)
 TABLE_MARGIN = 0.08  # m around a table's footprint: its edge, apron and legs (head_depth.TABLE_MARGIN 0.06 + noise)
 PEOPLE_STRIDE = 2  # depth pixels per point each way for people (640 x 400 -> ~64k points)
+# A person cut off by the view's top (people_seen doc; nav-person-view 12-16):
+CUT_EDGE_PX = 3 * PEOPLE_STRIDE  # image rows from the top: a clump with points this high in the image runs out of view
+CUT_MIN_PTS = 3  # points of a clump in those rows to call it cut off (a head-depth row at stride 2: ~8-60 on a body)
+CUT_FLOOR_SLACK = 0.15  # m over BODY_LOW: a cut-off clump reaches down this near the floor band (stands on the floor:
+#                         a person's legs; not a shelf or a lamp hanging into the view)
+CUT_MIN_PART = 10  # points: a short clump this big may be a part (a leg) of someone the view cuts off
+CUT_LIDAR_K = 3  # the LiDAR's top of a clump is its 3rd-highest point there (one stray return doesn't make a person)
 
 
 def head_points(frames, max_range: float = PEOPLE_RANGE, stride: int = PEOPLE_STRIDE) -> Tuple[np.ndarray, np.ndarray]:
@@ -149,16 +156,51 @@ def pingpong_table(view, frames, robot_pose: Pose) -> Optional[TableBox]:
     return table_from_eyes(snapped, robot_pose)
 
 
+def _cut_off(rows: np.ndarray) -> bool:
+    """A clump runs out of the view at the image's top (CUT_EDGE_PX): what it shows is not its top."""
+    return int(np.count_nonzero(rows < CUT_EDGE_PX)) >= CUT_MIN_PTS
+
+
+def _lidar_top(lidar_xy: np.ndarray, lidar_z: np.ndarray, cells: np.ndarray, lo: np.ndarray) -> Optional[float]:
+    """The LiDAR's top of a clump (map-frame LiDAR points over the clump's floor cells `cells` (bool grid, origin `lo`)
+    grown by one cell): the CUT_LIDAR_K-th highest point; inf if CUT_LIDAR_K points stand over BODY_HIGH (taller than
+    any person: a shelf, a door frame, a wall); None: too few points to say."""
+    if lidar_xy is None or not len(lidar_xy):
+        return None
+    ij = np.floor((lidar_xy - lo) / PERSON_CELL).astype(int)
+    grown = ndimage.binary_dilation(cells, structure=np.ones((3, 3)))
+    ok = np.all((ij >= 0) & (ij < grown.shape), axis=1)
+    ok[ok] = grown[ij[ok, 0], ij[ok, 1]]
+    z = lidar_z[ok]
+    if np.count_nonzero(z > BODY_HIGH) >= CUT_LIDAR_K:
+        return math.inf
+    z = z[z > BODY_LOW]
+    if len(z) < CUT_LIDAR_K:
+        return None
+    return float(np.partition(z, len(z) - CUT_LIDAR_K)[len(z) - CUT_LIDAR_K])
+
+
 def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Pose = (0.0, 0.0, 0.0),
-                camera_xy: Tuple[float, float] = (0.0, 0.0)) -> List[Tuple[float, float]]:
+                camera_xy: Tuple[float, float] = (0.0, 0.0), uv: Optional[np.ndarray] = None,
+                lidar: Optional[np.ndarray] = None) -> List[Tuple[float, float]]:
     """People's floor points (map frame) among floor-frame head points (`head_points`), nearest first. `tables` (map
-    frame) are left out; `camera_xy`: the head camera over the floor (base frame) for the front-to-middle push."""
+    frame) are left out; `camera_xy`: the head camera over the floor (base frame) for the front-to-middle push.
+
+    `uv` (the points' depth pixels, `head_points`) and `lidar` (base-frame LiDAR points, z over the floor) judge a
+    person the camera's view cuts off at its top: with the head pitched down for the floor watch, a standing person
+    1-4 m out runs out of the image's top well below their head (12-16 robot: nothing over ~0.9 m at 2 m), so their
+    visible part fails PERSON_MIN_TOP / PERSON_MIN_TALL. Such a clump (`_cut_off`) is measured by the sensor that does
+    see its top -- the chassis LiDARs (Mid-360, up to ~43 deg over the horizon: a standing person's head from ~1 m
+    out) -- under the same person rule (top >= PERSON_MIN_TOP, span >= PERSON_MIN_TALL, nothing over BODY_HIGH); the
+    camera only has to show a body from near the floor up to the view's edge. Without `uv` / `lidar` (or no LiDAR
+    points on it) a cut-off clump is judged on what the camera shows, as before."""
     x, y, th = robot_pose
     c, s = math.cos(th), math.sin(th)
     keep = (pts[:, 2] > BODY_LOW) & (pts[:, 2] < BODY_HIGH) & (np.hypot(pts[:, 0], pts[:, 1]) > ROBOT_KEEP_OUT)
     P = pts[keep]
     if len(P) < PERSON_MIN_PTS:
         return []
+    rows = None if uv is None else np.asarray(uv)[keep, 1]
     W = np.c_[x + c * P[:, 0] - s * P[:, 1], y + s * P[:, 0] + c * P[:, 1], P[:, 2]]  # map frame
     for t in tables:
         ct, st = math.cos(t.yaw), math.sin(t.yaw)
@@ -166,26 +208,71 @@ def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Po
         u, v = ct * du + st * dv, -st * du + ct * dv
         inside = (np.abs(u) < t.depth / 2 + TABLE_MARGIN) & (np.abs(v) < t.length / 2 + TABLE_MARGIN)
         W = W[~inside]
+        if rows is not None:
+            rows = rows[~inside]
     if len(W) < PERSON_MIN_PTS:
         return []
+    cut = rows is not None and lidar is not None and len(lidar) > 0  # cut-off people can be judged
     lo = W[:, :2].min(0)
     ij = np.floor((W[:, :2] - lo) / PERSON_CELL).astype(int)
-    g = np.zeros(ij.max(0) + 1, np.int32)
-    np.add.at(g, tuple(ij.T), 1)
-    lab, k = ndimage.label(g > 0, structure=np.ones((3, 3)))
-    pl = lab[tuple(ij.T)]
+    g = np.zeros(ij.max(0) + 1, bool)
+    g[ij[:, 0], ij[:, 1]] = True  # (occupied cells: a plain store, ~1.5 ms quicker than np.add.at's counts)
+    lab, k = ndimage.label(g, structure=np.ones((3, 3)))
+    pl = lab[ij[:, 0], ij[:, 1]]
     cam = np.array([x + c * camera_xy[0] - s * camera_xy[1], y + s * camera_xy[0] + c * camera_xy[1]])
-    out = []
-    for i in range(1, k + 1):
-        q = W[pl == i]
-        if len(q) < PERSON_MIN_PTS:
+    out, short = [], []
+    for i, idx in _groups(pl, k):
+        if len(idx) < (CUT_MIN_PART if cut else PERSON_MIN_PTS):
             continue
+        q = W[idx]
         z0, z1 = np.quantile(q[:, 2], [0.02, 0.98])
-        if z1 - z0 < PERSON_MIN_TALL or z1 < PERSON_MIN_TOP or float(np.max(np.ptp(q[:, :2], axis=0))) > PERSON_MAX_WIDE:
+        if len(q) < PERSON_MIN_PTS or z1 - z0 < PERSON_MIN_TALL or z1 < PERSON_MIN_TOP:
+            if cut:
+                short.append(i)  # maybe a part of someone the view cuts off (both legs of a person far out: below)
             continue
-        torso = q[(q[:, 2] > 0.8) & (q[:, 2] < 1.5)]  # hips to chest: the middle a tracker follows, not the legs
-        out.append(body_middle(torso[:, :2] if len(torso) >= 10 else q[:, :2], cam))
+        if float(np.max(np.ptp(q[:, :2], axis=0))) > PERSON_MAX_WIDE:
+            continue
+        out.append(_middle(q, cam))
+    if short:
+        # cut off by the view's top: the short clumps within a cell of each other as one (a far person shows only
+        # their legs, each its own clump); a body from near the floor up to the view's edge, its height from the LiDAR
+        part = np.isin(lab, short)
+        grp, n = ndimage.label(ndimage.binary_dilation(part, structure=np.ones((3, 3))), structure=np.ones((3, 3)))
+        grp[~part] = 0
+        Lb = np.asarray(lidar)
+        for j, idx in _groups(grp[ij[:, 0], ij[:, 1]], n):
+            if len(idx) < PERSON_MIN_PTS:
+                continue
+            q = W[idx]
+            z0 = float(np.quantile(q[:, 2], 0.02))
+            if (z0 > BODY_LOW + CUT_FLOOR_SLACK or not _cut_off(rows[idx])
+                    or float(np.max(np.ptp(q[:, :2], axis=0))) > PERSON_MAX_WIDE):
+                continue
+            # the LiDAR points around it only (base frame: a disc over the clump's box, then to the map)
+            mx, my = 0.5 * (q[:, 0].min() + q[:, 0].max()) - x, 0.5 * (q[:, 1].min() + q[:, 1].max()) - y
+            bx, by = c * mx + s * my, -s * mx + c * my
+            rad = 0.5 * float(np.hypot(*np.ptp(q[:, :2], axis=0))) + 2 * PERSON_CELL
+            Lq = Lb[(Lb[:, 0] - bx) ** 2 + (Lb[:, 1] - by) ** 2 < rad * rad]
+            lidar_xy = np.c_[x + c * Lq[:, 0] - s * Lq[:, 1], y + s * Lq[:, 0] + c * Lq[:, 1]]
+            top = _lidar_top(lidar_xy, Lq[:, 2], grp == j, lo)
+            if top is None or top > BODY_HIGH or top < PERSON_MIN_TOP or top - z0 < PERSON_MIN_TALL:
+                continue
+            out.append(_middle(q, cam))
     return sorted(out, key=lambda p: math.dist(p, (x, y)))
+
+
+def _groups(labels: np.ndarray, n: int):
+    """(label, point indices) for labels 1..n (0: none), each label's points found once (a sort, not n scans)."""
+    order = np.argsort(labels, kind="stable")
+    ends = np.cumsum(np.bincount(labels, minlength=n + 1))
+    for i in range(1, n + 1):
+        if ends[i] > ends[i - 1]:
+            yield i, order[ends[i - 1]:ends[i]]
+
+
+def _middle(q: np.ndarray, cam: np.ndarray) -> Tuple[float, float]:
+    torso = q[(q[:, 2] > 0.8) & (q[:, 2] < 1.5)]  # hips to chest: the middle a tracker follows, not the legs
+    return body_middle(torso[:, :2] if len(torso) >= 10 else q[:, :2], cam)
 
 
 def body_middle(xy: np.ndarray, origin: Sequence[float]) -> Tuple[float, float]:
@@ -204,6 +291,24 @@ def body_middle(xy: np.ndarray, origin: Sequence[float]) -> Tuple[float, float]:
     f = 0.5 if w is None else float(np.clip((w - SIDE_W) / (FRONT_W - SIDE_W), 0.0, 1.0))
     m = m + u * (SIDE_PUSH + f * (FRONT_PUSH - SIDE_PUSH))
     return float(m[0]), float(m[1])
+
+
+def view_top(frames, ranges: Sequence[float] = (1.0, 2.0, 3.0, 4.0)) -> dict:
+    """Where the head camera's view ends upward straight ahead: the camera's height over the floor, the top-centre
+    pixel's ray (dz per m of floor distance), and the height that ray reaches at each floor distance `ranges` from
+    base_link (m) -- a standing person there shows only up to it. From the frame's own joints, mounts and intrinsics."""
+    from roplay.perception.camera import depth_reading
+    from roplay.perception.eyes.scene import _Robot
+
+    R = _Robot.get()
+    rd = depth_reading(R.P, R.geo, "head_depth", frames.joints)
+    h, w = np.asarray(frames.depths[0]).shape
+    T = np.asarray(rd.T)
+    d = T[:3, :3] @ rd.rays(np.array([w / 2.0]), np.array([0.0]))[0]
+    slope = float(d[2] / max(math.hypot(d[0], d[1]), 1e-9))
+    cz = float(T[2, 3]) + R.base_z
+    return {"camera_z": round(cz, 3), "top_slope": round(slope, 3),
+            "top_z_at": {r: round(cz + slope * max(0.0, r - float(T[0, 3])), 3) for r in ranges}}
 
 
 def camera_floor_xy(frames) -> Tuple[float, float]:
