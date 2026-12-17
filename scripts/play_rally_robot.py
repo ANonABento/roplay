@@ -464,8 +464,8 @@ def cmd_check(a) -> int:
             # baseline goes into the calib; this check only verifies it against the head depth camera
             stored = sr.stored_baseline()
             sc = {"stored": stored, "verified": False}
-            if stored is not None:
-                calib = sr.apply_baseline(calib, stored["baseline_m"])
+            if stored is not None:  # 12-18 (pp9-bounce): the baseline and, if stored, the right camera's yaw
+                calib = sr.apply_stored(calib, stored)
             from roplay.rally.head_depth import _robot, head_depth_points
             from roplay.rally.stereo import StereoRig as _SR
 
@@ -476,7 +476,12 @@ def cmd_check(a) -> int:
                 z = sr.metric_depths(calib, ul, T_left, head_depth_points(hd[1], joints))
                 _, fit = sr.fit_baseline(calib, ul, ur, z)
                 sc["measured"] = {k: fit.get(k) for k in ("points", "held_baseline_cm", "free_fit", "depth_spread", "why")}
-                if stored is not None and fit.get("held_baseline_cm") is not None:
+                if stored is not None and stored.get("yaw_rad") is not None:
+                    # the disparity offset the stored baseline + yaw leave against the head depth's depths
+                    res = sr.yaw_residual(calib, ul, ur, z)
+                    sc["measured"]["yaw_residual_mrad"] = None if res is None else round(res * 1e3, 2)
+                    sc["verified"] = res is not None and abs(res) <= stored["verify_tol_yaw_rad"]
+                elif stored is not None and fit.get("held_baseline_cm") is not None:
                     sc["verified"] = abs(fit["held_baseline_cm"] / 100 - stored["baseline_m"]) <= stored["verify_tol_m"]
             reg["scale"] = sc
         except Exception as e:  # noqa: BLE001 -- the TF mounts stay; the line fails and says why
@@ -497,9 +502,11 @@ def cmd_check(a) -> int:
         elif "measured" not in sc:
             sc["why"] = "stored baseline in use, NOT VERIFIED (no head depth frame)"
         elif not sc["verified"]:
-            sc["why"] = "THE MEASURED BASELINE DISAGREES WITH THE STORED ONE: lens / mount changed? re-measure before play"
-        lines["stereo_scale"] = line(sc, "the robot's stored baseline (configs/robots/..._stereo_baseline.yaml) in use and "
-                                         "the head depth camera's held fit within its verify_tol_m", bool(sc.get("verified")))
+            sc["why"] = ("THE MEASURED SCALE DISAGREES WITH THE STORED BASELINE / YAW: lens / mount changed? re-measure "
+                         "before play")
+        lines["stereo_scale"] = line(sc, "the robot's stored baseline + yaw (configs/robots/..._stereo_baseline.yaml) in use "
+                                         "and the disparity offset left against the head depth camera within "
+                                         "verify_tol_yaw_mrad (no yaw stored: the held baseline within verify_tol_m)", bool(sc.get("verified")))
     b = StereoRig.from_robot(calib["intrinsics"], calib.get("extrinsics_tf", calib["extrinsics"])).baseline
     lines["stereo_baseline"] = line(f"{b * 100:.1f} cm (TF)", "5.5-6.5 cm", 0.055 < b < 0.065)
     r = rig.sensors.head_depth()

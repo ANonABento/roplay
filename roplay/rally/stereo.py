@@ -178,13 +178,25 @@ class StereoRig:
     def from_calib(cls, calib: dict) -> "StereoRig":
         """from_robot on a stereo_calib.json dict, with metre_scale: 1.0 if the calib carries the robot's measured
         baseline (`check` writes metric_baseline_m) or is the twin's; else this rig's baseline / the stored one for
-        ROPLAY_ROBOT (configs/robots/..._stereo_baseline.yaml; none stored: 1.0)."""
+        ROPLAY_ROBOT (configs/robots/..._stereo_baseline.yaml; none stored: 1.0).
+        12-18 (pp9-bounce): a robot whose stored calibration has a right-camera yaw (robot 1: TF baseline 6.04 cm + 15.2
+        mrad) gets both applied to any calib that doesn't carry exactly them (an older check's 10.27 cm calib, a TF
+        dump): true metres, metre_scale 1.0, the tracker's gates at their true-metre sizes."""
         rig = cls.from_robot(calib["intrinsics"], calib["extrinsics"])
-        if calib.get("metric_baseline_m") or calib.get("source") == "twin":
+        if calib.get("source") == "twin":
             return rig
-        from roplay.rally.stereo_refine import stored_baseline
+        from roplay.rally.stereo_refine import apply_stored, stored_baseline
 
         st = stored_baseline()
+        if st is not None and st.get("yaw_rad") is not None:
+            same = (abs(float(calib.get("metric_baseline_m") or 0.0) - st["baseline_m"]) < 1e-6
+                    and abs(float(calib.get("right_yaw_rad", float("nan"))) - st["yaw_rad"]) < 1e-9)
+            if same:
+                return rig
+            c = apply_stored(calib, st)
+            return cls.from_robot(c["intrinsics"], c["extrinsics"])
+        if calib.get("metric_baseline_m"):
+            return rig
         if st is not None:
             rig.metre_scale = rig.baseline / st["baseline_m"]
         return rig

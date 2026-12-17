@@ -1,16 +1,26 @@
-# The head stereo's baseline per robot (a physical constant: measured once, verified by every `check`).
-# The TF reports 6.04 cm for the head stereo; robot 1's images say ~10.3 (12-17, pp8): with the TF's value every stereo
-# depth read 0.59-0.63 of true. Which robot this checkout drives: ROPLAY_ROBOT (default robot1).
-# `play_rally_robot.py check` writes the stored value into stereo_calib.json (metric_baseline_m) and passes only if its
-# own held fit against the head depth camera lands within verify_tol_m of it; it never falls back to the TF silently.
-verify_tol_m: 0.005
+# The head stereo's metric calibration per robot (physical constants: measured once, verified by every `check`):
+# the baseline and the right camera's yaw (its turn about the image's vertical: a constant disparity offset).
+# Which robot this checkout drives: ROPLAY_ROBOT (default robot1).
+# `play_rally_robot.py check` puts both into stereo_calib.json (metric_baseline_m, right_yaw_rad) and passes only if
+# the disparity offset left over against the head depth camera's depths is within verify_tol_yaw_mrad; it never falls
+# back to the TF silently.
+#
+# 12-18 (pp9-bounce): robot 1's scale error is a YAW, not a baseline. The table's white centre line in stereo vs the
+# head-depth table plane, 1.2-3.2 m (20261217_144401_sensors): measured disparity = the TF baseline's (6.04 cm) + a
+# constant ~15 px (f 1014) at every depth -- TF baseline + yaw 15.2 mrad: 1.8 px rms; baseline alone (the 12-17
+# entry, 10.27 cm): 6.9 px rms and the table's middle 13-19 cm under the plane. 12-16 (20261216_154420_sensors):
+# 14.1 mrad. With it, the ball's bounces on the robot's half read +2.1 / +0.6 cm (12-17 / 12-16; the ball's radius:
+# +2) instead of -8.8 / -9.7, the centre line -3..+1 cm along the whole table, gravity 10.5 / 10.0 m/s2.
+# The 12-17 10.27 cm fit used still features "on the table" at 0.8-2.8 m against the plane: the near ones (0.9 m,
+# "46 px excess") were the robot's own hand in front of the near end, scored at the plane's depth.
+verify_tol_m: 0.005  # (legacy: a stored baseline without a yaw is verified by the held baseline)
+verify_tol_yaw_mrad: 8.0  # check's residual offset vs the head depth's depths (12-17 check room read ~6 mrad more than
+# the table line: a gross-change guard); the table-level verification is `ballcheck` (balls at rest, |dz| <= 1.5 cm)
 robots:
   robot1:
-    baseline_m: 0.1027
-    ci95_m: [0.1025, 0.1030]
+    baseline_m: 0.0604
+    right_yaw_mrad: 15.2
     measured: >-
-      2026-12-17, the table room: 4435 still table-top features (0.8-2.8 m) against the head-depth table fit
-      (20261217_142837_setup) seen in 20261217_144401_sensors, GDK 8-term lens + the registration-refined right mount.
-      Disparity excess over the TF's 6.04 cm: 46 px at 0.9 m, 15 px at 2.7 m (a baseline predicts 46 / 15, a 24 mrad yaw
-      24 / 24). Baseline alone 10.27 cm (10.25-10.30); baseline + yaw 10.74 cm (10.45-11.05), yaw -5.1 mrad.
-      Corroborated by the ball: its blob radius / the radius at the stereo depth p50 0.95-1.19 with this baseline.
+      2026-12-18 (pp9-bounce), from the 12-17 table recording: the centre line's 40 rows (1.15-3.21 m) against the
+      head-depth table plane, GDK 8-term lens + the registration-refined right mount; TF baseline held, yaw 15.24 mrad
+      (free fit 5.42 cm + 18.4 mrad). 12-16 recording: 14.07 mrad. Replaces the 12-17 baseline-only 10.27 cm.
