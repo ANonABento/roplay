@@ -513,6 +513,10 @@ def build_rally(robot, table: TableFrame, tracker, persons, on_tick=None, vel_ov
     kin = PaddleKin(prof, cfg, frozen)
     gate = SafetyGate(cfg, kin, table)
     rally = Rally(robot, kin, gate, cfg, tracker, table, persons=persons, on_tick=on_tick, vel_override=vel_override)
+    # 12-17 (pp9): the body the arm hangs from is part of the swing library's cache key (swing_lib._key reads
+    # stance_tag): without it a library built in another torso posture (before `stance`, or another session's) was
+    # loaded for this one whenever the table and the ready pose matched to the mm. 0.01 rad: the measured joints' noise
+    rally.stance_tag = "body:" + ",".join(f"{j}={frozen[j]:.2f}" for j in prof.groups["body"] + other if j in frozen)
     # the two-cap speed: NEAR (the profile cap, with its link-point limit) unless the person watch sees nobody
     # inside the clear radius. Ping pong's CLEAR stays the NEAR cap (side-track rule: the robot's cap stays 0.3 until
     # the user says otherwise), whatever the demo's speed classes allow: so this changes nothing

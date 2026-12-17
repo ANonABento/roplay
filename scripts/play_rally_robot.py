@@ -1540,8 +1540,10 @@ PLAY_PASS = {
 }
 PLAY_STAND = "setup_stand"  # the twin plays where the setup puts the robot (venue: the scorecard's 0.764 m spot)
 RETURNS_FEEDS = 10  # R4's feeds (the twin base: ~57 % at 1.5 rad/s, link limit lifted; see the run's report)
-STOP_TRIGGER_AFTER_SERVE_S = 0.55  # R3's stop word (twin): this long after the software feed leaves = mid-stroke
+SHADOW_SPEEDS, SHADOW_DX, SHADOW_SPREAD = "5.0,6.5", "-0.05,0.05", 0.10  # shadow feeds around the ready blade (pp9)
 SETTLED_RAD_S = 0.05  # every measured arm joint slower than this = the arm holds (the stop's end)
+STOP_RETRIES = 3  # 12-17 (pp9): shadow feeds after the 10th until the stop word lands mid-swing
+STOP_SAY_RAD_S = 0.5  # twin: its operator says the word once the fastest arm joint passes this (the swing has begun)
 STOP_MOVING_RAD_S = 0.2  # 12-17 (pp9): the fastest arm joint over this at the stop word = it came mid-swing
 ENDS_STAGE = ("robot_refused", "out_of_reach", "table_clearance", "net_clearance")  # an abort that ends the stage
 
@@ -1560,8 +1562,8 @@ def _verdict(mode: str, rec, rig) -> "dict | None":
 
 
 def _arm_on_ready(rally, vb, rig, trig) -> None:
-    """Shadow: launch the VirtualBall's next feed the first time the rally enters READY (then unhook); with `trig`
-    (twin), also say the stop word STOP_TRIGGER_AFTER_SERVE_S after the feed leaves (mid-stroke)."""
+    """Shadow: launch the VirtualBall's next feed the first time the rally enters READY (then unhook); `trig` (twin,
+    the stop-word point): called then too (it arms the watch that says the word once the arm swings)."""
     from roplay.rally.routine import RallyPhase
 
     set0 = rally._set
@@ -1571,9 +1573,8 @@ def _arm_on_ready(rally, vb, rig, trig) -> None:
         if phase == RallyPhase.READY:
             rally._set = set0
             vb.arm(rig.now())
-            if trig is not None:
-                t_trig = vb.truth[-1]["t0"] + STOP_TRIGGER_AFTER_SERVE_S
-                rig.timers.append((t_trig, lambda: (rally.reflex.heard("stop"), trig.update(t=rig.now()))))
+            if trig is not None:  # (twin) the stop-word point: watch for the swing from the feed on
+                trig()
 
     rally._set = _set
 
@@ -1594,6 +1595,12 @@ def _settle_time(plog_npz, t_trig: float) -> "float | None":
     return float(t[1:][moving[-1]] - t_trig) if moving.size else 0.0
 
 
+def stop_ok(stop_row) -> bool:
+    """The stop-word point tested something: the word was heard while the arm moved (> STOP_MOVING_RAD_S)."""
+    return stop_row is not None and stop_row.get("abort") == "voice_stop_word" and \
+        (stop_row.get("arm_rad_s_at_word") or 0.0) > STOP_MOVING_RAD_S
+
+
 def _speed_at(plog_npz, t_trig: float, win_s: float = 0.05) -> "float | None":
     """The fastest measured arm joint (rad/s) within win_s before t_trig (a logged point); None without samples there.
     12-17 (pp9): the shadow's stop line passed with the arm already still (a feed it didn't swing at: settle 0.0 s) --
@@ -1605,6 +1612,24 @@ def _speed_at(plog_npz, t_trig: float, win_s: float = 0.05) -> "float | None":
     v = np.abs(np.diff(m, axis=0)) / np.maximum(np.diff(t), 1e-6)[:, None]
     sel = (t[1:] >= t_trig - win_s) & (t[1:] <= t_trig)
     return round(float(v[sel].max()), 3) if sel.any() else None
+
+
+def shadow_feeds(a, rally):
+    """The shadow's software feeds (12-17 pp9). "ready" (default): around the ready blade -- the middle of what the arm
+    reaches from its ready pose, where the robot stands -- at --shadow-speeds; "table" (the 12-14 feeds): across the
+    table's centre line at the gentle 5-6.5 m/s, wherever the robot stands (twin, the 12-17 spot, y 0.30: 1/10 swung
+    at cap 1.0, 'no contact point in reach')."""
+    from roplay.rally.point_log import VirtualBall
+
+    rng = np.random.default_rng(a.seed)
+    if a.shadow_aim == "table":
+        return VirtualBall(rng, prm=rally.ball_prm)
+    p, _ = rally.kin.fk(rally._q_rally_ready)
+    b = rally.table.to_table(p)
+    lo, hi = (float(v) for v in a.shadow_speeds.split(","))
+    return VirtualBall(rng, spread=a.shadow_spread, prm=rally.ball_prm, aim_xy=(float(b[0]), float(b[1])),
+                       aim_dx=tuple(float(v) for v in a.shadow_dx.split(",")), aim_z=float(b[2]) if a.shadow_z is None
+                       else a.shadow_z, speeds=(lo, hi))
 
 
 def twin_prestance_table(seed: int):
@@ -1683,12 +1708,21 @@ def cmd_play(a) -> int:
             sense.stop()
             return report(d, lines, {})
     try:
+        t_lib = time.perf_counter()
         cfg = P.configure_returns(rally, Path(a.ready) if a.ready else P.READY_FILE, a.ball_params)
+        cfg["configure_s"] = round(time.perf_counter() - t_lib, 1)  # (the swing library's build or load inside)
     except ValueError as e:
         sense.stop()
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    if getattr(a, "build_only", False):  # 12-17 (pp9): the swing library only (built or loaded above); nothing moves
+        sense.stop()
+        lib = getattr(rally, "swing_lib", None)
+        lines["swing_library"] = line({"configure_s": cfg.get("configure_s"), "poses": int(lib.ok.sum()) if lib is not None else 0},
+                                      "a library for this table, ready pose and body (cached for the play stages)",
+                                      lib is not None and bool(lib.ok.any()))
+        return report(d, lines, cfg)
     # 12-14: without numba the ball flight falls back to numpy and plans run ~3x slower (Mac: p50 55 -> 192 ms), far
     # over any plan budget; fail loudly here, before a single swing, instead of as a run of late plans
     jit_ok = cfg.get("jit_warm_s") is not None
@@ -1727,7 +1761,9 @@ def cmd_play(a) -> int:
     cfg["acc"] = a.acc
     vb = None
     if mode == "shadow":
-        vb = VirtualBall(np.random.default_rng(a.seed), prm=rally.ball_prm)
+        vb = shadow_feeds(a, rally)
+        cfg["shadow_feeds"] = {"aim": a.shadow_aim, "aim_xy": None if vb.aim_xy is None else [round(v, 3) for v in vb.aim_xy],
+                               "dx": list(vb.aim_dx), "spread": vb.spread, "z": vb.aim_z, "speeds": vb.speeds}
         rally.tracker = vb
     if rig.twin_mode:
         rig.tw.rally_mode, rig.tw.rally_spread = mode != "shadow", P.TWIN_SPREAD_M
@@ -1736,10 +1772,21 @@ def cmd_play(a) -> int:
     plog = PointLog(rally, rig.arm, rally.tracker, d)
     tick0, tick_ms = rally.on_tick, []
 
+    stop_watch: dict = {}  # twin, the stop-word point: say the word once the arm really moves (12-17 pp9)
+
     def tick(now):
         tick0(now)
         t = time.perf_counter()
-        plog.tick(now, dict(zip(rally.names, rig.arm.joint_positions(rally.names))))
+        qm = dict(zip(rally.names, rig.arm.joint_positions(rally.names)))
+        plog.tick(now, qm)
+        if stop_watch.get("armed") and stop_watch.get("prev") is not None and now > stop_watch["prev"][0]:
+            t0, q0 = stop_watch["prev"]
+            speed = max(abs(qm[j] - q0[j]) for j in qm) / (now - t0)
+            if speed > STOP_SAY_RAD_S:
+                stop_watch["armed"] = False
+                rally.reflex.heard("stop")
+                stop_watch["trig"].update(t=now)
+        stop_watch["prev"] = (now, qm)
         tick_ms.append((time.perf_counter() - t) * 1e3)
 
     rally.on_tick = tick
@@ -1754,23 +1801,31 @@ def cmd_play(a) -> int:
     n = a.points if a.points else {"shadow": 10, "returns": RETURNS_FEEDS, "rally": 10}[mode]
     try:
         with span:
-            for k in range(n):
-                last = k == n - 1 and mode == "shadow"
+            k = 0
+            while k < n + (STOP_RETRIES if mode == "shadow" else 0):
+                # 12-17 (pp9): the stop-word point is the last one; one with no swing at the word tests nothing, so
+                # (shadow) up to STOP_RETRIES more feeds until the word lands on a moving arm
+                last = k >= n - 1 and mode == "shadow"
+                if k >= n and (mode != "shadow" or stop_ok(stop_row)):
+                    break
                 msg = {"shadow": "the arm swings at a ball that exists only in software (nothing to feed)"
-                                 + (" -- STOP WORD: type `stop` + Enter while it swings" if last else ""),
+                                 + (" -- STOP WORD: type `stop` + Enter as soon as the arm starts its swing" if last else ""),
                        "returns": "feed one gentle ball to the robot's forehand (it returns it, then holds)",
                        "rally": "start a rally: feed gently, then keep hitting its returns back gently"}[mode]
-                if ask(f"{mode.upper()} {k + 1}/{n}: {msg}", a.yes) == "q":
+                k += 1
+                if ask(f"{mode.upper()} {k}/{n}{' (stop-word retry)' if k > n else ''}: {msg}", a.yes) == "q":
                     break
                 loop_rt.sweep()  # (threads / children started since: off the control core)
                 trig, unhook, fed0 = {}, None, len(vb.truth) if vb is not None else 0
                 if vb is not None:  # the software feed leaves once the rally holds the ready pose (the READY phase)
-                    unhook = _arm_on_ready(rally, vb, rig, trig if (last and rig.twin_mode) else None)
+                    arm_watch = (lambda: stop_watch.update(armed=True, prev=None, trig=trig)) if (last and rig.twin_mode) else None
+                    unhook = _arm_on_ready(rally, vb, rig, arm_watch)  # the twin's operator: the word once the arm swings
                 if not rig.twin_mode:
                     stdin().stop_t = None
                 try:
                     rec = rp.play_rally(rally, lim, max_hits=1 if mode != "rally" else a.max_hits)
                 finally:
+                    stop_watch["armed"] = False
                     if unhook is not None:
                         unhook()  # 12-17 (pp9): a point that never reached READY leaves no hook for the next one
                 verdict = _verdict(mode, rec, rig)
@@ -1778,7 +1833,7 @@ def cmd_play(a) -> int:
                 # that ended the whole stage (fake-Thor robot branch, shadow point 1)
                 fed = vb.truth[-1] if vb is not None and len(vb.truth) > fed0 else None
                 stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed})
-                row = {"point": k, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
+                row = {"point": k - 1, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
                        "notes": rec.notes[:160], "verdict": verdict, "log": stem.name}
                 rows.append(row)
                 print(f"  -> {rec.outcome} {rec.abort_reason if rec.outcome == 'aborted' else ''} hits {rec.rally_hits} {rec.notes[:100]}")
@@ -1831,9 +1886,7 @@ def cmd_play(a) -> int:
     if mode == "shadow":
         lines["shadow_swings"] = line(f"{len(swung)}/{len(rows)}", f">= {PLAY_PASS['shadow_swings']} strokes swung",
                                       len(swung) >= PLAY_PASS["shadow_swings"])
-        ok = stop_row is not None and stop_row["abort"] == "voice_stop_word" and stop_row["settle_s"] is not None \
-            and stop_row["settle_s"] <= prof.speed_caps.stop_pass_s \
-            and (stop_row.get("arm_rad_s_at_word") or 0.0) > STOP_MOVING_RAD_S
+        ok = stop_ok(stop_row) and stop_row["settle_s"] is not None and stop_row["settle_s"] <= prof.speed_caps.stop_pass_s
         lines["stop: word mid-swing"] = line(stop_row, f"the arm moving (> {STOP_MOVING_RAD_S} rad/s) at the word, then "
                                              f"stopped and holding <= {prof.speed_caps.stop_pass_s} s after it (the stop "
                                              "test's bar; a still arm tests nothing: run the stage again)", ok)
@@ -2286,6 +2339,16 @@ def main(argv=None) -> int:
                        help="required: the vendor's contact detection must read on at MEDIUM+; watch: only the trip watch "
                             "(as picks) -- the user's call after an R3 false trip")
         p.add_argument("--seed", type=int, default=2, help="twin seed / the shadow's software feeds")
+        p.add_argument("--build-only", action="store_true", help="build (or load) the swing library for this session's "
+                       "table and the body it stands in now, then stop: nothing moves (run it right after `stance`)")
+        p.add_argument("--shadow-aim", choices=["ready", "table"], default="ready", help="shadow: feeds around the ready "
+                       "blade (what the arm reaches where it stands) or across the table's centre line (12-14)")
+        p.add_argument("--shadow-speeds", default=SHADOW_SPEEDS, help="shadow --shadow-aim ready: feed speed range m/s")
+        p.add_argument("--shadow-dx", default=SHADOW_DX, help="shadow --shadow-aim ready: m along the table from the ready "
+                       "blade the feed passes at its height (lo,hi)")
+        p.add_argument("--shadow-spread", type=float, default=SHADOW_SPREAD, help="shadow --shadow-aim ready: +- m across")
+        p.add_argument("--shadow-z", type=float, default=None, help="shadow --shadow-aim ready: height over the top the "
+                       "feed passes at (default: the ready blade's)")
         p.add_argument("--twin-link", type=float, default=None, help="--twin: the link limit (m/s) to emulate "
                        "(default: the profile's operator_link_speed_m_s, as the robot)")
         p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
