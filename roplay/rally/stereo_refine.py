@@ -196,8 +196,8 @@ def fit_baseline(calib: Dict, ul: np.ndarray, ur: np.ndarray, z_true: np.ndarray
 
 
 def stored_baseline(robot: Optional[str] = None) -> Optional[Dict]:
-    """The robot's measured head-stereo baseline (BASELINE_FILE, robot = ROPLAY_ROBOT or robot1): {baseline_m, ci95_m,
-    verify_tol_m, robot} or None."""
+    """The robot's measured head-stereo calibration (BASELINE_FILE, robot = ROPLAY_ROBOT or robot1): {baseline_m,
+    yaw_rad (the right camera's yaw, None if not stored), ci95_m, verify_tol_m, verify_tol_yaw_rad, robot} or None."""
     import yaml
 
     if not BASELINE_FILE.exists():
@@ -208,7 +208,31 @@ def stored_baseline(robot: Optional[str] = None) -> Optional[Dict]:
     if not r:
         return None
     return {"robot": robot, "baseline_m": float(r["baseline_m"]), "ci95_m": r.get("ci95_m"),
-            "verify_tol_m": float(d.get("verify_tol_m", 0.005))}
+            "verify_tol_m": float(d.get("verify_tol_m", 0.005)),
+            "yaw_rad": float(r["right_yaw_mrad"]) * 1e-3 if r.get("right_yaw_mrad") is not None else None,
+            "verify_tol_yaw_rad": float(d.get("verify_tol_yaw_mrad", 8.0)) * 1e-3}
+
+
+def apply_stored(calib: Dict, stored: Dict) -> Dict:
+    """The robot's stored calibration into a calib: its baseline (apply_baseline) and, if stored, the right camera's
+    yaw on top of the mount the calib has (apply_yaw; a calib already carrying right_yaw_rad is re-based on it)."""
+    out = apply_baseline(calib, stored["baseline_m"])
+    if stored.get("yaw_rad") is not None:
+        out = apply_yaw(out, stored["yaw_rad"] - float(calib.get("right_yaw_rad", 0.0)))
+    return out
+
+
+def yaw_residual(calib: Dict, ul: np.ndarray, ur: np.ndarray, z_true: np.ndarray) -> Optional[float]:
+    """The disparity offset (rad: px / fx) the calib leaves against points of known depth (median of measured
+    disparity / fx - baseline / depth): 0 when its baseline and yaw are right; None with < MIN_DEPTH_POINTS points."""
+    rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+    k = np.isfinite(z_true) & (z_true > 0.3)
+    if k.sum() < MIN_DEPTH_POINTS:
+        return None
+    dl, dr = _rays(rig.left, ul[k]), _rays(rig.right, ur[k])
+    drl = dr @ rig.T_lr[:3, :3].T
+    meas = dl[:, 0] / dl[:, 2] - drl[:, 0] / drl[:, 2]
+    return float(np.median(meas - rig.baseline / z_true[k]))
 
 
 def apply_baseline(calib: Dict, baseline_m: float) -> Dict:
@@ -221,6 +245,21 @@ def apply_baseline(calib: Dict, baseline_m: float) -> Dict:
     out["extrinsics"] = dict(ex, **{RIGHT_KEY: {"t": (tl + (tr - tl) * baseline_m / b0).tolist(), "q_xyzw": ex[RIGHT_KEY]["q_xyzw"]}})
     out.setdefault("extrinsics_tf", calib.get("extrinsics_tf", ex))
     out["metric_baseline_m"] = float(baseline_m)
+    return out
+
+
+def apply_yaw(calib: Dict, yaw_rad: float) -> Dict:
+    """The calib with the right mount turned by `yaw_rad` about its own y axis (the image's vertical: what moves the
+    disparity, fit_baseline's theta): every disparity drops by fx * yaw_rad. The mount it starts from is kept as
+    extrinsics_tf if there is none yet; right_yaw_rad records what was applied."""
+    from scipy.spatial.transform import Rotation
+
+    out = copy.deepcopy(calib)
+    m = calib["extrinsics"][RIGHT_KEY]
+    Rn = quat_xyzw_to_R(m["q_xyzw"]) @ Rotation.from_rotvec([0.0, float(yaw_rad), 0.0]).as_matrix()
+    out["extrinsics"] = dict(calib["extrinsics"], **{RIGHT_KEY: {"t": list(m["t"]), "q_xyzw": Rotation.from_matrix(Rn).as_quat().tolist()}})
+    out.setdefault("extrinsics_tf", calib.get("extrinsics_tf", calib["extrinsics"]))
+    out["right_yaw_rad"] = float(calib.get("right_yaw_rad", 0.0)) + float(yaw_rad)
     return out
 
 

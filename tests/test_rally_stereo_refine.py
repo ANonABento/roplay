@@ -80,21 +80,76 @@ def test_the_baseline_is_measured_against_known_depths():
     assert not amb["scaled"] and "ambiguous" in amb["why"] and same is truth
 
 
-def test_the_stored_baseline_sets_true_metres_and_the_gates_follow_the_rig():
-    """The robot's stored baseline goes into a calib (metric_baseline_m, true metres); a TF-baseline calib of the same
-    robot gets metre_scale = TF / stored, and the tracker's metre gates shrink with it (same physical size)."""
+def test_the_stored_baseline_sets_true_metres_and_the_gates_follow_the_rig(monkeypatch, tmp_path):
+    """A robot with a stored baseline only (no yaw): it goes into a calib (metric_baseline_m, true metres); a
+    TF-baseline calib of the same robot gets metre_scale = TF / stored, and the tracker's metre gates shrink with it."""
     from roplay.rally import stereo as S
 
-    st = sr.stored_baseline("robot1")
-    assert st is not None and 0.09 < st["baseline_m"] < 0.12 and st["verify_tol_m"] == 0.005
+    bf = tmp_path / "b.yaml"
+    bf.write_text("verify_tol_m: 0.005\nrobots:\n  old:\n    baseline_m: 0.1027\n")
+    monkeypatch.setattr(sr, "BASELINE_FILE", bf)
+    monkeypatch.setenv("ROPLAY_ROBOT", "old")
+    st = sr.stored_baseline()
+    assert st is not None and st["baseline_m"] == 0.1027 and st["yaw_rad"] is None and st["verify_tol_m"] == 0.005
     assert sr.stored_baseline("no_such_robot") is None
     tf = _calib()
     fixed = sr.apply_baseline(tf, st["baseline_m"])
     rig_true = StereoRig.from_calib(fixed)
     assert abs(rig_true.baseline - st["baseline_m"]) < 1e-9 and rig_true.metre_scale == 1.0
-    rig_tf = StereoRig.from_calib(tf)  # no metric_baseline_m: robot1 assumed (ROPLAY_ROBOT default)
+    rig_tf = StereoRig.from_calib(tf)
     assert abs(rig_tf.metre_scale - rig_tf.baseline / st["baseline_m"]) < 1e-9 and rig_tf.metre_scale < 0.7
     assert StereoRig.from_calib(dict(tf, source="twin")).metre_scale == 1.0
-    # the prediction gate: a fix 0.8 m off the prediction passes in true metres, not in the TF rig's (0.8 > 1.0 x 0.59)
     tr = S.StereoTracker(rig_tf, np.eye(4), gpu=False)
     assert S.PRED_GATE_M * tr.rig.metre_scale < 0.8 < S.PRED_GATE_M
+
+
+def _render(rig, P):
+    ul = rig.left.project(P)
+    ur = rig.right.project((np.linalg.inv(rig.T_lr) @ np.c_[P, np.ones(len(P))].T).T[:, :3])
+    k = (ul[:, 0] > 0) & (ul[:, 0] < 1920) & (ur[:, 0] > 0) & (ur[:, 0] < 1920) & (ul[:, 1] > 0) & (ul[:, 1] < 1536)
+    return ul[k], ur[k], P[k]
+
+
+def test_robot1_is_the_tf_baseline_plus_a_right_yaw_and_every_calib_gets_both():
+    """12-18 (pp9-bounce): robot 1's stored calibration is the TF's 6.04 cm + a 15.2 mrad right yaw (the table's
+    centre line vs the head-depth plane). from_calib puts both into any calib not carrying them (an older check's 10.27
+    cm one, a TF dump), in true metres: metre_scale 1.0, so no metre gate shrinks."""
+    from roplay.rally import stereo as S
+
+    st = sr.stored_baseline("robot1")
+    assert abs(st["baseline_m"] - 0.0604) < 1e-9 and abs(st["yaw_rad"] - 0.0152) < 1e-9
+    tf = _calib()
+    old = sr.apply_baseline(tf, 0.1027)  # what the 12-17 check wrote
+    for c in (tf, old):
+        rig = StereoRig.from_calib(c)
+        assert abs(rig.baseline - 0.0604) < 1e-4 and rig.metre_scale == 1.0
+    new = sr.apply_stored(old, st)
+    assert abs(new["right_yaw_rad"] - 0.0152) < 1e-12 and new["metric_baseline_m"] == 0.0604
+    a, b = StereoRig.from_calib(new), StereoRig.from_calib(old)
+    assert np.allclose(a.right.T_head, b.right.T_head) and np.allclose(a.left.T_head, b.left.T_head)
+    assert np.allclose(StereoRig.from_calib(sr.apply_stored(new, st)).right.T_head, a.right.T_head)  # not twice
+    tr = S.StereoTracker(a, np.eye(4), gpu=False)
+    assert tr.rig.metre_scale == 1.0  # the gates at their true-metre sizes (PRED_GATE_M, STILL_V_MS, SIZE_GATE)
+
+
+def test_a_right_yaw_is_a_constant_disparity_offset_and_is_measured_and_removed():
+    """Images from a rig whose right camera is turned 15 mrad about its y axis; the calib without it: every point of
+    known depth (1-3.5 m) is off by the same fx * 15 mrad disparity (yaw_residual reads it), a baseline can't explain
+    that over a wide depth range; apply_yaw(15 mrad) takes it out."""
+    truth = sr.apply_yaw(_calib(), 0.015)  # the real right mount: the nominal one turned 15 mrad
+    rig_t = StereoRig.from_robot(truth["intrinsics"], truth["extrinsics"])
+    rng = np.random.default_rng(3)
+    P = np.c_[rng.uniform(-1.0, 1.0, 1500), rng.uniform(-0.6, 0.8, 1500), rng.uniform(1.0, 3.5, 1500)]
+    ul, ur, P = _render(rig_t, P)
+    nominal = _calib()
+    res = sr.yaw_residual(nominal, ul, ur, P[:, 2])
+    assert abs(res - 0.015) < 1.5e-3
+    fixed = sr.apply_yaw(nominal, res)
+    assert abs(sr.yaw_residual(fixed, ul, ur, P[:, 2])) < 1e-3
+    exact = sr.apply_yaw(nominal, 0.015)  # the turn itself: the depths come back exactly
+    rig_f = StereoRig.from_robot(exact["intrinsics"], exact["extrinsics"])
+    from roplay.rally.stereo import Blob, triangulate
+
+    err = [abs(triangulate(rig_f, Blob(*a, 3, 1), Blob(*b, 3, 1))[0][2] - p[2]) for a, b, p in zip(ul[:100], ur[:100], P[:100])]
+    assert max(err) < 0.01
+    assert sr.yaw_residual(nominal, ul[:5], ur[:5], P[:5, 2]) is None
