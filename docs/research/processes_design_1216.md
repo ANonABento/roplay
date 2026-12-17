@@ -584,6 +584,25 @@ M6 can move earlier if the user wants the new words on screen first. It has no d
    on the bake-off?
 7. **Name for "skill set":** "allow list" (proposed), or keep "skill set" on screens?
 
+### Decided (user, 2026-12-16)
+
+1. **One arm controller at a time: yes. A head-only controller beside it: yes.**
+2. **Base: build our own base guard** (speed cap, time limit, our own obstacle watch) for base processes; the user finds
+   the vendor's navigation checks too harsh (12-15: refuses within ~0.6 m of furniture, stops 0.40 m short). The
+   vendor's obstacle stop itself stays on unless the user OKs turning it off, each time (standing rule).
+3. **Keep the 600 s cap per run; a long process restarts visibly** (the brain or the manager starts the next run and
+   the status line says so).
+4. **Talking during control: a much bigger library of prepared lines, picked by a very light intent / mood check**
+   (not the LLM): what the person is talking about and its tone decide which lines are allowed, so the robot never
+   laughs while someone talks about something sad. A classifier on the transcript (CPU, a few ms), tags per line
+   (intent, mood, persona), "say nothing" as a valid choice. The LLM stays for real questions when compute allows.
+5. **Nav ends (and other process results) go through the brain**, so it answers in character, and the brain checks the
+   result with pictures: the Edge-LLM takes up to 2 images per request (configs/social/glance.yaml: 2 x 640x400 ok,
+   3 refused), so a wake turn can carry e.g. the head view at arrival (+ one more) and the brain confirms "at the
+   shelf" or says what's wrong -- the LLM as a verifier, not only a speaker.
+6. **One generic `start` tool vs one tool per process: measure first** (bake-off) before choosing.
+7. **"Allow list"** replaces "skill set" on screens and in code (alias kept).
+
 ---
 
 ## 8. Found in the code (conflicts and surprises)
