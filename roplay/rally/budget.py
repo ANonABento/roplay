@@ -101,6 +101,7 @@ def control_loop(rally, secs: float, watch=None, tracker=None, worker=None, jobs
             "gap_ms_max": round(float(g.max()), 2), "over_watchdog": int((g > WATCHDOG_MS).sum()), "jobs_done": done,
             "watch_reads": reads, "watch_stale_frac": round(stale / reads, 4) if reads else None,
             "watch_age_s_p90": {s: (round(float(np.percentile(v, 90)), 3) if v else None) for s, v in fin.items()},
+            "watch_age_s_p99": {s: (round(float(np.percentile(v, 99)), 3) if v else None) for s, v in fin.items()},
             "tracker_obs": obs, "reads_ms_p99": round(float(np.percentile(read_ms, 99)), 3) if read_ms else None}
 
 
@@ -120,7 +121,9 @@ def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: f
             pool_err = str(e)
     w = plan_async.PlanWorker(budget_s, "thread")
     pids = {"control": os.getpid()}
-    if watch is not None and watch.child is not None:
+    if watch is not None and hasattr(watch, "pids"):  # one process per watch source (sense_procs.watch_groups)
+        pids.update(watch.pids())
+    elif watch is not None and watch.child is not None:
         pids["watch"] = watch.child.proc.pid
     if tracker is not None and tracker.child is not None:
         pids["tracker"] = tracker.child.proc.pid

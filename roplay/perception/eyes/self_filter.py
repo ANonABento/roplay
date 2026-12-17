@@ -34,6 +34,7 @@ BODY_PADS = ((r"^gripper_[lr]_camera_link$", 0.06),)  # (body name regex, pad m)
 #            real look of 12-03/04 with the right gripper parked, read registered; it became 'the smallest one')
 RES = 0.01  # m voxel
 SWEEP = 7  # samples over an unknown joint's range (plus random mixes when several are unknown)
+PLAY_SAMPLES = 3  # a read joint with play (`mask(play=...)`): its reading and reading +- play
 
 
 @dataclass
@@ -184,8 +185,11 @@ class SelfFilter:
             for f, c in fs:
                 d.qpos[m.jnt_qposadr[f]] = c[0] + c[1] * x + c[2] * x ** 2 + c[3] * x ** 3 + c[4] * x ** 4
 
-    def configs(self, joints: Mapping[str, float]) -> List[Dict[int, float]]:
-        """Joint settings to test: the readings, with every driven joint that has none swept."""
+    def configs(self, joints: Mapping[str, float], play: Optional[Mapping[str, float]] = None
+                ) -> List[Dict[int, float]]:
+        """Joint settings to test: the readings, with every driven joint that has none swept over its range, and every
+        read joint named in `play` ({name: rad}: how far its reading may be off) swept over reading +- play (within
+        its range): PLAY_SAMPLES settings when nothing is unknown, else alongside the unknown joints' SWEEP."""
         m = self.m
         known: Dict[int, float] = {}
         for n, v in joints.items():
@@ -194,29 +198,75 @@ class SelfFilter:
             except KeyError:
                 pass
         unknown = [j for j in self.driven if j not in known and m.jnt_limited[j]]
-        if not unknown:
+        loose: List[int] = []
+        bounds: List[tuple] = []
+        for j in unknown:
+            loose.append(j)
+            bounds.append((m.jnt_range[j, 0], m.jnt_range[j, 1]))
+        for n, dq in (play or {}).items():
+            try:
+                j = m.joint(n).id
+            except KeyError:
+                continue
+            if j in known and dq > 0:
+                lo_j, hi_j = known[j] - dq, known[j] + dq
+                if m.jnt_limited[j]:
+                    lo_j, hi_j = max(lo_j, m.jnt_range[j, 0]), min(hi_j, m.jnt_range[j, 1])
+                loose.append(j)
+                bounds.append((lo_j, hi_j))
+        if not loose:
             return [known]
-        lo, hi = m.jnt_range[unknown, 0], m.jnt_range[unknown, 1]
-        ts = [np.full(len(unknown), t) for t in np.linspace(0, 1, SWEEP)]
+        lo, hi = np.array([b[0] for b in bounds]), np.array([b[1] for b in bounds])
+        n_t = SWEEP if unknown else PLAY_SAMPLES
+        ts = [np.full(len(loose), t) for t in np.linspace(0, 1, n_t)]
         if len(unknown) > 2:  # many unknown (a hand): random mixes too
             rng = np.random.default_rng(0)
-            ts += list(rng.random((4 * SWEEP, len(unknown))))
-        return [{**known, **dict(zip(unknown, lo + t * (hi - lo)))} for t in ts]
+            ts += list(rng.random((4 * SWEEP, len(loose))))
+        return [{**known, **dict(zip(loose, lo + t * (hi - lo)))} for t in ts]
+
+    @property
+    def still_step_rad(self) -> float:
+        """The summed joint change (rad) under which a joint reading places every robot point within RES / 2 of the
+        last tested one: a point r from a joint's axis moves <= r x |dq|, and r <= the robot's span (twice the farthest
+        body point from the model origin, at qpos0). A scan's joint window (watch_timing rule 3) is thinned with it:
+        the readings skipped are within half a voxel of a tested one (the 3 cm PAD covers it). Thinning can only leave
+        robot points unmasked (a false person: a stop), never mask a person."""
+        if not hasattr(self, "_still"):
+            m, d = self.m, self.d
+            d.qpos[:] = m.qpos0
+            mujoco.mj_kinematics(m, d)
+            span = 2.0 * max(float(np.linalg.norm(d.xpos[b.bid] + d.xmat[b.bid].reshape(3, 3) @ b.centre)) + b.radius
+                             for b in self.bodies)
+            self._still = (self.res / 2.0) / span
+        return self._still
+
+    def thin(self, window: Sequence[Mapping[str, float]], first: Mapping[str, float]) -> List[Mapping[str, float]]:
+        """The joint readings of `window` worth a test after `first`: each kept one differs from the last kept (first
+        included) by more than still_step_rad summed over the joints they share."""
+        step, out, last = self.still_step_rad, [], first
+        for q in window:
+            if q is first:
+                continue
+            if sum(abs(float(v) - float(last[k])) for k, v in q.items() if k in last) > step:
+                out.append(q)
+                last = q
+        return out
 
     def unknown_joints(self, joints: Mapping[str, float]) -> List[str]:
         names = set(joints)
         return [self.m.joint(j).name for j in self.driven if self.m.joint(j).name not in names and self.m.jnt_limited[j]]
 
     # --- the test ----------------------------------------------------------------------------------
-    def mask(self, pts: np.ndarray, joints: Mapping[str, float]) -> np.ndarray:
-        """True for points that are the robot (any of the joint settings in `configs`)."""
+    def mask(self, pts: np.ndarray, joints: Mapping[str, float],
+             play: Optional[Mapping[str, float]] = None) -> np.ndarray:
+        """True for points that are the robot (any of the joint settings in `configs(joints, play)`)."""
         from scipy.spatial import cKDTree
 
         m, d = self.m, self.d
         hit = np.zeros(len(pts), bool)
         if not len(pts):
             return hit
-        cfgs = self.configs(joints)
+        cfgs = self.configs(joints, play)
         moving: Optional[set] = None
         # the bounding-sphere prefilter through one tree of the cloud (a ball query per body) instead of a
         # distance to every point per body and setting (~110 passes over ~190 k points: 0.33 s of each look on
