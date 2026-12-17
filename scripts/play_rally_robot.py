@@ -1356,6 +1356,11 @@ def stance_target(prof, session) -> dict:
     sess = load_session(session) if session else None
     if sess:
         q.update({k: float(v) for k, v in sess.get("posture", {}).items()})
+        # 12-17 (pp9): the head the setup picked FOR the stance body (view_body "stance") is the play head: the
+        # posture's own head pitch (-0.36, a level head) over it left the contact window out of both images (twin, the
+        # 12-17 spot: contact_0-2 and our end blind after `stance`). A head picked for another body isn't used here
+        if sess.get("view_body") == "stance" and sess.get("head"):
+            q.update({k: float(v) for k, v in sess["head"].items()})
     return q
 
 
@@ -1474,6 +1479,11 @@ def _arm_on_ready(rally, vb, rig, trig) -> None:
                 rig.timers.append((t_trig, lambda: (rally.reflex.heard("stop"), trig.update(t=rig.now()))))
 
     rally._set = _set
+
+    def unhook():
+        if rally._set is _set:
+            rally._set = set0
+    return unhook
 
 
 def _settle_time(plog_npz, t_trig: float) -> "float | None":
@@ -1656,14 +1666,21 @@ def cmd_play(a) -> int:
                 if ask(f"{mode.upper()} {k + 1}/{n}: {msg}", a.yes) == "q":
                     break
                 loop_rt.sweep()  # (threads / children started since: off the control core)
-                trig = {}
+                trig, unhook, fed0 = {}, None, len(vb.truth) if vb is not None else 0
                 if vb is not None:  # the software feed leaves once the rally holds the ready pose (the READY phase)
-                    _arm_on_ready(rally, vb, rig, trig if (last and rig.twin_mode) else None)
+                    unhook = _arm_on_ready(rally, vb, rig, trig if (last and rig.twin_mode) else None)
                 if not rig.twin_mode:
                     stdin().stop_t = None
-                rec = rp.play_rally(rally, lim, max_hits=1 if mode != "rally" else a.max_hits)
+                try:
+                    rec = rp.play_rally(rally, lim, max_hits=1 if mode != "rally" else a.max_hits)
+                finally:
+                    if unhook is not None:
+                        unhook()  # 12-17 (pp9): a point that never reached READY leaves no hook for the next one
                 verdict = _verdict(mode, rec, rig)
-                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": vb.truth[-1] if vb else None})
+                # 12-17 (pp9): a point ended before READY (a stop word, a person, a refusal) fed nothing: was an IndexError
+                # that ended the whole stage (fake-Thor robot branch, shadow point 1)
+                fed = vb.truth[-1] if vb is not None and len(vb.truth) > fed0 else None
+                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed})
                 row = {"point": k, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
                        "notes": rec.notes[:160], "verdict": verdict, "log": stem.name}
                 rows.append(row)
@@ -1692,8 +1709,11 @@ def cmd_play(a) -> int:
     except KeyboardInterrupt:
         print("  quit by the operator")
     except Exception as e:  # noqa: BLE001 -- MotionStopped (STOP), SafetyViolation / ContactTrip: the arm holds
+        import traceback
+
         ended = f"{type(e).__name__}: {e}"
-        print(f"  ended: {ended}")
+        cfg["ended_trace"] = traceback.format_exc(limit=12)  # 12-17 (pp9): where, not only what (the summary keeps it)
+        print(f"  ended: {ended}\n{cfg['ended_trace']}")
     finally:
         sense.stop()
         if src is not None:

@@ -96,3 +96,21 @@ def test_the_stop_word_line_needs_the_arm_moving_at_the_word(tmp_path):
     assert P._speed_at(tmp_path / "still.npz", 1.0) == 0.0
     assert P._speed_at(tmp_path / "moving.npz", 1.0) > P.STOP_MOVING_RAD_S
     assert P._settle_time(tmp_path / "moving.npz", 1.0) <= 0.02
+
+
+def test_the_stance_takes_the_head_the_setup_picked_for_it(tmp_path):
+    """12-17: after `stance` the head sat at the stance's own pitch (-0.36), not the setup's pick for the stance body
+    (twin, the 12-17 spot: -0.11): the contact window was out of both images. A head picked for another body (the
+    measured one) is not applied."""
+    from roplay.embodiment.profile import load_profile
+    from roplay.rally.table_setup import SESSION_VERSION
+
+    prof = load_profile("agibot_g2_omnipicker")
+    head = {"idx11_head_joint1": -0.312, "idx13_head_joint3": -0.111}
+    for body, applied in (("stance", True), ("measured", False)):
+        f = tmp_path / f"{body}.json"
+        f.write_text(json.dumps({"version": SESSION_VERSION, "table": {"R": np.eye(3).tolist(), "t": [0, 0, 0]},
+                                 "posture": {"idx13_head_joint3": -0.36}, "head": head, "view_body": body}))
+        q = P.stance_target(prof, f)
+        assert (q["idx13_head_joint3"] == pytest.approx(-0.111)) is applied
+        assert (q.get("idx11_head_joint1") == pytest.approx(-0.312)) is applied
