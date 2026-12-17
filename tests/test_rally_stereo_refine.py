@@ -70,3 +70,11 @@ def test_the_baseline_is_measured_against_known_depths():
     assert np.nanmax(np.abs(z - P[k][:50, 2])) < 1e-6
     _, few = sr.fit_baseline(truth, ul[:10], ur[:10], P[:10, 2])
     assert not few["scaled"]
+    # a narrow depth band with a yawed right camera: a baseline and a yaw explain it alike -> refused
+    band = k & (P[:, 2] > 1.8) & (P[:, 2] < 2.1)
+    yawed = (np.linalg.inv(rig_w.T_lr) @ np.c_[P, np.ones(len(P))].T).T[:, :3]
+    c, s_ = np.cos(0.024), np.sin(0.024)
+    yawed = yawed @ np.array([[c, 0, -s_], [0, 1, 0], [s_, 0, c]]).T  # the right camera turned 24 mrad about its y
+    ur_y = StereoRig.from_robot(truth["intrinsics"], truth["extrinsics"]).right.project(yawed)
+    same, amb = sr.fit_baseline(truth, ul[band], ur_y[band], P[band, 2])
+    assert not amb["scaled"] and "ambiguous" in amb["why"] and same is truth
