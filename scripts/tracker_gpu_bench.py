@@ -125,7 +125,7 @@ def run_path(run: Path, pairs, gpu: bool, pace: bool, calib) -> dict:
 
         tj = json.loads((run / "tracker.json").read_text())
         c = calib or tj["calib"]
-        tr = StereoTracker(StereoRig.from_robot(c["intrinsics"], c["extrinsics"]), np.asarray(tj["T_head"], float),
+        tr = StereoTracker(StereoRig.from_calib(c), np.asarray(tj["T_head"], float),
                            transport_s=0.0, gpu=gpu)
     else:
         sys.path.insert(0, str(Path(__file__).resolve().parent))

@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import io
 import json
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -35,8 +36,10 @@ from roplay.rally.schemas import BallObservation
 
 BALL_R = 0.020
 G_TABLE = np.array([0.0, 0.0, -9.81])  # gravity in the table frame (z up)
-PRED_GATE_M = 0.6  # with a track: a fix this far from the prediction isn't the ball (a paddle
-# reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz)
+PRED_GATE_M = 1.0  # with a track: a fix this far from the prediction isn't the ball (a paddle
+# reversal moves it ~2 v dt ~ 0.35 m off a straight-on prediction at 5 m/s, 30 Hz). 12-17 (pp8): 0.6 until the stereo's
+# metric scale was measured -- robot 1's depths had read 0.6x (TF baseline 6.04 cm, measured ~10.3): the gate the robot
+# was tuned with was ~1.0 true metres. Re-tuned on true metres (replay, true flights): 0.6 -> 1.0 m 12-17 0.614 -> 0.743
 Image = Union[np.ndarray, bytes]  # RGB uint8 (H, W, 3) or JPEG bytes
 # the ball's colour (orange_mask; 12-16, the real head stereo, pp_1215 sensors runs: see there)
 BALL_HUE = (45, 75)  # (g-b)/(r-b) in percent: hue ~27-45 deg (real skin ~0.35 at saturation <= 0.30; the twin's skin 0.43)
@@ -54,13 +57,20 @@ STATIC_RATE = 0.1  # running share per search frame: ~7 frames (0.23 s) of prese
 STATIC_SHARE = 0.5
 STILL_DROP = 10  # a track that moved slower than STILL_V_MS over its last this many sightings is scenery or a held
 # ball, not play: dropped, and its spot seeded into the StaticMap
-STILL_V_MS = 0.4  # m/s (a served ball never drops under ~1 m/s between toss and the robot)
+STILL_V_MS = 0.67  # m/s (a served ball never drops under ~1 m/s between toss and the robot); 12-17 (pp8): 0.4 in
+# the 0.6x metres, 0.67 true
 # a new track starts only here (table frame, m): over the table (ITTF 2.74 x 1.525, top at z 0) and the server's
 # end -- the toss rises behind the far end line. 12-15 robot replays: the false tracks that remained were paired
 # edges of a counter 0.8-2 m beside the table. Once tracked, the ball is followed anywhere in in_play_volume.
 ACQUIRE_X = 1.37 + 1.2
 ACQUIRE_Y = 0.76 + 0.5
 ACQUIRE_Z = (-0.03, 1.6)
+SIZE_GATE = (0.45, 3.0)  # a pair's larger blob radius within these x the ball's radius at its depth (+ 2 decoded px).
+# 12-17 (pp8), true metres: the ball's blob / its radius p50 0.95-1.19 (it was 0.35 x a radius 1.66x too big)
+STREAK_MIN_PX = 2.0  # decoded px: a shorter smear than this is a round blob (pixel noise in the second moments)
+STREAK_SAMPLES = 9
+STREAK_COS = 0.87  # a streak within 30 deg of the predicted image motion is the ball's own blur  # points along a streak tried by the pair match (StereoTracker._pair)
+MOVING_SHARE = 0.5  # share of a blob's pixels new since the last search frame: it moved (StereoTracker._search_order)
 MAX_SEARCH_BLOBS = 6  # the largest moving candidates kept per view
 LEGACY_1215 = dict(colour="1215", static_sites=False, lazy_right=False, parallel_decode=False)  # StereoTracker as the
 # robot ran it on 12-15 (scripts/ball_replay_eval.py --legacy)
@@ -79,23 +89,35 @@ def pose(R, t) -> np.ndarray:
     return T
 
 
+RAY_ITERS = 20  # fixed-point steps of the undistortion (PinholeCam.ray)
+
+
+def _dist8(d) -> np.ndarray:
+    """Distortion as 8 OpenCV terms (k1 k2 p1 p2 k3 k4 k5 k6), zero-padded (a 5-term lens: k4-k6 = 0)."""
+    d = list(np.asarray(d, float).ravel())[:8]
+    return np.array(d + [0.0] * (8 - len(d)), float)
+
+
 @dataclass
 class PinholeCam:
-    """OpenCV convention: x right, y down, z forward. dist = k1 k2 p1 p2 k3 (as the GDK reports)."""
+    """OpenCV convention: x right, y down, z forward. dist = k1 k2 p1 p2 k3 [k4 k5 k6] (OpenCV order; the rational
+    model's k4-k6 divide: radial = (1 + k1 r2 + k2 r4 + k3 r6) / (1 + k4 r2 + k5 r4 + k6 r6)). 12-17 (pp8): the GDK
+    reports the head stereo's 8-term rational lens; read as its first 5 terms it put the static scene's left / right
+    rays 33 px apart (median) and halved depths."""
     fx: float
     fy: float
     cx: float
     cy: float
     size: Tuple[int, int]  # (w, h)
     T_head: np.ndarray  # camera pose in head_link3 (p_head = T_head @ p_cam)
-    dist: np.ndarray = field(default_factory=lambda: np.zeros(5))
+    dist: np.ndarray = field(default_factory=lambda: np.zeros(8))
 
     def project(self, p_cam: np.ndarray) -> np.ndarray:
         p = np.atleast_2d(p_cam)
         x, y = p[:, 0] / p[:, 2], p[:, 1] / p[:, 2]
-        k1, k2, p1, p2, k3 = self.dist
+        k1, k2, p1, p2, k3, k4, k5, k6 = _dist8(self.dist)
         r2 = x * x + y * y
-        rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
+        rad = (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3) / (1 + k4 * r2 + k5 * r2 * r2 + k6 * r2 ** 3)
         xd = x * rad + 2 * p1 * x * y + p2 * (r2 + 2 * x * x)
         yd = y * rad + p1 * (r2 + 2 * y * y) + 2 * p2 * x * y
         return np.column_stack([self.fx * xd + self.cx, self.fy * yd + self.cy])
@@ -104,13 +126,16 @@ class PinholeCam:
         """Unit ray (camera frame) through pixel uv, undistorted (fixed-point inverse)."""
         xd, yd = (uv[0] - self.cx) / self.fx, (uv[1] - self.cy) / self.fy
         x, y = xd, yd
-        k1, k2, p1, p2, k3 = self.dist
+        k1, k2, p1, p2, k3, k4, k5, k6 = _dist8(self.dist)
         if np.any(self.dist):
-            for _ in range(8):
+            for _ in range(RAY_ITERS):
                 r2 = x * x + y * y
-                rad = 1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3
-                x = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad
-                y = (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
+                rad = (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3) / (1 + k4 * r2 + k5 * r2 * r2 + k6 * r2 ** 3)
+                x1, y1 = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad, (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
+                done = abs(x1 - x) + abs(y1 - y) < 1e-9
+                x, y = x1, y1
+                if done:
+                    break
         d = np.array([x, y, 1.0])
         return d / np.linalg.norm(d)
 
@@ -119,6 +144,10 @@ class PinholeCam:
 class StereoRig:
     left: PinholeCam
     right: PinholeCam
+    # 12-17 (pp8): this rig's metres / true metres (its baseline / the robot's measured one). 1.0: true metres (the twin,
+    # or a robot calib carrying its measured baseline); < 1: a TF-baseline lens, whose depths read short -- the
+    # tracker's metre gates shrink with it, so they keep their physical size (StereoTracker)
+    metre_scale: float = 1.0
 
     @property
     def T_lr(self) -> np.ndarray:
@@ -128,6 +157,21 @@ class StereoRig:
     @property
     def baseline(self) -> float:
         return float(np.linalg.norm(self.T_lr[:3, 3]))
+
+    @classmethod
+    def from_calib(cls, calib: dict) -> "StereoRig":
+        """from_robot on a stereo_calib.json dict, with metre_scale: 1.0 if the calib carries the robot's measured
+        baseline (`check` writes metric_baseline_m) or is the twin's; else this rig's baseline / the stored one for
+        ROPLAY_ROBOT (configs/robots/..._stereo_baseline.yaml; none stored: 1.0)."""
+        rig = cls.from_robot(calib["intrinsics"], calib["extrinsics"])
+        if calib.get("metric_baseline_m") or calib.get("source") == "twin":
+            return rig
+        from roplay.rally.stereo_refine import stored_baseline
+
+        st = stored_baseline()
+        if st is not None:
+            rig.metre_scale = rig.baseline / st["baseline_m"]
+        return rig
 
     @classmethod
     def from_robot(cls, intrinsics: dict, extrinsics: Union[str, Path, dict]) -> "StereoRig":
@@ -141,7 +185,7 @@ class StereoRig:
             m = ex[key]
             cams.append(PinholeCam(*k["intrinsic"], size=tuple(k["size"]),
                                    T_head=pose(quat_xyzw_to_R(m["q_xyzw"]), m["t"]),
-                                   dist=np.array((list(k.get("distortion", [])) + [0.0] * 5)[:5], float)))
+                                   dist=_dist8(k.get("distortion", []))))
         return cls(*cams)
 
 
@@ -151,6 +195,27 @@ class Blob:
     v: float
     r_px: float  # equivalent radius (full resolution)
     elong: float  # bbox long / short side (motion blur stretches the ball)
+    # 12-17 (pp8): the motion-blur streak, from the blob's second moments: unit direction (full-res px axes) and half its
+    # length beyond the ball's own disc (full-res px; 0: round). The ball was somewhere on this segment while the shutter
+    # was open: the left and right exposures needn't cover the same part of it (12-17 replay: the epipolar miss of
+    # fast balls grew with their image speed), so a pair is matched along the streaks (StereoTracker._pair)
+    ax: Tuple[float, float] = (1.0, 0.0)
+    half_len: float = 0.0
+
+
+def _streak(a: float, su: float, sv: float, suu: float, svv: float, suv: float, scale: int) -> Tuple[Tuple[float, float], float]:
+    """(direction, half length) of a blob's streak from its pixel sums: a disc of radius r smeared over L has variance
+    r^2/4 + L^2/12 along the smear and r^2/4 across it, so L = sqrt(12 (l1 - l2)) (the covariance's eigenvalues)."""
+    cu, cv = su / a, sv / a
+    cuu, cvv, cuv = suu / a - cu * cu, svv / a - cv * cv, suv / a - cu * cv
+    tr, det = cuu + cvv, cuu * cvv - cuv * cuv
+    disc = math.sqrt(max(tr * tr / 4.0 - det, 0.0))
+    l1, l2 = tr / 2.0 + disc, tr / 2.0 - disc
+    L = math.sqrt(max(12.0 * (l1 - l2), 0.0))
+    if L < STREAK_MIN_PX:
+        return (1.0, 0.0), 0.0
+    ang = 0.5 * math.atan2(2.0 * cuv, cuu - cvv)
+    return (math.cos(ang), math.sin(ang)), 0.5 * L * scale
 
 
 def decode(img: Image, scale: int) -> np.ndarray:
@@ -280,6 +345,10 @@ def blobs_in_mask(mask: np.ndarray, scale: int, u0: int = 0, v0: int = 0, min_ar
     area = np.bincount(ll, minlength=n + 1)[1:]
     su = np.bincount(ll, uu, minlength=n + 1)[1:]
     sv = np.bincount(ll, vv, minlength=n + 1)[1:]
+    fu, fv = uu.astype(np.float64), vv.astype(np.float64)
+    suu = np.bincount(ll, fu * fu, minlength=n + 1)[1:]
+    svv = np.bincount(ll, fv * fv, minlength=n + 1)[1:]
+    suv = np.bincount(ll, fu * fv, minlength=n + 1)[1:]
     keep = np.flatnonzero(area >= min_area)
     if len(keep) == 0:
         return []
@@ -291,8 +360,9 @@ def blobs_in_mask(mask: np.ndarray, scale: int, u0: int = 0, v0: int = 0, min_ar
         h, w = sl[0].stop - sl[0].start, sl[1].stop - sl[1].start
         a = float(area[k])
         cu, cv = su[k] / a, sv[k] / a
+        ax, hl = _streak(a, su[k], sv[k], suu[k], svv[k], suv[k], scale)
         out.append(Blob(u=(cu + u0 + 0.5) * scale - 0.5, v=(cv + v0 + 0.5) * scale - 0.5,
-                        r_px=float(np.sqrt(a / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w))))
+                        r_px=float(np.sqrt(a / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w)), ax=ax, half_len=hl))
     return out
 
 
@@ -328,6 +398,10 @@ def blobs_in_points(flat: np.ndarray, width: int, scale: int, roi: Optional[Tupl
     area = np.bincount(lab, minlength=m)
     su = np.bincount(lab, uu - uc, minlength=m)
     sv = np.bincount(lab, vv - vc, minlength=m)
+    fu, fv = (uu - uc).astype(np.float64), (vv - vc).astype(np.float64)
+    suu = np.bincount(lab, fu * fu, minlength=m)
+    svv = np.bincount(lab, fv * fv, minlength=m)
+    suv = np.bincount(lab, fu * fv, minlength=m)
     keep = np.flatnonzero(area >= min_area)
     if len(keep) == 0:
         return []
@@ -342,8 +416,9 @@ def blobs_in_points(flat: np.ndarray, width: int, scale: int, roi: Optional[Tupl
         h, w = int(bh[k]), int(bw[k])
         a_ = float(area[k])
         cu, cv = su[k] / a_, sv[k] / a_
+        ax, hl = _streak(a_, su[k], sv[k], suu[k], svv[k], suv[k], scale)
         out.append(Blob(u=(cu + uc + 0.5) * scale - 0.5, v=(cv + vc + 0.5) * scale - 0.5,
-                        r_px=float(np.sqrt(a_ / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w))))
+                        r_px=float(np.sqrt(a_ / np.pi)) * scale, elong=max(h, w) / max(1, min(h, w)), ax=ax, half_len=hl))
     return out
 
 
@@ -450,6 +525,49 @@ def triangulate(rig: StereoRig, bl: Blob, br: Blob) -> Tuple[np.ndarray, float]:
     return 0.5 * (pl + pr), float(np.linalg.norm(pl - pr))
 
 
+def _rays(cam: PinholeCam, uv: np.ndarray) -> np.ndarray:
+    """PinholeCam.ray for (N, 2) pixels at once -> (N, 3) unit rays."""
+    xd, yd = (uv[:, 0] - cam.cx) / cam.fx, (uv[:, 1] - cam.cy) / cam.fy
+    x, y = xd.copy(), yd.copy()
+    k1, k2, p1, p2, k3, k4, k5, k6 = _dist8(cam.dist)
+    if np.any(cam.dist):
+        for _ in range(RAY_ITERS):
+            r2 = x * x + y * y
+            rad = (1 + k1 * r2 + k2 * r2 * r2 + k3 * r2 ** 3) / (1 + k4 * r2 + k5 * r2 * r2 + k6 * r2 ** 3)
+            x, y = (xd - 2 * p1 * x * y - p2 * (r2 + 2 * x * x)) / rad, (yd - p1 * (r2 + 2 * y * y) - 2 * p2 * x * y) / rad
+    d = np.stack([x, y, np.ones_like(x)], 1)
+    return d / np.linalg.norm(d, axis=1, keepdims=True)
+
+
+def _round(b: Blob) -> Blob:
+    return Blob(b.u, b.v, b.r_px, b.elong)
+
+
+def triangulate_streaks(rig: StereoRig, bl: Blob, br: Blob, n: int = STREAK_SAMPLES) -> Tuple[np.ndarray, float]:
+    """triangulate() for motion-blurred blobs: the ball was somewhere on each streak while that camera's shutter was
+    open, and the two exposures needn't cover the same stretch of it. Each blob's centre against points along the
+    other's streak; the pair of rays that meet best (closest point, gap (m)). Round blobs: triangulate()."""
+    if bl.half_len <= 0 and br.half_len <= 0:
+        return triangulate(rig, bl, br)
+    t = np.linspace(-1.0, 1.0, n)[:, None]
+    ul = np.vstack([np.full((n, 2), (bl.u, bl.v)), np.array([bl.u, bl.v]) + t * bl.half_len * np.array(bl.ax)])
+    ur = np.vstack([np.array([br.u, br.v]) + t * br.half_len * np.array(br.ax), np.full((n, 2), (br.u, br.v))])
+    T = rig.T_lr
+    dl = _rays(rig.left, ul)
+    dr = _rays(rig.right, ur) @ T[:3, :3].T
+    o = T[:3, 3]
+    b = np.einsum("ij,ij->i", dl, dr)
+    d, e = dl @ o, dr @ o
+    den = 1.0 - b * b  # unit rays: a = c = 1
+    ok = np.abs(den) > 1e-12
+    den = np.where(ok, den, 1.0)
+    s_, t_ = (d - b * e) / den, (b * d - e) / den
+    pl, pr = s_[:, None] * dl, o + t_[:, None] * dr
+    gap = np.where(ok, np.linalg.norm(pl - pr, axis=1), np.inf)
+    k = int(np.argmin(gap))
+    return 0.5 * (pl[k] + pr[k]), float(gap[k])
+
+
 def refine_right(L: np.ndarray, R: np.ndarray, bl: Blob, br: Blob, scale: int, search: int = 3,
                  min_ncc: float = 0.6) -> Optional[Blob]:
     """The right blob re-placed by matching the left blob's patch in the right image (images at 1/scale):
@@ -531,6 +649,9 @@ class StereoTracker:
         self.lazy_right, self.parallel_decode = lazy_right, parallel_decode
         self.refine = refine  # re-place the right blob by patch correlation with the left (refine_right)
         self._prev: Optional[Tuple[np.ndarray, np.ndarray]] = None
+        self._last_stamp: Optional[float] = None
+        self._prev_flat: Optional[Tuple[np.ndarray, int]] = None  # the last whole-frame search's left mask (_search_order)
+        self._frame_dt = 1.0 / 30.0  # the camera's frame interval, measured from the stamps (_streak_ok)
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
         self.set_head(T_head_table)
         self.pending: List[Tuple[float, BallObservation]] = []
@@ -602,29 +723,80 @@ class StereoTracker:
     def _pair(self, bls, brs, pred):
         """The best left / right blob pair that passes the gates: (cost, p_cam, bl, br) or None."""
         best = None
+        vimg = self._image_velocity(pred)
         for bl in bls:
             for br in brs:
                 p, gap = triangulate(self.rig, bl, br)
                 z = p[2]
+                tol = 2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px)
+                if vimg is not None and 0.2 < z and gap > tol * z / self.rig.left.fx and \
+                        (self._streak_ok(bl, vimg) or self._streak_ok(br, vimg)):
+                    # 12-17 (pp8): a tracked ball smeared by its own motion: the two exposures may cover different
+                    # stretches of the streak; matched along the streaks, the same gap rule
+                    p2, gap2 = triangulate_streaks(self.rig, bl if self._streak_ok(bl, vimg) else _round(bl),
+                                                   br if self._streak_ok(br, vimg) else _round(br))
+                    if gap2 < gap:
+                        p, gap, z = p2, gap2, p2[2]
                 if not (0.2 < z < self.max_range):
                     continue
                 # rays must (nearly) meet: ~2 px at that range, plus the blob's own size
-                if gap > (2.0 * self.scale + 0.3 * max(bl.r_px, br.r_px)) * z / self.rig.left.fx:
+                if gap > tol * z / self.rig.left.fx:
                     continue
                 pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
                 if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
                     continue
                 if pred is None and self.static is not None and not self.acquirable(pt):
                     continue  # a new track: only where a served ball can first be seen
-                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M:
+                if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M * self.rig.metre_scale:
                     continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
-                r_exp = self.rig.left.fx * BALL_R / z
-                if not (0.35 * r_exp <= max(bl.r_px, br.r_px) <= 3.0 * r_exp + 2 * self.scale):
+                r_exp = self.rig.left.fx * BALL_R * self.rig.metre_scale / z
+                if not (SIZE_GATE[0] * r_exp <= max(bl.r_px, br.r_px) <= SIZE_GATE[1] * r_exp + 2 * self.scale):
                     continue
                 cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
                 if best is None or cost < best[0]:
                     best = (cost, p, bl, br)
         return best
+
+    def _image_velocity(self, pred) -> Optional[np.ndarray]:
+        """With a track: the ball's left-image velocity at the predicted position (full-res px/s), or None."""
+        if pred is None or self.last is None or self.last[2] is None or pred[2] < 0.2:
+            return None
+        v = self.T_cam_table[:3, :3].T @ self.last[2]  # table -> left camera
+        x, y, z = pred
+        f = self.rig.left
+        return np.array([f.fx * (v[0] * z - x * v[2]) / (z * z), f.fy * (v[1] * z - y * v[2]) / (z * z)])
+
+    def _streak_ok(self, b: Blob, vimg: np.ndarray) -> bool:
+        """A blob's streak is the tracked ball's own motion blur: along the predicted image motion (within STREAK_COS)
+        and no longer than that motion over one frame interval (no exposure is longer than the frame)."""
+        if b.half_len <= 0:
+            return False
+        sp = float(np.hypot(*vimg))
+        if sp <= 0 or abs(b.ax[0] * vimg[0] + b.ax[1] * vimg[1]) < STREAK_COS * sp:
+            return False
+        return 2.0 * b.half_len <= sp * self._frame_dt + 2.0 * self.scale
+
+    def _search_order(self, bls: List[Blob], flat: np.ndarray, width: int) -> List[Blob]:
+        """The whole-frame search's candidates (largest first): scenery (StaticMap) dropped, then the moving ones first,
+        MAX_SEARCH_BLOBS kept. Moved (12-17, pp8): at least MOVING_SHARE of the blob's pixels
+        weren't ball-coloured in the previous search frame (`flat`: this frame's set pixels of the left colour mask, sorted
+        raster indices in an image `width` wide). 12-17 replay: chairs, a counter edge and still hands outranked a small
+        far ball for the 6 places. (Letting moving blobs over scenery blocks back in: flicker read as motion, false
+        sightings x6 in the replay.)"""
+        prev, self._prev_flat = self._prev_flat, (np.asarray(flat), width)
+        moving = [False] * len(bls)
+        if prev is not None and prev[1] == width and len(bls):
+            flat = np.asarray(flat)
+            new = flat[~np.isin(flat, prev[0], assume_unique=True)]
+            nv, nu = np.divmod(new, width)
+            for i, b in enumerate(bls):
+                r = b.r_px / self.scale + 1.0
+                cu, cv = (b.u + 0.5) / self.scale - 0.5, (b.v + 0.5) / self.scale - 0.5
+                inside = int(np.count_nonzero((nu - cu) ** 2 + (nv - cv) ** 2 <= r * r))
+                moving[i] = inside >= MOVING_SHARE * np.pi * (b.r_px / self.scale) ** 2
+        keep = [(not m, i) for i, (b, m) in enumerate(zip(bls, moving))
+                if self.static is None or not self.static.still(b, self.scale)]
+        return [bls[i] for _, i in sorted(keep)][:MAX_SEARCH_BLOBS]
 
     def _band(self, bl: Blob, shape) -> Optional[Tuple[int, int, int, int]]:
         """The right view's window (decoded px) where a left blob's ball can be: its ray from 0.2 m to max_range."""
@@ -648,8 +820,7 @@ class StereoTracker:
         bls = blobs_in_mask(mask, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
         if self.static is not None:
             self.static.update(mask)
-            bls = [b for b in bls if not self.static.still(b, self.scale)]
-        bls = bls[:MAX_SEARCH_BLOBS]
+        bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
         if not bls:
             return [], [], L, R
         if R is None:
@@ -668,6 +839,9 @@ class StereoTracker:
 
     def locate(self, stamp: float, left: Image, right: Image) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """(position, covariance) in the table frame, or None."""
+        if self._last_stamp is not None and 0 < stamp - self._last_stamp < 0.2:
+            self._frame_dt = stamp - self._last_stamp
+        self._last_stamp = stamp
         if self.head_at is not None:
             self.set_head(self.head_at(stamp))
         pred = self._predict(stamp)
@@ -775,8 +949,7 @@ class StereoTracker:
         bls = blobs_in_points(pts.left, w, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
         if self.static is not None:
             self.static.update_points(pts.left, pts.shape)
-            bls = [b for b in bls if not self.static.still(b, self.scale)]
-        bls = bls[:MAX_SEARCH_BLOBS]
+        bls = self._search_order(bls, pts.left, w)
         brs: List[Blob] = []
         for bl in bls:
             roi = self._band(bl, pts.shape)
@@ -809,7 +982,7 @@ class StereoTracker:
         if self.static is not None:
             self._hist = (self._hist if v is not None else [])[-(STILL_DROP - 1):] + [(stamp, p_t)]
             t0, p0 = self._hist[0]
-            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * (stamp - t0):
+            if len(self._hist) >= STILL_DROP and np.linalg.norm(p_t - p0) < STILL_V_MS * self.rig.metre_scale * (stamp - t0):
                 self.static.seed(bl, self.scale)  # not a ball in play: forget it, and skip it in the searches
                 self.last, self._hist = None, []
         f, B, z = self.rig.left.fx, self.rig.baseline, p[2]

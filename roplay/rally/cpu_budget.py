@@ -205,8 +205,23 @@ def widen_to_cgroup() -> Optional[tuple]:
     want, have = cgroup_cpus(), own_cpus()
     if not want or not have or want <= have:
         return None
+    _PIN["before_widen"] = set(have)
     os.sched_setaffinity(0, want)
     return have, own_cpus()
+
+
+_PIN: dict = {}
+
+
+def default_cpus() -> Optional[Set[int]]:
+    """pp9: the cores a user process here is pinned to by default (the vendor perfguard's pin, 12-16: 11-13 on the Thor,
+    where its own ~160 processes live) when narrower than our cgroup's: our mask before widen_to_cgroup, else our
+    parent's (a `taskset` start). None when nothing is pinned narrower (Mac, desktop, an unpinned shell)."""
+    if not LINUX:
+        return None
+    want = cgroup_cpus() or set()
+    pins = [s for s in (_PIN.get("before_widen"), allowed_cpus(os.getppid())) if s and s < want]
+    return min(pins, key=len) if pins else None
 
 
 def main(argv=None) -> int:

@@ -42,6 +42,18 @@ PLAN_IK_ITERS = 25  # per IK round: a contact / stroke pose that converges does 
 FOLLOW_ARC = (0.4, 0.25)  # joint-space follow-through (swing library): this share of the run-up's arc
 FAST_MARGIN = 0.05  # m more clearance for swings: at speed the arm cuts corners and trails (twin:
 # 1.5 cm under the commanded pose at 3.5 rad/s); the robot's own tracking error is a Robot-day number
+# pp9 (12-17): every swing sample's paddle at least SWING_EDGE_M from the table's body -- its end face and edges, which
+# the over-the-table clearance never sees (+inf behind the end line). The twin rehearsal at the 12-17 spot commanded
+# strokes 4-7 cm behind the end edge and measured 7.2 cm against the play stage's 10 cm line (play_rally_robot PASS
+# min_table_distance_m). SWING_EDGE_M = that line + SWING_LAG_M (the twin arm's lag after its dead time, 12-17
+# rehearsal point logs: <= 28 mrad at the shoulder, 1-2 cm at the blade). The over-the-table rule keeps FAST_MARGIN.
+# Scorecard (robot settings, measured eye, 90 ms, 10 seeds x 30, gentle + DM, paired vs no edge rule): 10 + 5 cm -12.7
+# points (SE 2.1), 10 + 2 cm -5.0 (SE 2.0), 10 + 1 cm +0.5 (SE 0.9), 10 cm -0.2 (SE 0.8). Rehearsal at the 12-17 spot
+# with 11 cm: measured 14.0 / 13.8 cm (shadow / returns) against the 10 cm line (11.6 / 10.8 without the rule).
+# ROPLAY_SWING_EDGE: a distance (m) for the A/B, "0" = off.
+SWING_LAG_M = 0.01
+_EDGE = __import__("os").environ.get("ROPLAY_SWING_EDGE", "")
+SWING_EDGE_M = None if _EDGE == "0" else (float(_EDGE) if _EDGE else 0.10 + SWING_LAG_M)
 SWING_BODY_GAP = 0.01  # the arm's gap to the robot's own body / other arm along every swing (the IK's body
 # model, `Rally.body_gap`, the IK's scaled units: 0.01 = ~5 mm of real distance; the same rule as the glide
 # routes' routine.BODY_GAP_M). Run 2 found swings ending at -13 mm (inside the model): check_plan checked the
@@ -521,7 +533,7 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
         bad = position_violations(rally.kin.profile, q)
         if bad:
             return GateResult(False, "out_of_reach", "swing passes a joint limit: " + bad[0])
-        r = gate.pose(q, FAST_MARGIN)
+        r = gate.pose(q, FAST_MARGIN, edge=SWING_EDGE_M)
         if not r.ok:
             return r
         if body:
@@ -536,7 +548,7 @@ def check_plan(plan: SwingPlan, rally, lim: Limits, body: bool = True):
     dt = 0.005
     qa, qb = plan.at(plan.t_contact - dt, rally.names), plan.at(plan.t_contact + dt, rally.names)
     q_stop = {j: qb[j] + (qb[j] - qa[j]) / (2 * dt) * abs((qb[j] - qa[j]) / (2 * dt)) / (2 * lim.acc) for j in rally.names}
-    r = gate.pose(q_stop, FAST_MARGIN)
+    r = gate.pose(q_stop, FAST_MARGIN, edge=SWING_EDGE_M)
     if r.ok and body and rally.body_gap(q_stop) < need:
         return GateResult(False, "robot_refused", "a stop from contact ends inside the robot's body margin")
     return r if not r.ok else worst

@@ -155,11 +155,16 @@ class VirtualBall:
     """BallTracker (poll) for one simulated gentle feed at a time (module doc). `arm(now)` schedules the next feed
     SERVE_AFTER_S from now; `truth` keeps each flight (times, positions) for the log."""
 
-    def __init__(self, rng, spread: float = 0.15, prm=None, camera_hz: float = CAMERA_HZ, latency_s: float = PIPELINE_S):
+    def __init__(self, rng, spread: float = 0.15, prm=None, camera_hz: float = CAMERA_HZ, latency_s: float = PIPELINE_S,
+                 aim_xy=None, aim_dx=(0.0, 0.25), aim_z: float = 0.30, speeds=None):
+        """aim_xy (12-17 pp9, opt-in): the feeds pass (x + U(aim_dx), y + U(+-spread), aim_z) in the table frame -- e.g.
+        the ready blade, the middle of what the arm reaches -- instead of (READY_X + U(0, 0.25), U(+-spread), 0.30)
+        across the table's centre line; speeds: the feed's speed range at the person's bat (None: the gentle 5-6.5)."""
         from roplay.rally import ball_physics as bp
         from roplay.rally.sim_launcher import SimHuman
 
         self.rng, self.spread = rng, float(spread)
+        self.aim_xy, self.aim_dx, self.aim_z, self.speeds = aim_xy, tuple(aim_dx), float(aim_z), speeds
         self.prm = prm or bp.BallParams()
         self.human = SimHuman(rng, prm=self.prm)
         self.dt, self.latency = 1.0 / float(camera_hz), float(latency_s)
@@ -172,8 +177,16 @@ class VirtualBall:
         from roplay.rally import ball_physics as bp
         from roplay.rally.routine import READY_X
 
-        target = np.array([READY_X + self.rng.uniform(0.0, 0.25), self.rng.uniform(-self.spread, self.spread), 0.30])
-        s = self.human.shot_at(target)
+        if self.aim_xy is None:
+            target = np.array([READY_X + self.rng.uniform(0.0, 0.25), self.rng.uniform(-self.spread, self.spread), 0.30])
+            s = self.human.shot_at(target)
+        else:
+            from roplay.rally.sim_launcher import aim
+
+            x0, y0 = (float(v) for v in self.aim_xy)
+            target = np.array([x0 + self.rng.uniform(*self.aim_dx), y0 + self.rng.uniform(-self.spread, self.spread),
+                               self.aim_z])
+            s = aim(target, self.rng, self.speeds or (5.0, 6.5), prm=self.prm) or self.human.shot_at(target)
         ts, ps, *_ = bp.fly(s.start, s.vel, s.spin, FLIGHT_S, self.prm)
         t0 = now + SERVE_AFTER_S
         self.flight, self.next_frame = (t0, np.asarray(ts), np.asarray(ps)), 0

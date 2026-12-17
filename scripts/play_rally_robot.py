@@ -49,6 +49,7 @@ SENSE_PROCS = os.environ.get("ROPLAY_SENSE_PROCS", "1") != "0"
 WATCH_KEEP_S = None
 
 # pass lines; docs/research/ping_pong_robot_day.md quotes these
+STEREO_GAP_PX = 2.0  # 12-17 (pp8): the still scene's left / right ray gap (median) the ball's ray-gap gate (2 px + blob) needs
 PASS = {
     "pairs_per_s": 25.0,          # stereo pairs per second (the stream is 30 fps)
     "unpaired_frac": 0.05,        # left frames with no right frame within 5 ms
@@ -143,10 +144,13 @@ class Rig:
     """Sensors (read-only), clock, stereo, and the arm when the stage moves it."""
 
     def __init__(self, twin: bool, arm: bool, seed: int = 2, contact: str = "soft", twin_cap: "float | None" = None,
-                 torso: bool = False, twin_posture: "dict | None" = None, twin_stand: str = "rally_stand"):
+                 torso: bool = False, twin_posture: "dict | None" = None, twin_stand: str = "rally_stand",
+                 twin_place: "tuple | None" = None):
         """contact (twin only): the ball scene's contact model ("published": the R1 kit's dry-runs, whose
         fits must recover the published table / rubber). twin_cap (twin only, 12-14): a faster simulated arm at this
-        cap with the H2 base's real-lag arm response (the returns / rally stages' dry runs); None: the robot's 0.3."""
+        cap with the H2 base's real-lag arm response (the returns / rally stages' dry runs); None: the robot's 0.3.
+        twin_place (twin only, 12-17 pp9): (standoff m, y m, yaw rad) where the twin robot was wheeled, over the
+        venue stand -- the morning rehearsal puts every stage where `setup --twin-standoff/--twin-y` did."""
         self.twin_mode, self.arm = twin, None
         self.timers: list = []  # twin: (time, fn) run from the control tick
         if twin:
@@ -154,8 +158,10 @@ class Rig:
             from roplay.rally.twin import RallyTwin
 
             fast = twin_cap is not None and twin_cap > 0.3 + 1e-9
+            place = {} if twin_place is None else {"standoff": float(twin_place[0]), "y_off": float(twin_place[1]),
+                                                   "table_yaw": float(twin_place[2])}
             self.tw = RallyTwin(seed=seed, stand_name=twin_stand, contact=contact,
-                                vel_override=twin_cap if fast else None, posture=twin_posture)
+                                vel_override=twin_cap if fast else None, posture=twin_posture, **place)
             if fast:
                 from roplay.rally.arm_dyn import apply_arm_response
 
@@ -234,7 +240,7 @@ class Rig:
                               "source_kw": {"record_dir": str(record_dir) if record_dir else None}},
                              now=lambda: self.now())  # StereoTracker's defaults: both JPEGs decode at once (pp6)
             return tp, tp  # the tracker (poll, seen, proc_ms) and the source (start, stop, pairs, unpaired, errors)
-        rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+        rig = StereoRig.from_calib(calib)
         tracker = StereoTracker(rig, head_pose_table(joints, table), transport_s=0.0)
         from roplay.rally.stereo_robot import GdkStereoSource
 
@@ -445,11 +451,57 @@ def cmd_check(a) -> int:
     d = out_dir("check")
     rig = Rig(a.twin, arm=False)
     calib = read_calib(rig)
+    reg = None
+    if not rig.twin_mode:  # 12-17 (pp8): the left / right registration measured on the still scene, mounts refined
+        from roplay.rally import stereo_refine as sr
+
+        try:
+            g = rig.g
+            cam = g.Camera([g.CameraType.kHeadStereoLeft, g.CameraType.kHeadStereoRight])
+            ul, ur = sr.matches(sr.grab_pairs(cam, g))
+            calib, reg = sr.refine_right_mount(calib, ul, ur)
+            # the metric scale (12-17: the TF's baseline made every depth read 0.6x): the robot's stored, measured
+            # baseline goes into the calib; this check only verifies it against the head depth camera
+            stored = sr.stored_baseline()
+            sc = {"stored": stored, "verified": False}
+            if stored is not None:
+                calib = sr.apply_baseline(calib, stored["baseline_m"])
+            from roplay.rally.head_depth import _robot, head_depth_points
+            from roplay.rally.stereo import StereoRig as _SR
+
+            hd = rig.sensors.head_depth()
+            if hd is not None:
+                joints = rig.sensors.joints()
+                T_left = _robot().geo.link_pose("head_link3", joints) @ _SR.from_robot(calib["intrinsics"], calib["extrinsics"]).left.T_head
+                z = sr.metric_depths(calib, ul, T_left, head_depth_points(hd[1], joints))
+                _, fit = sr.fit_baseline(calib, ul, ur, z)
+                sc["measured"] = {k: fit.get(k) for k in ("points", "held_baseline_cm", "free_fit", "depth_spread", "why")}
+                if stored is not None and fit.get("held_baseline_cm") is not None:
+                    sc["verified"] = abs(fit["held_baseline_cm"] / 100 - stored["baseline_m"]) <= stored["verify_tol_m"]
+            reg["scale"] = sc
+        except Exception as e:  # noqa: BLE001 -- the TF mounts stay; the line fails and says why
+            reg = {"before": {"gap_px_p50": None}, "why": f"{type(e).__name__}: {e}"}
     (d / "stereo_calib.json").write_text(json.dumps(calib, indent=1))
     k = calib["intrinsics"]["left"]
-    lines = {"stereo_lens": line(f"fx {k['intrinsic'][0]:.0f}, {k['size']}", "read from the GDK", k["intrinsic"][0] > 0)}
-    b = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"]).baseline
-    lines["stereo_baseline"] = line(f"{b * 100:.1f} cm", "5.5-6.5 cm", 0.055 < b < 0.065)
+    lines = {"stereo_lens": line(f"fx {k['intrinsic'][0]:.0f}, {k['size']}, {len(k['distortion'])} distortion terms",
+                                 "read from the GDK", k["intrinsic"][0] > 0)}
+    if reg is not None:
+        after = reg.get("after", reg["before"])
+        lines["stereo_registration"] = line(
+            {"before": reg["before"], "after": reg.get("after"), "right_rot_mrad": reg.get("right_rot_mrad"),
+             "why": reg.get("why")}, f"still scene's left / right rays within {STEREO_GAP_PX} px (median)",
+            after["gap_px_p50"] is not None and after["gap_px_p50"] <= STEREO_GAP_PX)
+        sc = reg.get("scale") or {"stored": None, "verified": False}
+        if sc.get("stored") is None:
+            sc["why"] = "NO STORED BASELINE for this robot (ROPLAY_ROBOT): the TF's value is in use and depths read short"
+        elif "measured" not in sc:
+            sc["why"] = "stored baseline in use, NOT VERIFIED (no head depth frame)"
+        elif not sc["verified"]:
+            sc["why"] = "THE MEASURED BASELINE DISAGREES WITH THE STORED ONE: lens / mount changed? re-measure before play"
+        lines["stereo_scale"] = line(sc, "the robot's stored baseline (configs/robots/..._stereo_baseline.yaml) in use and "
+                                         "the head depth camera's held fit within its verify_tol_m", bool(sc.get("verified")))
+    b = StereoRig.from_robot(calib["intrinsics"], calib.get("extrinsics_tf", calib["extrinsics"])).baseline
+    lines["stereo_baseline"] = line(f"{b * 100:.1f} cm (TF)", "5.5-6.5 cm", 0.055 < b < 0.065)
     r = rig.sensors.head_depth()
     valid = float((r[1] > 0).mean()) if r is not None else 0.0
     lines["head_depth"] = line(f"{valid:.0%} valid pixels", ">= 60%", valid >= 0.6)
@@ -507,9 +559,9 @@ def cmd_setup(a) -> int:
     from roplay.rally.routine import READY_X
 
     d = out_dir("setup")
-    rig = Rig(a.twin, arm=False)
+    rig = Rig(a.twin, arm=False, twin_posture=twin_body(a))
     if a.twin:
-        twin_place(rig, a)
+        place_twin(rig, a)
     else:
         ask("SETUP: the head turns left, centre, right and to its play pose (no arm motion). Console page open?", a.yes)
     prof = load_profile("agibot_g2_omnipicker")
@@ -521,7 +573,7 @@ def cmd_setup(a) -> int:
         from roplay.rally.stereo import StereoRig
 
         c = latest_calib(rig)
-        stereo = StereoRig.from_robot(c["intrinsics"], c["extrinsics"])
+        stereo = StereoRig.from_calib(c)
     j0 = rig.sensors.joints()
     head_to = head_mover(rig)
 
@@ -647,7 +699,46 @@ def session_path(arg) -> "Path | None":
     return Path(arg)
 
 
-def twin_place(rig: "Rig", a) -> None:
+IN_STANCE_RAD = 0.05  # the torso joints this near the stance's = in the stance (`stance` reaches it within 0.01)
+
+
+def in_stance(joints: dict, session=None) -> bool:
+    """The robot stands in the stance (the torso joints `stance` commands, within IN_STANCE_RAD): its head can't see the
+    table's near edge there, so no stage may fit the table in it (12-17 pp9)."""
+    from roplay.embodiment.profile import load_profile
+
+    target = stance_target(load_profile("agibot_g2_omnipicker"), session)
+    torso = [n for n in target if "_body_" in n and n in joints]
+    return bool(torso) and all(abs(joints[n] - target[n]) <= IN_STANCE_RAD for n in torso)
+
+
+def twin_place(a) -> "tuple | None":
+    """--twin-standoff / --twin-y / --twin-yaw-deg (12-17 pp9: the morning rehearsal) as Rig's twin_place, or None
+    (the stage's venue stand, as before)."""
+    if not getattr(a, "twin", False) or getattr(a, "twin_standoff", None) is None:
+        return None
+    return (float(a.twin_standoff), float(a.twin_y), float(np.radians(a.twin_yaw_deg)))
+
+
+# 12-17 (pp9): the real robot 1's body as it stands before `stance` (every 12-16 / 12-17 recording: data/robot/pp_1215/
+# */meta.json, joints.json) -- crouched, far from the twin's default upright torso (-0.035, 0.055, 0). The rehearsal
+# starts setup / stance in it (--twin-body real): the setup's looks, the reach in the measured body and the stance's
+# move are judged from where the robot really is
+REAL_BODY_1217 = {"idx01_body_joint1": -0.69, "idx02_body_joint2": 1.56, "idx03_body_joint3": -0.86}
+
+
+def twin_body(a) -> "dict | None":
+    """--twin-body: None (the twin's default posture) or the real robot's pre-stance body."""
+    return dict(REAL_BODY_1217) if getattr(a, "twin", False) and getattr(a, "twin_body", "twin") == "real" else None
+
+
+def twin_rehearsal(a) -> bool:
+    """The twin placed like the robot (--twin-standoff given): it then reads the setup's session as the robot does and
+    starts each motion stage in the session's stance (as after `stance`), instead of its own pre-stance fit."""
+    return twin_place(a) is not None
+
+
+def place_twin(rig: "Rig", a) -> None:
     """--twin: the twin robot where it was wheeled (--twin-standoff / -y / -yaw-deg), the table moved by
     --twin-table-move (m along its length, + = away; stance only: a table bumped after the setup), and the head depth
     rendered --twin-head-bias-deg off the --twin-head-bias-joint read (a head error the model doesn't know)."""
@@ -981,7 +1072,7 @@ def cmd_analyse(a) -> int:
     table = TableFrame(np.array(tb["R"]), np.array(tb["t"]))
     joints = json.loads((run / "joints.json").read_text())
     T_head = head_pose_table(joints, table)
-    tr = StereoTracker(StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"]), T_head)
+    tr = StereoTracker(StereoRig.from_calib(calib), T_head)
     rows = replay(str(run / "stereo"), tr)
     out = {"pairs": len(rows), "found": sum(o is not None for _, o in rows), "flight_coverage": flight_coverage(tr.seen),
            "track_ms_median": float(np.median(tr.proc_ms)) if tr.proc_ms else None,
@@ -1051,9 +1142,23 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
     from roplay.rally.robot_rig import build_rally, calibrate_table
 
     d = out_dir(stage)
-    rig = Rig(a.twin, arm=True, contact=contact, twin_cap=twin_cap, twin_posture=twin_posture,
-              twin_stand=PLAY_STAND if twin_cap is not None else "rally_stand")
+    # pp9: the twin's feeds follow --seed too (the twin was always seed 2: every seed fed the same balls)
+    rig = Rig(a.twin, arm=True, seed=getattr(a, "seed", 2), contact=contact, twin_cap=twin_cap, twin_posture=twin_posture,
+              twin_stand=PLAY_STAND if twin_cap is not None else "rally_stand", twin_place=twin_place(a))
     calib = latest_calib(rig) if with_ball else None
+    # (the twin at its venue stand -- no --twin-standoff -- reads no session: its table is its own)
+    sp0 = session_path(getattr(a, "session", None)) if not rig.twin_mode or twin_place(a) is not None else None
+    if table is None and in_stance(rig.sensors.joints(), sp0):
+        # 12-17 (pp9): in the stance the head can't see the near edge, and a fit there takes the view's cut across the
+        # top for the end line (twin, 12-17 spot: 24 cm into the table, both sides "seen", 31 edge points) -- the
+        # setup's table then (calibrated before the stance, checked by `stance`), or nothing
+        if sp0 is None:
+            return d, rig, None, None, None, {"table_found": line(
+                "the robot is in the stance: a table fit here is not trusted (the near edge is out of view)",
+                "--session latest (the setup's table), or run this stage before `stance`", False)}, None
+        from roplay.rally.table_setup import session_table
+
+        table = session_table(sp0)
     if table is not None:
         lines = {"table": line("calibrated before the stance (no fit in the stance: the near edge is out of view)",
                                "a session / pre-stance table", True)}
@@ -1380,9 +1485,9 @@ def cmd_stance(a) -> int:
                           "torso crouches, the left arm folds, the head pitches (0.3 rad/s). Console page "
                           "open, nobody within 1.5 m?", a.yes) == "q":
         return 1
-    rig = Rig(a.twin, arm=True, torso=True)
+    rig = Rig(a.twin, arm=True, torso=True, twin_posture=twin_body(a))
     if a.twin:
-        twin_place(rig, a)
+        place_twin(rig, a)
     sp = session_path(a.session)
     target = stance_target(prof, sp)
     if sp is not None:  # 12-17 (pp9): the check's fit from the head pose the setup's reference fit was made at
@@ -1449,8 +1554,12 @@ PLAY_PASS = {
 }
 PLAY_STAND = "setup_stand"  # the twin plays where the setup puts the robot (venue: the scorecard's 0.764 m spot)
 RETURNS_FEEDS = 10  # R4's feeds (the twin base: ~57 % at 1.5 rad/s, link limit lifted; see the run's report)
-STOP_TRIGGER_AFTER_SERVE_S = 0.55  # R3's stop word (twin): this long after the software feed leaves = mid-stroke
+TWIN_FEED_SPEEDS = "4.0,5.5"  # twin hand feeds (pp9): m/s at the bat (the aim finds ~5.3-5.6: a gentle rally pace)
+SHADOW_SPEEDS, SHADOW_DX, SHADOW_SPREAD = "5.0,6.5", "-0.05,0.05", 0.10  # shadow feeds around the ready blade (pp9)
 SETTLED_RAD_S = 0.05  # every measured arm joint slower than this = the arm holds (the stop's end)
+STOP_RETRIES = 3  # 12-17 (pp9): shadow feeds after the 10th until the stop word lands mid-swing
+STOP_SAY_RAD_S = 0.5  # twin: its operator says the word once the fastest arm joint passes this (the swing has begun)
+STOP_MOVING_RAD_S = 0.2  # 12-17 (pp9): the fastest arm joint over this at the stop word = it came mid-swing
 ENDS_STAGE = ("robot_refused", "out_of_reach", "table_clearance", "net_clearance")  # an abort that ends the stage
 
 
@@ -1468,8 +1577,8 @@ def _verdict(mode: str, rec, rig) -> "dict | None":
 
 
 def _arm_on_ready(rally, vb, rig, trig) -> None:
-    """Shadow: launch the VirtualBall's next feed the first time the rally enters READY (then unhook); with `trig`
-    (twin), also say the stop word STOP_TRIGGER_AFTER_SERVE_S after the feed leaves (mid-stroke)."""
+    """Shadow: launch the VirtualBall's next feed the first time the rally enters READY (then unhook); `trig` (twin,
+    the stop-word point): called then too (it arms the watch that says the word once the arm swings)."""
     from roplay.rally.routine import RallyPhase
 
     set0 = rally._set
@@ -1479,11 +1588,15 @@ def _arm_on_ready(rally, vb, rig, trig) -> None:
         if phase == RallyPhase.READY:
             rally._set = set0
             vb.arm(rig.now())
-            if trig is not None:
-                t_trig = vb.truth[-1]["t0"] + STOP_TRIGGER_AFTER_SERVE_S
-                rig.timers.append((t_trig, lambda: (rally.reflex.heard("stop"), trig.update(t=rig.now()))))
+            if trig is not None:  # (twin) the stop-word point: watch for the swing from the feed on
+                trig()
 
     rally._set = _set
+
+    def unhook():
+        if rally._set is _set:
+            rally._set = set0
+    return unhook
 
 
 def _settle_time(plog_npz, t_trig: float) -> "float | None":
@@ -1495,6 +1608,73 @@ def _settle_time(plog_npz, t_trig: float) -> "float | None":
     v = np.abs(np.diff(m, axis=0)) / np.maximum(np.diff(t), 1e-6)[:, None]
     moving = np.flatnonzero((v.max(axis=1) > SETTLED_RAD_S) & (t[1:] >= t_trig))
     return float(t[1:][moving[-1]] - t_trig) if moving.size else 0.0
+
+
+def stop_ok(stop_row) -> bool:
+    """The stop-word point tested something: the word was heard while the arm moved (> STOP_MOVING_RAD_S)."""
+    return stop_row is not None and stop_row.get("abort") == "voice_stop_word" and \
+        (stop_row.get("arm_rad_s_at_word") or 0.0) > STOP_MOVING_RAD_S
+
+
+def _speed_at(plog_npz, t_trig: float, win_s: float = 0.05) -> "float | None":
+    """The fastest measured arm joint (rad/s) within win_s before t_trig (a logged point); None without samples there.
+    12-17 (pp9): the shadow's stop line passed with the arm already still (a feed it didn't swing at: settle 0.0 s) --
+    the word must come while the arm moves for the line to say anything."""
+    z = np.load(plog_npz)
+    t, m = z["t"], z["meas"]
+    if len(t) < 3:
+        return None
+    v = np.abs(np.diff(m, axis=0)) / np.maximum(np.diff(t), 1e-6)[:, None]
+    sel = (t[1:] >= t_trig - win_s) & (t[1:] <= t_trig)
+    return round(float(v[sel].max()), 3) if sel.any() else None
+
+
+def twin_hand_feeds(a, tw, rally) -> dict:
+    """returns / rally --twin --twin-feed hand (12-17 pp9, the default): the twin's feeder as the morning's -- behind
+    the far end line, a gentle hand feed (--twin-feed-speeds at the bat) aimed around the ready blade (the robot's
+    forehand window where it stands), as the shadow's feeds. "table": the scorecard twin's (across the centre line,
+    5-6.5 m/s)."""
+    from roplay.rally.sim_launcher import aim
+
+    p, _ = rally.kin.fk(rally._q_rally_ready)
+    b = rally.table.to_table(p)
+    lo, hi = (float(v) for v in a.twin_feed_speeds.split(","))
+    dx = tuple(float(v) for v in a.shadow_dx.split(","))
+    z = float(b[2]) if a.shadow_z is None else a.shadow_z
+    rng = tw.rng
+
+    def target():
+        return np.array([b[0] + rng.uniform(*dx), b[1] + rng.uniform(-a.shadow_spread, a.shadow_spread), z])
+
+    shot0 = tw.human.shot_at
+
+    def shot_at(t, start=None):  # (a person's re-hit in a rally comes from where they met the return: theirs)
+        if start is not None:
+            return shot0(t, start=start)
+        return aim(t, rng, (lo, hi), prm=tw.human.prm) or shot0(t)
+
+    tw._rally_target = target
+    tw.human.shot_at = shot_at
+    return {"aim_xy": [round(float(b[0]), 3), round(float(b[1]), 3)], "dx": list(dx), "spread": a.shadow_spread,
+            "z": round(z, 3), "speeds": [lo, hi]}
+
+
+def shadow_feeds(a, rally):
+    """The shadow's software feeds (12-17 pp9). "ready" (default): around the ready blade -- the middle of what the arm
+    reaches from its ready pose, where the robot stands -- at --shadow-speeds; "table" (the 12-14 feeds): across the
+    table's centre line at the gentle 5-6.5 m/s, wherever the robot stands (twin, the 12-17 spot, y 0.30: 1/10 swung
+    at cap 1.0, 'no contact point in reach')."""
+    from roplay.rally.point_log import VirtualBall
+
+    rng = np.random.default_rng(a.seed)
+    if a.shadow_aim == "table":
+        return VirtualBall(rng, prm=rally.ball_prm)
+    p, _ = rally.kin.fk(rally._q_rally_ready)
+    b = rally.table.to_table(p)
+    lo, hi = (float(v) for v in a.shadow_speeds.split(","))
+    return VirtualBall(rng, spread=a.shadow_spread, prm=rally.ball_prm, aim_xy=(float(b[0]), float(b[1])),
+                       aim_dx=tuple(float(v) for v in a.shadow_dx.split(",")), aim_z=float(b[2]) if a.shadow_z is None
+                       else a.shadow_z, speeds=(lo, hi))
 
 
 def twin_prestance_table(seed: int):
@@ -1532,7 +1712,13 @@ def cmd_play(a) -> int:
                           f"feeder behind the far end line, paddle in the sleeve. Start?", a.yes) == "q":
         return 1
     posture, table = None, None
-    if a.twin and not a.twin_no_stance:  # the twin starts in the stance (as after `stance`), its table fitted before it
+    if a.twin and twin_rehearsal(a) and session_path(a.session) is not None:
+        # 12-17 pp9: placed like the robot, the twin reads the setup's session as the robot does, in its stance
+        from roplay.rally.table_setup import session_table
+
+        sp = session_path(a.session)
+        posture, table = (None if a.twin_no_stance else stance_target(prof, sp)), session_table(sp)
+    elif a.twin and not a.twin_no_stance:  # the twin starts in the stance (as after `stance`), its table fitted before it
         posture, table = stance_target(prof, None), twin_prestance_table(a.seed)
     elif not a.twin:  # the robot: the setup's table (calibrated before the stance, checked by `stance`)
         sp = session_path(a.session)
@@ -1567,12 +1753,21 @@ def cmd_play(a) -> int:
             sense.stop()
             return report(d, lines, {})
     try:
+        t_lib = time.perf_counter()
         cfg = P.configure_returns(rally, Path(a.ready) if a.ready else P.READY_FILE, a.ball_params)
+        cfg["configure_s"] = round(time.perf_counter() - t_lib, 1)  # (the swing library's build or load inside)
     except ValueError as e:
         sense.stop()
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    if getattr(a, "build_only", False):  # 12-17 (pp9): the swing library only (built or loaded above); nothing moves
+        sense.stop()
+        lib = getattr(rally, "swing_lib", None)
+        lines["swing_library"] = line({"configure_s": cfg.get("configure_s"), "poses": int(lib.ok.sum()) if lib is not None else 0},
+                                      "a library for this table, ready pose and body (cached for the play stages)",
+                                      lib is not None and bool(lib.ok.any()))
+        return report(d, lines, cfg)
     # 12-14: without numba the ball flight falls back to numpy and plans run ~3x slower (Mac: p50 55 -> 192 ms), far
     # over any plan budget; fail loudly here, before a single swing, instead of as a run of late plans
     jit_ok = cfg.get("jit_warm_s") is not None
@@ -1611,19 +1806,34 @@ def cmd_play(a) -> int:
     cfg["acc"] = a.acc
     vb = None
     if mode == "shadow":
-        vb = VirtualBall(np.random.default_rng(a.seed), prm=rally.ball_prm)
+        vb = shadow_feeds(a, rally)
+        cfg["shadow_feeds"] = {"aim": a.shadow_aim, "aim_xy": None if vb.aim_xy is None else [round(v, 3) for v in vb.aim_xy],
+                               "dx": list(vb.aim_dx), "spread": vb.spread, "z": vb.aim_z, "speeds": vb.speeds}
         rally.tracker = vb
     if rig.twin_mode:
         rig.tw.rally_mode, rig.tw.rally_spread = mode != "shadow", P.TWIN_SPREAD_M
+        if mode != "shadow" and a.twin_feed == "hand":
+            cfg["twin_feed"] = twin_hand_feeds(a, rig.tw, rally)
     else:
         stdin().rally = rally  # a typed `stop` holds the arm
     plog = PointLog(rally, rig.arm, rally.tracker, d)
     tick0, tick_ms = rally.on_tick, []
 
+    stop_watch: dict = {}  # twin, the stop-word point: say the word once the arm really moves (12-17 pp9)
+
     def tick(now):
         tick0(now)
         t = time.perf_counter()
-        plog.tick(now, dict(zip(rally.names, rig.arm.joint_positions(rally.names))))
+        qm = dict(zip(rally.names, rig.arm.joint_positions(rally.names)))
+        plog.tick(now, qm)
+        if stop_watch.get("armed") and stop_watch.get("prev") is not None and now > stop_watch["prev"][0]:
+            t0, q0 = stop_watch["prev"]
+            speed = max(abs(qm[j] - q0[j]) for j in qm) / (now - t0)
+            if speed > STOP_SAY_RAD_S:
+                stop_watch["armed"] = False
+                rally.reflex.heard("stop")
+                stop_watch["trig"].update(t=now)
+        stop_watch["prev"] = (now, qm)
         tick_ms.append((time.perf_counter() - t) * 1e3)
 
     rally.on_tick = tick
@@ -1638,31 +1848,47 @@ def cmd_play(a) -> int:
     n = a.points if a.points else {"shadow": 10, "returns": RETURNS_FEEDS, "rally": 10}[mode]
     try:
         with span:
-            for k in range(n):
-                last = k == n - 1 and mode == "shadow"
+            k = 0
+            while k < n + (STOP_RETRIES if mode == "shadow" else 0):
+                # 12-17 (pp9): the stop-word point is the last one; one with no swing at the word tests nothing, so
+                # (shadow) up to STOP_RETRIES more feeds until the word lands on a moving arm
+                last = k >= n - 1 and mode == "shadow"
+                if k >= n and (mode != "shadow" or stop_ok(stop_row)):
+                    break
                 msg = {"shadow": "the arm swings at a ball that exists only in software (nothing to feed)"
-                                 + (" -- STOP WORD: type `stop` + Enter while it swings" if last else ""),
+                                 + (" -- STOP WORD: type `stop` + Enter as soon as the arm starts its swing" if last else ""),
                        "returns": "feed one gentle ball to the robot's forehand (it returns it, then holds)",
                        "rally": "start a rally: feed gently, then keep hitting its returns back gently"}[mode]
-                if ask(f"{mode.upper()} {k + 1}/{n}: {msg}", a.yes) == "q":
+                k += 1
+                if ask(f"{mode.upper()} {k}/{n}{' (stop-word retry)' if k > n else ''}: {msg}", a.yes) == "q":
                     break
                 loop_rt.sweep()  # (threads / children started since: off the control core)
-                trig = {}
+                trig, unhook, fed0 = {}, None, len(vb.truth) if vb is not None else 0
                 if vb is not None:  # the software feed leaves once the rally holds the ready pose (the READY phase)
-                    _arm_on_ready(rally, vb, rig, trig if (last and rig.twin_mode) else None)
+                    arm_watch = (lambda: stop_watch.update(armed=True, prev=None, trig=trig)) if (last and rig.twin_mode) else None
+                    unhook = _arm_on_ready(rally, vb, rig, arm_watch)  # the twin's operator: the word once the arm swings
                 if not rig.twin_mode:
                     stdin().stop_t = None
-                rec = rp.play_rally(rally, lim, max_hits=1 if mode != "rally" else a.max_hits)
+                try:
+                    rec = rp.play_rally(rally, lim, max_hits=1 if mode != "rally" else a.max_hits)
+                finally:
+                    stop_watch["armed"] = False
+                    if unhook is not None:
+                        unhook()  # 12-17 (pp9): a point that never reached READY leaves no hook for the next one
                 verdict = _verdict(mode, rec, rig)
-                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": vb.truth[-1] if vb else None})
-                row = {"point": k, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
+                # 12-17 (pp9): a point ended before READY (a stop word, a person, a refusal) fed nothing: was an IndexError
+                # that ended the whole stage (fake-Thor robot branch, shadow point 1)
+                fed = vb.truth[-1] if vb is not None and len(vb.truth) > fed0 else None
+                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed})
+                row = {"point": k - 1, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
                        "notes": rec.notes[:160], "verdict": verdict, "log": stem.name}
                 rows.append(row)
                 print(f"  -> {rec.outcome} {rec.abort_reason if rec.outcome == 'aborted' else ''} hits {rec.rally_hits} {rec.notes[:100]}")
                 if last:
                     t_trig = trig.get("t") if rig.twin_mode else stdin().stop_t
                     st = None if t_trig is None else _settle_time(stem.with_suffix(".npz"), t_trig)
-                    stop_row = {"outcome": rec.outcome, "abort": rec.abort_reason, "settle_s": st}
+                    sp_w = None if t_trig is None else _speed_at(stem.with_suffix(".npz"), t_trig)
+                    stop_row = {"outcome": rec.outcome, "abort": rec.abort_reason, "settle_s": st, "arm_rad_s_at_word": sp_w}
                 trip = getattr(getattr(rig.arm, "guard", None), "trip", None)
                 if trip is not None:
                     ended = f"vendor contact trip: {trip.get('why')}"
@@ -1682,8 +1908,11 @@ def cmd_play(a) -> int:
     except KeyboardInterrupt:
         print("  quit by the operator")
     except Exception as e:  # noqa: BLE001 -- MotionStopped (STOP), SafetyViolation / ContactTrip: the arm holds
+        import traceback
+
         ended = f"{type(e).__name__}: {e}"
-        print(f"  ended: {ended}")
+        cfg["ended_trace"] = traceback.format_exc(limit=12)  # 12-17 (pp9): where, not only what (the summary keeps it)
+        print(f"  ended: {ended}\n{cfg['ended_trace']}")
     finally:
         sense.stop()
         if src is not None:
@@ -1704,10 +1933,10 @@ def cmd_play(a) -> int:
     if mode == "shadow":
         lines["shadow_swings"] = line(f"{len(swung)}/{len(rows)}", f">= {PLAY_PASS['shadow_swings']} strokes swung",
                                       len(swung) >= PLAY_PASS["shadow_swings"])
-        ok = stop_row is not None and stop_row["abort"] == "voice_stop_word" and stop_row["settle_s"] is not None \
-            and stop_row["settle_s"] <= prof.speed_caps.stop_pass_s
-        lines["stop: word mid-swing"] = line(stop_row, f"stopped, arm holding <= {prof.speed_caps.stop_pass_s} s after "
-                                             "the word (the stop test's bar)", ok)
+        ok = stop_ok(stop_row) and stop_row["settle_s"] is not None and stop_row["settle_s"] <= prof.speed_caps.stop_pass_s
+        lines["stop: word mid-swing"] = line(stop_row, f"the arm moving (> {STOP_MOVING_RAD_S} rad/s) at the word, then "
+                                             f"stopped and holding <= {prof.speed_caps.stop_pass_s} s after it (the stop "
+                                             "test's bar; a still arm tests nothing: run the stage again)", ok)
     if rig.twin_mode and mode != "shadow":
         from roplay.rally.metrics import ball_rows
 
@@ -1872,7 +2101,13 @@ def cmd_take(a) -> int:
 
     from roplay.robot.interface import Interrupted
 
-    d, rig, rally, ws, _, lines, clear = build_motion_rig(a, "take" if not a.release else "take_release", with_ball=False)
+    posture = None
+    if twin_rehearsal(a):  # 12-17 pp9: the twin in the stance, as the robot is after `stance` (the morning's order)
+        from roplay.embodiment.profile import load_profile
+
+        posture = stance_target(load_profile("agibot_g2_omnipicker"), session_path(a.session))
+    d, rig, rally, ws, _, lines, clear = build_motion_rig(a, "take" if not a.release else "take_release", with_ball=False,
+                                                          twin_posture=posture)
     if rally is None:
         return report(d, lines, {})
     watch, sense = ws
@@ -2078,6 +2313,16 @@ def cmd_points(a) -> int:
     return 0
 
 
+def add_twin_place(p) -> None:
+    """12-17 pp9: the morning rehearsal's placement for the stages after `setup` (default: each stage's venue stand)."""
+    p.add_argument("--twin-standoff", type=float, default=None, help="--twin: where the twin robot was wheeled (m behind "
+                   "the end line), as `setup --twin-standoff`; given, the twin reads --session as the robot does")
+    p.add_argument("--twin-y", type=float, default=0.30, help="--twin (with --twin-standoff): m left of the centre line")
+    p.add_argument("--twin-yaw-deg", type=float, default=0.0, help="--twin (with --twin-standoff): turned (deg, + = left)")
+    p.add_argument("--twin-body", choices=["twin", "real"], default="twin", help="--twin: start in the twin's default "
+                   "posture or the real robot's pre-stance body (REAL_BODY_1217)")
+
+
 def _twin_place_args(p) -> None:
     p.add_argument("--twin-standoff", type=float, default=0.95, help="--twin: where the twin robot was wheeled (m behind the end line)")
     p.add_argument("--twin-y", type=float, default=0.05, help="--twin: m left of the centre line")
@@ -2087,6 +2332,8 @@ def _twin_place_args(p) -> None:
                    "gives 12-17 robot 1's signature: near end ~0.5 cm, tilt ~1 deg, corner mean 2-3 cm between head poses")
     p.add_argument("--twin-head-bias-joint", choices=["roll", "pitch", "yaw"], default="roll",
                    help="--twin: the head joint --twin-head-bias-deg is on")
+    p.add_argument("--twin-body", choices=["twin", "real"], default="twin", help="--twin: the twin's default "
+                   "posture or the real robot's pre-stance body (REAL_BODY_1217)")
 
 
 def main(argv=None) -> int:
@@ -2139,6 +2386,20 @@ def main(argv=None) -> int:
                        help="required: the vendor's contact detection must read on at MEDIUM+; watch: only the trip watch "
                             "(as picks) -- the user's call after an R3 false trip")
         p.add_argument("--seed", type=int, default=2, help="twin seed / the shadow's software feeds")
+        p.add_argument("--twin-feed", choices=["hand", "table"], default="hand", help="--twin returns / rally: the "
+                       "feeder as the morning's (gentle hand feeds around the ready blade, from behind the far end line) "
+                       "or the scorecard twin's (across the centre line)")
+        p.add_argument("--twin-feed-speeds", default=TWIN_FEED_SPEEDS, help="--twin-feed hand: m/s at the bat (lo,hi)")
+        p.add_argument("--build-only", action="store_true", help="build (or load) the swing library for this session's "
+                       "table and the body it stands in now, then stop: nothing moves (run it right after `stance`)")
+        p.add_argument("--shadow-aim", choices=["ready", "table"], default="ready", help="shadow: feeds around the ready "
+                       "blade (what the arm reaches where it stands) or across the table's centre line (12-14)")
+        p.add_argument("--shadow-speeds", default=SHADOW_SPEEDS, help="shadow --shadow-aim ready: feed speed range m/s")
+        p.add_argument("--shadow-dx", default=SHADOW_DX, help="shadow --shadow-aim ready: m along the table from the ready "
+                       "blade the feed passes at its height (lo,hi)")
+        p.add_argument("--shadow-spread", type=float, default=SHADOW_SPREAD, help="shadow --shadow-aim ready: +- m across")
+        p.add_argument("--shadow-z", type=float, default=None, help="shadow --shadow-aim ready: height over the top the "
+                       "feed passes at (default: the ready blade's)")
         p.add_argument("--twin-link", type=float, default=None, help="--twin: the link limit (m/s) to emulate "
                        "(default: the profile's operator_link_speed_m_s, as the robot)")
         p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
@@ -2160,6 +2421,7 @@ def main(argv=None) -> int:
         p.add_argument("--residual-scope", choices=["final", "accepted", "all"], default="final", help="with --residual: once per "
                        "plan on the planner's accepted plan (final, the cheapest), on every stroke it built (accepted) or on "
                        "every build try (all)")
+        add_twin_place(p)
         p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
         p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps")
     p = sub.add_parser("budget")  # 12-16: the CPU budget, everything at once (no motion)
@@ -2198,6 +2460,7 @@ def main(argv=None) -> int:
     p.add_argument("--twin-mount-err", action="store_true", help="--twin: the wrist camera off its mount (1 mm / 0.5 deg sigma)")
     p.add_argument("--twin-slip-deg", type=float, default=0.0, help="--twin: the paddle turns this much in the fingers during the wiggle")
     p.add_argument("--seed", type=int, default=2)
+    add_twin_place(p)
     p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
     p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps (the close and open confirms still ask)")
     p = sub.add_parser("points")
