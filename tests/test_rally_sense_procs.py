@@ -68,8 +68,85 @@ def test_the_watch_process_reports_people_and_fails_closed_when_it_dies_or_hangs
         wp.child.proc.kill()
         wp.child.proc.join(2)
         pts = wp.points(now())
-        assert len(pts) == 1 and pts[0].name == "watch process dead"
+        assert len(pts) == 1 and pts[0].name == "watch process dead (head_depth)"
         assert all(not np.isfinite(s) for s, _ in wp.latest.values())
+    finally:
+        wp.stop()
+
+
+def test_each_source_has_its_own_process():
+    """12-16 robot budget: one process per source, so no source's update waits behind another's."""
+    assert SP.watch_groups(["head_depth", "lidar_front", "lidar_rear"]) == [["head_depth"], ["lidar_front"],
+                                                                         ["lidar_rear"]]
+    with pytest.raises(ValueError):
+        SP.WatchProc({"sources": ["head_depth", "lidar_front"], "groups": [["head_depth"]],
+                      "table": (np.eye(3).tolist(), [0, 0, 0])}, np.zeros(3), _now())
+
+
+@pytest.mark.parametrize("victim", ["head_depth", "lidar_front"])
+def test_a_dead_or_hung_source_process_is_a_stop(tmp_path, victim):
+    """Any one source's process dead = a stop at once; hung (alive, silent) = a stop once its heartbeat is older than
+    its own source's keep (head depth: 0.16 s, not the loosest), while the other processes run on."""
+    wp, now, _ = _watch(tmp_path, keep_s={"head_depth": 0.16, "lidar_front": 0.35, "lidar_rear": 0.35})
+    try:
+        kid = next(k for k in wp.kids if k.sources == [victim])
+        assert len(wp.kids) == 3 and len({k.child.proc.pid for k in wp.kids}) == 3
+        assert _wait(lambda: wp.points(now()) == [])
+        os.kill(kid.child.proc.pid, signal.SIGSTOP)
+        time.sleep(wp.keep[victim] + 0.1)
+        pts = wp.points(now())
+        assert len(pts) == 1 and np.allclose(pts[0].pos_table_m, wp.shoulder), pts
+        assert victim in pts[0].name and (pts[0].name.startswith("watch process silent")
+                                          or pts[0].name == f"no {victim}"), pts
+        os.kill(kid.child.proc.pid, signal.SIGCONT)
+        assert _wait(lambda: wp.points(now()) == [])
+        kid.child.proc.kill()
+        kid.child.proc.join(2)
+        pts = wp.points(now())
+        assert len(pts) == 1 and pts[0].name == f"watch process dead ({victim})"
+        assert all(not np.isfinite(s) for s, _ in wp.latest.values())
+        others = [k for k in wp.kids if k is not kid]
+        assert all(k.child.alive() for k in others)
+    finally:
+        wp.stop()
+
+
+def slow_lidar_sensors(now, sources=None, lidar_sleep_s=0.25, **kw):
+    """Synthetic sensors whose LiDAR read takes lidar_sleep_s (a LiDAR process starved or slow)."""
+    s = SP.SyntheticSensors(now, **kw)
+    real = s.lidar
+
+    def lidar(name):
+        r = real(name)
+        time.sleep(lidar_sleep_s)  # the sweep is held this long before the watch gets it (its stamp keeps its age)
+        return r
+    s.lidar = lidar
+    return s
+
+
+def test_a_slow_lidar_process_does_not_age_head_depth(tmp_path):
+    """Per-source ages are independent: a LiDAR process that takes 0.25 s a sweep (in one process it held head depth
+    back by as much) leaves head depth as fresh as its own frames (synthetic age 0.02 s + one 33 ms frame)."""
+    from roplay.rally.robot_rig import paddle_geometry
+
+    table = _table()
+    _, _, gate = paddle_geometry({}, table)
+    wp = SP.WatchProc({"sensors": "test_rally_sense_procs:slow_lidar_sensors",
+                       "table": (table.R.tolist(), table.t.tolist()), "keep_s": None,
+                       "sources": ["head_depth", "lidar_front"]}, gate.shoulder_table, _now())
+    wp.start(timeout=120)
+    try:
+        time.sleep(2.0)
+        wp.reset_stats()
+        t_end = time.monotonic() + 2.0
+        while time.monotonic() < t_end:  # read as the control loop does (every tick): age = stamp -> received here
+            wp.step()
+            time.sleep(0.01)
+        age = wp.age
+        hd, lf = np.array(age["head_depth"]), np.array(age["lidar_front"])
+        assert len(hd) > 30 and len(lf) >= 4
+        assert np.percentile(hd, 90) < 0.02 + 1 / 30 + 0.05, np.percentile(hd, 90)
+        assert np.percentile(lf, 50) > 0.2  # the LiDAR's own slowness stays its own
     finally:
         wp.stop()
 
@@ -128,7 +205,8 @@ def test_a_person_during_the_capture_refuses_the_mask_and_stays_seen_through_the
         got = min(float(np.linalg.norm(p.pos_table_m - wp.shoulder)) for p in pts)
         assert got < raw - 0.8 * PERSON_SPEED_M_S * age  # each point paid for its age (>= the synthetic age)
         assert _wait(lambda: np.isfinite(wp.record.gap_s()))
-        assert set(wp.age) == {"head_depth", "lidar_front", "lidar_rear"}
+        # each source's process sends its first update on its own time after READY (until then: "no <source>", a stop)
+        assert _wait(lambda: set(wp.age) == {"head_depth", "lidar_front", "lidar_rear"}), (wp.age.keys(), wp.errors)
     finally:
         wp.stop()
 

@@ -6,7 +6,8 @@ tracker p90 48-54 ms against a 25 ms bar, 24.4-24.7 pairs/s against 25. We have 
 perfguard), ~0.9 of one taken by vendor work. Each sensor now runs in its own process (no GIL shared with the control
 loop or each other); only small results cross:
 
-- the watch: per source update, the source's stamp and its nearest MAX_POINTS person points (table frame) -- the
+- the watch (12-16 pp7: one process per source, `watch_groups`, so head depth never waits behind a LiDAR sweep):
+  per source update, the source's stamp and its nearest MAX_POINTS person points (table frame) -- the
   arm gate's rule (`SafetyGate.person`: any point inside the reach) and the speed watch (the nearest point) only need
   the nearest ones; ~220 bytes a record;
 - the tracker: per stereo pair, the stamp, the processing time and the observation (position, covariance) or none;
@@ -142,17 +143,19 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
         from roplay.rally.geometry import TableFrame
         from roplay.rally.robot_rig import SenseLoop, blade_from, capture_scene_mask, paddle_at, paddle_geometry
 
-        sensors = _resolve(spec["sensors"])(now=w.now, **spec.get("sensors_kw", {}))
+        srcs = tuple(spec["sources"])  # this child's sources (WatchProc: one source per child by default)
+        sensors = _resolve(spec["sensors"])(now=w.now, sources=srcs, **spec.get("sensors_kw", {}))
         if spec.get("max_hz"):
             sensors = Throttled(sensors, float(spec["max_hz"]))
         table = TableFrame(np.asarray(spec["table"][0], float), np.asarray(spec["table"][1], float))
         joints = sensors.joints()
         _, kin, gate = paddle_geometry(joints, table)
-        watch = _resolve(spec["watch"])(gate.shoulder_table, table, spec.get("keep_s"), tuple(spec["sources"]))
+        watch = _resolve(spec["watch"])(gate.shoulder_table, table, spec.get("keep_s"), srcs)
         # now=w.now: the joints are recorded with their robot-clock times, so each frame is placed with the joints at
         # its capture and a LiDAR scan with the joints across its span (joints_window; watch_timing rule 3)
         sense = SenseLoop(sensors, watch, blade_from(kin, table, sensors.joints), lidars=tuple(
-            s for s in spec["sources"] if s != "head_depth"), paddle_at=paddle_at(kin, table), now=w.now)
+            s for s in srcs if s != "head_depth"), paddle_at=paddle_at(kin, table), now=w.now,
+            head="head_depth" in srcs)
         if spec.get("capture_s") is not None:  # the empty-scene step (roplay.rally.scene_mask), once, before READY:
             # the mask lives where the frames are; refused -> no mask (the still clutter then reads as a person)
             ok, why = capture_scene_mask(sensors, watch, paddle_at(kin, table), w.now, time.sleep,
@@ -161,7 +164,8 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
     except BaseException as e:  # noqa: BLE001 -- reported; the parent then reads the watch as dead (= stop)
         w.error(f"start: {type(e).__name__}: {e}")
         return
-    names = list(spec["sources"])
+    names = list(srcs)
+    index = list(spec.get("index", range(len(names))))  # each source's index in the parent's list
     w.send(HDR, K_READY, w.now(), 0.0)
     sent: Dict[str, float] = {}
     last_hb = 0.0
@@ -184,7 +188,7 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
             flat = np.zeros(3 * MAX_POINTS, np.float32)
             flat[:pos.size] = pos.ravel()
             ms = watch.proc_ms[-1] if watch.proc_ms else 0.0
-            w.send(WATCH_REC, K_WATCH, float(stamp), float(ms), i, len(pos), *flat)
+            w.send(WATCH_REC, K_WATCH, float(stamp), float(ms), index[i], len(pos), *flat)
         if len(watch.proc_ms) > 2 * _RING:
             del watch.proc_ms[:_RING]
         now = w.now()
@@ -334,19 +338,46 @@ class _Child:
             self.proc.join(timeout=1.0)
 
 
+def watch_groups(sources: List[str]) -> List[List[str]]:
+    """The watch's sources split over processes: one source per process (12-16 robot budget). In one process the
+    sources queued behind each other: a head depth update (p50 27 / p90 46-51 ms on the Thor) waited behind both
+    LiDARs' (each ~the same), so head depth aged past its 0.16 s keep on 12-14 % of control ticks while the process sat
+    at 96 % of one core (30 + 2 x 10 frames/s x ~27 ms = 1.35 cores of work offered). Alone, each source's age is its own
+    latency + at most one of its own updates; we have 8 cores (user.slice 3-7,11-13). `spec["groups"]` overrides."""
+    return [[s] for s in sources]
+
+
+class _WatchChild:
+    """One watch process (its sources, its heartbeat) and what the parent has heard from it."""
+
+    def __init__(self, child: _Child, sources: List[str], keep: Dict[str, float]):
+        self.child, self.sources = child, sources
+        self.keep_s = max(keep[k] for k in sources)  # its heartbeat limit: its loosest source's keep
+        self.last_heart = -np.inf
+        self.scene_mask: Optional[Tuple[bool, str]] = None
+        self.loop_ms: List[float] = []
+
+    @property
+    def name(self) -> str:
+        return "+".join(self.sources)
+
+
 class WatchProc:
-    """The person watch in its own process, read through PersonWatch's interface (`points(now)`, `latest`,
-    `shoulder`, `keep_s`, `proc_ms`) and SenseLoop's (`start`, `stop`, `step`, `errors`), so the rally, the gate's
-    speed watch and the stage scripts use it unchanged. Points cross as the nearest MAX_POINTS per source update.
+    """The person watch in its own processes (one per source group, `watch_groups`), read through PersonWatch's
+    interface (`points(now)`, `latest`, `shoulder`, `keep_s`, `proc_ms`) and SenseLoop's (`start`, `stop`, `step`,
+    `errors`), so the rally, the gate's speed watch and the stage scripts use it unchanged. Points cross as the nearest
+    MAX_POINTS per source update; each child has its own sensor handle and processes only each source's newest frame.
 
-    spec: sensors ("module:function", called in the child as f(now=..., **sensors_kw) -> GdkSensors-like), table
-    (R, t), sources, keep_s (None: each source's own, watch_timing; a number or {source: s} as PersonWatch takes);
-    watch ("module:function" building the PersonWatch: default `make_watch`); capture_s (optional: the child learns
-    the empty-scene mask for this long before it is ready; `scene_mask` then holds (ok, why)).
+    spec: sensors ("module:function", called in each child as f(now=..., sources=(its sources), **sensors_kw) ->
+    GdkSensors-like), table (R, t), sources, keep_s (None: each source's own, watch_timing; a number or {source: s} as
+    PersonWatch takes); watch ("module:function" building the PersonWatch: default `make_watch`); capture_s (optional:
+    each child learns its sources' empty-scene mask for this long before it is ready; `scene_mask` then holds (ok, why),
+    ok only if every child's was); groups (optional: [[source, ...], ...], default one source per process).
 
-    The age rules are PersonWatch's own, applied here on the sensor stamps that crossed: a source older than its keep
-    = a stop, and every point is pulled toward the shoulder by v_h x its age (watch_timing rules 1-2). `age` (per
-    source, stamp -> received here) and `record.gap_s()` (the child's joint record) feed the watch_age lines."""
+    Fail closed, per child: any child dead, or silent longer than its sources' loosest keep = a point at the shoulder
+    (no motion), on top of PersonWatch's own age rules on the sensor stamps that crossed (a source older than its keep
+    = a stop; every point pulled toward the shoulder by v_h x its age: watch_timing rules 1-2). `age` (per source,
+    stamp -> received here) and `record.gap_s()` (the children's joint records) feed the watch_age lines."""
 
     def __init__(self, spec: Dict[str, Any], shoulder: np.ndarray, now: Callable[[], float]):
         from roplay.rally.geometry import TableFrame
@@ -356,66 +387,103 @@ class WatchProc:
         spec.setdefault("watch", "roplay.rally.sense_procs:make_watch")
         self.spec, self.shoulder, self.now = spec, np.asarray(shoulder, float), now
         self.sources = list(spec["sources"])
+        self.groups = [list(g) for g in (spec.get("groups") or watch_groups(self.sources))]
+        flat = [k for g in self.groups for k in g]
+        if sorted(flat) != sorted(self.sources):
+            raise ValueError(f"watch groups {self.groups} must hold each of {self.sources} once")
         table = TableFrame(np.asarray(spec["table"][0], float), np.asarray(spec["table"][1], float))
         self._rule = PersonWatch(self.shoulder, table, keep_s=spec.get("keep_s"), sources=tuple(self.sources))
-        self.keep, self.keep_s = self._rule.keep, self._rule.keep_s  # per source; keep_s the loosest (heartbeat)
+        self.keep, self.keep_s = self._rule.keep, self._rule.keep_s  # per source; keep_s the loosest
         self._latest: Dict[str, Tuple[float, List[PersonPoint]]] = {k: (-np.inf, []) for k in self.sources}
         self._age: Dict[str, List[float]] = {}
+        self._ms_by: Dict[str, List[float]] = {}
         self._record = _JointGap()
-        self.scene_mask: Optional[Tuple[bool, str]] = None
         self.proc_ms: List[float] = []
-        self.loop_ms: List[float] = []  # the child's loop turn (heartbeats)
-        self.last_heart = -np.inf
         self.nearest: List[Tuple[float, float]] = []
-        self.child: Optional[_Child] = None
+        self.kids: List[_WatchChild] = []
         self.dead_reads = 0
 
     # SenseLoop's interface
     def start(self, timeout: float = START_TIMEOUT_S) -> "WatchProc":
-        self.child = _Child(_watch_main, self.spec, self.now, "rally-watch")
-        self.child.wait_ready(timeout, self.step)
-        self.last_heart = self.now()
+        keep_spec = self.spec.get("keep_s")
+        for g in self.groups:  # all spawned first: they build their self filters side by side
+            sub = dict(self.spec, sources=g, index=[self.sources.index(k) for k in g],
+                       keep_s=({k: self.keep[k] for k in g} if isinstance(keep_spec, dict) else keep_spec))
+            self.kids.append(_WatchChild(_Child(_watch_main, sub, self.now, f"rally-watch-{'+'.join(g)}"), g,
+                                         self.keep))
+        try:
+            for k in self.kids:
+                k.child.wait_ready(timeout, self.step)
+        except BaseException:
+            self.stop()
+            raise
+        t = self.now()
+        for k in self.kids:
+            k.last_heart = t
         return self
 
     def stop(self) -> None:
-        if self.child is not None:
+        if self.kids:
             self.step()
-            self.child.stop()
+        for k in self.kids:
+            k.child.stop()
+
+    @property
+    def child(self) -> Optional[_Child]:
+        """The first child (the head depth's by default): kept for callers of the one-process watch."""
+        return self.kids[0].child if self.kids else None
+
+    def pids(self) -> Dict[str, int]:
+        return {f"watch_{k.name}": k.child.proc.pid for k in self.kids}
 
     @property
     def errors(self) -> List[str]:
-        return self.child.errors if self.child else []
+        return [f"{k.name}: {e}" for k in self.kids for e in k.child.errors]
 
     @property
     def handoff_ms(self) -> List[float]:
-        return self.child.handoff_ms if self.child else []
+        return [x for k in self.kids for x in k.child.handoff_ms]
+
+    @property
+    def loop_ms(self) -> List[float]:
+        return [x for k in self.kids for x in k.loop_ms]
+
+    @property
+    def scene_mask(self) -> Optional[Tuple[bool, str]]:
+        """(ok, why) once every child has learned its mask (ok only if all did); None before."""
+        got = [k.scene_mask for k in self.kids]
+        if not got or any(m is None for m in got):
+            return None
+        if len(got) == 1:
+            return got[0]
+        return all(m[0] for m in got), "; ".join(f"{k.name}: {k.scene_mask[1]}" for k in self.kids)
 
     def step(self) -> None:
-        """Read whatever the child sent (the control loop calls this through points / latest)."""
-        if self.child is None:
-            return
-        for kind, rec, t in self.child.records():
-            if kind == K_WATCH:
-                v = WATCH_REC.unpack(rec[:WATCH_REC.size])
-                stamp, ms, i, n = v[2], v[4], v[5], v[6]
-                pos = np.asarray(v[7:7 + 3 * n], float).reshape(n, 3)
-                pts = [PersonPoint(stamp, p, "body") for p in pos]
-                self._latest[self.sources[i]] = (stamp, pts)
-                _push(self.proc_ms, ms)
-                _push(self._age.setdefault(self.sources[i], []), t - stamp)
-                if n:
-                    self.nearest.append((stamp, float(np.min(np.linalg.norm(pos - self.shoulder, axis=1)))))
-                    if len(self.nearest) > 2 * _RING:
-                        del self.nearest[:_RING]
-                self.last_heart = max(self.last_heart, v[3])
-            elif kind == K_HEART:
-                v = HEART_REC.unpack(rec[:HEART_REC.size])
-                self.last_heart = max(self.last_heart, v[3])
-                _push(self.loop_ms, v[4])
-                self._record.note(v[5])
-            elif kind == K_MASK:
-                v = MASK_REC.unpack(rec[:MASK_REC.size])
-                self.scene_mask = (bool(v[5]), v[6].rstrip(b"\0").decode(errors="replace"))
+        """Read whatever the children sent (the control loop calls this through points / latest)."""
+        for kid in self.kids:
+            for kind, rec, t in kid.child.records():
+                if kind == K_WATCH:
+                    v = WATCH_REC.unpack(rec[:WATCH_REC.size])
+                    stamp, ms, i, n = v[2], v[4], v[5], v[6]
+                    src = self.sources[i]
+                    pos = np.asarray(v[7:7 + 3 * n], float).reshape(n, 3)
+                    self._latest[src] = (stamp, [PersonPoint(stamp, p, "body") for p in pos])
+                    _push(self.proc_ms, ms)
+                    _push(self._ms_by.setdefault(src, []), ms)
+                    _push(self._age.setdefault(src, []), t - stamp)
+                    if n:
+                        self.nearest.append((stamp, float(np.min(np.linalg.norm(pos - self.shoulder, axis=1)))))
+                        if len(self.nearest) > 2 * _RING:
+                            del self.nearest[:_RING]
+                    kid.last_heart = max(kid.last_heart, v[3])
+                elif kind == K_HEART:
+                    v = HEART_REC.unpack(rec[:HEART_REC.size])
+                    kid.last_heart = max(kid.last_heart, v[3])
+                    _push(kid.loop_ms, v[4])
+                    self._record.note(v[5])
+                elif kind == K_MASK:
+                    v = MASK_REC.unpack(rec[:MASK_REC.size])
+                    kid.scene_mask = (bool(v[5]), v[6].rstrip(b"\0").decode(errors="replace"))
 
     @property
     def age(self) -> Dict[str, List[float]]:
@@ -425,29 +493,36 @@ class WatchProc:
 
     @property
     def record(self) -> "_JointGap":
-        """SenseLoop.record's counterpart: `gap_s()`, the child's joint record's worst spacing."""
+        """SenseLoop.record's counterpart: `gap_s()`, the children's joint records' worst spacing."""
         self.step()
         return self._record
 
+    @property
+    def last_heart(self) -> float:
+        """The stalest child's last word (robot s): the watch is only as alive as its quietest process."""
+        return min((k.last_heart for k in self.kids), default=-np.inf)
+
     def healthy(self, now: float) -> Optional[str]:
-        """None, or why the watch must read as a stop: the process died, or its heartbeat is older than keep_s."""
-        if self.child is None:
+        """None, or why the watch must read as a stop: a process died, or one's heartbeat is older than its keep."""
+        if not self.kids:
             return "watch process not started"
-        if not self.child.alive():
-            return "watch process dead"
-        if now - self.last_heart > self.keep_s:
-            return f"watch process silent {now - self.last_heart:.2f} s"
+        for k in self.kids:
+            if not k.child.alive():
+                return f"watch process dead ({k.name})"
+            if now - k.last_heart > k.keep_s:
+                return f"watch process silent {now - k.last_heart:.2f} s ({k.name})"
         return None
 
     def reset_stats(self) -> None:
         self.step()
         self.proc_ms.clear()
-        self.loop_ms.clear()
+        self._ms_by.clear()
         self._age.clear()
         self._record = _JointGap()
         self.dead_reads = 0
-        if self.child:
-            self.child.handoff_ms.clear()
+        for k in self.kids:
+            k.loop_ms.clear()
+            k.child.handoff_ms.clear()
 
     # PersonWatch's interface
     @property
@@ -467,9 +542,11 @@ class WatchProc:
         return self._rule.points(now)
 
     def summary(self) -> Dict[str, Any]:
-        return {"pid": self.child.proc.pid if self.child else None, "watch_ms_p50": _pctl(self.proc_ms, 50),
-                "watch_ms_p90": _pctl(self.proc_ms, 90), "loop_ms_p90": _pctl(self.loop_ms, 90),
-                "handoff_ms_p50": _pctl(self.handoff_ms, 50), "handoff_ms_p90": _pctl(self.handoff_ms, 90),
+        ho = self.handoff_ms
+        return {"pid": self.child.proc.pid if self.child else None, "pids": self.pids(),
+                "watch_ms_p50": _pctl(self.proc_ms, 50), "watch_ms_p90": _pctl(self.proc_ms, 90),
+                "watch_ms_by_source": {k: [_pctl(v, 50), _pctl(v, 90)] for k, v in self._ms_by.items()},
+                "loop_ms_p90": _pctl(self.loop_ms, 90), "handoff_ms_p50": _pctl(ho, 50), "handoff_ms_p90": _pctl(ho, 90),
                 "updates": len(self.proc_ms), "errors": self.errors[:5], "dead_reads": self.dead_reads}
 
 
@@ -625,13 +702,15 @@ def _open_gdk():
     return g
 
 
-def gdk_sensors(now: Callable[[], float], lidar: bool = True):
-    """The watch child's robot senses: head depth, both LiDARs, joints (robot_rig.GdkSensors), each frame read
-    only when its stamp changed (FreshSensors)."""
+def gdk_sensors(now: Callable[[], float], lidar: bool = True, sources: Optional[Tuple[str, ...]] = None):
+    """A watch child's robot senses (robot_rig.GdkSensors): joints (with the grippers' readings), and of head depth and
+    the LiDARs only what `sources` names (None: all), each frame read only when its stamp changed (FreshSensors)."""
     from roplay.rally.robot_rig import GdkSensors
 
     g = _open_gdk()
-    return FreshSensors(GdkSensors(g, g.Robot(), now, lidar=lidar))
+    head = sources is None or "head_depth" in sources
+    lid = lidar and (sources is None or any(k != "head_depth" for k in sources))
+    return FreshSensors(GdkSensors(g, g.Robot(), now, lidar=lid, camera=head))
 
 
 def gdk_stereo(tracker, now: Callable[[], float], record_dir: Optional[str] = None):
@@ -663,6 +742,9 @@ class FreshSensors:
         return r
 
     def head_depth(self):
+        if self.s.cam is None:
+            return None
+
         def peek():
             try:
                 im = self.s.cam.get_latest_image(self.s.D, 0.0)
@@ -716,7 +798,8 @@ class ReplaySensors:
     its recorded arrival times, looped: the Mac stand-in for GdkSensors in the watch process. Stamps keep each frame's
     recorded age (arrival - stamp). `secs`: the first this many seconds are held in memory and looped."""
 
-    def __init__(self, run: str, now: Callable[[], float], secs: float = 8.0):
+    def __init__(self, run: str, now: Callable[[], float], secs: float = 8.0,
+                 sources: Optional[Tuple[str, ...]] = None):
         import json
 
         d = Path(run)
@@ -725,6 +808,8 @@ class ReplaySensors:
         self.frames: Dict[str, List[Tuple[float, float, np.ndarray]]] = {}
         t0 = None
         for key, field in (("head_depth", "depth"), ("lidar_front", "points"), ("lidar_rear", "points")):
+            if sources is not None and key not in sources:  # a child serves only its own sources
+                continue
             out = []
             for f in sorted(d.glob(f"{key}_*.npz")):
                 z = np.load(f)
@@ -764,8 +849,9 @@ class ReplaySensors:
         return self._get(name)
 
 
-def replay_sensors(now: Callable[[], float], run: str, secs: float = 6.0):
-    return ReplaySensors(run, now, secs)
+def replay_sensors(now: Callable[[], float], run: str, secs: float = 6.0,
+                   sources: Optional[Tuple[str, ...]] = None):
+    return ReplaySensors(run, now, secs, sources)
 
 
 class ReplayStereo:
@@ -876,7 +962,7 @@ class SyntheticSensors:
         return st, np.zeros((0, 3))
 
 
-def synthetic_sensors(now: Callable[[], float], **kw):
+def synthetic_sensors(now: Callable[[], float], sources=None, **kw):
     return SyntheticSensors(now, **kw)
 
 
