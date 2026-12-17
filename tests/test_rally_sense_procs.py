@@ -332,6 +332,24 @@ def test_the_pipe_handoff_is_atomic_and_fast():
     assert r["p90_ms"] < 5.0  # ~0.07 ms on the Mac (12-16); generous for a loaded test machine
 
 
+PAUSE_S = 3.0  # s the parent doesn't read: a prompt (the pipe alone holds ~1 s of these records: 64 KiB / 326 B at 5 ms)
+
+
+def test_a_parent_that_stops_reading_still_gets_the_newest_records():
+    """12-16 robot: during a stage's prompt the pipe filled, the child's newest records were dropped, and the first read
+    after found only stale ones ("watch process silent" stopped take's glide). The pump keeps the pipe drained."""
+    t0 = time.monotonic()
+    now = lambda: time.monotonic() - t0  # noqa: E731
+    ch = SP._Child(SP._pipe_main, {"n": int(2 * PAUSE_S / 0.005), "gap_s": 0.005}, now, "pipe-pause")
+    try:
+        time.sleep(PAUSE_S)
+        recs = ch.records()
+        newest_sent = max(SP.HDR.unpack(r[:SP.HDR.size])[3] for k, r, _ in recs if k == SP.K_WATCH)
+        assert now() - newest_sent < 0.5, (now(), newest_sent, len(recs))
+    finally:
+        ch.stop()
+
+
 def test_cpu_accounting_helpers():
     from roplay.rally import cpu_budget as CB
 

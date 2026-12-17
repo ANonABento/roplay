@@ -42,6 +42,7 @@ import struct
 import sys
 import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -61,6 +62,13 @@ STATS_S = 0.5  # the tracker child's counters (pairs, unpaired, errors, drops) t
 # stand-in, sensors only: control ticks over 15 ms 47 -> see pp6_compute_REPORT.md
 SENSE_NICE = int(os.environ.get("ROPLAY_SENSE_NICE", "3"))
 _RING = 4096  # stats lists kept (proc_ms, handoff_ms): ~80 s of tracker frames
+# the parent's pump thread drains each child's pipe this often, so a parent busy elsewhere (a prompt, a long step) never
+# lets the pipe fill: a full pipe drops the child's NEWEST records (its non-blocking write) and the first read after it
+# reads only stale ones -- "watch process silent" (12-16 robot: take's glide stopped 15.9 s after its prompt; the
+# sensors stage's watch_age p99 37-44 s and its 0.00 m "person" at the shoulder). The pipe holds 64 KiB / REC_SIZE
+# (>= 128) records: ~2.5 s of a watch child's; a pump every 50 ms keeps it near empty
+PUMP_S = 0.05
+PUMP_KEEP = 4096  # records kept between the parent's reads (the oldest dropped): ~80 s of a watch child's
 
 # records: kind (u8), seq (u32), stamp (robot s), sent (robot s), proc_ms (f32), then per kind
 K_READY, K_ERROR, K_WATCH, K_HEART, K_FRAME, K_STATS, K_MASK = 1, 2, 3, 4, 5, 6, 7
@@ -280,10 +288,27 @@ class _Child:
         self.ready = False
         self.handoff_ms: List[float] = []
         self.eof = False
+        self._q: "deque[Tuple[int, bytes, float]]" = deque(maxlen=PUMP_KEEP)
+        self._lock = threading.Lock()
+        self._pump_stop = threading.Event()
+        threading.Thread(target=self._pump, daemon=True, name=f"{name}-pump").start()
+
+    def _pump(self) -> None:
+        while not self.eof and not self._pump_stop.wait(PUMP_S):
+            with self._lock:
+                self._drain()
 
     def records(self) -> List[Tuple[int, bytes, float]]:
-        """Every whole record waiting: [(kind, record, received robot time)]."""
-        out = []
+        """Every whole record waiting: [(kind, record, received robot time)] -- what the pump kept plus what is in the
+        pipe now (each stamped when it left the pipe)."""
+        with self._lock:
+            self._drain()
+            out = list(self._q)
+            self._q.clear()
+        return out
+
+    def _drain(self) -> None:
+        """Read the pipe dry and parse every whole record into the queue (the caller holds the lock)."""
         while not self.eof:
             try:
                 b = os.read(self.fd, 64 * REC_SIZE)
@@ -313,9 +338,8 @@ class _Child:
                     self.ready = True
                 sent = HDR.unpack(rec[:HDR.size])[3]
                 _push(self.handoff_ms, (t - sent) * 1e3)
-                out.append((kind, rec, t))
+                self._q.append((kind, rec, t))
             self._buf = self._buf[n * REC_SIZE:]
-        return out
 
     def wait_ready(self, timeout: float, drain: Callable[[], None]) -> None:
         t_end = time.monotonic() + timeout
@@ -327,6 +351,7 @@ class _Child:
                 drain()
                 raise RuntimeError(f"{self.proc.name} died while starting: {self.errors[-1:] or self.proc.exitcode}")
             time.sleep(0.02)
+        drain()  # the pump may have seen READY first: the records it queued with it (the mask's verdict) are read now
         if not self.ready:
             raise RuntimeError(f"{self.proc.name} not ready in {timeout:.0f} s")
 
@@ -334,6 +359,7 @@ class _Child:
         return not self.eof and self.proc.exitcode is None
 
     def stop(self) -> None:
+        self._pump_stop.set()
         if self.proc.is_alive():
             self.proc.terminate()
         self.proc.join(timeout=3.0)
