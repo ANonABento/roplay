@@ -219,11 +219,15 @@ class Rig:
     def after(self, secs: float, fn) -> None:
         self.timers.append((self.now() + secs, fn))
 
-    def stereo(self, table, calib, record_dir=None):
-        """(tracker, source): source.start() / stop() / pairs / unpaired / clock.domain; tracker.poll."""
-        from roplay.rally.robot_rig import head_pose_table
+    def stereo(self, table, calib, record_dir=None, ball_dz: float = 0.0):
+        """(tracker, source): source.start() / stop() / pairs / unpaired / clock.domain; tracker.poll.
+        ball_dz (12-18, pp9-bounce): the session's ball height correction (ballcheck: stereo minus truth, m); the
+        tracker's table frame is moved by it, so its sightings and the table are one frame."""
+        from roplay.rally.ball_check import shifted
+        from roplay.rally.robot_rig import head_pose_table as _hpt
         from roplay.rally.stereo import StereoRig, StereoTracker
 
+        head_pose_table = lambda j, tb: shifted(_hpt(j, tb), ball_dz)  # noqa: E731
         joints = self.sensors.joints()
         if self.twin_mode:
             from roplay.rally.stereo_sim import RenderedStereo
@@ -1195,7 +1199,14 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
         def poll(self, now):
             return []
 
-    tracker, src = rig.stereo(table, calib, record_dir=d / "stereo") if with_ball else (NoBall(), None)
+    ball_dz = 0.0
+    if with_ball:  # 12-18 (pp9-bounce): the session's ballcheck correction (0 if none / failed)
+        from roplay.rally.ball_check import session_dz
+
+        ball_dz = session_dz(session_path(getattr(a, "session", None)))
+        lines["ball_offset"] = line(f"{ball_dz * 100:+.1f} cm (the session's ballcheck)" if ball_dz else
+                                    "none (no passed ballcheck in this session)", "informational", True)
+    tracker, src = rig.stereo(table, calib, record_dir=d / "stereo", ball_dz=ball_dz) if with_ball else (NoBall(), None)
     rally = build_rally(rig.arm, table, tracker, None)
     if rig.twin_mode:
         rig.tw.rally = rally  # the twin's person serves at this rally's called zone
@@ -2311,6 +2322,78 @@ def release(a, rig, kit, open_hand, sense, watch) -> str:
     return "opened"
 
 
+def cmd_ballcheck(a) -> int:
+    """12-18 (pp9-bounce), no motion: balls at rest on the robot's half (near-left, near-centre, near-right), seen by
+    the head stereo, against the session's table plane (roplay.rally.ball_check). Pass: every spot within 1.5 cm of
+    the table after the session's correction (their median, bounded +-5 cm), saved beside the session file
+    (ballcheck.json): the play stages move the ball's frame by it. Run it after `stance` (the head where it plays)."""
+    from roplay.rally import ball_check as bc
+    from roplay.rally.robot_rig import head_pose_table
+    from roplay.rally.stereo import StereoRig
+    from roplay.rally.table_setup import session_table
+
+    d = out_dir("ballcheck")
+    sp = session_path(a.session)
+    if sp is None or session_table(sp) is None:
+        return report(d, {"session": line("no session table", "--session latest (run `setup` first)", False)}, {})
+    rig = Rig(a.twin, arm=False, twin_posture=twin_body(a), twin_place=twin_place(a))
+    table = session_table(sp)
+    joints = rig.sensors.joints()
+    T = head_pose_table(joints, table)
+    if rig.twin_mode:
+        from roplay.rally.stereo_sim import StereoRenderer, jpeg, sim_rig
+
+        srig = sim_rig()
+        ren = StereoRenderer(rig.tw.scene, srig, rig.tw.head_pose_table(), person=False)
+        T = bc.shifted(T, -float(a.twin_ball_dz))  # a stereo-vs-table error the twin is told to have (+: reads high)
+
+        def grab(spot_xy):
+            rig.tw.scene.launch([spot_xy[0], spot_xy[1], bc.BALL_R + 0.002], [0.0, 0.0, 0.0])
+            for _ in range(30):
+                rig.tw.scene.step(0.01)
+            return [tuple(jpeg(x) for x in ren.render()) for _ in range(a.frames)]
+    else:
+        from roplay.rally import stereo_refine as sr
+
+        srig = StereoRig.from_calib(latest_calib(rig))
+        g = rig.g
+        cam = g.Camera([g.CameraType.kHeadStereoLeft, g.CameraType.kHeadStereoRight])
+
+        def grab(spot_xy):
+            return sr.grab_pairs(cam, g, n=a.frames, gap_s=0.05)
+    T_cam = T @ srig.left.T_head
+    spots, lines = {}, {}
+    sides = {"near-left": "the robot's LEFT", "near-centre": "the centre line", "near-right": "the robot's RIGHT"}
+    for name, xy in bc.SPOTS:
+        msg = (f"BALLCHECK {name}: put a ball AT REST on the table ~70 cm in from the robot's end line, on "
+               f"{sides[name]} (table y {xy[1]:+.2f} m), the previous ball off the table; hands out of view, then Enter")
+        if ask(msg, a.yes) == "q":
+            break
+        p, n, spread = bc.locate_still(srig, T_cam, grab(xy), near=xy)
+        spots[name] = p
+        val = None if p is None else {"pos_m": [round(float(v), 3) for v in p], "frames": n,
+                                      "dz_cm": round(float(p[2] - bc.BALL_R) * 100, 1), "spread_cm": round(spread * 100, 1)}
+        lines[f"spot_{name}"] = line(val, f"the ball found in >= {bc.MIN_FRAMES} of {a.frames} pairs", p is not None)
+        print(f"  {name}: " + ("not found" if p is None else
+                               f"centre {np.round(p, 3)}, dz {(p[2] - bc.BALL_R) * 100:+.1f} cm"), flush=True)
+    for name, _ in bc.SPOTS:
+        spots.setdefault(name, None)
+    sm = bc.summarize(spots)
+    raw = sm.get("raw_m")
+    lines["ball_vs_table"] = line({"raw_dz_cm": None if raw is None else round(raw * 100, 2),
+                                   "correction_cm": round(sm["correction_m"] * 100, 2),
+                                   "residual_cm": {k: None if v is None else round(v * 100, 2)
+                                                   for k, v in sm["residual_m"].items()},
+                                   "why": sm.get("why")},
+                                  f"every spot within {bc.PASS_DZ_M * 100:.1f} cm after the correction "
+                                  f"(|correction| <= {bc.MAX_DZ_M * 100:.0f} cm)", sm["ok"])
+    out = bc.save(sp, sm, spots)
+    used = sm["correction_m"] * 100 if sm["ok"] else 0.0
+    print(f"  saved {out}: the play stages use {used:+.1f} cm", flush=True)
+    return report(d, lines, {"session": str(sp), "saved": str(out),
+                             "head_joints": {k: v for k, v in joints.items() if "_head_" in k}})
+
+
 def cmd_points(a) -> int:
     """P5 (Mac or Thor): every logged point of a run -> points_analysis.json (arm lag, ball pipeline, outcomes)."""
     from roplay.rally.point_log import analyse
@@ -2470,6 +2553,15 @@ def main(argv=None) -> int:
     add_twin_place(p)
     p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
     p.add_argument("--yes", action="store_true", help="don't wait for Enter between steps (the close and open confirms still ask)")
+    p = sub.add_parser("ballcheck")  # 12-18 (pp9-bounce): balls at rest vs the table, no motion
+    p.add_argument("--session", default="latest", help="the setup's session file or 'latest' (its table; the correction "
+                   "is saved beside it)")
+    p.add_argument("--frames", type=int, default=8, help="stereo pairs per spot")
+    p.add_argument("--twin", action="store_true", help="rehearse on the twin: no robot, no GDK")
+    p.add_argument("--yes", action="store_true", help="don't wait for Enter between spots")
+    p.add_argument("--twin-ball-dz", type=float, default=0.0, help="--twin: the stereo reads the ball this much (m) "
+                   "high vs the table (a calibration error to rehearse the correction)")
+    add_twin_place(p)
     p = sub.add_parser("points")
     p.add_argument("run", help="a shadow / returns / rally run dir: its points/ -> points_analysis.json")
     p = sub.add_parser("analyse")
@@ -2483,7 +2575,8 @@ def main(argv=None) -> int:
     if widened:
         print(f"cpus: {_fmt(widened[0])} -> {_fmt(widened[1])} (all the cores our cgroup allows; children inherit)")
     return {"check": cmd_check, "sensors": cmd_sensors, "setup": cmd_setup, "analyse": cmd_analyse, "paddle": cmd_paddle, "glide": cmd_glide,
-            "zone": cmd_zone, "stance": cmd_stance, "budget": cmd_budget, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points, "take": cmd_take}[a.cmd](a)
+            "zone": cmd_zone, "stance": cmd_stance, "budget": cmd_budget, "shadow": cmd_play, "returns": cmd_play, "rally": cmd_play, "points": cmd_points, "take": cmd_take,
+            "ballcheck": cmd_ballcheck}[a.cmd](a)
 
 
 if __name__ == "__main__":
