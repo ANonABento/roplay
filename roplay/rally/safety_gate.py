@@ -41,8 +41,8 @@ class SafetyGate:
     def pose(self, q: Dict[str, float], extra: float = 0.0, edge: Optional[float] = None) -> GateResult:
         """Paddle box corners vs the table top and the net, for arm joints q. `extra`: more room on
         both, for fast moves (a fast arm cuts corners and trails its commands). `edge` (pp9, the swings):
-        also this far (+ extra) from the table's body anywhere -- its end face and edges, where the
-        over-the-table clearance is +inf (geometry.table_distance)."""
+        also this far from the table's body anywhere -- its end face and edges, where the over-the-table
+        clearance is +inf (geometry.table_distance); the caller's number includes its own lag allowance."""
         pos, R = self.kin.fk(q)
         corners = paddle_corners(pos, R, self.cfg) @ self.table.R.T + self.table.t  # to_table, every corner at once
         tc, nc = clearances(corners)
@@ -51,9 +51,9 @@ class SafetyGate:
                               f"(min {self.cfg.table_clearance_m * 100:.0f})", tc, nc)
         if edge is not None:
             td = table_distance(corners)
-            if td < edge + extra:
+            if td < edge:
                 return GateResult(False, "too_close_to_table", f"paddle {td * 100:.0f} cm from the table's edge "
-                                  f"(min {(edge + extra) * 100:.0f})", tc, nc)
+                                  f"(min {edge * 100:.0f})", tc, nc)
         if nc < self.cfg.net_clearance_m + extra:
             return GateResult(False, "too_close_to_net", f"paddle {nc * 100:.0f} cm from the net "
                               f"(min {self.cfg.net_clearance_m * 100:.0f})", tc, nc)

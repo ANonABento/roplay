@@ -26,11 +26,11 @@ def test_edge_rule_catches_the_paddle_by_the_end_face(monkeypatch):
     near = [[-TABLE_X - 0.05, y, 0.0] for y in (-0.1, 0.1)]
     g = _gate(monkeypatch, near)
     assert g.pose({}, swing.FAST_MARGIN).ok  # the old rule: +inf over-the-table clearance
-    r = g.pose({}, swing.FAST_MARGIN, edge=0.10)
+    r = g.pose({}, swing.FAST_MARGIN, edge=0.12)
     assert not r.ok and r.reason == "too_close_to_table" and "edge" in r.detail
-    far = [[-TABLE_X - 0.30, y, 0.0] for y in (-0.1, 0.1)]  # 30 cm back: clear of 10 + 5 cm
-    assert _gate(monkeypatch, far).pose({}, swing.FAST_MARGIN, edge=0.10).ok
+    far = [[-TABLE_X - 0.13, y, 0.0] for y in (-0.1, 0.1)]  # 13 cm back: clear of 12 cm (FAST_MARGIN not added)
+    assert _gate(monkeypatch, far).pose({}, swing.FAST_MARGIN, edge=0.12).ok
 
 
 def test_swings_use_the_edge_rule_by_default():
-    assert swing.SWING_EDGE_M == 0.10
+    assert swing.SWING_EDGE_M == 0.10 + swing.SWING_LAG_M
