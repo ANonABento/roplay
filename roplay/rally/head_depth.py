@@ -61,6 +61,23 @@ def _robot():
     return _Robot.get()
 
 
+def finger_play() -> Dict[str, float]:
+    """{gripper driver joint: rad} how far a gripper reading may be off and still be the fingers (the self filter
+    places them at reading +- this, PLAY_SAMPLES poses, instead of sweeping the whole range: SWEEP poses; 12-16 replay:
+    ~2 ms of a ~8 ms Mac head depth update was the sweep). One self-filter voxel (RES) of finger travel each way: a
+    finger moves half the width change, |m_per_unit| / 2 m per rad (profile), so play = RES / (|m_per_unit| / 2) --
+    0.133 rad (1 cm per finger) on the OmniPicker. Readings off by more read the fingers' edge as a clump: a false
+    person (a stop, never a missed person), seen in the empty capture and the self_filter_registration line."""
+    if not hasattr(finger_play, "v"):
+        from roplay.embodiment.profile import ParallelGripperSpec
+        from roplay.perception.eyes.self_filter import RES
+
+        finger_play.v = {e.joint: RES / (abs(e.m_per_unit) / 2.0)  # type: ignore[attr-defined]
+                         for e in _robot().P.end_effectors.values()
+                         if isinstance(e, ParallelGripperSpec) and e.m_per_unit}
+    return finger_play.v  # type: ignore[attr-defined]
+
+
 def head_depth_points(depth_u16: np.ndarray, joints: Dict[str, float], stride: int = 2,
                       mask: Optional[np.ndarray] = None, border: bool = False):
     """(N, 3) points in base_link from a head depth frame (mm), optionally only where `mask` is False.
@@ -259,6 +276,39 @@ def table_from_depth(pts_base: np.ndarray, at_border: Optional[np.ndarray] = Non
                     f"net {'moved it ' + format(net_shift * 100, '+.1f') + ' cm' if net_shift else 'not used'}")
 
 
+# the 13 neighbour offsets of a voxel that come after it in raster order (the other 13 are their negatives)
+_HALF26 = np.array([o for o in np.ndindex(3, 3, 3) if (np.array(o) - 1).tolist() > [0, 0, 0]], np.int64) - 1
+
+
+def voxel_components(p: np.ndarray, voxel: float) -> Tuple[np.ndarray, int]:
+    """(each point's component label 1..k, k): 26-connected components of the occupied voxels -- the same labels,
+    numbered the same (raster order of each component's first voxel), as ndimage.label on the dense occupancy grid,
+    but over the occupied voxels only (12-16: the dense label over a ~3 m radius grid was ~2.3 ms of a ~8 ms Mac
+    update, the largest single cost; this is ~0.3 ms)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    ijk = np.floor(p / voxel).astype(np.int64)
+    ijk -= ijk.min(0)
+    dims = ijk.max(0) + 1
+    key = (ijk[:, 0] * dims[1] + ijk[:, 1]) * dims[2] + ijk[:, 2]  # C order of the dense grid: raster order
+    occ, inv = np.unique(key, return_inverse=True)
+    cell = np.stack([occ // (dims[1] * dims[2]), (occ // dims[2]) % dims[1], occ % dims[2]], 1)
+    rows, cols = [], []
+    for o in _HALF26:
+        q = cell + o
+        ok = np.all((q >= 0) & (q < dims), axis=1)
+        nk = (q[ok, 0] * dims[1] + q[ok, 1]) * dims[2] + q[ok, 2]
+        pos = np.minimum(np.searchsorted(occ, nk), len(occ) - 1)
+        hit = occ[pos] == nk
+        rows.append(np.flatnonzero(ok)[hit])
+        cols.append(pos[hit])
+    r, c = np.concatenate(rows), np.concatenate(cols)
+    n = len(occ)
+    k, lab = connected_components(coo_matrix((np.ones(len(r), np.int8), (r, c)), shape=(n, n)), directed=False)
+    return lab[inv.ravel()] + 1, int(k)
+
+
 class PersonWatch:
     """3D person points (rally.persons) from any depth source in base_link: the head depth camera
     (`update`) and the chassis LiDARs (`update_points`, source "lidar_front" / "lidar_rear": they see
@@ -333,10 +383,11 @@ class PersonWatch:
         if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter); last,
             R = _robot()                # on what's left (it's most of the time)
             fl = pb + [0, 0, R.base_z]
-            rob = R.self_filter.mask(fl, joints)
-            for q in joints_window or ():
-                if q is not joints and (~rob).any():
-                    rob[~rob] = R.self_filter.mask(fl[~rob], q)
+            play = finger_play()  # read grippers: their reading +- play; unread: swept (self_filter.configs)
+            rob = R.self_filter.mask(fl, joints, play)
+            for q in R.self_filter.thin(joints_window or (), joints):  # readings that moved the robot
+                if (~rob).any():
+                    rob[~rob] = R.self_filter.mask(fl[~rob], q, play)
             p, pb = p[~rob], pb[~rob]
         return p, pb
 
@@ -345,12 +396,7 @@ class PersonWatch:
         """Clumps (VOXEL cells, 26-connected) of table-frame points bigger than a ball: each one's nearest point."""
         if len(p) < min_points:
             return []
-        ijk = np.floor(p / VOXEL).astype(int)
-        ijk -= ijk.min(0)
-        g = np.zeros(ijk.max(0) + 1, np.int32)
-        np.add.at(g, tuple(ijk.T), 1)
-        lab, k = ndimage.label(g > 0, structure=np.ones((3, 3, 3)))
-        pl = lab[tuple(ijk.T)]
+        pl, k = voxel_components(p, VOXEL)
         out = []
         for c in range(1, k + 1):
             sel = pl == c
