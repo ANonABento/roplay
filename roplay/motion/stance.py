@@ -1621,8 +1621,8 @@ class GrabPlanner:
 
         # the obstacle stop's view of a base move from here, once per plan (read before any worker forks), only when a
         # base move may come up: a shortlisted stance shifts, or a base step may (REFINE_STEPS)
-        was = self._stop_now
-        self._stop_now = self._stop_obs(todo)
+        was = getattr(self, "_stop_now", None)
+        self._stop_now = GrabPlanner._stop_obs(self, todo)
         try:
             with closing(ordered(one, todo)) as results:
                 for ok, cand, oi, chk, grip, n, add in results:
@@ -1636,7 +1636,7 @@ class GrabPlanner:
 
     def _stop_obs(self, cands) -> Optional[np.ndarray]:
         """The obstacles the base's stop sees now (self.stop_obstacles), when this plan may move the base; else None."""
-        if self.stop_obstacles is None or not self.allow_base:
+        if getattr(self, "stop_obstacles", None) is None or not getattr(self, "allow_base", True):
             return None
         from roplay.motion.grab import SHIFT_MIN
 
@@ -1649,12 +1649,12 @@ class GrabPlanner:
         return None if obs is None else np.asarray(obs, float)
 
     def _fit_stop(self, cand: Stance) -> Tuple[Stance, Optional[str]]:
-        """The stance with its base move as far as the base's obstacle stop lets it go with room to spare (watch.move_end:
-        END_SPARE left past its end), and a note when that cut it short. The stop is never touched:
+        """The stance with its base move as far as the base's obstacle stop lets it go: a move the stop would end early
+        (watch.move_end) planned shorter, to END_SPARE of room past its end; and a note when that cut it short. The stop is never touched:
         a stance whose move it would end early is planned (and its reach checked) where it would end, not offered as
         reachable from a spot the base won't get to (twin 12-16, fry carton: a 7 cm re-dock planned 4 cm into the
         stop's margin ended 5 cm short; from there the line into the grasp missed by 5 mm)."""
-        obs = self._stop_now
+        obs = getattr(self, "_stop_now", None)  # (getattr: test doubles built without __init__)
         from roplay.motion.grab import SHIFT_MIN
 
         dx, dy, dyaw = cand.shift
@@ -1700,7 +1700,7 @@ class GrabPlanner:
         checks run, notes to add)."""
         tried = 1
         add: List[str] = []
-        cand, cut = self._fit_stop(cand)  # (a base move the obstacle stop would cut short: checked where it ends)
+        cand, cut = GrabPlanner._fit_stop(self, cand)  # (a base move the obstacle stop would cut short: checked where it ends)
         if cut:
             add.append(cut)
         oi = cand.option
@@ -1729,7 +1729,7 @@ class GrabPlanner:
             nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
             if nudged is None:
                 break
-            nudged, cut = self._fit_stop(nudged)  # (a step into the obstacle stop's margin: checked where it'd end)
+            nudged, cut = GrabPlanner._fit_stop(self, nudged)  # (a step into the obstacle stop's margin: checked where it'd end)
             if cut:
                 add.append(cut)
             cand = nudged

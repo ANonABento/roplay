@@ -29,12 +29,13 @@ SIDE_MARGIN = 0.05  # m added to each side of the footprint
 MIN_POINTS = 8
 QUANTILE = 0.10
 CONFIRM = 2
-# Room a planned short base move (a stance's re-dock, GrabPlanner._fit_stop) must leave this watch past its end: the
-# watch stops for anything nearer than what is left of the leg, so a move ending at its edge is cut short by the move's
-# own end error (the twin's 2 mm + 3 % of the move: 3-5 mm at 1 sigma for a 3-10 cm re-dock) or the strip distance's
-# sweep-to-sweep wobble (~1 cm on a flat face) -- and then ends STOP_MARGIN short of what's in the way, ~5 cm short (twin
-# 12-16, fry carton: -1.6 cm of room, cut 5 cm short). A move with less is planned shorter, to this room (move_end).
-# Planning only: the stop and its margins are unchanged.
+# A planned short base move (a stance's re-dock, GrabPlanner._fit_stop) that this watch would stop before its end (it
+# stops for anything nearer than what is left of the leg: move_room < 0) ends short -- in the twin STOP_MARGIN short of
+# what's in the way, ~5 cm short (12-16, fry carton: -1.6 cm of room, cut 5 cm short). Such a move is planned shorter,
+# to where it leaves this much room: its end error (the twin's 2 mm + 3 % of the move: 3-5 mm at 1 sigma for a 3-10 cm
+# re-dock) and the strip distance's sweep-to-sweep wobble (~1 cm on a flat face) then don't reach the edge. A move that
+# already ends clear (room >= 0) is left as planned: 0-2 cm of room was never cut short in 26 mobile twin picks
+# (12-16, 6 such re-docks) and cutting those lost needed steps (demo-2 tray push). Planning only: the stop is unchanged.
 END_SPARE = 0.02
 FOOTPRINT = (0.40, 0.39, 0.33)  # m from base_link to the front, back, sides (venue.ROBOT_RADIUS note)
 # The laptop's Ethernet tether, where it leaves the robot (back-right corner) and rises to a pulley: seen on the robot
@@ -140,25 +141,25 @@ def move_room(obstacles: np.ndarray, shift: Sequence[float], footprint=FOOTPRINT
     return room
 
 
-def move_end(obstacles: np.ndarray, shift: Sequence[float], need: float = END_SPARE,
+def move_end(obstacles: np.ndarray, shift: Sequence[float], need: float = 0.0, keep: float = END_SPARE,
              iters: int = 3) -> Tuple[float, float]:
     """Where this watch lets a short base move of `shift` end (move_room): (fraction of the translation to plan, the
-    room the full move leaves). 1.0: the whole move leaves at least `need` (END_SPARE) past its end. Less: it would end
-    at the stop's edge or be stopped before its end, so it is planned shorter, to where `need` is left (0.0: no step
-    along it at all). The turn stays whole (the twin finishes it where it stops; the real base turns after the
-    translation)."""
+    room the full move leaves). 1.0: the whole move leaves at least `need` (0: it ends before anything the watch
+    stops for). Less: the watch would stop it before its end, so it is planned shorter, to where `keep` (END_SPARE)
+    is left (0.0: no step along it at all). The turn stays whole (the twin finishes it where it stops; the real base
+    turns after the translation)."""
     room = move_room(obstacles, shift)
     if room >= need:
         return 1.0, room
     dx, dy, dyaw = (float(v) for v in shift)
     length = math.hypot(dx, dy)
     f, r = 1.0, room
-    for _ in range(iters):  # shorten by the shortfall until the end keeps `need` (the room grows as the leg shrinks)
-        f = max(0.0, f - (need - r) / length)
+    for _ in range(iters):  # shorten by the shortfall until the end keeps `keep` (the room grows as the leg shrinks)
+        f = max(0.0, f - (keep - r) / length)
         if f * length < 1e-3:
             return 0.0, room
         r = move_room(obstacles, (f * dx, f * dy, dyaw))
-        if r >= need - 1e-4:
+        if r >= keep - 1e-4:
             return f, room
     return 0.0, room
 

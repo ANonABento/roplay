@@ -47,9 +47,10 @@ def test_a_move_with_room_to_spare_is_planned_whole():
 
 def test_a_move_into_the_stop_margin_is_planned_short_with_room_to_spare():
     wall = _wall(FOOTPRINT[0] + 0.07)
-    for dx in (0.06, 0.07, 0.09):  # ends 1 cm from it (inside END_SPARE), at it, past it (the stop would cut it)
+    assert move_end(wall, (0.06, 0.0, 0.0))[0] == 1.0  # ends 1 cm clear of it: the stop lets it end, left as planned
+    for dx in (0.075, 0.09):  # ends inside the stop's strip (the stop would cut it): planned to END_SPARE short of it
         f, room = move_end(wall, (dx, 0.0, 0.0))
-        assert room < END_SPARE
+        assert room < 0
         assert f < 1.0 and move_room(wall, (f * dx, 0.0, 0.0)) >= END_SPARE - 1e-3
         assert f * dx == pytest.approx(0.07 - END_SPARE, abs=0.002)  # as far as leaves the spare: no further
         # turning on the way: the turned footprint's corner comes nearer too, so it steps in less (here not at all)

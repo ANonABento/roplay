@@ -1108,27 +1108,15 @@ class SimSkills:
         dx, dy, dyaw = st.shift
         if math.hypot(dx, dy) > SHIFT_MIN_PLACE or abs(dyaw) > SHIFT_MIN_PLACE:
             r.shift_base(dx, dy, dyaw)
-            from roplay.motion.grab import after_base_move
+            from roplay.motion.grab import base_moved, base_off
 
-            def recheck(moved):  # (the arm as the plan had it: at the top of a lift still to come)
-                q_now = r.d.qpos.copy()
-                for j, v in (lift[-1].items() if lift is not None else ()):
-                    q_now[int(r.m.joint(j).qposadr[0])] = v
-                return self.gp.recheck(q_now, st, opt, bp, moved, plan.touch, plan.grip_width)
-
-            n_log = len(getattr(r, "log", []))
-            st2, chk2, off = after_base_move(r, st, opt, plan.check, bp, recheck, replaying=self.replay_carry is not None)
-            data["base_check"] = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:])
-                                       if e.kind == "base_check"), None)
-            if chk2 is None:  # the base ended off the plan and the drop doesn't hold from there: nothing else moved
-                self._finish_lift()
-                return self._rc(tool, "failed", f"The base stopped {off * 100:.0f} cm from where the plan put it to reach "
-                                                f"{what} (something in its way), and the drop doesn't hold from there. "
-                                                f"Still holding {h.item}.", t0, stage="carry", data=data)
-            if chk2 is not plan.check:  # checked again from where the base is: the carry goes on from here
-                from dataclasses import replace as _replace
-
-                st, plan = st2, _replace(plan, stance=st2, check=chk2)
+            # where the base ended against the plan, for the receipt (a pose read). Logged only: a drop lets go over a
+            # spot with room around it and its landing is checked (_landed); a 20 cm carry re-dock ends ~1-3 cm off in
+            # the twin and the old rule ran those fine. The re-check-or-stop rule is the grab's (grab.after_base_move)
+            moved = base_moved(bp, r.base_pose())
+            data["base_check"] = dict(planned=[round(float(v), 4) for v in st.shift],
+                                      moved=[round(float(v), 4) for v in moved],
+                                      off_m=round(base_off(opt, st.shift, moved), 4))
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         wps = world_waypoints(opt.waypoints, bp, base_z)
         q = np.asarray(plan.check.quat)
