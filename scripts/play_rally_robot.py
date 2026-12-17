@@ -49,6 +49,7 @@ SENSE_PROCS = os.environ.get("ROPLAY_SENSE_PROCS", "1") != "0"
 WATCH_KEEP_S = None
 
 # pass lines; docs/research/ping_pong_robot_day.md quotes these
+STEREO_GAP_PX = 2.0  # 12-17 (pp8): the still scene's left / right ray gap (median) the ball's ray-gap gate (2 px + blob) needs
 PASS = {
     "pairs_per_s": 25.0,          # stereo pairs per second (the stream is 30 fps)
     "unpaired_frac": 0.05,        # left frames with no right frame within 5 ms
@@ -439,9 +440,27 @@ def cmd_check(a) -> int:
     d = out_dir("check")
     rig = Rig(a.twin, arm=False)
     calib = read_calib(rig)
+    reg = None
+    if not rig.twin_mode:  # 12-17 (pp8): the left / right registration measured on the still scene, mounts refined
+        from roplay.rally import stereo_refine as sr
+
+        try:
+            g = rig.g
+            cam = g.Camera([g.CameraType.kHeadStereoLeft, g.CameraType.kHeadStereoRight])
+            ul, ur = sr.matches(sr.grab_pairs(cam, g))
+            calib, reg = sr.refine_right_mount(calib, ul, ur)
+        except Exception as e:  # noqa: BLE001 -- the TF mounts stay; the line fails and says why
+            reg = {"before": {"gap_px_p50": None}, "why": f"{type(e).__name__}: {e}"}
     (d / "stereo_calib.json").write_text(json.dumps(calib, indent=1))
     k = calib["intrinsics"]["left"]
-    lines = {"stereo_lens": line(f"fx {k['intrinsic'][0]:.0f}, {k['size']}", "read from the GDK", k["intrinsic"][0] > 0)}
+    lines = {"stereo_lens": line(f"fx {k['intrinsic'][0]:.0f}, {k['size']}, {len(k['distortion'])} distortion terms",
+                                 "read from the GDK", k["intrinsic"][0] > 0)}
+    if reg is not None:
+        after = reg.get("after", reg["before"])
+        lines["stereo_registration"] = line(
+            {"before": reg["before"], "after": reg.get("after"), "right_rot_mrad": reg.get("right_rot_mrad"),
+             "why": reg.get("why")}, f"still scene's left / right rays within {STEREO_GAP_PX} px (median)",
+            after["gap_px_p50"] is not None and after["gap_px_p50"] <= STEREO_GAP_PX)
     b = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"]).baseline
     lines["stereo_baseline"] = line(f"{b * 100:.1f} cm", "5.5-6.5 cm", 0.055 < b < 0.065)
     r = rig.sensors.head_depth()
