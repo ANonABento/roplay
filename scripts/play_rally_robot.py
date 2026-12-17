@@ -42,6 +42,9 @@ SAFE_ABORTS = ("voice_stop_word", "person_in_reach", "person_near")  # a point c
 # 12-16: on the robot the ball tracker and the person watch run in their own processes (roplay.rally.sense_procs: no
 # GIL shared with the control loop or each other; small results over a pipe). ROPLAY_SENSE_PROCS=0: the 12-15 threads
 SENSE_PROCS = os.environ.get("ROPLAY_SENSE_PROCS", "1") != "0"
+# 12-18 (pp9-bounce): learn the table bounce's restitution and the residual ball height from the session's own bounces
+# (roplay.rally.bounce_learn); ROPLAY_BOUNCE_LEARN=0: off
+BOUNCE_LEARN = os.environ.get("ROPLAY_BOUNCE_LEARN", "1") != "0"
 # a person-watch source older than its keep_s = a stop. None: each source's own, from its measured timing
 # (roplay.rally.watch_timing: latency + period + processing; 12-15 real: head depth 0.16 s, LiDAR 0.35 s), and every
 # point pays for its age in distance (v_h x age). Was a flat 0.5 s (0.2 s planned for the rally: the LiDAR can't meet
@@ -1203,10 +1206,15 @@ def build_motion_rig(a, stage: str, with_ball: bool, contact: str = "soft", twin
     if with_ball:  # 12-18 (pp9-bounce): the session's ballcheck correction (0 if none / failed)
         from roplay.rally.ball_check import session_dz
 
-        ball_dz = session_dz(session_path(getattr(a, "session", None)))
+        # (the twin at its venue stand reads no session, as for its table above)
+        ball_dz = session_dz(session_path(getattr(a, "session", None))) if not rig.twin_mode or twin_place(a) is not None else 0.0
         lines["ball_offset"] = line(f"{ball_dz * 100:+.1f} cm (the session's ballcheck)" if ball_dz else
                                     "none (no passed ballcheck in this session)", "informational", True)
     tracker, src = rig.stereo(table, calib, record_dir=d / "stereo", ball_dz=ball_dz) if with_ball else (NoBall(), None)
+    if with_ball and BOUNCE_LEARN:  # 12-18 (pp9-bounce): the session's bounces -> restitution + residual height
+        from roplay.rally.bounce_learn import LearnedBall
+
+        tracker = LearnedBall(tracker)
     rally = build_rally(rig.arm, table, tracker, None)
     if rig.twin_mode:
         rig.tw.rally = rally  # the twin's person serves at this rally's called zone
@@ -1779,6 +1787,8 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    if hasattr(rally.tracker, "attach"):  # the bounce learner writes the predictor's table_e0 (spin predictor's prm)
+        rally.tracker.attach(getattr(rally, "ball_prm", None))
     if getattr(a, "build_only", False):  # 12-17 (pp9): the swing library only (built or loaded above); nothing moves
         sense.stop()
         lib = getattr(rally, "swing_lib", None)
@@ -1983,6 +1993,9 @@ def cmd_play(a) -> int:
     lines["plan_ms_p90"] = line({k: pj.get(k) for k in ("jobs", "p50", "p90", "max", "late", "by_kind")}, need, ok_ms)
     lines.update(clearance_lines(clear))
     lines["robot_receipt"] = receipt_line(rig)
+    if hasattr(rally.tracker, "learner"):
+        lines["bounce_learn"] = line(rally.tracker.learner.report(), "informational (the session's bounces: table_e0 "
+                                     "for the predictor, the residual ball height)", True)
     return report(d, lines, extra)
 
 
