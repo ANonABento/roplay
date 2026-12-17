@@ -1073,6 +1073,10 @@ def main(argv=None) -> int:
     ap.add_argument("--bound", type=float, default=5.0, help="explore: the room bound, +-m round home")
     ap.add_argument("--budget", type=float, default=600.0, help="explore: the time budget, s")
     args = ap.parse_args(argv)
+    from roplay.rally.cpu_budget import _fmt, widen_to_cgroup
+    widened = widen_to_cgroup()  # 12-16: the vendor's 11-13 affinity pin outlives a widened user.slice; children inherit
+    if widened:
+        print(f"cpus: {_fmt(widened[0])} -> {_fmt(widened[1])} (all the cores our cgroup allows)", flush=True)
     if args.stage == "_twist":
         return st_twist_child(args)
     rig = Rig(args)
