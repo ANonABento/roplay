@@ -315,6 +315,58 @@ def cell_components(ijk: np.ndarray) -> Tuple[np.ndarray, int]:
     return lab[inv.ravel()] + 1, int(k)
 
 
+# --- the ball is not a person ------------------------------------------------------------------------------------
+# 12-17 robot (data/robot/pp_1215/20261217_145152_watchrec_nopaddle_balls): balls tossed at the arm were head depth
+# clumps of 25-119 points and 8.3-13.8 cm (motion blur + depth edges smear the 4 cm ball to 7-11 cm across the view),
+# past both size rules above; no size rule separates them from a person's hand at the edge of the view (the 12-15
+# approach run: 18-35 cm2, 8-13 cm across). The stereo tracker knows where the ball is: a clump that fits wholly in the
+# tracked ball's zone at its stamp is the ball. A hand next to or holding the ball makes a bigger clump (kept); an
+# untracked ball still stops the arm.
+BALL_R_M = 0.02  # ITTF ball: 40 mm
+BALL_MATCH_S = 0.07  # the tracker's observations bracketing a clump must be this close in time (two 30 Hz frames)
+BALL_LOOK_S = 0.6  # tracked balls this recent are looked at (a clump's age is under its source's keep_s <= 0.35 s)
+BALL_TAIL = 64  # the tracker history's last entries read per check (~1 s of pairs at 60 Hz)
+
+
+def _smear_s(source: str) -> float:
+    """How long one frame of `source` integrates a moving ball: a LiDAR scan's span, a depth frame's period."""
+    from roplay.rally import watch_timing as wt
+
+    t = wt.SOURCE_TIMING.get(source)
+    if t is None:
+        return max(v.span_s or v.period_max_s for v in wt.SOURCE_TIMING.values())
+    return t.span_s or t.period_max_s
+
+
+def ball_explains(q: PersonPoint, source: str, balls) -> bool:
+    """True if all of clump q (its sphere: centre_table_m, radius_m) lies in the zone of a tracked ball at q's stamp:
+    the ball's position there (linear between the two observations around it, each within BALL_MATCH_S), grown by the
+    ball's radius, the tracker's 3-sigma and how far the ball moves during one frame of the source (its smear)."""
+    if q.centre_table_m is None or not np.isfinite(q.radius_m) or not balls:
+        return False
+    t = q.stamp_s
+    before = [b for b in balls if b[0] <= t]
+    after = [b for b in balls if b[0] > t]
+    a = before[-1] if before else None
+    b = after[0] if after else None
+    if a is not None and b is not None and b[0] - a[0] <= 2 * BALL_MATCH_S:
+        f = (t - a[0]) / (b[0] - a[0])
+        pos, v, sig = a[1] + f * (b[1] - a[1]), (b[1] - a[1]) / (b[0] - a[0]), max(a[2], b[2])
+    else:
+        near = [x for x in (a, b) if x is not None and abs(x[0] - t) <= BALL_MATCH_S]
+        if not near:
+            return False
+        x = min(near, key=lambda x: abs(x[0] - t))
+        i = [k for k in range(len(balls)) if balls[k] is x][0]
+        y = balls[i - 1] if i > 0 else (balls[i + 1] if i + 1 < len(balls) else None)
+        if y is None or y[0] == x[0] or abs(y[0] - x[0]) > 2 * BALL_MATCH_S:
+            return False  # one lone observation: no speed, no zone
+        v = (x[1] - y[1]) / (x[0] - y[0])
+        pos, sig = x[1] + v * (t - x[0]), max(x[2], y[2])
+    zone = BALL_R_M + sig + float(np.linalg.norm(v)) * _smear_s(source)
+    return float(np.linalg.norm(np.asarray(q.centre_table_m) - pos)) + q.radius_m <= zone
+
+
 class PersonWatch:
     """3D person points (rally.persons) from any depth source in base_link: the head depth camera
     (`update`) and the chassis LiDARs (`update_points`, source "lidar_front" / "lidar_rear": they see
@@ -346,6 +398,9 @@ class PersonWatch:
         self.proc_ms: List[float] = []
         self.scene_mask = None
         self.gpu = gpu  # False: always the numpy path (else roplay.rally.watch_gpu decides: ROPLAY_WATCH_GPU)
+        # the ball tracker's observations: () -> [(stamp, BallObservation or None)] (StereoTracker / TrackerProc `.seen`);
+        # a clump wholly inside a tracked ball's zone is the ball, not a person (ball_explains). None: no ball rule
+        self.ball_source = None
 
     def _in_paddle(self, p: np.ndarray, pos: np.ndarray, R: Optional[np.ndarray]) -> np.ndarray:
         if R is None:  # no orientation: the sphere the whole paddle fits in (blade + handle: 26 cm)
@@ -427,7 +482,8 @@ class PersonWatch:
             if float(np.linalg.norm(np.ptp(q, axis=0))) < min_extent:  # ball-sized (a ball is 4 cm)
                 continue
             i = int(np.argmin(np.linalg.norm(q - self.shoulder, axis=1)))
-            out.append(PersonPoint(stamp, q[i].copy(), "body"))
+            lo, hi = q.min(0), q.max(0)
+            out.append(PersonPoint(stamp, q[i].copy(), "body", (lo + hi) / 2, 0.5 * float(np.linalg.norm(hi - lo))))
         return out
 
     def find_points(self, pb: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
@@ -518,6 +574,18 @@ class PersonWatch:
         self.proc_ms.append((time.perf_counter() - t0) * 1e3)
         return pts
 
+    def _balls(self, now: float):
+        """The tracked balls of the last BALL_LOOK_S: [(stamp, position, 3-sigma m)], by stamp."""
+        out = []
+        seen = self.ball_source()
+        for stamp, obs in reversed(seen[-BALL_TAIL:]):
+            if now - stamp > BALL_LOOK_S:
+                break
+            if obs is not None:
+                sig = float(np.sqrt(max(0.0, np.max(np.linalg.eigvalsh(np.asarray(obs.cov_m2, float))))))
+                out.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float), 3.0 * sig))
+        return sorted(out, key=lambda b: b[0])
+
     def points(self, now: float) -> List[PersonPoint]:
         out = []
         for src, (stamp, pts) in self.latest.items():
@@ -525,7 +593,10 @@ class PersonWatch:
             if age > self.keep[src]:
                 return [PersonPoint(now, self.shoulder.copy(), f"no {src}")]
             pull = self.person_speed * max(0.0, age)  # watch_timing rule 2: where they may have walked since
+            balls = self._balls(now) if self.ball_source is not None else []
             for q in pts:
+                if balls and ball_explains(q, src, balls):  # all of the clump is where a tracked ball was
+                    continue
                 v = q.pos_table_m - self.shoulder
                 d = float(np.linalg.norm(v))
                 out.append(q if pull <= 0 or d <= 0 else

@@ -164,3 +164,32 @@ def replay(watch, frames: List[Frame], check_every_s: float = 0.01,
         res.checks.append((t, d, why))
         t += check_every_s
     return res
+
+
+def record_watch(sensors, out_dir, meta: dict, now: Callable[[], float], until: Callable[[], bool],
+                 poll_s: float = 0.01) -> Dict[str, int]:
+    """Write the watch's inputs in this module's format until `until()`: each new head depth frame and LiDAR scan
+    (sensors: GdkSensors-like: joints(), head_depth(), lidar(name) -> (stamp, data) or None) with its stamp, its
+    arrival (now()) and the joints read with it; meta.json first (table_R / table_t / corners / joints / label).
+    Read-only. scripts/watch_rec.py and play_rally_robot.py sensors --record-watch use it."""
+    import time
+    from pathlib import Path
+
+    out = Path(out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "meta.json").write_text(json.dumps(meta))
+    last: Dict[str, float] = {}
+    n = {k: 0 for k in SOURCES}
+    while not until():
+        j = sensors.joints()
+        for src in SOURCES:
+            r = sensors.head_depth() if src == "head_depth" else sensors.lidar(src)
+            if r is None or r[0] == last.get(src):
+                continue
+            last[src] = r[0]
+            n[src] += 1
+            kw = {"depth": r[1]} if src == "head_depth" else {"points": np.asarray(r[1], np.float32)}
+            np.savez(out / f"{src}_{n[src]:05d}.npz", stamp=r[0], arrival=now(), joints=json.dumps(j), **kw)
+        time.sleep(poll_s)
+    return n
+
