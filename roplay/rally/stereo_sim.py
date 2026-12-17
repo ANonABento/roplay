@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import replace
+import os
 from pathlib import Path
 from typing import Callable, List, Optional
 
@@ -100,13 +102,21 @@ class StereoRenderer:
         return out
 
 
+# 12-17 (pp9): the real head stereo's per-sighting noise (12-16 / 12-17 replays, residuals of incoming flights against a
+# smooth per-axis quadratic): disparity ~0.7-1.9 px, ~6-12 px across the viewing ray (blurred centroids, stamp jitter).
+# The rendered twin is cleaner; RenderedStereo(real_noise=True) / ROPLAY_TWIN_REAL_NOISE=1 adds this to its sightings.
+REAL_NOISE_D_PX = 1.3
+REAL_NOISE_LAT_PX = 9.0
+
+
 class RenderedStereo:
     """Drop-in for the twin's SimBallTracker: frames at `rate_hz` (random phase), rendered, JPEG-encoded,
     then the real StereoTracker. Its observations arrive transport + measured processing after capture."""
 
     def __init__(self, twin, rig: Optional[StereoRig] = None, rate_hz: float = 30.0, scale: int = 2,
                  transport_s: float = 0.02, quality: int = 85, seed: int = 0, person: bool = True,
-                 record_dir: Optional[str] = None, detector=None, refine: bool = False):
+                 record_dir: Optional[str] = None, detector=None, refine: bool = False,
+                 real_noise: Optional[bool] = None):
         """detector / refine: passed to the StereoTracker (None: the colour blobs; ball_net.NetBallDetector:
         the learned eye)."""
         self.rig = rig or sim_rig()
@@ -116,6 +126,9 @@ class RenderedStereo:
         self.tracker = StereoTracker(self.rig, T, scale=scale, transport_s=transport_s, detector=detector, refine=refine,
                                      sync_s=0.0)
         self.period, self.quality = 1.0 / rate_hz, quality
+        # real_noise (pp9): add the real head stereo's measured noise to the sightings (None: ROPLAY_TWIN_REAL_NOISE=1)
+        self.real_noise = os.environ.get("ROPLAY_TWIN_REAL_NOISE") == "1" if real_noise is None else real_noise
+        self.noise_rng = np.random.default_rng(seed + 7919)
         self.rng = np.random.default_rng(seed)
         self.next_capture: Optional[float] = None
         self.truth: List[tuple] = []  # (stamp, true ball position, observation or None)
@@ -145,7 +158,23 @@ class RenderedStereo:
             self.next_capture += self.period
 
     def poll(self, now: float) -> List[BallObservation]:
-        return self.tracker.poll(now)
+        obs = self.tracker.poll(now)
+        if self.real_noise:
+            obs = [self._noisy(o) for o in obs]
+        return obs
+
+    def _noisy(self, o: BallObservation) -> BallObservation:
+        """The observation moved by the real head stereo's measured per-sighting noise (REAL_NOISE_*), along / across
+        its viewing ray; its covariance as the tracker gave it."""
+        T = self.tracker.T_cam_table
+        p = T[:3, :3].T @ (np.asarray(o.pos_table_m) - T[:3, 3])
+        rng_m = float(np.linalg.norm(p))
+        e = p / rng_m
+        f, B = self.rig.left.fx, self.rig.baseline
+        n = self.noise_rng.normal(size=3)
+        lat = n - (n @ e) * e
+        d = lat * rng_m / f * REAL_NOISE_LAT_PX + e * self.noise_rng.normal() * p[2] * rng_m / (f * B) * REAL_NOISE_D_PX
+        return replace(o, pos_table_m=np.asarray(o.pos_table_m) + T[:3, :3] @ d)
 
 
 def head_depth_noise(z: np.ndarray, rng: np.random.Generator) -> np.ndarray:
