@@ -70,3 +70,18 @@ def test_build_or_load_builds_at_the_snapped_table(monkeypatch, tmp_path, bucket
         SL.SwingLibrary.build_or_load(rally, {}, bucket=bucket)
     want = SL.bucket_table(real) if bucket else real
     assert np.array_equal(seen["table"].t, want.t)
+
+
+def test_bucketed_key_keeps_the_body():
+    """robot_rig.build_rally's stance_tag (the frozen body) stays in the bucketed key: a library from another torso
+    posture is never loaded because the snapped tables match."""
+    from roplay.rally.twin import RallyTwin
+    import roplay.rally.rally_play as rp
+
+    r = RallyTwin(seed=0, vel_override=1.5, stand_name="rally_stand", contact="published").rally
+    ready = rp.ready_pose(r)
+    keys = []
+    for tag in ("body:a=0.00", "body:a=0.30"):
+        r.stance_tag = tag
+        keys.append(SL.SwingLibrary._key(SL._AtTable(r, SL.bucket_table(r.table)), ready))
+    assert keys[0] != keys[1]
