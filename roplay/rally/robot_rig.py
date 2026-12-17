@@ -215,6 +215,9 @@ class TwinSensors:
         self._names = names
         self.r = HeadDepthRenderer(twin.table, self.joints(), seed=seed)
         self.person_xy: Optional[Tuple[float, float]] = None  # a test puts the stand-in somewhere
+        # 12-17 (pp9): {joint: rad} the head depth is rendered this far off the joints read (a head kinematic / mount
+        # error the model doesn't know): fits from different head poses then disagree, as on robot 1
+        self.head_bias: Dict[str, float] = {}
 
     def joints(self) -> Dict[str, float]:
         return dict(zip(self._names, self.twin.robot.joint_positions(self._names)))
@@ -224,7 +227,9 @@ class TwinSensors:
 
     def head_depth(self):
         p, R = self._paddle()
-        self.r.set_view(self.twin.table, self.joints())  # 12-13: the head may have moved (the setup's looks)
+        j = self.joints()
+        j = {k: v + self.head_bias.get(k, 0.0) for k, v in j.items()}
+        self.r.set_view(self.twin.table, j)  # 12-13: the head may have moved (the setup's looks)
         return self.twin.robot.now(), self.r.render(self.person_xy, ball=self.twin.scene.ball_pos(), paddle=p, paddle_R=R)
 
     def lidar(self, name: str):

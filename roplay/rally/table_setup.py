@@ -333,7 +333,8 @@ def view_margins(T_heads: np.ndarray, rig, P: np.ndarray, edge_px: float = 12.0)
 # steps stay small and the cost (cm from the target) is reported with the choice.
 SPOT_BACK_STEPS = (0.0, 0.05, -0.05, 0.10, 0.15)  # m further back (+) / nearer (-) than the target standoff
 SPOT_SIDE_STEPS = (0.0, -0.05, 0.05, -0.10, 0.10, -0.15, 0.15)  # m to the robot's left (+)
-SPOT_REACH_TRIES = 3  # reach (IK, ~2 s each) is checked on the first spots that see everything
+SPOT_REACH_TRIES = 3  # reach (IK, ~0.3-0.8 s each on the Thor) is checked on the best-view spots first
+SPOT_REACH_NEAREST = 3  # then on this many of the nearest spots (pp9: reach is the constraint, the view the preference)
 
 
 @dataclass
@@ -359,15 +360,20 @@ def pick_spot(head_T_base: Callable[[Dict[str, float]], np.ndarray], rig, target
               lo: Dict[str, float], hi: Dict[str, float], contact_x: float, zone_ys: Sequence[float],
               reach: Optional[Callable[[TableFrame, Dict[str, float]], Dict]] = None, posture: Optional[Dict] = None
               ) -> SpotChoice:
-    """Where to stand, with the view as a constraint (not a check afterwards). head_T_base(q): head_link3 in base_link
-    at head joints q in the play posture; the contact points move with the spot (zone_ys are for the target's y).
-    Nearest spot (to the target) whose best head pose sees every PLAY_POINT in both images, and (reach given) that
-    reaches 3 zones; none: the spot that sees the most play points, nearest first (sees_all_play False)."""
+    """Where to stand. head_T_base(q): head_link3 in base_link at head joints q in the play posture; base_z: base_link
+    relative to the table top (TableFrame.behind_end's: about -0.72 at a 0.76 m table -- NOT base_link over the floor);
+    the contact points move with the spot (zone_ys are for the target's y).
+    reach given (12-17, pp9): reaching 3 zones is the constraint, the view the preference -- the spots are tried best
+    view first (every play point seen, then the most seen, then nearest) and the first that reaches 3 zones is chosen;
+    when none of those does, the nearest ones that reach (fewer play points seen, reported); when nothing tried
+    reaches, the target itself with its failed reach (never a spot whose reach failed or was not checked over the target).
+    Before pp9 a spot that saw the most was returned without its reach checked (12-17 robot: 13 cm back, 0 zones there).
+    No reach: the nearest spot that sees every play point, else the one that sees the most (nearest first)."""
     grid = _head_grid(lo, hi)
     Tb = np.array([head_T_base(q) for q in grid])
     spots = sorted(((target["standoff"] + b, target["y"] + d) for b in SPOT_BACK_STEPS for d in SPOT_SIDE_STEPS),
                    key=lambda s: math.hypot(s[0] - target["standoff"], s[1] - target["y"]))
-    best, tries = None, 0
+    cands = []  # (play points seen, spot, its table)
     for sto, y in spots:
         table = TableFrame.behind_end(standoff=sto, y=y, base_z=base_z)
         Tt = np.eye(4)
@@ -381,21 +387,36 @@ def pick_spot(head_T_base: Callable[[Dict[str, float]], np.ndarray], rig, target
         cost = math.hypot(sto - target["standoff"], y - target["y"])
         ch = SpotChoice(round(sto, 3), round(y, 3), round(cost, 3), grid[i], {k: float(M[i, j]) for j, k in enumerate(names)},
                         sees_all_play=bool(score[i, 0] == play.sum()))
-        if best is None or (score[i, 0], -cost) > (best[0], -best[1].cost_m):
-            best = (score[i, 0], ch)
-        if not ch.sees_all_play:
-            continue
-        if reach is not None:
-            if tries >= SPOT_REACH_TRIES:
-                break
-            tries += 1
-            ch.reach = reach(table, posture or {})
-            if not ch.reach.get("ok", False):
-                continue
-        ch.tried, ch.note = tries, "nearest spot that sees every play point" + (" and reaches 3 zones" if reach else "")
+        cands.append((int(score[i, 0]), ch, table))
+    by_view = sorted(cands, key=lambda c: (-c[0], c[1].cost_m))  # stable: nearest first among equal views
+    if reach is None:
+        ch = by_view[0][1]
+        ch.note = "nearest spot that sees every play point" if ch.sees_all_play else "no spot nearby sees every play point: the one seeing the most"
         return ch
-    ch = best[1]
-    ch.tried, ch.note = tries, "no spot nearby sees every play point and reaches 3 zones: the one seeing the most"
+    tries, tried = 0, set()
+
+    def ok(c) -> bool:
+        nonlocal tries
+        tries += 1
+        tried.add(id(c[1]))
+        c[1].reach = reach(c[2], posture or {})
+        return bool(c[1].reach.get("ok", False))
+
+    for c in by_view[:SPOT_REACH_TRIES]:
+        if ok(c):
+            c[1].tried, c[1].note = tries, ("nearest spot that sees every play point and reaches 3 zones" if c[1].sees_all_play
+                                            else "reaches 3 zones; no spot tried sees every play point: the one seeing the most")
+            return c[1]
+    for c in cands[:SPOT_REACH_NEAREST]:  # nearest first: reach over view
+        if id(c[1]) in tried:
+            continue
+        if ok(c):
+            c[1].tried, c[1].note = tries, "the nearest spot that reaches 3 zones (the better views didn't reach)"
+            return c[1]
+    ch = cands[0][1]  # the target (cost 0): its reach is in ch.reach, failed
+    if id(ch) not in tried:
+        ok(cands[0])
+    ch.tried, ch.note = tries, "no spot nearby reaches 3 zones: the target spot"
     return ch
 
 
@@ -436,6 +457,17 @@ class SetupResult:
     view_body: str = ""  # 12-17: the body the view was judged in (run_setup's play_body: stance / measured / given)
     view_axis: Tuple[float, float] = (0.0, 0.0)  # 12-17: the left camera's axis there (deg down, deg left; camera_axis)
     view_corridor: float = 0.0  # 12-17: share of flight_corridor's frames in both images at the chosen head pose
+    look_q: List[Dict[str, float]] = field(default_factory=list)  # 12-17 (pp9): the looks' head joints
+    fits: List[Optional[Dict]] = field(default_factory=list)  # 12-17 (pp9): each fused fit (fit_record; None: no fit)
+
+
+def fit_record(fit) -> Optional[Dict]:
+    """A head_depth.TableFit as JSON (the session / run dir record, for diagnosing a later disagreement)."""
+    if fit is None:
+        return None
+    return {"corners_base": np.asarray(fit.corners).round(4).tolist(), "R": np.asarray(fit.table.R).round(6).tolist(),
+            "t": np.asarray(fit.table.t).round(5).tolist(), "sides_seen": [bool(s) for s in fit.sides_seen],
+            "edge_points": int(fit.edge_points), "edge_rms_m": round(float(fit.edge_rms_m), 5), "detail": fit.detail}
 
 
 def look_poses(home_pitch: float, lo: Dict[str, float], hi: Dict[str, float]) -> List[Dict[str, float]]:
@@ -462,7 +494,8 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
     lo, hi = head_range(profile)
     target = target or target_stand()
     per_frame: list = []
-    pts, brd, counts = merged_looks(sensors, head_to, look_poses(home_pitch, lo, hi), wait=wait, per_frame=per_frame)
+    looks_q = look_poses(home_pitch, lo, hi)
+    pts, brd, counts = merged_looks(sensors, head_to, looks_q, wait=wait, per_frame=per_frame)
     t["looks_s"] = time.perf_counter() - t0
     t1 = time.perf_counter()
     # 12-16: one fit per frame set (every look's k-th frame), fused -- the median depth's fit wandered 2-5 cm run to run
@@ -478,7 +511,8 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
         return SetupResult(False, None, fit_detail=f"no table: {LAST_WHY[0]}", say="I can't see a ping pong table. "
                            "Please roll me to its end, facing it, about a metre back.", timing=t, looks=counts)
     res = SetupResult(True, fit.table, fit.corners, table_height(fit.table, base_z), net_height(pts, fit.table),
-                      fit.detail, robot_pose(fit.table), looks=counts, fits_fused=n_fused)
+                      fit.detail, robot_pose(fit.table), looks=counts, fits_fused=n_fused, look_q=looks_q,
+                      fits=[fit_record(f) for f in singles])
     t2 = time.perf_counter()
     res.posture, res.crouch_dz, res.shoulder_dx = stance_for_table(profile, res.table_h)
     t["stance_s"] = time.perf_counter() - t2
@@ -491,8 +525,11 @@ def run_setup(sensors, head_to: Callable[[Dict[str, float]], None], profile, bas
     body = res.posture if play_body is None else dict(play_body)
     t3 = time.perf_counter()
     ident = TableFrame(np.eye(3), np.zeros(3))
-    spot = pick_spot(lambda q: head_T_of({**body, **q}, ident), rig, target, base_z, lo, hi, contact_x, zone_ys,
-                     reach=reach, posture=body)
+    # 12-17 (pp9): the candidate spots' tables at the measured top's height (base_link relative to the top). Before, the
+    # floor-relative base_z (0.04 m) put every candidate's top on the floor: its view was of points 0.76 m too low and
+    # its reach never passed (12-17 robot: "13 cm back", no spot ever reach-checked)
+    spot = pick_spot(lambda q: head_T_of({**body, **q}, ident), rig, target, base_z - res.table_h, lo, hi, contact_x,
+                     zone_ys, reach=reach, posture=body)
     res.spot = asdict(spot)
     goal = {"standoff": spot.standoff, "y": spot.y, "yaw": target.get("yaw", 0.0)}
     res.placement_ok, res.say, res.move = advice(res.pose, goal, res.shoulder_dx)
