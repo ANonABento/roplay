@@ -7,20 +7,29 @@ scheduler can leave the loop's wakeup (or the plan-worker thread holding the GIL
 child for a slice (CFS: ~3-4 ms per runnable task at this load).
 
 `isolate()` (Linux; nothing elsewhere) splits the cores this process may use, derived at run time, never hardcoded:
-- the control core: the least busy core of our affinity set over a short /proc/stat sample (ties: the lowest number);
-  the control thread (the caller: the loop) alone on it;
-- the other cores: every other thread of this process (the plan worker, GDK client threads, stdin ...) and every child
-  process (all their threads), at CHILD_NICE or above (a nice is only ever raised: any user may);
+- the control core(s): the CONTROL_CORES least busy cores of our affinity set over a short /proc/stat sample (ties: the
+  lowest numbers); this process on them -- scope "process" (default): every thread of it (the loop, the plan worker,
+  the GDK client threads), so the thread holding the GIL the loop waits for is never queued behind a child (the
+  container A/B, 12-16: with the plan worker on the busy cores the loop still missed 65 ticks in 20 s at pool 1); scope
+  "thread": the loop thread alone there, every other thread with the children;
+- the other cores: every child process (all their threads) at CHILD_NICE or above (a nice is only ever raised: any
+  user may);
 - the process's heap frozen (gc.freeze: a full collection then walks only what was made since; a gen-2 pass of this
   process -- MuJoCo, numba, the twin -- holds the GIL for ms) and gen-0 collections made rarer (GC_GEN0);
 - SCHED_FIFO for the control thread only when the user may (root / RLIMIT_RTPRIO > 0) and asked
   (ROPLAY_LOOP_RT=fifo); `rt_report()` says what is possible and what would need sudo.
 
-Threads started later by the control thread inherit its single core: `adopt()` (the plan worker calls it at its
-first job) moves the calling thread to the other cores; `sweep()` re-applies the split to every thread / child (the
+Scope "thread": threads started later by the control thread inherit its core: `adopt()` (the plan worker calls it at
+its first job) moves the calling thread to the other cores. `sweep()` re-applies the split to every thread / child (the
 play stage calls it per point). With fewer than 2 cores there is nothing to split: the nice / gc parts only.
 
-$ROPLAY_LOOP_RT: "auto" (default: the above), "fifo" (also SCHED_FIFO when allowed), "off" (nothing; the 12-16 state).
+$ROPLAY_LOOP_RT: "off" (default for play until the Thor's budget A/B says otherwise: nothing, the 12-16 state), "auto"
+(the above), "fifo" (also SCHED_FIFO when allowed). The budget stage's --loop-rt windows split regardless (enable=True).
+Measured so far (12-16, Mac colima container, 4 cores + a 0.9-core vendor stand-in, 20 s windows; the host Mac was
+loaded, so its vCPUs were preempted -- gaps of 50-135 ms happened with the loop alone on its core): ticks over 15 ms
+130 -> 65 (pool 1, loop alone), 263 -> 179 and 245 -> 194 (pools 1 / 2, process scope), 181 -> 178 (pool 3); in a
+saturated box the children lose a core (plan p90 and tracker p90 up). The Thor (8 cores, not saturated) decides.
+$ROPLAY_LOOP_RT_SCOPE: "process" (default) / "thread". $ROPLAY_LOOP_CORES: the control cores (default 1).
 """
 
 from __future__ import annotations
@@ -41,14 +50,18 @@ CHILD_NICE = int(os.environ.get("ROPLAY_LOOP_CHILD_NICE", "5"))
 GC_GEN0 = 50_000  # gen-0 threshold while isolated (CPython's 2000 -> a young collection every ~25x fewer allocations)
 SAMPLE_S = 0.3  # the /proc/stat sample that picks the control core (30 ticks at USER_HZ 100)
 FIFO_PRIO = 10  # SCHED_FIFO priority asked (servo_rt.FIFO_PRIO's: under the kernel's own threads at 50)
+SCOPE = os.environ.get("ROPLAY_LOOP_RT_SCOPE", "process").strip().lower()
+# the control process's cores: its CPU is ~0.3 of a core with the pool (budget 12-16: control 21-28 %), so one core
+# holds it; more only takes cores from the planner / sensor children
+CONTROL_CORES = int(os.environ.get("ROPLAY_LOOP_CORES", "1"))
 
 _STATE: Dict[str, Any] = {}
 _LOCK = threading.Lock()
 
 
 def policy() -> str:
-    p = os.environ.get(ENV, "auto").strip().lower()
-    return p if p in ("auto", "fifo", "off") else "auto"
+    p = os.environ.get(ENV, "off").strip().lower()
+    return p if p in ("auto", "fifo", "off") else "off"
 
 
 def _tids(pid: int) -> List[int]:
@@ -78,8 +91,13 @@ def _children(pid: int) -> List[int]:
 
 def pick_control_core(cpus: Iterable[int], busy: Optional[Dict[int, float]] = None) -> int:
     """The least busy core of `cpus` (busy: {core: fraction}; missing = 0); ties: the lowest number."""
+    return pick_control_cores(cpus, busy, 1)[0]
+
+
+def pick_control_cores(cpus: Iterable[int], busy: Optional[Dict[int, float]] = None, n: int = 1) -> List[int]:
+    """The n least busy cores of `cpus` (busy: {core: fraction}, to 1 %; missing = 0); ties: the lowest numbers."""
     busy = busy or {}
-    return min(sorted(cpus), key=lambda c: (round(busy.get(c, 0.0), 2), c))
+    return sorted(sorted(cpus), key=lambda c: (round(busy.get(c, 0.0), 2), c))[:max(1, n)]
 
 
 def sample_busy(cpus: Iterable[int], secs: float = SAMPLE_S) -> Dict[int, float]:
@@ -140,12 +158,13 @@ def rt_report() -> Dict[str, Any]:
     return out
 
 
-def isolate(children: Iterable[int] = (), sample_s: float = SAMPLE_S) -> Dict[str, Any]:
-    """Split our cores: the calling thread (the control loop) alone on the least busy one, everything else on the rest
-    (module doc). Returns what it did (logged into the run's summary). Idempotent; `release()` undoes it."""
+def isolate(children: Iterable[int] = (), sample_s: float = SAMPLE_S, enable: Optional[bool] = None) -> Dict[str, Any]:
+    """Split our cores: this process (or, scope "thread", the calling thread: the control loop) on the least busy one,
+    the children on the rest (module doc). enable: None = as $ROPLAY_LOOP_RT says; True / False = regardless (the
+    budget stage's A/B windows). Returns what it did (logged into the run's summary). `release()` undoes it."""
     with _LOCK:
         info: Dict[str, Any] = {"policy": policy(), "platform": sys.platform}
-        if policy() == "off":
+        if enable is False or (enable is None and policy() == "off"):
             return info
         if not _STATE.get("gc"):
             _STATE["gc"] = {"threshold": gc.get_threshold(), "frozen": False}
@@ -163,12 +182,13 @@ def isolate(children: Iterable[int] = (), sample_s: float = SAMPLE_S) -> Dict[st
             info["split"] = "one core: nothing to split"
             return info
         busy = sample_busy(cpus, sample_s) if sample_s > 0 else {}
-        ctrl = pick_control_core(cpus, busy)
-        rest = set(cpus) - {ctrl}
+        ctrl = set(pick_control_cores(cpus, busy, min(CONTROL_CORES, len(cpus) - 1)))
+        rest = set(cpus) - ctrl
+        scope = SCOPE if SCOPE in ("process", "thread") else "process"
         _STATE.update(ctrl=ctrl, rest=rest, cpus=set(cpus), tid=threading.get_native_id(), pid=os.getpid(),
-                      extra=set(int(c) for c in children))
-        info.update(control_core=ctrl, rest=sorted(rest), busy_pct={c: round(100 * v) for c, v in sorted(busy.items())},
-                    child_nice=CHILD_NICE)
+                      extra=set(int(c) for c in children), scope=scope)
+        info.update(control_core=sorted(ctrl), rest=sorted(rest), scope=scope,
+                    busy_pct={c: round(100 * v) for c, v in sorted(busy.items())}, child_nice=CHILD_NICE)
         info.update(_apply())
         if policy() == "fifo" and fifo_allowed():
             try:
@@ -184,9 +204,10 @@ def _apply() -> Dict[str, Any]:
     """The split on every thread of this process and every child process (the caller holds _LOCK)."""
     ctrl, rest, me = _STATE["ctrl"], _STATE["rest"], _STATE["tid"]
     moved, kids = 0, 0
-    _set(me, {ctrl}, None)
+    _set(me, ctrl, None)
+    others = ctrl if _STATE.get("scope") == "process" else rest
     for t in _tids(os.getpid()):
-        if t != me and _set(t, rest, None):
+        if t != me and _set(t, others, None):
             moved += 1
     for pid in set(_children(os.getpid())) | _STATE.get("extra", set()):
         kids += 1
@@ -202,7 +223,7 @@ def active() -> bool:
 def adopt() -> None:
     """The calling thread (not the control loop) onto the other cores: a thread the control thread started inherits
     its one core (the plan worker calls this at its first job). Nothing while not isolated."""
-    if not active() or threading.get_native_id() == _STATE.get("tid"):
+    if not active() or threading.get_native_id() == _STATE.get("tid") or _STATE.get("scope") == "process":
         return
     _set(threading.get_native_id(), _STATE["rest"], None)
 
@@ -226,7 +247,7 @@ def release() -> None:
             for pid in _children(os.getpid()):
                 for t in _tids(pid):
                     _set(t, cpus, None)
-            for k in ("ctrl", "rest", "cpus", "tid", "pid", "extra", "info"):
+            for k in ("ctrl", "rest", "cpus", "tid", "pid", "extra", "info", "scope"):
                 _STATE.pop(k, None)
         g = _STATE.pop("gc", None)
         if g:

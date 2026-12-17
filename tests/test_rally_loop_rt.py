@@ -16,6 +16,7 @@ def test_pick_control_core_least_busy_then_lowest():
     assert loop_rt.pick_control_core({3, 4, 5}, {3: 0.4, 4: 0.1, 5: 0.1}) == 4
     assert loop_rt.pick_control_core({11, 3, 7}) == 3
     assert loop_rt.pick_control_core({5, 6}, {5: 0.9}) == 6
+    assert loop_rt.pick_control_cores({3, 4, 5, 11}, {3: 0.5, 11: 0.9}, 2) == [4, 5]
 
 
 def test_off_does_nothing(monkeypatch):
@@ -28,8 +29,9 @@ def test_off_does_nothing(monkeypatch):
 
 def test_gc_frozen_then_restored():
     th = gc.get_threshold()
+    assert loop_rt.isolate(sample_s=0.0) == {"policy": "off", "platform": sys.platform} or loop_rt.policy() != "off"
     try:
-        info = loop_rt.isolate(sample_s=0.0)
+        info = loop_rt.isolate(sample_s=0.0, enable=True)
         assert info["gc"]["gen0"] == loop_rt.GC_GEN0
         assert gc.get_threshold()[0] == loop_rt.GC_GEN0
         if hasattr(gc, "get_freeze_count"):
@@ -55,7 +57,9 @@ def _child_sleep(q):
 
 @pytest.mark.skipif(not sys.platform.startswith("linux") or len(os.sched_getaffinity(0)) < 2,
                     reason="Linux with >= 2 cores")
-def test_split_threads_and_children():
+@pytest.mark.parametrize("scope", ["thread", "process"])
+def test_split_threads_and_children(monkeypatch, scope):
+    monkeypatch.setattr(loop_rt, "SCOPE", scope)
     cpus = os.sched_getaffinity(0)
     ctx = mp.get_context("spawn")
     q = ctx.Queue()
@@ -73,10 +77,10 @@ def test_split_threads_and_children():
     t.start()
     time.sleep(0.05)
     try:
-        info = loop_rt.isolate(sample_s=0.0)
-        ctrl = info["control_core"]
+        info = loop_rt.isolate(sample_s=0.0, enable=True)
+        (ctrl,) = info["control_core"]
         assert os.sched_getaffinity(threading.get_native_id()) == {ctrl}
-        assert os.sched_getaffinity(seen["tid"]) == cpus - {ctrl}
+        assert os.sched_getaffinity(seen["tid"]) == ({ctrl} if scope == "process" else cpus - {ctrl})
         assert os.sched_getaffinity(pid) == cpus - {ctrl}
         assert os.getpriority(os.PRIO_PROCESS, pid) >= loop_rt.CHILD_NICE
         # a thread the control thread starts later inherits its core until it adopts
@@ -90,7 +94,7 @@ def test_split_threads_and_children():
         t2 = threading.Thread(target=late)
         t2.start()
         t2.join()
-        assert box["before"] == {ctrl} and box["after"] == cpus - {ctrl}
+        assert box["before"] == {ctrl} and box["after"] == ({ctrl} if scope == "process" else cpus - {ctrl})
     finally:
         loop_rt.release()
         ev.set()

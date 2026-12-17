@@ -1512,8 +1512,8 @@ def cmd_play(a) -> int:
     rally.on_tick = tick
     if src is not None:
         src.start()
-    from roplay.rally import loop_rt  # pp7: the control loop alone on the least busy core, the planner pool, sensor
-    #                                   processes and other threads on the rest; heap frozen (the twin: unchanged)
+    from roplay.rally import loop_rt  # pp7, opt-in (ROPLAY_LOOP_RT=auto): the control process on the least busy core,
+    #                                   the planner pool and sensor processes on the rest; heap frozen (the twin: never)
     cfg["loop_rt"] = loop_rt.isolate() if not rig.twin_mode else None
     q_tuck = rally._q_cmd()
     rows, stop_row, ended = [], None, None
@@ -2036,8 +2036,9 @@ def main(argv=None) -> int:
                    "the worker thread alone)")
     p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: the plan bar (play's --plan-budget)")
     p.add_argument("--no-plan", action="store_true", help="sensors only (no plan jobs)")
-    p.add_argument("--loop-rt", default="1", help="pp7: the control loop on its own core, the rest on the others "
-                   "(roplay.rally.loop_rt; play does this): 1, 0 (the 12-16 state) or 0,1 (both, a window each)")
+    p.add_argument("--loop-rt", default="0,1", help="pp7: the control process on its own core, the children on the "
+                   "others (roplay.rally.loop_rt; play with ROPLAY_LOOP_RT=auto): 0 (the 12-16 state), 1, or 0,1 (the A/B: "
+                   "a window each)")
     p.add_argument("--job-stage", default="shadow", choices=["shadow", "returns", "rally"], help="the twin dry run the "
                    "plan jobs are recorded from")
     p.add_argument("--job-points", type=int, default=3)

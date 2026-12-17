@@ -134,7 +134,7 @@ def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: f
     rt_info = None
     try:
         if loop_rt:
-            rt_info = LR.isolate([p for k, p in pids.items() if k != "control"])
+            rt_info = LR.isolate([p for k, p in pids.items() if k != "control"], enable=True)
         for x in (watch, tracker):
             if x is not None:
                 x.reset_stats()
@@ -203,7 +203,7 @@ def table(res: Dict[str, Any]) -> str:
     c = res["cpu"]
     rt = res.get("loop_rt")
     rows = [f"plan procs {res['plan_procs']}: window {c['secs']} s"
-            + (f", loop rt: control core {rt.get('control_core')}, rest {rt.get('rest')}, gc frozen "
+            + (f", loop rt: control cores {rt.get('control_core')} ({rt.get('scope')}), rest {rt.get('rest')}, gc frozen "
                f"{(rt.get('gc') or {}).get('frozen')}" if rt else "")]
     for name, v in c["ours_pct_core"].items():
         rows.append(f"  {name:<10} {v if v is not None else '?':>7} % of a core")
