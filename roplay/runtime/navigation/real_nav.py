@@ -487,8 +487,8 @@ class TwistLink:
             with self.lock:
                 stalled = self.clock() - self.last_t > self.stall_s and any(self.last_cmd)
             if stalled:
-                self.stalls += 1
                 self.zero()
+                self.stalls += 1  # counted after the zero went out (a reader seeing the count sees the zero too)
 
     def close(self) -> None:
         self._stop.set()
