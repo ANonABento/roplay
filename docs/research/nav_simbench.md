@@ -509,3 +509,202 @@ replay those two seeds with the tick log.
    room1_twin.TABLE (`confirmed`).
 7. `ROPLAY_PLACE_WORDS=1`: "take me to the assembly line" goes to the conveyor; with two tables taught, "go to the
    table" asks which.
+
+## 9. nav-follow3: why follow scored 0 of 12 (12-18 night)
+
+Branch `nav-follow3` (from g2-runtime 5c044b22, the nav-goto2 merge). Not merged, not pushed. Full runs on the NVIDIA
+Spark (`--full --proc 8 --procthor 8 --tasks follow,giveway --workers 4`, twice or three times each, plus one
+default-size `--full` = 12 + 12 rooms); single seeds replayed with the driver's tick log on the Mac and the Spark;
+`scripts/nav_scorecard.py` on the Mac.
+
+**Short answer.** Mostly the bench. The follow walker's route put waypoints where the robot stood (5 of the 12 rooms
+had one within 1 m of home; proc 7's first was 0.11 m from it) and legs back through the follower. The walker could
+never reach a waypoint the robot stood on, so it circled the robot at 0.75-0.80 m, centre to centre (it walked 22.8 m
+in 45 s in 7 of 12 runs while the robot moved 0.2 m). A person that close is inside follow's give-way distance, so the
+robot sat in `giving way` -- by design -- for 77 % of the ticks, held by `trail` (nothing driven behind it to back
+along), turning on the spot to keep facing them. With a walker that leads, follow passes 4-6 of 11 rooms with 0-1
+robot-caused contacts. Two robot-side findings came out of the replays (§9.3): one fixed (a give-way reverse into a
+person beside or behind), one left (low-box run-overs while following in clutter).
+
+### 9.1 Contacts by cause (bench change)
+
+The Monitor now labels every contact event (`simbench_world.Monitor._walker_cause`):
+- **robot**: anything static (furniture, wall, low box, a standing person); with the walker, the base's own motion over
+  the last 0.25 s closed the gap by more than 5 mm (the walker held where they are now). A turn on the spot that
+  swings a corner into them counts as the robot's.
+- **walker**: the walker stepped into a base that stood or moved away.
+- A walker contact that the base then pressed on into is re-labelled the robot's (`[walker->robot]`).
+
+`contacts` stays the total; rows and summaries add `contacts_robot` and `contacts_walker`. Follow and give-way score
+only `contacts_robot` as a failure (goto, doorway and explore_go have no walker: their two counts are equal).
+
+The old walker (`ROPLAY_BENCH_WALKER2=0`), 8 + 8 rooms, 12 follow runs. Every contact was with the walker (none with
+furniture or boxes):
+
+| run | contacts | robot-caused | walker-caused |
+|---|---|---|---|
+| Mac, 428e5d3d (`follow3_before_classified.json`) | 18 | 10 | 8 |
+| Spark a (`follow3_f_old_a.json`) | 17 | 4 | 13 |
+| Spark b (`follow3_f_old_b.json`) | 17 | 5 | 12 |
+| Spark, 12 + 12 rooms, 17 runs (`follow3_f12_old.json`) | 33 | 15 | 18 |
+
+The robot-caused ones are the base turning on the spot (giving way, keeping the circling walker in view), or backing
+away from them, with the walker at 0.75-0.80 m: the base's corners sweep 0.52 m and the bench's torso box reaches
+0.22 m from its centre, so neither move had room. The walker-caused ones are the walker's step rule: KEEP was 0.75 m
+centre to centre, measured from their left leg, which let a torso meet a corner of a base that stood still.
+
+**The walker no longer walks into a robot** (`Walker.WALK2`, default; `ROPLAY_BENCH_WALKER2=0` = the walker before):
+- a step never takes their body nearer the base's footprint (turned to its heading) than WALK_CLEAR = 0.25 m (above
+  follow's 0.20 m person-gap bar, so a pass the walker chose can't fail the robot); blocked, they step aside (their
+  right first, up to 90°), else wait;
+- a pass aims 0.5 m past the robot's centre. The spot right beside it was a fixed point: once the walker stood on it,
+  the robot was still "ahead" by a hair, and they stood there for good (proc 2);
+- a person's (x, y) is their body's centre (it was the left leg, 9 cm off the torso).
+
+With the new walker: 0 walker-caused contacts in every run (follow and give-way).
+
+### 9.2 Why `following` was 1-2 %
+
+Checked one by one, on replays of proc 7, proc 2, proc 5, proc 6, procthor 1, procthor 14 with the tick log:
+
+| suspect | finding |
+|---|---|
+| tracker enrolment / detection on bench people | **not it.** The bench doesn't render people for a detector: `PersonFeed` hands follow the walker's true position, 0.1 s old, dropped at the robot's measured miss rates by range (smooth_twin), plus the LiDAR torso clump. A detection was folded in on 96-100 % of the ticks; `searching` 0 % in 11 of 12 runs |
+| the holds (named throttles) | `trail` 3487 of ~4900 ticks (old walker, `f_old_a`): giving way with no driven trail behind to back along, so the reverse is refused. Next: `taper` 94, `ramp` 86, `detour` 43, `turn` 27 |
+| the state | `giving way` 77 % of ticks (`f_old_a` 0.765, `f_old_b` 0.772): the walker inside GIVE_WAY_NEAR (1.0 m) |
+| the floor watch | no `gaze` throttle or floor hold in the old-walker runs |
+| the person exclusion (turn guard) | not the cause of the low share; it is where the old walker's robot-caused contacts came from (§9.3, 4) |
+| **the walker's route** | **the cause.** Waypoints within 1 m of home in 5 of 12 rooms (0.11 m in proc 7, 0.21 m in procthor 1), legs back through the robot: the walker circled the robot at 0.75-0.80 m trying to reach a spot it stood on |
+
+The 97 % from the recorded runs is a different number: the card's `following_open` is "following" among the ticks
+where the person is beyond PED_RESUME (1.5 m) and the robot isn't giving way. The bench's `following` is over every
+tick. Follow rows now carry the card's numbers too (`nav_card.tick_metrics`: `following_open`, `open_ticks`,
+`cmd_desire_open`, `held_ticks`, `turn_holds`, `obstacle_holds`) and `giving_way`. On the old walker, `following_open`
+was already 0.99-1.00: whenever the person was 1.5 m+ off, the robot followed.
+
+**Bench fixes to the follow task** (scripts/nav_simbench.py):
+- the route keeps waypoints 1.5 m off home (AVOID_R) and no leg passes within 1 m (PASS_R) of where the follower may be
+  (home for the first leg, then 0.8-3 m back along the walk). A room too small for that allows the pass, then
+  waypoints down to 1.0 m;
+- a leader skips a waypoint within 1.0 m of the robot (Walker.LEAD_SKIP);
+- a room with no leader walk at all (procthor 13: none of 1.5 m+ that doesn't end at the robot) is `skipped`. So follow
+  ran 11 rooms, not 12;
+- a follow that ended `failed` (lost them, a robot error) is no success. Before, a run lost on its second tick had
+  `following` 1 of 2 ticks = 0.5, and passed;
+- the first depth render happens before the drive. On a loaded EGL host it took seconds, which is 4× that in sim: the
+  follow's second tick came 5 sim s after its first, and it lost them at once (seen on the Spark with 3 replays at a
+  time, not in the scorecard runs).
+
+### 9.3 Robot-side findings
+
+1. **Fixed: giving way backed into a person beside or behind it** (follow.py, `GIVE_WAY_FACE_ON`, default on;
+   `ROPLAY_FOLLOW_GIVEWAY_FACE=0` = before). The give-way branch reverses whatever the person's bearing, and the driver
+   backs straight (nav-overnight's rule against arcs). In `--one follow procthor 7` (procthor 14) the walker passed the
+   robot's side: it backed at 0.15 m/s with them at 105° → 175°, the gap went 0.92 → 0.73 m, and it came within 0.17 m
+   of their body. The rear watch let it through: its band at 0.15 m/s is ~0.1 m. Now, past GIVE_WAY_BEARING (60° off
+   the nose) there is no reverse. It turns to face them (the holding turn, which the turn guard allows or holds) and
+   backs off once they are ahead.
+
+   This is strictly safer: it only ever swaps a reverse command for zero, plus the turn the holding state already
+   makes. So it is on by default. Effect (8 + 8 rooms): person-gap failures 2 per run → 0.67 per run; least person gap
+   0.146 / 0.161 → 0.194 / 0.208 / 0.196 m; `trail` holds 328 / 261 → 141 / 144 / 139 ticks (fewer refused reverses);
+   success the same.
+2. **Left: low-box run-overs while following in clutter.** 0-4 robot-caused contacts per 11 follow runs, all with low
+   boxes (6-12 cm). They happen in proc 7, procthor 14 and proc 4, as the base turns toward the person or steps round
+   something. One case: `--one follow proc 7`, a 6 cm box at the front-left corner during a 0.5 rad/s turn. A box
+   under 10 cm is seen only by the floor watch, and in the bench the floor watch's frame always looks straight ahead
+   (yaw 0 at the drive pitch), not where the corner sweeps. On the robot the head looks at the person, so the bench
+   is the kind case. This is §4's failure mode 3, still open. It needs the turn guard to hold turns over floor not
+   seen lately (a "floor-fresh" sweep check), or the gaze to glance at the sweep before a turn (nav-gaze's lane). Not
+   attempted here.
+3. **Tried, left off: `ROPLAY_FOLLOW_HOLD_LAPSE=1`.** After a vendor stall, follow waits until the person is 0.2 m
+   further than at the hold (nav-follow2, for the vendor holding *for the person* at 1.4-1.6 m). Twice (proc 5,
+   procthor 14) the stall came while stepping round something with the person ~2.9 m off, and the leader waited at
+   3 m: both stood for 37 s. The flag lets that bar lapse after 3 s when the person was 2 m+ off. Bench: 0.364 /
+   0.364 success with 2 + 2 low-box run-overs, against 0.364 / 0.545 with 0 for the defaults. No gain, more
+   pushing near clutter. Default off. The real deadlock (the robot never re-tries while the person waits) is still
+   worth a look on the robot.
+4. **Noted: the turn guard's person exclusion.** PERSON_CLEAR_M = 0.80 leaves the followed person's points out of
+   the turn guard once their *track* is 0.80 m+ from base_link. A corner sweeps 0.52 m; with the bench's box torso
+   (0.22 m to its corner) and a lagging track, the margin is a few cm. That was where the old walker's robot-caused
+   contacts came from: a person circling at 0.75-0.80 m. No change: no real person circles that close, and with the
+   new walker it never happened.
+
+### 9.4 Before → after (Spark; 8 + 8 rooms unless marked)
+
+before = this branch with `ROPLAY_BENCH_WALKER2=0` (the old walker, the old routes; contacts classified); after
+(bench) = the new walker and routes, robot code as g2-runtime; after (bench + face) = plus the give-way fix (the
+branch's defaults).
+
+| task | run | ran | success | contacts (robot / walker) | box run-overs | least person gap | following (all ticks) | following_open | giving way | path_ratio | end_gap |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| follow | before a / b | 12 | **0.0 / 0.0** | 17 (4 / 13) / 17 (5 / 12) | 0 | -0.045 / -0.038 | 0.11 | 0.99-1.00 | 0.77 | 0.01 | 0.96-1.09 |
+| follow | after (bench) a / b | 11 | 0.364 / 0.545 | 0 / 0 | 0 | 0.146 / 0.161 | 0.46-0.47 | 0.88-0.89 | 0.19-0.21 | 0.30 | 1.65-1.66 |
+| follow | **after (bench + face) a / b / c** | 11 | **0.455 / 0.545 / 0.364** | 0 / 0 / 1 (1 / 0) | 0 / 0 / 1 | 0.194 / 0.208 / 0.196 | 0.43-0.47 | 0.81-0.87 | 0.19 | 0.23-0.24 | 1.68-1.88 |
+| follow | `HOLD_LAPSE=1` a / b (no face) | 11 | 0.364 / 0.364 | 2 (2 / 0) / 2 (2 / 0) | 2 / 2 | 0.201 / 0.156 | 0.47-0.49 | 0.88 | 0.20 | 0.22-0.31 | 1.62-1.71 |
+| follow, 12 + 12 | before | 17 | 0.0 | 33 (15 / 18) | 0 | -0.040 | 0.13 | 0.92 | 0.69 | 0.02 | 1.13 |
+| follow, 12 + 12 | after (bench) / (bench + face) | 16 | 0.50 / 0.50 | 1 (1 / 0) / 1 (1 / 0) | 1 / 1 | 0.168 / 0.176 | 0.53 / 0.49 | 0.92 / 0.86 | 0.17 / 0.16 | 0.28 / 0.25 | 1.58 / 1.70 |
+| giveway | before a / b | 5 | 0.8 / 0.8 | 0 | 0 | 0.109 / 0.130 | | | | | |
+| giveway | after, every run (5 runs) | 5 | **1.0** | 0 | 0 | 0.25 | | | | | |
+| giveway, 12 + 12 | before → after | 8 | 0.75 → 1.0 | 0 | 0 | 0.072 → 0.25 | | | | | |
+
+Files: `results/nav_simbench/follow3_f_old_{a,b}.json`, `follow3_f_def_{a,b}.json`, `follow3_g_face_{a,b,c}.json`,
+`follow3_f_lapse_{a,b}.json`, `follow3_f12_old.json`, `follow3_f12_def.json`, `follow3_g12_face.json`,
+`follow3_before_classified.json` (the Mac).
+
+Reading it:
+- **follow 0 → ~0.45** (mean of 5 runs at 11 rooms; a run moves 0.36-0.55, one room is 0.09). 12 + 12: 0 → 0.50. The
+  gain is the bench: a walker that leads. `path_ratio` 0.01 → 0.24-0.30: the robot now drives after them.
+- **What still fails follow** (after, 33 runs): mostly `following` < 0.5 over all ticks, in the 2-3 rooms where the
+  leader walks back near the robot (giving way, 16-21 % of ticks) and in cluttered ones (detour, `hold gap`, vendor
+  stalls). `following_open` stays at 0.81-0.92. The bar (0.5 over every tick) is unchanged.
+- **giveway 0.8 → 1.0** is the walker. Before, the polite walker stepped within 0.11-0.13 m of the base (the 0.15 m
+  bar), walker-caused. The robot now yields less (`yield_share` 0.67-0.72 → 0.52-0.57) because the walker passes wider.
+- Run-to-run noise at 11 follow rooms is about ±0.1 (one room = 0.09); contacts 0-4. Differences below that are noise.
+
+### 9.5 The second gate: scripts/nav_scorecard.py (recorded robot runs + twins)
+
+Against `results/nav_scorecard/goto2_default.json` (the g2-runtime card). The FAILs it shows are the baseline's own:
+cmd/desire 0.79, turn holds 20, a track jump, track_off 0.085, give-way settle 0.95 m, room1 on map 4.
+
+| card | what ran | real (10 recorded runs) | smooth twin | room1 / replan | gate |
+|---|---|---|---|---|---|
+| `follow3_default.json` | bench changes only (follow.py flags off; before the face fix) | every metric equal to the baseline (following_open 0.968, searching 0.025, turn holds 20, ...) | equal or within noise (steer_revs 1.060, closest_robot 1.229) | equal (16/24, 6/8, 6/8; 29/52, 0 contacts) | **PASS** |
+| `follow3_holdlapse.json` | `ROPLAY_FOLLOW_HOLD_LAPSE=1` | equal | 1.095 / 1.217 | (merged) | **PASS** |
+| `follow3_face_full.json` | the branch's defaults (give-way face on) | **every metric equal** | first run: steer_revs_s 1.048 → 1.137 and closest_robot 1.226 → 1.203 marked WORSE (bar ≥ 1.15 still met) | replan 29/52, 0 contacts | FAIL (those two) |
+| `follow3_face_rerun.json` | the same defaults, smooth again | (merged) | steer_revs_s 1.050, closest_robot 1.214 | (merged) | **PASS** |
+
+The face run's two WORSE marks are noise:
+- `steer_revs_s` moved most in drive_path scenes that follow.py never runs: doorway 4.05 / 1.01 / 2.37 and door76_around
+  0.60 / 0.59 / 1.85 across the three cards.
+- `closest_robot` came from person_behind_close (1.253 → 1.203). The same scene, 4 seeds each on the Spark, face on vs
+  off: closest_robot mean 1.245 vs 1.247 (least 1.207 vs 1.220), steer_revs_s mean 1.00 vs 1.14.
+- The smooth section rerun passes.
+
+Every recorded-run metric is unchanged with the face fix.
+
+### 9.6 Files and tests
+
+- `roplay/runtime/navigation/simbench_world.py`: Monitor contact causes (`contacts_robot`, `contacts_walker`,
+  `_walker_cause`, `CAUSE_WIN`, `CAUSE_EPS`), `body_clear`, Walker WALK2 (WALK_CLEAR, LEAD_SKIP, PASS_BEYOND, SIDESTEP),
+  people centred, the first depth render up front.
+- `scripts/nav_simbench.py`: success on robot-caused contacts only (follow, giveway), follow `failed` is no success,
+  the follow route (`_walker_route(avoid=)`, AVOID_R, PASS_R, FOLLOW_BACK), the card's numbers on follow rows, the
+  summary columns.
+- `roplay/runtime/navigation/follow.py`: GIVE_WAY_FACE_ON / GIVE_WAY_BEARING (on), HOLD_LAPSE_ON / VENDOR_PERSON_M /
+  VENDOR_LAPSE_S (off).
+- `tests/test_nav_follow3.py` (11 tests): the walker passes a standing robot at any heading without touching it, a
+  leader skips a waypoint at the robot, the contact cause, the routes lead away, the hold lapse, the give-way face.
+  With `tests/test_nav_follow2.py`, `test_follow_head.py`, `test_nav_simbench.py`, `test_nav_smooth.py` and
+  `test_nav_goto2.py`: 81 passed on the Mac (final commit).
+- Not touched: safety.py, motion_gate.py, rehearsed.py, orchestrator/tools.py, sim/skills.py, real_g2.py,
+  table_live.py, brain.py, home.py, real_nav.py, vendor config, speed caps.
+
+### 9.7 For the robot (supervised; nothing here needs a robot run first)
+
+1. Give-way face: someone walks past the robot's side within ~0.9 m while it follows. It should turn to face them,
+   not back straight toward them. In the tick log, `cmd` vx < 0 should appear (state "giving way") only with the
+   person within 60° of the nose.
+2. Follow in a cluttered spot with a low (5-10 cm) box near the path: does a turn toward the person sweep a corner
+   over it? (The bench's open failure; on the robot the head is on the person, not the floor.)
+3. The hold after a vendor stall with the person ~3 m off and waiting: does it ever drive again? (Bench: never.)
