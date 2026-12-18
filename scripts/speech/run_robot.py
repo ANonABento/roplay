@@ -106,6 +106,8 @@ def main() -> int:
         plan += [("s2_babble", f"s2_babble_v{hi}", hi, False), ("s3_overlap", f"s3_overlap_v{hi}", hi, True),
                  ("s4_robot", "s4_robot", hi, True), ("s5_test", f"s5_test_v{hi}", hi, False),
                  ("s5_test_noisy", f"s5_test_noisy_v{hi}", hi, False)]
+        if (pb / "s6_mixed.wav").exists():  # playback.py --extra
+            plan.append(("s6_mixed", f"s6_mixed_v{hi}", hi, False))
         if a.blocks:
             plan = [x for x in plan if x[1] in a.blocks or x[0] in a.blocks]
     logp = pb / f"runlog_{a.plan}_{time.strftime('%Y%m%d_%H%M%S')}.json"

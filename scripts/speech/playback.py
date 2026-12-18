@@ -13,6 +13,7 @@ Blocks (48 kHz mono 16-bit, <root>/playback/<block>.wav + <block>.json timeline)
   s4_silence   3 min of nothing but chirps: fans and room tone. The robot-only echo stretch is s4_robot (the Thor
                plays persona lines, the Mac plays chirps only)
   s5_test      the held-out set (test speakers and texts), clean
+  s6_mixed     (--extra) 100 more training utterances of the long categories (pick, food, nav, see, chit-chat, open)
   s5_test_noisy the held-out set again with babble / cafe noise mixed in (SNR 3-12 dB)
 Every block: 1 s silence, chirp, 1.5 s silence, ... a chirp about every 30 s between utterances ..., chirp, 1 s.
 Chirp: 0.4 s log sweep 400 -> 6000 Hz, Hann-tapered. Speech is set to -20 dBFS RMS; the Mac volume sets the level.
@@ -153,6 +154,8 @@ def main() -> int:
     ap.add_argument("--n-overlap", type=int, default=100)
     ap.add_argument("--n-test", type=int, default=200)
     ap.add_argument("--seed", type=int, default=1218)
+    ap.add_argument("--extra", action="store_true",
+                    help="only s6_mixed: 100 training utterances of the long categories, none used by another block")
     a = ap.parse_args()
     root = Path(a.root)
     out = root / "playback"
@@ -202,6 +205,13 @@ def main() -> int:
         x = load(root / "clean/robot" / f"{u['id']}.flac", 16000)
         x = x * (10 ** (-16 / 20) / rms(x))
         sf.write(out / "robot" / f"{u['id']}.wav", np.clip(x, -0.98, 0.98), 16000, subtype="PCM_16")
+    if a.extra:
+        # 12-18: sets A/B were drawn while generation (sorted by text length) had only done the shortest texts, so
+        # s1-s3 hold stop / yes-no / greeting words. This block adds the long categories, played plain at one level.
+        used_ids = {u["id"] for b in ("pilot", "s1_levels", "s3_overlap") for u in json.load(open(out / f"{b}.json"))["utts"]}
+        long_ = [u for u in tr if u["cat"] not in ("stop", "readback", "greet") and u["id"] not in used_ids]
+        build("s6_mixed", pick(long_, 100, set(used_ids)), root, out)
+        return 0
     build("pilot", pilot, root, out)
     build("s1_levels", A, root, out)
     build("s2_babble", A, root, out, crowd, (3, 15), random.Random(a.seed + 2))

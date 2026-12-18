@@ -34,7 +34,7 @@ def main() -> int:
     out.mkdir(exist_ok=True)
     clean = [r for p in sorted(root.glob("meta/clean_train*.jsonl")) for r in rows(p)]
     aug = rows(root / "meta/aug_train.jsonl")
-    robot = rows(root / "robot/aligned/manifest.jsonl")
+    robot = [r for r in rows(root / "robot/manifest.jsonl") if "text" in r]  # utterances (not noise/echo)
     val_spk = {r["speaker"] for r in clean if zlib.crc32(r["speaker"].encode()) % 20 == 0}
     train, val = [], []
 
@@ -63,8 +63,8 @@ def main() -> int:
           for r in rows(root / "meta/clean_test.jsonl")]
     ta = [dict(audio_filepath=r["path"], duration=r["seconds"], text=r["text"], scene=r["tags"]["scene"])
           for r in rows(root / "meta/aug_test.jsonl")]
-    noise = [dict(audio_filepath=str(p), kind=p.parent.name) for k in ("noise", "echo")
-             for p in sorted((root / "robot" / k).glob("*.flac"))]
+    noise = [dict(audio_filepath=r["path"], duration=r["seconds"], kind=r["kind"], channels=6)
+             for r in rows(root / "robot/manifest.jsonl") if "kind" in r]
     for name, rs in (("train", train), ("val", val), ("test_robot", test_robot), ("test_robot_raw0", test_raw),
                      ("test_clean", tc), ("test_aug", ta), ("noise", noise)):
         with open(out / f"{name}.json", "w") as f:

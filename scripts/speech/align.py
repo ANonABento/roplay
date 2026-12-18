@@ -18,7 +18,7 @@ cut (on the Spark; needs soundfile):
                                 (roplay/runtime/g2/voice/segment.py Mvdr) run offline over the whole block, labelled
                                 speech / noise from the playback timeline instead of Silero, the reference channel 4 as
                                 the echo reference
-  aligned/manifest.jsonl        id, tag, scenario, volume, text, items, cat, speaker, accent, style, noise / snr (Mac
+  manifest.jsonl                id, tag, scenario, volume, text, items, cat, speaker, accent, style, noise / snr (Mac
                                 mix), speech_over_floor_db, robot_overlap (fraction of the utterance the robot spoke)
   noise/<tag>_<k>.flac          s4_silence: fan + room-tone stretches between chirps (6 ch)
   echo/<tag>_<k>.flac           s4_robot: robot-only stretches (6 ch: the mics + the hardware reference)
@@ -251,7 +251,7 @@ def main() -> int:
         for t in tags:
             check(rec, t, pb)
         return 0
-    out = Path(a.out)
+    out = Path(a.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
     allrows, infos = [], []
     for t in tags:

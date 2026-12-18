@@ -58,9 +58,36 @@ words (stop, yes/no, greetings), which must be trained; for those the held-out p
 
 ## 4. Counts
 
-RESULTS_COUNTS
+| set | utterances | hours | speakers | where (Spark, `~/roplay-cb/speech/`) |
+|---|---|---|---|---|
+| clean training speech | 19,922 | 13.3 h | 180 (46 accents) | `clean/train/*.flac` (24 kHz), `meta/clean_train.jsonl` |
+| software scenes of it (2 per utterance) | 39,844 | 37.1 h | 180 | `aug/train/*.flac` (16 kHz), `meta/aug_train.jsonl` |
+| held-out test speech (clean) | 400 | 0.24 h | 36 (36 accents) | `clean/test/`, `meta/clean_test.jsonl` |
+| held-out software scenes (2 per utterance) | 800 | 0.7 h | 36 | `aug/test/` |
+| crowd voices (babble source) | 336 | 0.19 h | 24 | `clean/crowd/` |
+| robot persona lines (echo source) | 120 | 0.1 h | 6 personas | `clean/robot/` |
+| playback set (Mac -> robot) | 9 blocks | 58 min of audio | | `playback/` (+ Mac `~/roplay_data/speech/playback/`) |
+| robot recordings, raw 6 ch | 10 blocks + 5 pilot | 1.0 h | | `robot/rec/` (+ Mac `~/roplay_data/speech/robot/rec/`, Thor `~/speech_rec_1218/rec/`) |
+| robot, aligned utterances | 1,080 (400 held-out, 680 training) | 0.7 h | | `robot/aligned/<block>/<id>.raw.flac` + `.beam.flac`, `robot/manifest.jsonl` |
+| robot, noise-only / echo-only | 6 fan + room-tone stretches, 3 robot-only stretches | 4.2 min | | `robot/noise/`, `robot/echo/` (6 ch) |
 
-## 5. Robot recordings (12-18, 01:09-ROBOT_END)
+Training texts by category: pick 5,447, open 2,816, chit-chat 2,219, yes/no 2,139, stop 2,130, greetings 1,873,
+food 1,477, what-it-sees 735, navigation 569, persona names 517. Styles: hesitant 5,717 (fillers in the text, or the
+style alone), calm 4,093, fast 2,368, raised 2,361, impatient 1,382, slow 1,040, quiet 1,022, tired 991,
+cheerful 948. 56 generations (0.3 %) were dropped as runaways (longer than the text can take).
+
+Software scene mix (per copy): clean room 14 %, babble 21 %, cafe 14 %, fan-like noise 14 %, robot echo 14 %,
+mix (babble or cafe + fan + 35 % robot echo) 21 %; RT60 0.15-1.5 s, talker 0.4-4 m, level -38..-18 dBFS. The fan
+noise is a shaped placeholder (3-7 kHz hump + rumble + tones, from the pilot's spectrum) until the real fan
+recordings (`robot/noise/`) are mixed in by the fine-tune's loader.
+
+NeMo manifests for the fine-tune (`manifest.py`, `manifests/`): `train.json` 58,762 rows / 49.3 h (clean 12.8 h,
+software scenes 35.7 h, robot-played training utterances 0.4 h beam + 0.4 h mic 0), `val.json` 2,364 rows / 1.9 h
+(5 % of the training speakers held back), `test_robot.json` + `test_robot_raw0.json` (the gate, 400 rows each),
+`test_clean.json`, `test_aug.json`, `noise.json` (robot noise / echo stretches). The script asserts no test speaker
+and no test text (outside the closed command words) is in train or val.
+
+## 5. Robot recordings (12-18, 01:10-02:14 PST, 64 min of robot audio time)
 
 **Setup.** The G2 stood near the Mac; the Mac played through a Beats Pill (Bluetooth, the default output; every block
 refuses to start on any other device). The robot's raw 6-channel capture (4 mics + 2 speaker references, 16 kHz,
@@ -82,13 +109,35 @@ Chosen ladder for scenario 1: volumes 100 / 60 / 45 (+17 / +7 / +2 dB). Everythi
 
 **Blocks recorded:**
 
-ROBOT_BLOCKS
+| block | what | Mac volume | utterances | min | speech over fan floor (median) |
+|---|---|---|---|---|---|
+| s4_silence | fans + room tone only (chirps) | 100 | 0 | 3.1 | |
+| s1_l1 / s1_l2 / s1_l3 | set A, fans only, three levels | 100 / 60 / 45 | 120 each | 4.9 each | +18.0 / +7.0 / +2.1 dB |
+| s2_babble | set A + 3-8 crowd voices mixed at the Mac, SNR 3-15 dB | 100 | 120 | 4.9 | +12.5 dB |
+| s3_overlap | set B while the robot talks from its own speaker (51 persona lines, 0.4-2.5 s apart; reference channels at -26 dBFS) | 100 | 100 | 4.0 | +20.3 dB (incl. robot) |
+| s4_robot | robot talking alone (echo-only) | 100 (chirps) | 0 | 1.6 | |
+| s5_test | **held-out set**, clean | 100 | 200 | 11.0 | +17.8 dB |
+| s5_test_noisy | **held-out set** + babble, SNR 3-12 dB | 100 | 200 | 11.0 | +10.9 dB |
+| s6_mixed | 100 more training utterances of the long categories (pick, food, nav, chit-chat, open) | 100 | 100 | 6.5 | +18.2 dB |
+
+Caveat on s1-s3: sets A and B were drawn while generation, which runs shortest texts first, had only finished the
+short ones, so they are stop words, yes/no answers and greetings (useful: those are the words that must not be
+missed). s6_mixed was added for the long categories. The held-out blocks (s5) are the full category spread
+(61 pick, 30 lines of the 12-12 set, 18 food, 15 persona, 14 nav, 13 see, 11 greet, 11 stop, 10 yes/no, 9 open,
+8 chit-chat; 84 item names).
+
+The HAL delivered every sample: per block the sample count matches the wall time at 16000 Hz (no drops; the longest
+gap between HAL frames was 125-253 ms, buffered, not lost). The Mac's volume was put back (80) after the run.
 
 **Alignment.** Every block has a 0.4 s log chirp (400-6000 Hz) at the start, about every 30 s between utterances,
 and at the end. `scripts/speech/align.py` finds each chirp on the 4-mic mean (matched filter, sub-sample peak),
 fits robot time = offset + rate x block time over all chirps (the Bluetooth latency and the clock drift between
 the Pill and the robot's ADC), and reports each chirp's leave-one-out error: what an utterance between chirps is off
-by. ALIGN_RESULT
+by. **All 117 chirps in the 10 blocks were found; the leave-one-out error is at most 0.02 ms** (under a third of one
+16 kHz sample). The clock drift is -6.2 to -6.8 ppm (0.4 ms over 1 min). The offset between the Mac's block and the
+robot's file is 1.8-4.3 s and changes per block (recorder start-up + Bluetooth latency): the play-start time alone
+would have been seconds off. What this does not include is a constant acoustic delay (speaker to mic, ~3 ms for
+1 m), which shifts every cut equally and is inside the 0.25 s / 0.4 s margins around each utterance.
 
 **Beamformed audio.** The live front end's MVDR beamformer + echo canceller (`segment.py` `Mvdr`, unchanged) run
 offline over each whole block, labelled speech/noise from the playback timeline instead of Silero, channel 4 as the
@@ -96,7 +145,59 @@ echo reference: the same mono the live STT gets, minus Silero's labelling errors
 
 ## 6. Baseline: current STT on the held-out set
 
-BASELINE
+`scripts/speech/stt_eval.py` on the Spark: Nemotron run exactly as live (the repo's `NemotronStreamingSTT`,
+cache-aware streaming, 560 ms lookahead, fed in its own chunks). WER: the stt_bench normaliser, fillers (uh, um, ...)
+not counted either way. Item-name accuracy: the item names said (from `texts.py`) found as whole words in the
+hypothesis. Results: `~/roplay-cb/speech/results/stt_*.json` (every row with its hypothesis).
+
+**The gate: held-out speakers and texts, played through the robot (400 utterances, 168 item names).**
+
+| scenario | Nemotron, beam | Nemotron + live boost words, beam | Nemotron, mic 0 raw | Parakeet, beam |
+|---|---|---|---|---|
+| s5_test: clean, +18 dB over the fans | **WER 4.9 %, items 90.5 %** | 4.8 %, 94.0 % | 4.5 %, 89.3 % | 4.8 %, 90.5 % |
+| s5_test_noisy: + babble, SNR 3-12 dB | **WER 45.9 %, items 45.2 %** | 46.5 %, 45.2 % | 35.2 %, 52.4 % | 45.2 %, 56.0 % |
+| both | **25.4 %, 67.9 %** | 25.7 %, 69.6 % | 19.9 %, 70.8 % | 25.0 %, 73.2 % |
+
+Noisy test by the babble's SNR (mic 0): under 6 dB WER 60.3 %, 6-9 dB 28.4 %, 9 dB and over 17.8 %.
+By category (beam, both blocks): persona names 53.5 %, yes/no 43.8 %, chit-chat 38.5 %, what-it-sees 32.5 %, stop
+words 29.5 %, nav 28.8 %, food 27.6 % (food item names 53.3 %), pick 22.0 % (items 74.2 %), the 12-12 lines 23.8 %,
+open speech 13.6 %. Typical misses: "Can you nod?" -> "Can you not"; in babble short commands come out empty
+("Burnout, stop" -> "", "Is that orange?" -> "").
+
+**The same, the TTS audio itself (no robot): WER 3.5 %, items 95.4 % (96.4 % boosted).** The synthetic speech is
+intelligible and its transcripts are right; what the robot adds is the gap.
+
+**Training-split blocks played through the robot (Nemotron, beam / mic 0):**
+
+| block | beam | mic 0 |
+|---|---|---|
+| s1 fans only, +18 dB | 12.6 % | 13.1 % |
+| s1 fans only, +7 dB | 24.0 % | 33.1 % |
+| s1 fans only, +2 dB | 66.3 % | 80.6 % |
+| s2 babble | 66.3 % | 57.1 % |
+| s3 robot talking over (all) | 25.7 % | 206 % |
+| s3, robot talking < 1 % of the utterance / 1-50 % / > 50 % | 16.7 / 18.4 / 32.1 % | 16.7 / 169 / 270 % |
+| s6 long categories, +18 dB | 2.3 % (items 94.2 %) | 2.6 % |
+
+(s1-s3 are short words: one error in "yes please" is 50 %.)
+
+**Software scenes of the held-out set (Nemotron on the scene audio, no beamformer):** clean room 7.3 %, fan-like 7.9 %,
+babble 15.3 %, cafe 18.3 %, mix 58.1 %, robot echo 126.5 % (the robot's words are transcribed as the person's: the
+barge-in failure in its purest form).
+
+Reading:
+- Clean and loud, the robot hears well (4.9 %): the fans alone cost little at +18 dB. They cost a lot as the person
+  gets quieter or farther (24 % at +7 dB, 66 % at +2 dB).
+- Babble is the big gap (46 % beam, 35 % mic 0; under 6 dB SNR 60 %), and short commands disappear in it.
+- The echo canceller works: with the robot talking, mic 0 is unusable (206 %, the robot's words come out), the beam
+  path is 26 %. The fine-tune should learn to ignore what is left.
+- In babble the offline beam (oracle speech labels, continuous babble learned into the speech covariance) is worse
+  than mic 0. Whether the live front end does the same is worth a check: the fine-tune's eval should keep both inputs.
+- The live boost words help item names a little (90.5 -> 94.0 % clean) and nothing in babble.
+
+**The bar for the fine-tune:** on `manifests/test_robot.json` (beam): WER under 25.4 % overall and under 45.9 % in
+babble, items over 67.9 %, without losing the clean 4.9 % / 90.5 %; on the training-split robot blocks, s1 at +2 dB
+under 66 % and s3 under 26 %.
 
 ## 7. Reproduce
 
@@ -105,7 +206,7 @@ On the Spark (`~/roplay-cb/speech`, code synced to `code/`):
 ```
 bash code/scripts/speech/spark_setup.sh          # TTS venv + Qwen3-TTS weights
 bash code/scripts/speech/spark_setup_asr.sh      # NeMo venv (venv_asr) + Nemotron
-venv/bin/python code/scripts/speech/texts.py --out meta/texts.jsonl --n-train N_TRAIN
+venv/bin/python code/scripts/speech/texts.py --out meta/texts.jsonl --n-train 20000
 venv/bin/python code/scripts/speech/speakers.py --out meta/speakers.json
 venv/bin/python code/scripts/speech/gen_tts.py --batch 48 --only test,robot,crowd
 SPEECH_GPU_FRACTION=0.22 venv/bin/python code/scripts/speech/gen_tts.py --batch 48 --only train --shard 0/2   # and 1/2
@@ -132,4 +233,30 @@ per minute on 5 workers).
 
 ## 8. Fine-tune plan (next job)
 
-FINETUNE
+1. **Model:** Nemotron speech streaming 0.6B (the live model), NeMo `speech_to_text_rnnt_bpe` fine-tune from the
+   released checkpoint, same tokenizer, the cache-aware streaming config kept (560 ms lookahead, the live setting),
+   on the Spark (GB10, ~55 GB share) or the 5090s. Parakeet 0.6B the same way if Nemotron's streaming fine-tune is
+   awkward; Whisper only as the re-check.
+2. **Data:** `manifests/train.json` (49 h). On top, on the fly in the loader: the robot's real fan / room-tone
+   stretches (`robot/noise`, 6 ch: use mic channels or the offline beam of them) at 0-20 dB, and the robot-only echo
+   stretches (`robot/echo`) through the echo canceller, replacing the synthetic fan noise. Oversample the
+   robot-played training utterances (0.8 h) and the short command words.
+3. **Text targets:** as written, punctuation and casing as the model outputs them; fillers kept (the model already
+   writes "uh"); "colour" normalised in scoring only.
+4. **Guard against forgetting:** the clean TTS set must stay at ~3.5 % and the robot clean set at ~4.9 %. Mix in some
+   real (non-synthetic) English speech if the user approves a dataset (see "Needs the user"); synthetic-only
+   fine-tuning risks learning the TTS's voice.
+5. **Gate:** `stt_eval.py --set robot` (beam and raw0) with the new checkpoint (a `--model` path option is the one
+   change needed in `NemotronStreamingSTT`), plus the live latency (no change expected: same architecture). Keep it
+   only if both held-out blocks improve and the clean block does not get worse beyond noise.
+6. **Then:** re-record a played-through-the-robot held-out set at the far levels (Mac volume 60 / 45) and with the
+   robot talking: the current gate has those only on training-split speakers.
+
+## 9. Needs the user
+
+- **Datasets (not downloaded, asking):** for the fine-tune, real speech against forgetting and real noise:
+  LibriSpeech (CC-BY-4.0), Common Voice English (CC0, many accents), MUSAN (CC-BY-4.0 / mixed: noise + babble),
+  DEMAND (CC-BY-SA-3.0: real cafe / street noise), the RIR set of Ko et al. (OpenSLR 28, Apache-2.0). Each is
+  commercial-use friendly; a yes per dataset lets the fine-tune job pull it on the Spark.
+- The robot recordings stay in `~/speech_rec_1218/rec/` on the Thor (707 MB of its 13 GB free); delete them when
+  convenient (copies on the Mac and the Spark).

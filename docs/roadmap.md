@@ -931,6 +931,9 @@ comes from the robot's own logged grasps (A3 grip statistics).
   Record noise, echo and overlap on the robot; mix into lots of clean, varied, licensed speech in software; keep a
   real played-through-the-robot test set (word error + item-name accuracy) as its gate. Proof that we can train our
   own models on our own data.
+  Data + gate + baseline done 12-18 (`docs/research/speech_data_1218.md`: 13 h clean synthetic speech from 180
+  designed speakers, 37 h software scenes, 1 h recorded through the G2; baseline WER 4.9 % clean / 45.9 % in babble);
+  the fine-tune is next.
 - **Reacting to what it sees, without the LLM** (idea 12-09, not started): a small body-pose watcher on the head
   camera turns what a person does into events (bowed, waved, walked up, left); the body-language lane
   (`docs/research/brain_skills_design.md`) answers with a registered gesture (a bow or nod back, looking at whoever

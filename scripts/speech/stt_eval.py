@@ -5,7 +5,7 @@ Word error rate and item-name accuracy, by scenario. Runs on the Spark (venv_asr
     python scripts/speech/stt_eval.py --root ~/roplay-cb/speech --set clean    (the TTS audio itself: the ceiling)
     python scripts/speech/stt_eval.py --root ~/roplay-cb/speech --set aug      (software scenes of the test set)
 
-robot: <root>/robot/aligned/manifest.jsonl rows whose split is test (s5_test*, the held-out speakers and texts).
+robot: <root>/robot/manifest.jsonl (align.py cut --out <root>/robot) rows whose split is test (s5_test*, the held-out speakers and texts).
        --all-robot also scores the training-split rows played through the robot (s1-s3: more data on levels/overlap).
 Nemotron runs exactly as live: the repo's NemotronStreamingSTT (cache-aware streaming, 560 ms lookahead), fed in its
 own chunks. +boost = the live session's always-on words (configs/vocab core + fast_food).
@@ -99,7 +99,8 @@ def backend(name):
 
 def rows_for(root: Path, which: str, all_robot: bool):
     if which == "robot":
-        rows = [json.loads(l) for l in open(root / "robot/aligned/manifest.jsonl")]
+        rows = [json.loads(l) for l in open(root / "robot/manifest.jsonl")]
+        rows = [r for r in rows if "text" in r]  # (noise / echo stretches have no words)
         return [r for r in rows if all_robot or r.get("split") == "test"]
     if which == "clean":
         rows = [json.loads(l) for l in open(root / "meta/clean_test.jsonl")]
@@ -157,7 +158,7 @@ def main() -> int:
     res = dict(set=a.set, backend=a.backend, audio=a.audio, by_tag={k: summ(v) for k, v in sorted(groups.items())},
                by_cat={k: summ(v) for k, v in sorted(by_cat.items())}, rows=out)
     (root / "results").mkdir(exist_ok=True)
-    p = root / "results" / f"stt_{a.set}_{a.backend}_{a.audio}.json"
+    p = root / "results" / f"stt_{a.set}{'_all' if a.all_robot else ''}_{a.backend}_{a.audio}.json"
     json.dump(res, open(p, "w"), indent=1)
     for k, v in res["by_tag"].items():
         print(f"{k:28s} n={v['n']:4d} WER {v['wer']:5.1f}%  items {v['item_acc']}% of {v['items']}")
