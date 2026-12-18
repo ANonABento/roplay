@@ -111,15 +111,16 @@ def record_session(session, scenario: str, models: Optional[List[Any]] = None, p
         if isinstance(sysp, str):
             rec.meta["system_prompt_chars"] = len(sysp)
     robot = getattr(session, "robot", None)
+    lane = getattr(getattr(session, "sight", None), "lane", None)
     if robot is not None and hasattr(robot, "profile"):
         wrap("robot state", lambda: taps.StateSampler(rec, robot, hz=float(os.environ.get(HZ_ENV, "30"))))
         real = hasattr(robot, "g2") and hasattr(robot, "robot")
         if not real and hasattr(robot, "camera_frame"):
-            wrap("twin cameras", lambda: taps.tap_camera_frame(robot, rec))
+            wrap("twin cameras", lambda: taps.tap_camera_frame(
+                robot, rec, skip=("head_color", "head_depth") if lane is not None else ()))
             spec = taps.parse_cams(os.environ.get(CAMS_ENV, ""))
             if spec:
                 wrap("camera poll", lambda: taps.CameraPoller(rec, robot, spec))
-    lane = getattr(getattr(session, "sight", None), "lane", None)
     if lane is not None:
         wrap("head frames (sight lane)", lambda: taps.tap_lane(lane, rec))
     wrap("log lines", lambda: _log_tap())

@@ -537,8 +537,9 @@ CAM_KEYS = {"head_color": "head", "left_wrist_color": "wrist_left", "right_wrist
             "head_depth": "head_depth"}
 
 
-def tap_camera_frame(robot, get) -> None:
-    """The twin's `camera_frame`: every frame anyone renders, recorded once (by its stamp)."""
+def tap_camera_frame(robot, get, skip: Sequence[str] = ()) -> None:
+    """The twin's `camera_frame`: every frame anyone renders, recorded once (by its stamp). `skip`: cameras recorded
+    elsewhere (the head, when the sight lane's reads are tapped: one stream per camera)."""
     cf = robot.camera_frame
     last: Dict[str, Any] = {}
 
@@ -546,7 +547,7 @@ def tap_camera_frame(robot, get) -> None:
         f = cf(name, *a, **k)
         try:
             r = _rec(get)
-            if r is not None and last.get(name) != f.stamp:
+            if r is not None and name not in skip and last.get(name) != f.stamp:
                 last[name] = f.stamp
                 cam = CAM_KEYS.get(name, name)
                 r.frame(cam, r.now(), f.image, depth=f.is_depth)
