@@ -382,9 +382,11 @@ before = g2-runtime 7f3e5192 (`goto2_before_7f3e5192.json`); after (defaults) = 
 | goto (48) | before | 0.271 | 3 | 2 | -0.097 | 0.74 | 0.26 | 15.0 | done 13, blocked 24, unseen 9, failed 1, unresolved 1 |
 | goto | after, defaults | **0.333** | **1** | **0** | -0.026 | 0.79 | 0.29 | 16.1 | done 16, blocked 23, unseen 9 |
 | goto | after, GOTO2+SEEK | 0.312 | 4 | 4 | -0.027 | 0.96 | 1.26 | 51.4 | done 16, blocked 18, failed 5, unseen 8, unresolved 1 |
+| goto | after, GOTO2+SEEK v2 (+ spot shift) | 0.292 | 5 | 5 | -0.106 | 1.01 | 1.67 | 64.3 | done 16, blocked 18, failed 8, unseen 6 |
 | explore_go (9) | before | 0.0 | 0 | 0 | 0.076 | 0.54 | 0.18 | 107 | unseen 5, blocked 4 |
 | explore_go | after, defaults | 0.0 | 0 | 0 | 0.097 | 0.49 | 0.18 | 100 | unseen 5, blocked 4 |
 | explore_go | after, GOTO2+SEEK | 0.0 | 1 | 1 | -0.038 | 0.64 | 3.08 | 135 | unseen 5, blocked 3, done 1 (graded off the face) |
+| explore_go | after, GOTO2+SEEK v2 | **0.111** | 1 | 1 | -0.038 | 1.12 | 1.15 | 129 | unseen 5, done 1, failed 2, blocked 1 |
 | doorway default (5) | before | 0.0 | 0 | 0 | 0.164 | | 1.16 | 11.7 | blocked 5 |
 | doorway default | after, defaults | 0.0 | 0 | 0 | 0.164 | | 0.93 | 11.3 | blocked 5 |
 | doorway tight (5) | before | 0.4 | 0 | 0 | 0.071 | | 0.60 | 36.1 | done 1, blocked 3, failed 1 |
@@ -404,7 +406,9 @@ Reading it:
   thing came into the straight strip inside that.
 - **Doorway tight 0.4 → 0.8**: the body-hold noise fix and the stall-started squeeze (proc 1, the brief's seed, now
   passes). Default doorway stays 0 of 5 by design: the smart mode's envelope (~0.96 m) is wider than the doors.
-- **GOTO2 (go round) does not pay yet**: of ~20 blocked drives it rescued ~4, and it added 3 low-box run-overs, all
+- **GOTO2 (go round) does not pay yet**: of ~20 blocked drives it rescued ~4 (v2, with the spot moved along the
+  face away from the blocker: the same; explore_go's first success, 1 of 9, procthor 5), and it added 3-5 low-box
+  run-overs, all
   while going round a low box that the cancel's roll had left 5-10 cm ahead (`--one goto proc 7`, conveyor;
   `procthor 1`, table). The way round is usually held again by the same thing near the stand spot and ends with the
   ask after 30 s. Kept behind the flag, not recommended.
@@ -438,9 +442,11 @@ re-taken on it.
 ### Tests
 
 `tests/test_nav_*.py`, `test_real_nav.py`, `test_navigation.py`, `test_room1_nav.py`, serially: 305 passed, 1 skipped
-on the Spark (3d9780d3, `ROPLAY_TWIN_STALE_OK=1`: the worktree's g2.xml is older than g2_model.py). On the Mac at
-load 50-77 the timing tests fail (watch ms p95, test_real_nav's fake stages, the fake smart-mode dither and overspeed
-checks): load-related, the bars are not loosened.
+on the Spark (3d9780d3, `ROPLAY_TWIN_STALE_OK=1`: the worktree's g2.xml is older than g2_model.py); the final
+commit's test_nav_arrive 9 / 9 three times there. On the Mac (final commit, load 9-65): 317 passed, 3 failed -- the
+two `test_the_1215_home_*` (the fake's overspeed check reads 0.90-0.95 m/s) and one test_real_nav fake stage. The
+same two test_nav_arrive tests fail on the Mac on g2-runtime 7f3e5192 itself (a `git archive` copy) and pass on the
+Spark: load / timing, not this branch; the bars are not loosened.
 
 ### The follow bench fix (orchestrator 12-18)
 
