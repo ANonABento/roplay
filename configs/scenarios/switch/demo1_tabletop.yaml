@@ -1,0 +1,21 @@
+# Demo 1: clean up the table (the cleanup scenario's job, tools and allow list). A switch INTO it builds (or restores)
+# the table session; a switch OUT of it with work left stashes it (the order, what is binned, the world) unless the
+# person said "finish ..., then ..." (queued: the next scenario starts after this one's work is done).
+id: demo1_tabletop
+session: cleanup                 # configs/scenarios/cleanup.yaml: the job, prompt, tools, allow list
+kind: table                      # which live session runs it (roplay.voice.table_live.TableLive)
+display: cleaning up the table
+words: [clean up, cleaning up, clear the table, tidy, the table, demo one, pick up]
+context: >-
+  You are at the table. Your job here: put what the person names in the bin.
+done_when: todo                  # done when nothing ordered is left (ToolBox._missing) and no tool runs
+on_stop: stay                    # a stop word holds the arm (today's reflex) and the scenario stays
+stash: keep                      # leaving it with work left keeps the session (its order and world) for later
+posture: {name: table_ready, est_s: 2.5, note: "arm to ready over the table (home.py ready pose); est. at 0.3 rad/s"}
+models:
+  - {name: sam3_eyes, device: gpu, mem_gb: 3.5, load_s: 20.0, keep_warm: true,
+     note: "SAM 3 eyes warm worker (eyes_look.py:379); mem + cold start est.; a look encodes in 0.83 s (vision_run1.md:70)"}
+  - {name: grasp_rehearsal, device: cpu, cpu_cores: 1.0, load_s: 1.5, keep_warm: true,
+     note: "the twin rehearsal (MuJoCo) before each pick; cores est."}
+processes: []                    # the work is the brain's calls (order, fetch): no controller of its own
+switch_to: [follow, find, go_to, ping_pong, social]

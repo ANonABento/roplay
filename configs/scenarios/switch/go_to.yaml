@@ -1,0 +1,17 @@
+# Go somewhere named (NavTools.go_to on the venue's / the map's places).
+id: go_to
+session: social
+kind: social
+nav: true
+display: going somewhere
+words: [go to, drive to, take me to, go over to]
+context: >-
+  You are driving to a place the person named. Use go_to; keep replies short while driving.
+done_when: processes
+on_stop: back
+stash: drop
+posture: {name: drive, est_s: 1.5, note: "arms tucked for driving (drive_posture.py), est."}
+models: []
+processes: []
+allow: ["tool:go_to", "tool:come_back", "tool:remember_place", "place:*"]
+switch_to: [demo1_tabletop, follow, find, ping_pong, social]

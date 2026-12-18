@@ -1,0 +1,9 @@
+# The Thor's budget for scenario models and processes (roplay.switch.models.ModelPool; docs/research/scenario_switch.md
+# section 4). Not a scenario (a leading _ is skipped by the registry). Numbers: where measured, the doc says where;
+# everything marked "est." is an estimate until the robot test measures it (the switch log lines carry the measured side).
+gpu_mem_gb: 40.0        # 123 GB unified (docs/g2_robot.md:215) - Edge-LLM cap 60 (plan.md:594) - voice 8.1 (voice_models.md:233) - OS/vendor ~15 (est.)
+cpu_cores: 2.1          # cores 11-13 (pp6_thor_cores.md:8-11) minus ~0.9 the vendor uses at idle
+resident:               # always loaded, never unloaded by a switch (shared by every scenario)
+  - {name: decider, device: gpu, mem_gb: 3.2, note: "Gemma 4 26B-A4B on Edge-LLM (voice_models.md:233); its server, not ours"}
+  - {name: asr, device: gpu, mem_gb: 4.6, note: "voice loop incl. Nemotron streaming ASR (voice_models.md:233)"}
+  - {name: tts, device: gpu, mem_gb: 3.5, note: "Qwen3-TTS 1.7B (voice_models.md:233)"}
