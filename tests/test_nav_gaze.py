@@ -461,3 +461,34 @@ def test_the_twin_follow_keeps_the_person_and_misses_no_low_box():
     assert g["mean_speed"] >= 0.9 * f["mean_speed"]
     tb = T.run_turn("gaze", 0)
     assert tb["pass"] and tb["floor_miss_ticks"] == 0 and tb["look_lead_s"] is not None and tb["look_lead_s"] > 0.5
+
+
+def test_the_camera_model_comes_from_the_robots_stance_and_frames_a_crouched_view_higher():
+    from roplay.perception.eyes.twin import look_pose
+
+    cm = ng.cam_from_joints(look_pose(head_pitch=0.2))  # robot 1's working crouch (the eyes' snapshot)
+    assert cm is not None and 1.45 < cm.z < 1.65 and abs(cm.pitch0 - ng.CAM_PITCH0) < 0.05
+    for d in (1.8, 2.5):  # a lower camera: the person's head needs a higher look (12-18: 0.15 rad too low at 1.6 m+)
+        assert ng.person_pitch(d, cam=cm) < ng.person_pitch(d) - 0.08
+
+
+def test_a_low_flag_is_glanced_at_once_not_every_few_seconds():
+    s = ng.GazeScheduler(pitch=ng.person_pitch(2.0))
+    s._t = 0.0
+    g = ng.GazeIn((0.0, 0.0, 0.0), 0.3, v_want=0.3, person=(3.0, 1.0), low=np.array([[1.0, 0.2]]), vmax=0.3)
+    assert s._flag_bearing(g) is not None
+    s._t = 4.0
+    assert s._flag_bearing(g) is None  # the same thing (odom): already looked at
+    s._t = 4.0 + ng.FLAG_MEMORY_S + 1.0
+    assert s._flag_bearing(g) is not None  # long after: a look again
+
+
+def test_anticipation_needs_a_sustained_walk_away():
+    s = ng.GazeScheduler()
+    g = ng.GazeIn((0.0, 0.0, 0.0), 0.0, person=(1.45, 0.0), person_v=(0.5, 0.0), vmax=0.3)
+    s._t = 0.0
+    assert not s._about_to_move(g)
+    s._t = ng.ANTICIPATE_S + 0.05
+    assert s._about_to_move(g)
+    g.person_v = (0.3, 0.0)  # milling about, not leaving
+    assert not s._about_to_move(g)

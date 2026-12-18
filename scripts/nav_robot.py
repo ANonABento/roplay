@@ -268,6 +268,12 @@ class Rig:
                 self._head_io = nav_gaze.gdk_head_io(self.v.robot, self.g2.positions)
         return self._head_io
 
+    def all_joints(self):
+        """() -> every joint's position (robot: the GDK's joint states; the fake: none -> the upright camera)."""
+        if self.fake:
+            return None
+        return lambda: {n: float(s["position"]) for n, s in self.g2.joints(self.v.robot).items()}
+
     def _attach_gaze(self, d: real_nav.RealNavDriver) -> None:
         """nav-gaze (ROPLAY_NAV_GAZE=1): the head scheduled while the base drives (no RealG2 here: the gate and the
         dead-man are checked every tick; no contact guard -- head only, e-stop in hand)."""
@@ -276,7 +282,7 @@ class Rig:
         if not nav_gaze.enabled():
             return
         send, read = self.head_io()
-        if nav_gaze.attach(d, send, read, self.gate, None) is not None:
+        if nav_gaze.attach(d, send, read, self.gate, None, joints=self.all_joints()) is not None:
             print(f"  info  nav-gaze on ({nav_gaze.FLAG_ENV}=1): the head looks up / at the person / into turns, "
                   "glances at the floor; the speed follows the floor's freshness")
 
@@ -1313,6 +1319,7 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
     t0 = rig.clock()
     cr = _Cruise(d, 0.0, t0)
     gh = nav_gaze.GazeHead(cr, send, read, rig.gate, None, clock=rig.clock)
+    gh.joints = rig.all_joints()  # (the camera as the robot stands: crouch vs upright)
     gh.twin_floor = d.guard is None or d.guard.floor is None  # (the fake: no head camera)
     if d.guard is not None and d.guard.floor is not None:
         d.guard.floor.replace_seen = True
@@ -1330,9 +1337,13 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
                   "Enter")
     p = d._follow_pose()
     if p is None or not src.start(0.0, p):
+        out["live"].update(summary=gh.summary(), enrol_tries=getattr(src, "enrol_tries", None))
         L.add("enrolled the person in front (the look up, then up to 8 s)", False, True, False)
+        print(f"  info  the look up sent {gh.look_sent} head steps; {getattr(src, 'enrol_tries', None)} enrol tries")
         gh.close()
         return
+    out["live"]["enrol"] = {"look_sent": gh.look_sent, "tries": getattr(src, "enrol_tries", None),
+                            "cam": gh.summary()["cam"]}
     ctl = FollowController(d.lim)
     ctl.start(0.0, src.where())
     ev = threading.Event()
@@ -1381,6 +1392,16 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
     down = sum(1 for x in log if x["mode"] == "floor") / n
     idle_looks = sum(1 for x in log if x["mode"] == "floor" and x.get("want", 1) <= nav_gaze.MOVING_V
                      and x.get("v", 1) <= nav_gaze.MOVING_V and x.get("why") in ("must", "period", "flag", "turn"))
+    antic = sum(1 for x in log if x.get("why") == "antic")
+    holds, cur = [], None
+    for x in log:
+        h = x.get("want", 0) > nav_gaze.MOVING_V and x.get("v", 0) < 1e-6
+        if h and cur is None:
+            cur = x["t"]
+        if not h and cur is not None:
+            holds.append(x["t"] - cur)
+            cur = None
+    out["live"]["start_holds_s"] = [round(h, 2) for h in holds]
     L.add("person tracked (head or LiDAR), share of ticks", round(tracked, 3), f">= {GAZE_TRACKED_BAR}",
           tracked >= GAZE_TRACKED_BAR)
     L.add("person seen by the head while within its reach, share", round(head, 3), f">= {GAZE_HEAD_BAR}",
@@ -1389,6 +1410,10 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
           f"the shadow follow would have moved {would:.1f} s, its starts held for a look {held:.1f} s")
     if pol == nav_gaze.INTENT:
         L.add("floor looks started while the base would stand (intent: none)", idle_looks, "0", idle_looks == 0)
+        if holds:
+            p90 = sorted(holds)[int(0.9 * (len(holds) - 1))]
+            L.add("a start held for its look, p90 (s)", round(p90, 2), f"<= {GAZE_START_P90_S}", p90 <= GAZE_START_P90_S)
+        print(f"  info  start looks ahead of the controller (the person walking away): {antic} ticks")
     if len(log) > 3:
         ts = np.array([x["t"] for x in log])
         dtv = np.maximum(np.diff(ts), 1e-3)
@@ -1410,6 +1435,7 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
 # detector itself finds a framed person ~75 % of frames at robot 1's crouch (the 12-17 log: aimed -> 75.5 %, not -> 2 %)
 GAZE_TRACKED_BAR = 0.95  # share of ticks the person is tracked by the head or the LiDAR torso
 GAZE_HEAD_BAR = 0.70  # share of ticks within the head's reach that the head camera itself sees them
+GAZE_START_P90_S = 2.0  # s a start waits for its look, p90 (a person glances in ~0.5-1 s; 12-18 robot: p50 0.6, p90 1.8)
 
 
 GAZE_TRAIL_RAD = 0.1  # rad: G0's measured-vs-commanded bar (0.66 rad/s x a ~0.1 s servo lag + a margin; H0 measures it)

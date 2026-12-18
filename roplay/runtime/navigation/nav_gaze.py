@@ -132,8 +132,12 @@ INTENT, PERIODIC = "intent", "periodic"
 START_V = 0.15  # m/s: the speed a start is checked for (a follow's first second; need_reach 0.56 m)
 START_WAIT_MAX = 2.5  # s a start waits for its floor look at most; then the base creeps at STALE_V (the user's
 #                       "slow down, not stop": a look that can't land -- a person standing on the strip -- never parks it)
-ANTICIPATE_V = 0.25  # m/s: the person walking away this fast...
-ANTICIPATE_GAP = 0.25  # m: ... within this of the follow's resume gap: the start look goes now, before the controller asks
+ANTICIPATE_V = 0.4  # m/s: the person walking away this fast (robot 12-18: at 0.25 a user milling about at 1.3-1.5 m
+#                     set it off and the head looked down 5 times with the base standing)...
+ANTICIPATE_GAP = 0.15  # m: ... within this of the follow's resume gap ...
+ANTICIPATE_S = 0.3  # s: ... for this long: the start look goes now, before the controller asks
+FLAG_SAME_M = 0.5  # m: a low flag this close (odom) to one already glanced at is that one (robot 12-18: a thing in front
+FLAG_MEMORY_S = 20.0  # s  of the still base drew a glance every 3 s); remembered this long
 FLAG_REFRACT_S = 3.0  # s between two glances at the same kind of LiDAR / floor flag
 TURN_REFRACT_S = 2.0  # s between two looks into the path's turns
 COMMIT_S = 0.0  # s of motion one look's check should cover before the head goes back up
@@ -162,19 +166,49 @@ def floor_near(pitch: float, cam_z: float = CAM_Z) -> float:
     return CAM_FWD + cam_z / math.tan(low) if low > 1e-6 else math.inf
 
 
-def pitch_for_near(near: float, cam_z: float = CAM_Z) -> float:
+@dataclass(frozen=True)
+class CamModel:
+    """The head camera as the robot stands now: height over the floor, how far it looks down at head pitch 0, how far
+    ahead of base_link (12-18 robot 1: the crouch puts it at 1.55 m, not the upright 1.75 m -- framed with the upright
+    model a person 1.6 m+ out was looked at ~0.15 rad too low, and the head detector found them 24-31 % of frames)."""
+    z: float = CAM_Z
+    pitch0: float = CAM_PITCH0
+    fwd: float = CAM_FWD
+
+
+UPRIGHT = CamModel()
+
+
+def cam_from_joints(joints, base_z: float = 0.067) -> Optional[CamModel]:
+    """CamModel from the robot model's FK at these joints (the head depth camera's registered image pose)."""
+    try:
+        from roplay.perception.camera import depth_reading
+        from roplay.perception.eyes.scene import _Robot
+
+        R = _Robot.get()
+        T = np.asarray(depth_reading(R.P, R.geo, "head_depth", joints).T)
+        down = -math.asin(max(-1.0, min(1.0, float(T[2, 2]))))
+        pitch = float(joints.get("idx13_head_joint3", 0.0))
+        return CamModel(float(T[2, 3]) + base_z, down - pitch, float(math.hypot(T[0, 3], T[1, 3])))
+    except Exception:  # noqa: BLE001 -- the upright model then (said by the caller)
+        return None
+
+
+def pitch_for_near(near: float, cam_z: float = CAM_Z, cam: CamModel = UPRIGHT) -> float:
     """The highest head pitch whose floor view starts `near` m ahead of base_link (floor_near's inverse)."""
-    return math.atan2(cam_z, max(0.05, near - CAM_FWD)) - CAM_HALF_V - CAM_PITCH0
+    z = cam.z if cam is not UPRIGHT else cam_z
+    return math.atan2(z, max(0.05, near - cam.fwd)) - CAM_HALF_V - cam.pitch0
 
 
-def person_pitch(dist: float, cam_z: float = CAM_Z) -> float:
+def person_pitch(dist: float, cam_z: float = CAM_Z, cam: CamModel = UPRIGHT) -> float:
     """The pitch that keeps a standing person's head (PERSON_TOP) just inside the view's top at `dist` m, with as much
     floor below as that allows; within PITCH_UP .. PITCH_AHEAD + 0.06."""
-    d = max(0.5, dist - CAM_FWD)
-    p = CAM_HALF_V - CAM_PITCH0 - math.atan2(PERSON_TOP - cam_z, d)
+    cz = cam.z if cam is not UPRIGHT else cam_z
+    d = max(0.5, dist - cam.fwd)
+    p = CAM_HALF_V - cam.pitch0 - math.atan2(PERSON_TOP - cz, d)
     # ... but never so high that their feet leave the frame's bottom (follow's detection needs the body from near the
     # floor up; the LiDAR judges a top the view cuts off): a person close by gets a lower look
-    feet = math.atan2(cam_z - PERSON_FEET, d) - CAM_HALF_V - CAM_PITCH0 + 0.03
+    feet = math.atan2(cz - PERSON_FEET, d) - CAM_HALF_V - cam.pitch0 + 0.03
     return max(PITCH_UP, min(PITCH_FLOOR, max(min(PITCH_AHEAD + 0.06, p), feet)))
 
 
@@ -432,6 +466,9 @@ class GazeScheduler:
     def __init__(self, floor: Optional[FloorFresh] = None, yaw: float = 0.0, pitch: float = PITCH_FLOOR,
                  cam_z: float = CAM_Z, period_s: float = PERIOD_S, policy: str = INTENT):
         self.policy = policy
+        self.cam = UPRIGHT  # GazeHead sets the robot's real one (cam_from_joints)
+        self.flags: List[Tuple[float, float, float]] = []  # (t, odom x, y) of low flags already glanced at
+        self._away_since: Optional[float] = None
         self.last_flag = -math.inf
         self.last_turn = -math.inf
         self._hold_t: Optional[float] = None  # a start held for its floor look since
@@ -446,6 +483,7 @@ class GazeScheduler:
         self.stats = GazeStats()
         self.last: Optional[GazeOut] = None
         self.curv = 0.0  # 1/m: the arc the base drives (w / v), the corridor's
+        self._t = 0.0
         self.deep = False  # this floor look goes to the drive pitch straight ahead
         self.deep_next = True  # the next one does (the first look; after a look that came up short)
         self.floor_pitch = PITCH_FLOOR
@@ -467,7 +505,7 @@ class GazeScheduler:
                 px, py = px + g.person_v[0] * k, py + g.person_v[1] * k
             dx, dy = px - g.pose[0], py - g.pose[1]
             yaw = wrap(math.atan2(dy, dx) - g.pose[2])
-            return max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), person_pitch(math.hypot(dx, dy), self.cam_z)
+            return max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), person_pitch(math.hypot(dx, dy), self.cam_z, self.cam)
         return 0.7 * self._ahead(g), PITCH_AHEAD
 
     def _lean(self, up: Tuple[float, float], ahead: float) -> float:
@@ -483,7 +521,7 @@ class GazeScheduler:
         near = reach - v * lead - 0.10  # (0.1 m: the camera model's error; a short look deepens by itself)
         if near <= self.floor.blind + 0.05:
             return ahead, PITCH_FLOOR
-        p = max(up[1], min(PITCH_FLOOR, pitch_for_near(near, self.cam_z)))
+        p = max(up[1], min(PITCH_FLOOR, pitch_for_near(near, self.cam_z, self.cam)))
         return self._lean(up, ahead), p
 
     def room_s(self, t: float, g: GazeIn, reach: float) -> float:
@@ -527,7 +565,11 @@ class GazeScheduler:
         dx, dy = g.person[0] - g.pose[0], g.person[1] - g.pose[1]
         gap = math.hypot(dx, dy)
         away = (dx * g.person_v[0] + dy * g.person_v[1]) / max(gap, 1e-6)
-        return away > ANTICIPATE_V and gap > PED_RESUME - ANTICIPATE_GAP
+        if away > ANTICIPATE_V and gap > PED_RESUME - ANTICIPATE_GAP:
+            self._away_since = self._t if self._away_since is None else self._away_since
+            return self._t - self._away_since >= ANTICIPATE_S
+        self._away_since = None
+        return False
 
     def _flag_bearing(self, g: GazeIn) -> Optional[float]:
         """The bearing (base frame) of the nearest low flag near the way that isn't the person (None: none)."""
@@ -535,12 +577,20 @@ class GazeScheduler:
             return None
         p = np.asarray(g.low, float)
         k = int(np.argmin(np.hypot(p[:, 0], p[:, 1])))
+        c, s = math.cos(g.pose[2]), math.sin(g.pose[2])
+        wx, wy = g.pose[0] + c * p[k, 0] - s * p[k, 1], g.pose[1] + s * p[k, 0] + c * p[k, 1]
+        self.flags = [f for f in self.flags if self._t - f[0] <= FLAG_MEMORY_S]
+        if any(math.hypot(wx - f[1], wy - f[2]) <= FLAG_SAME_M for f in self.flags):
+            return None  # already glanced at: the floor watch remembers it, the stop is the watch's
+        self.flags.append((self._t, wx, wy))
         return math.atan2(p[k, 1], p[k, 0])
 
     def step(self, t: float, dt: float, g: GazeIn) -> GazeOut:
         st = self.stats
         st.ticks += 1
-        intend = g.v_want > MOVING_V or (self.policy == INTENT and g.v <= MOVING_V and self._about_to_move(g))
+        self._t = t
+        antic = self.policy == INTENT and g.v <= MOVING_V and g.v_want <= MOVING_V and self._about_to_move(g)
+        intend = g.v_want > MOVING_V or antic
         moving = g.v > MOVING_V or intend
         self.curv = g.w / max(g.v, 0.15) if moving else 0.0
         reach = self.floor.corridor(t, g.floor_pose or g.pose, self.curv)
@@ -591,7 +641,8 @@ class GazeScheduler:
                         must = reach < need_reach(max(START_V, min(g.v_want, g.vmax))) + 0.1
                     else:
                         must = room <= lead + EARLY_S
-                    flag = self._flag_bearing(g) if t - self.last_flag >= FLAG_REFRACT_S else None
+                    # (a flag only while the base really moves or wants to: not on an anticipation)
+                    flag = self._flag_bearing(g) if t - self.last_flag >= FLAG_REFRACT_S and not antic else None
                     due = flag is not None
                     if due:
                         self.last_flag = t
@@ -613,7 +664,8 @@ class GazeScheduler:
                     st.floor_looks += 1
                     st.forced += must and not due
                     st.turn_looks += turn and not (must or due)
-                    why = "must" if must else ("flag" if self.policy == INTENT else "period") if due else "turn"
+                    why = ("antic" if antic else "must") if must else \
+                        ("flag" if self.policy == INTENT else "period") if due else "turn"
                     target = floor_t
                 else:
                     target = up
@@ -716,6 +768,9 @@ class GazeHead:
         self.floor_pose: Optional[Pose] = None  # where the floor was last judged (gaze-live: the shadow cruise)
         self._last_now: Optional[float] = None
         self.extra: Callable[[], Dict] = lambda: {}  # more per-tick log fields (the stage: person seen / source)
+        self.joints: Optional[Callable[[], Dict[str, float]]] = None  # all joints (the camera model from the FK)
+        self.cam: CamModel = UPRIGHT
+        self.look_sent = 0  # head steps sent by the look up before enrol
 
     # the driver's hook
     def speed_cap(self, vx: float) -> float:
@@ -750,6 +805,17 @@ class GazeHead:
             self.sched = GazeScheduler(self.fresh, yaw=q[0], pitch=q[2], policy=policy())
         else:
             self.sched.head.reset(q[0], q[2])
+        if self.joints is not None and self.cam is UPRIGHT:  # the camera as the robot stands (crouch / upright)
+            try:
+                cm = cam_from_joints(self.joints())
+            except Exception:  # noqa: BLE001
+                cm = None
+            if cm is not None:
+                self.cam = cm
+                self.say_log(f"[gaze] head camera {cm.z:.2f} m up, {cm.pitch0:.3f} rad down at pitch 0")
+            else:
+                self.say_log("[gaze] no camera model from the joints: framing with the upright one")
+        self.sched.cam = self.cam
         self.active = True
 
     def _end(self) -> None:
@@ -854,7 +920,7 @@ class GazeHead:
         a new frame can come. False: refused (gate, trip) -- enrol tries at the head's pose as it is."""
         if not self.active:
             self._begin()
-        target = (0.0, person_pitch(2.0))
+        target = (0.0, person_pitch(2.0, cam=self.cam))
         t_end = self.clock() + ENROL_LOOK_S
         while self.clock() < t_end:
             if not self._checks():
@@ -862,6 +928,7 @@ class GazeHead:
             y, p = self.sched.head.step(*target, self.dt)
             head_record(self.gate, "nav gaze")
             self.send(y, self.roll, p, self.dt)
+            self.look_sent += 1
             sleep(self.dt)
             if self.sched.head.yaw.v == 0.0 and self.sched.head.pitch.v == 0.0 and \
                     abs(self.sched.head.pitch.p - target[1]) < 1e-3:
@@ -892,7 +959,8 @@ class GazeHead:
     def summary(self) -> Dict:
         c = sorted(self.call_ms)
         st = self.sched.stats if self.sched else GazeStats()
-        return {"sent": self.sent, "skipped": self.skipped, "floor_looks": st.floor_looks, "turn_looks": st.turn_looks,
+        return {"sent": self.sent, "look_sent": self.look_sent, "cam": [round(self.cam.z, 3), round(self.cam.pitch0, 4)],
+                "skipped": self.skipped, "floor_looks": st.floor_looks, "turn_looks": st.turn_looks,
                 "floor_ticks": st.floor_ticks, "deepened": st.deepened,
                 "forced": st.forced, "stale_ticks": st.stale_ticks, "by_mode": st.by_mode,
                 "call_ms_p50": round(c[len(c) // 2], 3) if c else None, "call_ms_max": round(c[-1], 3) if c else None}
@@ -939,12 +1007,14 @@ def gdk_head_io(robot, positions: Callable[[object, Sequence[str]], Sequence[flo
     return send, read
 
 
-def attach(driver, send, read, gate, guard=None, say_log: Callable[[str], None] = print) -> Optional[GazeHead]:
+def attach(driver, send, read, gate, guard=None, say_log: Callable[[str], None] = print,
+           joints: Optional[Callable[[], Dict[str, float]]] = None) -> Optional[GazeHead]:
     """ROPLAY_NAV_GAZE=1: the gaze thread on a real_nav driver, its speed cap on the driver's velocity loops, the look
     up before follow enrols, LiDAR-alone tracking through a glance. None when off."""
     if not enabled():
         return None
     gh = GazeHead(driver, send, read, gate, guard, say_log=say_log, clock=getattr(driver, "clock", time.monotonic))
+    gh.joints = joints  # (the camera model: crouch vs upright)
     fl = getattr(getattr(driver, "guard", None), "floor", None)
     if fl is not None:
         driver.speed_cap = gh.speed_cap  # the speed follows the floor's freshness

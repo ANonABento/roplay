@@ -122,7 +122,12 @@ def robot_gaze(driver, robot, say_log=print):
 
     def read():
         return [float(x) for x in robot.joint_positions(list(nav_gaze.HEAD_JOINTS))]
-    return nav_gaze.attach(driver, send, read, robot.gate, getattr(robot, "guard", None), say_log=say_log)
+    names = list(getattr(getattr(robot, "profile", None), "joints", {}) or [])
+
+    def joints():
+        return dict(zip(names, (float(x) for x in robot.joint_positions(names))))
+    return nav_gaze.attach(driver, send, read, robot.gate, getattr(robot, "guard", None), say_log=say_log,
+                           joints=joints if names else None)
 
 
 def fake_robot_driver(cfg: Dict, venue):
