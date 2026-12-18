@@ -119,13 +119,82 @@ def _drive(sched, secs, v=0.3, person=None, ahead=None, dt=0.05, pose=(0.0, 0.0,
     return modes, caps, (x, y, th)
 
 
-def test_driving_after_a_person_the_head_alternates_up_and_floor_and_the_speed_never_drops():
-    s = ng.GazeScheduler()
+def test_driving_after_a_person_the_periodic_schedule_alternates_up_and_floor_and_the_speed_never_drops():
+    s = ng.GazeScheduler(policy=ng.PERIODIC)
     modes, caps, end = _drive(s, 20.0, person=lambda t: (1.6 + 0.3 * t, 0.0))
     assert ng.UP in modes and ng.FLOOR in modes
     assert modes.count(ng.UP) > 0.4 * len(modes)  # mostly looking at the person
     assert min(caps[20:]) >= 0.3  # the floor looks came in time: the cap never had to slow the base
     assert s.stats.floor_looks >= 4
+
+
+def test_intent_straight_behind_a_person_needs_no_floor_look_the_up_view_keeps_the_strip_checked():
+    # looking at the person (pitch ~0.1) the camera sees the floor from ~1.15 m: on a straight drive every cell
+    # passes through that band before it is in the stopping zone, so the check stays fresh without a glance
+    s = ng.GazeScheduler()
+    modes, caps, _ = _drive(s, 20.0, person=lambda t: (1.6 + 0.3 * t, 0.0))
+    assert modes.count(ng.UP) > 0.9 * len(modes) and min(caps[20:]) >= 0.3
+
+
+def _intent_start(person_v=(0.0, 0.0), secs=4.0, pitch=None):
+    """A still base, the person 1.4 m ahead; the follow wants 0.3 m/s from t=1 s; the base runs through the gaze's
+    start gate (speed_cap with v_now) -> (modes, speeds, the first t it rolled)."""
+    s = ng.GazeScheduler(pitch=ng.person_pitch(1.4) if pitch is None else pitch)
+    x, t, v, rolled = 0.0, 0.0, 0.0, None
+    modes, speeds = [], []
+    for _ in range(int(secs / 0.05)):
+        s.floor.mark_view(t, (x, 0.0, 0.0), s.head.yaw.p, s.head.pitch.p)
+        want = 0.3 if t >= 1.0 else 0.0
+        v = min(want, s.speed_cap(t, (x, 0.0, 0.0), 0.3, v_now=v)) if want else 0.0
+        out = s.step(t, 0.05, ng.GazeIn((x, 0.0, 0.0), v, v_want=want, person=(1.4 + x, 0.0), person_v=person_v,
+                                        vmax=0.3))
+        modes.append(out.mode)
+        speeds.append(v)
+        if v > 0.05 and rolled is None:
+            rolled = t
+        x += v * 0.05
+        t += 0.05
+    return modes, speeds, rolled, s
+
+
+def test_intent_no_floor_look_while_the_base_stands():
+    modes, speeds, rolled, s = _intent_start(secs=0.95)
+    assert set(modes) == {ng.FREE} and s.stats.floor_looks == 0
+
+
+def test_intent_a_start_glances_at_the_floor_first_and_waits_for_it_then_rolls():
+    modes, speeds, rolled, s = _intent_start()
+    first_floor = modes.index(ng.FLOOR) * 0.05
+    assert 1.0 <= first_floor <= 1.1  # the glance at the decision point
+    assert all(v == 0.0 for v, m in zip(speeds[:int(first_floor / 0.05) + 3], modes))  # held for it
+    assert rolled is not None and rolled - 1.0 <= 1.5  # a human-like delay, not a stall
+    assert modes[-1] == ng.UP  # and back on the person while it drives
+
+
+def test_intent_looks_before_the_controller_asks_when_the_person_walks_away():
+    modes, _, _, s = _intent_start(person_v=(0.6, 0.0), secs=1.0)
+    assert ng.FLOOR in modes  # the person walking away (within the resume gap's reach): the start look goes now
+
+
+def test_intent_a_start_whose_look_cannot_land_creeps_after_its_wait():
+    s = ng.GazeScheduler()
+    caps = [s.speed_cap(t, (0.0, 0.0, 0.0), 0.3, v_now=0.0) for t in np.arange(0.0, ng.START_WAIT_MAX + 0.5, 0.05)]
+    assert caps[0] == 0.0 and caps[-1] == ng.STALE_V  # held, then slow (user 12-17: slow down, not stop)
+
+
+def test_intent_glances_at_a_low_flag_but_not_at_the_persons_legs():
+    s = ng.GazeScheduler(pitch=ng.person_pitch(2.0))
+    for k in range(40):  # moving, a fresh corridor: no must-look
+        s.floor.mark_view(k * 0.05, (0.0, 0.0, 0.0), 0.0, DRIVE_HEAD_PITCH)
+    legs = np.array([[1.9, 0.0]])
+    out = s.step(2.0, 0.05, ng.GazeIn((0.0, 0.0, 0.0), 0.0, v_want=0.0, person=(2.0, 0.0), low=legs, vmax=0.3))
+    assert out.mode == ng.FREE  # still: nothing
+    s.last_floor = 2.0
+    out = s.step(2.05, 0.05, ng.GazeIn((0.0, 0.0, 0.0), 0.3, v_want=0.3, person=(2.0, 0.0), low=legs, vmax=0.3))
+    assert out.mode != ng.FLOOR  # the person's own legs: no glance
+    out = s.step(2.6, 0.05, ng.GazeIn((0.0, 0.0, 0.0), 0.3, v_want=0.3, person=(2.0, 0.0),
+                                      low=np.array([[1.0, 0.2]]), vmax=0.3))
+    assert out.mode == ng.FLOOR and out.why == "flag"  # a low thing near the way: one glance at it
 
 
 def test_a_stale_floor_slows_the_base_until_the_look_lands():

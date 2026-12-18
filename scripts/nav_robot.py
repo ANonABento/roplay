@@ -1281,6 +1281,7 @@ class _Cruise:
     def __init__(self, d: real_nav.RealNavDriver, v: float, t0: float):
         self.d, self.v_now, self.mode, self.job_kind, self.job_t0, self.path_now = d, v, "smart", "follow", t0, None
         self.lim, self.person, self.guard, self.poses, self.clock = d.lim, d.person, d.guard, d.poses, d.clock
+        self.v_want = 0.0
         self.on_close: List[Callable[[], None]] = []
         self.speed_cap = None
         self.gaze = None
@@ -1293,23 +1294,25 @@ GAZE_LIVE_SPEED = 0.3  # m/s the base pretends to cruise at in gaze-live (the ce
 
 
 def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
-    """nav-gaze, live and base-still (user 12-18: "dynamic head moving instead of a hardcoded sequence"): the gaze
-    scheduler exactly as while driving -- the floor's freshness clock runs as if the base cruised along its heading at
-    GAZE_LIVE_SPEED, the urgencies with it -- on the live person tracker (head + LiDAR) and the LiDAR / floor watch's
-    flags. The base never moves: no chassis mode, no twist. The head looks at the user as they walk round, glances at
-    the floor on schedule and when something low is near. Every tick is logged (head command / target, chosen mode,
-    urgencies, the person seen and by what)."""
+    """nav-gaze, live and base-still (user 12-18: "dynamic head moving instead of a hardcoded sequence"; then "glance,
+    find the person, figure out what needs to be done, glance there, check, move, look back up"): the gaze exactly as
+    while following, with a SHADOW follow controller deciding on the real (still) base when it would move and how fast
+    (through the gaze's start gate and speed cap, as real_nav does) -- the floor's clock runs only while it would. The
+    base never moves: no chassis mode, no twist. `--policy periodic` (ROPLAY_NAV_GAZE_POLICY) runs the 12-17 schedule
+    with the old pretended 0.3 m/s cruise, for comparison. Every tick is logged (head command / target, mode, why,
+    urgencies, the shadow's want / speed, the person seen and by what, the bearing to them)."""
     import numpy as np
 
     from roplay.runtime.navigation import nav_gaze
+    from roplay.runtime.navigation.follow import FollowController
 
+    pol = nav_gaze.policy()
     d = rig.driver(_lim(rig))
     d.person = src = _person(rig, d)
     send, read = rig.head_io()
     t0 = rig.clock()
-    cr = _Cruise(d, GAZE_LIVE_SPEED, t0)
+    cr = _Cruise(d, 0.0, t0)
     gh = nav_gaze.GazeHead(cr, send, read, rig.gate, None, clock=rig.clock)
-    gh.pretend_v = GAZE_LIVE_SPEED
     gh.twin_floor = d.guard is None or d.guard.floor is None  # (the fake: no head camera)
     if d.guard is not None and d.guard.floor is not None:
         d.guard.floor.replace_seen = True
@@ -1319,51 +1322,73 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
         from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S
 
         src.tracker.lidar_alone_s = LIDAR_ALONE_S
-    seen_now: Dict[str, Any] = {"seen": None, "src": None}
-    gh.extra = lambda: {"seen": seen_now["seen"], "src": seen_now["src"]}
-    out["live"] = {"speed_pretended": GAZE_LIVE_SPEED}
+    row: Dict[str, Any] = {}
+    gh.extra = lambda: dict(row)
+    out["live"] = {"policy": pol}
     rig.typed.ask("base still (it won't move: no twist is sent); stand ~2 m in front, then walk round the room 1-4 m "
-                  "from the robot for the run; put a low box near its front once. e-stop in hand. Enter")
+                  "from the robot -- stand, walk away, come back; put a low box near its front once. e-stop in hand. "
+                  "Enter")
     p = d._follow_pose()
     if p is None or not src.start(0.0, p):
         L.add("enrolled the person in front (the look up, then up to 8 s)", False, True, False)
         gh.close()
         return
+    ctl = FollowController(d.lim)
+    ctl.start(0.0, src.where())
     ev = threading.Event()
-    stale_from = rig.clock() + 2.5  # (after the enrol: the first floor look's own time)
-    stale = 0
+    v_exec, last, held, would = 0.0, None, 0.0, 0.0
     try:
         while rig.clock() - t0 < rig.args.secs and not rig.typed.stop.is_set():
             d._wait(ev, gh.dt)
             now = rig.clock()
             t = now - t0
+            dt = gh.dt if last is None else max(1e-3, now - last)
+            last = now
             pose = d._follow_pose()
             if pose is None:
                 continue
             seen = src.update(t, pose)
-            seen_now["seen"] = seen is not None
-            seen_now["src"] = getattr(src.last, "source", None)
+            cmd = ctl.step(t, dt, pose, seen)  # the shadow: what follow would command now
+            if pol == nav_gaze.PERIODIC:
+                want = v_exec = GAZE_LIVE_SPEED
+            else:
+                want = cmd.v
+                fpose = gh.floor_pose or pose
+                cap = gh.sched.speed_cap(now, fpose, d.lim.vx, v_now=v_exec) if gh.sched is not None else 0.0
+                v_exec = min(want, cap) if want > 0 else 0.0
+                ctl.v = v_exec  # (the controller ramps from what would really have been sent)
+                held += dt if want > nav_gaze.MOVING_V and v_exec < 1e-6 else 0.0
+            would += dt if want > nav_gaze.MOVING_V else 0.0
+            cr.v_now, cr.v_want = v_exec, want
+            gh.pretend_v = v_exec
+            tr = src.tracker.track
+            bear = None if tr is None else math.atan2(tr.y - pose[1], tr.x - pose[0]) - pose[2]
+            row.update(seen=seen is not None, src=getattr(src.last, "source", None), want=round(want, 3),
+                       v=round(v_exec, 3), state=cmd.state,
+                       bearing=None if bear is None else round(math.atan2(math.sin(bear), math.cos(bear)), 3))
             if d.guard is not None and int(t / gh.dt) % 2 == 0:  # the watch's flags at 10 Hz
-                d.guard.check((1.0, 0.0), GAZE_LIVE_SPEED, math.inf)
-            o = gh.tick()
-            if o is None:
-                continue
-            if now >= stale_from and nav_gaze.cap_for(o.reach, GAZE_LIVE_SPEED) <= nav_gaze.STALE_V + 1e-9:
-                stale += 1
+                d.guard.check((1.0, 0.0), max(v_exec, 0.1), math.inf)
+            gh.tick()
     finally:
         gh.close()
     log = gh.log
-    out["live"].update(summary=gh.summary(), log=log[-2400:], stale_ticks=stale)
+    sm = gh.summary()
+    out["live"].update(summary=sm, log=log[-2400:], would_move_s=round(would, 1), start_held_s=round(held, 1))
     n = max(1, len(log))
-    kept = sum(1 for x in log if x.get("seen") and x.get("src") in ("head", "head+lidar")) / n
+    reach = [x for x in log if x.get("bearing") is not None and abs(x["bearing"]) <= nav_gaze.HEAD_YAW_MAX + 0.6]
+    head = sum(1 for x in reach if x.get("src") in ("head", "head+lidar")) / max(1, len(reach))
     tracked = sum(1 for x in log if x.get("seen")) / n
-    L.add("person seen by the head (share of ticks)", round(kept, 3), f">= {PASS['track_kept_frac']}",
-          kept >= PASS["track_kept_frac"])
-    print(f"  info  tracked incl. the LiDAR alone: {tracked:.3f}; floor looks {gh.summary()['floor_looks']}; "
-          f"stale ticks {stale}")
-    L.add("floor looks on time (ticks the pretended cruise would have slowed)", stale, "0", stale == 0)
-    L.add("floor looks made", gh.summary()["floor_looks"], f">= {max(1, int(rig.args.secs / 6))}",
-          gh.summary()["floor_looks"] >= max(1, int(rig.args.secs / 6)))
+    down = sum(1 for x in log if x["mode"] == "floor") / n
+    idle_looks = sum(1 for x in log if x["mode"] == "floor" and x.get("want", 1) <= nav_gaze.MOVING_V
+                     and x.get("v", 1) <= nav_gaze.MOVING_V and x.get("why") in ("must", "period", "flag", "turn"))
+    L.add("person tracked (head or LiDAR), share of ticks", round(tracked, 3), f">= {GAZE_TRACKED_BAR}",
+          tracked >= GAZE_TRACKED_BAR)
+    L.add("person seen by the head while within its reach, share", round(head, 3), f">= {GAZE_HEAD_BAR}",
+          head >= GAZE_HEAD_BAR)
+    print(f"  info  head down {down:.3f} of the time; floor looks {sm['floor_looks']} (deepened {sm['deepened']}); "
+          f"the shadow follow would have moved {would:.1f} s, its starts held for a look {held:.1f} s")
+    if pol == nav_gaze.INTENT:
+        L.add("floor looks started while the base would stand (intent: none)", idle_looks, "0", idle_looks == 0)
     if len(log) > 3:
         ts = np.array([x["t"] for x in log])
         dtv = np.maximum(np.diff(ts), 1e-3)
@@ -1379,6 +1404,12 @@ def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
         L.add("head commanded acceleration peak (rad/s^2)", round(amax, 2), f"<= {nav_gaze.HEAD_ACC * 1.05:.2f}",
               amax <= nav_gaze.HEAD_ACC * 1.05)
         print(f"  info  tick period ms p50 {float(np.median(dtv)) * 1e3:.1f}, max {float(dtv.max()) * 1e3:.1f}")
+
+
+# the honest bars (12-18, docs/research/nav_gaze_intent.md): the head can't see behind its yaw reach, and the head
+# detector itself finds a framed person ~75 % of frames at robot 1's crouch (the 12-17 log: aimed -> 75.5 %, not -> 2 %)
+GAZE_TRACKED_BAR = 0.95  # share of ticks the person is tracked by the head or the LiDAR torso
+GAZE_HEAD_BAR = 0.70  # share of ticks within the head's reach that the head camera itself sees them
 
 
 GAZE_TRAIL_RAD = 0.1  # rad: G0's measured-vs-commanded bar (0.66 rad/s x a ~0.1 s servo lag + a margin; H0 measures it)
