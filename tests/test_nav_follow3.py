@@ -103,3 +103,25 @@ def test_hold_lapse(monkeypatch):
     assert run(True, 3.0)
     assert not run(False, 3.0)
     assert not run(True, 1.6)
+
+
+def test_give_way_faces_a_person_beside_or_behind_instead_of_backing_into_them(monkeypatch):
+    """simbench procthor 14: giving way, it backed straight at 0.15 m/s with the person at 105 -> 175 deg (beside, then
+    behind it): the gap fell 0.92 -> 0.73 m. Now: no reverse past GIVE_WAY_BEARING, it turns to face them; in front,
+    it backs off as before. ROPLAY_FOLLOW_GIVEWAY_FACE=0: as before."""
+    def cmd(face: bool, bearing_deg: float):
+        monkeypatch.setattr(F, "GIVE_WAY_FACE_ON", face)
+        c = F.FollowController()
+        b = math.radians(bearing_deg)
+        xy = (0.8 * math.cos(b), 0.8 * math.sin(b))
+        c.start(0.0, xy)
+        out = None
+        for k in range(1, 6):
+            out = c.step(0.05 * k, 0.05, (0.0, 0.0, 0.0), xy)
+        return out
+
+    ahead, beside, behind = cmd(True, 10.0), cmd(True, 110.0), cmd(True, 170.0)
+    assert ahead.state == F.GIVING_WAY and ahead.v < 0.0
+    for c_ in (beside, behind):
+        assert c_.state == F.GIVING_WAY and c_.v == 0.0 and c_.w > 0.0
+    assert cmd(False, 170.0).v < 0.0

@@ -56,6 +56,9 @@ APPROACH_STILL = 0.08  # m/s: slower than this toward the robot = standing (the 
 REV_GIVE_WAY = 0.15  # m/s: backing speed cap (backing.REV_MAX; a person stepping back)
 REV_GIVE_MIN = 0.04  # m/s: the slowest backing step (the gap term alone creeps to the stand-off forever)
 GIVE_WAY_TOL = 0.03  # m short of the stand-off where backing ends
+GIVE_WAY_FACE_ON = os.environ.get("ROPLAY_FOLLOW_GIVEWAY_FACE", "1") != "0"  # =0: back straight whatever their bearing
+GIVE_WAY_BEARING = math.radians(60)  # rad: the person further off the nose than this -> no backing (a reverse closes on them
+#                                      beyond 90 deg and gains little past 60), face them first (nav-follow3)
 VENDOR_RESUME = 0.2  # m further the person must be than at a vendor hold before follow drives again (ours, nav-follow2)
 # nav-follow3 (simbench proc 5, procthor 14): a vendor hold with the person far off isn't for them (12-17's holds for the
 # person came at 1.4-1.6 m) -- it is for something by the base. The person, waiting for the robot ~3 m on, never gets
@@ -215,6 +218,14 @@ class FollowController:
             # and held there; the user expected the ~1.2 m stand-off back)
             if (gap < GIVE_WAY_IN and approach > APPROACH_STILL) or gap < GIVE_WAY_NEAR or \
                     (self.giving and gap < GIVE_WAY_OUT - GIVE_WAY_TOL):
+                if GIVE_WAY_FACE_ON and abs(bearing) > GIVE_WAY_BEARING:
+                    # nav-follow3: the person beside or behind -- backing straight away (the driver backs straight)
+                    # would close on them (simbench procthor 14: backed at 0.15 m/s with them at 105 -> 175 deg, the
+                    # gap 0.92 -> 0.73 m, 0.17 m off their body). No reverse: face them first (the holding turn, the
+                    # turn guard's to allow), back off once they are ahead
+                    self.giving, self.state, self.desire = True, GIVING_WAY, 0.0
+                    self.v = 0.0
+                    return FollowCmd(0.0, w, head, GIVING_WAY, None, gap)
                 rev = min(REV_GIVE_WAY, max(REV_GIVE_MIN, K_GAP * (GIVE_WAY_OUT - gap) + approach))
                 self.giving, self.state, self.desire = True, GIVING_WAY, -rev
                 self.v += max(-self.lim.accel * dt, min(self.lim.accel * dt, -rev - self.v))
