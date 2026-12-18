@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Optional, Sequence
+from typing import Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -29,6 +29,14 @@ SIDE_MARGIN = 0.05  # m added to each side of the footprint
 MIN_POINTS = 8
 QUANTILE = 0.10
 CONFIRM = 2
+# A planned short base move (a stance's re-dock, GrabPlanner._fit_stop) that this watch would stop before its end (it
+# stops for anything nearer than what is left of the leg: move_room < 0) ends short -- in the twin STOP_MARGIN short of
+# what's in the way, ~5 cm short (12-16, fry carton: -1.6 cm of room, cut 5 cm short). Such a move is planned shorter,
+# to where it leaves this much room: its end error (the twin's 2 mm + 3 % of the move: 3-5 mm at 1 sigma for a 3-10 cm
+# re-dock) and the strip distance's sweep-to-sweep wobble (~1 cm on a flat face) then don't reach the edge. A move that
+# already ends clear (room >= 0) is left as planned: 0-2 cm of room was never cut short in 26 mobile twin picks
+# (12-16, 6 such re-docks) and cutting those lost needed steps (demo-2 tray push). Planning only: the stop is unchanged.
+END_SPARE = 0.02
 FOOTPRINT = (0.40, 0.39, 0.33)  # m from base_link to the front, back, sides (venue.ROBOT_RADIUS note)
 # The laptop's Ethernet tether, where it leaves the robot (back-right corner) and rises to a pulley: seen on the robot
 # 12-15 as a 13-17 point line at base_link x -0.40..-0.49, y -0.29..-0.36, 0.43-0.46 m above the floor, moving with
@@ -94,6 +102,66 @@ def strip_distance(obstacles: np.ndarray, direction: Sequence[float],
     if len(t) < MIN_POINTS:
         return None
     return float(np.quantile(t, QUANTILE))
+
+
+def _in_frame(obstacles: np.ndarray, pose: Sequence[float]) -> np.ndarray:
+    """Base-frame xy seen from the base moved by pose (dx, dy, dyaw) in that frame."""
+    c, s = math.cos(pose[2]), math.sin(pose[2])
+    q = obstacles - np.array([pose[0], pose[1]])
+    return np.stack([c * q[:, 0] + s * q[:, 1], -s * q[:, 0] + c * q[:, 1]], axis=1)
+
+
+def move_room(obstacles: np.ndarray, shift: Sequence[float], footprint=FOOTPRINT,
+              side_margin: float = SIDE_MARGIN) -> float:
+    """How much room (m) a short straight base move of `shift` (dx, dy, dyaw: the base frame now, the turn blended in
+    on the way as the twin drives it) leaves this watch past its end, from the obstacles seen now (base frame,
+    `ObstacleWatch.obstacles`): the strip distance along the move (`strip_distance`, the same robust quantile) less
+    what is left of it, at the start (heading now) and at the end (heading then). < 0: the watch stops the base
+    before the end (it stops for anything nearer than what is left of the leg); inf: nothing in the way."""
+    obstacles = np.asarray(obstacles, float)
+    dx, dy, dyaw = (float(v) for v in shift)
+    length = math.hypot(dx, dy)
+    if length < 1e-6 or not len(obstacles):
+        return math.inf  # (a turn on the spot: the watch has no direction to check, as on the real drive)
+    # only points the footprint (any heading) can meet along this line can be in either strip: the rest never touch it
+    # (travel_to_contact: inf), so leaving them out changes no distance -- it only saves the time (~14k points a sweep)
+    ux, uy = dx / length, dy / length
+    reach = math.hypot(max(footprint[0], footprint[1]), footprint[2] + side_margin) + 1e-6
+    near = (np.abs(-uy * obstacles[:, 0] + ux * obstacles[:, 1]) <= reach) & \
+        (ux * obstacles[:, 0] + uy * obstacles[:, 1] >= -reach)
+    obstacles = obstacles[near]
+    room = math.inf
+    for s in (0.0, 1.0):
+        yaw = s * dyaw
+        c, s_ = math.cos(yaw), math.sin(yaw)
+        u = (c * dx + s_ * dy, -s_ * dx + c * dy)  # the move's direction seen from the base at that point
+        d = strip_distance(_in_frame(obstacles, (s * dx, s * dy, yaw)), u, footprint, side_margin)
+        if d is not None:
+            room = min(room, d - (1.0 - s) * length)
+    return room
+
+
+def move_end(obstacles: np.ndarray, shift: Sequence[float], need: float = 0.0, keep: float = END_SPARE,
+             iters: int = 3) -> Tuple[float, float]:
+    """Where this watch lets a short base move of `shift` end (move_room): (fraction of the translation to plan, the
+    room the full move leaves). 1.0: the whole move leaves at least `need` (0: it ends before anything the watch
+    stops for). Less: the watch would stop it before its end, so it is planned shorter, to where `keep` (END_SPARE)
+    is left (0.0: no step along it at all). The turn stays whole (the twin finishes it where it stops; the real base
+    turns after the translation)."""
+    room = move_room(obstacles, shift)
+    if room >= need:
+        return 1.0, room
+    dx, dy, dyaw = (float(v) for v in shift)
+    length = math.hypot(dx, dy)
+    f, r = 1.0, room
+    for _ in range(iters):  # shorten by the shortfall until the end keeps `keep` (the room grows as the leg shrinks)
+        f = max(0.0, f - (keep - r) / length)
+        if f * length < 1e-3:
+            return 0.0, room
+        r = move_room(obstacles, (f * dx, f * dy, dyaw))
+        if r >= keep - 1e-4:
+            return f, room
+    return 0.0, room
 
 
 @dataclass

@@ -38,6 +38,10 @@ CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups
 CARRY_SPOTS = ((CARRY_XY[0], CARRY_XY[1], 0.0), (0.30, 0.20, 0.0), (0.34, 0.12, 0.0), (0.28, 0.14, 0.05),
                (0.36, 0.20, 0.08))
 CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
+# Straightening a leaned torso before a drive with the arms riding along (SimSkills._straighten_riding):
+RIDE_LEAN_MIN = 0.02  # rad: a torso this close to upright isn't leaned
+RIDE_SLACK = 0.002  # m an arm part may pass closer than it starts (or than ARM_GAP), the checks' own step size
+RIDE_STEPS = 8  # poses checked along the straightening
 RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
 CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path (0.3: seed 1 found no path)
 # m the hand may sink below the carry height on a planned (joint-space) carry path, which starts there after a
@@ -149,6 +153,28 @@ def bin_low_on() -> bool:
     return os.environ.get("ROPLAY_BIN_LOW", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
+def stop_view(robot):
+    """What the base's obstacle stop (runtime.navigation.watch) sees from where the robot stands, for the stance planner
+    (GrabPlanner.stop_obstacles): a callable giving the watch's own obstacles (ObstacleWatch.obstacles of the robot's
+    latest LiDAR sweeps, base frame), read once per robot time and pose. None: no stop to respect here (a backend
+    without LiDAR sweeps -- RealG2 today -- or the stop switched off)."""
+    if not getattr(robot, "obstacle_stop", False) or not getattr(robot.profile, "lidars", None) \
+            or not hasattr(robot, "lidar_scan"):
+        return None
+    from roplay.runtime.navigation.watch import ObstacleWatch
+
+    watch = ObstacleWatch(robot.profile, robot.base_z)
+    memo: Dict[str, object] = {}
+
+    def obstacles():
+        key = (robot.now(), tuple(round(float(v), 5) for v in robot.base_pose()))
+        if memo.get("key") != key:
+            memo["key"], memo["obs"] = key, watch.obstacles([robot.lidar_scan(n) for n in robot.profile.lidars])
+        return memo["obs"]
+
+    return obstacles
+
+
 class SimSkills:
     def __init__(self, robot, library=None, stationary: bool = False, allow_torso: bool = True, arms=None):
         """stationary: the base never moves (demo 1); allow_torso False: the torso stays put;
@@ -159,6 +185,7 @@ class SimSkills:
         self.P = robot.profile
         self.lib = library or load_library()
         self.gp = GrabPlanner(self.P, robot.m, allow_base=not stationary, allow_torso=allow_torso, arms=arms)
+        self.gp.stop_obstacles = stop_view(robot)  # (the base's obstacle stop as a base move from here will meet it)
         self.at: Optional[str] = None
         self.held: Optional[Held] = None
         self.activity = ""  # "pick:lift:burger_box_0" -- what the robot is doing right now
@@ -329,7 +356,11 @@ class SimSkills:
         from roplay.motion.grab import lean_holding_hands
 
         r, h = self.r, self.held
-        lean_holding_hands(r, self.gp.iks, r._upright_torso(), sync_qpos=r.d.qpos)
+        upright = r._upright_torso()
+        if not self._straighten_riding(upright):
+            t_l = r.now()
+            lean_holding_hands(r, self.gp.iks, upright, sync_qpos=r.d.qpos)
+            r._record("straightened", how="hands_still", move_s=round(r.now() - t_l, 2))
         ik = self.gp.iks[h.arm]
         ik.sync(r.d.qpos)
         ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
@@ -356,6 +387,50 @@ class SimSkills:
         target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, up[2]])
         e2 = move_tcp(r, ik, target, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,), classes="transit")
         return max(e1, e2)
+
+    def _straighten_riding(self, upright: Dict[str, float]) -> bool:
+        """Straighten a leaned torso with the arms riding along (their joints held: the hands come back and up with
+        the chest, as a person straightens up holding something), when that sweep keeps every arm part clear: never
+        closer to anything than it starts (less RIDE_SLACK) nor nearer than ARM_GAP where it starts further. True if
+        it did (or there was no lean); False: nothing moved (the caller straightens with the hands kept still).
+
+        Why not hands still first: a pick that needed a lean (a stance planned short of the base's obstacle stop,
+        12-16) ends with the arm reaching far; straightening under a hand held still in the room stretches that arm
+        to its joint limits (demo-2 soda: joint 3 at its limit, the elbow straight, the hand 0.70 m out), from where
+        no carry path brings it in -- and a free hand the lean had brought down onto the table stays on it, so the
+        trip finds no room to fold it."""
+        from roplay.runtime.navigation.posture import joint_path_gap
+        from roplay.runtime.navigation.trip import ARM_GAP
+
+        r = self.r
+        names = [j for j in upright if j in self.P.joints]
+        now = dict(zip(names, r.commanded_positions(names), strict=True))
+        if max((abs(upright[j] - now[j]) for j in names), default=0.0) <= RIDE_LEAN_MIN:
+            return True
+        if not hasattr(r, "planning_state"):
+            return False
+        import time as _time
+
+        t_chk = _time.perf_counter()
+        m, qpos = r.planning_state(r.base_pose())
+        held = (self.held.item,) if self.held else ()
+        g0 = joint_path_gap(m, qpos, now, now, steps=1, skip=held)[0]
+        need = min(ARM_GAP, g0) - RIDE_SLACK
+        for f in np.linspace(0.0, 1.0, RIDE_STEPS + 1)[1:]:
+            q = {j: now[j] + f * (upright[j] - now[j]) for j in names}
+            if joint_path_gap(m, qpos, q, q, steps=1, skip=held)[0] < need:
+                r._record("straighten", how="hands_still", check_ms=round((_time.perf_counter() - t_chk) * 1e3, 1))
+                return False
+        check_ms = round((_time.perf_counter() - t_chk) * 1e3, 1)
+        if hasattr(r, "end_servo"):
+            r.end_servo()
+        from roplay.motion.grab import LEAN_VEL
+        from roplay.robot.speed_cap import current_cap
+
+        t0 = r.now()
+        r.move_joints(names, [upright[j] for j in names], min(LEAN_VEL, current_cap(r)))
+        r._record("straighten", how="riding", from_gap=round(g0, 4), check_ms=check_ms, move_s=round(r.now() - t0, 2))
+        return True
 
     def _carry_path(self, ik, arm: str, p_now: np.ndarray, q_now: np.ndarray, z_up: float, ignore=(),
                     spots=None, inside: bool = True, goal_xy=None):
@@ -672,7 +747,12 @@ class SimSkills:
                        (lambda label: self._replay(lines.get(label), plan.stance.arm, f"{label}_replay")),
                        replay_back=None if reach is None else
                        self._back_replay((lines or {}).get("grasp") or reach, plan.stance.arm),
-                       lift=not self.lift_into_transport)
+                       lift=not self.lift_into_transport,
+                       recheck=lambda moved: self.gp.recheck(r.d.qpos.copy(), plan.stance, opt, bp, moved, plan.touch,
+                                                             plan.grip_width))
+            base_chk = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "base_check"), None)
+            if base_chk is not None:
+                data["base_check"] = base_chk  # where the base ended against the plan (grab.after_base_move)
             probe = next((e.data for e in reversed(list(getattr(r, "log", []))[n_log:]) if e.kind == "lift_probe"), None)
             if probe is not None:
                 data["probe"] = probe  # the width trace through the lift probe and the lift's acceleration
@@ -698,6 +778,20 @@ class SimSkills:
         tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
         if out.get("probe_slip"):
             return self._probe_slipped(obj, plan, opt, out, data, t0, _again, only)
+        if out.get("base_off") is not None:
+            # the base's move ended off the plan (its obstacle stop cut it short, a slip) and the grip doesn't hold from
+            # there: the arm never reached, nothing was touched. Planned again from where the base is (the grip isn't
+            # to blame: not marked missed, not in the grip log); a pinned grip (a real run) just stops and says why
+            data.update(grip=opt.name, arm=plan.stance.arm, base_off_m=round(out["base_off"], 4))
+            if _again and only is None:
+                again = self._pick_again(obj)
+                if again.status != "failed":
+                    return again
+                data["retry"] = {"say": again.say, "stage": again.stage}
+            return self._rc("pick", "failed", f"The base stopped {out['base_off'] * 100:.0f} cm from where the plan put "
+                                              f"it for {obj.object_id} (something in its way), and the grip doesn't "
+                                              f"hold from there, so the arm didn't reach. Nothing touched it.", t0,
+                            stage="reach", data=data)
         if out.get("aborted"):
             data.update(grip=opt.name, arm=plan.stance.arm, tcp_err_m={k: round(v, 4) for k, v in out.items()
                                                                          if k not in ("holding", "aborted")})
@@ -1066,6 +1160,15 @@ class SimSkills:
         dx, dy, dyaw = st.shift
         if math.hypot(dx, dy) > SHIFT_MIN_PLACE or abs(dyaw) > SHIFT_MIN_PLACE:
             r.shift_base(dx, dy, dyaw)
+            from roplay.motion.grab import base_moved, base_off
+
+            # where the base ended against the plan, for the receipt (a pose read). Logged only: a drop lets go over a
+            # spot with room around it and its landing is checked (_landed); a 20 cm carry re-dock ends ~1-3 cm off in
+            # the twin and the old rule ran those fine. The re-check-or-stop rule is the grab's (grab.after_base_move)
+            moved = base_moved(bp, r.base_pose())
+            data["base_check"] = dict(planned=[round(float(v), 4) for v in st.shift],
+                                      moved=[round(float(v), 4) for v in moved],
+                                      off_m=round(base_off(opt, st.shift, moved), 4))
         base_z = float(r.d.body(self.P.base_frame).xpos[2])
         wps = world_waypoints(opt.waypoints, bp, base_z)
         q = np.asarray(plan.check.quat)
@@ -1654,6 +1757,23 @@ class SimSkills:
             path, dist, ang = found
             servo_path(self.r, ik, path, dist, ang, speed=CARRY_SPEED, classes="transit")
             return 0.0
+        if self.held is None or self.held.arm != arm:
+            # an empty hand needn't keep its rotation: no line in from an arm a far reach left at its joint limits
+            # (12-16, demo-2 soda put on the tray from a lean: joints 3 and 7 at their limits) -> the drive's carry
+            # pose by a planned joint path, clear of everything as every planned arm move is (jointplan's own gap)
+            from roplay.motion.jointplan import plan_joint_path, stream_joint_path
+            from roplay.runtime.navigation.posture import carry_pose
+
+            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
+            goal = {j: v for j, v in carry_pose(self.P).q.items() if j in ik.joints}
+            if len(goal) == len(ik.joints):
+                path = plan_joint_path({arm: ik}, now, goal, sync_qpos=self.r.d.qpos, profile=self.P,
+                                       ignore=tuple(ignore))
+                ik.set_joints(now)
+                if path is not None:
+                    self.r._record("retreat_how", how="carry_pose_planned")
+                    stream_joint_path(self.r, path, classes="transit")
+                    return 0.0
         x, y, yaw = self.r.base_pose()
         side = 1.0 if arm.startswith("l") else -1.0
         bx, by = CARRY_XY[0], side * CARRY_XY[1]
@@ -1937,7 +2057,9 @@ class SimSkills:
             out = grab(r, self.gp.iks, plan.stance, plan.option, plan.check, bp, base_z, plan.option.width or 0.0,
                        item=(tray.object_id, table),
                        gripper_open_m=plan.grip_width, sync=lambda: r.d.qpos, speed=max(0.06, 0.25 / dur),
-                       on_stage=on_stage)
+                       on_stage=on_stage,
+                       recheck=lambda moved: self.gp.recheck(r.d.qpos.copy(), plan.stance, plan.option, bp, moved,
+                                                             plan.touch, plan.grip_width, ride=riding))
         except Interrupted as e:  # let go of the rim where it is
             from roplay.embodiment import make_end_effector
 

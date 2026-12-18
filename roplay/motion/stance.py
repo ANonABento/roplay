@@ -1018,6 +1018,7 @@ class GrabPlan:
     grip_width: float
     notes: List[str] = field(default_factory=list)
     tried: int = 0
+    touch: Tuple[str, ...] = ()  # what the check let the fingers touch (GrabPlanner.recheck checks again with it)
 
 
 UNSEEN_PLAN_MARGIN = 0.01  # m: a planned reach keeps this further from unseen space than the gate needs
@@ -1104,6 +1105,12 @@ class GrabPlanner:
         # optional hooks set from outside, declared here (MOT-41: a typo in a setter no longer silently disables one)
         self.leg_planner = None  # a split rehearsal's cuRobo service (roplay.sim.curobo_legs), else None
         self.fit_memo: Optional[Dict] = None  # finger fits keyed by their inputs (roplay.sim.rehearse), else None
+        # the base's obstacle stop as it will see a base move from here: a callable giving the obstacles its watch sees
+        # now (base frame xy, runtime.navigation.watch.ObstacleWatch.obstacles of the robot's latest sweeps), or None
+        # (no LiDAR on this backend). A stance whose base move the stop would cut short is checked where it would end
+        # (_fit_stop: the plan's notes say so)
+        self.stop_obstacles = None
+        self._stop_now = None  # (inside _verify) the obstacles for this plan's base moves
         from roplay.motion.grasp_search import attach  # (hook) shape-only picks: sampled grips, cheap filter first
 
         self.search = attach(self)  # None when $ROPLAY_GRASP_SEARCH=0: the hand-made grip families as before
@@ -1612,19 +1619,90 @@ class GrabPlanner:
         def one(cand):
             return self._verify_one(cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin)
 
-        with closing(ordered(one, todo)) as results:
-            for ok, cand, oi, chk, grip, n, add in results:
-                tried += n
-                notes.extend(add)
-                if ok:
-                    return GrabPlan(True, cand, options[oi], chk, grip, notes, tried)
-        return GrabPlan(False, cands[0] if cands else None, None, None, grip0, notes, tried)
+        # the obstacle stop's view of a base move from here, once per plan (read before any worker forks), only when a
+        # base move may come up: a shortlisted stance shifts, or a base step may (REFINE_STEPS)
+        was = getattr(self, "_stop_now", None)
+        self._stop_now = GrabPlanner._stop_obs(self, todo)
+        try:
+            with closing(ordered(one, todo)) as results:
+                for ok, cand, oi, chk, grip, n, add in results:
+                    tried += n
+                    notes.extend(add)
+                    if ok:
+                        return GrabPlan(True, cand, options[oi], chk, grip, notes, tried, touch=tuple(touch))
+        finally:
+            self._stop_now = was
+        return GrabPlan(False, cands[0] if cands else None, None, None, grip0, notes, tried, touch=tuple(touch))
+
+    def _stop_obs(self, cands) -> Optional[np.ndarray]:
+        """The obstacles the base's stop sees now (self.stop_obstacles), when this plan may move the base; else None."""
+        if getattr(self, "stop_obstacles", None) is None or not getattr(self, "allow_base", True):
+            return None
+        from roplay.motion.grab import SHIFT_MIN
+
+        if not REFINE_STEPS and not any(math.hypot(c.shift[0], c.shift[1]) > SHIFT_MIN for c in cands):
+            return None
+        try:
+            obs = self.stop_obstacles()
+        except Exception:  # noqa: BLE001 -- no view of the stop: the executor's pose check still catches a cut move
+            return None
+        return None if obs is None else np.asarray(obs, float)
+
+    def _fit_stop(self, cand: Stance) -> Tuple[Stance, Optional[str]]:
+        """The stance with its base move as far as the base's obstacle stop lets it go: a move the stop would end early
+        (watch.move_end) planned shorter, to END_SPARE of room past its end; and a note when that cut it short. The stop is never touched:
+        a stance whose move it would end early is planned (and its reach checked) where it would end, not offered as
+        reachable from a spot the base won't get to (twin 12-16, fry carton: a 7 cm re-dock planned 4 cm into the
+        stop's margin ended 5 cm short; from there the line into the grasp missed by 5 mm)."""
+        obs = getattr(self, "_stop_now", None)  # (getattr: test doubles built without __init__)
+        from roplay.motion.grab import SHIFT_MIN
+
+        dx, dy, dyaw = cand.shift
+        if obs is None or math.hypot(dx, dy) <= SHIFT_MIN:
+            return cand, None
+        from roplay.runtime.navigation.watch import move_end
+
+        f, room = move_end(obs, cand.shift)
+        if f >= 1.0:
+            return cand, None
+        why = (f"base move {math.hypot(dx, dy) * 100:.1f} cm cut to {f * math.hypot(dx, dy) * 100:.1f} cm: the obstacle "
+               f"stop would end it there ({room * 100:+.1f} cm of room past its end)")
+        return replace(cand, shift=(f * dx, f * dy, dyaw), notes=list(cand.notes) + [why]), why
+
+    def recheck(self, qpos, stance: Stance, option: GripOption, base_pose_then, moved, touch: Sequence[str] = (),
+                grip: Optional[float] = None, ride: Sequence[str] = ()) -> Optional[Check]:
+        """The planned grip checked again from where the base really is (the grab, after a base move that ended
+        elsewhere): `moved` = the base's real move (dx, dy, dyaw) in the frame of `base_pose_then`, where the waypoints
+        were written; qpos: the scene now (the base where it is). The same checks as the plan's (the IK at each
+        waypoint, the reach's dry run, the straight lines; `ride` as plan_with's), no base move or lean. The new
+        Check, or None (not from here). Nothing moves."""
+        wps = [Waypoint(shift_point(w.pos, moved), shift_dir(w.approach, moved), w.cone_deg) for w in option.waypoints]
+        opt = replace(option, waypoints=wps, finger=shift_dir(option.finger, moved))
+        here = shifted_pose(base_pose_then, moved)
+        cand = replace(stance, shift=(0.0, 0.0, 0.0))
+        gw = float(grip if grip is not None else option.open_m or
+                   max_opening(self.profile, self.profile.arms[stance.arm].end_effector))
+        saved = {a: ik.held for a, ik in self.iks.items()}
+        for ik in self.iks.values():
+            ik.held = tuple(ik.held) + tuple(ride)
+        try:
+            chk = verify_in_scene(self.iks, qpos, cand, opt, here, touch=tuple(touch), grip_width=gw)
+            if not chk.ok or self._reach_miss(qpos, cand, chk, opt, here, gw) is not None or \
+                    self._lines(qpos, cand, chk, opt, here, touch, gw) is not None:
+                return None
+            return chk
+        finally:
+            for a, ik in self.iks.items():
+                ik.held = saved[a]
 
     def _verify_one(self, cand, cands, options, qpos, touch, grip0, base_pose, venue, torso_now, arm_q, twin):
         """One shortlisted stance checked (_verify's loop body): (ok, stance, option index, check, grip opening,
         checks run, notes to add)."""
         tried = 1
         add: List[str] = []
+        cand, cut = GrabPlanner._fit_stop(self, cand)  # (a base move the obstacle stop would cut short: checked where it ends)
+        if cut:
+            add.append(cut)
         oi = cand.option
         opt = options[oi]
         grip = opt.open_m or grip0  # the opening this grip's finger fit chose (verified as the grab runs it)
@@ -1651,6 +1729,9 @@ class GrabPlanner:
             nudged = self._nudged(cand, chk.miss, base_pose, opt, torso_now, arm_q, venue, options)
             if nudged is None:
                 break
+            nudged, cut = GrabPlanner._fit_stop(self, nudged)  # (a step into the obstacle stop's margin: checked where it'd end)
+            if cut:
+                add.append(cut)
             cand = nudged
             tried += 1
             chk = verify_in_scene(self.iks, qpos, cand, opt, base_pose, touch=tuple(touch), grip_width=grip)
