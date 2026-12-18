@@ -728,6 +728,7 @@ class RealNavDriver:
         self.job_t0 = 0.0  # the follow loop's t origin (the person track's clock) on self.clock
         self.path_now: Optional[Sequence[Tuple[float, float]]] = None  # drive_path's map-frame path while it drives
         self.gaze = None
+        self.seen_sweep = None  # nav-lowbox ($ROPLAY_NAV_SEEN_SWEEP=1, seen_sweep.attach): no turn over unseen floor
         # nav-goto2: the squeeze on for the drive running now (go_to's way round a block, the seek's exploration under
         # their flags: the rooms' doors are narrower than the smart mode's envelope), whatever ROPLAY_NAV_TIGHT says
         self.tight_now = False
@@ -739,6 +740,38 @@ class RealNavDriver:
         if self.speed_cap is None or vx <= 0.0:
             return vx
         return min(vx, self.speed_cap(vx))
+
+    def _sweep_hold(self, vx: float, w: float) -> Optional[str]:
+        """nav-lowbox (seen_sweep.py, ROPLAY_NAV_SEEN_SWEEP=1): None when the turn in (vx, w) sweeps only floor with
+        evidence (seen lately, seen clear, driven); else the hold's name ("sweep": the gaze glances there now --
+        "sweep blind": no head pose can see it from here) and the caller sends no turn. Every tick: the footprint's
+        cells are marked driven; while turning, the floor watch folds in the newest frame (a glance's frames must reach
+        its memory, where the turn guard reads them)."""
+        ss = self.seen_sweep
+        if ss is None:
+            return None
+        pose = self._follow_pose()
+        if pose is None:
+            return None
+        from roplay.runtime.navigation.seen_sweep import W_MIN
+
+        now = self.clock()
+        ss.mark_driven(now, pose)
+        if abs(w) < W_MIN:
+            return None
+        fl = getattr(self.guard, "floor", None) if self.guard is not None else None
+        if fl is not None:
+            try:
+                fl.obstacles((1.0, 0.0), 0.0)
+            except Exception:  # noqa: BLE001 -- no frame: the cells stay without evidence
+                pass
+        r = ss.check(now, pose, vx, w)
+        if r.ok:
+            return None
+        sched = getattr(self.gaze, "sched", None)
+        if r.look is not None and sched is not None:
+            sched.request_sweep(now, *r.look)
+        return r.why
 
     def _person_row(self, p: Optional[Pose], cmd=None) -> Dict[str, Any]:
         """Follow's person for a tick row: the track (follow's frame), its speed, the gap to it, the controller's say."""
@@ -1508,6 +1541,8 @@ class RealNavDriver:
                     w_arc = ARC_K * vx if vx >= ARC_V_MIN else 0.0
                     if abs(w) > w_arc + 1e-9:
                         w, arced = math.copysign(w_arc, w), True
+                if (sw := self._sweep_hold(vx, w)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
+                    w, why_held = 0.0, why_held or sw
                 if not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
                     # boxed in: it must turn to face them (bearing past TURN_FIRST) and can't, for TURN_STUCK_S ->
@@ -1904,6 +1939,8 @@ class RealNavDriver:
                 vx = self._cap(min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT))
                 if sm and cmd.phase == "drive":
                     wz = wzf(vx, wz)
+                if (sw := self._sweep_hold(vx, wz)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
+                    wz, why_held = 0.0, why_held or sw
                 vy = vy if vx > 0 or (sq.plain and why_held == "hold gap") else 0.0  # (nav-doorway: held short of a
                 #   jamb, the centring may still step sideways -- Squeeze.vy checked the room that way)
                 if (aw := sq.align_wz()) is not None:  # nav-doorway: square up to the passage first, on the spot
@@ -2071,6 +2108,10 @@ class RealNavDriver:
                     w = 0.0
                 # nav-follow2: the follow's swept turn, every mode ("direct" had no turn guard); go_around keeps the
                 # core's own guard (with it the twin's around_box / doorway passed closer and one doorway seed gave up)
+                if (sw := self._sweep_hold(vx, w)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
+                    w = 0.0
+                    if why_held is None:
+                        why_held = sw
                 swept = doing == "following" and not self._turn_ok(tick, vx, w, p)
                 if swept:
                     w = 0.0

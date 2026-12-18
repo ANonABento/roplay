@@ -381,6 +381,18 @@ def fp_clear(pose: Pose, solids: Sequence[Solid]) -> float:
     return best
 
 
+def _contact_point(pose: Pose, solids: Sequence[Solid]) -> Tuple[float, float]:
+    """The footprint edge point (base frame) nearest these solids (nav-lowbox: which corner / side met a box)."""
+    if not solids:
+        return (math.nan, math.nan)
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    wx = pose[0] + c * EDGE[:, 0] - sn * EDGE[:, 1]
+    wy = pose[1] + sn * EDGE[:, 0] + c * EDGE[:, 1]
+    d = np.min(np.stack([_rect_dist(wx, wy, s) for s in solids]), axis=0)
+    k = int(np.argmin(d))
+    return float(EDGE[k, 0]), float(EDGE[k, 1])
+
+
 def body_clear(robot: Pose, xy: Tuple[float, float]) -> float:
     """The base's footprint (at `robot`) to a person's body centred at `xy` (simbench_rooms.person_solids)."""
     from roplay.runtime.navigation.simbench_rooms import person_solids
@@ -530,7 +542,14 @@ class Monitor:
                     self.contacts_walker += 1
                 what = "low box" if c_low <= 0 else "person" if c_stand <= 0 else "walker" if c_walk <= 0 else \
                     "furniture/wall"
-                self.contact_with.append(f"{what} [{cause}] t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f}")
+                # nav-lowbox: where on the footprint (base frame) and in what motion (v, w) the contact came
+                cat = self.cats["low"] if c_low <= 0 else self.cats["static"] if c_static <= 0 else \
+                    self.cats["standing"] if c_stand <= 0 else self.cats["walker"]
+                where = _contact_point(pose, cat)
+                with self.w.lock:
+                    v_, w_ = math.hypot(self.w.vx, self.w.vy), self.w.wz
+                self.contact_with.append(f"{what} [{cause}] t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f} "
+                                         f"fp({where[0]:+.2f},{where[1]:+.2f}) v={v_:.2f} w={w_:+.2f}")
             elif cause == "robot" and self._cause == "walker":
                 # the walker stepped in, then the base pressed on into them: the robot's (counted once)
                 self._cause = "robot"
@@ -749,6 +768,9 @@ class Rig:
             self.d.speed_cap = gh.speed_cap
             self.floor.replace_seen = True
         self.d.gaze = gh
+        from roplay.runtime.navigation import seen_sweep
+
+        seen_sweep.attach(self.d, gh)  # (nav-lowbox, ROPLAY_NAV_SEEN_SWEEP=1: as nav_gaze.attach does on the robot)
         ng.wire_person(self.d)
         if self.d.person is not None:
             self.d.person.before_enrol = lambda: gh.look_for_person(sleep=lambda s: self.w.wait(ev, s))

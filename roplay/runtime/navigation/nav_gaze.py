@@ -147,6 +147,8 @@ FLAG_SAME_M = 0.5  # m: a low flag this close (odom) to one already glanced at i
 FLAG_MEMORY_S = 20.0  # s  of the still base drew a glance every 3 s); remembered this long
 FLAG_REFRACT_S = 3.0  # s between two glances at the same kind of LiDAR / floor flag
 TURN_REFRACT_S = 2.0  # s between two looks into the path's turns
+SWEEP_REQ_KEEP_S = 0.3  # s a sweep glance request (seen_sweep) stays live without being renewed
+SWEEP_LOOK_MAX_S = 1.5  # s a sweep glance lasts at most (a person standing on the cells: the turn stays held by name)
 COMMIT_S = 0.0  # s of motion one look's check should cover before the head goes back up
 EARLY_S = 0.0  # s before the checked floor runs out the next look starts (so it can be a short, shallow one)
 
@@ -343,6 +345,14 @@ class FloorFresh:
         self.rows = np.arange(blind, FLOOR_REACH - cell / 2 + 1e-9, cell)
         self.lat = np.arange(-STRIP_HALF, STRIP_HALF + 1e-9, cell)
         self.last_mark = -math.inf
+        # nav-lowbox (seen_sweep.py): cells the floor watch's own levelled frame showed as floor with nothing in the band
+        # in or next to them (`clear`), and cells it saw something in the band in (`occ`), odometry frame, stamped
+        self.clear: Dict[Tuple[int, int], float] = {}
+        self.occ: Dict[Tuple[int, int], float] = {}
+        # ... and when each cell was in the last two frames the floor watch itself folded into its memory (a thing seen
+        # in two frames is confirmed there, floor_watch._confirm): (last, the one before)
+        self.fw_seen: Dict[Tuple[int, int], Tuple[float, float]] = {}
+        self._pruned_clear = -math.inf
 
     def _mark_odom(self, t: float, xy: np.ndarray) -> None:
         if not len(xy):
@@ -371,6 +381,39 @@ class FloorFresh:
         xy = p[keep, :2]
         self._mark_odom(t, self._to_odom(xy, pose))
         return len(xy)
+
+    def mark_clear(self, t: float, pose: Pose, view, obs: Optional[np.ndarray] = None) -> None:
+        """nav-lowbox: one trusted floor watch frame (floor_watch.FloorView, base frame at odom `pose`): its floor
+        cells with nothing in the band in or next to them are seen clear; the cells of its points in the band are seen
+        occupied (`obs`: the frame's obstacle points; None: the view's own)."""
+        fxy = getattr(view, "floor_xy", None)
+        o = getattr(view, "obs", None) if obs is None else obs
+        seen = self.fw_seen
+        if o is not None and len(o):
+            ok = np.unique(np.floor(self._to_odom(np.asarray(o, float)[:, :2], pose) / self.cell).astype(np.int64), axis=0)
+            near = {(int(i) + di, int(j) + dj) for i, j in ok for di in (-1, 0, 1) for dj in (-1, 0, 1)}
+            for i, j in ok.tolist():
+                self.occ[(i, j)] = t
+                prev = seen.get((i, j))
+                seen[(i, j)] = (t, prev[0] if prev is not None and prev[0] < t else (prev[1] if prev else -math.inf))
+        else:
+            near = set()
+        if fxy is not None and len(fxy):
+            fk = np.unique(np.floor(self._to_odom(np.asarray(fxy, float)[:, :2], pose) / self.cell).astype(np.int64), axis=0)
+            for i, j in fk.tolist():
+                if (i, j) not in near:
+                    self.clear[(i, j)] = t
+                prev = seen.get((i, j))
+                seen[(i, j)] = (t, prev[0] if prev is not None and prev[0] < t else (prev[1] if prev else -math.inf))
+        if t - self._pruned_clear > 5.0:
+            from roplay.runtime.navigation.seen_sweep import SEEN_CLEAR_S
+
+            self.clear = {k: v for k, v in self.clear.items() if t - v <= SEEN_CLEAR_S}
+            from roplay.runtime.navigation.seen_sweep import OCC_KEEP_S
+
+            self.occ = {k: v for k, v in self.occ.items() if t - v <= OCC_KEEP_S}
+            self.fw_seen = {k: v for k, v in self.fw_seen.items() if t - v[0] <= self.fresh_s}
+            self._pruned_clear = t
 
     def mark_view(self, t: float, pose: Pose, head_yaw: float, pitch: float, cam_z: float = CAM_Z) -> None:
         """The twin's: the region's cells inside the camera's floor footprint (no occlusion: a low box hides the floor
@@ -467,6 +510,7 @@ class GazeStats:
     stale_ticks: int = 0  # ticks the speed cap was STALE_V while moving
     floor_ticks: int = 0  # ticks in a floor look
     deepened: int = 0  # floor looks that had to go on down to the drive pitch
+    sweep_looks: int = 0  # nav-lowbox: glances at floor a turn would sweep unseen
     ticks: int = 0
     by_mode: Dict[str, int] = field(default_factory=dict)
 
@@ -499,6 +543,15 @@ class GazeScheduler:
         self.deep = False  # this floor look goes to the drive pitch straight ahead
         self.deep_next = True  # the next one does (the first look; after a look that came up short)
         self.floor_pitch = PITCH_FLOOR
+        # nav-lowbox: a turn's glance at floor it would sweep unseen (seen_sweep.py; `request_sweep`)
+        self.sweep_req: Optional[Tuple[float, float, float]] = None  # (t, yaw, pitch)
+        self.sweep_look = False
+        self.sweep_target: Tuple[float, float] = (0.0, PITCH_FLOOR)
+
+    def request_sweep(self, t: float, yaw: float, pitch: float) -> None:
+        """nav-lowbox: the driver needs the floor at head (yaw, pitch) in a frame before a turn (renewed every tick
+        while it waits; the look ends DWELL_S after the requests stop, or after SWEEP_LOOK_MAX_S)."""
+        self.sweep_req = (t, float(yaw), float(pitch))
 
     # the targets
     def _ahead(self, g: GazeIn) -> float:
@@ -612,7 +665,29 @@ class GazeScheduler:
         v_plan = g.vmax if not g.capped else max(g.v, g.v_want, MOVING_V)
         floor_t = self._floor_target(g, reach, v_plan, up, ahead)
         why = ""
-        if self.mode == FLOOR:
+        # nav-lowbox (seen_sweep.py): a turn waits for floor its footprint would sweep that no frame has shown -- the
+        # head goes straight there (the driver renews the request every tick it still needs the look)
+        req = self.sweep_req if self.sweep_req is not None and t - self.sweep_req[0] <= SWEEP_REQ_KEEP_S else None
+        if req is not None and not (self.mode == FLOOR and self.sweep_look):
+            if self.mode != FLOOR:
+                st.floor_looks += 1
+            st.sweep_looks += 1
+            self.mode, self.since, self.dwell_from, self.sweep_look = FLOOR, t, None, True
+        if self.mode == FLOOR and self.sweep_look:
+            if req is not None:
+                self.sweep_target = (req[1], req[2])
+            target = self.sweep_target
+            arrived = abs(self.head.pitch.p - target[1]) <= 0.03 and abs(self.head.pitch.v) < 0.1 and \
+                abs(self.head.yaw.p - target[0]) <= 0.05
+            if arrived and self.dwell_from is None:
+                self.dwell_from = t
+            done = self.dwell_from is not None and t - self.dwell_from >= DWELL_S
+            if (done and req is None) or t - self.since > SWEEP_LOOK_MAX_S:
+                self.last_floor = t
+                self.mode, self.since, self.dwell_from, self.sweep_look = UP, t, None, False
+                self.sweep_req = None
+            why = "sweep"
+        elif self.mode == FLOOR:
             if self.deep:
                 target = (ahead, PITCH_FLOOR)
             else:  # the pitch planned at the look's start; the yaw keeps leaning toward the person
@@ -681,7 +756,7 @@ class GazeScheduler:
                     target = floor_t
                 else:
                     target = up
-        else:
+        elif not self.sweep_look:
             target = (ahead, PITCH_FLOOR)
         if moving and cap_for(reach, g.vmax) <= STALE_V + 1e-9:
             st.stale_ticks += 1
@@ -1005,7 +1080,7 @@ class GazeHead:
         st = self.sched.stats if self.sched else GazeStats()
         return {"sent": self.sent, "look_sent": self.look_sent, "cam": [round(self.cam.z, 3), round(self.cam.pitch0, 4)],
                 "skipped": self.skipped, "floor_looks": st.floor_looks, "turn_looks": st.turn_looks,
-                "floor_ticks": st.floor_ticks, "deepened": st.deepened,
+                "floor_ticks": st.floor_ticks, "deepened": st.deepened, "sweep_looks": st.sweep_looks,
                 "forced": st.forced, "stale_ticks": st.stale_ticks, "by_mode": st.by_mode,
                 "call_ms_p50": round(c[len(c) // 2], 3) if c else None, "call_ms_max": round(c[-1], 3) if c else None}
 
@@ -1066,6 +1141,10 @@ def attach(driver, send, read, gate, guard=None, say_log: Callable[[str], None] 
     else:  # no floor watch (no head feed, ROPLAY_NAV_FLOOR=0): the head's pitch hides nothing the drive watches
         say_log("[gaze] no floor watch on this driver: the speed isn't tied to floor looks (the LiDAR watch alone)")
     driver.gaze = gh
+    from roplay.runtime.navigation import seen_sweep
+
+    if seen_sweep.attach(driver, gh) is not None:  # nav-lowbox (ROPLAY_NAV_SEEN_SWEEP=1): no turn over unseen floor
+        say_log("[gaze] seen sweep on: a turn waits for a glance at floor its corners would sweep unseen")
     wire_person(driver)
     driver.on_close.append(gh.close)
     return gh.start()
