@@ -22,7 +22,7 @@ from typing import List, Optional, Sequence
 import numpy as np
 
 PATCH = 32  # decoded px (64 full-res px at the tracker's 1/2 scale): the training patches; the v2 net uses the middle 24
-DEFAULT_WEIGHTS = Path(__file__).resolve().parents[2] / "models" / "ball_eye" / "verify_v2.npz"
+DEFAULT_WEIGHTS = Path(__file__).resolve().parents[2] / "models" / "ball_eye" / "verify_v3.npz"  # truth-v2 patches
 # the nets: (in, out, max-pool before this conv) per 3x3 conv block, then global average, FC 32, FC 1
 ARCHS = {
     "v1": ((9, 16, False), (16, 16, False), (16, 32, True), (32, 48, True), (48, 64, True)),  # 32 px, ~6 M MAC

@@ -35,6 +35,7 @@ SAM_NEG = 0.2
 NEG_PX = 30.0
 CROP = 336
 CAP = 96  # candidates per frame (stereo.DETECT2_ON search_cap)
+WHOLE_MIN_R = 10.0  # full-res px
 
 
 def run_patches(run: str):
@@ -84,7 +85,10 @@ def run_patches(run: str):
             if pos:
                 keep.append((b, 1))
                 continue
-            covered = i in whole or any(x0 + 16 <= b.u < x1 - 16 and y0 + 16 <= b.v < y1 - 16 for x0, y0, x1, y1 in win.get(i, []))
+            # a whole-frame sample (1/2 scale: a far ball is 2-5 px there) vouches only for blobs big enough for SAM to
+            # judge at that scale (v1 of this data took far balls for 'not ball': the verifier then dropped them)
+            covered = (i in whole and b.r_px >= WHOLE_MIN_R) or any(
+                x0 + 16 <= b.u < x1 - 16 and y0 + 16 <= b.v < y1 - 16 for x0, y0, x1, y1 in win.get(i, []))
             if not covered:
                 continue
             if any(dd <= NEG_PX for dd in near_t) or any(s >= SAM_NEG and np.hypot(b.u - u, b.v - v) <= NEG_PX + r

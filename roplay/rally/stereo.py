@@ -90,29 +90,42 @@ SYNC_LINK_PX = 200.0  # full-res px: the farthest a right candidate is linked to
 SYNC_MAX_DT = 0.12  # s: the last sighting's right blob, older than this, says nothing about this frame's motion
 LEGACY_1215 = dict(colour="1215", static_sites=False, lazy_right=False, parallel_decode=False)  # StereoTracker as the
 # robot ran it on 12-15 (scripts/ball_replay_eval.py --legacy)
-# 12-18 (pp-detect2): opt-in changes measured against the pp_1215 truth (scripts/pp_detect_score.py, docs/research/
-# pp_detect_truth.md). StereoTracker(detect2=...) or ROPLAY_BALL_DETECT2 ("1": all of DETECT2_ON; or a comma list of
-# keys, "key=value" to set one). Off by default: the robot runs the 12-17 rules until the user reviews these.
+# 12-18 (pp-detect2): opt-in changes measured against the pp_1215 truth (scripts/pp_detect_score.py, held-out runs;
+# docs/research/pp_detect_truth.md). StereoTracker(detect2=...) or ROPLAY_BALL_DETECT2 ("1": DETECT2_ON, the set that
+# passed the scorecard gate; or a comma list of keys, "key=value" to set one). Off by default: the robot runs the 12-17
+# rules until the user reviews these. CPU colour path only (the verifier needs the decoded frame): with a verifier the
+# GPU pass is not used.
 DETECT2_ON = {
-    # the whole-frame search kept the 24 LARGEST colour blobs before ordering moving ones first: a far ball (2-6 decoded
-    # px) lost its place to still scenery (12-16 replay: 25 of 179 missed truth frames). Keep this many, then order
-    "search_cap": 96,
-    # a pair's blob may be this small x the ball's expected radius (12-17: 0.45): a far, dim ball shows only its core
-    # to the colour rule (12-16: 2.3-3.7 px against 7.6-11 expected)
-    "size_lo": 0.25,
-    # "the head can't see under the table top" was a box under the whole top; a ball just past the near edge and below
-    # the top is in plain view. Under the top only where the left camera's sight line crosses the top first
-    "sight_line": True,
-    # camera range (m): the server's end is 4-5 m from the head (12-16: a far serve at 4.6 m dropped by the 4.5 m limit)
-    "max_range": 6.0,
+    # the learned candidate check (roplay.rally.ball_verify, models/ball_eye/verify_v3.npz) on every whole-frame
+    # search's candidates ...
+    "verifier": "default",
+    # ... which may then come from the looser TRACK rule too, where its pixels moved since the frame before (a far ball
+    # is too desaturated for the strict rule: hue ~0.3, saturation ~0.25 at 3-4 m) ...
+    "loose_search": True,
+    # ... and on a tracked ball's window candidates (once a track had started, its window took orange chairs, the paddle
+    # and arms near the predicted spot)
+    "verify_window": True,
 }
-# fuse_depth (opt-in, not in DETECT2_ON until scored): the real stereo noise the fusion weighs fixes by (12-18 truth
-# scorecard: disparity sigma 1.6 px, lateral ~1 px), the ball's unmodelled acceleration (drag ~2-3 m/s^2 at 5 m/s,
-# spin), the innovation gate (sigma) beyond which a fix restarts the filter (a hit), a new track's velocity sigma
-FUSE_DISP_PX, FUSE_LAT_PX, FUSE_ACC, FUSE_GATE, FUSE_V0 = 1.6, 1.0, 3.0, 6.0, 15.0  # (V0: uninformative)
-_DETECT2_FLOAT = {"search_cap": int, "size_lo": float, "max_range": float, "sight_line": lambda s: s not in ("0", "false"),
-                  "fuse_depth": lambda s: s not in ("0", "false"), "verifier": str, "verify_min": float,
-                  "loose_search": lambda s: s not in ("0", "false"), "loose_far": float}
+DETECT2_DEFAULTS = {  # each option's value when named without one (ROPLAY_BALL_DETECT2="size_lo,sight_line")
+    **DETECT2_ON,
+    # tried 12-18, did not pass the gate (held-out rows got worse, or nothing changed): kept opt-in for the record
+    "search_cap": 96,  # whole-frame candidates kept before the moving-first order (12-17: the 24 largest)
+    "size_lo": 0.25,  # a pair's blob may be this small x the ball's expected radius (12-17: 0.45)
+    "sight_line": True,  # under the table top only where the left camera's sight line crosses it first
+    "max_range": 6.0,  # camera range, m (12-17: 4.5)
+    "loose_far": 2.3,  # the looser rule in a tracked window when the ball is predicted beyond this (m)
+    "fuse_depth": True,  # sightings fused with the track's ballistic prediction (StereoTracker._fuse_step)
+}
+# fuse_depth: the real stereo noise the fusion weighs fixes by (12-18 truth scorecard: disparity sigma 1.6 px, lateral
+# ~1 px), the ball's unmodelled acceleration (drag ~2-3 m/s^2 at 5 m/s, spin), the innovation gate (sigma) beyond which
+# a fix restarts the filter (a hit), a new track's velocity sigma (uninformative)
+FUSE_DISP_PX, FUSE_LAT_PX, FUSE_ACC, FUSE_GATE, FUSE_V0 = 1.6, 1.0, 3.0, 6.0, 15.0
+# loose_search: extra candidates (the largest moving ones), green levels of change, moving loose pixels above which a
+# frame gives no motion cue (5 % of the 1/2-scale frame: the head moved, the light flickered)
+LOOSE_EXTRA, LOOSE_DIFF, LOOSE_MAX_PX = 6, 10, 40000
+_flag = lambda s: s not in ("0", "false")  # noqa: E731
+_DETECT2_PARSE = {"search_cap": int, "size_lo": float, "max_range": float, "sight_line": _flag, "fuse_depth": _flag,
+                  "verifier": str, "verify_min": float, "loose_search": _flag, "loose_far": float, "verify_window": _flag}
 
 
 def detect2_options(spec=None) -> dict:
@@ -130,11 +143,14 @@ def detect2_options(spec=None) -> dict:
     out = {}
     for part in s.split(","):
         k, _, v = part.strip().partition("=")
+        if k == "1":  # "1,fuse_depth": DETECT2_ON and more
+            out.update(DETECT2_ON)
+            continue
         if not k:
             continue
-        if k not in _DETECT2_FLOAT:
-            raise ValueError(f"ROPLAY_BALL_DETECT2: unknown option {k!r} (known: {sorted(_DETECT2_FLOAT)})")
-        out[k] = _DETECT2_FLOAT[k](v) if v else {**DETECT2_ON, "loose_far": 2.3, "verifier": "default"}.get(k, True)
+        if k not in _DETECT2_PARSE:
+            raise ValueError(f"ROPLAY_BALL_DETECT2: unknown option {k!r} (known: {sorted(_DETECT2_PARSE)})")
+        out[k] = _DETECT2_PARSE[k](v) if v else DETECT2_DEFAULTS.get(k, True)
     return out
 
 
@@ -355,6 +371,54 @@ def orange_mask_1215(rgb: np.ndarray) -> np.ndarray:
 
 USE_MASK_JIT = True  # pp6-compute: the colour rule in one compiled pass (ROPLAY_NO_JIT=1: numpy)
 _MASK_JIT = None
+
+
+_MASK2_JIT = None
+
+
+def masks_strict_loose(rgb: np.ndarray, prev: Optional[np.ndarray] = None, diff: int = 0) -> Tuple[np.ndarray, np.ndarray]:
+    """(orange_mask, orange_mask_near) in one pass over the frame (detect2 loose_search needs both: the strict one feeds
+    the StaticMap as before, the loose one finds). Same masks, bit for bit, as the two calls. With prev (the frame
+    before, same size): the second mask keeps only loose pixels whose green level changed by >= diff (the colour-and-
+    motion rule of StereoTracker._loose_moving)."""
+    global _MASK2_JIT
+    if _MASK2_JIT is None:
+        try:
+            import os
+
+            if os.environ.get("ROPLAY_NO_JIT") or not USE_MASK_JIT:
+                raise ImportError
+            import numba
+
+            @numba.njit(cache=True, nogil=True)
+            def k2(rgb, prev, use_prev, diff, v0, s0, h00, h01, v1, s1, h10, h11):
+                h, w = rgb.shape[0], rgb.shape[1]
+                a = np.zeros((h, w), np.bool_)
+                b = np.zeros((h, w), np.bool_)
+                for i in range(h):
+                    for j in range(w):
+                        r, g, bb = np.int32(rgb[i, j, 0]), np.int32(rgb[i, j, 1]), np.int32(rgb[i, j, 2])
+                        rb, gb = r - bb, g - bb
+                        if g <= r and gb >= 0:
+                            if r > v0 and rb * 100 > s0 * r and gb * 100 >= h00 * rb and gb * 100 <= h01 * rb:
+                                a[i, j] = True
+                            if r > v1 and rb * 100 > s1 * r and gb * 100 >= h10 * rb and gb * 100 <= h11 * rb:
+                                if not use_prev or abs(g - np.int32(prev[i, j, 1])) >= diff:
+                                    b[i, j] = True
+                return a, b
+
+            _MASK2_JIT = k2
+        except Exception:  # noqa: BLE001 -- numba missing: two numpy passes
+            _MASK2_JIT = False
+    use = prev is not None and prev.shape == rgb.shape
+    if _MASK2_JIT and rgb.dtype == np.uint8 and rgb.ndim == 3:
+        return _MASK2_JIT(np.ascontiguousarray(rgb), np.ascontiguousarray(prev) if use else rgb[:1, :1], use, int(diff),
+                          BALL_VAL_MIN, BALL_SAT_MIN, BALL_HUE[0], BALL_HUE[1],
+                          TRACK_VAL_MIN, TRACK_SAT_MIN, TRACK_HUE[0], TRACK_HUE[1])
+    a, b = orange_mask(rgb), orange_mask_near(rgb)
+    if use:
+        b &= np.abs(rgb[..., 1].astype(np.int16) - prev[..., 1].astype(np.int16)) >= diff
+    return a, b
 
 
 def _mask_jit():
@@ -735,7 +799,9 @@ class StereoTracker:
         self.d2 = detect2_options(detect2)
         if "max_range" in self.d2:
             self.max_range = float(self.d2["max_range"])
-        self._search_cap = int(self.d2.get("search_cap", 4 * MAX_SEARCH_BLOBS))
+        # (with loose_search the strict list keeps more of its blobs before the moving-first order, as scored 12-18)
+        self._search_cap = int(self.d2.get("search_cap", DETECT2_DEFAULTS["search_cap"] if self.d2.get("loose_search")
+                                           else 4 * MAX_SEARCH_BLOBS))
         self._size_lo = float(self.d2.get("size_lo", SIZE_GATE[0]))
         self.verifier = None
         if self.d2.get("verifier"):
@@ -765,7 +831,8 @@ class StereoTracker:
         self.frames = self.found = 0
         self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
         self.gpu = None
-        if gpu is not False and detector is None and lazy_right and not refine and colour == "ball":
+        if gpu is not False and detector is None and lazy_right and not refine and colour == "ball" and \
+                self.verifier is None:  # (detect2 verifier: CPU path only -- the GPU pass keeps no decoded frame)
             from roplay.rally import stereo_gpu
 
             self.gpu = stereo_gpu.make(scale, gpu, warm_size=rig.left.size)
@@ -1067,24 +1134,46 @@ class StereoTracker:
         u1, v1 = int(min(w, uv[:, 0].max() + m + 1)), int(min(h, uv[:, 1].max() + m + 1))
         return (u0, v0, u1, v1) if u1 - u0 > 2 and v1 - v0 > 2 else None
 
+    def _loose_moving(self, mov: Optional[np.ndarray], strict: List[Blob]) -> List[Blob]:
+        """detect2 loose_search: the looser rule's extra candidates -- its pixels whose green level changed by >=
+        LOOSE_DIFF since the frame before (`mov`, masks_strict_loose with the frame before: the truth labeler's
+        colour-and-motion rule, one neighbour), not on a strict blob, not scenery; the LOOSE_EXTRA largest. The looser
+        rule alone marks ~100 blobs a frame in a lit room (wood, skin, flicker): a far, dim ball (2-6 decoded px) is
+        not among the largest of them, but it is among the ones that moved."""
+        if mov is None:
+            return []
+        flat = np.flatnonzero(mov)  # (scattered pixels: labelling the set pixels beats labelling their bounding box)
+        if len(flat) > LOOSE_MAX_PX:
+            return []  # the whole view changed (the head moved, the light flickered): no motion cue this frame
+        bl = blobs_in_points(flat, mov.shape[1], self.scale, min_area=2, max_blobs=4 * LOOSE_EXTRA)
+        bl = [b for b in bl if all(abs(b.u - c.u) > 2 * self.scale or abs(b.v - c.v) > 2 * self.scale for c in strict)
+              and (self.static is None or not self.static.still(b, self.scale))]
+        return bl[:LOOSE_EXTRA]
+
     def _search_colour(self, left: Image, right: Image, R_fut, L=None, R=None):
         """Whole-frame search, colour blobs: the left view, scenery skipped; the right only along each candidate's
         epipolar band (decoded only if there is a candidate, when lazy). -> (bls, brs, L, R)."""
         L = decode(left, self.scale) if L is None else L
+        if self.d2:
+            L = np.ascontiguousarray(L)  # (one copy here, not one per colour pass: the decode is a BGR->RGB view)
         self._L_now = L
-        mask = self.mask_fn(L)
         loose = self.verifier is not None and self.d2.get("loose_search")
-        smask = self.near_fn(L) if loose else mask  # (detect2: the looser rule finds, the verifier decides)
-        bls = blobs_in_mask(smask, self.scale, max_blobs=self._search_cap)
+        Lp = self._L_prev if loose and self._L_prev is not None and self._L_prev.shape == L.shape else None
+        mov = None
+        if Lp is not None and self.mask_fn is orange_mask:  # (detect2: the looser rule finds, the verifier decides)
+            mask, mov = masks_strict_loose(L, Lp, LOOSE_DIFF)
+        else:
+            mask = self.mask_fn(L)
+        bls = blobs_in_mask(mask, self.scale, max_blobs=self._search_cap)
         if self.static is not None:
             self.static.update(mask)
+        bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
         if self.verifier is not None:
-            bls = self._search_order(bls, np.flatnonzero(smask), smask.shape[1], keep=2 * MAX_SEARCH_BLOBS + 4)
+            if loose:
+                bls = bls + self._loose_moving(mov, bls)
             if bls:
                 sc = self.verifier.scores(L, self._L_prev, bls, self.scale)
                 bls = [b for b, s in zip(bls, sc) if s >= self._verify_min][:MAX_SEARCH_BLOBS]
-        else:
-            bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
         if not bls:
             return [], [], L, R
         if R is None:
@@ -1189,6 +1278,11 @@ class StereoTracker:
                 # far ball's few pixels are mixed with the room: 12-16 hue ~0.3, saturation ~0.25 at 3-4 m)
                 far = self.d2.get("loose_far") and float(np.linalg.norm(pred)) > float(self.d2["loose_far"])
                 bls = find_blobs(L, self.scale, rl, mask_fn=self.near_fn if far else self.mask_fn)
+                if bls and self.verifier is not None and self.d2.get("verify_window"):
+                    # detect2 verify_window: the window's candidates checked too (12-16 held-out: once a track had
+                    # started, its window took orange chairs, the paddle and arms near the ball's predicted spot)
+                    sc = self.verifier.scores(L, self._L_prev, bls, self.scale)
+                    bls = [b for b, s in zip(bls, sc) if s >= self._verify_min]
                 if bls:
                     R = R_fut.result() if R_fut is not None else decode(right, self.scale)
                     rr = self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)

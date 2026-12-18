@@ -21,7 +21,9 @@ def test_off_by_default_and_parsed_from_the_env(monkeypatch):
     tr = S.StereoTracker(sim_rig(), _head(), gpu=False)
     assert tr.d2 == {} and tr.max_range == 4.5 and tr._search_cap == 4 * S.MAX_SEARCH_BLOBS
     monkeypatch.setenv("ROPLAY_BALL_DETECT2", "1")
-    assert S.detect2_options() == S.DETECT2_ON
+    assert S.detect2_options() == S.DETECT2_ON == {"verifier": "default", "loose_search": True, "verify_window": True}
+    tr = S.StereoTracker(sim_rig(), _head(), gpu=None)
+    assert tr.verifier is not None and tr.gpu is None and tr._search_cap == 96  # (the verifier: CPU path)
     monkeypatch.setenv("ROPLAY_BALL_DETECT2", "size_lo=0.3,sight_line,loose_far")
     assert S.detect2_options() == {"size_lo": 0.3, "sight_line": True, "loose_far": 2.3}
     monkeypatch.setenv("ROPLAY_BALL_DETECT2", "nonsense")
@@ -29,6 +31,14 @@ def test_off_by_default_and_parsed_from_the_env(monkeypatch):
         S.detect2_options()
     tr = S.StereoTracker(sim_rig(), _head(), gpu=False, detect2={"max_range": 6.0})
     assert tr.max_range == 6.0
+
+
+def test_the_one_pass_masks_are_the_two_rules():
+    rgb = np.random.default_rng(1).integers(0, 256, (97, 131, 3)).astype(np.uint8)
+    a, b = S.masks_strict_loose(rgb)
+    assert (a == S._hue_mask_np(rgb, S.BALL_VAL_MIN, S.BALL_SAT_MIN, S.BALL_HUE)).all()
+    assert (b == S._hue_mask_np(rgb, S.TRACK_VAL_MIN, S.TRACK_SAT_MIN, S.TRACK_HUE)).all()
+    assert a.sum() > 0 and b.sum() > a.sum()
 
 
 def test_a_ball_just_past_the_near_edge_and_below_the_top_is_in_view():
