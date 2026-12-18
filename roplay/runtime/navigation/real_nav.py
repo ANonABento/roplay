@@ -730,6 +730,10 @@ class RealNavDriver:
         self.gaze = None
         self.seen_sweep = None  # nav-lowbox ($ROPLAY_NAV_SEEN_SWEEP=1, seen_sweep.attach): no turn over unseen floor
         self._sweep_w: Optional[float] = None  # the slower turn _sweep_hold let through this tick (None: the whole one)
+        # nav-giveway2 (backing.SEEN_ENV): the reverse's floor evidence when no seen_sweep is attached (driven only), and
+        # the metres the base reversed (on our reverse command) over floor without evidence in the last follow
+        self._rev_ev = None
+        self.rev_beyond_m = 0.0
         # nav-goto2: the squeeze on for the drive running now (go_to's way round a block, the seek's exploration under
         # their flags: the rooms' doors are narrower than the smart mode's envelope), whatever ROPLAY_NAV_TIGHT says
         self.tight_now = False
@@ -803,6 +807,28 @@ class RealNavDriver:
         if r.look is not None and sched is not None:  # none does: the turn waits, the head glances there
             sched.request_sweep(now, *r.look)
         return r.why
+
+    def _rev_evidence(self):
+        """nav-giveway2: the floor evidence a reverse is judged on -- the seen sweep's (gaze on: seen lately, seen
+        clear, driven), else a driven-only one this driver keeps (its footprint's poses, the start circle)."""
+        if self.seen_sweep is not None:
+            return self.seen_sweep
+        if self._rev_ev is None:
+            from roplay.runtime.navigation import seen_sweep
+
+            self._rev_ev = seen_sweep.driven_only()
+        return self._rev_ev
+
+    def _rev_beyond(self, now: float, p_prev: Optional[Pose], p: Pose, reversing: bool) -> float:
+        """nav-giveway2's measure: how far the bare footprint went back since the last tick over floor that had no
+        evidence (seen_sweep's rule), while a reverse of ours was on (or braking from one). Before this tick's marks."""
+        if p_prev is None or not reversing:
+            return 0.0
+        back = -((p[0] - p_prev[0]) * math.cos(p_prev[2]) + (p[1] - p_prev[1]) * math.sin(p_prev[2]))
+        if back <= 0.002:
+            return 0.0
+        room = self._rev_evidence().reverse_room(now, p_prev, max_m=back + 0.05, margin=0.0)
+        return max(0.0, back - room)
 
     def _person_row(self, p: Optional[Pose], cmd=None) -> Dict[str, Any]:
         """Follow's person for a tick row: the track (follow's frame), its speed, the gap to it, the controller's say."""
@@ -1402,6 +1428,11 @@ class RealNavDriver:
         backout: Optional[Tuple[float, Pose]] = None  # (since, from where): backing out along the trail (boxed in)
         turn_held_since: Optional[float] = None
         rear: Optional[LidarGuard] = None  # the rear watch, made at the first reverse
+        # nav-giveway2: the evidence a reverse goes over (seen sweep's), the last pose and reverse command (the measure),
+        # when the rear-blind line was said
+        seen_rev = backing.seen_on()
+        rev_ev = self._rev_evidence()
+        self.rev_beyond_m, p_last, rev_last_t, said_rear = 0.0, None, -math.inf, -math.inf
         try:
             while True:
                 woke = self._wait(cancel, TWIST_DT)
@@ -1428,6 +1459,11 @@ class RealNavDriver:
                     link.zero()
                     res.status, res.why, res.fatal = "failed", "lost odometry while following", True
                     return res
+                # nav-giveway2: the reverse over floor without evidence since the last tick (before this tick marks it)
+                self.rev_beyond_m += self._rev_beyond(now, p_last, p, now - rev_last_t <= REV_BRAKE_S)
+                p_last = p
+                if rev_ev is not self.seen_sweep:  # (the driven-only evidence: marked here; the seen sweep's in _sweep_hold)
+                    rev_ev.mark_driven(now, p)
                 seen = self.person.update(t, p)
                 cmd = ctl.step(t, dt_tick, p, seen)
                 vx, w = cmd.v, cmd.w
@@ -1513,7 +1549,10 @@ class RealNavDriver:
                 if vx < 0.0:  # nav-follow2: reversing (giving way / backing out) -- backing.py, docs/research/nav_backing.md
                     if rear is None:
                         rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
-                    room_b = self.trail.room(now, p)
+                    # (nav-giveway2, ROPLAY_GIVEWAY_SEEN=1: the room is the floor behind with seen_sweep's evidence --
+                    # seen lately, seen clear, driven, the start circle -- and nothing beyond it; else the driven trail
+                    # + its one off-trail step)
+                    room_b = rev_ev.reverse_room(now, p) if seen_rev else self.trail.room(now, p)
                     rh = rear.check((-1.0, 0.0), -vx, room_b)
                     if rh.stop:
                         vx, why_held = 0.0, "rear"
@@ -1521,6 +1560,25 @@ class RealNavDriver:
                         vx = -min(-vx, backing.reverse_speed(room_b, rh.distance), self.lim.vx)
                         if vx > -1e-3:
                             vx, why_held = 0.0, "trail"
+                            if seen_rev and cmd.state == GIVING_WAY:
+                                # no evidence behind and they keep coming: a glance back where a head pose sees that
+                                # floor (the floor watch keeps only what lies ahead of base_link: in practice none),
+                                # else hold and say so
+                                look, _, n_blind = rev_ev.rear_look(now, p)
+                                sched = getattr(self.gaze, "sched", None)
+                                if look is not None and sched is not None:
+                                    sched.request_sweep(now, *look)
+                                    why_held = "rear look"
+                                else:
+                                    why_held = "rear blind"
+                                    if now - said_rear >= backing.REAR_SAY_GAP_S:
+                                        said_rear = now
+                                        self._note(f"follow: giving way, no floor evidence behind ({n_blind} cells no "
+                                                   f"head pose sees): holding. said: {backing.REAR_BLIND_LINE}")
+                                        try:
+                                            self.on_say(backing.REAR_BLIND_LINE)
+                                        except Exception as e:  # noqa: BLE001 -- the follow goes on
+                                            self._note(f"say hook: {e}")
                 # nav-follow2 (12-17 run c): something in the way of the straight line to the person, who is out past
                 # the gap -- held, or crawling at the taper's floor -- for GO_AROUND_S: step round it (follow_avoid: the
                 # heading nearest theirs that clears it), or, when no heading does, the planner's follow takes over
@@ -1606,6 +1664,8 @@ class RealNavDriver:
                 elif sq.plain:
                     w = 0.0  # (squeezing: the heading line_up squared stays; the person is beyond the door)
                 link.send(vx, vy, w)
+                if vx < 0.0:  # (nav-giveway2's measure: a reverse of ours is on)
+                    rev_last_t = now
                 spd = self.poses.speed()
                 if sm and stall.update(now, vx, spd):
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
@@ -1630,6 +1690,7 @@ class RealNavDriver:
         finally:
             link.close()
             res.events += [f"watchdog stalls {link.stalls}"] + ([f"squeezes {sq.count}"] if sq.on else [])
+            res.events.append(f"reversed beyond evidence {self.rev_beyond_m:.3f} m")  # (nav-giveway2's measure)
             if res.status != HANDOVER:  # (handing over: the same remote-control session goes on)
                 self._end_remote()
             if sq.plain:
@@ -2837,6 +2898,8 @@ PERSON_BODY_R = 0.30  # m round their middle: their own body / legs / feet, left
 BACKOUT_M = 1.0  # m a boxed-in follow backs out along its trail at most before the planner's follow takes over
 BACKOUT_MIN_M = 0.30  # m of trail needed behind to start backing out (and backed before a detour may start)
 BACKOUT_S = 12.0  # s a back-out may take
+REV_BRAKE_S = 0.6  # s after our last reverse command the base's backward drift still counts as ours (nav-giveway2's
+#                    measure: LAT_CMD + the 0.15 m/s reverse braked at 0.5 m/s^2; follow_replay's 0.6 s window)
 TURN_STUCK_S = 1.5  # s the turn guard may hold a needed turn (bearing past 0.35 rad) before backing out
 DETOUR_MAX_S = 8.0  # s a step round may take before follow goes back to straight at the person
 DETOUR_MAX_M = 1.5  # m it may cover

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import collections
 import math
+import os
 from typing import Deque, Optional, Tuple
 
 import numpy as np
@@ -70,6 +71,18 @@ class Trail:
                 break
             d += TRAIL_STEP
         return d + OFF_TRAIL_M if d > 0.0 else max(0.0, OFF_TRAIL_M - off)
+
+
+SEEN_ENV = "ROPLAY_GIVEWAY_SEEN"  # nav-giveway2: =1 a reverse may go over any floor with seen_sweep's evidence (seen
+#                                  lately, seen clear, under the footprint, the start circle), not only the driven trail
+#                                  + OFF_TRAIL_M; with none behind it holds (a glance back where a head pose sees it)
+SEEN_DEFAULT = "0"
+REAR_BLIND_LINE = "I can't back up any further: I haven't seen the floor behind me."
+REAR_SAY_GAP_S = 20.0  # s between two of those lines (one per give-way, at most this often)
+
+
+def seen_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(SEEN_ENV, SEEN_DEFAULT) == "1"
 
 
 def reverse_speed(room: float, rear_gap: Optional[float], cap: float = REV_MAX) -> float:
