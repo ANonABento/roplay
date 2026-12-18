@@ -16,7 +16,14 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py track --secs 120             # person tracker, base still (test 8, N6)
     python scripts/nav_robot.py follow --secs 60             # follow me at <= 0.3 m/s (tests 9-10, N8)
     python scripts/nav_robot.py explore --yes --bound 5      # nav3 E1: frontier exploration while mapping, home, save
-    python scripts/nav_robot.py look --secs 60               # nav3 L1: head looks + SAM 3 text head: ms, GPU share, words
+    python scripts/nav_robot.py look                         # room-1 T1: the look-around (12 looks, turning on the spot)
+                                                             #  -> landmarks.json (suggested places) + objects.json
+    python scripts/nav_robot.py look --turns 0 --secs 60     # nav3 L1: step-pad round the room while it looks
+    python scripts/nav_robot.py places suggested             # the suggestions on this map (ids, labels, sizes)
+    python scripts/nav_robot.py places accept-all            # every suggestion becomes places (or: accept lm2 --as shelf;
+                                                             #  reject lm4) -- the console's Places page, typed
+    python scripts/nav_robot.py find --item "soda can" --supervised [--forget]  # room-1 T2 / T3: the session's find
+    python scripts/nav_robot.py look --fake --room1          # any of these on the room-1 twin (fake vendor + MuJoCo room)
     python scripts/nav_robot.py check                        # nav4: status + watch + tether + localisation, one verdict
     python scripts/nav_robot.py speed --dist 2.0             # nav4 S1: 0.3 m/s for 2 m: map pose vs odometry vs LiDAR
     python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
@@ -95,6 +102,8 @@ PASS = {
     "floor_false_pts": 0,          # nav4 D1: obstacle points on a clear floor (after the speck filter)
     "arrive_fine_m": 0.03,         # nav4 A2: within 3 cm / 2 deg of the place (arrive.ARRIVE_FINE_*)
     "arrive_fine_deg": 2.0,
+    "look_around_s": 90.0,         # room-1 T1: the look-around (12 looks + 11 turns; twin ~45-50 s at 2.0 s a look)
+    "find_s": 60.0,                # room-1 T2 / T3 (runbook F1's bar: found and said within 60 s of the ask)
 }
 STATUS_S = 5.0  # s the status stage polls and watches for the budgets
 RELOC_SETTLE_S = 2.0  # s after global_local before the pose is read (agibot_self_answers C1 example: sleep 2)
@@ -174,6 +183,7 @@ class Rig:
     def __init__(self, args):
         self.args, self.fake = args, bool(args.fake)
         self.world = None
+        self.sim = None  # --fake --room1: the room-1 twin (MuJoCo: LiDAR by ray casting, the head camera)
         self.typed = Typed(auto=args.fake or args.yes_all)
         if self.fake:
             from roplay.runtime.navigation.fake_vendor import Box, FakeGate, FakeWorld
@@ -181,6 +191,19 @@ class Rig:
             self.world = FakeWorld(speedup=args.speedup).start()
             if args.stage not in ("map-start", "map-stop"):
                 self.world.localised = True
+            if getattr(args, "room1", False):  # robot 1's room (room1_twin: a table, a shelf, a conveyor belt)
+                from roplay.runtime.navigation.house_twin import HouseSim
+                from roplay.runtime.navigation.room1_twin import room1
+
+                self.sim = HouseSim(room1())
+                self.world.scene, self.world.plan_paths = self.sim, True
+                at = args.room1_at or (0.0, 0.0, 0.0)
+                self.world.put((at[0], at[1], math.radians(at[2])))
+                if args.room1_can != "none":  # the soda can on a surface (T2 / T3), toward the room side
+                    sx, sy, shx, shy, sz = self.sim.house.surfaces[args.room1_can]
+                    can = {"table": (sx - shx + 0.15, sy + 0.1), "shelf": (sx - shx + 0.10, sy - 0.15),
+                           "conveyor belt": (sx + 0.4, sy - shy + 0.12)}[args.room1_can]
+                    self.sim.place_item("soda can", (can[0], can[1], sz))
             if args.stage in ("brake", "velmode"):
                 self.world.obstacles.append(Box(1.6, 0.0))
             if args.stage == "doorway":  # a wall with a door --width wide half way along --dist, the vendor's envelope
@@ -190,7 +213,7 @@ class Rig:
                 self.world.obstacles += [Box(x, (h + 3.0) / 2, 0.05, (3.0 - h) / 2, 2.0),
                                          Box(x, -(h + 3.0) / 2, 0.05, (3.0 - h) / 2, 2.0)]
                 self.world.smart_side = SMART_SIDE_GUESS
-            if args.stage == "arrive":  # the 12-15 case: home (the map origin) 0.57 m from a table edge, the base 2 m back
+            if args.stage == "arrive" and self.sim is None:  # the 12-15 case: home 0.57 m from a table edge, 2 m back
                 self.world.obstacles.append(Box(*FAKE_TABLE_1215))
                 self.world.put(FAKE_START_1215)
             self.g, self.gate, self.health = self.world.g, FakeGate(), lambda r: []
@@ -298,6 +321,37 @@ class Rig:
     def places(self):
         return real_nav.robot_places(self.v.map_id(), DATA.joinpath(*real_nav.MAPS_DIR))
 
+    def memory(self):
+        """The map's object memory ($ROPLAY_DATA/robot/maps/<id>/objects.json): what the looks saw, where."""
+        from roplay.runtime.navigation.object_memory import ObjectMemory
+
+        return ObjectMemory(self.v.map_id(), DATA.joinpath(*real_nav.MAPS_DIR))
+
+    def memory_clock(self) -> float:
+        """The memory's stamps: wall time (kept across sessions and stages; --fake too: each stage is a new sim)."""
+        return time.time()
+
+    def landmark_rig(self, d: real_nav.RealNavDriver, memory=None):
+        """The looks: the head feed + SAM 3's text head (robot), or the room-1 twin's camera (--fake --room1)."""
+        if self.fake:
+            from roplay.runtime.navigation.room1_twin import twin_rig
+
+            self._twin_rig = twin_rig(self.sim, self.world, d, memory, clock=time.time)
+            return self._twin_rig
+        from roplay.runtime.g2.head_feed import real_feed
+        from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Sam3Detector
+        from roplay.runtime.navigation.landmarks import LandmarkRig
+        from roplay.runtime.navigation.robot_eyes import head_grab
+
+        feed = real_feed(self.v.robot)
+
+        def frames():
+            got = feed.frames()
+            dp = feed.depth()
+            return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
+        return LandmarkRig(head_grab(frames, d.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
+                           clock=time.time)
+
     def sleep(self, s: float) -> None:
         self.wait(threading.Event(), s)
 
@@ -323,6 +377,13 @@ class Rig:
             self._driver.close()
         if self.world is not None:
             self.world.close()
+        if self.sim is not None:
+            r = getattr(self, "_twin_rig", None)
+            if r is not None:  # (its GL context lives on the rig's render thread)
+                r.render.submit(self.sim.close).result()
+                r.render.shutdown()
+            else:
+                self.sim.close()
 
 
 def off(a, b):
@@ -527,6 +588,37 @@ def st_places(rig: Rig, L: Lines, out: Dict) -> None:
         out["places"] = {n: list(p.pose) for n, p in pm.places.items()}
         print(json.dumps(out["places"], indent=1))
         L.add("places file of the current map", len(pm.places), ">= 0", True)
+    elif act in ("suggested", "accept", "accept-all", "reject"):  # room-1: the Places page's Suggested places, typed
+        from roplay.runtime.navigation import look_around as la
+        from roplay.runtime.navigation.landmarks import LandmarkStore, landmark_cmd
+
+        root = DATA.joinpath(*real_nav.MAPS_DIR)
+        st = LandmarkStore(pm.map_id, root)
+        if act == "suggested":
+            for o in st.items:
+                print(f"  {o['id']:5s} {o['status']:9s} {o['label']:15s} as {o['name']!r:22s} at ({o['x']:.2f}, "
+                      f"{o['y']:.2f}) {o['depth']:.2f} x {o['length']:.2f} m, stand {[round(v, 2) for v in o['stand']]}")
+            out["landmarks"] = st.items
+            L.add("suggestions on this map", len(st.items), ">= 1 (the look stage first)", bool(st.items))
+            return
+        if act == "accept-all":
+            said = la.accept(pm.map_id, root, pm)
+        else:
+            if not rig.args.name:
+                L.add(f"places {act} ID|LABEL", None, "an id (lm1) or a label (table)", False)
+                return
+            o = next((o for o in st.items if rig.args.name in (o["id"], o["label"], o["name"])), None)
+            if o is None:
+                L.add(f"suggestion {rig.args.name!r}", None, [x["id"] + " " + x["label"] for x in st.items], False)
+                return
+            status, words = landmark_cmd(root, pm, act, o["id"], rig.args.as_name or None)
+            said = [f"{o['id']} ({o['label']}): {status}: {words}"]
+        for s in said:
+            print("  " + s)
+        pm2 = rig.places()
+        out.update(said=said, places=pm2.names())
+        print(f"  places now: {pm2.names()}")
+        L.add(f"places {act}", said, "done", bool(said) and all(": done:" in s for s in said))
     elif act == "teach":
         d = rig.driver()
         try:
@@ -869,27 +961,47 @@ def st_explore(rig: Rig, L: Lines, out: Dict) -> None:
 
 
 def st_look(rig: Rig, L: Lines, out: Dict) -> None:
-    """nav3 L1 (robot only): head looks through the head feed + SAM 3's text head every few seconds while the operator
-    step-pads the base round the room: ms per look, the GPU share at the drive's look rate, what was suggested."""
+    """nav3 L1 / room-1 T1: head looks through the head feed + SAM 3's text head. Default (`--turns 12`): the look-around
+    -- the base turns on the spot in 30 deg steps, one look at each heading (look_around.py) -- and the landmarks it saw
+    are written to the map's landmarks.json (the Places page's Suggested places; `places suggested` / `places accept`
+    here), the items it saw to objects.json (find's memory). `--turns 0`: the old L1 (the operator step-pads the base
+    round the room for --secs; the GPU share at the drive's look rate). `--fake --room1`: the room-1 twin's camera."""
     import numpy as np
 
-    from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Sam3Detector
-    from roplay.runtime.navigation.landmarks import LOOK_EVERY_M, LandmarkRig
-    from roplay.runtime.navigation.robot_eyes import head_grab
+    from roplay.runtime.navigation import look_around as la
+    from roplay.runtime.navigation.landmarks import LOOK_EVERY_M
 
-    if rig.fake:
-        L.add("a head camera (robot only: the fake has none)", False, True, False)
+    if rig.fake and rig.sim is None:
+        L.add("a head camera (robot, or --fake --room1: the twin's)", False, True, False)
         return
-    from roplay.runtime.g2.head_feed import real_feed
-
-    d = rig.driver()
-    feed = real_feed(rig.v.robot)
-
-    def frames():
-        got = feed.frames()
-        dp = feed.depth()
-        return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
-    lrig = LandmarkRig(head_grab(frames, d.status_pose), Sam3Detector(), None, LANDMARKS + ITEM_WORDS, clock=time.time)
+    d = rig.driver(_lim(rig))
+    mid, root = rig.v.map_id(), DATA.joinpath(*real_nav.MAPS_DIR)
+    memory = rig.memory()
+    lrig = rig.landmark_rig(d, memory)
+    out.update(map_id=mid, maps_root=str(root))
+    if rig.args.turns > 0:
+        rig.typed.ask(f"the look-around: the base turns on the spot ({rig.args.turns} looks, 30 deg apart); 0.7 m clear "
+                      "round it; Enter to start (`stop` + Enter stops it)")
+        cancel = threading.Event()
+        threading.Thread(target=lambda: (rig.typed.stop.wait(), cancel.set()), daemon=True).start()
+        res = la.look_around(d, lrig, cancel, turns=rig.args.turns, clock=rig.clock, log=lambda s: print("  " + s))
+        items = la.persist(res, mid, root)
+        ms = sorted(lrig.ms)
+        p95 = ms[int(0.95 * (len(ms) - 1))] / 1e3 if ms else None
+        out.update(looks=res.looks, look_ms=ms, errors=lrig.errors[:10], turns=res.turns, t=res.t,
+                   items_seen=res.items, suggestions=items, memory=memory.layer(rig.memory_clock()))
+        L.add("turned round, a look at every heading", f"{res.status}: {res.looks} looks", f"done, {rig.args.turns} looks",
+              res.status == "done" and res.looks == rig.args.turns)
+        L.add("look s p95", None if p95 is None else round(p95, 3), PASS["look_s_p95"],
+              p95 is not None and p95 <= PASS["look_s_p95"])
+        L.add("look-around s", round(res.t, 1), PASS["look_around_s"], res.t <= PASS["look_around_s"])
+        L.add("landmarks suggested (operator: right ones?)", [o["label"] for o in items if o["status"] == "suggested"],
+              ">= 1", any(o["status"] == "suggested" for o in items))
+        for o in items:
+            print(f"  {o['id']:5s} {o['status']:9s} {o['label']:15s} as {o['name']!r:22s} at ({o['x']:.2f}, {o['y']:.2f}) "
+                  f"{o['depth']:.2f} x {o['length']:.2f} m, {o['hits']} hits / {o['misses']} misses")
+        print(f"  items seen (object memory): {res.items or 'none'}")
+        return
     rig.typed.ask("step-pad the base round the room while it looks (tables, shelves, a door in view); Enter to start")
     t0, n = rig.clock(), 0
     while rig.clock() - t0 < rig.args.secs and not rig.typed.stop.is_set():
@@ -900,6 +1012,7 @@ def st_look(rig: Rig, L: Lines, out: Dict) -> None:
     every_s = LOOK_EVERY_M / Limits.ceiling().vx
     share = (float(np.median(ms)) / 1e3 / every_s) if ms else None
     sugg = lrig.lmap.suggestions()
+    la.persist(la.LookAround(suggestions=sugg), mid, root)  # (nav-find-rehearse: never written before; L2 shows them)
     out.update(looks=n, look_ms=ms, errors=lrig.errors[:10], suggestions=[
         {"label": s.label, "x": s.x, "y": s.y, "hits": s.hits, "misses": s.misses} for s in sugg])
     L.add("looks taken", n, ">= 5", n >= 5)
@@ -907,6 +1020,46 @@ def st_look(rig: Rig, L: Lines, out: Dict) -> None:
     L.add(f"GPU share at a look per {LOOK_EVERY_M} m", None if share is None else round(share, 3), PASS["look_gpu_share"],
           share is not None and share <= PASS["look_gpu_share"])
     L.add("landmarks suggested (operator: right ones?)", [s.label for s in sugg], ">= 1", bool(sugg))
+
+
+def st_find(rig: Rig, L: Lines, out: Dict) -> None:
+    """Room-1 T2 / T3: find(--item) by the session's own Finder wiring (find.driver_finder: memory first, then here,
+    around, the places, nearest first), the looks through the head feed + SAM 3 (or the room-1 twin's camera with
+    --fake --room1). `--forget`: the item's memory cleared first (T3: never seen). Drives by go_to (the stand-off
+    arrival): normal_navi at the vendor's 0.7 m/s needs `--supervised` (e-stop held), as goto / arrive."""
+    from roplay.runtime.navigation.find import driver_finder
+
+    if rig.fake and rig.sim is None:
+        L.add("a head camera (robot, or --fake --room1: the twin's)", False, True, False)
+        return
+    item = rig.args.item
+    d = rig.driver(_lim(rig), supervised=rig.args.supervised)
+    pm = rig.places()
+    memory = rig.memory()
+    lrig = rig.landmark_rig(d, memory)
+    clock = rig.memory_clock
+    finder = driver_finder(d, pm, lrig, memory, clock=clock, log=lambda s: print("  " + s, flush=True))
+    from roplay.runtime.navigation.places import tidy
+
+    target = finder.words.resolve(tidy(item)).target or item  # ("coke" -> the soda can: its memory)
+    if rig.args.forget:
+        memory.forget(target)
+        memory.usual.pop(target, None)
+        memory.save()
+        print(f"  info  the memory of the {target} cleared (T3: never seen)")
+    seen = [(round(r.pose[0], 2), round(r.pose[1], 2), round(r.age_s), r.place) for r in memory.recall(target, clock())]
+    print(f"  info  places: {pm.names()}; the memory of the {target}: {seen or 'none'}")
+    plan = finder.plan(item, rig.args.where or None)
+    print(f"  said at once: {plan.say!r}")
+    t0 = rig.clock()
+    r, _ = run_job(rig, lambda ev: finder.find(item, rig.args.where or None, ev))
+    took = rig.clock() - t0  # (the robot's clock; the fake's sim seconds -- the Finder's own clock is wall time)
+    pm.save()  # (stand-offs worked out on the way are kept)
+    out.update(item=item, forget=rig.args.forget, memory_before=seen, places=pm.names(), status=r.status, how=r.how,
+               place=r.place, t=took, looks=r.looks, steps=r.steps, said=r.say, at=r.pose, look_ms=sorted(lrig.ms))
+    L.add(f"found the {item}", f"{r.status} ({r.how})", "found", r.status == "found")
+    L.add("time from the ask (s)", round(took, 1), PASS["find_s"], took <= PASS["find_s"])
+    print(f"  said at the end: {r.say!r}  (operator: the right place?)")
 
 
 # --- nav4 ---------------------------------------------------------------------------------------------------------------
@@ -1510,13 +1663,16 @@ NEXT = {
     "reloc": ("next: repeat (or goto --dist 1.0 --supervised)", "see row 2: write down loc_state / confidence"),
     "repeat": ("next: goto --dist 1.0 --supervised", "write down the scatter, tell us before goto"),
     "goto": ("next: places teach x3, then places tour --supervised", "see row 4 (refusal reason, collision wait)"),
-    "places": ("next: velmode --speed 0.2", "see row 5: places file and map id"),
+    "places": ("next: velmode --speed 0.2 (row 6); room-1: arrive --place <name> --supervised (T1)",
+               "see row 5: places file and map id"),
     "velmode": ("next: brake --speed 0.3", "see row 6: mode numbers / vendor check"),
     "brake": ("next: speed --dist 2.0 (S1), then track", "stop here: send summary.json (row 7)"),
     "track": ("next: follow --secs 60", "send summary.json (row 8)"),
     "follow": ("next: the voice session (test 11)", "send summary.json (row 9)"),
     "explore": ("next: reloc --tries 3 on the new map (E2)", "see row E1"),
-    "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
+    "look": ("next: places suggested, then places accept-all (or accept ID --as NAME / reject ID), or the Places page (L2)",
+             "send summary.json (look_ms, suggestions): see row L1 / docs/nav_room1_runbook.md"),
+    "find": ("next: the next T row (docs/nav_room1_runbook.md)", "send summary.json (steps, events): see the T rows"),
     "speed": ("next: floor (D1)", "read the VERDICT (a TWIST_GAIN only if it says the base overshoots), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
@@ -1532,7 +1688,7 @@ NEXT = {
 STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True),
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
-          "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
+          "explore": st_explore, "look": st_look, "find": st_find, "check": st_check, "speed": st_speed, "floor": st_floor,
           "arrive": st_arrive, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
           "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live, "doorway": st_doorway}
 
@@ -1540,7 +1696,8 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=list(STAGES) + ["_twist"])
-    ap.add_argument("action", nargs="?", default="list", help="places: list | teach | tour")
+    ap.add_argument("action", nargs="?", default="list",
+                    help="places: list | teach | tour | suggested | accept | accept-all | reject")
     ap.add_argument("name", nargs="?", default="", help="places teach: the name")
     ap.add_argument("--fake", action="store_true", help="the fake vendor GDK (rehearsal; no robot)")
     ap.add_argument("--speedup", type=float, default=FAKE_SPEEDUP)
@@ -1562,6 +1719,16 @@ def main(argv=None) -> int:
     ap.add_argument("--bound", type=float, default=5.0, help="explore: the room bound, +-m round home")
     ap.add_argument("--budget", type=float, default=600.0, help="explore: the time budget, s")
     ap.add_argument("--cycles", type=int, default=2, help="gaze-g0 / g1: times through the gaze moves")
+    ap.add_argument("--turns", type=int, default=12, help="look: headings of the look-around (0: step-pad for --secs)")
+    ap.add_argument("--as", dest="as_name", default="", help="places accept: the name to give the place")
+    ap.add_argument("--item", default="soda can", help="find: what to look for")
+    ap.add_argument("--where", default="", help="find: a place to look at first")
+    ap.add_argument("--forget", action="store_true", help="find: clear the item's memory first (T3: never seen)")
+    ap.add_argument("--room1", action="store_true", help="--fake: robot 1's room (room1_twin) with its head camera")
+    ap.add_argument("--room1-at", type=float, nargs=3, metavar=("X", "Y", "YAW_DEG"), default=None,
+                    help="--fake --room1: where the base starts (world = map; default home)")
+    ap.add_argument("--room1-can", default="table", choices=["table", "shelf", "conveyor belt", "none"],
+                    help="--fake --room1: where the soda can stands")
     args = ap.parse_args(argv)
     from roplay.rally.cpu_budget import _fmt, widen_to_cgroup
     widened = widen_to_cgroup()  # 12-16: the vendor's 11-13 affinity pin outlives a widened user.slice; children inherit

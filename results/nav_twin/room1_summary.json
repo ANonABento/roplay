@@ -1,0 +1,566 @@
+{
+ "what": "room-1 twin rehearsal of T1-T3 (roplay/runtime/navigation/room1_twin.py), 8 runs (seeds 0-2 default + ROPLAY_NAV_TIGHT=1, and the final pair); pick stance = 0.46 m base_link -> face; times in sim s",
+ "t1_done": "24/24",
+ "t1_face_m": [
+  0.463,
+  0.486
+ ],
+ "t1_s": {
+  "table": [
+   10.9,
+   12.0
+  ],
+  "shelf": [
+   21.0,
+   26.0
+  ],
+  "conveyor": [
+   21.9,
+   22.8
+  ]
+ },
+ "t2_found": "8/8",
+ "t2_s": [
+  18.0,
+  18.5
+ ],
+ "t3_found": "6/8",
+ "t3_s": [
+  1.6,
+  43.0
+ ],
+ "look_s": [
+  41.5,
+  45.2
+ ],
+ "landmarks_all_found": 8,
+ "false_total": 0,
+ "contacts": 0,
+ "min_clearance_m": 0.062,
+ "runs": [
+  {
+   "run": "r_def_0.json",
+   "seed": 0,
+   "tight": false,
+   "look_s": 43.6,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.2,
+     "face_m": 0.467,
+     "front_gap_m": 0.067,
+     "side_m": 0.001,
+     "square_deg": 0.9
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 24.9,
+     "face_m": 0.479,
+     "front_gap_m": 0.079,
+     "side_m": 0.001,
+     "square_deg": 1.0
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.7,
+     "face_m": 0.485,
+     "front_gap_m": 0.085,
+     "side_m": 0.024,
+     "square_deg": 0.6
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.0,
+    "err_m": 0.022,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "found",
+    "how": "place:table",
+    "sim_s": 17.3,
+    "err_m": 0.022,
+    "steps": [
+     "here",
+     "around",
+     "place:table"
+    ],
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.062
+  },
+  {
+   "run": "r_def_1.json",
+   "seed": 1,
+   "tight": false,
+   "look_s": 43.8,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.1,
+     "face_m": 0.474,
+     "front_gap_m": 0.074,
+     "side_m": 0.003,
+     "square_deg": 0.6
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.7,
+     "face_m": 0.466,
+     "front_gap_m": 0.066,
+     "side_m": 0.027,
+     "square_deg": 0.5
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.7,
+     "face_m": 0.481,
+     "front_gap_m": 0.081,
+     "side_m": 0.025,
+     "square_deg": 0.4
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.5,
+    "err_m": 0.023,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "found",
+    "how": "here",
+    "sim_s": 1.6,
+    "err_m": 0.026,
+    "steps": [
+     "here"
+    ],
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.063
+  },
+  {
+   "run": "r_def_2.json",
+   "seed": 2,
+   "tight": false,
+   "look_s": 43.3,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.0,
+     "face_m": 0.471,
+     "front_gap_m": 0.071,
+     "side_m": 0.003,
+     "square_deg": 0.5
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 24.9,
+     "face_m": 0.473,
+     "front_gap_m": 0.073,
+     "side_m": 0.001,
+     "square_deg": 0.7
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.6,
+     "face_m": 0.482,
+     "front_gap_m": 0.082,
+     "side_m": 0.013,
+     "square_deg": 0.6
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.1,
+    "err_m": 0.028,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "found",
+    "how": "place:table",
+    "sim_s": 16.7,
+    "err_m": 0.034,
+    "steps": [
+     "here",
+     "around",
+     "place:table"
+    ],
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.068
+  },
+  {
+   "run": "r_tight_0.json",
+   "seed": 0,
+   "tight": true,
+   "look_s": 44.0,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.1,
+     "face_m": 0.472,
+     "front_gap_m": 0.072,
+     "side_m": 0.001,
+     "square_deg": 0.2
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 23.8,
+     "face_m": 0.481,
+     "front_gap_m": 0.081,
+     "side_m": 0.023,
+     "square_deg": 1.0
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.7,
+     "face_m": 0.482,
+     "front_gap_m": 0.082,
+     "side_m": 0.036,
+     "square_deg": 0.6
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.3,
+    "err_m": 0.025,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "not_found",
+    "how": "",
+    "sim_s": 43.0,
+    "err_m": null,
+    "steps": [
+     "here",
+     "around",
+     "place:table",
+     "place:conveyor belt",
+     "place:shelf"
+    ],
+    "say": "I couldn't find the soda can; I looked at the table, conveyor belt and shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.071
+  },
+  {
+   "run": "r_tight_1.json",
+   "seed": 1,
+   "tight": true,
+   "look_s": 44.1,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.0,
+     "face_m": 0.47,
+     "front_gap_m": 0.07,
+     "side_m": 0.002,
+     "square_deg": 0.2
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.0,
+     "face_m": 0.481,
+     "front_gap_m": 0.081,
+     "side_m": 0.064,
+     "square_deg": 0.7
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.8,
+     "face_m": 0.486,
+     "front_gap_m": 0.086,
+     "side_m": 0.004,
+     "square_deg": 0.4
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.3,
+    "err_m": 0.029,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "found",
+    "how": "place:conveyor belt",
+    "sim_s": 27.2,
+    "err_m": 0.024,
+    "steps": [
+     "here",
+     "around",
+     "place:table",
+     "place:conveyor belt"
+    ],
+    "say": "The soda can is at the conveyor belt."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.069
+  },
+  {
+   "run": "r_tight_2.json",
+   "seed": 2,
+   "tight": true,
+   "look_s": 42.2,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.0,
+     "face_m": 0.473,
+     "front_gap_m": 0.073,
+     "side_m": 0.002,
+     "square_deg": 0.3
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 22.6,
+     "face_m": 0.482,
+     "front_gap_m": 0.082,
+     "side_m": 0.013,
+     "square_deg": 0.6
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 21.9,
+     "face_m": 0.481,
+     "front_gap_m": 0.081,
+     "side_m": 0.035,
+     "square_deg": 0.5
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.2,
+    "err_m": 0.025,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "found",
+    "how": "place:conveyor belt",
+    "sim_s": 26.5,
+    "err_m": 0.028,
+    "steps": [
+     "here",
+     "around",
+     "place:table",
+     "place:conveyor belt"
+    ],
+    "say": "The soda can is at the conveyor belt."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.071
+  },
+  {
+   "run": "room1.json",
+   "seed": 0,
+   "tight": false,
+   "look_s": 45.2,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 12.0,
+     "face_m": 0.463,
+     "front_gap_m": 0.063,
+     "side_m": 0.001,
+     "square_deg": 0.1
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 22.6,
+     "face_m": 0.472,
+     "front_gap_m": 0.072,
+     "side_m": 0.029,
+     "square_deg": 0.4
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.2,
+     "face_m": 0.482,
+     "front_gap_m": 0.082,
+     "side_m": 0.02,
+     "square_deg": 0.7
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.0,
+    "err_m": 0.025,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "found",
+    "how": "place:table",
+    "sim_s": 16.4,
+    "err_m": 0.031,
+    "steps": [
+     "here",
+     "around",
+     "place:table"
+    ],
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.063
+  },
+  {
+   "run": "room1_tight.json",
+   "seed": 0,
+   "tight": true,
+   "look_s": 41.5,
+   "landmarks_found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "items_seen": [
+    "soda can"
+   ],
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.9,
+     "face_m": 0.478,
+     "front_gap_m": 0.078,
+     "side_m": 0.003,
+     "square_deg": 0.5
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 26.0,
+     "face_m": 0.477,
+     "front_gap_m": 0.077,
+     "side_m": 0.054,
+     "square_deg": 0.4
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.4,
+     "face_m": 0.483,
+     "front_gap_m": 0.083,
+     "side_m": 0.056,
+     "square_deg": 0.3
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "how": "memory:table",
+    "sim_s": 18.4,
+    "err_m": 0.027,
+    "say": "The soda can is at the table."
+   },
+   "t3": {
+    "status": "not_found",
+    "how": "",
+    "sim_s": 41.2,
+    "err_m": null,
+    "steps": [
+     "here",
+     "around",
+     "place:table",
+     "place:conveyor belt",
+     "place:shelf"
+    ],
+    "say": "I couldn't find the soda can; I looked at the table, conveyor belt and shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.075
+  }
+ ]
+}

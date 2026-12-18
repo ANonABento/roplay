@@ -121,6 +121,7 @@ class ObjectMemory:
                  place_of: Optional[Callable[[float, float], Optional[str]]] = None) -> None:
         """One look's item sightings (landmarks.Sighting, kind "item"), and its misses: entries it should have seen."""
         got = [s for s in sightings if s.kind == "item"]
+        changed = bool(got)
         with self.lock:
             hit_ids = set()
             for s in got:
@@ -134,8 +135,11 @@ class ObjectMemory:
                         continue
                     e.conf = e.conf_at(t) * MISS_FACTOR
                     e.t = t
+                    changed = True
                     if e.conf < DROP_CONF:
                         self.entries.remove(e)
+        if changed:  # nav-find-rehearse: looks never wrote objects.json (only `told` did), so a can the look stage saw
+            self.save()  # was gone in the session that asked for it (room-1 T2); a few kB, only when something changed
 
     def told(self, label: str, place: str, t: float) -> None:
         """A person said where it is: counts toward 'usually at' (find goes and looks there)."""

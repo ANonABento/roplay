@@ -1,0 +1,383 @@
+{
+ "seed": 0,
+ "tight": false,
+ "room": {
+  "interior": [
+   -2.0,
+   5.0,
+   -3.5,
+   3.5
+  ],
+  "table": {
+   "x": 2.2,
+   "y": -0.6,
+   "depth": 0.8,
+   "length": 1.2,
+   "top": 0.75
+  },
+  "conveyor": {
+   "x": 1.5,
+   "y": 3.1500000000000004,
+   "length": 3.0,
+   "width": 0.6,
+   "top": 0.85,
+   "frame": 0.15
+  },
+  "shelf": {
+   "x": 4.7250000000000005,
+   "y": -1.5,
+   "depth": 0.45,
+   "width": 1.0,
+   "decks": [
+    0.3,
+    0.75,
+    1.2
+   ]
+  }
+ },
+ "head_pitch": 0.3535,
+ "look": {
+  "status": "done",
+  "why": "",
+  "looks": 12,
+  "sim_s": 45.2,
+  "turns": [
+   "done",
+   "done",
+   "done",
+   "done",
+   "done",
+   "done",
+   "done",
+   "done",
+   "done",
+   "done",
+   "done"
+  ],
+  "items_seen": [
+   "soda can"
+  ],
+  "found": [
+   "table",
+   "conveyor belt",
+   "shelf"
+  ],
+  "false": [],
+  "centre_err_m": {
+   "table": 0.025,
+   "conveyor belt": 0.056,
+   "shelf": 0.035
+  },
+  "suggestions": [
+   {
+    "id": "lm1",
+    "label": "conveyor belt",
+    "name": "conveyor belt",
+    "x": 1.525,
+    "y": 3.1,
+    "depth": 0.65,
+    "length": 3.0,
+    "stand": [
+     1.525,
+     2.315,
+     1.571
+    ],
+    "hits": 4,
+    "misses": 1
+   },
+   {
+    "id": "lm2",
+    "label": "shelf",
+    "name": "shelf",
+    "x": 4.7,
+    "y": -1.475,
+    "depth": 0.45,
+    "length": 1.0,
+    "stand": [
+     4.015,
+     -1.475,
+     0.0
+    ],
+    "hits": 4,
+    "misses": 0
+   },
+   {
+    "id": "lm3",
+    "label": "table",
+    "name": "table",
+    "x": 2.175,
+    "y": -0.6,
+    "depth": 0.8,
+    "length": 1.15,
+    "stand": [
+     1.315,
+     -0.6,
+     0.0
+    ],
+    "hits": 4,
+    "misses": 1
+   }
+  ],
+  "memory": [
+   {
+    "label": "soda can",
+    "x": 1.929,
+    "y": -0.491,
+    "z": 0.862,
+    "age_s": 1.2,
+    "conf": 0.678,
+    "place": null
+   }
+  ]
+ },
+ "accepted": [
+  "lm1 (conveyor belt): done: the conveyor belt is a place now",
+  "lm2 (shelf): done: the shelf is a place now",
+  "lm3 (table): done: the table is a place now"
+ ],
+ "places": [
+  "conveyor belt",
+  "conveyor belt far side",
+  "conveyor belt left end",
+  "conveyor belt right end",
+  "shelf",
+  "shelf far side",
+  "shelf left end",
+  "shelf right end",
+  "table",
+  "table far side",
+  "table left end",
+  "table right end"
+ ],
+ "t1": [
+  {
+   "said": "table",
+   "place": "table",
+   "status": "done",
+   "why": "arrived 0.3 cm / 0.2 deg off",
+   "sim_s": 12.0,
+   "standoff": [
+    1.065,
+    -0.6,
+    0.0
+   ],
+   "events": [
+    "normal_navi -> (1.065, -0.600, 0.0 deg)",
+    "done: arrived 1.7 cm / 1.0 deg off, top speed 0.71 m/s, 6.1 s",
+    "aim: face 0.720 m ahead, 1.1 deg (19 bins); the goal moved 2.5 cm / 0.1 deg onto it"
+   ],
+   "pose": [
+    1.337,
+    -0.601,
+    -0.002
+   ],
+   "truth": {
+    "face_m": 0.463,
+    "front_gap_m": 0.063,
+    "side_off_m": 0.001,
+    "off_middle_m": 0.0,
+    "square_deg": 0.1,
+    "clearance_m": 0.063,
+    "pick_ready": true
+   }
+  },
+  {
+   "said": "shelf",
+   "place": "shelf",
+   "status": "done",
+   "why": "arrived 0.7 cm / 0.2 deg off",
+   "sim_s": 22.6,
+   "standoff": [
+    3.765,
+    -1.475,
+    0.0
+   ],
+   "events": [
+    "depart: 0.43 m from the nearest thing: backing 0.30 m out before the drive",
+    "normal_navi -> (3.765, -1.475, 0.0 deg)",
+    "done: arrived 1.8 cm / 1.0 deg off, top speed 0.71 m/s, 11.9 s",
+    "aim: face 0.712 m ahead, -0.8 deg (16 bins); the goal moved 1.7 cm / 0.1 deg onto it"
+   ],
+   "pose": [
+    4.028,
+    -1.471,
+    0.006
+   ],
+   "truth": {
+    "face_m": 0.472,
+    "front_gap_m": 0.072,
+    "side_off_m": 0.029,
+    "off_middle_m": 0.0,
+    "square_deg": 0.4,
+    "clearance_m": 0.07,
+    "pick_ready": true
+   }
+  },
+  {
+   "said": "conveyor",
+   "place": "conveyor belt",
+   "status": "done",
+   "why": "arrived 0.5 cm / 0.2 deg off",
+   "sim_s": 22.2,
+   "standoff": [
+    1.525,
+    2.065,
+    1.571
+   ],
+   "events": [
+    "depart: 0.44 m from the nearest thing: backing 0.25 m out before the drive",
+    "normal_navi -> (1.525, 2.065, 90.0 deg)",
+    "done: arrived 0.6 cm / 1.0 deg off, top speed 0.71 m/s, 12.2 s",
+    "aim: face 0.760 m ahead, -0.5 deg (24 bins); the goal moved 5.4 cm / 0.5 deg onto it"
+   ],
+   "pose": [
+    1.52,
+    2.368,
+    1.583
+   ],
+   "truth": {
+    "face_m": 0.482,
+    "front_gap_m": 0.082,
+    "side_off_m": 0.02,
+    "off_middle_m": 0.0,
+    "square_deg": 0.7,
+    "clearance_m": 0.078,
+    "pick_ready": true
+   }
+  }
+ ],
+ "t2": {
+  "status": "found",
+  "how": "memory:table",
+  "place": "table",
+  "sim_s": 18.0,
+  "looks": 1,
+  "steps": [
+   "memory",
+   "memory:table"
+  ],
+  "say": "The soda can is at the table.",
+  "err_m": 0.025,
+  "found": true,
+  "stance": {
+   "face_m": 0.775,
+   "front_gap_m": 0.375,
+   "side_off_m": 0.003,
+   "off_middle_m": 0.0,
+   "square_deg": 1.0,
+   "clearance_m": 0.369,
+   "pick_ready": false
+  }
+ },
+ "t3": {
+  "status": "found",
+  "how": "place:table",
+  "place": "shelf",
+  "sim_s": 16.4,
+  "looks": 7,
+  "steps": [
+   "here",
+   "around",
+   "place:table"
+  ],
+  "say": "The soda can is at the shelf.",
+  "err_m": 0.031,
+  "found": true,
+  "stance": {
+   "face_m": 3.475,
+   "front_gap_m": 3.075,
+   "side_off_m": 0.903,
+   "off_middle_m": 0.403,
+   "square_deg": 1.0,
+   "clearance_m": 0.37,
+   "pick_ready": false
+  }
+ },
+ "contacts": 0,
+ "min_clearance_m": 0.063,
+ "looks_skipped_other_yaw": 4,
+ "log": [
+  "[look] heading 1/12: ['conveyor belt', 'shelf', 'soda can', 'table']",
+  "[look] heading 2/12: ['shelf', 'soda can', 'table']",
+  "[look] heading 3/12: ['conveyor belt', 'table']",
+  "[look] heading 4/12: ['conveyor belt']",
+  "[look] heading 5/12: ['conveyor belt']",
+  "[look] heading 6/12: nothing",
+  "[look] heading 7/12: nothing",
+  "[look] heading 8/12: nothing",
+  "[look] heading 9/12: nothing",
+  "[look] heading 10/12: nothing",
+  "[look] heading 11/12: ['shelf', 'soda can']",
+  "[look] heading 12/12: ['shelf', 'soda can', 'table']",
+  "[L] look-around done in 45.2 s: found ['table', 'conveyor belt', 'shelf'], false [], items ['soda can']",
+  "[accept] ['lm1 (conveyor belt): done: the conveyor belt is a place now', 'lm2 (shelf): done: the shelf is a place now', 'lm3 (table): done: the table is a place now']",
+  "[T1] go to the table: done in 12.0 s (arrived 0.3 cm / 0.2 deg off); truth {'face_m': 0.463, 'front_gap_m': 0.063, 'side_off_m': 0.001, 'off_middle_m': 0.0, 'square_deg': 0.1, 'clearance_m': 0.063, 'pick_ready': True}",
+  "[T1] go to the shelf: done in 22.6 s (arrived 0.7 cm / 0.2 deg off); truth {'face_m': 0.472, 'front_gap_m': 0.072, 'side_off_m': 0.029, 'off_middle_m': 0.0, 'square_deg': 0.4, 'clearance_m': 0.07, 'pick_ready': True}",
+  "[T1] go to the conveyor: done in 22.2 s (arrived 0.5 cm / 0.2 deg off); truth {'face_m': 0.482, 'front_gap_m': 0.082, 'side_off_m': 0.02, 'off_middle_m': 0.0, 'square_deg': 0.7, 'clearance_m': 0.078, 'pick_ready': True}",
+  "[find] soda can: found memory:table in 18 s, 1 looks; memory, memory:table",
+  "[find] soda can on the table: found memory:table in 18.0 s, err 0.025; The soda can is at the table.; stance {'face_m': 0.775, 'front_gap_m': 0.375, 'side_off_m': 0.003, 'off_middle_m': 0.0, 'square_deg': 1.0, 'clearance_m': 0.369, 'pick_ready': False}",
+  "[find] soda can: found place:table in 16 s, 7 looks; here, around, place:table",
+  "[find] soda can on the shelf: found place:table in 16.4 s, err 0.031; The soda can is at the shelf.; stance {'face_m': 3.475, 'front_gap_m': 3.075, 'side_off_m': 0.903, 'off_middle_m': 0.403, 'square_deg': 1.0, 'clearance_m': 0.37, 'pick_ready': False}"
+ ],
+ "driver_log": [
+  "     3.2 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "     5.4 [real_nav] drive_path done: at the path's end, top speed 0.02 m/s, 1.9 s",
+  "     7.0 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "     8.9 [real_nav] drive_path done: at the path's end, top speed 0.01 m/s, 1.7 s",
+  "    10.5 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    12.6 [real_nav] drive_path done: at the path's end, top speed 0.03 m/s, 1.8 s",
+  "    14.4 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    16.5 [real_nav] drive_path done: at the path's end, top speed 0.02 m/s, 1.8 s",
+  "    18.3 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    20.4 [real_nav] drive_path done: at the path's end, top speed 0.02 m/s, 1.8 s",
+  "    21.7 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    23.9 [real_nav] drive_path done: at the path's end, top speed 0.01 m/s, 1.9 s",
+  "    25.6 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    27.7 [real_nav] drive_path done: at the path's end, top speed 0.02 m/s, 1.8 s",
+  "    29.4 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    31.4 [real_nav] drive_path done: at the path's end, top speed 0.02 m/s, 1.7 s",
+  "    33.2 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    35.2 [real_nav] drive_path done: at the path's end, top speed 0.02 m/s, 1.7 s",
+  "    37.5 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    39.5 [real_nav] drive_path done: at the path's end, top speed 0.01 m/s, 1.7 s",
+  "    41.2 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    43.3 [real_nav] drive_path done: at the path's end, top speed 0.01 m/s, 1.8 s",
+  "    46.3 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    46.3 [real_nav] normal_navi -> (1.065, -0.600, 0.0 deg)",
+  "    52.4 [real_nav] done: arrived 1.7 cm / 1.0 deg off, top speed 0.71 m/s, 6.1 s",
+  "    52.7 [real_nav] aim: face 0.720 m ahead, 1.1 deg (19 bins); the goal moved 2.5 cm / 0.1 deg onto it",
+  "    52.7 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    58.2 [real_nav] arrive done: arrived 0.3 cm / 0.2 deg off",
+  "    58.3 [real_nav] depart: 0.43 m from the nearest thing: backing 0.30 m out before the drive",
+  "    58.3 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    63.7 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    63.9 [real_nav] normal_navi -> (3.765, -1.475, 0.0 deg)",
+  "    75.8 [real_nav] done: arrived 1.8 cm / 1.0 deg off, top speed 0.71 m/s, 11.9 s",
+  "    76.1 [real_nav] aim: face 0.712 m ahead, -0.8 deg (16 bins); the goal moved 1.7 cm / 0.1 deg onto it",
+  "    76.1 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    80.8 [real_nav] arrive done: arrived 0.7 cm / 0.2 deg off",
+  "    80.8 [real_nav] depart: 0.44 m from the nearest thing: backing 0.25 m out before the drive",
+  "    80.8 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    85.3 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "    85.4 [real_nav] normal_navi -> (1.525, 2.065, 90.0 deg)",
+  "    97.6 [real_nav] done: arrived 0.6 cm / 1.0 deg off, top speed 0.71 m/s, 12.2 s",
+  "    97.9 [real_nav] aim: face 0.760 m ahead, -0.5 deg (24 bins); the goal moved 5.4 cm / 0.5 deg onto it",
+  "    97.9 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "   103.0 [real_nav] arrive done: arrived 0.5 cm / 0.2 deg off",
+  "   127.2 [real_nav] depart: 0.45 m from the nearest thing: backing 0.25 m out before the drive",
+  "   127.2 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "   131.9 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "   132.0 [real_nav] normal_navi -> (1.015, -0.600, 0.0 deg)",
+  "   143.7 [real_nav] done: arrived 1.2 cm / 1.0 deg off, top speed 0.71 m/s, 11.7 s",
+  "   143.7 [real_nav] arrive done: arrived 1.2 cm / 1.0 deg off",
+  "   146.7 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "   146.7 [real_nav] normal_navi -> (1.017, -0.600, 179.0 deg)",
+  "   152.6 [real_nav] done: arrived 0.2 cm / 1.0 deg off, top speed 0.03 m/s, 6.0 s",
+  "   152.6 [real_nav] arrive done: arrived 0.2 cm / 1.0 deg off",
+  "   154.2 [fake] info: emergency_stop_pedal_fault_state=1 (set on every boot, driving works with it): not blocking",
+  "   154.3 [real_nav] normal_navi -> (1.015, -0.600, 0.0 deg)",
+  "   160.1 [real_nav] done: arrived 1.2 cm / 1.0 deg off, top speed 0.02 m/s, 5.9 s",
+  "   160.1 [real_nav] arrive done: arrived 1.2 cm / 1.0 deg off"
+ ],
+ "wall_s": 60.5
+}

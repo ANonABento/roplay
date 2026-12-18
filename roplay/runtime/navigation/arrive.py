@@ -131,6 +131,44 @@ def base_to_map(points_base: np.ndarray, pose: Pose) -> np.ndarray:
     return np.c_[pose[0] + c * p[:, 0] - s * p[:, 1], pose[1] + s * p[:, 0] + c * p[:, 1]]
 
 
+FACE_BIN = 0.05  # m: bins across the face for its nearest points (near_face)
+FACE_Q = 0.10  # the quantile of a bin's distances taken as the face there (the nearest surface; noise trimmed)
+FACE_MIN_PTS = 3  # points a bin needs
+FACE_MIN_BINS = 6  # bins (0.30 m of face) for a fit
+FACE_OUTLIER = 0.03  # m off the first line: a bin dropped before the refit (a leg set back, a box on the floor)
+
+
+def near_face(points_xy: np.ndarray, expect: float, tol: float, y_lo: float, y_hi: float
+              ) -> Optional[Tuple[float, float, int]]:
+    """The near face of what is ahead (base-frame xy points): per FACE_BIN across it (y_lo..y_hi) the FACE_Q quantile
+    of x within expect +- tol, a line through those, refit without the bins off it. (distance from base_link along
+    the face's normal, the normal's angle (rad, + = the face turned left), bins used) or None. The nearest surface, not
+    a line through all: a table top's underside (seen from the LiDAR below it) and its legs (set back) are behind its
+    edge, and they pulled a RANSAC line 2.6 cm in (room-1 twin 12-17)."""
+    p = np.asarray(points_xy, float)
+    p = p[(np.abs(p[:, 0] - expect) <= tol) & (p[:, 1] >= y_lo) & (p[:, 1] <= y_hi)]
+    if len(p) < FACE_MIN_PTS * FACE_MIN_BINS:
+        return None
+    k = np.floor((p[:, 1] - y_lo) / FACE_BIN).astype(int)
+    ys, xs = [], []
+    for b in np.unique(k):
+        sel = p[k == b]
+        if len(sel) >= FACE_MIN_PTS:
+            xs.append(float(np.quantile(sel[:, 0], FACE_Q)))
+            ys.append(y_lo + (b + 0.5) * FACE_BIN)
+    if len(xs) < FACE_MIN_BINS:
+        return None
+    ys_a, xs_a = np.asarray(ys), np.asarray(xs)
+    A = np.c_[np.ones_like(ys_a), ys_a]
+    coef = np.linalg.lstsq(A, xs_a, rcond=None)[0]
+    keep = np.abs(xs_a - A @ coef) <= FACE_OUTLIER
+    if keep.sum() < FACE_MIN_BINS:
+        return None
+    coef = np.linalg.lstsq(A[keep], xs_a[keep], rcond=None)[0]
+    th = -math.atan(coef[1])  # x = d / cos(th) - y tan(th)
+    return float(coef[0] * math.cos(th)), th, int(keep.sum())
+
+
 def leg(pose: Pose, goal: Pose) -> Tuple[float, float, float]:
     """(dx, dy, dyaw) to the goal in the base frame at `pose`."""
     c, s = math.cos(pose[2]), math.sin(pose[2])
