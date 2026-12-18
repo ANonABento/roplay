@@ -96,30 +96,29 @@ def test_off_switch_wraps_nothing(monkeypatch, tmp_path):
 
 # --- hooks: microseconds, never blocking ------------------------------------------------------------------------
 def test_hooks_cost_microseconds(tmp_path):
-    r = SessionRecorder(tmp_path, "cost", writer=False)
+    """Per-call cost, the best of 5 rounds (the Mac is shared: one slow round is the machine, not the hook)."""
     pcm = bytes(640 * 6)
-    n = 20000
-    t0 = time.perf_counter()
-    for _ in range(n):
-        r.audio("mic_raw", 0.0, 16000, 6, pcm)
-    audio_us = 1e6 * (time.perf_counter() - t0) / n
-    t0 = time.perf_counter()
-    for i in range(n):
-        r.event("x", a=i)
-    event_us = 1e6 * (time.perf_counter() - t0) / n
-    seg = FakeSegmenter()
+
+    def per_call(fn, n):
+        best = 1e9
+        for _ in range(5):
+            t0 = time.perf_counter()
+            for i in range(n):
+                fn(i)
+            best = min(best, 1e6 * (time.perf_counter() - t0) / n)
+        return best
+    r = SessionRecorder(tmp_path, "cost", writer=False)
+    audio_us = per_call(lambda i: r.audio("mic_raw", 0.0, 16000, 6, pcm), 4000)
+    r._q.clear()
+    event_us = per_call(lambda i: r.event("x", a=i), 4000)
+    r._q.clear()
+    seg, seg2 = FakeSegmenter(), FakeSegmenter()
     taps.tap_segmenter(seg, r)
-    t0 = time.perf_counter()
-    for _ in range(2000):
-        seg.feed(16000, 6, time.time(), pcm)
-    tapped = 1e6 * (time.perf_counter() - t0) / 2000
-    seg2 = FakeSegmenter()
-    t0 = time.perf_counter()
-    for _ in range(2000):
-        seg2.feed(16000, 6, time.time(), pcm)
-    bare = 1e6 * (time.perf_counter() - t0) / 2000
+    tapped = per_call(lambda i: seg.feed(16000, 6, time.time(), pcm), 1000)
+    bare = per_call(lambda i: seg2.feed(16000, 6, time.time(), pcm), 1000)
     print(f"hook cost: audio {audio_us:.2f} us, event {event_us:.2f} us, mic feed tap +{tapped - bare:.2f} us")
     assert audio_us < 10 and event_us < 10 and tapped - bare < 30
+    r._q.clear()
     r.close()
 
 
