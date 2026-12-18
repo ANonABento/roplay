@@ -58,7 +58,7 @@ from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation import backing, drive_posture, goto2, smooth
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
-from roplay.runtime.navigation.follow import FOLLOWING, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
+from roplay.runtime.navigation.follow import FOLLOWING, GIVING_WAY, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, PLAIN_MODE, SMART_MODE, VendorNav
@@ -1325,6 +1325,11 @@ class RealNavDriver:
         res = NavResult("failed", "", p)
         last_tick = self.clock()
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
+        # nav-doorway in follow (nav-overnight): the squeeze through a narrow passage on the way to the person, behind
+        # ROPLAY_NAV_TIGHT=1 (off -> exactly as before); the full-height check is the squeeze's own (_squeeze_points: the
+        # LiDAR body band 0.05-1.8 m + the floor watch, the carry-pose width)
+        sq = smooth.Squeeze(smooth.tight_on() and sm and self.guard is not None)
+        vy, stall_pending = 0.0, False
         self.ticks.clear()
         tick, self._turn_pts = 0, None
         blocked_since: Optional[float] = None
@@ -1340,6 +1345,11 @@ class RealNavDriver:
                 now = self.clock()
                 tick += 1
                 self.budget.add("twist_period_ms", (now - last_tick) * 1e3)
+                # nav-overnight: the controller's ramp over the tick's real length (the robot's loop ran at ~12 Hz on
+                # 12-18, so TWIST_DT's 0.05 s per tick ramped at 0.31 m/s^2, not ACCEL's 0.5: 8.7 % of the open-space
+                # speed the person asked for went to the ramp in the scorecard's replay). Capped: a stalled tick
+                # doesn't jump the speed
+                dt_tick = min(TICK_DT_MAX, max(TWIST_DT, now - last_tick))
                 last_tick = now
                 self.gate.active(self.who)
                 halt = self._halt(cancel, woke, t_seen, link, res, now - t0, self._follow_pose, p, "following")
@@ -1355,9 +1365,12 @@ class RealNavDriver:
                     res.status, res.why, res.fatal = "failed", "lost odometry while following", True
                     return res
                 seen = self.person.update(t, p)
-                cmd = ctl.step(t, TWIST_DT, p, seen)
+                cmd = ctl.step(t, dt_tick, p, seen)
                 vx, w = cmd.v, cmd.w
-                self.trail.add(now, p)
+                if self.v_now > 1e-3 or not self.trail.pts:  # (nav-overnight: only floor driven forward is evidence -- a reverse added its
+                    # own poses -- and so did each held tick after one -- and so stretched the trail behind it,
+                    # OFF_TRAIL_M at a time, without end: simbench procthor 0, a give-way backed 1.5 m blind onto a box)
+                    self.trail.add(now, p)
                 tr_ = getattr(self.person, "tracker", None)
                 self._person_xy = (tr_.track.x, tr_.track.y) if tr_ is not None and tr_.track is not None else None
                 if backout is not None:  # nav-follow2: boxed in -> back out along the trail until a heading clears
@@ -1392,16 +1405,31 @@ class RealNavDriver:
                         err = wrap(detour[0] - p[2])
                         w = max(-self.lim.wz, min(self.lim.wz, K_TURN_DETOUR * err))
                         vx = 0.0 if abs(err) > follow_avoid.TURN_FIRST else \
-                            min(self.lim.vx * math.cos(err), self.v_now + self.lim.accel * TWIST_DT)
+                            min(self.lim.vx * math.cos(err), self.v_now + self.lim.accel * dt_tick)
                 thr: List[str] = []  # what lowered vx this tick, in order (logged)
                 if detour is not None or backout is not None:
                     thr.append("detour" if detour is not None else "backout")
-                hit = self.guard.check((1.0, 0.0), max(vx, 0.0), math.inf) if vx > 0 else None
+                sq_cap, vy = math.inf, 0.0
+                if sq.on:  # (nav-doorway: only straight at the person, never while stepping round / backing out)
+                    plain_go = detour is None and backout is None and cmd.state == FOLLOWING
+                    sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, max(0.0, (ctl.gap or 0.0) - PED_STOP), vx,
+                                                              p, allow=plain_go, stalled=stall.holding(now))
+                    if sq_fatal is not None:
+                        link.zero()
+                        res.status, res.why, res.pose, res.t, res.fatal = "failed", sq_fatal, p, t, True
+                        return res
+                    if stall_pending:
+                        stall_pending = False
+                        if not (sq.want_plain or sq.plain):
+                            ctl.vendor_held()
+                hit = self.guard.check((1.0, vy / max(vx, smooth.SQUEEZE_V)) if vx > 0 else (1.0, 0.0),
+                                       min(max(vx, 0.0), smooth.SQUEEZE_V) if sq.plain else max(vx, 0.0),
+                                       math.inf) if vx > 0 else None
                 why_held = None
                 if hit is not None:
                     if hit.stop:
                         vx, why_held = 0.0, "watch"
-                    elif sm and smooth.held(self.guard.bare_gap()):
+                    elif sm and sq.held(self.guard.bare_gap()):
                         vx, why_held = 0.0, "hold gap"
                     elif sm and stall.holding(now):
                         vx, why_held = 0.0, "stall"
@@ -1412,9 +1440,12 @@ class RealNavDriver:
                             thr.append("room")
                         if sm:
                             v0 = vx
-                            vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                            vx = min(vx, sq.cap(self.guard.bare_gap()))
                             if vx < v0 - 1e-6:
                                 thr.append("taper")
+                if vx > sq_cap:
+                    vx = sq_cap
+                    thr.append("squeeze")
                 if vx < 0.0:  # nav-follow2: reversing (giving way / backing out) -- backing.py, docs/research/nav_backing.md
                     if rear is None:
                         rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
@@ -1456,11 +1487,27 @@ class RealNavDriver:
                         detour, blocked_since = (wrap(p[2] + h), now, p), None
                         self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
                         vx, why_held = 0.0, "detour"
+                if cmd.state == GIVING_WAY and vx < 0.0 and abs(w) > 0.0:
+                    # nav-overnight (simbench procthor 3): backing away from the person within ~1 m, a reversing arc
+                    # swings the front corners at them -- back straight (a turn on the spot to face them is still the
+                    # turn guard's to allow: their body within PERSON_CLEAR_M counts)
+                    w = 0.0
                 v0 = min(vx, self.lim.vx)
                 vx = self._cap(v0)
                 if vx < v0 - 1e-6:
                     thr.append("gaze")  # (nav-gaze's floor freshness: the start look / the stale-floor creep)
                 self.v_want = ctl.desire  # (nav-gaze reads the controller's wanted speed)
+                arced = False
+                if blend_on() and detour is None and backout is None and why_held is None and \
+                        cmd.state == FOLLOWING and ctl.desire > BLEND_DESIRE and abs(cmd.head_yaw) <= BLEND_BEARING:
+                    # nav-overnight (the steerable wheels' swivel): with the person within BLEND_BEARING it drives an
+                    # arc no tighter than 1/ARC_K -- the wheels keep one steering angle while the speed builds -- and a
+                    # start held for the gaze's floor look (or the ramp's first tick) waits with the wheels straight,
+                    # instead of a turn on the spot and then a re-steer into the drive (12-18 replay: 44 spin -> drive
+                    # switches, 81 of the spin ticks in a gaze start hold)
+                    w_arc = ARC_K * vx if vx >= ARC_V_MIN else 0.0
+                    if abs(w) > w_arc + 1e-9:
+                        w, arced = math.copysign(w_arc, w), True
                 if not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
                     # boxed in: it must turn to face them (bearing past TURN_FIRST) and can't, for TURN_STUCK_S ->
@@ -1482,15 +1529,24 @@ class RealNavDriver:
                 ctl.v = vx  # (the controller ramps from what was really sent)
                 if sm:
                     w = wzf(vx, w)
-                link.send(vx, 0.0, w)
+                vy = vy if vx > 0 or (sq.plain and why_held == "hold gap") else 0.0
+                if (aw := sq.align_wz()) is not None:  # nav-doorway: square up to the passage first, on the spot
+                    vx, vy, w = 0.0, 0.0, aw
+                    ctl.v = 0.0
+                elif sq.plain:
+                    w = 0.0  # (squeezing: the heading line_up squared stays; the person is beyond the door)
+                link.send(vx, vy, w)
                 spd = self.poses.speed()
                 if sm and stall.update(now, vx, spd):
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
-                    ctl.vendor_held()  # (follow: the vendor holds for the person -- wait for them to move off)
+                    if sq.on:  # (nav-doorway: a smart-mode stall with a way through for us starts a squeeze -- the
+                        stall_pending = True  # next tick's _squeeze_tick says; only then is it the person's hold)
+                    else:
+                        ctl.vendor_held()  # (follow: the vendor holds for the person -- wait for them to move off)
                 if why_held is None and ctl.desire > vx + THROTTLE_TOL:  # (every throttle named: nav-follow2 12-18)
                     why_held = thr[0] if thr else ("ramp" if cmd.v > vx - 1e-6 else "cap")
-                self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=None if hit is None else hit.distance,
-                           throttle=thr or None,
+                self._tick(t, p, (vx, vy, w), held=why_held, ahead=None if hit is None else hit.distance,
+                           throttle=thr or None, squeeze=("plain" if sq.plain else "wants" if sq.want_plain else None), arc=arced or None,
                            backout=backout is not None or None, detour=detour is not None or None,
                            state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
                            **self._person_row(p, cmd))
@@ -1503,9 +1559,11 @@ class RealNavDriver:
                     return res
         finally:
             link.close()
-            res.events += [f"watchdog stalls {link.stalls}"]
+            res.events += [f"watchdog stalls {link.stalls}"] + ([f"squeezes {sq.count}"] if sq.on else [])
             if res.status != HANDOVER:  # (handing over: the same remote-control session goes on)
                 self._end_remote()
+            if sq.plain:
+                self._squeeze_mode(sq, False)
 
     def _halt(self, cancel: threading.Event, woke: bool, t_seen: float, link: "TwistLink", res: NavResult, t: float,
               where: Callable[[], Optional[Pose]], p_last: Optional[Pose], doing: str) -> Optional[str]:
@@ -2684,6 +2742,12 @@ class _DockBase:
 # 1.2-1.6 m, 33 % at 1.6-2 m); the longest such stretch was 4.3 s, standing 1.9 m out
 from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S as FOLLOW_LIDAR_ALONE_S  # noqa: E402
 GO_AROUND_ENV = "ROPLAY_FOLLOW_GO_AROUND"  # =0: the direct follow holds at what's in the way (before nav-follow2)
+BLEND_ENV = "ROPLAY_FOLLOW_BLEND"  # "0": turn on the spot as before (A/B)
+BLEND_BEARING = 0.6  # rad: the person this far off the heading at most for the blended arc (cos 0.83 of the speed)
+BLEND_DESIRE = 0.05  # m/s: the controller wants to drive
+ARC_K = 2.0  # 1/m: the tightest arc while blending (0.5 m radius: the front wheels steer ~42 deg at any speed)
+ARC_V_MIN = 0.02  # m/s: slower than this the arc is no turn (a held start waits with the wheels straight)
+TICK_DT_MAX = 0.12  # s: the longest tick the follow's ramp counts (12-18 robot ticks: p50 ~0.08 s)
 THROTTLE_TOL = 0.02  # m/s: sent this much under the controller's desire = throttled (the tick's `held` names why)
 PERSON_CLEAR_M = 0.80  # m: the followed person's middle at least this far from base_link is clear of the turning
 #                       footprint (corners sweep 0.52 m + the 0.05 margin; their front is ~0.15 m nearer than their middle)
@@ -2698,6 +2762,10 @@ K_TURN_DETOUR = 2.0  # 1/s, turn rate per radian toward the detour heading (the 
 GO_AROUND_S = 0.6  # s the direct follow may be held / crawl short of something on the line to the person before the
 #                    planner's follow takes over (12-17 run c: a box 0.4 m ahead, 10 s at 0-0.04 m/s, person lost)
 HANDOVER = "handover"  # _follow_smart's result status for that (follow() goes on with _follow_planned)
+
+
+def blend_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(BLEND_ENV, "1") != "0"
 
 
 def go_around_on(env=None) -> bool:

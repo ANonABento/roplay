@@ -55,9 +55,12 @@ LIDAR_ALONE_S = 6.0  # s after the head last saw them that a LiDAR torso clump a
 #                      replayed, searching 31.7 % -> 0 %, the head's re-sightings within 0.24 m of the LiDAR track
 
 
-def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> List[Tuple[float, float, int, float]]:
+def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> List[Tuple]:
     """Torso clumps (map x, y, points, top: each pushed back to the person's middle) among base-frame LiDAR points
-    (`perception.lidar.scan_to_base`). `top`: the LiDAR's top of the clump's column (`lidar_top`; nan: can't say)."""
+    (`perception.lidar.scan_to_base`). `top`: the LiDAR's top of the clump's column (`lidar_top`; nan: can't say).
+    A torso clump too wide to be one person (someone pressed against a counter / conveyor / rail: they merge) is looked
+    at again in the chest band alone (UPPER_BAND, over a counter's top): its person-sized pieces come back as KEEP-only
+    clumps, (x, y, n, nan, True) -- the tracker uses them only to keep a track it has (`keep_only`)."""
     from roplay.runtime.navigation.table_eyes import body_middle
 
     p = np.asarray(points_base, float)
@@ -80,11 +83,64 @@ def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> Li
     for i in range(1, k + 1):
         m = q[pl == i]
         wide = float(np.max(np.ptp(m, axis=0))) if len(m) else 0.0
+        if wide > LIDAR_MAX_WIDE and len(m) >= LIDAR_MIN_PTS and keep_on():
+            out += _upper_pieces(p, h, r, m, base_z, (x, y, c, s))
+            continue
         if len(m) < LIDAR_MIN_PTS or wide > LIDAR_MAX_WIDE or wide < LIDAR_MIN_WIDE:
             continue
         mx, my = body_middle(m, (0.0, 0.0))  # (pushed away from base_link: the LiDARs sit within ~0.3 m of it)
         top = lidar_top(col, m, base_z)
         out.append((x + c * mx - s * my, y + s * mx + c * my, len(m), top))
+    return out
+
+
+# nav-overnight 12-18: a person pressed against a conveyor / counter behind the robot -- their torso clump merged with it
+# (too wide), the head can't see behind: the track went to searching. Above a counter's top only the person remains.
+UPPER_BAND = (1.05, 1.50)  # m over the floor: chest to shoulders (a counter / conveyor / table top is under ~1.0 m)
+UPPER_WIDE = (0.12, 0.60)  # m: a chest piece's width (a post or rail end is thinner; a shelf wider)
+KEEP_M = 0.35  # m: a KEEP-only piece this near the track's prediction keeps it (never starts or confirms one)
+KEEP_ENV = "ROPLAY_TRACK_KEEP"  # "1": KEEP-only pieces on (default off: the 12-17 gaze run's track left the person on
+#                                 a rail with an earlier version -- the scorecard's track_off_logged; see nav_scorecard.md)
+
+
+def keep_on(env=None) -> bool:
+    import os
+
+    return (os.environ if env is None else env).get(KEEP_ENV, "") == "1"
+
+
+def keep_only(clump) -> bool:
+    """A KEEP-only piece (lidar_people's chest piece of a merged clump)?"""
+    return len(clump) > 4 and bool(clump[4])
+
+
+def _upper_pieces(p: np.ndarray, h: np.ndarray, r: np.ndarray, m: np.ndarray, base_z: float, rt) -> List[Tuple]:
+    """The person-sized pieces of the chest band over a merged torso clump's footprint (map frame), KEEP-only."""
+    from roplay.runtime.navigation.table_eyes import body_middle
+
+    x, y, c, s = rt
+    lo, hi = m.min(0) - 0.1, m.max(0) + 0.1
+    sel = (h > UPPER_BAND[0]) & (h < UPPER_BAND[1]) & (r > ROBOT_KEEP_OUT) & (r < LIDAR_RANGE) & \
+        (p[:, 0] > lo[0]) & (p[:, 0] < hi[0]) & (p[:, 1] > lo[1]) & (p[:, 1] < hi[1])
+    u = p[sel, :2]
+    if len(u) < LIDAR_MIN_PTS:
+        return []
+    o = u.min(0)
+    ij = np.floor((u - o) / LIDAR_CELL).astype(int)
+    g = np.zeros(ij.max(0) + 1, np.int32)
+    np.add.at(g, tuple(ij.T), 1)
+    lab, k = ndimage.label(g > 0, structure=np.ones((3, 3)))
+    pl = lab[tuple(ij.T)]
+    out = []
+    for i in range(1, k + 1):
+        q = u[pl == i]
+        wide = float(np.max(np.ptp(q, axis=0))) if len(q) else 0.0
+        if len(q) < LIDAR_MIN_PTS or not (UPPER_WIDE[0] <= wide <= UPPER_WIDE[1]):
+            continue
+        mx, my = body_middle(q, (0.0, 0.0))
+        mm = np.c_[x + c * m[:, 0] - s * m[:, 1], y + s * m[:, 0] + c * m[:, 1]]  # the merged clump, map frame
+        out.append((x + c * mx - s * my, y + s * mx + c * my, len(q), math.nan, True,
+                    tuple(float(v) for v in np.r_[mm.min(0), mm.max(0)])))
     return out
 
 
@@ -129,6 +185,7 @@ class PersonTracker:
         self.head_seen = -math.inf  # the last time they were confirmed a person: the head saw them, or lidar_person
         self.log: List[Tuple[float, str]] = []
         self.last_det: Optional[Tuple[float, float]] = None  # the detection folded in last (before the filter)
+        self._anchor: Optional[Tuple[float, float]] = None  # where the track was last really seen (KEEP pieces' anchor)
 
     def start(self, t: float, people: Sequence[Tuple[float, float]], near: Tuple[float, float]) -> bool:
         """Enrol the person nearest `near` (the one who asked) among those seen. False: nobody seen."""
@@ -136,6 +193,7 @@ class PersonTracker:
             return False
         self.track = PersonTrack(t, min(people, key=lambda p: math.dist(p, near)))
         self.head_seen = t
+        self._anchor = (self.track.x, self.track.y)
         return True
 
     def gate(self, t: float) -> float:
@@ -155,8 +213,11 @@ class PersonTracker:
             return TrackOut((tr.x, tr.y), True, "enrolled", max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), 0.0)
         px, py = tr.predict(t)
         g = self.gate(t)
+        keep = [q for q in lidar if keep_only(q)]
+        lidar = [q for q in lidar if not keep_only(q)]
         cand = [p for p in people if math.dist(p, (px, py)) <= g]
         det, src = None, "predicted"
+        body = None
         if cand:
             det, src = min(cand, key=lambda p: math.dist(p, (px, py))), "head"
             if self.use_lidar and lidar:
@@ -168,7 +229,28 @@ class PersonTracker:
             body = min(lidar, key=lambda q: math.dist(q[:2], (px, py)))
             if math.dist(body[:2], (px, py)) <= min(g, GATE0 + LIDAR_MATCH):
                 det, src = (body[0], body[1]), "lidar"
+        if det is None and self.use_lidar and keep and t - self.head_seen <= self.lidar_alone_s and \
+                self._anchor is not None:
+            # pressed against a counter (their clump merged with it): a chest piece where they were last really seen
+            # keeps the track there -- only keeps: within KEEP_M of that sighting (it can't creep along a rail), it
+            # doesn't renew the sighting (the gate keeps growing, so the head takes them back wherever they walked:
+            # 12-17 gaze run, a keep chained along the room's rail held the gate shut on the person 0.7 m away), and
+            # never starts or confirms a track
+            ax, ay = self._anchor
+
+            def inside(q) -> bool:  # (they stand inside the merged clump: pressed against the thing)
+                b = q[5] if len(q) > 5 else None
+                return b is None or (b[0] - 0.15 <= ax <= b[2] + 0.15 and b[1] - 0.15 <= ay <= b[3] + 0.15)
+            kq = min(keep, key=lambda q: math.dist(q[:2], self._anchor))
+            if math.dist(kq[:2], self._anchor) <= KEEP_M and inside(kq):
+                # held where they were last seen (not moved onto the piece: a rail's post can't walk it off)
+                tr.x, tr.y, tr.vx, tr.vy, tr.t = ax, ay, 0.0, 0.0, t
+                self.last_det = (ax, ay)
+                yaw = wrap(math.atan2(ay - pose[1], ax - pose[0]) - pose[2])
+                return TrackOut((ax, ay), True, "keep", max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), t - tr.last_seen)
         seen = det is not None and tr.update(t, det)
+        if seen:
+            self._anchor = (tr.x, tr.y)
         self.last_det = det if seen else None
         if seen and (src != "lidar" or lidar_person(body)):
             # confirmed as a person: by the head, or by the LiDAR alone when the clump's column is a standing

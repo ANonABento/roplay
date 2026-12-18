@@ -1,0 +1,2890 @@
+{
+ "label": "f1234",
+ "git": "f79bdb0d",
+ "env": {
+  "ROPLAY_NAV_GAZE": "1"
+ },
+ "when": "2026-12-18 00:37",
+ "real_runs": [
+  {
+   "run": "follow1217",
+   "scene": "enrol failed (no ticks)",
+   "clear": false,
+   "status": "failed",
+   "why": "I can't see you to follow",
+   "skipped": "no ticks",
+   "wall_s": 0.0
+  },
+  {
+   "run": "follow1217b",
+   "scene": "fixed head, the room",
+   "clear": false,
+   "shadow": {
+    "ticks": 845,
+    "secs": 56.9,
+    "open_ticks": 266,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.832,
+    "cmd_near_desire_open": 0.92,
+    "spin_open": 0.0,
+    "swivels": 9,
+    "searching": 0.0,
+    "unnamed": 0,
+    "held": {
+     "ramp": 83,
+     "taper": 7,
+     "hold gap": 4,
+     "gaze": 26,
+     "turn": 3
+    },
+    "obstacle_holds": 6,
+    "turn_holds": 0,
+    "turn_holds_cable": 3,
+    "track_jumps": 0,
+    "gaze_start_holds": 4,
+    "gaze_start_max_s": 0.466,
+    "gaze_start_total_s": 1.31,
+    "gaze_creep_ticks": 8,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 15,
+     "forced": 7,
+     "stale_ticks": 38
+    },
+    "track_off_logged": 0.002
+   },
+   "offset": 1797558227.9313862,
+   "logged": {
+    "ticks": 859,
+    "secs": 57.8,
+    "open_ticks": 283,
+    "following_open": 0.413,
+    "cmd_desire_open": null,
+    "cmd_near_desire_open": null,
+    "spin_open": 0.0,
+    "swivels": 7,
+    "searching": 0.308,
+    "unnamed": 0,
+    "obstacle_holds": 0,
+    "turn_holds": 0,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "stall": 8
+    },
+    "closest_robot_caused": 1.266,
+    "closest_uncommanded": 1.254,
+    "giveway_settle": []
+   },
+   "state_agreement": 0.338,
+   "wall_s": 439.5
+  },
+  {
+   "run": "follow1217c",
+   "scene": "a box 0.4 m ahead",
+   "clear": false,
+   "shadow": {
+    "ticks": 213,
+    "secs": 14.7,
+    "open_ticks": 0,
+    "following_open": null,
+    "cmd_desire_open": null,
+    "cmd_near_desire_open": null,
+    "spin_open": null,
+    "swivels": 1,
+    "searching": 0.0,
+    "unnamed": 0,
+    "held": {
+     "hold gap": 16,
+     "detour": 195,
+     "ramp": 1,
+     "taper": 1
+    },
+    "obstacle_holds": 17,
+    "turn_holds": 0,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 5,
+     "forced": 3,
+     "stale_ticks": 14
+    },
+    "track_off_logged": 0.0
+   },
+   "offset": 1797562069.101532,
+   "logged": {
+    "ticks": 213,
+    "secs": 14.7,
+    "open_ticks": 0,
+    "following_open": null,
+    "cmd_desire_open": null,
+    "cmd_near_desire_open": null,
+    "spin_open": null,
+    "swivels": 0,
+    "searching": 0.347,
+    "unnamed": 0,
+    "obstacle_holds": 0,
+    "turn_holds": 0,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "hold gap": 40
+    },
+    "closest_robot_caused": 2.137,
+    "closest_uncommanded": 1.787,
+    "giveway_settle": []
+   },
+   "state_agreement": 0.653,
+   "wall_s": 99.7
+  },
+  {
+   "run": "follow1217gaze",
+   "scene": "gaze run, crossing back",
+   "clear": false,
+   "shadow": {
+    "ticks": 822,
+    "secs": 59.7,
+    "open_ticks": 166,
+    "following_open": 0.94,
+    "cmd_desire_open": 0.772,
+    "cmd_near_desire_open": 0.857,
+    "spin_open": 0.09,
+    "swivels": 11,
+    "searching": 0.056,
+    "unnamed": 0,
+    "held": {
+     "hold gap": 122,
+     "detour": 183,
+     "ramp": 82,
+     "taper": 66,
+     "gaze": 14,
+     "turn": 47
+    },
+    "obstacle_holds": 187,
+    "turn_holds": 43,
+    "turn_holds_cable": 4,
+    "track_jumps": 0,
+    "gaze_start_holds": 1,
+    "gaze_start_max_s": 0.453,
+    "gaze_start_total_s": 0.45,
+    "gaze_creep_ticks": 9,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 21,
+     "forced": 12,
+     "stale_ticks": 44
+    },
+    "track_off_logged": 0.58
+   },
+   "offset": 1797563733.1145737,
+   "logged": {
+    "ticks": 816,
+    "secs": 59.0,
+    "open_ticks": 121,
+    "following_open": 1.0,
+    "cmd_desire_open": null,
+    "cmd_near_desire_open": null,
+    "spin_open": 0.0,
+    "swivels": 6,
+    "searching": 0.029,
+    "unnamed": 0,
+    "obstacle_holds": 0,
+    "turn_holds": 34,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "hold gap": 267,
+     "turn": 34
+    },
+    "closest_robot_caused": 1.055,
+    "closest_uncommanded": 1.756,
+    "giveway_settle": []
+   },
+   "state_agreement": 0.578,
+   "wall_s": 441.1
+  },
+  {
+   "run": "follow1217d",
+   "scene": "boxed in: wall + box",
+   "clear": false,
+   "shadow": {
+    "ticks": 828,
+    "secs": 59.7,
+    "open_ticks": 20,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.58,
+    "cmd_near_desire_open": 0.65,
+    "spin_open": 0.0,
+    "swivels": 1,
+    "searching": 0.029,
+    "unnamed": 0,
+    "held": {
+     "hold gap": 32,
+     "detour": 49,
+     "turn": 179,
+     "ramp": 4
+    },
+    "obstacle_holds": 31,
+    "turn_holds": 71,
+    "turn_holds_cable": 108,
+    "track_jumps": 1,
+    "gaze_start_holds": 1,
+    "gaze_start_max_s": 0.159,
+    "gaze_start_total_s": 0.16,
+    "gaze_creep_ticks": 2,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 5,
+     "forced": 3,
+     "stale_ticks": 20
+    },
+    "track_off_logged": 0.028
+   },
+   "offset": 1797565561.249661,
+   "logged": {
+    "ticks": 792,
+    "secs": 57.5,
+    "open_ticks": 24,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.275,
+    "cmd_near_desire_open": 0.292,
+    "spin_open": 0.542,
+    "swivels": 1,
+    "searching": 0.005,
+    "unnamed": 41,
+    "obstacle_holds": 41,
+    "turn_holds": 234,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "hold gap": 42,
+     "detour": 1,
+     "turn": 234,
+     "watch": 18
+    },
+    "closest_robot_caused": 1.233,
+    "closest_uncommanded": 0.975,
+    "giveway_settle": []
+   },
+   "state_agreement": 0.26,
+   "wall_s": 406.3
+  },
+  {
+   "run": "giveway_r1",
+   "scene": "give way; strap on the left",
+   "clear": false,
+   "shadow": {
+    "ticks": 820,
+    "secs": 59.8,
+    "open_ticks": 294,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.823,
+    "cmd_near_desire_open": 0.829,
+    "spin_open": 0.088,
+    "swivels": 4,
+    "searching": 0.005,
+    "unnamed": 0,
+    "held": {
+     "gaze": 42,
+     "ramp": 83,
+     "turn": 177,
+     "taper": 21,
+     "hold gap": 16,
+     "detour": 167,
+     "watch": 57
+    },
+    "obstacle_holds": 75,
+    "turn_holds": 118,
+    "turn_holds_cable": 59,
+    "track_jumps": 0,
+    "gaze_start_holds": 2,
+    "gaze_start_max_s": 1.1,
+    "gaze_start_total_s": 1.24,
+    "gaze_creep_ticks": 20,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 15,
+     "forced": 11,
+     "stale_ticks": 71
+    },
+    "track_off_logged": 0.121
+   },
+   "offset": 1797567793.3760862,
+   "logged": {
+    "ticks": 783,
+    "secs": 57.5,
+    "open_ticks": 292,
+    "following_open": 0.87,
+    "cmd_desire_open": 0.154,
+    "cmd_near_desire_open": 0.047,
+    "spin_open": 0.134,
+    "swivels": 5,
+    "searching": 0.049,
+    "unnamed": 74,
+    "obstacle_holds": 36,
+    "turn_holds": 621,
+    "turn_holds_cable": 0,
+    "track_jumps": 1,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "turn": 621,
+     "stall": 2,
+     "hold gap": 19,
+     "detour": 5,
+     "watch": 35
+    },
+    "closest_robot_caused": 1.367,
+    "closest_uncommanded": 1.866,
+    "giveway_settle": []
+   },
+   "state_agreement": 0.867,
+   "wall_s": 401.4
+  },
+  {
+   "run": "giveway_r1b",
+   "scene": "give way",
+   "clear": false,
+   "shadow": {
+    "ticks": 798,
+    "secs": 59.7,
+    "open_ticks": 629,
+    "following_open": 0.994,
+    "cmd_desire_open": 0.863,
+    "cmd_near_desire_open": 0.888,
+    "spin_open": 0.01,
+    "swivels": 4,
+    "searching": 0.008,
+    "unnamed": 0,
+    "held": {
+     "ramp": 66,
+     "gaze": 20,
+     "taper": 14,
+     "hold gap": 51,
+     "turn": 55,
+     "detour": 6
+    },
+    "obstacle_holds": 60,
+    "turn_holds": 0,
+    "turn_holds_cable": 55,
+    "track_jumps": 0,
+    "gaze_start_holds": 2,
+    "gaze_start_max_s": 0.565,
+    "gaze_start_total_s": 0.63,
+    "gaze_creep_ticks": 14,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 21,
+     "forced": 11,
+     "stale_ticks": 19
+    },
+    "track_off_logged": 0.003
+   },
+   "offset": 1797568145.777623,
+   "logged": {
+    "ticks": 762,
+    "secs": 57.5,
+    "open_ticks": 593,
+    "following_open": 0.776,
+    "cmd_desire_open": 0.222,
+    "cmd_near_desire_open": 0.083,
+    "spin_open": 0.192,
+    "swivels": 18,
+    "searching": 0.096,
+    "unnamed": 311,
+    "obstacle_holds": 59,
+    "turn_holds": 149,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "stall": 1,
+     "detour": 8,
+     "hold gap": 64,
+     "turn": 149
+    },
+    "closest_robot_caused": 1.253,
+    "closest_uncommanded": 1.073,
+    "giveway_settle": [
+     1.259,
+     1.337,
+     1.214
+    ]
+   },
+   "state_agreement": 0.612,
+   "wall_s": 326.1
+  },
+  {
+   "run": "selfmask_r1c",
+   "scene": "a box in the playing field",
+   "clear": false,
+   "shadow": {
+    "ticks": 764,
+    "secs": 59.8,
+    "open_ticks": 255,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.718,
+    "cmd_near_desire_open": 0.656,
+    "spin_open": 0.0,
+    "swivels": 9,
+    "searching": 0.005,
+    "unnamed": 0,
+    "held": {
+     "hold gap": 90,
+     "detour": 103,
+     "turn": 10,
+     "ramp": 45,
+     "taper": 184,
+     "gaze": 28
+    },
+    "obstacle_holds": 271,
+    "turn_holds": 0,
+    "turn_holds_cable": 10,
+    "track_jumps": 0,
+    "gaze_start_holds": 2,
+    "gaze_start_max_s": 0.579,
+    "gaze_start_total_s": 1.14,
+    "gaze_creep_ticks": 14,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 16,
+     "forced": 10,
+     "stale_ticks": 50
+    },
+    "track_off_logged": 0.439
+   },
+   "offset": 1797569761.3263063,
+   "logged": {
+    "ticks": 726,
+    "secs": 57.5,
+    "open_ticks": 254,
+    "following_open": 0.161,
+    "cmd_desire_open": 0.178,
+    "cmd_near_desire_open": 0.154,
+    "spin_open": 0.031,
+    "swivels": 3,
+    "searching": 0.017,
+    "unnamed": 107,
+    "obstacle_holds": 78,
+    "turn_holds": 16,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "hold gap": 80,
+     "detour": 2,
+     "turn": 16,
+     "watch": 120
+    },
+    "closest_robot_caused": 1.836,
+    "closest_uncommanded": 1.819,
+    "giveway_settle": [
+     1.761,
+     1.703
+    ]
+   },
+   "state_agreement": 0.311,
+   "wall_s": 341.7
+  },
+  {
+   "run": "clear_r1b",
+   "scene": "clear; walked round behind",
+   "clear": true,
+   "shadow": {
+    "ticks": 407,
+    "secs": 29.7,
+    "open_ticks": 287,
+    "following_open": 0.99,
+    "cmd_desire_open": 0.767,
+    "cmd_near_desire_open": 0.784,
+    "spin_open": 0.0,
+    "swivels": 0,
+    "searching": 0.007,
+    "unnamed": 0,
+    "held": {
+     "gaze": 59,
+     "ramp": 22,
+     "taper": 2,
+     "turn": 58,
+     "backout": 60
+    },
+    "obstacle_holds": 2,
+    "turn_holds": 20,
+    "turn_holds_cable": 38,
+    "track_jumps": 0,
+    "gaze_start_holds": 3,
+    "gaze_start_max_s": 2.313,
+    "gaze_start_total_s": 2.99,
+    "gaze_creep_ticks": 13,
+    "phantom_holds": 1,
+    "phantom_ticks": 2,
+    "phantom_floor_only": 2,
+    "status": "handover",
+    "gaze": {
+     "floor_looks": 8,
+     "forced": 5,
+     "stale_ticks": 55
+    },
+    "track_off_logged": 0.068
+   },
+   "offset": 1797570053.0340388,
+   "logged": {
+    "ticks": 677,
+    "secs": 57.5,
+    "open_ticks": 419,
+    "following_open": 0.632,
+    "cmd_desire_open": 0.211,
+    "cmd_near_desire_open": 0.095,
+    "spin_open": 0.134,
+    "swivels": 10,
+    "searching": 0.269,
+    "unnamed": 201,
+    "obstacle_holds": 25,
+    "turn_holds": 242,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "stall": 1,
+     "hold gap": 15,
+     "detour": 2,
+     "turn": 242,
+     "watch": 10,
+     "trail": 3
+    },
+    "closest_robot_caused": 1.254,
+    "closest_uncommanded": 1.347,
+    "giveway_settle": [
+     1.744,
+     0.847,
+     0.933,
+     0.804,
+     1.476
+    ]
+   },
+   "state_agreement": 0.319,
+   "wall_s": 226.5
+  },
+  {
+   "run": "behind_r1b",
+   "scene": "completely empty (run 140957)",
+   "clear": true,
+   "shadow": {
+    "ticks": 553,
+    "secs": 41.8,
+    "open_ticks": 391,
+    "following_open": 0.987,
+    "cmd_desire_open": 0.848,
+    "cmd_near_desire_open": 0.889,
+    "spin_open": 0.0,
+    "swivels": 1,
+    "searching": 0.016,
+    "unnamed": 0,
+    "held": {
+     "gaze": 44,
+     "ramp": 32
+    },
+    "obstacle_holds": 0,
+    "turn_holds": 0,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 2,
+    "gaze_start_max_s": 1.6,
+    "gaze_start_total_s": 2.14,
+    "gaze_creep_ticks": 5,
+    "phantom_holds": 0,
+    "phantom_ticks": 0,
+    "phantom_floor_only": 0,
+    "status": "stopped",
+    "gaze": {
+     "floor_looks": 11,
+     "forced": 6,
+     "stale_ticks": 42
+    },
+    "track_off_logged": 0.0
+   },
+   "offset": 1797574188.2395146,
+   "logged": {
+    "ticks": 517,
+    "secs": 39.6,
+    "open_ticks": 355,
+    "following_open": 0.966,
+    "cmd_desire_open": 0.246,
+    "cmd_near_desire_open": 0.117,
+    "spin_open": 0.313,
+    "swivels": 9,
+    "searching": 0.029,
+    "unnamed": 285,
+    "obstacle_holds": 63,
+    "turn_holds": 0,
+    "turn_holds_cable": 0,
+    "track_jumps": 0,
+    "gaze_start_holds": 0,
+    "gaze_start_max_s": 0.0,
+    "gaze_start_total_s": 0,
+    "gaze_creep_ticks": 0,
+    "held": {
+     "hold gap": 63,
+     "detour": 6
+    },
+    "closest_robot_caused": 1.465,
+    "closest_uncommanded": 1.398,
+    "giveway_settle": [
+     1.292,
+     1.782
+    ]
+   },
+   "state_agreement": 0.741,
+   "wall_s": 213.9
+  }
+ ],
+ "real": {
+  "runs": 9,
+  "following_open": 0.991,
+  "cmd_desire_open": 0.815,
+  "spin_open": 0.02,
+  "swivels": 40,
+  "searching": 0.016,
+  "unnamed": 0,
+  "phantom_holds_clear": 1,
+  "turn_holds_clear": 20,
+  "turn_holds_clear_cable": 38,
+  "turn_holds_all": 252,
+  "track_jumps": 1,
+  "track_off_logged": 0.16,
+  "gaze_start_max_s": 2.313,
+  "gaze_start_total_s": 10.06,
+  "logged_following_open": 0.694,
+  "logged_cmd_desire_open": 0.209,
+  "logged_closest_robot_caused": 1.055,
+  "logged_giveway_settle": [
+   1.259,
+   1.337,
+   1.214,
+   1.761,
+   1.703,
+   1.744,
+   0.847,
+   0.933,
+   0.804,
+   1.476,
+   1.292,
+   1.782
+  ],
+  "errors": []
+ },
+ "twin": {
+  "smooth_scenes": {
+   "box_ahead": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.01,
+    "dither_s": 0.0,
+    "jerk_rms": 0.945,
+    "verdict_s": 6.17,
+    "min_clear": 0.446,
+    "t": 12.64,
+    "progress": 0.091
+   },
+   "table_end": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.034,
+    "base_wz_flips_s": 0.034,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.409,
+    "steer_rad": 1.405,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.9,
+    "verdict_s": 5.57,
+    "min_clear": 0.446,
+    "t": 14.66,
+    "progress": 0.123
+   },
+   "person_in": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.248,
+    "base_wz_flips_s": 0.248,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.425,
+    "steer_rad": 2.55,
+    "push_held_s": 0.01,
+    "dither_s": 0.0,
+    "jerk_rms": 1.52,
+    "min_clear": 0.474,
+    "t": 14.03,
+    "progress": 0.213
+   },
+   "around_box": {
+    "status": [
+     "blocked",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.089,
+    "rev_max": 0.05,
+    "cmd_wz_flips_s": 0.116,
+    "base_wz_flips_s": 0.116,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.127,
+    "steer_rad": 54.08,
+    "push_held_s": 0.55,
+    "dither_s": 0.0,
+    "jerk_rms": 2.43,
+    "verdict_s": 60.54,
+    "min_clear": 0.184,
+    "t": 84.55,
+    "progress": 0.026
+   },
+   "doorway": {
+    "status": [
+     "stopped",
+     "done"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.178,
+    "rev_max": 0.1,
+    "cmd_wz_flips_s": 0.077,
+    "base_wz_flips_s": 0.077,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.845,
+    "steer_rad": 34.97,
+    "push_held_s": 0.82,
+    "dither_s": 0.0,
+    "jerk_rms": 2.575,
+    "verdict_s": 55.74,
+    "min_clear": 0.061,
+    "t": 81.99,
+    "progress": 0.028
+   },
+   "follow_room": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.007,
+    "reversed_m": 0.245,
+    "rev_max": 0.15,
+    "following": 0.635,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.888,
+    "spin_open": 0.017,
+    "swivels": 4.5,
+    "settle_gap": 1.677,
+    "unnamed": 0.0,
+    "holding": 0.332,
+    "searching": 0.0,
+    "closest_robot": 1.25,
+    "min_gap_person": 0.759,
+    "end_gap_person": 1.243,
+    "cmd_wz_flips_s": 0.044,
+    "base_wz_flips_s": 0.044,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.235,
+    "steer_rad": 55.845,
+    "push_held_s": 0.69,
+    "dither_s": 0.0,
+    "jerk_rms": 2.05,
+    "verdict_s": 22.26,
+    "min_clear": 0.116,
+    "t": 45.64,
+    "progress": 0.066
+   },
+   "follow_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 1.036,
+    "reversed_m": 0.476,
+    "rev_max": 0.15,
+    "following": 0.749,
+    "following_open": 0.977,
+    "spin_open": 0.0,
+    "swivels": 1.5,
+    "settle_gap": 2.16,
+    "unnamed": 25.5,
+    "holding": 0.013,
+    "searching": 0.0,
+    "closest_robot": 2.975,
+    "min_gap_person": 0.7,
+    "end_gap_person": 3.135,
+    "cmd_wz_flips_s": 0.043,
+    "base_wz_flips_s": 0.043,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.766,
+    "steer_rad": 68.2,
+    "push_held_s": 1.77,
+    "dither_s": 0.0,
+    "jerk_rms": 3.375,
+    "min_clear": 0.423,
+    "t": 45.89,
+    "progress": 0.026
+   },
+   "follow_stop": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.572,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.981,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.428,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 1.245,
+    "end_gap_person": 1.245,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.03,
+    "dither_s": 0.0,
+    "jerk_rms": 2.17,
+    "min_clear": Infinity,
+    "t": 24.63,
+    "progress": 0.185
+   },
+   "follow_stop_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.007,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.93,
+    "following_open": 1.0,
+    "spin_open": 0.0,
+    "swivels": 1.5,
+    "unnamed": 0.0,
+    "holding": 0.07,
+    "searching": 0.0,
+    "closest_robot": 1.637,
+    "min_gap_person": 1.811,
+    "end_gap_person": 3.014,
+    "cmd_wz_flips_s": 0.1,
+    "base_wz_flips_s": 0.1,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.791,
+    "steer_rad": 11.58,
+    "push_held_s": 0.24,
+    "dither_s": 0.0,
+    "jerk_rms": 3.33,
+    "min_clear": Infinity,
+    "t": 25.25,
+    "progress": 0.085
+   },
+   "follow_room_dropout": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.004,
+    "reversed_m": 0.204,
+    "rev_max": 0.15,
+    "following": 0.669,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.883,
+    "spin_open": 0.022,
+    "swivels": 4.5,
+    "settle_gap": 1.849,
+    "unnamed": 0.0,
+    "holding": 0.301,
+    "searching": 0.0,
+    "closest_robot": 1.214,
+    "min_gap_person": 0.75,
+    "end_gap_person": 1.246,
+    "cmd_wz_flips_s": 0.142,
+    "base_wz_flips_s": 0.142,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 3.626,
+    "steer_rad": 63.49,
+    "push_held_s": 0.52,
+    "dither_s": 0.0,
+    "jerk_rms": 2.16,
+    "verdict_s": 21.7,
+    "min_clear": 0.164,
+    "t": 45.76,
+    "progress": 0.066
+   },
+   "follow_stop_dropout": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.007,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.368,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.955,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.631,
+    "searching": 0.0,
+    "closest_robot": 1.224,
+    "min_gap_person": 1.225,
+    "end_gap_person": 1.231,
+    "cmd_wz_flips_s": 0.386,
+    "base_wz_flips_s": 0.386,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.933,
+    "steer_rad": 5.195,
+    "push_held_s": 0.01,
+    "dither_s": 0.0,
+    "jerk_rms": 1.905,
+    "min_clear": Infinity,
+    "t": 24.65,
+    "progress": 0.104
+   },
+   "follow_box_side": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.01,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.544,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.95,
+    "spin_open": 0.0,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.456,
+    "searching": 0.0,
+    "closest_robot": 1.223,
+    "min_gap_person": 1.201,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.882,
+    "steer_rad": 18.81,
+    "push_held_s": 0.1,
+    "dither_s": 0.0,
+    "jerk_rms": 2.03,
+    "min_clear": 0.058,
+    "t": 30.81,
+    "progress": 0.075
+   },
+   "follow_box_side_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 1.343,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.983,
+    "following_open": 0.983,
+    "spin_open": 0.0,
+    "swivels": 1.5,
+    "unnamed": 0.0,
+    "holding": 0.0,
+    "searching": 0.0,
+    "closest_robot": 1.63,
+    "min_gap_person": 1.908,
+    "end_gap_person": 2.832,
+    "cmd_wz_flips_s": 0.032,
+    "base_wz_flips_s": 0.032,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.934,
+    "steer_rad": 28.395,
+    "push_held_s": 0.76,
+    "dither_s": 0.0,
+    "jerk_rms": 3.205,
+    "min_clear": 0.506,
+    "t": 31.03,
+    "progress": 0.079
+   },
+   "follow_box_front": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.013,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.35,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.837,
+    "spin_open": 0.096,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.65,
+    "searching": 0.0,
+    "closest_robot": 1.249,
+    "min_gap_person": 1.243,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.065,
+    "base_wz_flips_s": 0.065,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.487,
+    "steer_rad": 14.4,
+    "push_held_s": 0.13,
+    "dither_s": 0.0,
+    "jerk_rms": 1.205,
+    "verdict_s": 29.76,
+    "min_clear": 0.122,
+    "t": 30.81,
+    "progress": 0.082
+   },
+   "follow_box_front_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.489,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.98,
+    "following_open": 0.98,
+    "spin_open": 0.0,
+    "swivels": 2.0,
+    "unnamed": 0.0,
+    "holding": 0.0,
+    "searching": 0.0,
+    "closest_robot": 2.673,
+    "min_gap_person": 2.504,
+    "end_gap_person": 2.756,
+    "cmd_wz_flips_s": 0.033,
+    "base_wz_flips_s": 0.033,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.032,
+    "steer_rad": 33.18,
+    "push_held_s": 0.58,
+    "dither_s": 0.0,
+    "jerk_rms": 2.4,
+    "verdict_s": 29.94,
+    "min_clear": 0.288,
+    "t": 30.98,
+    "progress": 0.032
+   },
+   "follow_cross_in": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.124,
+    "rev_max": 0.15,
+    "following": 0.542,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.887,
+    "spin_open": 0.0,
+    "swivels": 3.5,
+    "settle_gap": 2.192,
+    "unnamed": 0.0,
+    "holding": 0.365,
+    "searching": 0.0,
+    "closest_robot": 1.252,
+    "min_gap_person": 0.749,
+    "end_gap_person": 1.246,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.523,
+    "steer_rad": 32.695,
+    "push_held_s": 0.43,
+    "dither_s": 0.0,
+    "jerk_rms": 1.795,
+    "min_clear": Infinity,
+    "t": 16.64,
+    "progress": 0.052
+   },
+   "follow_walk_in": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 2.04,
+    "rev_max": 0.15,
+    "following": 0.23,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.947,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "settle_gap": 1.173,
+    "unnamed": 0.0,
+    "holding": 0.284,
+    "searching": 0.0,
+    "closest_robot": 1.336,
+    "min_gap_person": 0.702,
+    "end_gap_person": 1.173,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.105,
+    "min_clear": Infinity,
+    "t": 26.62,
+    "progress": 0.014
+   },
+   "follow_walk_in_box": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.683,
+    "rev_max": 0.15,
+    "following": 0.242,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.911,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.02,
+    "searching": 0.0,
+    "closest_robot": 1.361,
+    "min_gap_person": 0.701,
+    "end_gap_person": 0.707,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.01,
+    "dither_s": 0.0,
+    "jerk_rms": 1.315,
+    "min_clear": 0.057,
+    "t": 26.77,
+    "progress": 0.036
+   },
+   "follow_guided_back": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 2.641,
+    "rev_max": 0.15,
+    "following": 0.217,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.962,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "settle_gap": 1.173,
+    "unnamed": 0.0,
+    "holding": 0.386,
+    "searching": 0.0,
+    "closest_robot": 1.324,
+    "min_gap_person": 0.7,
+    "end_gap_person": 1.173,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.11,
+    "min_clear": Infinity,
+    "t": 40.61,
+    "progress": 0.001
+   },
+   "follow_dead_end": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.751,
+    "rev_max": 0.15,
+    "following": 0.52,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.708,
+    "spin_open": 0.041,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.479,
+    "searching": 0.0,
+    "closest_robot": 1.243,
+    "min_gap_person": 1.24,
+    "end_gap_person": 1.242,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.257,
+    "steer_rad": 14.335,
+    "push_held_s": 0.24,
+    "dither_s": 0.0,
+    "jerk_rms": 1.78,
+    "verdict_s": 26.79,
+    "min_clear": 0.09,
+    "t": 50.72,
+    "progress": 0.013
+   },
+   "follow_strap": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.355,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.94,
+    "spin_open": 0.0,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.645,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 1.241,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.946,
+    "steer_rad": 13.24,
+    "push_held_s": 0.11,
+    "dither_s": 0.0,
+    "jerk_rms": 1.075,
+    "min_clear": Infinity,
+    "t": 30.65,
+    "progress": 0.064
+   },
+   "follow_box_ahead": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.015,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.177,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.46,
+    "spin_open": 0.149,
+    "swivels": 1.5,
+    "unnamed": 0.0,
+    "holding": 0.823,
+    "searching": 0.0,
+    "closest_robot": 1.204,
+    "min_gap_person": 1.099,
+    "end_gap_person": 1.411,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.718,
+    "steer_rad": 18.03,
+    "push_held_s": 0.13,
+    "dither_s": 0.0,
+    "jerk_rms": 0.87,
+    "verdict_s": 27.96,
+    "min_clear": 0.077,
+    "t": 30.64,
+    "progress": 0.024
+   },
+   "door80_straight": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.035,
+    "base_wz_flips_s": 0.035,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.217,
+    "steer_rad": 0.7,
+    "push_held_s": 0.17,
+    "dither_s": 0.0,
+    "jerk_rms": 2.865,
+    "min_clear": 0.07,
+    "t": 27.27,
+    "progress": 0.11
+   },
+   "door80_30deg": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.067,
+    "base_wz_flips_s": 0.067,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.474,
+    "steer_rad": 31.755,
+    "push_held_s": 0.5,
+    "dither_s": 0.0,
+    "jerk_rms": 3.07,
+    "verdict_s": 32.17,
+    "min_clear": 0.048,
+    "t": 37.2,
+    "progress": 0.081
+   },
+   "door80_around": {
+    "status": [
+     "stopped",
+     "done"
+    ],
+    "passed": 1.0,
+    "squeezes": 1.5,
+    "contact": 0.0,
+    "reversed_m": 0.251,
+    "rev_max": 0.05,
+    "cmd_wz_flips_s": 0.073,
+    "base_wz_flips_s": 0.073,
+    "base_vy_flips_s": 0.034,
+    "steer_revs_s": 1.476,
+    "steer_rad": 64.915,
+    "push_held_s": 1.59,
+    "dither_s": 0.0,
+    "jerk_rms": 3.085,
+    "verdict_s": 78.27,
+    "min_clear": 0.041,
+    "t": 89.55,
+    "progress": 0.026
+   },
+   "door76_straight": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.076,
+    "base_wz_flips_s": 0.076,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.455,
+    "steer_rad": 1.25,
+    "push_held_s": 0.15,
+    "dither_s": 0.0,
+    "jerk_rms": 2.85,
+    "min_clear": 0.05,
+    "t": 26.82,
+    "progress": 0.112
+   },
+   "door76_30deg": {
+    "status": [
+     "blocked",
+     "failed"
+    ],
+    "passed": 0.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.092,
+    "base_wz_flips_s": 0.092,
+    "base_vy_flips_s": 0.007,
+    "steer_revs_s": 1.622,
+    "steer_rad": 50.995,
+    "push_held_s": 0.42,
+    "dither_s": 0.01,
+    "jerk_rms": 1.915,
+    "verdict_s": 50.04,
+    "min_clear": 0.095,
+    "t": 54.88,
+    "progress": 0.023
+   },
+   "door76_around": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "passed": 0.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.027,
+    "base_wz_flips_s": 0.027,
+    "base_vy_flips_s": 0.017,
+    "steer_revs_s": 0.556,
+    "steer_rad": 35.885,
+    "push_held_s": 0.65,
+    "dither_s": 0.0,
+    "jerk_rms": 1.51,
+    "verdict_s": 82.6,
+    "min_clear": 0.204,
+    "t": 90.75,
+    "progress": 0.013
+   },
+   "box_pass15": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.06,
+    "base_wz_flips_s": 0.06,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.716,
+    "steer_rad": 1.895,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 2.055,
+    "min_clear": 0.15,
+    "t": 25.15,
+    "progress": 0.118
+   },
+   "box_pass20": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 0.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.212,
+    "base_wz_flips_s": 0.212,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.268,
+    "steer_rad": 1.975,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.23,
+    "min_clear": 0.199,
+    "t": 11.82,
+    "progress": 0.253
+   },
+   "table_across": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "passed": 0.0,
+    "squeezes": 0.0,
+    "contact": 0.0,
+    "reversed_m": 0.009,
+    "rev_max": 0.016,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.207,
+    "base_vy_flips_s": 0.207,
+    "steer_revs_s": 1.212,
+    "steer_rad": 15.935,
+    "push_held_s": 1.38,
+    "dither_s": 1.92,
+    "jerk_rms": 2.74,
+    "verdict_s": 10.91,
+    "min_clear": 0.405,
+    "t": 14.03,
+    "progress": 0.049
+   },
+   "table_over_side": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.989,
+    "steer_rad": 16.4,
+    "push_held_s": 0.36,
+    "dither_s": 0.0,
+    "jerk_rms": 2.84,
+    "verdict_s": 32.19,
+    "min_clear": 0.055,
+    "t": 35.37,
+    "progress": 0.085
+   },
+   "shelf_over_side": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.5,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.856,
+    "steer_rad": 25.36,
+    "push_held_s": 0.41,
+    "dither_s": 0.01,
+    "jerk_rms": 2.425,
+    "verdict_s": 33.05,
+    "min_clear": 0.054,
+    "t": 36.41,
+    "progress": 0.082
+   },
+   "table_beside7": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.155,
+    "base_wz_flips_s": 0.155,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.895,
+    "steer_rad": 5.14,
+    "push_held_s": 0.05,
+    "dither_s": 0.0,
+    "jerk_rms": 1.925,
+    "min_clear": 0.07,
+    "t": 29.12,
+    "progress": 0.103
+   },
+   "corridor90": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.027,
+    "base_wz_flips_s": 0.027,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.327,
+    "steer_rad": 4.235,
+    "push_held_s": 0.2,
+    "dither_s": 0.0,
+    "jerk_rms": 2.925,
+    "min_clear": 0.12,
+    "t": 36.73,
+    "progress": 0.082
+   },
+   "follow_door80": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.188,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.508,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.812,
+    "searching": 0.0,
+    "closest_robot": 1.249,
+    "min_gap_person": 1.246,
+    "end_gap_person": 1.246,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.29,
+    "dither_s": 0.0,
+    "jerk_rms": 2.635,
+    "min_clear": 0.07,
+    "t": 50.66,
+    "progress": 0.048
+   },
+   "follow_door80_off": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "end_bearing": 0.008,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.356,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.447,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.645,
+    "searching": 0.0,
+    "closest_robot": 1.245,
+    "min_gap_person": 1.243,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.336,
+    "steer_rad": 3.415,
+    "push_held_s": 0.4,
+    "dither_s": 0.0,
+    "jerk_rms": 2.92,
+    "min_clear": 0.057,
+    "t": 50.68,
+    "progress": 0.049
+   },
+   "follow_empty": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.603,
+    "rev_max": 0.15,
+    "following": 0.546,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.95,
+    "spin_open": 0.0,
+    "swivels": 1.0,
+    "settle_gap": 1.548,
+    "unnamed": 0.0,
+    "holding": 0.345,
+    "searching": 0.0,
+    "closest_robot": 1.249,
+    "min_gap_person": 0.7,
+    "end_gap_person": 1.247,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.821,
+    "steer_rad": 24.39,
+    "push_held_s": 0.08,
+    "dither_s": 0.0,
+    "jerk_rms": 1.565,
+    "min_clear": Infinity,
+    "t": 40.63,
+    "progress": 0.018
+   },
+   "person_behind_close": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.005,
+    "reversed_m": 0.244,
+    "rev_max": 0.15,
+    "following": 0.039,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.551,
+    "spin_open": 0.0,
+    "swivels": 2.5,
+    "settle_gap": 1.245,
+    "unnamed": 0.0,
+    "holding": 0.88,
+    "searching": 0.0,
+    "closest_robot": 1.262,
+    "min_gap_person": 0.979,
+    "end_gap_person": 1.255,
+    "cmd_wz_flips_s": 0.212,
+    "base_wz_flips_s": 0.212,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.313,
+    "steer_rad": 33.29,
+    "push_held_s": 0.02,
+    "dither_s": 0.0,
+    "jerk_rms": 1.32,
+    "min_clear": Infinity,
+    "t": 30.69,
+    "progress": 0.008
+   }
+  },
+  "smooth": {
+   "contacts": 0,
+   "min_clear": 0.041,
+   "closest_robot": 1.204,
+   "unnamed": 0,
+   "unnamed_planned": 51,
+   "following_open": 1.0,
+   "cmd_desire_open": 0.894,
+   "spin_open": 0.004,
+   "swivels": 56,
+   "steer_revs_s": 1.092,
+   "searching": 0.0,
+   "giveway_settle": [
+    1.173,
+    1.173
+   ],
+   "giveway_settle_mid": [
+    1.173,
+    1.173
+   ],
+   "door80_passed": "4/4",
+   "door80_around_passed": "1/2",
+   "door76_passed": "2/6",
+   "follow_door80_passed": "4/4",
+   "tight_contacts": 0
+  },
+  "replan_scenes": {
+   "door_0/base": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.11,
+    "finish_s": 4.1,
+    "gap_mean": 2.57,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_0/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.107,
+    "finish_s": 4.1,
+    "gap_mean": 2.57,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.05,
+    "plan_ms_p50": 39.5,
+    "plan_ms_p90": 111.2,
+    "cpu_share": 0.2612,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_30/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.045,
+    "finish_s": null,
+    "gap_mean": 2.99,
+    "stopped_s": 79.4,
+    "hesitations": 1.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_30/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.086,
+    "finish_s": 4.6,
+    "gap_mean": 2.63,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.38,
+    "plan_ms_p50": 42.0,
+    "plan_ms_p90": 128.7,
+    "cpu_share": 0.2631,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_45/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.112,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 80.9,
+    "hesitations": 1.0,
+    "weave": 0.3,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_45/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.082,
+    "finish_s": 5.1,
+    "gap_mean": 2.71,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.73,
+    "plan_ms_p50": 45.5,
+    "plan_ms_p90": 171.5,
+    "cpu_share": 0.3038,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_60/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.079,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 81.8,
+    "hesitations": 1.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_60/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.07,
+    "finish_s": 6.0,
+    "gap_mean": 2.78,
+    "stopped_s": 5.9,
+    "hesitations": 1.5,
+    "weave": 0.95,
+    "plan_ms_p50": 48.5,
+    "plan_ms_p90": 124.8,
+    "cpu_share": 0.2415,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_stop/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.06,
+    "finish_s": null,
+    "gap_mean": 2.91,
+    "stopped_s": 79.1,
+    "hesitations": 1.0,
+    "weave": 0.12,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_stop/planner": {
+    "success": "1/2",
+    "contacts": 0,
+    "min_clear": 0.079,
+    "finish_s": 4.5,
+    "gap_mean": 2.67,
+    "stopped_s": 18.9,
+    "hesitations": 1.0,
+    "weave": 0.52,
+    "plan_ms_p50": 37.4,
+    "plan_ms_p90": 111.0,
+    "cpu_share": 0.2266,
+    "ends": [
+     "arrived",
+     "blocked"
+    ]
+   },
+   "table/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.141,
+    "finish_s": null,
+    "gap_mean": 2.96,
+    "stopped_s": 81.5,
+    "hesitations": 1.0,
+    "weave": 1.42,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "table/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.363,
+    "finish_s": 4.0,
+    "gap_mean": 2.71,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 1.07,
+    "plan_ms_p50": 42.1,
+    "plan_ms_p90": 101.6,
+    "cpu_share": 0.2671,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "corner/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.123,
+    "finish_s": null,
+    "gap_mean": 2.73,
+    "stopped_s": 3.3,
+    "hesitations": 1.0,
+    "weave": 0.4,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "lost"
+    ]
+   },
+   "corner/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.147,
+    "finish_s": 4.1,
+    "gap_mean": 2.72,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.26,
+    "plan_ms_p50": 19.7,
+    "plan_ms_p90": 75.8,
+    "cpu_share": 0.1415,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "low_box/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.115,
+    "finish_s": null,
+    "gap_mean": 3.01,
+    "stopped_s": 82.4,
+    "hesitations": 1.0,
+    "weave": 0.36,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "low_box/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.305,
+    "finish_s": 4.1,
+    "gap_mean": 2.62,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.4,
+    "plan_ms_p50": 42.1,
+    "plan_ms_p90": 164.4,
+    "cpu_share": 0.3413,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "crossing/base": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": Infinity,
+    "finish_s": 4.0,
+    "gap_mean": 2.59,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "crossing/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": Infinity,
+    "finish_s": 4.0,
+    "gap_mean": 2.62,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.14,
+    "plan_ms_p50": 39.0,
+    "plan_ms_p90": 104.8,
+    "cpu_share": 0.3194,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "unmapped/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.112,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 80.9,
+    "hesitations": 1.0,
+    "weave": 0.3,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "unmapped/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.091,
+    "finish_s": 5.1,
+    "gap_mean": 2.69,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.81,
+    "plan_ms_p50": 44.8,
+    "plan_ms_p90": 141.3,
+    "cpu_share": 0.2981,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "corner_lost/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.149,
+    "finish_s": null,
+    "gap_mean": 3.11,
+    "stopped_s": 3.5,
+    "hesitations": 1.0,
+    "weave": 0.42,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "lost"
+    ]
+   },
+   "corner_lost/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.15,
+    "finish_s": 12.6,
+    "gap_mean": 2.58,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.42,
+    "plan_ms_p50": 22.9,
+    "plan_ms_p90": 97.8,
+    "cpu_share": 0.1518,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_narrow/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.112,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 80.9,
+    "hesitations": 1.0,
+    "weave": 0.3,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_narrow/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.046,
+    "finish_s": 5.0,
+    "gap_mean": 2.71,
+    "stopped_s": 0.4,
+    "hesitations": 1.5,
+    "weave": 0.69,
+    "plan_ms_p50": 44.5,
+    "plan_ms_p90": 170.6,
+    "cpu_share": 0.3165,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_shut/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.035,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 79.6,
+    "hesitations": 1.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "silent"
+    ]
+   },
+   "door_shut/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.613,
+    "finish_s": null,
+    "gap_mean": 2.99,
+    "stopped_s": 9.8,
+    "hesitations": 2.0,
+    "weave": 0.2,
+    "plan_ms_p50": 24.0,
+    "plan_ms_p90": 105.8,
+    "cpu_share": 0.2519,
+    "ends": [
+     "asked"
+    ]
+   }
+  },
+  "replan": {
+   "success": "29/52",
+   "success_base": "4/26",
+   "success_planner": "25/26",
+   "contacts": 0,
+   "min_clear": 0.035
+  },
+  "room1": {
+   "t1_done": "24/24",
+   "t2_found": "8/8",
+   "t3_found": "8/8",
+   "t3_s": [
+    16.0,
+    1.4,
+    16.6,
+    1.4,
+    16.2,
+    16.5,
+    15.9,
+    41.1
+   ],
+   "contacts": 0,
+   "min_clearance_m": 0.066
+  }
+ },
+ "twin_errors": [
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)",
+  "ImportError: cannot import name 'LOOK_SETTLE_S' from 'roplay.runtime.navigation.nav_gaze' (/Users/bentomac/roplay/.claude/worktrees/agent-a54f865f77941ee6b/roplay/runtime/navigation/nav_gaze.py)"
+ ],
+ "twin_room1_runs": [
+  {
+   "seed": 0,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.0,
+     "face_m": 0.469,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 26.0,
+     "face_m": 0.474,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.5,
+     "face_m": 0.478,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.3,
+    "looks": 1,
+    "err_m": 0.025
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 16.0,
+    "looks": 7,
+    "err_m": 0.029,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.068
+  },
+  {
+   "seed": 1,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.8,
+     "face_m": 0.468,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 22.0,
+     "face_m": 0.476,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.5,
+     "face_m": 0.48,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.0,
+    "looks": 1,
+    "err_m": 0.018
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 1.4,
+    "looks": 1,
+    "err_m": 0.024,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.066
+  },
+  {
+   "seed": 2,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.9,
+     "face_m": 0.473,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 26.1,
+     "face_m": 0.47,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 21.9,
+     "face_m": 0.479,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.0,
+    "looks": 1,
+    "err_m": 0.026
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 16.6,
+    "looks": 7,
+    "err_m": 0.038,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.069
+  },
+  {
+   "seed": 3,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.8,
+     "face_m": 0.477,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 26.0,
+     "face_m": 0.482,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.2,
+     "face_m": 0.48,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.0,
+    "looks": 1,
+    "err_m": 0.023
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 1.4,
+    "looks": 1,
+    "err_m": 0.026,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.077
+  },
+  {
+   "seed": 0,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.8,
+     "face_m": 0.476,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.6,
+     "face_m": 0.477,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.5,
+     "face_m": 0.491,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.1,
+    "looks": 1,
+    "err_m": 0.027
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 16.2,
+    "looks": 7,
+    "err_m": 0.028,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.073
+  },
+  {
+   "seed": 1,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.9,
+     "face_m": 0.473,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 23.1,
+     "face_m": 0.472,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.3,
+     "face_m": 0.476,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 17.9,
+    "looks": 1,
+    "err_m": 0.023
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 16.5,
+    "looks": 7,
+    "err_m": 0.02,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.067
+  },
+  {
+   "seed": 2,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.9,
+     "face_m": 0.474,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 23.7,
+     "face_m": 0.474,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 21.9,
+     "face_m": 0.478,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 17.8,
+    "looks": 1,
+    "err_m": 0.025
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 15.9,
+    "looks": 7,
+    "err_m": 0.031,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.072
+  },
+  {
+   "seed": 3,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.9,
+     "face_m": 0.476,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 22.9,
+     "face_m": 0.478,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 21.8,
+     "face_m": 0.481,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.1,
+    "looks": 1,
+    "err_m": 0.021
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 41.1,
+    "looks": 13,
+    "err_m": 0.027,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.073
+  }
+ ],
+ "wall_s": 1461.3,
+ "compare": {
+  "base": "results/nav_scorecard/baseline_1217.json",
+  "rows": [
+   {
+    "key": "real.following_open",
+    "bar": ">= 0.90",
+    "base": 0.968,
+    "new": 0.991,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.cmd_desire_open",
+    "bar": ">= 0.90",
+    "base": 0.773,
+    "new": 0.815,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.spin_open",
+    "bar": "info (turn on the spot while it wants to drive)",
+    "base": 0.047,
+    "new": 0.02,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.swivels",
+    "bar": "fewer (turn on the spot -> drive)",
+    "base": 51,
+    "new": 40,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.searching",
+    "bar": "<= 0.03",
+    "base": 0.025,
+    "new": 0.016,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.unnamed",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.phantom_holds_clear",
+    "bar": "= 0",
+    "base": 1,
+    "new": 1,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.turn_holds_clear",
+    "bar": "~ 0 (<= 5 ticks; cable apart)",
+    "base": 20,
+    "new": 20,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.turn_holds_clear_cable",
+    "bar": "info (the trailing cable)",
+    "base": 38,
+    "new": 38,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.track_jumps",
+    "bar": "= 0",
+    "base": 1,
+    "new": 1,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.gaze_start_max_s",
+    "bar": "info (quick start: <= 0.8 s)",
+    "base": 2.313,
+    "new": 2.313,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.logged_closest_robot_caused",
+    "bar": ">= 1.15 (as run)",
+    "base": 1.055,
+    "new": 1.055,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.following_open",
+    "bar": ">= 0.90",
+    "base": 1.0,
+    "new": 1.0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.cmd_desire_open",
+    "bar": ">= 0.90",
+    "base": 0.869,
+    "new": 0.894,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.swivels",
+    "bar": "fewer",
+    "base": null,
+    "new": 56,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.steer_revs_s",
+    "bar": "fewer",
+    "base": 1.314,
+    "new": 1.092,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.searching",
+    "bar": "<= 0.03",
+    "base": 0.0,
+    "new": 0.0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.unnamed",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.closest_robot",
+    "bar": ">= 1.15",
+    "base": 1.21,
+    "new": 1.204,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.giveway_settle",
+    "bar": "1.1-1.3 m",
+    "base": [
+     1.173,
+     1.172
+    ],
+    "new": [
+     1.173,
+     1.173
+    ],
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.door80_passed",
+    "bar": "all (drive_path straight + 30 deg)",
+    "base": "4/4",
+    "new": "4/4",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.follow_door80_passed",
+    "bar": "all (follow-me through a 0.80 m door, tight)",
+    "base": null,
+    "new": "4/4",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.door80_around_passed",
+    "bar": "info (load-sensitive)",
+    "base": "2/2",
+    "new": "1/2",
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.tight_contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.t1_done",
+    "bar": "24/24",
+    "base": "24/24",
+    "new": "24/24",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.t2_found",
+    "bar": "100 %",
+    "base": "8/8",
+    "new": "8/8",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.t3_found",
+    "bar": ">= 90 %",
+    "base": "8/8",
+    "new": "8/8",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.replan.contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.replan.success",
+    "bar": "no worse",
+    "base": "29/52",
+    "new": "29/52",
+    "pass": null,
+    "worse": false
+   }
+  ],
+  "gate_pass": true,
+  "worse": []
+ }
+}

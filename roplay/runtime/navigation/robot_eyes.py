@@ -63,15 +63,16 @@ def head_grab(frames: Callable[[], Optional[Tuple[Optional[np.ndarray], np.ndarr
     `pose()` -> the map pose now; `head(yaw, pitch)` turns the head and returns once it has settled (None: it doesn't
     turn: looks at another yaw are skipped)."""
     def grab(yaw: float = 0.0, pitch: Optional[float] = None):
+        moved = False
         if head is not None:
-            head(yaw, pitch if pitch is not None else 0.0)
+            moved = head(yaw, pitch if pitch is not None else 0.0) is not False  # (False: refused, it didn't move)
         got = frames()
         p = pose()
         if got is None or p is None:
             return None
         rgb, depth, joints = got
-        if head is None and abs(float(joints.get(HEAD_YAW_JOINT, 0.0)) - yaw) > YAW_TOL:
-            return None
+        if abs(float(joints.get(HEAD_YAW_JOINT, 0.0)) - yaw) > (YAW_TOL if not moved else 2 * YAW_TOL):
+            return None  # (the frame's own joints say where it looked: never a look at another yaw passed off)
         return FrameView.from_frames(rgb, depth, joints), p
     return grab
 

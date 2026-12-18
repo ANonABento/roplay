@@ -209,15 +209,25 @@ def twin_rig(sim, w, d, memory, seed: int = 0, clock=None):
     render = ThreadPoolExecutor(1, thread_name_prefix="room1-render")  # (one GL thread: landmarks_twin's note)
     skipped = [0]
 
+    from roplay.runtime.navigation.nav_gaze import LOOK_SETTLE_S, HeadMotion, find_head_on
+
+    moves = find_head_on()  # nav-overnight (ROPLAY_FIND_HEAD=1): the gaze owner turns the head for find's looks
+    head = HeadMotion(0.0, ROBOT_HEAD_PITCH)
+
     def grab(yaw: float = 0.0, pitch: Optional[float] = None):
-        """The robot's look: the head stays where it is (yaw 0, the drive pitch); another yaw is skipped."""
-        if abs(yaw) > 0.05:
+        """The robot's look: the head stays where it is (yaw 0, the drive pitch); another yaw is skipped -- unless the
+        head moves (ROPLAY_FIND_HEAD=1): then it travels there at the maker's envelope (sim time) and settles."""
+        if abs(yaw) > 0.05 and not moves:
             skipped[0] += 1
             return None
         pose = d.poses.pose()
         if pose is None:
             return None
-        view = render.submit(sim.look, w.true, 0.0, ROBOT_HEAD_PITCH).result()
+        yw, pt = (yaw, ROBOT_HEAD_PITCH if pitch is None else pitch) if moves else (0.0, ROBOT_HEAD_PITCH)
+        if moves:
+            w.wait(threading.Event(), head.time_to(yw, pt) + LOOK_SETTLE_S)
+            head.reset(yw, pt)
+        view = render.submit(sim.look, w.true, yw, pt).result()
         w.wait(threading.Event(), busy_s)  # the detector's time on the Thor (sim time)
         return view, pose
     det = TwinDetector(sim.labels, seed=seed)

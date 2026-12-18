@@ -276,7 +276,9 @@ def test_follow_backs_along_its_trail_and_the_rear_watch_holds_it_in_the_twin(sc
     m = smooth_twin.run(scene, 0)
     assert m["contact"] == 0 and m["rev_max"] <= 0.15 + 0.02, m
     if scene == "follow_walk_in":
-        assert m["reversed_m"] > 1.0 and m["end_gap_person"] > 0.95, m
+        # (nav-overnight: the person walks back past the robot's own start; it backs to its trail's end + the 10 cm
+        # step and holds there -- ~0.95 m -- instead of on blind past it, as the unbounded trail let it before)
+        assert m["reversed_m"] > 1.0 and m["end_gap_person"] > 0.9, m
     else:  # a box put down behind it: the reverse stops short of it
         assert 0.1 < m["reversed_m"] < 1.0 and m["min_clear"] > 0.03, m
 
@@ -343,3 +345,85 @@ def test_follow_turns_to_face_a_person_who_walks_round_behind_it_in_the_twin():
 
     m = smooth_twin.run("person_behind_close", 0)
     assert m["contact"] == 0 and m["end_bearing"] < 0.5 and m["searching"] < 0.1, m
+
+
+def _merged_counter_scan(person_xy=(-1.0, 0.0)):
+    """Base-frame LiDAR points: a 1.6 m counter top at 0.9 m along y = person's y + 0.25 behind the robot, and a person
+    pressed against it (their torso merges with the counter's edge in the torso band; only they reach the chest band)."""
+    px, py = person_xy
+    pts = []
+    for x in np.arange(px - 0.8, px + 0.8, 0.02):  # the counter's face and top, 0.80-0.95 m over the floor
+        for z in np.arange(0.80, 0.96, 0.03):
+            pts.append((x, py - 0.25, z))
+    for a in np.linspace(0, 2 * np.pi, 40, endpoint=False):  # the person: a 0.18 m torso ring 0.85-1.45 m up
+        for z in np.arange(0.85, 1.46, 0.05):
+            pts.append((px + 0.18 * np.cos(a), py + 0.12 * np.sin(a), z))
+    return np.array(pts) - [0.0, 0.0, 0.067]
+
+
+def test_a_person_pressed_against_a_counter_keeps_the_track_by_the_chest_band_only(monkeypatch):
+    """nav-overnight fix 2: the merged torso clump (too wide) gives a KEEP-only chest piece: it keeps an existing track
+    within KEEP_M, never confirms one (head_seen) and never starts one."""
+    from roplay.runtime.navigation import person_tracker as pt
+
+    assert not [c for c in pt.lidar_people(_merged_counter_scan(), 0.067, (0.0, 0.0, 0.0)) if pt.keep_only(c)]  # off
+    monkeypatch.setenv(pt.KEEP_ENV, "1")
+    cl = pt.lidar_people(_merged_counter_scan(), 0.067, (0.0, 0.0, 0.0))
+    keep = [c for c in cl if pt.keep_only(c)]
+    assert keep and all(not (len(c) > 4 and c[4]) or math.dist(c[:2], (-1.0, 0.0)) < 0.2 for c in cl)
+    assert not [c for c in cl if not pt.keep_only(c) and math.dist(c[:2], (-1.0, 0.0)) < 0.5]  # merged: no torso clump
+    tr = pt.PersonTracker(lidar_alone_s=6.0)
+    assert not tr.start(0.0, [], (-1.0, 0.0))  # a keep piece never starts a track (start takes the head's people)
+    assert tr.start(0.0, [(-1.05, 0.02)], (-1.0, 0.0))
+    seen0 = tr.head_seen
+    out = tr.update(0.5, (0.0, 0.0, 0.0), [], cl)
+    assert out.seen and out.source == "keep"  # kept by the chest piece
+    assert tr.head_seen == seen0  # never confirmed by it
+    far = [(c[0] + 0.6, c[1], c[2], c[3], True) for c in keep]  # a piece 0.6 m off the track: not theirs
+    tr2 = pt.PersonTracker(lidar_alone_s=6.0)
+    tr2.start(0.0, [(-1.05, 0.02)], (-1.0, 0.0))
+    assert not tr2.update(0.5, (0.0, 0.0, 0.0), [], far).seen
+
+
+def test_follow_drives_blended_arcs_in_open_space_without_turn_on_the_spot_swivels():
+    """nav-overnight fix 3: in the empty room (12-18 run 140957's scene) the follow blends turn and drive -- no turn on
+    the spot right before a drive (the steerable wheels' re-steer), drives at what the person asks for."""
+    from roplay.runtime.navigation.smooth_twin import run
+
+    m = run("follow_empty", 0)
+    assert m["contact"] == 0 and m["swivels"] <= 2, m
+    assert m["following_open"] >= 0.9 and m["cmd_desire_open"] >= 0.88, m
+    assert m["closest_robot"] is None or m["closest_robot"] >= 1.15
+
+
+def test_keep_pieces_never_shut_the_gate_on_the_person_or_creep_along_a_rail():
+    """nav-overnight fix 2 (the 12-17 gaze run): a keep piece holds the track where they were last seen, never renews
+    the sighting -- the gate keeps growing, so the head takes the person back 0.8 m away -- and a piece further than
+    KEEP_M from that sighting (the next post of a rail) is not taken."""
+    from roplay.runtime.navigation import person_tracker as pt
+
+    tr = pt.PersonTracker(lidar_alone_s=6.0)
+    assert tr.start(0.0, [(-1.0, 0.0)], (-1.0, 0.0))
+    piece = (-1.05, 0.05, 20, math.nan, True, (-1.9, -0.3, -0.1, 0.3))
+    for k in range(1, 6):
+        assert tr.update(0.1 * k, (0.0, 0.0, 0.0), [], [piece]).source == "keep"
+    assert tr.gate(0.5) > pt.GATE0 + 0.5  # still growing: unseen since t = 0
+    out = tr.update(0.6, (0.0, 0.0, 0.0), [(-1.0, 0.8)], [piece])  # the head sees them 0.8 m off: taken back
+    assert out.seen and out.source == "head" and math.dist(out.xy, (-1.0, 0.8)) < 0.4
+    tr2 = pt.PersonTracker(lidar_alone_s=6.0)
+    tr2.start(0.0, [(-1.0, 0.0)], (-1.0, 0.0))
+    assert tr2.update(0.2, (0.0, 0.0, 0.0), [], [(-1.5, 0.35, 20, math.nan, True)]).source != "keep"  # 0.6 m on
+    out = tr2.update(0.3, (0.0, 0.0, 0.0), [], [(-1.1, 0.1, 20, math.nan, True, (-1.9, 0.5, -0.1, 0.9))])
+    assert out.source != "keep"  # they aren't inside that merged clump: not pressed against it
+
+
+def test_the_off_trail_step_is_measured_from_the_trail_not_granted_again_each_tick():
+    """nav-overnight (simbench procthor 0): a follow that never drove forward backed away 1.5 m blind, OFF_TRAIL_M at a
+    time -- the reverse's own poses stretched the trail and a short trail re-granted the step from every pose."""
+    from roplay.runtime.navigation import backing
+
+    tr = backing.Trail()
+    tr.add(0.0, (0.0, 0.0, 0.0))  # enrolled here, never drove forward
+    assert tr.room(1.0, (0.0, 0.0, 0.0)) == pytest.approx(backing.OFF_TRAIL_M)
+    assert tr.room(1.0, (-0.11, 0.0, 0.0)) < backing.OFF_TRAIL_M - 0.005  # 11 cm back: the step is being used up
+    assert tr.room(1.0, (-0.21, 0.0, 0.0)) == 0.0  # used up: no more reversing off the driven floor

@@ -498,3 +498,16 @@ def test_anticipation_needs_a_sustained_walk_away():
     assert s._about_to_move(g)
     g.person_v = (0.3, 0.0)  # milling about, not leaving
     assert not s._about_to_move(g)
+
+
+def test_quick_start_waits_at_most_its_glance_then_creeps(monkeypatch):
+    """nav-overnight option (b), ROPLAY_GAZE_QUICK_START=1: a start waits <= QUICK_WAIT_MAX (<= 0.8 s) for its glance
+    (the full gate: START_WAIT_MAX), then creeps at STALE_V."""
+    monkeypatch.setenv(ng.QUICK_ENV, "1")
+    s = ng.GazeScheduler()
+    assert s.quick and ng.QUICK_WAIT_MAX <= 0.8
+    caps = [(t, s.speed_cap(t, (0.0, 0.0, 0.0), 0.3, v_now=0.0)) for t in np.arange(0.0, 1.5, 0.05)]
+    held = [t for t, c in caps if c == 0.0]
+    assert held and max(held) < ng.QUICK_WAIT_MAX and caps[-1][1] == ng.STALE_V
+    monkeypatch.delenv(ng.QUICK_ENV)
+    assert ng.GazeScheduler().speed_cap(0.05, (0.0, 0.0, 0.0), 0.3, v_now=0.0) == 0.0  # off: today's gate

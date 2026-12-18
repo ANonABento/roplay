@@ -52,8 +52,14 @@ class Trail:
 
             footprint_back = FOOTPRINT[1]
         tr = self.fresh(t)
-        if len(tr) < 2:
+        if not len(tr):
             return OFF_TRAIL_M
+        # the one small step off the trail is measured from the trail, not granted again from every pose (nav-overnight:
+        # with fewer than 2 trail points -- a follow that never drove forward -- every tick allowed OFF_TRAIL_M more and
+        # a give-way backed 1.5 m blind onto a low box in the generated-room bench, procthor 0)
+        off = max(0.0, float(np.min(np.hypot(tr[:, 0] - pose[0], tr[:, 1] - pose[1]))) - TRAIL_STEP)  # (sampling)
+        if len(tr) < 2:
+            return max(0.0, OFF_TRAIL_M - off)
         c, s = math.cos(pose[2]), math.sin(pose[2])
         d = 0.0
         # the rear edge's centre point must stay over driven floor: walk it back TRAIL_STEP at a time
@@ -63,7 +69,7 @@ class Trail:
             if float(np.min(np.hypot(tr[:, 0] - p[0], tr[:, 1] - p[1]))) > TRAIL_OFF:
                 break
             d += TRAIL_STEP
-        return d + OFF_TRAIL_M
+        return d + OFF_TRAIL_M if d > 0.0 else max(0.0, OFF_TRAIL_M - off)
 
 
 def reverse_speed(room: float, rear_gap: Optional[float], cap: float = REV_MAX) -> float:
