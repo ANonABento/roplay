@@ -44,6 +44,7 @@ FLOOR_Z = -0.326  # m: the point cloud's floor (its height mode)
 # m: the grid's cells shifted onto the point cloud (fitted: occupied cell -> nearest cloud point in 0.05-1.8 m, median
 # 0.112 m unshifted, 0.007 m (p90 0.03) with this): the origin pixel reads ~4 cells off the map origin in x, 3.5 in y
 GRID_OFFSET = (-0.20, -0.175)
+CLOUD_SUPPORT = 5  # map.pcd returns within 0.1 m an occupied grid cell needs to be kept (room1_real)
 TABLE = (0.709, 1.358, -0.811, 0.416, 0.865)  # x0, x1, y0, y1, top (the cloud's 2-98 % extent, 0.75-0.95 m band)
 ENCLOSURE = (-2.87, 1.82, -2.62, 1.55)  # m: x0, x1, y0, y1 (the walls' lines, the room's bounding box)
 INNER = (-2.78, 1.72, -1.93, 1.28)  # m: the largest box inside every wall line (stations are put against it)
@@ -165,6 +166,16 @@ def room1_real(seed: int, map_dir: Path = MAP_DIR) -> Scenario:
     the conveyor and the shelf placed by the generator (seeded), clutter and people as every scenario."""
     pts = occupied_xy(map_dir)
     res = grid_info(map_dir)[0]
+    # only cells the point cloud backs (>= CLOUD_SUPPORT returns, 0.05-1.8 m up, within 0.1 m): the grid also holds
+    # what stood there during mapping and left -- a cluster 0.2-0.9 m front-left of home with ~no cloud returns
+    # (the operator, most likely) put the base in contact at its own start
+    from scipy.spatial import cKDTree
+
+    P = read_pcd(Path(map_dir) / "map.pcd")
+    zc = P[:, 2] - FLOOR_Z
+    tree = cKDTree(P[(zc > 0.05) & (zc < 1.8)][:, :2])
+    support = np.array([len(v) for v in tree.query_ball_point(pts, 0.10)])
+    pts = pts[support >= CLOUD_SUPPORT]
     x0c, x1c, y0c, y1c = CROP
     tx0, tx1, ty0, ty1, top = TABLE
     keep = (pts[:, 0] > x0c) & (pts[:, 0] < min(x1c, EAST_CROP)) & (pts[:, 1] > y0c) & (pts[:, 1] < y1c)
