@@ -27,7 +27,9 @@ a truth scorecard. Changes to G2 navigation are checked here before any robot ru
 min_clear, contacts, t): `success` (goto: done + parked 0.46 +- 0.10 m off the right station's face, square within
 10 deg, no contact; others per task), `spl` (success x shortest / max(driven, shortest): the shortest from a grid
 Dijkstra keeping the base's centre 0.36 m from everything), `path_ratio`, `min_clear` (footprint to anything),
-`min_clear_obst` (to anything but the target station), `contacts` (events; must be 0), `box_runovers` (low clutter
+`min_clear_obst` (to anything but the target station), `contacts` (events), split by cause (nav-follow3:
+`contacts_robot`, the base's own motion closed the gap or the thing was static -- these must be 0 and fail a run;
+`contacts_walker`, a walking person stepped into a base that stood or backed away -- reported), `box_runovers` (low clutter
 touched; must be 0), `stalls`, `replans`, `wiggles_per_m` (base yaw-rate sign flips over 0.05 rad/s per metre),
 `wheel_revs_per_m` (steering reversals per metre, velocity mode), `t` (sim s).
 
@@ -110,6 +112,7 @@ def _seg_metrics(seg, events: Sequence[str] = ()) -> Dict:
     path = max(seg.path_m, 1e-6)
     return {"t": seg.t, "path_m": round(seg.path_m, 2), "min_clear": _r(seg.min_clear), "min_clear_obst": _r(seg.min_clear_obst),
             "min_clear_low": _r(seg.min_clear_low), "min_person_gap": _r(seg.min_person_gap), "contacts": seg.contacts,
+            "contacts_robot": seg.contacts_robot, "contacts_walker": seg.contacts_walker,
             "contact_with": seg.contact_with[:4], "box_runovers": seg.box_runovers, "stalls": _stalls(events),
             "replans": _replans(events), "wiggles_per_m": round(seg.wz_flips / max(path, 0.5), 3),
             "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3)}
@@ -340,7 +343,8 @@ def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:
               and truth.get("square_deg", 99) <= SQUARE_TOL and seg.contacts + seg2.contacts == 0)
         tot = seg.path_m + seg2.path_m
         m = _seg_metrics(seg2, nr.events)
-        m.update(contacts=seg.contacts + seg2.contacts, box_runovers=seg.box_runovers + seg2.box_runovers,
+        m.update(contacts=seg.contacts + seg2.contacts, contacts_robot=seg.contacts_robot + seg2.contacts_robot,
+                 contacts_walker=seg.contacts_walker + seg2.contacts_walker, box_runovers=seg.box_runovers + seg2.box_runovers,
                  min_clear=_r(min(seg.min_clear, seg2.min_clear)), path_m=round(tot, 2), t=_r(w.clock() - t0, 1))
         row.update(status=nr.status, why=nr.why[:200], success=int(ok), truth=truth, shortest_m=_r(L, 2),
                    spl=round(ok * L / max(tot, L), 3) if math.isfinite(L) else 0.0,
@@ -435,7 +439,7 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
         end_gap = math.dist(track[-1][1][:2], track[-1][2])
     m = _seg_metrics(seg, r.events)
     walked = max(wk.path_m, 1e-6)
-    ok = (seg.contacts == 0 and share.get("following", 0.0) >= 0.5 and end_gap is not None and end_gap <= 2.6
+    ok = (seg.contacts_robot == 0 and share.get("following", 0.0) >= 0.5 and end_gap is not None and end_gap <= 2.6
           and seg.min_person_gap >= 0.20)
     return [{"task": "follow", "status": r.status, "why": r.why[:160], "success": int(ok),
              "following": share.get("following", 0.0), "holding": share.get("holding", 0.0),
@@ -537,7 +541,7 @@ def t_giveway(rig, rng, log) -> List[Dict]:
     wk.active = False
     rig.sim.move_person(WALKER, *_park(rig))
     m = _seg_metrics(seg, r.events)
-    ok = r.status == "done" and seg.contacts == 0 and seg.min_person_gap >= 0.15
+    ok = r.status == "done" and seg.contacts_robot == 0 and seg.min_person_gap >= 0.15
     return [{"task": "giveway", "status": r.status, "why": r.why[:160], "success": int(ok), "line_m": L,
              "person_speed": round(spec.speed, 2),
              "yield_share": _r(1 - held["near_moving"] / held["near"] if held["near"] else None, 2),
@@ -791,7 +795,8 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
         if ran:
             s["success"] = round(float(np.mean([r["success"] for r in ran])), 3)
         for k, agg in (("spl", "mean"), ("path_ratio", "median"), ("min_clear", "min"), ("min_clear_obst", "min"),
-                       ("min_person_gap", "min"), ("contacts", "sum"), ("box_runovers", "sum"), ("stalls", "mean"),
+                       ("min_person_gap", "min"), ("contacts", "sum"), ("contacts_robot", "sum"),
+                       ("contacts_walker", "sum"), ("box_runovers", "sum"), ("stalls", "mean"),
                        ("replans", "mean"), ("wiggles_per_m", "mean"), ("wheel_revs_per_m", "mean"), ("t", "mean"),
                        ("lang_ok", "mean"), ("baseline_ok", "mean"), ("passed", "mean"), ("direct_deg", "mean"),
                        ("following", "mean"), ("end_gap", "mean"), ("yield_share", "mean"), ("seen", "mean"),
@@ -843,7 +848,8 @@ def sweep_table(rows: List[Dict]) -> List[Dict]:
 
 
 def print_scorecard(summ: Dict[str, Dict]) -> None:
-    cols = ("ran", "success", "spl", "path_ratio", "min_clear", "min_clear_obst", "contacts", "box_runovers", "stalls",
+    cols = ("ran", "success", "spl", "path_ratio", "min_clear", "min_clear_obst", "contacts", "contacts_robot",
+            "contacts_walker", "box_runovers", "stalls",
             "replans", "wiggles_per_m", "wheel_revs_per_m", "t")
     print("| task | " + " | ".join(cols) + " | statuses |")
     print("|" + "---|" * (len(cols) + 2))
@@ -979,7 +985,7 @@ def main(argv=None) -> int:
             rows += got
             for r in got:
                 print(json.dumps({k: r.get(k) for k in ("task", "variant", "scenario", "seed", "station", "scene", "margin",
-                                                        "status", "success", "min_clear", "contacts", "box_runovers", "t",
+                                                        "status", "success", "min_clear", "contacts", "contacts_robot", "box_runovers", "t",
                                                         "wall_s")}, default=str), flush=True)
     wall = round(time.perf_counter() - t0, 1)
     out: Dict = {"mode": "sweep" if a.sweep else ("full" if a.full else "quick"), "wall_s": wall, "rows": rows}

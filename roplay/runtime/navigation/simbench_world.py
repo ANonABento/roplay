@@ -93,7 +93,11 @@ class BenchSim(HouseSim):
         for s in house.solids:
             if s.kind == "person":
                 self.groups.setdefault(s.group, []).append(s)
-        self._offsets = {g: [(s.x - ss[0].x, s.y - ss[0].y) for s in ss] for g, ss in self.groups.items()}
+        if Walker.WALK2:  # nav-follow3: a person's (x, y) is their body's centre (the torso over the two legs)
+            cen = {g: (float(np.mean([s.x for s in ss])), float(np.mean([s.y for s in ss]))) for g, ss in self.groups.items()}
+        else:  # (before: the first box, the left leg, 9 cm off the torso)
+            cen = {g: (ss[0].x, ss[0].y) for g, ss in self.groups.items()}
+        self._offsets = {g: [(s.x - cen[g][0], s.y - cen[g][1]) for s in ss] for g, ss in self.groups.items()}
 
     def _mark(self):
         self._gl_thread = threading.current_thread()
@@ -146,8 +150,8 @@ class BenchSim(HouseSim):
         return pc @ R_b.T + pos_b
 
     def move_person(self, group: str, x: float, y: float) -> None:
-        """Move a person (all its boxes) so its first box sits at (x, y): the model (ray casts, renders) and the
-        house's solids (the truth clearance)."""
+        """Move a person (all its boxes) so their body's centre sits at (x, y) (Walker.WALK2 off: the first box, the
+        left leg): the model (ray casts, renders) and the house's solids (the truth clearance)."""
         with self.lock:
             for s, (ox, oy) in zip(self.groups[group], self._offsets[group]):
                 s.x, s.y = x + ox, y + oy
@@ -239,6 +243,17 @@ class Walker:
     # drove forward (nav-overnight), the two deadlocked: follow 0 of 12 for a reason not in the follow code. False: the
     # old walker (A/B)
     LEAD_PASSES = __import__("os").environ.get("ROPLAY_BENCH_LEAD_PASSES", "1") != "0"
+    # nav-follow3 (12-18): the walker as a person walks. (1) A step never takes their body nearer the robot's footprint
+    # than WALK_CLEAR (the footprint turned to the robot's heading, not KEEP centre to centre: at 0.75 m the base's
+    # corners, 0.52 m out, met a torso 0.22 m across -- a walker could step into a robot that stood still); blocked,
+    # they step aside (their right first), else wait. (2) A leader skips a waypoint within LEAD_SKIP of the robot (the
+    # route generator doesn't know where the robot stands: proc 7's first waypoint was 0.11 m from home, and the walker
+    # circled the robot at 0.76 m for 40 s trying to reach it). (3) Their (x, y) is the body's centre (BenchSim).
+    # ROPLAY_BENCH_WALKER2=0: the walker before (A/B)
+    WALK2 = __import__("os").environ.get("ROPLAY_BENCH_WALKER2", "1") != "0"
+    WALK_CLEAR = 0.20  # m body to the base's footprint: the least a walking person leaves (a pass in a narrow room)
+    LEAD_SKIP = 1.0  # m: a leader's waypoint this near the robot's centre is skipped (they don't walk to where it stands)
+    SIDESTEP = tuple(math.radians(a) for a in (-30, 30, -60, 60, -90, 90))  # step turns tried when blocked (right first)
 
     def __init__(self, spec: PersonSpec, mode: str = "route"):
         self.spec, self.mode = spec, mode
@@ -271,8 +286,14 @@ class Walker:
         rx, ry = robot[:2]
         if self.mode == "lead" and math.dist(self.xy, (rx, ry)) > self.LEAD_WAIT:
             return
+        if self.WALK2 and self.mode == "lead":
+            while self.k < len(self.spec.walk) and math.dist(self.spec.walk[self.k], (rx, ry)) < self.LEAD_SKIP:
+                self.k += 1
+            if self.k >= len(self.spec.walk):
+                return
         tx, ty = self.spec.walk[self.k]
         passes = self.mode == "polite" or (self.mode == "lead" and self.LEAD_PASSES)
+        way = (tx, ty)  # the waypoint (a pass re-aims at a spot beside the robot: reaching that isn't reaching it)
         if passes:
             # a person walking at the robot passes it: while it is ahead of them within 2.5 m and nearer their line
             # than PASS_SIDE, they walk for the spot PASS_SIDE to their right of it (re-aimed every step: it moves)
@@ -290,6 +311,24 @@ class Walker:
             nxt, done = (tx, ty), True
         else:
             nxt, done = (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d), False
+        if self.WALK2:
+            c0 = body_clear(robot, self.xy)
+            if body_clear(robot, nxt) < self.WALK_CLEAR and body_clear(robot, nxt) < c0:
+                hx, hy = (tx - self.xy[0]) / max(d, 1e-9), (ty - self.xy[1]) / max(d, 1e-9)
+                for a in self.SIDESTEP:
+                    ca, sa = math.cos(a), math.sin(a)
+                    cand = (self.xy[0] + step * (ca * hx - sa * hy), self.xy[1] + step * (sa * hx + ca * hy))
+                    cc = body_clear(robot, cand)
+                    if cc >= self.WALK_CLEAR or cc >= c0:
+                        nxt, done = cand, False
+                        break
+                else:
+                    return  # (boxed against the robot: they wait)
+            self.path_m += math.dist(self.xy, nxt)
+            self.xy = nxt
+            if done and (tx, ty) == way:
+                self.k += 1
+            return
         if math.dist(nxt, (rx, ry)) < self.KEEP and math.dist(nxt, (rx, ry)) < math.dist(self.xy, (rx, ry)):
             if not passes:
                 return  # (a person doesn't walk into the robot: they wait)
@@ -332,6 +371,17 @@ def fp_clear(pose: Pose, solids: Sequence[Solid]) -> float:
     return best
 
 
+def body_clear(robot: Pose, xy: Tuple[float, float]) -> float:
+    """The base's footprint (at `robot`) to a person's body centred at `xy` (simbench_rooms.person_solids)."""
+    from roplay.runtime.navigation.simbench_rooms import person_solids
+
+    return fp_clear(robot, person_solids("_", xy[0], xy[1]))
+
+
+CAUSE_WIN = 0.25  # s: a contact's cause is read from the last this long of both movers' motion
+CAUSE_EPS = 0.005  # m: the robot's own motion closed the gap by more than this -> the robot's contact
+
+
 @dataclass
 class Segment:
     """One drive's truth (between two `Monitor.segment` calls)."""
@@ -347,6 +397,10 @@ class Segment:
     wz_flips: int
     steer_revs: int
     poses: List[Tuple[float, float, float]] = field(default_factory=list)
+    # nav-follow3: each contact event's cause. robot: the base's own motion over the last CAUSE_WIN closed the gap
+    # (anything static is always the robot's); walker: a walking person stepped into a base that stood or moved away
+    contacts_robot: int = 0
+    contacts_walker: int = 0
 
 
 class Monitor:
@@ -362,9 +416,13 @@ class Monitor:
         self.lock = threading.Lock()
         self._reset()
         self.stop = threading.Event()
+        from roplay.runtime.navigation.simbench_rooms import WALKER
+
         cats = {"low": [s for s in self.house.footprints() if s.kind == "clutter_low"],
                 "static": [s for s in self.house.footprints() if s.kind not in ("person", "clutter_low")],
-                "person": [s for s in self.house.footprints() if s.kind == "person"]}
+                "person": [s for s in self.house.footprints() if s.kind == "person"],
+                "standing": [s for s in self.house.footprints() if s.kind == "person" and s.group != WALKER],
+                "walker": [s for s in self.house.footprints() if s.kind == "person" and s.group == WALKER]}
         self.cats = cats
         self.th = threading.Thread(target=self._run, daemon=True, name="bench-monitor")
         self.th.start()
@@ -375,8 +433,11 @@ class Monitor:
         self.last_pose: Optional[Pose] = None
         self.min_clear = self.min_obst = self.min_low = self.min_person = math.inf
         self.contacts = self.runovers = 0
+        self.contacts_robot = self.contacts_walker = 0
         self.contact_with: List[str] = []
         self._in_contact = self._in_low = False
+        self._cause: Optional[str] = None  # the open contact event's cause (robot / walker)
+        self._phist: List[Tuple[float, Pose]] = []  # (t, pose) over the last ~1 s
         self.flips = 0
         self._last_sign = 0
         self.steer0 = self.w.steer_revs
@@ -394,7 +455,8 @@ class Monitor:
         with self.lock:
             seg = Segment(round(self.w.clock() - self.t0, 2), round(self.path, 3), self.min_clear, self.min_obst,
                           self.contacts, list(self.contact_with), self.runovers, self.min_low, self.min_person,
-                          self.flips, self.w.steer_revs - self.steer0, list(self.poses))
+                          self.flips, self.w.steer_revs - self.steer0, list(self.poses), self.contacts_robot,
+                          self.contacts_walker)
             self._reset()
         return seg
 
@@ -427,9 +489,13 @@ class Monitor:
         self.last_pose = pose
         if not self.poses or math.dist(pose[:2], self.poses[-1][:2]) >= 0.05:
             self.poses.append((round(pose[0], 3), round(pose[1], 3), round(pose[2], 3)))
+        self._phist.append((t, pose))
+        del self._phist[:-int(1.0 / MON_DT) - 2]
         c_static = fp_clear(pose, self.cats["static"])
         c_low = fp_clear(pose, self.cats["low"])
-        c_person = fp_clear(pose, self.cats["person"])
+        c_stand = fp_clear(pose, self.cats["standing"])
+        c_walk = fp_clear(pose, self.cats["walker"])
+        c_person = min(c_stand, c_walk)
         c_all = min(c_static, c_low, c_person)
         tgt = self.target
         if tgt is not None:
@@ -441,10 +507,27 @@ class Monitor:
         self.min_low = min(self.min_low, c_low)
         self.min_person = min(self.min_person, c_person)
         touching = c_all <= 0.0
-        if touching and not self._in_contact:
-            self.contacts += 1
-            what = "low box" if c_low <= 0 else "person" if c_person <= 0 else "furniture/wall"
-            self.contact_with.append(f"{what} t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f}")
+        if touching:
+            # the cause: anything but the walker is the robot's; with the walker, whether the base's own motion closed
+            # the gap (robot) or the walker stepped in while the base stood or moved away (walker)
+            cause = "robot" if min(c_static, c_low, c_stand) <= 0.0 else self._walker_cause(t, pose)
+            if not self._in_contact:
+                self.contacts += 1
+                self._cause = cause
+                if cause == "robot":
+                    self.contacts_robot += 1
+                else:
+                    self.contacts_walker += 1
+                what = "low box" if c_low <= 0 else "person" if c_stand <= 0 else "walker" if c_walk <= 0 else \
+                    "furniture/wall"
+                self.contact_with.append(f"{what} [{cause}] t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f}")
+            elif cause == "robot" and self._cause == "walker":
+                # the walker stepped in, then the base pressed on into them: the robot's (counted once)
+                self._cause = "robot"
+                self.contacts_walker -= 1
+                self.contacts_robot += 1
+                if self.contact_with:
+                    self.contact_with[-1] = self.contact_with[-1].replace("[walker]", "[walker->robot]")
         self._in_contact = touching
         low = c_low <= 0.0
         if low and not self._in_low:
@@ -455,6 +538,15 @@ class Monitor:
             if self._last_sign and s != self._last_sign:
                 self.flips += 1
             self._last_sign = s
+
+    def _walker_cause(self, t: float, pose: Pose) -> str:
+        """Who closed the gap to the walker over the last CAUSE_WIN s: the base's own motion (the walker held where they
+        are now) closing it by more than CAUSE_EPS is the robot's contact -- a turn on the spot that swings a corner
+        into them included; else the walker's (they stepped into a base that stood or backed away)."""
+        p0 = next((p for tt, p in reversed(self._phist) if tt <= t - CAUSE_WIN), self._phist[0][1])
+        body = self.cats["walker"]
+        r_close = fp_clear(p0, body) - fp_clear(pose, body)
+        return "robot" if r_close > CAUSE_EPS else "walker"
 
     def close(self):
         self.stop.set()
@@ -580,4 +672,4 @@ class Rig:
                 pass
 
 
-__all__ = ["BenchSim", "BenchWorld", "Knobs", "Monitor", "PersonFeed", "Rig", "Segment", "Walker", "fp_clear"]
+__all__ = ["BenchSim", "BenchWorld", "Knobs", "Monitor", "PersonFeed", "Rig", "Segment", "Walker", "body_clear", "fp_clear"]
