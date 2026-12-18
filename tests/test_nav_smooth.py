@@ -102,3 +102,35 @@ def test_without_smooth_the_twin_reproduces_the_wiggle(monkeypatch):
     r, w, _ = _box_drive("0", monkeypatch, secs=15.0)
     assert r.status == "stopped"  # (never blocked: our 0.20 m band at 0.3 m/s is inside the vendor's 0.35 m hold)
     assert w.dither_s > 2.0 and w.steer_revs > 5, (w.dither_s, w.steer_revs)
+
+
+def test_route_side_tells_left_from_right_of_the_base_goal_line():
+    from roplay.runtime.navigation.replan import route_side
+
+    pose, goal = (0.0, 0.0, 0.0), (3.0, 0.0)
+    assert route_side([(0, 0), (1.5, 0.8), (3, 0)], pose, goal) == 1
+    assert route_side([(0, 0), (1.5, -0.8), (3, 0)], pose, goal) == -1
+    assert route_side([(0, 0), (3, 0)], pose, goal) == 0
+
+
+def test_follow_counts_the_stop_room_to_where_the_person_was_last_seen():
+    """A person walking at the robot's pace stops dead: the track's prediction runs on (beta 0.2); the room to the
+    1.2 m stop is counted to the raw sighting, with STOP_LAG_S and the measured STOP_BRAKE (twin follow_stop: 1.17 m
+    closest before, 1.24 after; the bar is 1.15)."""
+    from roplay.runtime.navigation.base_limits import PED_STOP
+    from roplay.runtime.navigation.follow import STOP_BRAKE, STOP_LAG_S, FollowController
+
+    c = FollowController()
+    c.start(0.0, (1.5, 0.0))
+    t, x_p, x_r, dt = 0.0, 1.5, 0.0, 0.05
+    for _ in range(200):  # walk away at 0.3 m/s until the robot cruises behind them
+        t += dt
+        x_p += 0.3 * dt
+        cmd = c.step(t, dt, (x_r, 0.0, 0.0), (x_p, 0.0))
+        x_r += cmd.v * dt
+    v = c.v
+    seen = (x_p, 0.0)
+    # dead stop, seen there: the speed allowed is what still stops PED_STOP short at STOP_BRAKE after STOP_LAG_S
+    cmd = c.step(t + dt, dt, (x_r, 0.0, 0.0), seen)
+    room = (x_p - x_r) - PED_STOP - v * STOP_LAG_S
+    assert cmd.v <= max(v - c.lim.brake * dt, (2 * STOP_BRAKE * max(room, 0.0)) ** 0.5) + 1e-9

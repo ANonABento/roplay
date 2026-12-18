@@ -64,6 +64,9 @@ DRIVE_INFLATE = FOOTPRINT[2] + 0.01  # m: a cell is standable when its clearance
 #   between the door and a dead end). Optimistic on purpose: the wall cost and the centring keep the route in the middle,
 #   and the watch (strip 0.38) still holds the base where it truly doesn't fit -- then the ladder.
 REPLAN_HZ = 2.0  # Hz: plans per second (brief: start at 2 Hz; replan_twin measures the ms)
+SIDE_KEEP = 1.5  # m of cost: a new route round the other side of the base-goal line replaces the kept one only if cheaper
+#                  by this (nav-smooth: equal sides of a box flipped every 0.5 s on LiDAR noise)
+SIDE_EPS = 0.05  # m^2 per m of base-goal line: closer to the line than this a route has no side
 KEEP_MARGIN = 0.30  # m of cost: a new route replaces the kept one only if cheaper by this (Nav2 oscillation: ~one base width
 #                     of detour is not worth switching sides of a table for)
 CREEP_M = 0.50  # m rolled straight on (watch ahead clear) to find room to turn: a doorway's depth + the base's length
@@ -303,6 +306,22 @@ def strip_points(pts_base: np.ndarray, distance: Optional[float], direction: Tup
     return p[np.isfinite(t) & (t <= distance + depth)]
 
 
+def route_side(route: Sequence[Tuple[float, float]], pose: Pose, goal_xy: Tuple[float, float]) -> int:
+    """Which side of the straight line from the base to the goal a route mostly runs: +1 left, -1 right, 0 on it
+    (SIDE_EPS m^2 of signed area between them, its inner vertices)."""
+    ax, ay = pose[0], pose[1]
+    gx, gy = goal_xy
+    area = 0.0
+    pts = list(route)
+    for (x0, y0), (x1, y1) in zip(pts[:-1], pts[1:]):
+        c0 = (gx - ax) * (y0 - ay) - (gy - ay) * (x0 - ax)
+        c1 = (gx - ax) * (y1 - ay) - (gy - ay) * (x1 - ax)
+        area += 0.5 * (c0 + c1) * math.dist((x0, y0), (x1, y1))
+    L = max(math.dist((ax, ay), (gx, gy)), 1e-6)
+    area /= L
+    return 0 if abs(area) < SIDE_EPS else (1 if area > 0 else -1)
+
+
 def rdp(path: Sequence[Tuple[float, float]], eps: float = RDP_EPS) -> List[Tuple[float, float]]:
     """Ramer-Douglas-Peucker: the fewest vertices that keep every dropped point within eps of the line kept."""
     pts = [tuple(p) for p in path]
@@ -427,7 +446,10 @@ class ReplanCore:
                 if tail is not None:
                     old_cost = self.planner.path_cost(f, old) + self.planner.cost_to_go(f, old[-1])
                     new_cost = self.planner.cost_to_go(f, pose)
-                    if new_cost > old_cost - KEEP_MARGIN:
+                    # nav-smooth: a new route round the other side of what's ahead must be a lot cheaper (twin
+                    # around_box: the side flipped every replan for 26 s, the base turning left, right, left on the spot)
+                    other = route_side(new, pose, gxy) * route_side(self.route, pose, gxy) < 0
+                    if new_cost > old_cost - (SIDE_KEEP if other else KEEP_MARGIN):
                         chosen = old + tail[1:]
         route = rdp(self.centred(f, rdp(chosen)))
         gx, gy = gxy
@@ -590,6 +612,12 @@ class ReplanCore:
                 self._note(f"t={t:.1f} {PROGRESS_M} m nearer the goal: the ladder starts over")
             self._reset_ladder(pose)
 
+        # asked and still not on its way ASK_HOLD_S later: blocked on time, whether this tick is a held one or not (a
+        # stall is only seen every STALL_S: the end came up to 3 s late -- nav-smooth)
+        if self.asked and self.ask_t is not None and t - self.ask_t >= ASK_HOLD_S and self.backing is None:
+            return DriveCmd(0.0, 0.0, BLOCKED, done=True, status="blocked",
+                            why=f"{getattr(self, '_why', None) or 'held'}: still in the way {ASK_HOLD_S:.0f} s after I asked")
+
         # backing up (ladder step 3) runs on its own
         if self.backing is not None:
             bx, by, b0 = self.backing
@@ -658,6 +686,7 @@ class ReplanCore:
             self.episode_left = math.dist(pose[:2], goal.xy)
         self.held_s += dt
         why = cmd.why or ("something ahead" if watch.stop else "no room to turn")
+        self._why = why
         if cmd.why == "the base isn't moving":
             self.held_s = max(self.held_s, WAIT_S - dt)  # (the stall was the wait: the next step at once)
         if self.held_s + dt >= WAIT_S or self.asked:

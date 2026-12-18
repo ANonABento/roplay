@@ -35,6 +35,11 @@ What it models (and where each number comes from; GUESS = ours until the robot s
   repeated on consecutive reads, then jumped; no stamp read back): `pose_hold_s` (the SLAM output refreshes only every
   ~this long, +-30 %, held -- noise included -- between), `pose_stamps=False` (no `timestamp_ns`), `odom_hold_s` (the
   same for TF odom), `read_lag_s` (a pose / TF read returns up to this long after its value was taken: a busy Thor).
+- **The smart mode's hold** (nav-smooth, `smart_hold`, default on): a forward command is slowed in the gap ahead and
+  held SMART_HOLD_D short, and while it is still pushed the MPPI dithers sideways (robot 12-15 / 12-18); False: the old
+  TTC slow-down. **Steerable wheels** (`steer_model`): four wheels steered at STEER_RATE, the twist scaled while one is
+  off its angle; `steer_revs` counts reversals. `vel_brake`: velocity mode slows at the measured 0.55 m/s^2.
+  `trace` = [] records every velocity-mode step for the benches (smooth_twin).
 - **Injections**: `charger`, `chassis_error`, `navi_refuse`, `smart_ok`, `plain_ok`, `pause_ok`, `lose_loc_at`,
   `force_collision`, `obstacles`, `park_roll`, `twist_gain`, `odom_scale`, `pose_jitter_s`, `pose_hold_s`,
   `pose_stamps`, `odom_hold_s`, `read_lag_s`, `goal_margin`.

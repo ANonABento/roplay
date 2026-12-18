@@ -11,7 +11,8 @@ lot, like it's trying to go left, trying to go right, not really going" -- on th
 - `table_end`: drive_path 2 m toward a table whose edge is 0.25 m past where the bumper ends (12-18 083656: crawled
   0.9 m in 38 s, then "blocked 0.58 m ahead");
 - `person_in`: drive_path 3 m, someone steps in 1.1 m ahead at 2 s and walks off at 6 s (drive on after);
-- `around_box`: go_around a box in a 2.4 m passage to a goal past it (the replanning core);
+- `around_box`: go_around a 40 cm box in a 2.8 m passage (1.2 m each side; under ~1 m beside a wall the watch and
+  the turn guard can't pass: replan_twin `around_tight`) to a goal past it (the replanning core);
 - `doorway`: go_around through a 0.9 m door to a goal in the next room;
 - `follow_room`: follow-me (FollowController and, `follow_planned`, the replanning core) round a furnished 7 x 7 m room.
 
@@ -121,9 +122,9 @@ def _walls_y(half: float, x0: float = -1.0, x1: float = 5.0, t: float = 0.05) ->
 class Scene:
     def __init__(self, kind: str, boxes: List[Box], arg, timeline: Sequence[Tuple[float, str, Box]] = (),
                  start=(0.0, 0.0, 0.0), secs: float = 60.0, walk: Optional[List[Tuple[float, float]]] = None,
-                 speed: float = 0.6):
+                 speed: float = 0.6, lead: float = 2.0):
         self.kind, self.boxes, self.arg, self.timeline = kind, boxes, arg, list(timeline)
-        self.start, self.secs, self.walk, self.speed = start, secs, walk, speed
+        self.start, self.secs, self.walk, self.speed, self.lead = start, secs, walk, speed, lead
 
 
 def scenes() -> Dict[str, Scene]:
@@ -137,16 +138,17 @@ def scenes() -> Dict[str, Scene]:
         "table_end": Scene("path", [Box(2.0 + 0.40 + 0.25 + 0.4, 0.0, 0.4, 0.6, 0.75)], [(0.0, 0.0), (2.0, 0.0)], secs=50),
         "person_in": Scene("path", [], [(0.0, 0.0), (3.0, 0.0)], timeline=[(2.0, "in", person), (6.0, "out", person)],
                            secs=40),
-        "around_box": Scene("around", [Box(1.8, 0.0, 0.2, 0.2, 0.5)] + _walls_y(1.2), ((3.6, 0.0, 0.0), (1.8, 0.0)),
+        "around_box": Scene("around", [Box(1.8, 0.0, 0.2, 0.2, 0.5)] + _walls_y(1.4), ((3.6, 0.0, 0.0), (1.8, 0.0)),
                             secs=90),
         "doorway": Scene("around", door, ((3.0, 0.2, 0.0), None), start=(0.0, -0.9, 0.3), secs=90),
         "follow_room": Scene("follow", room, None, secs=45, walk=walk),
         "follow_planned": Scene("follow_planned", room, None, secs=45, walk=walk),
-        # the 12-18 follow run (closest 0.64 m, bar 1.15): a brisk walk straight away, then a dead stop; the head's
+        # the 12-18 follow run (closest 0.64 m, bar 1.15): a walk straight away at the robot's pace, then a dead stop; the head's
         # detection DETECT_LAG old (the follow controller assumes SENSE_LAG 0.1)
-        "follow_stop": Scene("follow", [], None, start=(-3.2, 0.0, 0.0), secs=16, walk=[(2.6, 0.0)], speed=1.2),
-        "follow_stop_planned": Scene("follow_planned", [], None, start=(-3.2, 0.0, 0.0), secs=16, walk=[(2.6, 0.0)],
-                                     speed=1.2),
+        "follow_stop": Scene("follow", [], None, start=(-3.2, 0.0, 0.0), secs=24, walk=[(2.6, 0.0)], speed=0.28,
+                             lead=1.4),
+        "follow_stop_planned": Scene("follow_planned", [], None, start=(-3.2, 0.0, 0.0), secs=24, walk=[(2.6, 0.0)],
+                                     speed=0.28, lead=1.4),
     }
 
 
@@ -154,10 +156,10 @@ class Walker:
     """A person walking `walk` at `speed`, waiting while the robot is more than 3 m behind; seen by the head always
     (the fake LiDAR doesn't see them: their legs aren't in the strip)."""
 
-    def __init__(self, w: FakeWorld, walk, speed: float = 0.6, lag: float = 0.0):
+    def __init__(self, w: FakeWorld, walk, speed: float = 0.6, lag: float = 0.0, lead: float = 2.0):
         self.w, self.walk, self.speed, self.lag = w, list(walk), speed, lag
         x, y, th = w.true
-        self.xy = (x + 2.0 * math.cos(th), y + 2.0 * math.sin(th))
+        self.xy = (x + lead * math.cos(th), y + lead * math.sin(th))
         self.k, self.t = 0, None
         self.hist: List[Tuple[float, Tuple[float, float]]] = []
 
@@ -195,11 +197,12 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     sc = scenes()[name]
     w = FakeWorld(speedup=speedup, start=sc.start, seed=seed)
     w.obstacles = list(sc.boxes)
+    w.walls = FakeWorld._walls((0.0, 0.0, 0.0))  # (the room round the origin, wherever the base starts)
     w.start()
     walker = None
     person = None
     if sc.kind.startswith("follow"):
-        walker = Walker(w, sc.walk, sc.speed, DETECT_LAG)
+        walker = Walker(w, sc.walk, sc.speed, DETECT_LAG, sc.lead)
 
         def detect(pose):
             # follow's frame is odometry (a Base): the world xy into it

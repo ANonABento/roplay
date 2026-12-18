@@ -112,6 +112,7 @@ RESEND_S = 1.0  # s between follow's fallback goals (plan §5: Nav2's follow_poi
 STOP_MARGIN = 0.05  # m kept to anything ahead on top of the braking distance (watch.STOP_MARGIN)
 BUDGET_KEEP = 2000  # samples kept per budget
 TICK_KEEP = 12000  # velocity ticks kept for the stage summaries (10 min at 20 Hz)
+BARE_KTH = 2  # nav-smooth: bare_gap's order statistic (the 3rd nearest contact: one or two stray returns don't count)
 HOLD_PROGRESS_M = 0.10  # m moved since a hold began before its wait starts over (nav-smooth: a stall retried and held
 #                         again in place is the same hold: "blocked" comes after WATCH_HOLD_S, not never)
 TURN_SWEEP_R = 0.53  # m: a turn on the spot sweeps the footprint's corners to hypot(0.40, 0.33) = 0.519 m (+1 cm; the
@@ -584,20 +585,25 @@ class LidarGuard:
         return v
 
     def bare_gap(self) -> Optional[float]:
-        """nav-smooth: the last check's distance ahead for the bare footprint (no side margin): what the vendor's
-        smart-mode hold sees (a door jamb inside our 5 cm side margin doesn't hold it). None: nothing in the way."""
-        from roplay.runtime.navigation.watch import strip_distance
+        """nav-smooth: the last check's distance ahead for the bare footprint (no side margin) by a near order statistic
+        (the BARE_KTH-th nearest of at least MIN_POINTS contacts, not the watch's 10 % quantile: along a wall met at an
+        angle the quantile reads 10-20 cm long): what the vendor's smart-mode hold sees -- a door jamb inside our 5 cm side
+        margin doesn't hold it, a wall's nearest corner does. None: nothing in the way."""
+        from roplay.runtime.navigation.watch import MIN_POINTS, travel_to_contact
 
         obs = self.watch.last_obstacles
         if obs is None:
             return self.last_distance
-        d = strip_distance(obs, self.last_direction, side_margin=0.0) if len(obs) else None
+        pts = [obs] if len(obs) else []
         ex = self.last_extra_pts
-        if ex is not None and len(ex):
-            d2 = strip_distance(np.asarray(ex, float)[:, :2], self.last_direction, side_margin=0.0)
-            if d2 is not None and (d is None or d2 < d):
-                d = d2
-        return d
+        best = None
+        for p in pts + ([np.asarray(ex, float)[:, :2]] if ex is not None and len(ex) else []):
+            t = travel_to_contact(p, self.last_direction, side_margin=0.0)
+            t = t[np.isfinite(t)]
+            if len(t) >= MIN_POINTS:
+                d = float(np.partition(t, BARE_KTH)[BARE_KTH])
+                best = d if best is None else min(best, d)
+        return best
 
     def what(self) -> str:
         """What the last check saw, in words for the person (user 12-15: say what blocks the way)."""
