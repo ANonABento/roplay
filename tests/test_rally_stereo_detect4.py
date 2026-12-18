@@ -117,8 +117,8 @@ def test_spin_fit_full_covariance_matches_the_isotropic_fit_when_isotropic():
 
 
 def test_spin_fit_full_covariance_discounts_depth_noise():
-    """Fixes noisy along the ray (sigma 6 cm; more resets the track by its reversal rule) and good across it: weighing the full covariance recovers the
-    flight better than one isotropic sigma per fix."""
+    """Fixes noisy along the ray (sigma 6 cm; more resets the track by its reversal rule) and good across it:
+    weighing the full covariance recovers the flight better than one isotropic sigma per fix."""
     from roplay.rally.ball_physics import BallParams
     from roplay.rally.schemas import BallObservation
     from roplay.rally.spin_fit import SpinAwareEKF

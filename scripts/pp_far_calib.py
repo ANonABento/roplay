@@ -4,8 +4,9 @@ Two checks that need no truth label:
   planes   balls at rest on the table top (centre z = +0.02) or on the floor (z = -0.74: the top is 0.76 m up) give
            their true depth from the left pixel's ray alone (the ray meets the plane; the table frame was fitted with
            the table's known size); the stereo depth of the same ball (the tracker's triangulation and calibration) is
-           compared. rest_samples finds them in the images: the tracker drops still balls. A distance-dependent disparity correction d_true = d_meas + c0 (+ c1 d_meas) is fitted on the
-           training runs and scored on the held-out runs (whole runs).
+           compared. rest_samples finds them in the images: the tracker drops still balls. A distance-dependent
+           disparity correction d_true = d_meas + c0 (+ c1 d_meas) is fitted on the training runs and scored on the
+           held-out runs (whole runs).
   gravity  the ball's flights (the truth's pieces only split the frames into flights: in play, tosses, off the table),
            SAM's ball centres in both views triangulated with the tracker's calibration: a free constant acceleration
            fitted per flight. The fall scales with the depth scale across the ray (a toss is mostly vertical), so
@@ -192,7 +193,8 @@ def grav_table(flights, c=None) -> dict:
         if g:
             out[f"{lo:g}-{hi:g}"] = {"flights": len(g), "frames": sum(x[2] for x in g),
                                      "fall_p50": round(float(np.median([x[1] for x in g])), 2),
-                                     "fall_mean_w": round(float(np.average([x[1] for x in g], weights=[x[2] for x in g])), 2)}
+                                     "fall_mean_w": round(float(np.average([x[1] for x in g],
+                                                                           weights=[x[2] for x in g])), 2)}
     return out
 
 

@@ -33,7 +33,9 @@ from scipy import ndimage
 
 from roplay.rally.ballistics import NET_H, TABLE_X, TABLE_Y
 
-HONEST_COV = os.environ.get("ROPLAY_BALL_HONEST_COV", "") not in ("", "0", "false")  # ROPLAY_BALL_HONEST_COV (pp-detect4): the ball's 1-sigma here is capped at BALL_SIG_CAP_M
+# ROPLAY_BALL_HONEST_COV (pp-detect4, roplay.rally.stereo.honest_cov_on): the ball's 1-sigma here is capped at
+# BALL_SIG_CAP_M
+HONEST_COV = os.environ.get("ROPLAY_BALL_HONEST_COV", "") not in ("", "0", "false")
 BALL_SIG_CAP_M = 0.12  # ~ the 12-17 formula's depth sigma at 4 m
 from roplay.rally.geometry import TableFrame
 from roplay.rally.schemas import PersonPoint

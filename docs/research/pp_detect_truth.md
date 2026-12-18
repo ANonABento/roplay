@@ -1,4 +1,214 @@
-# Ping pong ball detection against ground truth (12-18, pp10-detect + pp-detect2 + pp-detect3)
+# Ping pong ball detection against ground truth (12-18, pp10-detect + pp-detect2 + pp-detect3 + pp-detect4)
+
+## Fourth pass (pp-detect4, branch `pp-detect4`, 12-18 early morning)
+
+Scorecard `scripts/pp_detect_score.py`, truth pass 2, the robot's predictor (`--filter spin`) unless noted. Every row
+is given on the held-out runs (150301, 153004, 153525: whole runs) and on all six runs. "before" = detect2
+(`ROPLAY_BALL_DETECT2=1`), "after" = `ROPLAY_BALL_DETECT2=1,multi,still_span,bounce_slack`. Machine-readable:
+`pp_detect4_*.json`.
+
+### TL;DR
+
+- **Multi-ball tracking passes the gate. In-play recall: held-out 95.2 -> 100.0 %, all six 96.3 -> 98.3 %.
+  Precision: held-out 95.5 -> 96.9 %, all six 96.6 -> 97.1 %.** No in-play row got worse beyond noise on either split.
+  The in-play misses on all six runs went from 20 to 9; on the held-out runs from 9 to 0. It is opt-in: three new
+  `ROPLAY_BALL_DETECT2` keys, not in `DETECT2_ON`.
+- **Latency (Spark GB10, GPU pass, 2 cores pinned): +0 ms on the pp-detect3 bench pairs. On pairs where a resting
+  ball is being followed, +1.1 ms p50 / +1.5 ms p90; with an fp16 matmul loading the GPU at the same time, +0.9 /
+  +2.6 ms p90.** The CPU and GPU passes give the same sightings.
+- **Honest covariance (`ROPLAY_BALL_HONEST_COV=1`) does not pass. It stays off.** With the measured noise (3 px
+  disparity along the ray, 1.5 px across it), the spin fit's contact p90 at 0-0.2 s drops (all six: 30 -> 21 cm and
+  42 -> 25 cm). But its p50 at 0-0.1 s rises (6.0 -> 7.5 cm). Predictions that never reach the paddle plane go from 2
+  to 9 at 0-0.1 s and from 3 to 13 at 0.1-0.2 s, and the in-play 3D p90 goes from 38 to 57 cm. BallEKF with the same
+  covariance is mixed too.
+- **Far calibration cannot be fixed honestly offline.** Not enough static balls are in view (36 samples, 7 distinct
+  balls, all on two training runs, 1 beyond 3.5 m). The flight-gravity check has 3 flights beyond 3 m, all on training
+  runs. Both offsets fitted from the near range push the far depth the wrong way. The robot capture protocol is below
+  (about 5 minutes with the user).
+- Early pickup of tosses: skipped. It is not cheap: it needs labelled toss crops and a verifier retrain plus a
+  held-out check, and by the in-play rule tosses are not in play.
+
+### Step 1: multi-ball tracking (`stereo.StereoTracker._multi_*`, `MULTI_*`; keys `multi`, `still_span`, `bounce_slack`)
+
+Replaying the tracker frame by frame around the 20 in-play misses on all six runs showed four causes for 13 of them
+(the rest: an image edge, no candidate, a second ball nearby):
+- **4 misses**: the tracker held a ball at rest, and its window kept finding it while a serve came (153004 767-769,
+  154420 2686).
+- **6 misses**: one wrong fix (a bad right blob, or depth 1.2 m off) set the track's velocity to 18-29 m/s. The 1 m
+  gate around the runaway prediction then rejected the real ball for 2-3 frames (153004 1332-1333, 1515-1516, 154420
+  2844-2846).
+- **1 miss**: the still drop took a toss at its top for scenery. Over 10 sightings the net 3D move is ~0, and at 4 m
+  the depth noise hides the rest (145954 212). The same drop at 153004 759 handed the tracker to the resting ball
+  before that serve.
+- **2 misses**: a bounce whose depth was a few cm off read just under the table top (150301 663, 153004 778).
+
+The rules:
+- `multi`: the tracker keeps up to 2 earlier tracks next to the one it follows.
+  - When the followed track finds nothing near its prediction, an earlier track that matches again is followed.
+    Otherwise a new track starts from a candidate that shows it is a ball in play: either its own speed is at least
+    1.5 m/s (its image step from the previous search's nearest candidate, at its paired range), or it lies within
+    80 px of the followed ball's last left blob (the same ball after a bad fix threw the prediction off).
+  - While the followed track is slow, a challenge search also runs over the whole frame. Slow means under 1 m/s over
+    at least 3 sightings, both as the net 3D move and as the median image step. The search checks only moving
+    candidates more than 40 px from the followed ball, and the same test lets one of them take over.
+  - A first track, started with no track at all, prefers moving candidates.
+  - These rules replace "pick the lowest-gap pair", which locked onto a resting ball. It is not an in-play
+    classifier: "in play" here means moving at play speed. Over-the-table geometry is still only the acquire box.
+- `still_span`: the still drop also needs the left blob to have stayed inside the ball's 0.67 m/s x span in pixels.
+- `bounce_slack` (0.12 m): a tracked fix within 0.3 m of the prediction may lie up to 0.12 m under the top.
+
+| in play (spin predictor) | held-out before | held-out after | all six before | all six after |
+|---|---|---|---|---|
+| recall (186 / 534 frames) | 95.2 % | **100.0 %** | 96.3 % | **98.3 %** |
+| ... 0-1.5 / 1.5-2.5 / 2.5-3.5 / > 3.5 m | 100 / 87.0 / 92.5 / 100 | 100 / 100 / 100 / 100 | 98.7 / 94.4 / 91.5 / 91.7 | 98.7 / 99.2 / 96.8 / 91.7 |
+| precision (sightings on in-play frames) | 95.5 % (247) | **96.9 %** (258) | 96.6 % (682) | **97.1 %** (695) |
+| 3D p50 / p90 (raw fixes) | 10.1 / 45.1 cm | 9.8 / 40.5 cm | 7.6 / 30.5 cm | 7.8 / 31.1 cm |
+| flights from a seen hit: found share | 0.94 | 1.00 | 0.93 | 0.96 |
+| first live sighting after the hit p50 / p90 | 0 / 100 ms | 0 / 100 ms | 0 / 100 ms | 0 / 100 ms |
+| contact 0-0.1 s p50 / p90 (n) | 5.7 / 39.4 (20) | 5.6 / 39.4 (20) | 6.0 / 30.9 (67) | 6.0 / 30.4 (67) |
+| contact 0.1-0.2 s | 7.2 / 38.2 (20) | 6.8 / 38.2 (21) | 8.2 / 42.0 (66) | 8.6 / 42.0 (67) |
+| contact 0.2-0.3 s | 10.4 / 44.4 (16) | 11.6 / 44.2 (17) | 9.4 / 41.7 (54) | 10.4 / 41.6 (55) |
+| contact 0.3-0.5 s | 12.2 / 59.8 (16) | 12.2 / 60.0 (17) | 17.8 / 43.9 (61) | 15.5 / 43.9 (63) |
+| predicted 3D in play p50 / p90 | 9.1 / 38.4 | 9.2 / 37.7 | 7.8 / 36.5 | 8.1 / 38.1 |
+| tracker ms on the Mac (CPU path, shared) p50 / p90 | 22.7 / 26.9 | 23.2 / 28.2 | 23.0 / 28.5 | 22.6 / 27.6 |
+
+- The contact rows are within noise: the same flights, 1-2 more predictions per bin. The 0.2-0.3 s p50 moves
+  +1.0-1.2 cm at level p90; the 0.3-0.5 s p50 moves -2.3 cm (all six).
+- **What it costs, as designed**: fewer sightings of balls not in play (all six, recall by class): off the table
+  94.1 -> 83.8 % (68 frames), floor 15.0 -> 11.7 % (206), slow 71.1 -> 70.8 %, server end (tosses) 73.0 -> 75.7 %.
+  All-balls SAM recall: 73.7 -> 73.4 %.
+- Ablation (all six / held-out in-play recall, precision):
+  - `multi` alone: 97.9 / 98.9 %, 97.1 / 96.9 %. It keeps more off-table sightings (91.2 %).
+  - `still_span,bounce_slack` without `multi`: 96.6 / 96.2 %, 96.6 / 95.6 %.
+  - All three: 98.3 / 100.0 %.
+- **The 9 misses left on all six runs:**
+  - 145954 212: a 4 m serve dropped at its top. Its live depth is 1.4 m short, so the image span rule did not save
+    it.
+  - 145954 356: at the image edge, u = 1882.
+  - 154420 1929: no candidate.
+  - 154420 2686, 2840: the tracker on a second real ball that SAM confirms.
+  - 154420 2844, 2846: no pair for the ball; the right blobs were wrong.
+  - 154420 3298, 3300: a second ball 25 px away was followed.
+
+Latency, GPU pass (`scripts/pp_detect_gpu_bench.py`, variants `gpu_d2` / `gpu_d4`; `pp_detect4_gpu_bench.json`).
+The setup: Spark GB10, 2 cores pinned. A 6-core nav sim shared the machine, so absolute times are ~5 ms above
+pp-detect3's quiet run. Compare within a row.
+
+| Spark, ms p50 / p90 | detect2 | + multi rules | added |
+|---|---|---|---|
+| A: 153004 pairs 1325-1409 (the bad-fix serve; pp-detect3's set), 2 repeats | 19.8-20.1 / 23.0-23.2 | 19.7-19.9 / 22.4-22.5 | -0.2 / -0.6 |
+| B: 153004 pairs 740-799 (a resting ball followed, then a serve), 2 repeats | 19.2 / 22.1-22.2 | 20.3 / 23.6-23.7 | **+1.1 / +1.5** |
+| B with an fp16 4096 matmul loop on the GPU | 23.3 / 26.4 | 24.2 / 29.0 | +0.9 / +2.6 |
+| B before the challenge search was cut to moving candidates | 19.6 / 22.6 | 20.9 / 25.1 | +1.3 / +2.6 |
+
+- The CPU and GPU passes with the multi rules: the same sightings on both sets (60 / 76 both, none on one side
+  only).
+- The extra time is spent only while a slow ball is being followed: the whole-frame blob labelling, and one verify
+  call when a moving candidate exists.
+- **Thor estimate:** pp-detect3 put detect2 at ~9-10 ms p90 idle and ~24-26 ms under Edge-LLM. The multi rules add
+  up to ~1.5 ms p90, and ~2.6 ms on contended frames with a ball at rest, so ~11 ms idle and ~27-29 ms in the worst
+  case, against the 25 ms bar. Under contention, detect2 was already at the bar. This is an estimate: it needs a run
+  on the Thor.
+
+### Step 2: honest measurement covariance (`ROPLAY_BALL_HONEST_COV=1`; `stereo.honest_cov_cam`, `spin_fit` aniso)
+
+What the measured noise looks like (detect2, matched in-play sightings against the truth, all six runs; the truth's
+own error is included):
+- Disparity error rms (clipped at 10 px), by range 0-1 / 1-1.5 / 1.5-2 / 2-2.5 / 2.5-3 / 3-3.5 / > 3.5 m:
+  3.7 / 4.5 / 3.9 / 2.8 / 2.9 / 1.9 / 3.6 px.
+- Lateral error p50: 1.4-2.5 px.
+- In pixels, the disparity noise does not grow with range. The depth sigma does, as z^2 / (f B).
+
+What the flag does:
+- The tracker hands out sigma z^2 / (f B) x 3 px along the left camera's ray and range / f x 1.5 px across it: 0.15 m
+  along the ray at 2 m, 0.6 m at 4 m.
+- The spin fit weighs each frame by its full 3x3 covariance (whitened residuals), instead of one isotropic
+  sqrt(trace / 3).
+- BallEKF takes the covariance as given.
+- `head_depth` caps the ball's 1-sigma at 0.12 m under the flag. Otherwise a far ball's depth spread would explain a
+  person's points away.
+
+| on the multi sightings, contact p50 / p90 cm (predictions with no plane crossing) | held-out | all six |
+|---|---|---|
+| spin, the tracker's 12-17 covariance (today) 0-0.1 s | 5.6 / 39.4 (0) | 6.0 / 30.4 (2) |
+| spin, honest full covariance 0-0.1 s | 7.9 / 32.1 (3) | 7.5 / 21.4 (9) |
+| ... 0.1-0.2 s today -> honest | 6.8 / 38.2 (3) -> 8.0 / 29.0 (5) | 8.6 / 42.0 (3) -> 7.8 / 24.6 (13) |
+| ... 0.2-0.3 s | 11.6 / 44.2 (2) -> 11.7 / 23.4 (4) | 10.4 / 41.6 (4) -> 8.3 / 37.9 (11) |
+| ... 0.3-0.5 s | 12.2 / 60.0 (1) -> 19.0 / 60.7 (2) | 15.5 / 43.9 (13) -> 13.3 / 43.3 (17) |
+| ... predicted 3D in play p50 / p90 | 9.2 / 37.7 -> 11.6 / 54.5 | 8.1 / 38.1 -> 9.6 / 56.9 |
+| BallEKF today -> honest, 0-0.1 / 0.1-0.2 / 0.2-0.3 / 0.3-0.5 s p50 | 6.7 / 12.0 / 12.6 / 33.5 -> 7.2 / 13.3 / 12.0 / 29.6 | 5.1 / 7.3 / 12.4 / 19.1 -> 5.5 / 7.2 / 7.8 / 13.3 |
+| ... BallEKF 3D at 2.5-3.5 m p50 | 17.6 -> 24.6 | 17.3 -> 22.8 |
+
+- **Not kept.** Contact p90 improves, but p50 at the shortest lead gets worse, and 4-5x more predictions never reach
+  the paddle plane.
+- Swept on the training runs only:
+  - a model-error floor added to each frame (0, 0.5, 1, 2, 4 cm);
+  - other pixel noises (3/3, 3/6, 1.6/1.6, 6/6 px);
+  - more LM iterations per frame (8).
+  None beat the isotropic weighting on the contact rows.
+- The likely reason: weighing the tight lateral residuals fully lets the fit chase centroid jitter with spin against
+  its prior. The far depth bias (step 3) is systematic, so no covariance removes it.
+- Planner time (Mac, one core, 600 sightings, update + 0.6 s path): spin 2.33 / 4.42 ms -> 2.53 / 4.45 ms with the
+  full covariance; BallEKF 2.44 / 4.10 -> 2.45 / 4.38 ms.
+
+### Step 3: far-range calibration (`scripts/pp_far_calib.py`; `pp_detect4_far_calib.json`)
+
+Two checks that need no truth label, each with a correction fitted on the training runs and scored on the held-out
+runs:
+- **Balls at rest on the table top or the floor**, found in the images (the tracker drops still balls). The left
+  pixel's ray meets the plane at the true depth, since the table frame was fitted with the table's known size. The
+  tracker's own triangulation of the same ball is compared to it.
+  - Only 36 samples: 7 distinct balls, all on 151328 and 154420 (training).
+  - Table balls at < 1.5 m read +5.5 % (n 20). Floor balls at 1.5-2.5 m read +10 % (n 15; the floor height is
+    uncertain by ~3 cm). One floor ball beyond 3.5 m reads -6.5 %.
+  - None on the held-out runs.
+- **Flight gravity**: per flight (truth pieces: in play, tosses, off the table), SAM's ball centres in both views
+  triangulated with the tracker's calibration, then a free constant acceleration fitted. The fall scales with the depth
+  scale across the ray.
+  - Training runs, fall p50 at 0-1.5 / 1.5-2.5 / 2.5-3 / 3-3.5 m: 11.6 / 12.0 / 8.4 / 9.0 m/s^2 (24 / 9 / 4 / 3
+    flights).
+  - Held-out: 11.5 / 11.7 / 6.7 m/s^2, and no flight beyond 3 m.
+- Fitting a disparity offset on the training runs gives **+3.0 px from the rest balls and +6.0 px from gravity**. Both
+  come from the near range, where the stereo reads long (or the near flights fall faster than gravity from topspin and
+  drag, which is physics). Both push far depth further short, while the far bias needs about -3 to -5 px.
+  - The gravity offset brings held-out 0-1.5 m to 10.2 m/s^2 and leaves 1.5-2.5 m at 7.2.
+  - A distance-dependent (2-term) model has no held-out samples beyond 3 m to be checked against.
+
+**Verdict: not honestly possible from these recordings.** Nothing was wired in. Capture protocol for the robot
+(about 5 minutes with the user; head in its rally pose; the stage-1 stereo recorder on, as for the sensors runs):
+1. Before (no user time needed): record 10 s of the empty scene, and note the table-frame fit (`table.json`) as it is.
+2. **Static balls, 60 s, nobody moving.** 12 orange balls, all in the left and right views:
+   - 4 on the table's far half, at table x = +0.5 / +1.2 and y = -0.5 / +0.5 (2.7-3.4 m from the head).
+   - 4 on the floor beyond the far end line, at x = +1.8 / +2.4 and y = -0.6 / +0.6 (3.6-4.4 m), clear of the
+     table's shadow from the head.
+   - 4 on a box or stool 0.7-0.9 m high beyond the end line, at 3.5, 4.0, 4.5 m and one off to the side (y = 1.0),
+     spread across the image width.
+   - Tape-measure each ball from the nearest two table corners (+-1 cm) and write it down. This gives the table frame
+     independently of the stereo.
+3. **Checkerboard, 2 min.** A rigid A3 board with a known square size, held still for 3 s at 3.0, 3.5, 4.0 and 4.5 m,
+   each at the left / centre / right of the image: 12 poses. Its known size gives the range monocularly, and its
+   corners give disparity over the whole view. This extends the 1.15-3.21 m fit of the TF baseline and right yaw.
+4. **Tosses, 30 s.** The user tosses a ball 0.5-1 m high, 5 times each at 3.5 and 4.5 m: the gravity check where the
+   bias is.
+5. Offline: `pp_far_calib.py` picks up the rest balls (check its counts against the 12). Fit `d' = d + c0 + c1 d` on
+   half of the balls and board poses, check on the other half and on the tosses (9.8 m/s^2 expected). Then refit the
+   stored baseline and yaw (`stereo_refine`) over 1-4.5 m and rescore all six runs.
+
+### Notes
+
+- New tests: `tests/test_rally_stereo_detect4.py` covers 6 cases:
+  - the keys are off by default;
+  - multi leaves a resting ball for one in play;
+  - the GPU pass's tracker half matches the CPU path with multi;
+  - the honest covariance's shape;
+  - the full-covariance spin fit equals the isotropic one when the covariance is isotropic;
+  - the full-covariance spin fit discounts depth-only noise.
+  `test_rally_stereo_detect2.py` and `test_rally_stereo.py` pass.
+- Reproduce:
+  `scripts/pp_detect_score.py <runs> --split heldout|all --variant 'd2:1,multi,still_span,bounce_slack' --filter spin`;
+  honest covariance: `--filter spin_aniso --filter-cov honest`;
+  far check: `scripts/pp_far_calib.py <runs>`;
+  GPU: `scripts/pp_detect_gpu_bench.py <stereo> --head T.npy --variants gpu_d2,gpu_d4,cpu_d4`.
 
 ## Third pass (pp-detect3, branch `pp-detect3`, 12-18 night)
 

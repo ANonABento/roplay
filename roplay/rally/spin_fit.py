@@ -120,7 +120,8 @@ def fit_track(ts: np.ndarray, zs: np.ndarray, sig: np.ndarray, prm: bp.BallParam
               iters: int = 6, x0: Optional[np.ndarray] = None, staged: bool = True,
               spin_mean: Optional[np.ndarray] = None) -> Tuple[np.ndarray, float]:
     """Levenberg-Marquardt fit of x = [p0 (3), v0 (3), s_top, s_side] at ts[0] to positions zs (n, 3) with
-    per-frame sigma sig (n,) -- or (n, 3, 3) covariances (ROPLAY_BALL_HONEST_COV). Returns (x, rms in m). The bounce makes the cost kinked in the bounce time,
+    per-frame sigma sig (n,) -- or (n, 3, 3) covariances (ROPLAY_BALL_HONEST_COV). Returns (x, rms in m). The bounce
+    makes the cost kinked in the bounce time,
     so a cold start fits the first frames, then more (staged), each from the last answer. spin_mean:
     the prior's centre (s_top, s_side) rad/s -- zero unless the game says what's coming (an attack).
     spin_sigma: the prior's width, one number or (top, side)."""
@@ -193,7 +194,8 @@ class SpinAwareEKF(BallEKF):
     def __init__(self, prm: Optional[bp.BallParams] = None, spin_sigma: float = SPIN_SIGMA,
                  spin_mean: Optional[Tuple[float, float]] = None, prior: str = "flat",
                  warm_iters: int = WARM_ITERS, aniso: Optional[bool] = None):
-        """aniso: weigh each frame by its full covariance (None: ROPLAY_BALL_HONEST_COV). spin_mean: the spin prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge).
+        """aniso: weigh each frame by its full covariance (None: ROPLAY_BALL_HONEST_COV). spin_mean: the spin
+        prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge).
         prior: how the prior moves with the track (`prior_for`: "flat" = fixed, the original; "ramp",
         "dm", "dm_ramp"). warm_iters: LM iterations per new frame from the last fit."""
         super().__init__()
@@ -267,7 +269,8 @@ class SpinAwareEKF(BallEKF):
         X[1:] += np.diag(eps)
         P = _positions(X, ts, self.prm)
         w = 1.0 / sg if sg.ndim == 1 else _whiten(sg)
-        J = np.vstack([_wres(w, P[1:] - P[0]).reshape(8, -1).T / eps, np.hstack([np.zeros((2, 6)), np.diag(1.0 / sigma)])])
+        J = np.vstack([_wres(w, P[1:] - P[0]).reshape(8, -1).T / eps,
+                       np.hstack([np.zeros((2, 6)), np.diag(1.0 / sigma)])])
         H = J.T @ J
         dof = max(1, 3 * len(ts) - 8)
         chi2 = float(np.sum(_wres(w, P[0] - zs) ** 2)) / dof

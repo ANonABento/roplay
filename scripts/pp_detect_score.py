@@ -400,7 +400,8 @@ def make_filter(kind: str, fit_kw: dict = None):
 def filter_run(run: Path, live: dict, res: dict, cov: str = "live", kind: str = "ekf", min_conf: float = 0.5) -> dict:
     """(pp-detect3) what the planner gets: the live sightings through its ball filter (rally_play.make_predictor), in
     play. cov: 'live' = each sighting's covariance as the tracker hands it (the cache's C; older caches: the tracker's
-    12-17 formula), 'px:<disp>,<lat>' = from that stereo noise in pixels (obs_cov). -> {"rows": per in-play visible
+    12-17 formula), 'px:<disp>,<lat>' = from that stereo noise in pixels (obs_cov), 'honest' = stereo.honest_cov_cam
+    (pp-detect4). -> {"rows": per in-play visible
     frame with a matched sighting: raw / filtered 3D error, distance; "contact": per prediction made at a sighting of
     an in-play flight toward the robot before it reaches the paddle plane: lead (s), |error| at the plane (m)}."""
     import pp_truth_label as T
@@ -745,7 +746,8 @@ def main(argv=None) -> int:
     ap.add_argument("--split", default="all", choices=["all", "heldout", "train"],
                     help="score only the held-out runs (HOLDOUT) / only the others")
     ap.add_argument("--filter-cov", default="live", help="the filter rows' sighting covariance: 'live' (as the tracker "
-                    "hands it) or 'px:<disparity px>,<lateral px>' (filter_run)")
+                    "hands it), 'honest' (stereo.honest_cov_cam: ROPLAY_BALL_HONEST_COV's) or "
+                    "'px:<disparity px>,<lateral px>' (filter_run)")
     ap.add_argument("--filter", default="ekf", help="the planner's ball filter for the filter rows (make_filter)")
     ap.add_argument("--samjobs", action="store_true", help="append SAM crop jobs for live sightings no SAM crop covers "
                     "(then scripts/pp_truth_sam.py <PP_TRUTH>/<run>, and score again)")

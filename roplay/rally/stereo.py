@@ -124,18 +124,18 @@ DETECT2_DEFAULTS = {  # each option's value when named without one (ROPLAY_BALL_
     "still_span": True,  # the still drop also needs the left blob to have stayed put in the image (STILL_SPAN_S)
     "bounce_slack": 0.12,  # m: a tracked fix this close to the prediction may lie this far under the table top
 }
-# multi (pp-detect4; the 12-18 in-play misses on all six runs: 4 of 20 while the tracker held a resting ball, 6 after one
-# wrong fix sent the track's velocity to 18-29 m/s and its 1 m gate away from the ball): the tracker keeps up to
-# MULTI_ALTS earlier tracks (their state as they were left, for SYNC_MAX_DT) beside the one it follows. When the followed
-# track finds nothing near its prediction, an earlier track that does is followed again, else a new one starts from a
-# candidate that shows it is a ball in play (_multi_new): its own speed >= MULTI_FAST_V (its image step from the
+# multi (pp-detect4; the 12-18 in-play misses on all six runs: 4 of 20 while the tracker held a resting ball, 6 after
+# one wrong fix sent the track's velocity to 18-29 m/s and its 1 m gate away from the ball): the tracker keeps up to
+# MULTI_ALTS earlier tracks (their state as they were left, for SYNC_MAX_DT) beside the one it follows. When the
+# followed track finds nothing near its prediction, an earlier track that does is followed again, else a new one starts
+# from a candidate that shows it is a ball in play (_multi_new): its own speed >= MULTI_FAST_V (its image step from the
 # previous search's nearest candidate, at its paired range), or within MULTI_NEAR_PX of the followed ball's last left
 # blob (the same ball, the prediction thrown off by one bad fix). While the followed track is slow (MULTI_SLOW_V, in
 # 3D net and in its median image step, over >= MULTI_SLOW_N sightings: a ball at rest, held, rolling), the whole frame
 # is searched too and such a candidate > MULTI_AWAY_PX away takes over. A track started with no track at all prefers
 # moving candidates (+MULTI_STILL_COST tolerances on a still one's pair cost: the ray gap, ~0-1 tolerances).
 MULTI_ALTS, MULTI_SLOW_V, MULTI_SLOW_N, MULTI_AWAY_PX, MULTI_STILL_COST = 2, 1.0, 3, 40.0, 3.0
-MULTI_FAST_V = 1.5  # m/s: a new track's own speed (its image step from the previous search at its range; in play >= 1.5)
+MULTI_FAST_V = 1.5  # m/s: a new track's own speed (its image step from the previous search, at its range; in play)
 MULTI_LINK_S = 0.075  # s: that search at most this old (a dropped frame: 67 ms)
 MULTI_NEAR_PX = 80.0  # full-res px: a new candidate this close to the followed ball's last left blob is that ball
 # still_span: a toss turns over at its top (the net 3D move over STILL_DROP sightings ~0, and far depth noise hides it):
@@ -153,7 +153,8 @@ _DETECT2_PARSE = {"search_cap": int, "size_lo": float, "max_range": float, "sigh
                   "verifier": str, "verify_min": float, "loose_search": _flag, "loose_far": float, "verify_window": _flag,
                   "gpu": _flag, "multi": _flag, "still_span": _flag, "bounce_slack": float}
 D2_GPU_OK = {"verifier", "loose_search", "verify_window", "gpu", "search_cap", "size_lo", "sight_line", "max_range",
-             "fuse_depth", "verify_min", "multi", "still_span", "bounce_slack"}  # detect2 keys the GPU pass does as the CPU path does (loose_far: CPU only)
+             "fuse_depth", "verify_min", "multi", "still_span", "bounce_slack"}
+# (detect2 keys the GPU pass does as the CPU path does; loose_far: CPU only)
 
 
 def detect2_options(spec=None) -> dict:
@@ -1426,7 +1427,8 @@ class StereoTracker:
         """The best new-track pair among candidates that show they are a ball in play: their own speed >= MULTI_FAST_V
         (the image step from the nearest candidate of the previous search, <= MULTI_LINK_S ago, at the paired range),
         or (near_uv) within MULTI_NEAR_PX of the followed ball's last left blob (the same ball, its 3D prediction off:
-        one bad fix's velocity). away_uv: only candidates farther than MULTI_AWAY_PX from it. -> _pair's tuple or None."""
+        one bad fix's velocity). away_uv: only candidates farther than MULTI_AWAY_PX from it.
+        -> _pair's tuple or None."""
         prev = self._search_seen[0]
         fresh = getattr(self, "_moving_fresh", False) and prev is not None and \
             0.0 < self._stamp - prev[0] <= MULTI_LINK_S
@@ -1464,8 +1466,8 @@ class StereoTracker:
         return [b for b in bls if id(b) in self._moving_ids and math.hypot(b.u - u0, b.v - v0) > MULTI_AWAY_PX]
 
     def _multi_challenger(self, bls, brs):
-        """A ball in play (_multi_new) away from the (slow) followed ball: then followed, the slow one kept as an earlier
-        track. -> _pair's tuple or None."""
+        """A ball in play (_multi_new) away from the (slow) followed ball: then followed, the slow one kept as an
+        earlier track. -> _pair's tuple or None."""
         b = self._multi_new(bls, brs, away_uv=self.last_uv)
         if b is not None:
             self._multi_push()
