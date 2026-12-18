@@ -78,6 +78,28 @@ LIDAR_PERIOD_S = 0.1  # s, a Mid-360 sweep (profile lidars.rate_hz 10)
 GRID = dict(origin=(-10.0, -10.0), resolution=0.05, width=400, height=400)  # the 12-08 map's origin (agibot_self_answers C1)
 ODOM_ORIGIN: Pose = (0.7, -1.3, 2.0)  # the odom frame in the world: anything but the identity (twin_hw.ODOM_ORIGIN)
 PLAIN_MODE = 0  # request_chassis_control: plain remote control, no collision check (navigation_plan_1211 §2)
+# --- the smart mode's hold (nav-smooth, `smart_hold`; robot 12-15 velmode A and 12-18 brake 084445) ---------------------
+# Commanded 0.3 m/s straight at a box: the vendor slowed it from ~0.8-1 m roughly linearly in the gap, held it 0.31-0.39 m
+# short (our strip distance) and, while our forward command went on, its MPPI kept trying sideways ways out: over 8 s the
+# pose wandered +-1.2 cm in x, 1.5 cm in y and +-0.017 rad in yaw at 0.002-0.024 m/s (the user: "trying to go left, trying
+# to go right, not really going"). With a zero command it stood still (12-15: "stopped 0.40 m short").
+SMART_HOLD_D = 0.35  # m (footprint contact distance) where the smart mode holds a forward command
+SMART_SLOW_K = 0.8  # 1/s: the speed it lets through = SMART_SLOW_K x (gap - SMART_HOLD_D) (12-18: 0.22 m/s at 0.48 m, 0.09
+#                     at 0.38; full 0.3 m/s from ~0.73 m)
+DITHER_BAND = 0.06  # m: a forward command inside SMART_HOLD_D + this sets off the MPPI's dither
+DITHER_PERIOD = (0.3, 0.8)  # s a sideways try lasts before it tries the other way (GUESS: 12-18 x/yaw swung every ~0.5 s)
+DITHER_VY = 0.02  # m/s sideways while trying (12-18: y wandered 1.5 cm)
+DITHER_WZ = 0.05  # rad/s turning while trying (12-18: yaw swung +-0.017 rad)
+DITHER_VX = 0.02  # m/s forward / back (12-18: x wandered +-1.2 cm)
+VEL_BRAKE = 0.55  # m/s^2 the base slows at in velocity mode, measured (12-15 velmode B: ~0.5 after a killed sender;
+#                   12-18 brake 083245: 0.57 from 0.39 m/s), not the stabilisation controller's 1.0 (VENDOR_BRAKE)
+# --- the steerable wheels (nav-smooth, `steer_model`): four steer+drive wheels (docs/plan.md), steered to each wheel's
+# own velocity direction (folded to +-90 deg: a wheel can drive backwards); while one is off its angle the base moves only
+# cos(off) as fast (the traction pushes partly sideways) ---------------------------------------------------------------
+WHEELS = ((0.25, 0.22), (0.25, -0.22), (-0.25, 0.22), (-0.25, -0.22))  # m, base_link (GUESS: inside the 0.40/0.39/0.33 box)
+STEER_RATE = 3.0  # rad/s a wheel steers at (GUESS; 11-28: the wheels steer to their parking angle in ~0.3 s)
+STEER_MIN_V = 0.005  # m/s at a wheel: slower than this the wheel keeps its angle
+STEER_REV = math.radians(2.0)  # rad: a steering move this big against the last one counts as a reversal
 NOPATH_STEP = 0.01  # m between the points checked along the way for the planner's margin
 POSE_HIST_S = 1.0  # s of true poses kept for a jittered get_curr_pose (pose_jitter_s must stay under it)
 
@@ -150,6 +172,17 @@ class FakeWorld:
         self.odom_scale = 1.0
         self.pose_jitter_s = 0.0
         self.goal_margin: Optional[float] = None  # None: arrive.VENDOR_GOAL_CLEAR; 0: the planner takes any goal
+        self.smart_hold = True  # the smart mode as the robot does it (hold + dither, above); False: the old TTC slow-down
+        self.vel_brake: Optional[float] = VEL_BRAKE  # m/s^2 slowing in velocity mode (None: VENDOR_BRAKE as before)
+        self.steer_model = True  # the steerable wheels in velocity mode (above); False: the base follows the twist at once
+        self.wheel = [0.0] * len(WHEELS)  # rad, each wheel's steering angle (0: rolling along x)
+        self._steer_dir = [0] * len(WHEELS)
+        self._steer_acc = [0.0] * len(WHEELS)  # rad steered in the current direction
+        self.steer_revs = 0  # steering reversals (all wheels)
+        self.steer_rad = 0.0  # rad steered (all wheels)
+        self._dither_side, self._dither_next, self._dither_vx = 1, 0.0, 0.0
+        self.dither_s = 0.0  # s the smart mode spent dithering (holding a forward command)
+        self.trace: Optional[List[Tuple]] = None  # benches: [] -> (t, cmd vx, vy, wz, base vx, vy, wz, gap, steer revs so far)
         self._hist: List[Tuple[float, Pose]] = []
         self._odom_acc: Pose = compose(inverse(ODOM_ORIGIN), tuple(start))  # type: ignore[assignment]
         self._nopath_left: Optional[float] = None  # m short of the goal where the planner's path ends (None: none)
@@ -286,7 +319,8 @@ class FakeWorld:
 
     def _ramp(self, cur: float, want: float, dt: float, top: float) -> float:
         want = max(-top, min(top, want))
-        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else VENDOR_BRAKE
+        brake = VENDOR_BRAKE if self.task.type != 3 or self.vel_brake is None else self.vel_brake
+        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else brake
         return cur + max(-rate * dt, min(rate * dt, want - cur))
 
     def _move(self, dt: float, vx: float, vy: float, wz: float) -> None:
@@ -300,6 +334,49 @@ class FakeWorld:
         if self.odom_scale != 1.0:
             k = self.odom_scale
             self._odom_acc = compose(self._odom_acc, (k * self.vx * dt, k * self.vy * dt, self.wz * dt))
+
+    def _smart(self, dt: float, gap: float, vx: float, vy: float, wz: float) -> Tuple[float, float, float]:
+        """The smart mode on a forward command `vx` > 0 with `gap` m free ahead: slowed in the gap; inside the hold its
+        MPPI dithers (a sideways try one way, then the other) instead of standing still (robot 12-18)."""
+        if self.force_collision:
+            gap = min(gap, SMART_HOLD_D)
+        if gap >= SMART_HOLD_D + DITHER_BAND:
+            return min(vx, max(0.0, SMART_SLOW_K * (gap - SMART_HOLD_D))), vy, wz
+        if self.t >= self._dither_next:
+            self._dither_side = -self._dither_side if self.rng.random() < 0.7 else self._dither_side
+            self._dither_next = self.t + self.rng.uniform(*DITHER_PERIOD)
+            self._dither_vx = self.rng.uniform(-DITHER_VX, DITHER_VX)
+        self.dither_s += dt
+        s = self._dither_side
+        fx = self._dither_vx if gap > SMART_HOLD_D - 0.03 else -DITHER_VX
+        return fx, s * DITHER_VY, s * DITHER_WZ
+
+    def _steer(self, dt: float, vx: float, vy: float, wz: float) -> Tuple[float, float, float]:
+        """Steer each wheel toward its own velocity's direction at STEER_RATE; the twist scaled by the worst wheel's
+        cos(off-angle). Counts the steering reversals (a wheel steered back the way it came by more than STEER_REV)."""
+        scale = 1.0
+        for i, (px, py) in enumerate(WHEELS):
+            ux, uy = vx - wz * py, vy + wz * px
+            if math.hypot(ux, uy) < STEER_MIN_V:
+                continue
+            a = math.atan2(uy, ux)
+            if a > math.pi / 2:
+                a -= math.pi
+            elif a < -math.pi / 2:
+                a += math.pi
+            err = a - self.wheel[i]
+            step = max(-STEER_RATE * dt, min(STEER_RATE * dt, err))
+            if abs(step) > 1e-9:
+                d = 1 if step > 0 else -1
+                if d != self._steer_dir[i]:
+                    if self._steer_dir[i] != 0 and self._steer_acc[i] >= STEER_REV:
+                        self.steer_revs += 1
+                    self._steer_dir[i], self._steer_acc[i] = d, 0.0
+                self._steer_acc[i] += abs(step)
+                self.steer_rad += abs(step)
+            self.wheel[i] += step
+            scale = min(scale, max(0.0, math.cos(err - step)))
+        return vx * scale, vy * scale, wz * scale
 
     def _still(self) -> bool:
         return abs(self.vx) < 1e-3 and abs(self.vy) < 1e-3
@@ -317,11 +394,20 @@ class FakeWorld:
             if st.type == 3 and st.state == 2:  # velocity mode
                 fresh = self.t - self.cmd_t <= SMART_TIMEOUT_S
                 vx, vy, wz = self.cmd if fresh else (0.0, 0.0, 0.0)
+                cmd = (vx, vy, wz)
                 vx, vy = vx * self.twist_gain, vy * self.twist_gain
+                gap = math.nan
                 if vx > 0 and self.mode != PLAIN_MODE:  # (the smart mode's check; plain mode has none)
-                    room = self.ahead((1.0, 0.0)) - VENDOR_STOP / 2
-                    vx = min(vx, max(0.0, room / TTC_WARN_S))
+                    gap = self.ahead((1.0, 0.0))
+                    if self.smart_hold:
+                        vx, vy, wz = self._smart(dt, gap, vx, vy, wz)
+                    else:
+                        vx = min(vx, max(0.0, (gap - VENDOR_STOP / 2) / TTC_WARN_S))
+                if self.steer_model:
+                    vx, vy, wz = self._steer(dt, vx, vy, wz)
                 self._move(dt, vx, vy, wz)
+                if self.trace is not None:
+                    self.trace.append((self.t, *cmd, self.vx, self.vy, self.wz, gap, self.steer_revs))
                 return
             if st.state in (1, 2, 5) and st.type == 1:
                 self._navi(dt)

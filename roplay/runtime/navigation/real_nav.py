@@ -55,7 +55,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.g2 import g2base
-from roplay.runtime.navigation import drive_posture
+from roplay.runtime.navigation import drive_posture, smooth
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
 from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
@@ -96,6 +96,9 @@ OVERSPEED_STOP = 1.25  # x the vendor's own top speed: faster than this is somet
 RESEND_S = 1.0  # s between follow's fallback goals (plan §5: Nav2's follow_point pattern, ~1 Hz)
 STOP_MARGIN = 0.05  # m kept to anything ahead on top of the braking distance (watch.STOP_MARGIN)
 BUDGET_KEEP = 2000  # samples kept per budget
+TICK_KEEP = 12000  # velocity ticks kept for the stage summaries (10 min at 20 Hz)
+HOLD_PROGRESS_M = 0.10  # m moved since a hold began before its wait starts over (nav-smooth: a stall retried and held
+#                         again in place is the same hold: "blocked" comes after WATCH_HOLD_S, not never)
 TURN_SWEEP_R = 0.53  # m: a turn on the spot sweeps the footprint's corners to hypot(0.40, 0.33) = 0.519 m (+1 cm; the
 #                      planner keeps 0.58 where it turns: a wall there with the Mid-360's 2 cm range noise puts < 1 % of
 #                      its points under 0.53 -- at 0.55 enough did to hold every turn by a wall, twin 12-15)
@@ -398,6 +401,8 @@ class LidarGuard:
         self.empty = 0
         self.floor = None  # nav4: floor_watch.FloorWatch (the head depth's low obstacles), fused into every check
         self.last_floor: Optional[np.ndarray] = None  # nav5: the last check's floor points (base frame xy), for the costmap
+        self.last_direction: Tuple[float, float] = (1.0, 0.0)
+        self.last_extra_pts = None
 
     def ready(self) -> Optional[str]:
         got = self.scans()
@@ -436,7 +441,24 @@ class LidarGuard:
         v = self.watch.update(sc or [], direction, speed, remaining, extra)
         self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
         self.last_distance, self.last_low = v.distance, v.low
+        self.last_direction, self.last_extra_pts = direction, extra
         return v
+
+    def bare_gap(self) -> Optional[float]:
+        """nav-smooth: the last check's distance ahead for the bare footprint (no side margin): what the vendor's
+        smart-mode hold sees (a door jamb inside our 5 cm side margin doesn't hold it). None: nothing in the way."""
+        from roplay.runtime.navigation.watch import strip_distance
+
+        obs = self.watch.last_obstacles
+        if obs is None:
+            return self.last_distance
+        d = strip_distance(obs, self.last_direction, side_margin=0.0) if len(obs) else None
+        ex = self.last_extra_pts
+        if ex is not None and len(ex):
+            d2 = strip_distance(np.asarray(ex, float)[:, :2], self.last_direction, side_margin=0.0)
+            if d2 is not None and (d is None or d2 < d):
+                d = d2
+        return d
 
     def what(self) -> str:
         """What the last check saw, in words for the person (user 12-15: say what blocks the way)."""
@@ -511,8 +533,48 @@ class RealNavDriver:
         # and the map's occupied cells for the planner's static layer (map frame; None: the live layers alone)
         self.on_say: Callable[[str], None] = lambda line: None
         self.static_map: Optional[Callable[[], Any]] = None
+        # nav-smooth: every velocity-mode tick of the last drive (t, wall time, the commanded twist, map + odom poses
+        # with their stamps, held / slowed reasons, the watch's nearest thing ahead, follow's person): the stage
+        # summaries keep it so a robot run can be replayed in the twin (wall = time.time(), watch_rec's clock)
+        self.ticks: Deque[Dict[str, Any]] = collections.deque(maxlen=TICK_KEEP)
         if start:
             self.poses.start()
+
+    def _person_row(self, p: Optional[Pose], cmd=None) -> Dict[str, Any]:
+        """Follow's person for a tick row: the track (follow's frame), its speed, the gap to it, the controller's say."""
+        tr = getattr(getattr(self.person, "tracker", None), "track", None)
+        if tr is None:
+            return {}
+        out: Dict[str, Any] = {"person": [round(tr.x, 3), round(tr.y, 3)]}
+        if hasattr(tr, "vx"):
+            out["person_v"] = [round(tr.vx, 3), round(tr.vy, 3)]
+        if p is not None:
+            out["gap"] = round(math.hypot(tr.x - p[0], tr.y - p[1]), 3)
+        det = getattr(self.person.tracker, "last_det", None)
+        if det is not None:
+            out["det"] = [round(det[0], 3), round(det[1], 3)]
+        if cmd is not None and getattr(cmd, "gap", None) is not None:
+            out["ctl_gap"] = round(cmd.gap, 3)
+        return out
+
+    def _tick(self, t: float, p: Optional[Pose], cmd: Tuple[float, float, float], **kw) -> None:
+        """One velocity tick into `ticks` (cheap: a dict of already-known numbers, no GDK call)."""
+        s = self.poses.last
+        row: Dict[str, Any] = {"t": round(t, 3), "wall": round(time.time(), 3),
+                               "cmd": [round(cmd[0], 4), round(cmd[1], 4), round(cmd[2], 4)],
+                               "pose": None if p is None else [round(p[0], 4), round(p[1], 4), round(p[2], 4)],
+                               "map": None if s.pose is None else [round(v, 4) for v in s.pose],
+                               "map_t": round(s.t, 3) if math.isfinite(s.t) else None}
+        if self.poses.shist:
+            row["map_stamp"] = round(self.poses.shist[-1][0], 3)
+        if self.poses.ohist:
+            ot, o = self.poses.ohist[-1]
+            row["odom"], row["odom_t"] = [round(v, 4) for v in o], round(ot, 3)
+        for k, v in kw.items():
+            if v is None:
+                continue
+            row[k] = round(v, 4) if isinstance(v, float) and math.isfinite(v) else (None if isinstance(v, float) else v)
+        self.ticks.append(row)
 
     # --- NavTools' interface -----------------------------------------------------------------------------------
     def pose(self) -> Pose:
@@ -1000,6 +1062,8 @@ class RealNavDriver:
         link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
         res = NavResult("failed", "", p)
         last_tick = self.clock()
+        sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
+        self.ticks.clear()
         try:
             while True:
                 woke = self._wait(cancel, TWIST_DT)
@@ -1022,16 +1086,30 @@ class RealNavDriver:
                     return res
                 seen = self.person.update(t, p)
                 cmd = ctl.step(t, TWIST_DT, p, seen)
-                vx = cmd.v
+                vx, w = cmd.v, cmd.w
                 hit = self.guard.check((1.0, 0.0), max(vx, 0.0), math.inf) if vx > 0 else None
+                why_held = None
                 if hit is not None:
                     if hit.stop:
-                        vx = 0.0
+                        vx, why_held = 0.0, "watch"
+                    elif sm and smooth.held(self.guard.bare_gap()):
+                        vx, why_held = 0.0, "hold gap"
+                    elif sm and stall.holding(now):
+                        vx, why_held = 0.0, "stall"
                     elif hit.distance is not None:
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                        if sm:
+                            vx = min(vx, smooth.cap(self.guard.bare_gap()))
                 vx = min(vx, self.lim.vx)
                 ctl.v = vx  # (the controller ramps from what was really sent)
-                link.send(vx, 0.0, cmd.w)
+                if sm:
+                    w = wzf(vx, w)
+                link.send(vx, 0.0, w)
+                spd = self.poses.speed()
+                if sm and stall.update(now, vx, spd):
+                    self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
+                self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=None if hit is None else hit.distance,
+                           state=str(cmd.state), want=round(cmd.v, 4), **self._person_row(p, cmd))
                 if self.person.head is not None:
                     self.person.head(cmd.head_yaw)
                 self.v_now = vx
@@ -1182,6 +1260,9 @@ class RealNavDriver:
         link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait)
         lost_since: Optional[float] = None
         held_since: Optional[float] = None
+        held_at: Pose = p or (0.0, 0.0, 0.0)
+        sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
+        self.ticks.clear()
         tick = 0
         room = math.inf
         # a path's fixed allowance: driving it at NAVI_MIN_SPEED, and half a turn on the spot at every corner
@@ -1229,24 +1310,38 @@ class RealNavDriver:
                     res.pose, res.t = self.poses.pose(), self.clock() - t0
                     res.status, res.why = "done", "at the path's end"
                     return res
-                vx = cmd.vx
+                vx, wz = cmd.vx, cmd.wz
+                why_held = None
                 if tick % WATCH_EVERY == 0 or vx > 0:
                     hit = self.guard.check((1.0, 0.0), max(vx, self.v_now), fol.straight_left(p[0], p[1])) \
                         if vx > 0 else None
                     room = hit.distance if hit is not None and hit.distance is not None else math.inf
                     if hit is not None and hit.stop:
+                        why_held = "watch"
+                    elif sm and hit is not None and smooth.held(self.guard.bare_gap()):
+                        why_held = "hold gap"  # (nav-smooth: short of the vendor's hold, never pushed into it)
+                    elif sm and vx > 0 and stall.holding(now):
+                        why_held = "stall"
+                    if why_held is not None:
                         vx = 0.0
-                        held_since = held_since if held_since is not None else now
+                        if cmd.phase == "drive":
+                            wz = 0.0  # (held: no heading trims on the spot -- the wheels re-steer for each)
+                        if held_since is None:
+                            held_since, held_at = now, p
+                            self._note(f"smooth: held ({why_held}, {room:.2f} m ahead)" if sm else "held")
                         if now - held_since >= WATCH_HOLD_S:
                             link.zero()
                             res.brake_m = self._standstill(p)
-                            res.status, res.why, res.pose, res.t = \
-                                "blocked", f"{self.guard.what()} stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)", \
-                                self.poses.pose(), now - t0
+                            what = (f"{self.guard.what()} stayed in the way ({room:.2f} m ahead, {WATCH_HOLD_S:.0f} s)"
+                                    if why_held != "stall" else
+                                    f"something stopped the base ({WATCH_HOLD_S:.0f} s; the vendor's check held it)")
+                            res.status, res.why, res.pose, res.t = "blocked", what, self.poses.pose(), now - t0
                             res.blocker = self._ahead(room)
                             return res
-                    elif vx > 0:
+                    elif vx > 0 and held_since is not None and (not sm or math.dist(p[:2], held_at[:2]) > HOLD_PROGRESS_M):
                         held_since = None
+                    if sm and vx > 0 and hit is not None:
+                        vx = min(vx, smooth.cap(self.guard.bare_gap()))
                 if vx == 0.0 and abs(cmd.turn) > TURN_GUARD_MIN:  # turning on the spot: room for the corners?
                     if tick % WATCH_EVERY == 0 or turn_near is _UNCHECKED:  # (the LiDAR's rate; kept between checks)
                         turn_near = self.guard.turn_blocked()
@@ -1262,9 +1357,15 @@ class RealNavDriver:
                         continue
                     held_since = None
                 vx = min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT)
-                link.send(vx, 0.0, cmd.wz)
+                if sm and cmd.phase == "drive":
+                    wz = wzf(vx, wz)
+                link.send(vx, 0.0, wz)
                 self.v_now = vx
-                res.max_speed = max(res.max_speed, self.poses.speed())
+                spd = self.poses.speed()
+                if sm and stall.update(now, vx, spd):
+                    self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
+                self._tick(now - t0, p, (vx, 0.0, wz), held=why_held, ahead=room)
+                res.max_speed = max(res.max_speed, spd)
         finally:
             link.close()
             res.events += [f"watchdog stalls {link.stalls}"]
@@ -1298,6 +1399,8 @@ class RealNavDriver:
         rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
         self.guard.reset()
         watch, tick, tb_now = Watch(), 0, False
+        sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
+        self.ticks.clear()
         try:
             while True:
                 woke = self._wait(cancel, TWIST_DT)
@@ -1358,11 +1461,20 @@ class RealNavDriver:
                 vx, w = cmd.v, cmd.w
                 room = self._replan_room(step, p, cmd)
                 hit = self.guard.check((1.0, 0.0), max(vx, self.v_now, self.lim.vx), room)
+                stop, why_held = hit.stop, ("watch" if hit.stop else None)
+                if sm and vx > 0 and not stop:  # nav-smooth: never into the vendor's hold; a stall holds too
+                    if smooth.held(self.guard.bare_gap()):
+                        stop, why_held = True, "hold gap"
+                    elif stall.holding(now):
+                        stop, why_held = True, "stall"
                 if vx > 0:
-                    if hit.stop:
+                    if stop:
                         vx = 0.0
+                        w = 0.0 if sm and abs(getattr(cmd, "turn", 0.0)) <= TURN_GUARD_MIN else w
                     elif hit.distance is not None:
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                        if sm:
+                            vx = min(vx, smooth.cap(self.guard.bare_gap()))
                 rear_stop = False
                 if vx < 0:
                     rh = rear.check((-1.0, 0.0), max(-vx, BACKOFF_SPEED), BACKUP_M)
@@ -1372,14 +1484,21 @@ class RealNavDriver:
                 if getattr(cmd, "mode", "") != "direct" and tb_now and (
                         abs(w) > ARC_GUARD_W or (abs(vx) < 1e-3 and abs(getattr(cmd, "turn", 0.0)) > TURN_GUARD_MIN)):
                     w = 0.0
-                watch = Watch(hit.stop, hit.distance, rear_stop, tb_now,
-                              self.guard.held_points(hit.distance) if hit.stop else None)
+                watch = Watch(stop, hit.distance, rear_stop, tb_now,
+                              self.guard.held_points(hit.distance) if stop else None)
                 vx = max(-self.lim.vx, min(vx, self.lim.vx))
                 if vx > 0:
                     vx = min(vx, self.v_now + self.lim.accel * TWIST_DT)
+                if sm:
+                    w = wzf(vx, w)
                 if hasattr(step, "set_v"):
                     step.set_v(vx)
                 link.send(vx, 0.0, w)
+                spd = self.poses.speed()
+                if sm and stall.update(now, vx, spd):
+                    self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
+                self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=hit.distance, state=str(cmd.state),
+                           **self._person_row(p, cmd))
                 if self.person is not None and getattr(self.person, "head", None) is not None and \
                         getattr(cmd, "head_yaw", None) is not None:
                     self.person.head(cmd.head_yaw)

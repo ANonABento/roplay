@@ -1,0 +1,323 @@
+"""Smoothness bench (nav-smooth): the user's 12-18 report -- "when there's an object ahead the wheels wiggle around a
+lot, like it's trying to go left, trying to go right, not really going" -- on the robot's whole code path (fake vendor
+-> real_nav's velocity loops), with the vendor's smart-mode hold + MPPI dither and the steerable wheels modelled
+(fake_vendor `smart_hold`, `steer_model`; the numbers there come from the 12-15 / 12-18 robot runs).
+
+    python -m roplay.runtime.navigation.smooth_twin --out results/nav_twin/smooth.json [--seeds 3] [--workers 3]
+    ROPLAY_NAV_SMOOTH=0 python -m roplay.runtime.navigation.smooth_twin ...      # the old behaviour (before)
+
+**Scenarios** (all in the fake's room, our 0.3 m/s ceiling):
+- `box_ahead`: drive_path 3 m straight, a 30 cm box on the line 2 m out (the 12-18 brake run, by our path follower);
+- `table_end`: drive_path 2 m toward a table whose edge is 0.25 m past where the bumper ends (12-18 083656: crawled
+  0.9 m in 38 s, then "blocked 0.58 m ahead");
+- `person_in`: drive_path 3 m, someone steps in 1.1 m ahead at 2 s and walks off at 6 s (drive on after);
+- `around_box`: go_around a box in a 2.4 m passage to a goal past it (the replanning core);
+- `doorway`: go_around through a 0.9 m door to a goal in the next room;
+- `follow_room`: follow-me (FollowController and, `follow_planned`, the replanning core) round a furnished 7 x 7 m room.
+
+**Measures** per run (the fake's 50 Hz trace of what reached the vendor and what the base did):
+- `cmd_wz_flips_s` / `base_wz_flips_s` / `base_vy_flips_s`: sign reversals per second of our commanded turn, the
+  base's turn and its sideways speed (each only counted over its deadband: 0.02 rad/s, 0.01 rad/s, 0.005 m/s);
+- `steer_revs_s`: steering reversals per second (a wheel steered back by > 2 deg), and `steer_rad` steered in all;
+- `push_held_s`: s we commanded forward (> 0.03 m/s) while the base stood (< 0.02 m/s): pushing into a hold;
+- `dither_s`: s the vendor's MPPI dithered (our forward command inside its hold);
+- `jerk_rms`: m/s^3 of the base's forward speed at 10 Hz;
+- `verdict_s`: s from the first stand-still near something (< 0.6 m ahead) to the drive's verdict (blocked / asked);
+- `min_clear`: the least footprint-to-obstacle clearance (truth) -- safety: must never shrink;
+- `t`, `status`, `why`, `progress` (m of straight-line progress per s).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import threading
+import time
+from concurrent.futures import ProcessPoolExecutor
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from roplay.runtime.navigation.fake_vendor import FOOTPRINT, Box, FakeWorld, fake_driver
+
+SPEEDUP = 6.0
+MON_DT = 0.1  # s of sim time between the monitor's samples (clearance, scripted people)
+NEAR_M = 0.6  # m ahead: a stand-still this near something starts the verdict clock
+WZ_DEAD, BWZ_DEAD, BVY_DEAD = 0.02, 0.01, 0.005
+DETECT_LAG = float(os.environ.get("SMOOTH_TWIN_DETECT_LAG", "0.3"))  # s: the head detection's age on the robot (GUESS:
+#   a 10 Hz feed + the person model's ms + the DDS hop; follow.SENSE_LAG assumes 0.1)
+
+
+def flips(x: Sequence[float], dead: float) -> int:
+    """Sign reversals of `x` among the samples over `dead` (a pass through the deadband counts if the sign differs)."""
+    last, n = 0, 0
+    for v in x:
+        if abs(v) <= dead:
+            continue
+        s = 1 if v > 0 else -1
+        if last and s != last:
+            n += 1
+        last = s
+    return n
+
+
+def footprint_clear(w: FakeWorld) -> float:
+    """Least distance from the footprint's outline (every 5 cm) to an obstacle box (truth)."""
+    if not w.obstacles:
+        return math.inf
+    x, y, th = w.true
+    fx, bx, sy = FOOTPRINT
+    c, s = math.cos(th), math.sin(th)
+    pts = []
+    for u in np.arange(-bx, fx + 1e-9, 0.05):
+        pts += [(u, -sy), (u, sy)]
+    for v in np.arange(-sy, sy + 1e-9, 0.05):
+        pts += [(-bx, v), (fx, v)]
+    best = math.inf
+    for u, v in pts:
+        px, py = x + c * u - s * v, y + s * u + c * v
+        for b in w.obstacles:
+            ex, ey = abs(px - b.x) - b.hx, abs(py - b.y) - b.hy
+            d = math.hypot(max(ex, 0.0), max(ey, 0.0)) if (ex > 0 or ey > 0) else -min(-ex, -ey)
+            best = min(best, d)
+    return best
+
+
+def measure(trace: List[Tuple], w: FakeWorld, t_run: float, clears: List[float], near_still: Optional[float],
+            t_end: float) -> Dict:
+    tr = np.asarray(trace, float) if trace else np.zeros((0, 8))
+    dt = np.diff(tr[:, 0], prepend=tr[0, 0]) if len(tr) else np.zeros(0)
+    speed = np.hypot(tr[:, 4], tr[:, 5]) if len(tr) else np.zeros(0)
+    push = float(np.sum(dt[(tr[:, 1] > 0.03) & (speed < 0.02)])) if len(tr) else 0.0
+    jerk = 0.0
+    if len(tr) > 20:
+        k = max(1, int(round(0.1 / np.median(np.diff(tr[:, 0])))))
+        v10 = tr[::k, 4]
+        a = np.diff(v10) / 0.1
+        j = np.diff(a) / 0.1
+        jerk = float(np.sqrt(np.mean(j ** 2))) if len(j) else 0.0
+    T = max(t_run, 1e-6)
+    return {
+        "cmd_wz_flips_s": round(flips(tr[:, 3], WZ_DEAD) / T, 3) if len(tr) else 0.0,
+        "base_wz_flips_s": round(flips(tr[:, 6], BWZ_DEAD) / T, 3) if len(tr) else 0.0,
+        "base_vy_flips_s": round(flips(tr[:, 5], BVY_DEAD) / T, 3) if len(tr) else 0.0,
+        "steer_revs_s": round(w.steer_revs / T, 3),
+        "steer_rad": round(w.steer_rad, 2),
+        "push_held_s": round(push, 2),
+        "dither_s": round(w.dither_s, 2),
+        "jerk_rms": round(jerk, 2),
+        "verdict_s": None if near_still is None else round(t_end - near_still, 2),
+        "min_clear": round(min(clears), 3) if clears else None,
+    }
+
+
+# --- scenarios ---------------------------------------------------------------------------------------------------------
+def _walls_y(half: float, x0: float = -1.0, x1: float = 5.0, t: float = 0.05) -> List[Box]:
+    return [Box((x0 + x1) / 2, half + t, (x1 - x0) / 2, t, 1.0), Box((x0 + x1) / 2, -half - t, (x1 - x0) / 2, t, 1.0)]
+
+
+class Scene:
+    def __init__(self, kind: str, boxes: List[Box], arg, timeline: Sequence[Tuple[float, str, Box]] = (),
+                 start=(0.0, 0.0, 0.0), secs: float = 60.0, walk: Optional[List[Tuple[float, float]]] = None,
+                 speed: float = 0.6):
+        self.kind, self.boxes, self.arg, self.timeline = kind, boxes, arg, list(timeline)
+        self.start, self.secs, self.walk, self.speed = start, secs, walk, speed
+
+
+def scenes() -> Dict[str, Scene]:
+    person = Box(1.1 + 0.4 + 0.6, 0.0, 0.2, 0.2, 1.7)  # (placed at the step: 1.1 m ahead of the bumper)
+    room = [Box(1.2, 1.4, 0.4, 0.6, 0.75), Box(-1.5, -1.2, 0.5, 0.3, 0.45), Box(0.3, -2.4, 0.25, 0.25, 1.0),
+            Box(-2.6, 2.0, 0.3, 0.3, 0.8)]
+    walk = [(2.2, 0.0), (2.4, -1.6), (0.5, -1.0), (-1.0, 0.2), (-2.4, 0.4), (-1.0, 2.4), (1.0, 2.8), (2.6, 2.6)]
+    door = [Box(1.6, (0.45 + 3.5) / 2, 0.05, (3.5 - 0.45) / 2, 2.0), Box(1.6, -(0.45 + 3.5) / 2, 0.05, (3.5 - 0.45) / 2, 2.0)]
+    return {
+        "box_ahead": Scene("path", [Box(2.0 + 0.15, 0.0, 0.15, 0.15, 0.4)], [(0.0, 0.0), (3.0, 0.0)], secs=40),
+        "table_end": Scene("path", [Box(2.0 + 0.40 + 0.25 + 0.4, 0.0, 0.4, 0.6, 0.75)], [(0.0, 0.0), (2.0, 0.0)], secs=50),
+        "person_in": Scene("path", [], [(0.0, 0.0), (3.0, 0.0)], timeline=[(2.0, "in", person), (6.0, "out", person)],
+                           secs=40),
+        "around_box": Scene("around", [Box(1.8, 0.0, 0.2, 0.2, 0.5)] + _walls_y(1.2), ((3.6, 0.0, 0.0), (1.8, 0.0)),
+                            secs=90),
+        "doorway": Scene("around", door, ((3.0, 0.2, 0.0), None), start=(0.0, -0.9, 0.3), secs=90),
+        "follow_room": Scene("follow", room, None, secs=45, walk=walk),
+        "follow_planned": Scene("follow_planned", room, None, secs=45, walk=walk),
+        # the 12-18 follow run (closest 0.64 m, bar 1.15): a brisk walk straight away, then a dead stop; the head's
+        # detection DETECT_LAG old (the follow controller assumes SENSE_LAG 0.1)
+        "follow_stop": Scene("follow", [], None, start=(-3.2, 0.0, 0.0), secs=16, walk=[(2.6, 0.0)], speed=1.2),
+        "follow_stop_planned": Scene("follow_planned", [], None, start=(-3.2, 0.0, 0.0), secs=16, walk=[(2.6, 0.0)],
+                                     speed=1.2),
+    }
+
+
+class Walker:
+    """A person walking `walk` at `speed`, waiting while the robot is more than 3 m behind; seen by the head always
+    (the fake LiDAR doesn't see them: their legs aren't in the strip)."""
+
+    def __init__(self, w: FakeWorld, walk, speed: float = 0.6, lag: float = 0.0):
+        self.w, self.walk, self.speed, self.lag = w, list(walk), speed, lag
+        x, y, th = w.true
+        self.xy = (x + 2.0 * math.cos(th), y + 2.0 * math.sin(th))
+        self.k, self.t = 0, None
+        self.hist: List[Tuple[float, Tuple[float, float]]] = []
+
+    def seen(self) -> Tuple[float, float]:
+        """Where the head's detection puts them: `lag` s ago."""
+        if not self.hist or self.lag <= 0:
+            return self.xy
+        want = self.hist[-1][0] - self.lag
+        for t, xy in reversed(self.hist):
+            if t <= want:
+                return xy
+        return self.hist[0][1]
+
+    def advance(self, t: float) -> None:
+        self.hist.append((t, self.xy))
+        del self.hist[:-50]
+        if self.t is None:
+            self.t = t
+            return
+        dt, self.t = t - self.t, t
+        if self.k >= len(self.walk) or math.dist(self.xy, self.w.true[:2]) > 3.0:
+            return
+        tx, ty = self.walk[self.k]
+        d = math.dist(self.xy, (tx, ty))
+        step = self.speed * dt
+        if d <= step:
+            self.xy, self.k = (tx, ty), self.k + 1
+        else:
+            self.xy = (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d)
+
+
+def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
+    from roplay.runtime.navigation import real_nav
+
+    sc = scenes()[name]
+    w = FakeWorld(speedup=speedup, start=sc.start, seed=seed)
+    w.obstacles = list(sc.boxes)
+    w.start()
+    walker = None
+    person = None
+    if sc.kind.startswith("follow"):
+        walker = Walker(w, sc.walk, sc.speed, DETECT_LAG)
+
+        def detect(pose):
+            # follow's frame is odometry (a Base): the world xy into it
+            from roplay.runtime.navigation.fake_vendor import ODOM_ORIGIN
+            from roplay.runtime.navigation.twin_hw import compose, inverse
+            xy = walker.seen()
+            q = compose(inverse(ODOM_ORIGIN), (xy[0], xy[1], 0.0))
+            return [(q[0], q[1])], []
+        person = real_nav.TrackerSource(detect)
+    if sc.kind == "follow_planned":
+        os.environ["ROPLAY_NAV_REPLAN"] = "1"
+    d, _, gate = fake_driver(world=w, person=person)
+    cancel = threading.Event()
+    clears: List[float] = []
+    gaps: List[float] = []
+    state = {"near_still": None, "done": False}
+    t0 = w.clock()
+
+    def monitor():
+        ev = threading.Event()
+        pending = list(sc.timeline)
+        while not state["done"]:
+            w.wait(ev, MON_DT)
+            t = w.clock() - t0
+            with w.lock:
+                while pending and t >= pending[0][0]:
+                    _, what, b = pending.pop(0)
+                    if what == "in":
+                        x, y, th = w.true
+                        a = FOOTPRINT[0] + 1.1 + b.hx
+                        b.x, b.y = x + a * math.cos(th), y + a * math.sin(th)
+                        w.obstacles.append(b)
+                    elif b in w.obstacles:
+                        w.obstacles.remove(b)
+                clears.append(footprint_clear(w))
+                spd = math.hypot(w.vx, w.vy)
+                ahead = w.ahead((1.0, 0.0))
+            if walker is not None:
+                walker.advance(t)
+                gaps.append(math.dist(walker.xy, w.true[:2]))
+            if state["near_still"] is None and spd < 0.02 and ahead < NEAR_M and t > 1.0:
+                state["near_still"] = t
+            if t > sc.secs:
+                cancel.set()
+    w.trace = []
+    th = threading.Thread(target=monitor, daemon=True)
+    th.start()
+    wall0 = time.perf_counter()
+    try:
+        if sc.kind == "path":
+            r = d.drive_path(sc.arg, cancel)
+        elif sc.kind == "around":
+            goal, blocker = sc.arg
+            r = d.go_around(goal, cancel, blocker=blocker)
+        else:
+            r = d.follow(cancel)
+    finally:
+        state["done"] = True
+        os.environ.pop("ROPLAY_NAV_REPLAN", None)
+    t_end = w.clock() - t0
+    trace = [row for row in w.trace if row[0] >= t0]
+    trace = [(row[0] - t0,) + tuple(row[1:]) for row in trace]
+    m = measure(trace, w, t_end, clears, state["near_still"], t_end)
+    p0, p1 = sc.start, w.true
+    if gaps:
+        m["min_gap_person"] = round(min(gaps[20:] or gaps), 3)  # (truth; after the first 2 s: the start's own gap)
+        m["end_gap_person"] = round(gaps[-1], 3)
+    m.update(scene=name, seed=seed, status=r.status, why=r.why[:120], t=round(t_end, 2),
+             progress=round(math.dist(p0[:2], p1[:2]) / max(t_end, 1e-6), 3), wall_s=round(time.perf_counter() - wall0, 1),
+             events=[e for e in r.events if "smooth" in e or "held" in e or "stall" in e][-6:])
+    d.close()
+    w.close()
+    return m
+
+
+KEYS = ("min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+        "jerk_rms", "verdict_s", "min_clear", "t", "progress")
+
+
+def summarise(rows: List[Dict]) -> Dict:
+    out = {}
+    for name in dict.fromkeys(r["scene"] for r in rows):
+        rs = [r for r in rows if r["scene"] == name]
+        s = {"status": [r["status"] for r in rs]}
+        for k in KEYS:
+            v = [r[k] for r in rs if r.get(k) is not None]
+            if v:
+                s[k] = round(float(min(v) if k in ("min_clear", "min_gap_person") else np.mean(v)), 3)
+        out[name] = s
+    return out
+
+
+def _star(j):
+    return run(*j)
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="")
+    ap.add_argument("--seeds", type=int, default=2)
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--scenes", default="")
+    a = ap.parse_args(argv)
+    names = [s for s in a.scenes.split(",") if s] or list(scenes())
+    jobs = [(n, s) for n in names for s in range(a.seeds)]
+    with ProcessPoolExecutor(max_workers=min(a.workers, 3)) as ex:
+        rows = list(ex.map(_star, jobs))
+    summ = summarise(rows)
+    smooth = os.environ.get("ROPLAY_NAV_SMOOTH", "1") != "0"
+    print(f"smooth={'on' if smooth else 'off'}")
+    for n, s in summ.items():
+        print(f"{n:15s} " + " ".join(f"{k}={s.get(k)}" for k in ("status",) + KEYS))
+    if a.out:
+        os.makedirs(os.path.dirname(a.out) or ".", exist_ok=True)
+        with open(a.out, "w") as f:
+            json.dump({"smooth": smooth, "summary": summ, "rows": rows}, f, indent=1)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
