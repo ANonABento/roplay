@@ -1,0 +1,20 @@
+# Find a thing in the room (NavTools.find: the object memory, looks with SAM 3's text head, drives to it). The brain
+# calls find(object) here; the scenario makes sure SAM 3 and the base are ready and says what this mode is.
+id: find
+session: social
+kind: social
+nav: true
+display: looking for something
+words: [find, look for, where is, search for]
+context: >-
+  You are looking for something in the room for the person. Use find with their words; tell them where it is.
+done_when: processes
+on_stop: back
+stash: drop
+posture: {name: drive, est_s: 1.5, note: "arms tucked for driving (drive_posture.py), est."}
+models:
+  - {name: sam3_eyes, device: gpu, mem_gb: 3.5, load_s: 20.0, keep_warm: true,
+     note: "the same SAM 3 as demo 1's eyes (nav_lane.py:156): kept warm across the switch"}
+processes: []
+allow: ["tool:find", "tool:go_to", "tool:come_back", "place:*"]
+switch_to: [demo1_tabletop, follow, go_to, ping_pong, social]

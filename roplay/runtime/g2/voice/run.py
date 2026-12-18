@@ -630,6 +630,13 @@ def _build_brain(args, prof, face, ending=None):
     (the arm, the eyes) are logged here; a failing one exits (SystemExit). `ending`: where the table
     job's close goes (None: the caller adds it -- warm.Sessions)."""
     table = None  # demo 1's table job (--brain tools, scenario cleanup)
+    if args.brain == "tools" and not getattr(args, "_switch_inner", False):
+        from roplay import switch
+
+        if switch.mode() != "off":  # $ROPLAY_SCENARIO_SWITCH=auto: the brain swaps scenarios by voice; =<id>: pinned
+            from roplay.switch.live import build_switching
+
+            return build_switching(args, prof, face, ending, _build_brain, _close_on_exit)
     if args.brain == "echo":
         respond = echo
     elif args.brain == "tools":

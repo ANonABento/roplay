@@ -1,0 +1,33 @@
+# Ping pong: the rally stack as ONE control process (scripts/play_rally_robot.py stages setup -> stance -> returns ->
+# rally, each its own subprocess: the robot's sense processes, plan pool and swing library live inside it, never on
+# the voice process's GIL). The brain keeps talking (the ping_pong scenario's job) while it plays; play_point /
+# play_rally are refused while the stack holds the right arm (one arm controller at a time, user 12-16).
+id: ping_pong
+session: ping_pong               # configs/scenarios/ping_pong.yaml: the job and prompt (roplay.rally.live.RallyLive)
+kind: rally
+display: playing ping pong
+words: [ping pong, table tennis, play a game, rally, let's play]
+context: >-
+  You are playing ping pong with the person now; your rally runs by itself. Keep replies to one short line. When they
+  want to stop, they say stop.
+done_when: processes
+on_stop: back
+stash: drop
+posture: {name: rally_stance, est_s: 4.0, note: "the stance (play_rally_robot.py stance_target): torso + arm ready, est."}
+models:
+  - {name: ball_eye, device: gpu, mem_gb: 0.4, load_s: 2.0, owner: process,
+     note: "stereo ball tracker net: 6.5 + 6.7 ms per pair on the 5090 (ping_pong_ball_eye.md:158); Thor est."}
+  - {name: plan_pool, device: cpu, cpu_cores: 1.0, load_s: 3.0, owner: process,
+     note: "rally.plan_pool.PlanPool, 3 procs; 0.5-1.7 cores (pp6_thor_cores.md:47)"}
+  - {name: swing_library, device: cpu, mem_gb: 0.3, load_s: 1.0, owner: process,
+     note: "rally.swing_lib.SwingLibrary built / loaded for the session's table"}
+  - {name: person_watch, device: cpu, cpu_cores: 1.0, load_s: 1.0, owner: process,
+     note: "rally.sense_procs WatchProc (~1 core) + TrackerProc (~0.6), pp6_thor_cores.md:47"}
+processes:
+  - name: rally
+    how: rally_stack
+    parts: [r_arm, head, torso]
+    stages: [setup, stance, returns, rally]
+    mode: dry                    # dry (timed stand-ins) | twin (each stage's --twin subprocess) | real (refused unless ROPLAY_SWITCH_RALLY_REAL=1)
+    dry_stage_s: {setup: 3.0, stance: 4.0, returns: 20.0, rally: 600.0}
+switch_to: [demo1_tabletop, follow, social]
