@@ -14,8 +14,11 @@ SWEEP_MARGIN) sweeps over the turn guard's roll-out (turn_guard.SWEEP_S, at leas
 the footprint now and the straight strip ahead (that one is the gaze's forward corridor, as before), must lie on floor
 with evidence, cell by cell (nav_gaze.CELL, odometry frame):
 
-- **seen lately** -- in a floor watch frame within nav_gaze.FRESH_S: anything low there is still in the floor watch's
-  memory, and the turn guard (which reads that memory) refuses the turn if the corner would meet it; or
+- **seen lately** -- in two frames the floor watch itself folded into its memory, the later within nav_gaze.FRESH_S
+  (`FloorFresh.fw_seen`): anything low there is in the memory, confirmed (seen twice), and the turn guard, which reads
+  that memory, refuses the turn if a corner would meet it. (Not the gaze thread's own marks: a frame the floor watch
+  never folded in -- it reads only the newest one, when the drive asks -- is in nobody's memory. So while a turn waits,
+  the driver asks the floor watch every tick: the glance's frames reach the memory); or
 - **seen clear** -- the floor watch's own levelled frame showed floor there and nothing in the band in or next to the
   cell, within SEEN_CLEAR_S, and nothing in the band seen there since (`FloorFresh.mark_clear`, fed by
   `FloorWatch.on_view`, once per trusted frame); or
@@ -30,9 +33,15 @@ at range; a box isn't hidden in one).
 the corridor's) and the gaze glances at the unseen cells (`GazeScheduler.request_sweep`: the head straight to them, at
 the yaw of their middle and the pitch that brings the nearest into view) -- the intent gaze's "glance where it will
 move" for a turn. The turn goes the tick the frames show the cells: it waits as long as the glance takes. Cells no head
-pose can see from here (beside or behind the base: the view's near edge is ~0.5 m out at the lowest pitch) can't be
-glanced at: the turn waits for them as for the others (`blind`), held by name; the follow's own ways out (back out
-along the trail, the planner's follow) are unchanged.
+pose can see from here (beside or behind the base: the view's near edge is ~0.5 m out at the lowest pitch, and the
+floor watch keeps only what lies ahead of base_link) can't be glanced at: the turn waits for them as for the others
+(`blind`), held by name; the follow's own ways out (back out along the trail, the planner's follow) are unchanged. A
+glance that hasn't given its cells evidence after LOOK_GIVEUP_S from about the same pose stops (they count as blind
+until the base moves).
+
+The bench (12-18, nav-lowbox) found the run-overs were the **rear** corners turning on the spot (`--one follow proc 4`:
+fp(-0.37, -0.33) and fp(-0.39, +0.31) at w 0.5): floor no head pose can see from there. So evidence for it can only
+come from earlier frames (when it lay ahead) or the base's own footprint -- hence seen clear and driven.
 
 Not covered here: the forward strip's blind zone (nav_gaze's BLIND, excused as before), reversing (the trail and the
 rear watch: backing.py), sideways (not driven under gaze).
@@ -56,6 +65,11 @@ SEEN_CLEAR_S = 20.0  # s a cell seen clear stays evidence (GUESS: a box doesn't 
 #                      floor there, someone putting a box down beside a following robot is the case not covered)
 DRIVEN_S = TRAIL_AGE_S  # s a cell the footprint covered stays evidence (backing.TRAIL_AGE_S, 60 s)
 GRID = 0.025  # m: the swept area's sample spacing (half a cell)
+MARGIN = 0.02  # m round the bare footprint the sweep is checked over (the odometry's error over a turn; the turn guard's
+#                0.05 is a tolerance for LiDAR points, not the floor the base covers)
+POSE_STEP = (0.02, 0.03)  # m, rad between kept poses (the driven test: a swept point under the footprint at one of them)
+DRIVEN_SHRINK = 0.005  # m the footprint is shrunk by for the driven test (its edge: the cell rule's quantisation)
+DRIVEN_NEAR = 1.3  # m: only kept poses this near the base now can have covered a point it sweeps
 SWEEP_N = 12  # instants over the roll-out (turn_guard's 8: the corners' chord between instants stays under a cell)
 REQ_KEEP_S = 0.3  # s a glance request stays live (the driver renews it every tick it still needs the look)
 OCC_KEEP_S = TRAIL_AGE_S  # s a cell seen with something in the band stays "not clear" (FloorFresh.occ)
@@ -66,7 +80,7 @@ OCC_KEEP_S = TRAIL_AGE_S  # s a cell seen with something in the band stays "not 
 # SEEN_CLEAR_S could never turn: the floor beside and behind it is in no head pose's view.
 START_R = math.hypot(max(FOOTPRINT[0], FOOTPRINT[1]), FOOTPRINT[2]) + 0.10  # m: the corners' circle + the margin + a cell
 NEW_LOOP_S = 1.0  # s without a tick: the next tick begins a new motion loop (its start pose)
-LOOK_GIVEUP_S = 1.5  # s a glance may be asked for the same cells from the same pose; then they count as blind (a frame
+LOOK_GIVEUP_S = 3.0  # s a glance may be asked for the same cells from the same pose; then they count as blind (a frame
 #                      edge the camera model puts in view by a hair, a person standing on them) until the base moves
 LOOK_MOVED = (0.05, 0.10)  # m, rad: the base moved / turned this much since the glance began: try again
 VIEW_MARGIN = (0.08, 0.06)  # rad off the view's side / bottom edge a cell must be to count as seeable (the camera model's
@@ -107,7 +121,7 @@ def _footprint_cells_inside(pose, cell: float, fp=FOOTPRINT) -> np.ndarray:
 
 
 def swept_points(v: float, w: float, fp=FOOTPRINT, margin: Optional[float] = None, horizon: Optional[float] = None,
-                 grid: float = GRID) -> np.ndarray:
+                 grid: float = GRID, min_angle: Optional[float] = None) -> np.ndarray:
     """Base-frame sample points (GRID apart) of the area the footprint grown by `margin` sweeps over the turn guard's
     roll-out of (v, w), less the bare footprint now and the straight strip ahead of it (the forward corridor's)."""
     from roplay.runtime.navigation import turn_guard as tg
@@ -117,7 +131,7 @@ def swept_points(v: float, w: float, fp=FOOTPRINT, margin: Optional[float] = Non
     if abs(w) < 1e-6:
         return np.zeros((0, 2))
     f, b, s = fp
-    T = max(horizon, tg.SWEEP_MIN_ANGLE / abs(w))
+    T = max(horizon, (tg.SWEEP_MIN_ANGLE if min_angle is None else min_angle) / abs(w))
     R = math.hypot(max(f, b) + margin, s + margin) + abs(v) * T + grid
     xs = np.arange(-R, R + 1e-9, grid)
     X, Y = np.meshgrid(xs, xs, indexing="ij")
@@ -152,6 +166,7 @@ class SeenSweep:
         self.start: Optional[Tuple[float, float]] = None  # the motion loop's start position (odom)
         self._last_tick = -math.inf
         self._look: Optional[Tuple[float, Tuple[float, float, float]]] = None  # (since, pose) of the glance asked for
+        self.poses = np.zeros((0, 4))  # (t, x, y, heading) the base stood at, POSE_STEP apart, DRIVEN_S back
 
     @property
     def cam(self):
@@ -172,11 +187,31 @@ class SeenSweep:
                     if to is None or t - to > OCC_KEEP_S:
                         self.driven[(i, j)] = max(self.driven.get((i, j), -math.inf), t)
         self._last_tick = t
+        if not len(self.poses) or math.dist(self.poses[-1, 1:3], pose[:2]) >= POSE_STEP[0] or \
+                abs(math.remainder(pose[2] - self.poses[-1, 3], 2 * math.pi)) >= POSE_STEP[1]:
+            self.poses = np.vstack([self.poses[self.poses[:, 0] >= t - DRIVEN_S] if len(self.poses) else self.poses,
+                                    [[t, pose[0], pose[1], pose[2]]]])[-4000:]
         for i, j in _footprint_cells_inside(pose, self.cell).tolist():
             self.driven[(i, j)] = t
         if t - self._pruned > 5.0:
             self.driven = {k: v for k, v in self.driven.items() if t - v <= DRIVEN_S}
             self._pruned = t
+
+    def _under_kept(self, wxy: np.ndarray, pose) -> np.ndarray:
+        """Which odom points lay under the footprint (shrunk DRIVEN_SHRINK) at one of the kept poses near the base."""
+        P = self.poses[np.hypot(self.poses[:, 1] - pose[0], self.poses[:, 2] - pose[1]) <= DRIVEN_NEAR]
+        out = np.zeros(len(wxy), bool)
+        if not len(P) or not len(wxy):
+            return out
+        f, b, s = (x - DRIVEN_SHRINK for x in FOOTPRINT)
+        for k in range(0, len(P), 256):  # (chunks: points x poses)
+            Q = P[k:k + 256]
+            dx = wxy[:, 0:1] - Q[None, :, 1]
+            dy = wxy[:, 1:2] - Q[None, :, 2]
+            cq, sq = np.cos(Q[None, :, 3]), np.sin(Q[None, :, 3])
+            bx, by = cq * dx + sq * dy, -sq * dx + cq * dy
+            out |= ((bx < f) & (bx > -b) & (np.abs(by) < s)).any(axis=1)
+        return out
 
     def evidence(self, t: float, key: Tuple[int, int]) -> bool:
         fr = self.fresh
@@ -195,26 +230,34 @@ class SeenSweep:
         if abs(w) < W_MIN:
             return SweepCheck(True)
         self.stats["checks"] += 1
-        pts = swept_points(v, w)
+        # (the turn guard's roll-out without its least angle: that one makes a slow trim look seconds ahead for LiDAR
+        # points; the floor only needs what the base covers before the next ticks can stop it, SWEEP_S)
+        pts = swept_points(v, w, margin=MARGIN, min_angle=0.0)
         if not len(pts):
             return SweepCheck(True)
         c, sn = math.cos(pose[2]), math.sin(pose[2])
         wx = pose[0] + c * pts[:, 0] - sn * pts[:, 1]
         wy = pose[1] + sn * pts[:, 0] + c * pts[:, 1]
-        cells = {tuple(k) for k in np.unique(np.floor(np.c_[wx, wy] / self.cell).astype(np.int64), axis=0).tolist()}
+        keys = np.floor(np.c_[wx, wy] / self.cell).astype(np.int64)
         memo: Dict[Tuple[int, int], bool] = {}
 
         def ev(k):
             if k not in memo:
                 memo[k] = self.evidence(t, k)
             return memo[k]
+        # a swept point has evidence when its cell has, or it lay under the footprint at a kept pose (exact: the cells
+        # on the edge of an earlier sweep are never wholly under the footprint, so a cell test alone would hold every
+        # second turn on the same spot)
+        need = np.array([not ev((int(i), int(j))) for i, j in keys.tolist()], bool)
+        if need.any() and len(self.poses):
+            idx = np.nonzero(need)[0]
+            need[idx[self._under_kept(np.c_[wx[idx], wy[idx]], pose)]] = False
+        cells = {tuple(k) for k in keys[need].tolist()}
         bad = set()
         for (i, j) in cells:
-            if ev((i, j)):
-                continue
             for di, dj in ((0, 0), (-1, 0), (0, -1), (-1, -1)):  # every 2 x 2 block this cell is in
                 blk = ((i + di, j + dj), (i + di + 1, j + dj), (i + di, j + dj + 1), (i + di + 1, j + dj + 1))
-                if not any(ev(k) for k in blk):
+                if all(k in cells or not ev(k) for k in blk):
                     bad.add((i, j))
                     break
         if not bad:

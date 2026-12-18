@@ -741,7 +741,7 @@ class RealNavDriver:
             return vx
         return min(vx, self.speed_cap(vx))
 
-    def _sweep_hold(self, vx: float, w: float) -> Optional[str]:
+    def _sweep_hold(self, vx: float, w: float, tick: int = 0) -> Optional[str]:
         """nav-lowbox (seen_sweep.py, ROPLAY_NAV_SEEN_SWEEP=1): None when the turn in (vx, w) sweeps only floor with
         evidence (seen lately, seen clear, driven); else the hold's name ("sweep": the gaze glances there now --
         "sweep blind": no head pose can see it from here) and the caller sends no turn. Every tick: the footprint's
@@ -757,14 +757,16 @@ class RealNavDriver:
 
         now = self.clock()
         ss.mark_driven(now, pose)
-        if abs(w) < W_MIN:
-            return None
         fl = getattr(self.guard, "floor", None) if self.guard is not None else None
-        if fl is not None:
+        if fl is not None and (abs(w) >= W_MIN or tick % WATCH_EVERY == 0):
+            # (the floor watch folds in the newest frame: a glance's frames reach its memory, and the floor the head
+            # sees while the base stands or turns is seen clear for a later turn -- at the watch's own 10 Hz)
             try:
                 fl.obstacles((1.0, 0.0), 0.0)
             except Exception:  # noqa: BLE001 -- no frame: the cells stay without evidence
                 pass
+        if abs(w) < W_MIN:
+            return None
         r = ss.check(now, pose, vx, w)
         if r.ok:
             return None
@@ -1541,9 +1543,12 @@ class RealNavDriver:
                     w_arc = ARC_K * vx if vx >= ARC_V_MIN else 0.0
                     if abs(w) > w_arc + 1e-9:
                         w, arced = math.copysign(w_arc, w), True
-                if (sw := self._sweep_hold(vx, w)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
+                sw = self._sweep_hold(vx, w, tick)  # (nav-lowbox: a turn only over floor seen / driven)
+                if sw is not None:
                     w, why_held = 0.0, why_held or sw
-                if not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
+                # (a turn held for floor no head pose can see from here is boxed in as the turn guard's: the same way
+                # out -- back out along the trail, from where the floor that was beside the base lies ahead)
+                if sw == "sweep blind" or not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
                     # boxed in: it must turn to face them (bearing past TURN_FIRST) and can't, for TURN_STUCK_S ->
                     # back out along the trail (12-17 run d: 234 ticks held 'turn' between the wall and the box)
@@ -1939,7 +1944,7 @@ class RealNavDriver:
                 vx = self._cap(min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT))
                 if sm and cmd.phase == "drive":
                     wz = wzf(vx, wz)
-                if (sw := self._sweep_hold(vx, wz)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
+                if (sw := self._sweep_hold(vx, wz, tick)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
                     wz, why_held = 0.0, why_held or sw
                 vy = vy if vx > 0 or (sq.plain and why_held == "hold gap") else 0.0  # (nav-doorway: held short of a
                 #   jamb, the centring may still step sideways -- Squeeze.vy checked the room that way)
@@ -2108,7 +2113,7 @@ class RealNavDriver:
                     w = 0.0
                 # nav-follow2: the follow's swept turn, every mode ("direct" had no turn guard); go_around keeps the
                 # core's own guard (with it the twin's around_box / doorway passed closer and one doorway seed gave up)
-                if (sw := self._sweep_hold(vx, w)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
+                if (sw := self._sweep_hold(vx, w, tick)) is not None:  # (nav-lowbox: a turn only over floor seen / driven)
                     w = 0.0
                     if why_held is None:
                         why_held = sw

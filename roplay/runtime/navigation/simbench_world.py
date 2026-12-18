@@ -649,6 +649,8 @@ class BenchHead:
                 if k == len(h) - 1:
                     return h[k][1], h[k][2]
                 (t0, y0, p0), (t1, y1, p1) = h[k], h[k + 1]
+                if not math.isfinite(t0):  # (before the first command: where it started)
+                    return y0, p0
                 f = (te - t0) / max(t1 - t0, 1e-9)
                 return y0 + f * (y1 - y0), p0 + f * (p1 - p0)
         return h[0][1], h[0][2]

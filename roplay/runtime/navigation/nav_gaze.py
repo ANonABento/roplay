@@ -148,7 +148,8 @@ FLAG_MEMORY_S = 20.0  # s  of the still base drew a glance every 3 s); remembere
 FLAG_REFRACT_S = 3.0  # s between two glances at the same kind of LiDAR / floor flag
 TURN_REFRACT_S = 2.0  # s between two looks into the path's turns
 SWEEP_REQ_KEEP_S = 0.3  # s a sweep glance request (seen_sweep) stays live without being renewed
-SWEEP_LOOK_MAX_S = 1.5  # s a sweep glance lasts at most (a person standing on the cells: the turn stays held by name)
+SWEEP_LOOK_MAX_S = 1.5  # s a sweep glance dwells at most (a person standing on the cells: the turn stays held by name)
+SWEEP_TRAVEL_MAX_S = 3.0  # s from its start a sweep glance lasts at most (the head's travel: ~2 s for 1.2 rad)
 COMMIT_S = 0.0  # s of motion one look's check should cover before the head goes back up
 EARLY_S = 0.0  # s before the checked floor runs out the next look starts (so it can be a short, shallow one)
 
@@ -682,7 +683,9 @@ class GazeScheduler:
             if arrived and self.dwell_from is None:
                 self.dwell_from = t
             done = self.dwell_from is not None and t - self.dwell_from >= DWELL_S
-            if (done and req is None) or t - self.since > SWEEP_LOOK_MAX_S:
+            over = (self.dwell_from is not None and t - self.dwell_from > SWEEP_LOOK_MAX_S) or \
+                t - self.since > SWEEP_TRAVEL_MAX_S
+            if (done and req is None) or over:
                 self.last_floor = t
                 self.mode, self.since, self.dwell_from, self.sweep_look = UP, t, None, False
                 self.sweep_req = None
