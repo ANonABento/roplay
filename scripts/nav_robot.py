@@ -229,18 +229,13 @@ class Rig:
         if getattr(self, "_frames", None) is None:
             from types import SimpleNamespace
 
-            from roplay.perception.eyes.scene import HeadFrames
-            from roplay.runtime.g2.head_feed import real_feed
+            from roplay.runtime.g2.head_feed import depth_feed
 
             g = self.g
-            cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
-            feed = real_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(), head_camera=lambda: cam))
-
-            def frames():
-                if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
-                    return None
-                return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
-            self._frames = frames
+            # 12-17: the depth stream alone (the watches read no colour: no JPEG decode, no colour stream received)
+            cam = g.Camera([g.CameraType.kHeadDepth])
+            self._frames = depth_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(),
+                                                      head_camera=lambda: cam))
         return self._frames
 
     def _attach_floor(self, d: real_nav.RealNavDriver) -> None:
@@ -666,7 +661,7 @@ def _person(rig: Rig, d: real_nav.RealNavDriver):
             a = 2.0 + 0.3 * s
             return [(start[0] + a * math.cos(start[2]), start[1] + a * math.sin(start[2]))], []
         return real_nav.TrackerSource(detect)
-    frames = rig.head_frames()
+    frames = rig.head_frames().new_only()  # (each frame once: the tracker has no age check, 12-17)
     return real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, rig.profile(), d.guard.watch.base_z))
 
 
@@ -1013,7 +1008,7 @@ def st_person_view(rig: Rig, L: Lines, out: Dict) -> None:
     if rig.fake:
         L.add("a head camera (robot only: the twin check is tests/test_nav_person_view.py)", False, True, False)
         return
-    frames, scans, prof = rig.head_frames(), real_nav.gdk_scans(rig.v), rig.profile()
+    frames, scans, prof = rig.head_frames().new_only(), real_nav.gdk_scans(rig.v), rig.profile()
     base_z = real_nav.base_link_z(prof)
     f = frames()
     if f is None:

@@ -182,6 +182,69 @@ class HeadFeed:
         return line
 
 
+class DepthFeed:
+    """The head depth alone, for the base's watches (floor watch, follow's tracker): `()` -> perception.eyes.scene
+    HeadFrames (colour None, one depth, the joints read with it) or None (nothing received yet).
+
+    12-17 (nav check over its watch budget on the Thor): HeadFeed.frames decoded the colour frame (a JPEG) and made a
+    float copy of the depth on every watch tick, for a watch that reads the depth only. This reads the newest depth
+    frame, decodes it only when its camera stamp is new (the joints too), and otherwise hands back the same HeadFrames
+    object: the floor watch keys its lift on that object and stamps it at the first read, so a camera that stops
+    sending still ages out (floor_watch.FRAME_MAX_AGE) exactly as before."""
+
+    def __init__(self, camera, k_depth, joints: Callable[[], Dict[str, float]], wait_ms: float = 0.0,
+                 lock: Optional[Any] = None):
+        self.cam, self.k_depth, self.joints, self.wait_ms = camera, k_depth, joints, float(wait_ms)
+        self.lock = lock if lock is not None else threading.Lock()
+        self._stamp: Optional[int] = None
+        self._out = None
+        self.decoded = 0  # new frames decoded (tests, stats)
+
+    def __call__(self):
+        from roplay.perception.eyes.scene import HeadFrames
+
+        with self.lock:
+            try:
+                im = self.cam.get_latest_image(self.k_depth, self.wait_ms)
+            except RuntimeError:  # nothing received yet (as HeadFeed._get)
+                im = None
+            if im is None:
+                return self._out
+            stamp = int(im.timestamp_ns)
+            if stamp == self._stamp:
+                return self._out
+            raw = decode_depth(im)
+            if raw is None:
+                return self._out
+            joints = dict(self.joints() or {})
+            self._stamp, self._out = stamp, HeadFrames(None, [raw], joints)
+            self.decoded += 1
+            return self._out
+
+    def new_only(self) -> Callable[[], Any]:
+        """A reader of this feed that gives each frame once and None until the next (HeadFeed.frames' own semantics:
+        follow's tracker, which has no age check of its own, never re-reads an old frame)."""
+        seen = {"f": None}
+
+        def read():
+            f = self()
+            if f is None or f is seen["f"]:
+                return None
+            seen["f"] = f
+            return f
+        return read
+
+
+def depth_feed(robot, cfg: Optional[Dict] = None) -> DepthFeed:
+    """The DepthFeed on a RealG2-like robot (its head Camera, its cam_lock if any; head.yaml's get_latest wait)."""
+    from roplay.social.head_owner import load_head_config
+
+    cfg = cfg or load_head_config()
+    g = robot.g2.g
+    return DepthFeed(robot.head_camera(), g.CameraType.kHeadDepth, gdk_joints(robot),
+                     float(cfg["feed"]["color_wait_ms"]), getattr(robot, "cam_lock", None))
+
+
 def gdk_joints(robot) -> Callable[[], Dict[str, float]]:
     """All joint positions from RealG2's GDK Robot handle (as RealG2.sees_in_hand reads them)."""
     return lambda: {n: s["position"] for n, s in robot.g2.joints(robot.robot).items()}
