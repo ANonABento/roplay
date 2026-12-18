@@ -2,6 +2,14 @@
 user 12-17 at robot 1: "look for the human, check the ground, look for the human, check the ground").
 
     ROPLAY_NAV_GAZE=1           # off by default until the robot stages G0-G3; replaces follow_head's yaw-only turn
+    ROPLAY_NAV_GAZE_POLICY=periodic   # the 12-17 schedule; default "intent" (12-18)
+
+**12-18: the intent policy (default).** The user: "glance, find the person, figure out what needs to be done, glance
+THERE, check, then move, glance up and track me" -- floor looks only at decision points (a start onto floor not
+checked, the checked strip about to run out under the motion, a path turn ahead, a low flag that isn't the person),
+none while the base stands; a start waits for its look (START_WAIT_MAX, then STALE_V). The behaviour, the state
+machine and the safety argument: docs/research/nav_gaze_intent.md. The rest of this doc describes the parts both
+policies share (and the 12-17 periodic one).
 
 Before this the head sat at the drive pitch (floor_watch.DRIVE_HEAD_PITCH, 0.3535 rad down) for every drive: the
 floor watch saw the floor 0.65-1.6 m ahead and a standing person only up to the chest (12-16: ~0.9 m at 2 m, robot 1's
@@ -90,12 +98,19 @@ FRESH_S = FLOOR_MEMORY_S - 0.5  # s: a cell seen this recently still has its obs
 ROW_FRAC = 1.0  # share of a row's cells that must be fresh: all (twin 12-17: at 0.8 the stale ones were the strip's
 #                 edges, and a box there was forgotten; a depth hole -- a black thing, glare -- slows the base, never hides)
 CURV_MAX = 2.0  # 1/m: the tightest arc the corridor follows (0.5 m radius; on-the-spot turns: the turn guard's)
+ARC_S = 0.7  # m along the way the corridor follows the arc (the stopping zone at the ceiling, 0.66 m)
 STRIP_HALF = FOOTPRINT[2] + SIDE_MARGIN  # m: the strip the footprint sweeps (watch.travel_to_contact)
 FRAME_LAG = 0.2  # s: a depth frame's age + the lift when the watch reads it (15 Hz + floor_watch.WORKER_PERIOD)
 STALE_V = 0.10  # m/s: the base's speed while the floor ahead isn't fresh (user 12-17: slow down, not stop)
 
 # --- the schedule -----------------------------------------------------------------------------------------------------
-DWELL_S = 0.35  # s held at the floor pose (>= 3 depth frames at 15 Hz, 2 watch confirms)
+DWELL_S = 0.15  # s held at the floor pose at least (2 depth frames at 15 Hz); it holds on until the corridor is fresh
+#                 (robot 12-18 gaze-live: 0.35 s every look + a full drop to the drive pitch = 53 % of the time down)
+DEEPEN_S = 0.3  # s after the dwell without a fresh corridor: the look goes on down to the drive pitch
+FLOOR_YAW_OFF = 0.35  # rad a floor look may stay turned toward the person off the way ahead (the strip's far part
+#                       stays in the 92 deg view; the corridor says if it was enough, else the next look is straight)
+AIM_LEAD_S = 0.3  # s ahead the head aims at the person's predicted place (a walker at 1.2 m crosses ~0.5 rad/s)
+PERSON_CLEAR = 0.6  # m round the followed person where low points are their legs, not something on the floor
 MARGIN_S = 0.3  # s of slack on the must-look time
 PERIOD_S = 3.5  # s: a floor look at least this often while moving (people check the ground every few steps)
 NEAR_PERIOD_S = 1.5  # s: ... when the LiDAR sees something low near the way
@@ -109,6 +124,25 @@ UP_YAW_TOL = 0.08  # rad: arrived (for the dwell)
 UP_MIN_S = 0.5  # s up between two floor looks at least (no head ping-pong; the speed cap is the backstop meanwhile)
 
 UP, FLOOR, FREE = "up", "floor", "free"
+
+# --- the intent policy (user 12-18: "glance, find the person, figure out what needs to be done, glance THERE, check,
+#     then move, glance up and track me"; docs/research/nav_gaze_intent.md) -------------------------------------------
+POLICY_ENV = "ROPLAY_NAV_GAZE_POLICY"  # "intent" (default) / "periodic" (the 12-17 schedule, for comparison)
+INTENT, PERIODIC = "intent", "periodic"
+START_V = 0.15  # m/s: the speed a start is checked for (a follow's first second; need_reach 0.56 m)
+START_WAIT_MAX = 2.5  # s a start waits for its floor look at most; then the base creeps at STALE_V (the user's
+#                       "slow down, not stop": a look that can't land -- a person standing on the strip -- never parks it)
+ANTICIPATE_V = 0.25  # m/s: the person walking away this fast...
+ANTICIPATE_GAP = 0.25  # m: ... within this of the follow's resume gap: the start look goes now, before the controller asks
+FLAG_REFRACT_S = 3.0  # s between two glances at the same kind of LiDAR / floor flag
+TURN_REFRACT_S = 2.0  # s between two looks into the path's turns
+COMMIT_S = 0.0  # s of motion one look's check should cover before the head goes back up
+EARLY_S = 0.0  # s before the checked floor runs out the next look starts (so it can be a short, shallow one)
+
+
+def policy(env=None) -> str:
+    e = os.environ if env is None else env
+    return PERIODIC if e.get(POLICY_ENV, "").strip().lower() == PERIODIC else INTENT
 
 
 def enabled(env=None) -> bool:
@@ -126,6 +160,11 @@ def floor_near(pitch: float, cam_z: float = CAM_Z) -> float:
     """Where the floor view starts straight ahead of base_link (m) at a head pitch (inf: no floor in view)."""
     low = cam_down(pitch) + CAM_HALF_V
     return CAM_FWD + cam_z / math.tan(low) if low > 1e-6 else math.inf
+
+
+def pitch_for_near(near: float, cam_z: float = CAM_Z) -> float:
+    """The highest head pitch whose floor view starts `near` m ahead of base_link (floor_near's inverse)."""
+    return math.atan2(cam_z, max(0.05, near - CAM_FWD)) - CAM_HALF_V - CAM_PITCH0
 
 
 def person_pitch(dist: float, cam_z: float = CAM_Z) -> float:
@@ -252,8 +291,8 @@ class FloorFresh:
         self.cell, self.blind, self.fresh_s = cell, blind, fresh_s
         self.seen: Dict[Tuple[int, int], float] = {}
         self._pruned = -math.inf
-        xs = np.arange(cell / 2, FLOOR_REACH, cell)
-        ys = np.arange(-FLOOR_SIDE + cell / 2, FLOOR_SIDE, cell)
+        xs = np.arange(cell / 4, FLOOR_REACH, cell / 2)  # (half-cell samples: every odom cell the region touches)
+        ys = np.arange(-FLOOR_SIDE + cell / 4, FLOOR_SIDE, cell / 2)
         X, Y = np.meshgrid(xs, ys, indexing="ij")
         self.region = np.c_[X.ravel(), Y.ravel()]  # base-frame cell centres of the floor watch's region (twin marks)
         self.rows = np.arange(blind, FLOOR_REACH - cell / 2 + 1e-9, cell)
@@ -306,14 +345,17 @@ class FloorFresh:
         for x in self.rows:
             if abs(k) < 1e-3:
                 bx, by, hh = x, 0.0, 0.0
-            else:
-                hh = k * x
-                bx, by = math.sin(hh) / k, (1.0 - math.cos(hh)) / k
+            else:  # the arc for ARC_S (the turn rate now says little about the path further on: twin 12-18, a
+                #    follow's swinging turn rate made the arc sweep out of the checked strip in half a second), then
+                #    straight on along its tangent
+                a = min(x, ARC_S)
+                hh = k * a
+                bx, by = math.sin(hh) / k + (x - a) * math.cos(hh), (1.0 - math.cos(hh)) / k + (x - a) * math.sin(hh)
             nbx, nby = -math.sin(hh), math.cos(hh)  # the arc's normal there, base frame
             ok = n = 0
             for y in self.lat:
                 px, py = bx + nbx * y, by + nby * y  # base frame
-                if px < self.blind or abs(py) > FLOOR_SIDE:
+                if px < self.blind or abs(py) > FLOOR_SIDE - self.cell:  # (a cell the region only grazes)
                     continue
                 n += 1
                 wx, wy = pose[0] + c0 * px - s0 * py, pose[1] + s0 * px + c0 * py
@@ -349,6 +391,7 @@ class GazeIn:
     v_want: float = 0.0  # m/s the controller asks for (before the caps): > 0 = about to move
     w: float = 0.0  # rad/s
     person: Optional[Tuple[float, float]] = None  # odom xy of the followed person (the track's estimate)
+    person_v: Optional[Tuple[float, float]] = None  # m/s, odom: the track's speed (the aim leads them)
     ahead: Optional[float] = None  # rad, relative to the base: the bearing the path takes TURN_LEAD_S ahead
     low: Optional[np.ndarray] = None  # base-frame xy of low LiDAR points (LOW_BAND)
     vmax: float = 0.3  # m/s: the ceiling the base may reach (the budget's speed when the cap isn't applied)
@@ -377,6 +420,8 @@ class GazeStats:
     turn_looks: int = 0
     forced: int = 0  # floor looks started by the must-look rule (not the periodic one)
     stale_ticks: int = 0  # ticks the speed cap was STALE_V while moving
+    floor_ticks: int = 0  # ticks in a floor look
+    deepened: int = 0  # floor looks that had to go on down to the drive pitch
     ticks: int = 0
     by_mode: Dict[str, int] = field(default_factory=dict)
 
@@ -385,7 +430,11 @@ class GazeScheduler:
     """Pure, stepped at the drive tick: GazeIn -> GazeOut (the head's commanded yaw / pitch, already smoothed)."""
 
     def __init__(self, floor: Optional[FloorFresh] = None, yaw: float = 0.0, pitch: float = PITCH_FLOOR,
-                 cam_z: float = CAM_Z, period_s: float = PERIOD_S):
+                 cam_z: float = CAM_Z, period_s: float = PERIOD_S, policy: str = INTENT):
+        self.policy = policy
+        self.last_flag = -math.inf
+        self.last_turn = -math.inf
+        self._hold_t: Optional[float] = None  # a start held for its floor look since
         self.floor = floor or FloorFresh()
         self.head = HeadMotion(yaw, pitch)
         self.cam_z, self.period_s = cam_z, period_s
@@ -397,6 +446,9 @@ class GazeScheduler:
         self.stats = GazeStats()
         self.last: Optional[GazeOut] = None
         self.curv = 0.0  # 1/m: the arc the base drives (w / v), the corridor's
+        self.deep = False  # this floor look goes to the drive pitch straight ahead
+        self.deep_next = True  # the next one does (the first look; after a look that came up short)
+        self.floor_pitch = PITCH_FLOOR
 
     # the targets
     def _ahead(self, g: GazeIn) -> float:
@@ -408,10 +460,31 @@ class GazeScheduler:
 
     def _up_target(self, g: GazeIn) -> Tuple[float, float]:
         if g.person is not None:
-            dx, dy = g.person[0] - g.pose[0], g.person[1] - g.pose[1]
+            px, py = g.person
+            if g.person_v is not None:  # lead them: where they'll be when the head gets there
+                sp = math.hypot(*g.person_v)
+                k = AIM_LEAD_S * min(1.0, 1.5 / sp) if sp > 1e-6 else 0.0
+                px, py = px + g.person_v[0] * k, py + g.person_v[1] * k
+            dx, dy = px - g.pose[0], py - g.pose[1]
             yaw = wrap(math.atan2(dy, dx) - g.pose[2])
             return max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), person_pitch(math.hypot(dx, dy), self.cam_z)
         return 0.7 * self._ahead(g), PITCH_AHEAD
+
+    def _lean(self, up: Tuple[float, float], ahead: float) -> float:
+        return ahead + max(-FLOOR_YAW_OFF, min(FLOOR_YAW_OFF, up[0] - ahead))
+
+    def _floor_target(self, g: GazeIn, reach: float, v: float, up: Tuple[float, float], ahead: float) -> Tuple[float, float]:
+        """Where a floor look goes: only as far down as the corridor's first stale row needs (the rows nearer are fresh
+        from earlier looks, the floor watch remembers them) less what the base covers while the head gets there, and
+        leaning toward the person; the drive pitch straight ahead when nothing is fresh or a look came up short."""
+        if self.deep_next or reach <= self.floor.blind + 1e-9:
+            return ahead, PITCH_FLOOR
+        lead = self.head.time_to(self._lean(up, ahead), PITCH_FLOOR) + DWELL_S
+        near = reach - v * lead - 0.10  # (0.1 m: the camera model's error; a short look deepens by itself)
+        if near <= self.floor.blind + 0.05:
+            return ahead, PITCH_FLOOR
+        p = max(up[1], min(PITCH_FLOOR, pitch_for_near(near, self.cam_z)))
+        return self._lean(up, ahead), p
 
     def room_s(self, t: float, g: GazeIn, reach: float) -> float:
         """Seconds until the fresh corridor no longer holds the stopping zone at the planning speed."""
@@ -420,38 +493,87 @@ class GazeScheduler:
             v = max(v, g.vmax)
         return (reach - need_reach(v)) / v
 
-    def speed_cap(self, t: float, pose: Pose, vmax: float, curv: Optional[float] = None) -> float:
+    def speed_cap(self, t: float, pose: Pose, vmax: float, curv: Optional[float] = None,
+                  v_now: Optional[float] = None) -> float:
+        """The fastest speed the floor's freshness allows now. Intent policy, starting from still (`v_now` under
+        MOVING_V) onto floor not checked: 0 -- the start waits for its look -- for START_WAIT_MAX at most, then
+        STALE_V. Moving onto floor gone stale: STALE_V (slow, never parked)."""
         reach = self.floor.corridor(t, pose, self.curv if curv is None else curv)
-        return cap_for(reach, vmax)
+        cap = cap_for(reach, vmax)
+        if self.policy != INTENT or v_now is None or v_now >= MOVING_V or cap > STALE_V + 1e-9:
+            self._hold_t = None
+            return cap
+        self._hold_t = t if self._hold_t is None else self._hold_t
+        return 0.0 if t - self._hold_t < START_WAIT_MAX else cap
 
     def _near_low(self, g: GazeIn) -> bool:
         if g.low is None or not len(g.low):
             return False
         p = np.asarray(g.low, float)
-        return bool(np.any((p[:, 0] > 0.0) & (p[:, 0] < FOOTPRINT[0] + NEAR_FLAG_M) & (np.abs(p[:, 1]) < STRIP_HALF + 0.3)))
+        near = (p[:, 0] > 0.0) & (p[:, 0] < FOOTPRINT[0] + NEAR_FLAG_M) & (np.abs(p[:, 1]) < STRIP_HALF + 0.3)
+        if g.person is not None and near.any():  # the person's own legs are not "something low on the floor"
+            c, s = math.cos(g.pose[2]), math.sin(g.pose[2])
+            dx, dy = g.person[0] - g.pose[0], g.person[1] - g.pose[1]
+            bx, by = c * dx + s * dy, -s * dx + c * dy
+            near &= np.hypot(p[:, 0] - bx, p[:, 1] - by) > PERSON_CLEAR
+        return bool(near.any())
+
+    def _about_to_move(self, g: GazeIn) -> bool:
+        """Intent: the person walks away and will soon be past the follow's resume gap -- the start look goes now."""
+        if g.person is None or g.person_v is None:
+            return False
+        from roplay.runtime.navigation.base_limits import PED_RESUME
+
+        dx, dy = g.person[0] - g.pose[0], g.person[1] - g.pose[1]
+        gap = math.hypot(dx, dy)
+        away = (dx * g.person_v[0] + dy * g.person_v[1]) / max(gap, 1e-6)
+        return away > ANTICIPATE_V and gap > PED_RESUME - ANTICIPATE_GAP
+
+    def _flag_bearing(self, g: GazeIn) -> Optional[float]:
+        """The bearing (base frame) of the nearest low flag near the way that isn't the person (None: none)."""
+        if not self._near_low(g):
+            return None
+        p = np.asarray(g.low, float)
+        k = int(np.argmin(np.hypot(p[:, 0], p[:, 1])))
+        return math.atan2(p[k, 1], p[k, 0])
 
     def step(self, t: float, dt: float, g: GazeIn) -> GazeOut:
         st = self.stats
         st.ticks += 1
-        moving = g.v > MOVING_V or g.v_want > MOVING_V
+        intend = g.v_want > MOVING_V or (self.policy == INTENT and g.v <= MOVING_V and self._about_to_move(g))
+        moving = g.v > MOVING_V or intend
         self.curv = g.w / max(g.v, 0.15) if moving else 0.0
         reach = self.floor.corridor(t, g.floor_pose or g.pose, self.curv)
         room = self.room_s(t, g, reach) if moving else math.inf
         up = self._up_target(g)
         ahead = self._ahead(g)
-        floor_t = (ahead, PITCH_FLOOR)
+        v_plan = g.vmax if not g.capped else max(g.v, g.v_want, MOVING_V)
+        floor_t = self._floor_target(g, reach, v_plan, up, ahead)
         why = ""
         if self.mode == FLOOR:
-            target = (ahead, PITCH_FLOOR)
-            arrived = self.head.at(*target)
+            if self.deep:
+                target = (ahead, PITCH_FLOOR)
+            else:  # the pitch planned at the look's start; the yaw keeps leaning toward the person
+                target = (self._lean(up, ahead), self.floor_pitch)
+            # there once the pitch is (the yaw keeps following the person: it may never "arrive")
+            arrived = abs(self.head.pitch.p - target[1]) <= 0.03 and abs(self.head.pitch.v) < 0.1 and \
+                abs(self.head.yaw.p - target[0]) <= FLOOR_YAW_OFF
             if arrived and self.dwell_from is None:
                 self.dwell_from = t
             done = self.dwell_from is not None and t - self.dwell_from >= DWELL_S
-            good = reach >= need_reach(g.vmax if not g.capped else max(g.v, g.v_want, MOVING_V)) + 0.2
-            if done:
+            # done when the check covers the next COMMIT_S of motion (or all the floor watch can see): one look
+            # commits the base for seconds, not for the next tick (twin 12-18: looks ended at need + 0.2 m and the
+            # next came 1.3 s later)
+            good = reach >= min(FLOOR_REACH - 0.1, need_reach(v_plan) + v_plan * COMMIT_S)
+            if done and (good or not moving):
                 self.last_floor = t
-            if (done and (good or not moving)) or t - self.since > FLOOR_MAX_S:
                 self.mode, self.since, self.dwell_from = UP, t, None
+            elif done and not self.deep and t - self.dwell_from >= DWELL_S + DEEPEN_S:
+                self.deep, self.dwell_from = True, None  # not enough from here: down to the drive pitch, straight
+                st.deepened += 1
+            elif t - self.since > FLOOR_MAX_S:
+                self.mode, self.since, self.dwell_from = UP, t, None
+                self.deep_next = True  # (the next look goes straight down)
             why = "dwell" if self.dwell_from is not None else "to floor"
         if self.mode in (UP, FREE):
             if not moving:
@@ -462,19 +584,36 @@ class GazeScheduler:
                 if was_free:
                     self.mode, self.since = UP, t
                 lead = self.head.time_to(*floor_t) + DWELL_S + MARGIN_S
-                period = NEAR_PERIOD_S if self._near_low(g) else self.period_s
-                must = room <= lead
-                due = t - self.last_floor >= period or t - self.last_floor >= FRESH_S - lead
-                # a turn the path makes ahead (not the follow's own turning toward the person: its floor goes stale
-                # along the new heading by itself, and the must rule looks then)
-                turn = g.ahead is not None and abs(ahead) >= TURN_LOOK and t - self.last_floor >= 0.8
-                rested = was_free or t - self.since >= UP_MIN_S  # (the speed cap covers this half second)
+                if self.policy == INTENT:
+                    # looks only at decision points: a start onto floor not checked, the checked floor about to run
+                    # out under the motion, a turn the path makes ahead, a low thing flagged near the way
+                    if g.v <= MOVING_V:
+                        must = reach < need_reach(max(START_V, min(g.v_want, g.vmax))) + 0.1
+                    else:
+                        must = room <= lead + EARLY_S
+                    flag = self._flag_bearing(g) if t - self.last_flag >= FLAG_REFRACT_S else None
+                    due = flag is not None
+                    if due:
+                        self.last_flag = t
+                    turn = g.ahead is not None and abs(ahead) >= TURN_LOOK and t - self.last_turn >= TURN_REFRACT_S
+                    if turn:
+                        self.last_turn = t
+                else:
+                    period = NEAR_PERIOD_S if self._near_low(g) else self.period_s
+                    must = room <= lead
+                    due = t - self.last_floor >= period or t - self.last_floor >= FRESH_S - lead
+                    # a turn the path makes ahead (not the follow's own turning toward the person: its floor goes
+                    # stale along the new heading by itself, and the must rule looks then)
+                    turn = g.ahead is not None and abs(ahead) >= TURN_LOOK and t - self.last_floor >= 0.8
+                rested = was_free or must or t - self.since >= UP_MIN_S  # (the speed cap covers this half second)
                 if (must or due or turn) and rested:
                     self.mode, self.since, self.dwell_from = FLOOR, t, None
+                    self.deep, self.deep_next = self.deep_next or turn, False
+                    self.floor_pitch = floor_t[1]
                     st.floor_looks += 1
                     st.forced += must and not due
                     st.turn_looks += turn and not (must or due)
-                    why = "must" if must else "period" if due else "turn"
+                    why = "must" if must else ("flag" if self.policy == INTENT else "period") if due else "turn"
                     target = floor_t
                 else:
                     target = up
@@ -485,6 +624,8 @@ class GazeScheduler:
         yaw, pitch = self.head.step(target[0], target[1], dt)
         st.by_mode[self.mode] = st.by_mode.get(self.mode, 0) + 1
         lead = self.head.time_to(*floor_t) + DWELL_S + MARGIN_S
+        if self.mode == FLOOR:
+            st.floor_ticks += 1
         self.last = GazeOut(yaw, pitch, self.mode, target, reach, room, why, t - self.last_floor, self._near_low(g), lead)
         return self.last
 
@@ -572,6 +713,7 @@ class GazeHead:
         self.pretend_v = 0.0  # m/s: gaze-live -- the floor's clock runs as if the base cruised along its heading
         self.twin_floor = False  # no floor watch (the fake): floor cells from the twin camera model at the head's pose
         self._virt = 0.0  # m the pretended cruise has gone
+        self.floor_pose: Optional[Pose] = None  # where the floor was last judged (gaze-live: the shadow cruise)
         self._last_now: Optional[float] = None
         self.extra: Callable[[], Dict] = lambda: {}  # more per-tick log fields (the stage: person seen / source)
 
@@ -581,7 +723,7 @@ class GazeHead:
         p = self._pose()
         if s is None or p is None:
             return vx
-        return min(vx, s.speed_cap(self.clock(), p, self.d.lim.vx))
+        return min(vx, s.speed_cap(self.clock(), p, self.d.lim.vx, v_now=float(getattr(self.d, "v_now", 0.0))))
 
     def _pose(self) -> Optional[Pose]:
         try:
@@ -605,7 +747,7 @@ class GazeHead:
         q = [float(x) for x in self.read()]
         self.roll = q[1]
         if self.sched is None:
-            self.sched = GazeScheduler(self.fresh, yaw=q[0], pitch=q[2])
+            self.sched = GazeScheduler(self.fresh, yaw=q[0], pitch=q[2], policy=policy())
         else:
             self.sched.head.reset(q[0], q[2])
         self.active = True
@@ -632,11 +774,13 @@ class GazeHead:
 
     def _inputs(self, pose: Pose) -> GazeIn:
         d = self.d
-        person = None
+        person = person_v = None
         src = getattr(d, "person", None)
         tr = getattr(getattr(src, "tracker", None), "track", None)
         if getattr(d, "job_kind", None) == "follow" and tr is not None:
             person = tr.predict(self.clock() - getattr(d, "job_t0", 0.0)) if hasattr(tr, "predict") else (tr.x, tr.y)
+            if hasattr(tr, "vx"):
+                person_v = (float(tr.vx), float(tr.vy))
         ahead = None
         path, mp = getattr(d, "path_now", None), None
         if path:
@@ -661,7 +805,7 @@ class GazeHead:
             w = wrap(pose[2] - self._prev[1][2]) / (now - self._prev[0])
             w = 0.5 * w + 0.5 * self._w
         self._prev, self._w = (now, pose), w
-        return GazeIn(pose, v, v_want=getattr(d, "v_want", v), w=w, person=person, ahead=ahead, low=low,
+        return GazeIn(pose, v, v_want=getattr(d, "v_want", v), w=w, person=person, person_v=person_v, ahead=ahead, low=low,
                       vmax=d.lim.vx, capped=getattr(d, "mode", None) == "smart")
 
     def tick(self) -> Optional[GazeOut]:
@@ -675,11 +819,12 @@ class GazeHead:
         # must not slow the head, which would make a floor look late)
         step_dt = self.dt if self._last_now is None else min(0.25, max(1e-3, now - self._last_now))
         fpose = pose
-        if self.pretend_v > 0.0:  # gaze-live: the floor judged where a cruise along the heading would have got to
+        if self.pretend_v > 0.0 or self._virt > 0.0:  # gaze-live: the floor judged where the pretended drive got to
             if self._last_now is not None:
                 self._virt += self.pretend_v * max(0.0, now - self._last_now)
             fpose = (pose[0] + self._virt * math.cos(pose[2]), pose[1] + self._virt * math.sin(pose[2]), pose[2])
         self._last_now = now
+        self.floor_pose = fpose
         self._feed_floor(now, fpose)
         gin = self._inputs(pose)
         gin.floor_pose = fpose
@@ -748,6 +893,7 @@ class GazeHead:
         c = sorted(self.call_ms)
         st = self.sched.stats if self.sched else GazeStats()
         return {"sent": self.sent, "skipped": self.skipped, "floor_looks": st.floor_looks, "turn_looks": st.turn_looks,
+                "floor_ticks": st.floor_ticks, "deepened": st.deepened,
                 "forced": st.forced, "stale_ticks": st.stale_ticks, "by_mode": st.by_mode,
                 "call_ms_p50": round(c[len(c) // 2], 3) if c else None, "call_ms_max": round(c[-1], 3) if c else None}
 

@@ -47,7 +47,7 @@ from roplay.runtime.navigation.replan_twin import (DETECT_SIGMA, LIDAR_EVERY, Pe
 from roplay.runtime.navigation.twin_drive import DT, KinematicBase
 from roplay.runtime.navigation.watch import STOP_MARGIN, ObstacleWatch, stopping_distance, travel_to_contact
 
-MODES = ("fixed", "yaw", "gaze", "gaze_nolidar")
+MODES = ("fixed", "yaw", "gaze_periodic", "gaze")  # gaze: the intent policy (12-18); gaze_periodic: the 12-17 schedule
 H = 3.5  # m: the room's half size
 LIDAR_TORSO_RANGE = (0.5, 5.0)  # m: the Mid-360s' torso clumps (person_tracker.lidar_people)
 CROUCH = (1.60, 0.12)  # camera height (m), extra pitch down (rad): robot 1's lower stance (12-16 person-view)
@@ -203,9 +203,13 @@ def run_follow(mode: str, seed: int, boxes: Optional[str] = "side") -> Dict:
     cam = Cam()
     floor = FloorEmu(world, cam)
     slew = HeadSlew(vel=FOLLOW_HEAD_VEL)
-    sched = ng.GazeScheduler(yaw=0.0, pitch=DRIVE_HEAD_PITCH) if mode.startswith("gaze") else None
+    sched = _sched(mode)
     hl = HeadLog()
     yaw, pitch = 0.0, DRIVE_HEAD_PITCH
+    states: Dict[str, int] = {}
+    hold_gaps: List[float] = []
+    starts: List[float] = []  # s from the person starting to walk (after standing >= 1 s) to the base rolling
+    p_prev, p_still_since, p_start_t = person.xy, 0.0, None
     # (the first tick one DT after the enrolment, as on the robot: follow.PersonTrack.update at the enrolment's own t
     # divides by its 1 ms floor and the track runs away -- replan_twin starts at t = 0 and has it)
     t, k = DT, 0
@@ -230,7 +234,7 @@ def run_follow(mode: str, seed: int, boxes: Optional[str] = "side") -> Dict:
         if d_ok:
             last_head = t
             seen = (person.xy[0] + rng.normal(0, DETECT_SIGMA), person.xy[1] + rng.normal(0, DETECT_SIGMA))
-        elif mode == "gaze" and t - last_head <= 2.0 and _lidar_torso(world, base.pose, person.xy):
+        elif mode.startswith("gaze") and t - last_head <= 2.0 and _lidar_torso(world, base.pose, person.xy):
             seen = (person.xy[0] + rng.normal(0, 0.02), person.xy[1] + rng.normal(0, 0.02))
         cmd = ctl.step(t, DT, base.pose, seen)
         vx, w = cmd.v, cmd.w
@@ -243,8 +247,20 @@ def run_follow(mode: str, seed: int, boxes: Optional[str] = "side") -> Dict:
                 vx = min(vx, lim.v_for_room(hit.distance - STOP_MARGIN))
         vx = max(-lim.vx, min(vx, lim.vx))
         if sched is not None and vx > 0:
-            vx = min(vx, sched.speed_cap(t, base.pose, lim.vx))
+            vx = min(vx, sched.speed_cap(t, base.pose, lim.vx, v_now=base.v))
         ctl.v = vx
+        states[cmd.state] = states.get(cmd.state, 0) + 1
+        walking = math.dist(person.xy, p_prev) > 1e-4
+        if walking:
+            if t - p_still_since >= 1.0 and p_start_t is None:
+                p_start_t = t
+            p_still_since = t
+        elif cmd.state == "holding" and t - p_still_since > 2.0:
+            hold_gaps.append(math.dist(base.pose[:2], person.xy))
+        p_prev = person.xy
+        if p_start_t is not None and base.v > 0.05:
+            starts.append(t - p_start_t)
+            p_start_t = None
         if mode == "fixed":
             yaw, pitch = 0.0, DRIVE_HEAD_PITCH
         elif mode == "yaw":
@@ -252,7 +268,8 @@ def run_follow(mode: str, seed: int, boxes: Optional[str] = "side") -> Dict:
         else:
             tr = ctl.track
             pxy = tr.predict(t) if tr is not None else None
-            out = sched.step(t, DT, ng.GazeIn(base.pose, base.v, v_want=v_want, w=base.w, person=pxy, vmax=lim.vx,
+            pv = (tr.vx, tr.vy) if tr is not None else None
+            out = sched.step(t, DT, ng.GazeIn(base.pose, base.v, v_want=v_want, w=base.w, person=pxy, person_v=pv, vmax=lim.vx,
                                               low=fl))
             yaw, pitch = out.yaw, out.pitch
         hl.add(yaw, pitch)
@@ -285,12 +302,21 @@ def run_follow(mode: str, seed: int, boxes: Optional[str] = "side") -> Dict:
            "detectable_pct": round(100.0 * det / max(ticks, 1), 1), "face_pct": round(100.0 * face / max(ticks, 1), 1),
            "floor_miss_ticks": miss_ticks, "contacts": contacts, "lows": len(world.low),
            "mean_speed": round(v_sum / max(moving_ticks, 1), 3), "travelled": round(base.travelled, 1),
-           "head": hl.stats()}
+           "head": hl.stats(), "states": {k: round(v / max(ticks, 1), 3) for k, v in states.items()},
+           "hold_gap": round(float(np.median(hold_gaps)), 2) if hold_gaps else None,
+           "start_s": [round(x, 2) for x in starts]}
     if sched is not None:
         st = sched.stats
         out["gaze"] = {"floor_looks": st.floor_looks, "turn_looks": st.turn_looks, "forced": st.forced,
-                       "stale_ticks": st.stale_ticks, "by_mode": st.by_mode}
+                       "stale_ticks": st.stale_ticks, "by_mode": st.by_mode,
+                       "floor_share": round(st.floor_ticks / max(st.ticks, 1), 3)}
     return out
+
+
+def _sched(mode: str):
+    if not mode.startswith("gaze"):
+        return None
+    return ng.GazeScheduler(yaw=0.0, pitch=DRIVE_HEAD_PITCH, policy=ng.PERIODIC if mode == "gaze_periodic" else ng.INTENT)
 
 
 # --- go_to round a corner, a low box after it -------------------------------------------------------------------------
@@ -318,7 +344,7 @@ def run_turn(mode: str, seed: int) -> Dict:
     fwd = ObstacleWatch(None, 0.0, tether=False)
     cam = Cam()
     floor = FloorEmu(world, cam)
-    sched = ng.GazeScheduler(yaw=0.0, pitch=DRIVE_HEAD_PITCH) if mode.startswith("gaze") else None
+    sched = _sched(mode)
     hl = HeadLog()
     yaw, pitch = 0.0, DRIVE_HEAD_PITCH
     t, k, lid = 0.0, 0, np.zeros((0, 2))
@@ -353,8 +379,8 @@ def run_turn(mode: str, seed: int) -> Dict:
             held = None
         vx = min(vx, lim.vx, base.v + lim.accel * DT)
         if sched is not None and vx > 0:
-            vx = min(vx, sched.speed_cap(t, base.pose, lim.vx))
-        if mode == "gaze" or mode == "gaze_nolidar":
+            vx = min(vx, sched.speed_cap(t, base.pose, lim.vx, v_now=base.v))
+        if mode.startswith("gaze"):
             ahead = ng.path_bearing(path, base.pose, max(1.0, base.v * ng.TURN_LEAD_S + 0.6))
             out = sched.step(t, DT, ng.GazeIn(base.pose, base.v, v_want=v_want, w=base.w, ahead=ahead, vmax=lim.vx, low=fl))
             yaw, pitch = out.yaw, out.pitch
@@ -442,10 +468,20 @@ def summarise(rows: List[Dict]) -> Dict:
             "head_jerk_p99": max([x for x in (head_max(f + tb, "yaw", "jerk_p99"), head_max(f + tb, "pitch", "jerk_p99"))
                                   if x is not None] or [0.0]),
         }
+        def share(rs, k):
+            return mean([r["states"].get(k, 0.0) * 100.0 for r in rs])
+        out[m]["following_pct"] = share(f, "following")
+        out[m]["holding_pct"] = share(f, "holding")
+        out[m]["searching_pct"] = share(f, "searching")
+        out[m]["hold_gap_m"] = mean([r["hold_gap"] for r in f])
+        st_ = sorted(x for r in f for x in r["start_s"])
+        out[m]["start_s_median"] = round(st_[len(st_) // 2], 2) if st_ else None
+        out[m]["start_s_p90"] = round(st_[int(0.9 * (len(st_) - 1))], 2) if st_ else None
         g = [r.get("gaze") for r in f if r.get("gaze")]
         if g:
             out[m]["floor_looks_per_run"] = mean([x["floor_looks"] for x in g])
             out[m]["stale_s_per_run"] = mean([x["stale_ticks"] * DT for x in g])
+            out[m]["head_down_pct"] = mean([x["floor_share"] * 100.0 for x in g])
     return out
 
 
