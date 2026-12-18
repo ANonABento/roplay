@@ -81,6 +81,41 @@ def speck_filter(xy: np.ndarray, cell: float = FLOOR_CELL, min_pts: int = FLOOR_
     return xy[counts[inv] >= min_pts]
 
 
+TILT_FIX = True  # nav-follow2: heights measured from the floor the frame itself shows (floor_plane), not z = 0
+TILT_BIN = 0.10  # m bins along x for the floor's level
+TILT_Q = 0.20  # each bin's floor level: this low quantile of its heights (a box over part of a bin doesn't lift it)
+TILT_MIN_PTS = 20  # points a bin needs
+TILT_MAX_SLOPE = 0.10  # m per m: the most the floor may seem to tilt (head pitch calibration error ~5 deg at most)
+TILT_MAX_OFF = 0.03  # m: the most the floor's level at the robot may seem off
+
+
+def floor_plane(p: np.ndarray) -> np.ndarray:
+    """The floor's apparent height under each point (base frame x, y, z) as the frame shows it: a line along x through
+    each TILT_BIN's TILT_Q height quantile, robustly (Theil-Sen: the median of pairwise slopes, so a curb -- a step --
+    doesn't tilt it), the slope and offset bounded (TILT_MAX_SLOPE, TILT_MAX_OFF). nav-follow2, 12-18 run 140957: with the
+    head pitched to look at the person the floor read 0.02-0.09 m high at 1.0-1.6 m out (0.06-0.09 m per m: the head
+    camera's pitch calibration), over the 0.05 m band -> remembered into the blind zone as low obstacles: a phantom
+    0.4-0.7 m 'ahead' on 150 ticks in an empty room, the taper / hold / a detour while the person stood straight ahead.
+    A real thing still has to stand FLOOR_BAND over the floor the frame shows next to it."""
+    if not len(p):
+        return np.zeros(0)
+    x, z = p[:, 0], p[:, 2]
+    near = z < 0.20  # floor candidates (the band's top is higher; a person / box is mostly above this)
+    xs, zs = [], []
+    for a in np.arange(0.0, float(x.max()) + TILT_BIN, TILT_BIN):
+        m = near & (x >= a) & (x < a + TILT_BIN)
+        if np.count_nonzero(m) >= TILT_MIN_PTS:
+            xs.append(a + TILT_BIN / 2)
+            zs.append(float(np.quantile(z[m], TILT_Q)))
+    if len(xs) < 3:
+        return np.zeros(len(p))
+    xs_, zs_ = np.array(xs), np.array(zs)
+    i, j = np.triu_indices(len(xs_), 1)
+    b = float(np.clip(np.median((zs_[j] - zs_[i]) / (xs_[j] - xs_[i])), -TILT_MAX_SLOPE, TILT_MAX_SLOPE))
+    a0 = float(np.clip(np.median(zs_ - b * xs_), -TILT_MAX_OFF, TILT_MAX_OFF))
+    return a0 + b * x
+
+
 def floor_split(points: np.ndarray, band: Tuple[float, float] = FLOOR_BAND, reach: float = FLOOR_REACH,
                 side: float = FLOOR_SIDE) -> Tuple[np.ndarray, float]:
     """(obstacle xy in the band ahead, speck-filtered; where the camera's view of the floor starts ahead (m, inf: no
@@ -90,7 +125,7 @@ def floor_split(points: np.ndarray, band: Tuple[float, float] = FLOOR_BAND, reac
         return np.zeros((0, 2)), math.inf
     ahead = (p[:, 0] > 0.0) & (p[:, 0] < reach) & (np.abs(p[:, 1]) < side)
     p = p[ahead]
-    h = p[:, 2]
+    h = p[:, 2] - floor_plane(p) if TILT_FIX else p[:, 2]
     obs = speck_filter(p[(h > band[0]) & (h < band[1]), :2])
     floor = p[(h <= FLOOR_LEVEL) & (np.abs(p[:, 1]) < FOOTPRINT[2])]
     near = float(np.quantile(floor[:, 0], NEAR_Q)) if len(floor) else math.inf
