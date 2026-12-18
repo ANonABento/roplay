@@ -1552,7 +1552,15 @@ class RealNavDriver:
                     # (nav-giveway2, ROPLAY_GIVEWAY_SEEN=1: the room is the floor behind with seen_sweep's evidence --
                     # seen lately, seen clear, driven, the start circle -- and nothing beyond it; else the driven trail
                     # + its one off-trail step)
-                    room_b = rev_ev.reverse_room(now, p) if seen_rev else self.trail.room(now, p)
+                    if seen_rev:
+                        # (less what the reverse in flight still covers before a lower command reaches the wheels:
+                        # reverse_speed assumes the base answers at once -- the bench, latency 0.15 s, overran its
+                        # evidence by ~1 cm at 0.15 m/s without this)
+                        from roplay.runtime.navigation.smooth import LAT_CMD
+
+                        room_b = max(0.0, rev_ev.reverse_room(now, p) - max(0.0, -self.v_now) * (LAT_CMD + TWIST_DT))
+                    else:
+                        room_b = self.trail.room(now, p)
                     rh = rear.check((-1.0, 0.0), -vx, room_b)
                     if rh.stop:
                         vx, why_held = 0.0, "rear"
