@@ -20,7 +20,7 @@ import argparse
 import json
 import math
 import time
-from typing import Dict, List, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
@@ -85,7 +85,9 @@ def _scene(seed: int):
     return scene(v, seed)
 
 
-def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
+def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True, pitch: Optional[float] = None) -> Dict:
+    """`pitch`: the head's (None: the social gaze, greeting.GAZE_PITCH; floor_watch.DRIVE_HEAD_PITCH: the robot's
+    drive posture, where the view cuts a standing person off at their chest or lower)."""
     import mujoco
 
     from roplay.perception.eyes.sweep import HEAD_YAW, twin_grab
@@ -109,7 +111,7 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
         cr.add("cross", CROSS_AT, twin_walker.walk_frames([(cross_x, CROSS_Y), (cross_x, -ROOM[1] / 2 + 0.5)],
                                                           CROSS_SPEED), twin_walker.FPS)
         people.append(TwinPerson(cr, prefix="crosser_"))
-    start = {**look_pose(), HEAD_PITCH: GAZE_PITCH, HEAD_YAW: 0.0}
+    start = {**look_pose(), HEAD_PITCH: GAZE_PITCH if pitch is None else pitch, HEAD_YAW: 0.0}
     r = SimRobot(scene=_scene(seed), start_joints=start, sensor_noise=True, scene_extras=[p.add_to for p in people])
     from roplay.runtime.navigation.real_nav import TrackerSource
 
@@ -134,10 +136,13 @@ def run(seed: int = 0, seconds: float = DURATION_S, cross: bool = True) -> Dict:
         r._scans.clear()
         f = twin_grab(r, "n6")
         pose = r.base_pose()
-        seen = people_seen(head_points(f)[0], (), pose, camera_floor_xy(f))
-        bodies = []
+        bodies, lid = [], []
         for name in r.profile.lidars:
-            bodies += lidar_people(scan_to_base(r.lidar_scan(name), r.profile), r.base_z, pose)
+            b = scan_to_base(r.lidar_scan(name), r.profile)
+            bodies += lidar_people(b, r.base_z, pose)
+            lid.append(b)
+        pts, uv = head_points(f)  # (as real_nav.head_lidar_detect: the LiDAR judges a body the view cuts off)
+        seen = people_seen(pts, (), pose, camera_floor_xy(f), uv=uv, lidar=np.concatenate(lid) + [0.0, 0.0, r.base_z])
         truth = twin_walker.hip_xy(user.at(t))
         row = {"t": round(t, 2), "truth": truth, "people": len(seen), "lidar_bodies": len(bodies)}
         outs = {}
@@ -206,8 +211,9 @@ def main(argv=None) -> int:
     ap.add_argument("--seconds", type=float, default=DURATION_S)
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--out", default="")
+    ap.add_argument("--pitch", type=float, default=None, help="head pitch (rad; default: the social gaze)")
     a = ap.parse_args(argv)
-    res = [run(int(s), a.seconds) for s in a.seeds.split(",")]
+    res = [run(int(s), a.seconds, pitch=a.pitch) for s in a.seeds.split(",")]
     for r in res:
         print(f"seed {r['seed']}: {r['seconds']:.0f} s twin in {r['wall_s']:.0f} s wall; crossing {r['cross_side']} at "
               f"x {r['cross_x']:.2f} m")

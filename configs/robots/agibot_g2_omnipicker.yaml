@@ -99,6 +99,11 @@ speed_caps:
   # 1.5 rad/s) with link points under this limit: the flag is the operator's explicit, loud, per-process choice.
   # Raised 1.0 -> 1.5 BY THE USER on 12-14 for ping pong (twin returns at 1.0: 19 %, at 1.5: 51 % of gentle feeds).
   operator_link_speed_m_s: 1.5
+  # Ping pong's top joint speed on the real arm in the operator-only session. SET BY THE USER on 12-17 ("arm can go
+  # higher"): 2.0 = the fastest passing stop test above (0.168 s) = the code's hard ceiling; anything higher needs a
+  # new stop test. Only the rally robot path reads it (roplay.rally.robot_play.speed_refusal, RealG2.use_rally_top,
+  # asked per process by scripts/play_rally_robot.py --cap); every other program keeps the transit class (1.5)
+  rally_top_rad_s: 2.0
 
 # The vendor gesture envelope (12-12): the robot maker's own motion limits. Operator-mode gestures are timed and
 # checked under it (roplay.factory.gesture.speeds, class `envelope`: each joint at most its own speed and
@@ -404,3 +409,4 @@ rally:
   serve_timeout_s: 10.0
   drift_check_pos_m: 0.02             # v4: head depth at ~2 m can't see 5 mm; ArUco would
   drift_check_angle_deg: 1.0
+  drift_check_side_m: 0.06            # pp9 (check_held): slide along the end line; 2x the ~3 cm worst repeat on a still robot (12-17)

@@ -20,7 +20,7 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 import numpy as np
 
@@ -29,7 +29,7 @@ from roplay.rally.ekf import BallEKF
 from roplay.rally.feedforward import derivs
 from roplay.rally.routine import Rally
 from roplay.rally.schemas import RallyPhase, RallyReceipt
-from roplay.rally.swing import FAST_MARGIN, Limits, Segment, SwingPlan, body_need, plan_swing
+from roplay.rally.swing import FAST_MARGIN, SWING_EDGE_M, Limits, Segment, SwingPlan, body_need, plan_swing
 from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
 from roplay.robot.speed_cap import current_cap, current_link_limit, robot_link_step
@@ -44,6 +44,33 @@ PLAN_LATENCY_S = 0.05  # the swing starts no sooner than this after the frame it
 # charges this budget instead of its (machine-dependent) wall time
 PLAN_VSIG = 0.8  # ... and the track's velocity sigma (m/s) under this: what 3 frames give at 30 Hz. A
 # frame count alone plans on noise at a faster camera (3 frames at 120 Hz: 25 ms of track, ~2 m/s off)
+SPEED_MIN_UPDATES = 4  # sightings since the track (re)started before its speed counts for the fast-ball rule ...
+SPEED_AGREE = 3  # ... and the speed read is the lowest of its last this many settled estimates. 12-17 (pp9): the twin's
+# gentle 5.5 m/s hand feeds were refused 3-5 in 20 as 'ball too fast' at 18-30 m/s -- the EKF's velocity sigma passes
+# PLAN_VSIG right after a (re)start from two close frames (the reversal restart's sigma comes from the stereo noise
+# alone), so one bad pair set the running peak; a real fast ball keeps its speed over several sightings
+
+
+class SettledSpeed:
+    """The ball's speed for the fast-ball rule, from settled EKF estimates only (SPEED_*): feed(ekf) each frame, then
+    .peak (the running max of the settled speed; 0 until settled)."""
+
+    def __init__(self):
+        self.peak = 0.0
+        self._recent: List[float] = []
+        self._n = 0
+
+    def feed(self, ekf) -> float:
+        if ekf.n_updates < self._n:  # the track restarted (a new ball, a reversal): its old speeds say nothing
+            self._recent = []
+        self._n = ekf.n_updates
+        if ekf.n_updates >= SPEED_MIN_UPDATES and ekf.vel_sigma() <= PLAN_VSIG:
+            self._recent = (self._recent + [float(np.linalg.norm(ekf.x[3:]))])[-SPEED_AGREE:]
+            if len(self._recent) >= SPEED_AGREE:
+                self.peak = max(self.peak, float(np.median(self._recent)))
+        return self.peak
+
+
 LAG_S = 0.07  # command -> motion at swing speed: the twin's arm trails its commands by ~70 ms
 # (measured: 7 ticks on joints 2 and 4). The robot's is unmeasured: a Robot-day item.
 
@@ -492,7 +519,7 @@ def _correct(rally: Rally, lim: Limits, plan: SwingPlan, off, ekf, now: float):
         dt, t, prev, prev_v = 0.01, now, None, None
         while t <= plan.t_end:
             q = {j: plan.at(t, rally.names)[j] + new.at(t)[j] for j in rally.names}
-            if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN).ok:
+            if position_violations(rally.kin.profile, q) or not rally.gate.pose(q, FAST_MARGIN, edge=SWING_EDGE_M).ok:
                 return "gate / limits"
             if body and rally.body_gap(q) < need:  # the swing's own body rule (swing.SWING_BODY_GAP)
                 return "robot body"
@@ -621,6 +648,7 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
         glide = Segment(t0, t0 + max(0.15, lim.min_time(dist)), [dict(drive.des), dict(back_to)])
     hold = dict(back_to if back_to is not None else drive.des)
     last_seen, peak, contact, robot_bounce, prev_vz = None, 0.0, False, False, None
+    speed = SettledSpeed()
     shifted = False
     early_tried = early = False  # swing reading: an early plan was tried / the plan came from it
     split_tried = False  # run 6: the split step was tried for this ball
@@ -732,8 +760,8 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
                 return ("timeout" if first else "human_missed"), "no ball came", q, peak
             continue
         x, v = ekf.x[:3], ekf.x[3:]
-        if ekf.vel_sigma() <= PLAN_VSIG:  # the speed check reads a settled track, not a 2-frame guess
-            peak = max(peak, float(np.linalg.norm(v)))
+        if fresh:  # the speed check reads a settled track, not a 2-frame guess (SettledSpeed)
+            peak = max(peak, speed.feed(ekf))
         split = getattr(rally, "split_step", None)  # run 6 (twin, opt-in: roplay.rally.split_step)
         if split is not None and plan is None and not split_tried and fresh and not contact and v[0] < -0.5 \
                 and ekf.n_updates >= 1:

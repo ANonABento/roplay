@@ -62,6 +62,10 @@ class PersonPoint:
     stamp_s: float
     pos_table_m: np.ndarray
     name: str = "hand"
+    # the clump it is the nearest point of, as a sphere holding all of it (the person watch: its bounding box's centre
+    # and half diagonal); None / inf = unknown (never explained by a tracked ball: roplay.rally.head_depth.ball_explains)
+    centre_table_m: Optional[np.ndarray] = None
+    radius_m: float = float("inf")
 
 
 @dataclass(frozen=True)

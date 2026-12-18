@@ -61,6 +61,23 @@ def _robot():
     return _Robot.get()
 
 
+def finger_play() -> Dict[str, float]:
+    """{gripper driver joint: rad} how far a gripper reading may be off and still be the fingers (the self filter
+    places them at reading +- this, PLAY_SAMPLES poses, instead of sweeping the whole range: SWEEP poses; 12-16 replay:
+    ~2 ms of a ~8 ms Mac head depth update was the sweep). One self-filter voxel (RES) of finger travel each way: a
+    finger moves half the width change, |m_per_unit| / 2 m per rad (profile), so play = RES / (|m_per_unit| / 2) --
+    0.133 rad (1 cm per finger) on the OmniPicker. Readings off by more read the fingers' edge as a clump: a false
+    person (a stop, never a missed person), seen in the empty capture and the self_filter_registration line."""
+    if not hasattr(finger_play, "v"):
+        from roplay.embodiment.profile import ParallelGripperSpec
+        from roplay.perception.eyes.self_filter import RES
+
+        finger_play.v = {e.joint: RES / (abs(e.m_per_unit) / 2.0)  # type: ignore[attr-defined]
+                         for e in _robot().P.end_effectors.values()
+                         if isinstance(e, ParallelGripperSpec) and e.m_per_unit}
+    return finger_play.v  # type: ignore[attr-defined]
+
+
 def head_depth_points(depth_u16: np.ndarray, joints: Dict[str, float], stride: int = 2,
                       mask: Optional[np.ndarray] = None, border: bool = False):
     """(N, 3) points in base_link from a head depth frame (mm), optionally only where `mask` is False.
@@ -259,6 +276,97 @@ def table_from_depth(pts_base: np.ndarray, at_border: Optional[np.ndarray] = Non
                     f"net {'moved it ' + format(net_shift * 100, '+.1f') + ' cm' if net_shift else 'not used'}")
 
 
+# the 13 neighbour offsets of a voxel that come after it in raster order (the other 13 are their negatives)
+_HALF26 = np.array([o for o in np.ndindex(3, 3, 3) if (np.array(o) - 1).tolist() > [0, 0, 0]], np.int64) - 1
+
+
+def voxel_components(p: np.ndarray, voxel: float) -> Tuple[np.ndarray, int]:
+    """(each point's component label 1..k, k): 26-connected components of the occupied voxels -- the same labels,
+    numbered the same (raster order of each component's first voxel), as ndimage.label on the dense occupancy grid,
+    but over the occupied voxels only (12-16: the dense label over a ~3 m radius grid was ~2.3 ms of a ~8 ms Mac
+    update, the largest single cost; this is ~0.3 ms)."""
+    return cell_components(np.floor(p / voxel).astype(np.int64))
+
+
+def cell_components(ijk: np.ndarray) -> Tuple[np.ndarray, int]:
+    """voxel_components on integer cells (N, 3): each row's component label 1..k (raster order), and k. The GPU watch
+    (roplay.rally.watch_gpu) hands its unique occupied cells here."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+
+    ijk = np.asarray(ijk, np.int64)
+    ijk = ijk - ijk.min(0)
+    dims = ijk.max(0) + 1
+    key = (ijk[:, 0] * dims[1] + ijk[:, 1]) * dims[2] + ijk[:, 2]  # C order of the dense grid: raster order
+    occ, inv = np.unique(key, return_inverse=True)
+    cell = np.stack([occ // (dims[1] * dims[2]), (occ // dims[2]) % dims[1], occ % dims[2]], 1)
+    rows, cols = [], []
+    for o in _HALF26:
+        q = cell + o
+        ok = np.all((q >= 0) & (q < dims), axis=1)
+        nk = (q[ok, 0] * dims[1] + q[ok, 1]) * dims[2] + q[ok, 2]
+        pos = np.minimum(np.searchsorted(occ, nk), len(occ) - 1)
+        hit = occ[pos] == nk
+        rows.append(np.flatnonzero(ok)[hit])
+        cols.append(pos[hit])
+    r, c = np.concatenate(rows), np.concatenate(cols)
+    n = len(occ)
+    k, lab = connected_components(coo_matrix((np.ones(len(r), np.int8), (r, c)), shape=(n, n)), directed=False)
+    return lab[inv.ravel()] + 1, int(k)
+
+
+# --- the ball is not a person ------------------------------------------------------------------------------------
+# 12-17 robot (data/robot/pp_1215/20261217_145152_watchrec_nopaddle_balls): balls tossed at the arm were head depth
+# clumps of 25-119 points and 8.3-13.8 cm (motion blur + depth edges smear the 4 cm ball to 7-11 cm across the view),
+# past both size rules above; no size rule separates them from a person's hand at the edge of the view (the 12-15
+# approach run: 18-35 cm2, 8-13 cm across). The stereo tracker knows where the ball is: a clump that fits wholly in the
+# tracked ball's zone at its stamp is the ball. A hand next to or holding the ball makes a bigger clump (kept); an
+# untracked ball still stops the arm.
+BALL_R_M = 0.02  # ITTF ball: 40 mm
+BALL_MATCH_S = 0.07  # the tracker's observations bracketing a clump must be this close in time (two 30 Hz frames)
+BALL_LOOK_S = 0.6  # tracked balls this recent are looked at (a clump's age is under its source's keep_s <= 0.35 s)
+BALL_TAIL = 64  # the tracker history's last entries read per check (~1 s of pairs at 60 Hz)
+
+
+def _smear_s(source: str) -> float:
+    """How long one frame of `source` integrates a moving ball: a LiDAR scan's span, a depth frame's period."""
+    from roplay.rally import watch_timing as wt
+
+    t = wt.SOURCE_TIMING.get(source)
+    if t is None:
+        return max(v.span_s or v.period_max_s for v in wt.SOURCE_TIMING.values())
+    return t.span_s or t.period_max_s
+
+
+def ball_explains(q: PersonPoint, source: str, balls) -> bool:
+    """True if all of clump q (its sphere: centre_table_m, radius_m) lies in the zone of a tracked ball at q's stamp:
+    the ball's position there (linear between the two observations around it, each within BALL_MATCH_S), grown by the
+    ball's radius, the tracker's 3-sigma and how far the ball moves during one frame of the source (its smear)."""
+    if q.centre_table_m is None or not np.isfinite(q.radius_m) or not balls:
+        return False
+    t = q.stamp_s
+    before = [b for b in balls if b[0] <= t]
+    after = [b for b in balls if b[0] > t]
+    a = before[-1] if before else None
+    b = after[0] if after else None
+    if a is not None and b is not None and b[0] - a[0] <= 2 * BALL_MATCH_S:
+        f = (t - a[0]) / (b[0] - a[0])
+        pos, v, sig = a[1] + f * (b[1] - a[1]), (b[1] - a[1]) / (b[0] - a[0]), max(a[2], b[2])
+    else:
+        near = [x for x in (a, b) if x is not None and abs(x[0] - t) <= BALL_MATCH_S]
+        if not near:
+            return False
+        x = min(near, key=lambda x: abs(x[0] - t))
+        i = [k for k in range(len(balls)) if balls[k] is x][0]
+        y = balls[i - 1] if i > 0 else (balls[i + 1] if i + 1 < len(balls) else None)
+        if y is None or y[0] == x[0] or abs(y[0] - x[0]) > 2 * BALL_MATCH_S:
+            return False  # one lone observation: no speed, no zone
+        v = (x[1] - y[1]) / (x[0] - y[0])
+        pos, sig = x[1] + v * (t - x[0]), max(x[2], y[2])
+    zone = BALL_R_M + sig + float(np.linalg.norm(v)) * _smear_s(source)
+    return float(np.linalg.norm(np.asarray(q.centre_table_m) - pos)) + q.radius_m <= zone
+
+
 class PersonWatch:
     """3D person points (rally.persons) from any depth source in base_link: the head depth camera
     (`update`) and the chassis LiDARs (`update_points`, source "lidar_front" / "lidar_rear": they see
@@ -272,7 +380,7 @@ class PersonWatch:
 
     def __init__(self, shoulder_table: np.ndarray, table: TableFrame, keep_s=None,
                  robot_mask: bool = True, blade_box=(0.155, 0.155, 0.012), handle_box=(0.030, 0.100, 0.024),
-                 sources=("head_depth",), person_speed_m_s: Optional[float] = None):
+                 sources=("head_depth",), person_speed_m_s: Optional[float] = None, gpu: bool = True):
         from roplay.rally import watch_timing as wt
 
         self.shoulder = np.asarray(shoulder_table, float)
@@ -289,6 +397,10 @@ class PersonWatch:
         self.latest: Dict[str, Tuple[float, List[PersonPoint]]] = {k: (-math.inf, []) for k in sources}
         self.proc_ms: List[float] = []
         self.scene_mask = None
+        self.gpu = gpu  # False: always the numpy path (else roplay.rally.watch_gpu decides: ROPLAY_WATCH_GPU)
+        # the ball tracker's observations: () -> [(stamp, BallObservation or None)] (StereoTracker / TrackerProc `.seen`);
+        # a clump wholly inside a tracked ball's zone is the ball, not a person (ball_explains). None: no ball rule
+        self.ball_source = None
 
     def _in_paddle(self, p: np.ndarray, pos: np.ndarray, R: Optional[np.ndarray]) -> np.ndarray:
         if R is None:  # no orientation: the sphere the whole paddle fits in (blade + handle: 26 cm)
@@ -314,7 +426,21 @@ class PersonWatch:
                  ) -> Tuple[np.ndarray, np.ndarray]:
         """(table frame, base_link) points near the shoulder that aren't robot, paddle, table, net, floor or (use_scene)
         the learned empty scene. joints_window: joint readings across the frame's capture (a LiDAR scan): the robot
-        and the paddle are dropped where they were at any of them (watch_timing rule 3)."""
+        and the paddle are dropped where they were at any of them (watch_timing rule 3). On the GPU when there is one
+        (roplay.rally.watch_gpu: the same points kept)."""
+        eng = self._engine()
+        if eng is not None:
+            try:
+                return eng.residual(self, source, pb, joints, blade_table, blade_R, use_scene, joints_window)
+            except Exception as e:  # noqa: BLE001 -- the numpy path below gives the same answer
+                self._gpu_failed(e)
+        return self.residual_np(source, pb, joints, blade_table, blade_R, use_scene, joints_window)
+
+    def residual_np(self, source: Optional[str], pb: np.ndarray, joints: Dict[str, float],
+                    blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                    use_scene: bool = True, joints_window: Optional[List[Dict[str, float]]] = None
+                    ) -> Tuple[np.ndarray, np.ndarray]:
+        """residual on the CPU (numpy): the reference the GPU path is held to."""
         p = pb @ self.table.R.T + self.table.t  # table frame
         near = np.linalg.norm(p - self.shoulder, axis=1) < WATCH_RADIUS
         p, pb = p[near], pb[near]
@@ -333,10 +459,11 @@ class PersonWatch:
         if self.use_mask and len(pb):  # the robot itself (its model at these joints: demo-1 self-filter); last,
             R = _robot()                # on what's left (it's most of the time)
             fl = pb + [0, 0, R.base_z]
-            rob = R.self_filter.mask(fl, joints)
-            for q in joints_window or ():
-                if q is not joints and (~rob).any():
-                    rob[~rob] = R.self_filter.mask(fl[~rob], q)
+            play = finger_play()  # read grippers: their reading +- play; unread: swept (self_filter.configs)
+            rob = R.self_filter.mask(fl, joints, play)
+            for q in R.self_filter.thin(joints_window or (), joints):  # readings that moved the robot
+                if (~rob).any():
+                    rob[~rob] = R.self_filter.mask(fl[~rob], q, play)
             p, pb = p[~rob], pb[~rob]
         return p, pb
 
@@ -345,12 +472,7 @@ class PersonWatch:
         """Clumps (VOXEL cells, 26-connected) of table-frame points bigger than a ball: each one's nearest point."""
         if len(p) < min_points:
             return []
-        ijk = np.floor(p / VOXEL).astype(int)
-        ijk -= ijk.min(0)
-        g = np.zeros(ijk.max(0) + 1, np.int32)
-        np.add.at(g, tuple(ijk.T), 1)
-        lab, k = ndimage.label(g > 0, structure=np.ones((3, 3, 3)))
-        pl = lab[tuple(ijk.T)]
+        pl, k = voxel_components(p, VOXEL)
         out = []
         for c in range(1, k + 1):
             sel = pl == c
@@ -360,7 +482,8 @@ class PersonWatch:
             if float(np.linalg.norm(np.ptp(q, axis=0))) < min_extent:  # ball-sized (a ball is 4 cm)
                 continue
             i = int(np.argmin(np.linalg.norm(q - self.shoulder, axis=1)))
-            out.append(PersonPoint(stamp, q[i].copy(), "body"))
+            lo, hi = q.min(0), q.max(0)
+            out.append(PersonPoint(stamp, q[i].copy(), "body", (lo + hi) / 2, 0.5 * float(np.linalg.norm(hi - lo))))
         return out
 
     def find_points(self, pb: np.ndarray, joints: Dict[str, float], blade_table: Optional[np.ndarray] = None,
@@ -369,13 +492,58 @@ class PersonWatch:
                     joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
         """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net, floor or (with a
         source) its learned empty scene."""
-        p, _ = self.residual(source, pb, joints, blade_table, blade_R, joints_window=joints_window)
+        p, _ = self.residual_np(source, pb, joints, blade_table, blade_R, joints_window=joints_window)
         return self.clumps(p, stamp, min_points, min_extent)
+
+    def _engine(self):
+        """The GPU engine (roplay.rally.watch_gpu), or None: the numpy path (no CUDA, ROPLAY_WATCH_GPU=0, or after a
+        GPU error in this process)."""
+        if not self.gpu:
+            return None
+        from roplay.rally import watch_gpu
+
+        return watch_gpu.engine()
+
+    def _gpu_failed(self, e: BaseException) -> None:
+        from roplay.rally import watch_gpu
+
+        watch_gpu.disable(f"{type(e).__name__}: {e}")
+
+    @property
+    def backend(self) -> str:
+        eng = self._engine()
+        return "numpy" if eng is None else f"torch-{eng.dev.type}"
+
+    def warm(self) -> str:
+        """Build what the first frame would (the self filter, the GPU engine, its tables and kernels) before the stage
+        starts: a frame of nothing through each of this watch's sources. Returns the backend."""
+        _robot().self_filter
+        eng = self._engine()
+        if eng is not None:
+            for src in self.latest:  # one pixel / one point: the kernels and tables, not a real frame's size
+                data = np.full((1, 1), 1000, np.uint16) if src == "head_depth" else np.zeros((1, 3))  # 1 m / origin
+                try:
+                    eng.find_source(self, src, data, {})
+                except Exception as e:  # noqa: BLE001
+                    self._gpu_failed(e)
+                    break
+        return self.backend
 
     def find_source(self, source: str, data: np.ndarray, joints: Dict[str, float],
                     blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
                     stamp: float = 0.0, joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
-        """One frame of any source -> its clumps (no state changed)."""
+        """One frame of any source -> its clumps (no state changed). On the GPU when there is one (watch_gpu)."""
+        eng = self._engine()
+        if eng is not None:
+            try:
+                return eng.find_source(self, source, data, joints, blade_table, blade_R, stamp, joints_window)
+            except Exception as e:  # noqa: BLE001 -- the numpy path below gives the same answer
+                self._gpu_failed(e)
+        return self.find_source_np(source, data, joints, blade_table, blade_R, stamp, joints_window)
+
+    def find_source_np(self, source: str, data: np.ndarray, joints: Dict[str, float],
+                       blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
+                       stamp: float = 0.0, joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
         lidar = source != "head_depth"
         return self.find_points(self.frame_points(source, data, joints), joints, blade_table, stamp, blade_R,
                                 min_points=8 if lidar else CLUMP_MIN,
@@ -406,6 +574,18 @@ class PersonWatch:
         self.proc_ms.append((time.perf_counter() - t0) * 1e3)
         return pts
 
+    def _balls(self, now: float):
+        """The tracked balls of the last BALL_LOOK_S: [(stamp, position, 3-sigma m)], by stamp."""
+        out = []
+        seen = self.ball_source()
+        for stamp, obs in reversed(seen[-BALL_TAIL:]):
+            if now - stamp > BALL_LOOK_S:
+                break
+            if obs is not None:
+                sig = float(np.sqrt(max(0.0, np.max(np.linalg.eigvalsh(np.asarray(obs.cov_m2, float))))))
+                out.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float), 3.0 * sig))
+        return sorted(out, key=lambda b: b[0])
+
     def points(self, now: float) -> List[PersonPoint]:
         out = []
         for src, (stamp, pts) in self.latest.items():
@@ -413,7 +593,10 @@ class PersonWatch:
             if age > self.keep[src]:
                 return [PersonPoint(now, self.shoulder.copy(), f"no {src}")]
             pull = self.person_speed * max(0.0, age)  # watch_timing rule 2: where they may have walked since
+            balls = self._balls(now) if self.ball_source is not None else []
             for q in pts:
+                if balls and ball_explains(q, src, balls):  # all of the clump is where a tracked ball was
+                    continue
                 v = q.pos_table_m - self.shoulder
                 d = float(np.linalg.norm(v))
                 out.append(q if pull <= 0 or d <= 0 else

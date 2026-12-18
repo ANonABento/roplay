@@ -114,18 +114,28 @@ class HeadPoseRecord:
 class GdkSensors:
     """Read-only robot senses: joints, head depth (mm), head colour (JPEG), LiDAR (base_link points)."""
 
-    def __init__(self, g, gdk_robot, now: Callable[[], float], lidar: bool = True):
+    def __init__(self, g, gdk_robot, now: Callable[[], float], lidar: bool = True, camera: bool = True,
+                 grippers: bool = False):
+        """camera / lidar: open the head camera / the LiDARs (a watch process opens only its own source's);
+        grippers: joints() also carries each parallel gripper's driver joint, read from the GDK's end state (the self
+        filter then places the fingers where they are instead of sweeping them; `gripper_joints`)."""
         self.g, self.robot = g, gdk_robot
         self.D, self.C = g.CameraType.kHeadDepth, g.CameraType.kHeadColor
-        self.cam = g.Camera([self.D, self.C])
+        self.cam = g.Camera([self.D, self.C]) if camera else None
         self.lid = g.Lidar() if lidar else None
         self.ltypes = {"lidar_front": g.LidarType.kLidarFront, "lidar_rear": g.LidarType.kLidarBack}
         self.clock = StampClock(now)
+        self.grippers = gripper_joints(_robot().P) if grippers else {}
 
     def joints(self) -> Dict[str, float]:
-        return {s["name"]: float(s["position"]) for s in self.robot.get_joint_states()["states"]}
+        js = {s["name"]: float(s["position"]) for s in self.robot.get_joint_states()["states"]}
+        if self.grippers:
+            js.update(read_grippers(self.robot, self.grippers))
+        return js
 
     def head_depth(self) -> Optional[Tuple[float, np.ndarray]]:
+        if self.cam is None:
+            return None
         try:
             im = self.cam.get_latest_image(self.D, 0.0)
         except RuntimeError:
@@ -161,6 +171,38 @@ class GdkSensors:
         return self.clock(pc.timestamp_ns), xyz @ T[:3, :3].T + T[:3, 3]
 
 
+def gripper_joints(profile) -> Dict[str, str]:
+    """{GDK end-state key: the model's driver joint} for each parallel gripper (real_g2.end_effector_state's mapping:
+    the tool's side names the end state; its reading is in driver joint units, linkage included -- sim.mirror)."""
+    from roplay.embodiment.profile import ParallelGripperSpec
+
+    return {f"{n.split('_')[0]}_end_state": e.joint for n, e in profile.end_effectors.items()
+            if isinstance(e, ParallelGripperSpec)}
+
+
+def read_grippers(gdk_robot, keys: Dict[str, str]) -> Dict[str, float]:
+    """The grippers' driver joint readings; a gripper whose reading fails, carries an error or names another joint is
+    left out (the self filter then sweeps its range: the old, slower, still-correct way)."""
+    out: Dict[str, float] = {}
+    try:
+        st = gdk_robot.get_end_state()
+    except Exception:  # noqa: BLE001 -- no reading: the sweep
+        return out
+    for key, joint in keys.items():
+        try:
+            e = st[key]
+            names = list(e.get("names") or [])
+            if names and names[0] != joint:
+                continue
+            s0 = e["end_states"][0]
+            if s0.get("err_code"):
+                continue
+            out[joint] = float(s0["position"])
+        except (KeyError, IndexError, TypeError, ValueError):
+            continue
+    return out
+
+
 class TwinSensors:
     """The same interface on the twin: head depth and LiDAR rendered from the ping-pong scene at the
     twin's true table (`truth`), the robot's joints from the twin. For rehearsing the robot-day scripts."""
@@ -173,6 +215,9 @@ class TwinSensors:
         self._names = names
         self.r = HeadDepthRenderer(twin.table, self.joints(), seed=seed)
         self.person_xy: Optional[Tuple[float, float]] = None  # a test puts the stand-in somewhere
+        # 12-17 (pp9): {joint: rad} the head depth is rendered this far off the joints read (a head kinematic / mount
+        # error the model doesn't know): fits from different head poses then disagree, as on robot 1
+        self.head_bias: Dict[str, float] = {}
 
     def joints(self) -> Dict[str, float]:
         return dict(zip(self._names, self.twin.robot.joint_positions(self._names)))
@@ -182,7 +227,9 @@ class TwinSensors:
 
     def head_depth(self):
         p, R = self._paddle()
-        self.r.set_view(self.twin.table, self.joints())  # 12-13: the head may have moved (the setup's looks)
+        j = self.joints()
+        j = {k: v + self.head_bias.get(k, 0.0) for k, v in j.items()}
+        self.r.set_view(self.twin.table, j)  # 12-13: the head may have moved (the setup's looks)
         return self.twin.robot.now(), self.r.render(self.person_xy, ball=self.twin.scene.ball_pos(), paddle=p, paddle_R=R)
 
     def lidar(self, name: str):
@@ -311,10 +358,11 @@ class SenseLoop:
 
     def __init__(self, sensors, watch: PersonWatch, paddle: Callable[[], Tuple], lidars=LIDARS,
                  paddle_at: Optional[Callable[[Dict[str, float]], Tuple]] = None,
-                 now: Optional[Callable[[], float]] = None):
+                 now: Optional[Callable[[], float]] = None, head: bool = True):
         from roplay.rally.watch_timing import SOURCE_TIMING
 
         self.sensors, self.watch, self.paddle, self.lidars = sensors, watch, paddle, lidars
+        self.head = head  # read head depth (a LiDAR-only watch process doesn't)
         self.paddle_at = paddle_at
         clock = getattr(sensors, "clock", None)
         self.now = now if now is not None else getattr(clock, "now", None)
@@ -357,7 +405,7 @@ class SenseLoop:
         if t_now is not None:
             self.record.note(t_now, joints)
         got = False
-        r = self.sensors.head_depth()
+        r = self.sensors.head_depth() if self.head else None
         if r is not None and self._new("head_depth", r[0]):
             q, _, p, R = self._place("head_depth", r[0], joints)
             pts = self.watch.update(r[0], r[1], q, p, R)
@@ -402,7 +450,7 @@ class SenseLoop:
 
 
 def capture_frames(sensors, secs: float, now: Callable[[], float], wait: Callable[[float], None],
-                   lidars=LIDARS, min_frames: Optional[Dict[str, int]] = None) -> list:
+                   lidars=LIDARS, min_frames: Optional[Dict[str, int]] = None, head: bool = True) -> list:
     """Unique frames (watch_replay.Frame) of the head depth and the LiDARs for secs of robot clock (and at least
     min_frames per source, up to 3 x secs), each with the joints read when it arrived."""
     from roplay.rally.watch_replay import Frame
@@ -421,7 +469,7 @@ def capture_frames(sensors, secs: float, now: Callable[[], float], wait: Callabl
         if el >= limit:
             break
         joints = sensors.joints()
-        reads = [("head_depth", sensors.head_depth())] + [(k, sensors.lidar(k)) for k in lidars]
+        reads = ([("head_depth", sensors.head_depth())] if head else []) + [(k, sensors.lidar(k)) for k in lidars]
         for name, r in reads:
             if r is None or (name in last and abs(r[0] - last[name]) < DUP_STAMP_S):
                 continue
@@ -441,7 +489,7 @@ def capture_scene_mask(sensors, watch: PersonWatch, paddle_at, now: Callable[[],
 
     lidars = tuple(k for k in watch.latest if k != "head_depth")
     need = {k: v for k, v in MIN_FRAMES.items() if k in watch.latest}
-    frames = capture_frames(sensors, secs, now, wait, lidars=lidars, min_frames=need)
+    frames = capture_frames(sensors, secs, now, wait, lidars=lidars, min_frames=need, head="head_depth" in watch.latest)
     mask, why = learn_from_frames(watch, frames, paddle_at)
     watch.scene_mask = mask
     return mask is not None, why
@@ -465,6 +513,10 @@ def build_rally(robot, table: TableFrame, tracker, persons, on_tick=None, vel_ov
     kin = PaddleKin(prof, cfg, frozen)
     gate = SafetyGate(cfg, kin, table)
     rally = Rally(robot, kin, gate, cfg, tracker, table, persons=persons, on_tick=on_tick, vel_override=vel_override)
+    # 12-17 (pp9): the body the arm hangs from is part of the swing library's cache key (swing_lib._key reads
+    # stance_tag): without it a library built in another torso posture (before `stance`, or another session's) was
+    # loaded for this one whenever the table and the ready pose matched to the mm. 0.01 rad: the measured joints' noise
+    rally.stance_tag = "body:" + ",".join(f"{j}={frozen[j]:.2f}" for j in prof.groups["body"] + other if j in frozen)
     # the two-cap speed: NEAR (the profile cap, with its link-point limit) unless the person watch sees nobody
     # inside the clear radius. Ping pong's CLEAR stays the NEAR cap (side-track rule: the robot's cap stays 0.3 until
     # the user says otherwise), whatever the demo's speed classes allow: so this changes nothing

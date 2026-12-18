@@ -29,8 +29,41 @@ def test_speed_gate_follows_the_stop_test_evidence(prof):
     assert speed_refusal(prof, prof.control.max_joint_vel_rad_s, operator_only=False) is None  # NEAR: no flag needed
     above = evidence_ceiling(prof) + 0.5
     assert "stop-test evidence" in speed_refusal(prof, above, operator_only=True)  # never above a passing stop
-    # inside the evidence (2.0 stopped in 0.168 s) but above the session's top class: RealG2 would clip it -> refused
-    assert "top speed" in speed_refusal(prof, evidence_ceiling(prof), operator_only=True)
+    # inside the evidence (2.0 stopped in 0.168 s) and ping pong's own top (speed_caps.rally_top_rad_s, user 12-17)
+    assert speed_refusal(prof, evidence_ceiling(prof), operator_only=True) is None
+    assert speed_refusal(prof, 2.0, operator_only=True) is None
+    assert "ROPLAY_OPERATOR_ONLY" in speed_refusal(prof, 2.0, operator_only=False)
+    assert "stop-test evidence" in speed_refusal(prof, 2.01, operator_only=True)
+    # a lower ping pong top refuses above it (RealG2 would clip it); unset: the transit class 1.5, as before
+    low = prof.model_copy(update={"speed_caps": prof.speed_caps.model_copy(update={"rally_top_rad_s": 1.8})})
+    assert "top speed" in speed_refusal(low, 1.9, operator_only=True)
+    unset = prof.model_copy(update={"speed_caps": prof.speed_caps.model_copy(update={"rally_top_rad_s": None})})
+    assert "top speed" in speed_refusal(unset, 2.0, operator_only=True)
+
+
+def test_rally_top_is_ping_pongs_only(prof):
+    """12-17: 2.0 for the rally path only; session_top (demo 1, gestures, the rehearsal gate's fast session) stays the
+    transit class 1.5, and the rehearsal gap at it is what it was."""
+    from roplay.embodiment.profile import HARD_CEILING_RAD_S, SpeedCapSpec, evidence_ceiling
+    from roplay.robot import speed_policy
+    from roplay.sim.gate import rehearsal_gap
+    from roplay.sim.rehearse import session_cap_rad_s
+
+    assert prof.speed_caps.rally_top_rad_s == 2.0
+    assert speed_policy.rally_top(prof) == 2.0 <= min(HARD_CEILING_RAD_S, evidence_ceiling(prof))
+    assert speed_policy.session_top(prof) == 1.5 and prof.control.clear_cap() == 1.5
+    op = session_cap_rad_s(prof, env={"ROPLAY_OPERATOR_ONLY": "1"})
+    assert op == 1.5 and rehearsal_gap(op)["ok"]  # demo-1 operator sessions still rehearse
+    assert not rehearsal_gap(2.0)["ok"]  # (and why the global top can't move: no tracking data at 2.0)
+    with pytest.raises(ValueError):  # never above the code's ceiling: the field itself refuses
+        SpeedCapSpec.model_validate({**prof.speed_caps.model_dump(), "rally_top_rad_s": 2.01})
+    # a twin copy whose simulated arm lifts the speed ceiling does not lift rally_top past the field
+    tw = prof.model_copy(update={"control": prof.control.model_copy(update={"twin_vel_override": 3.6})})
+    assert speed_policy.rally_top(tw) == 2.0
+    # less evidence lowers it: never above the fastest passing stop
+    ev = prof.model_copy(update={"speed_caps": prof.speed_caps.model_copy(
+        update={"measured_stops": [s for s in prof.speed_caps.measured_stops if s[0] < 2.0]})})
+    assert speed_policy.rally_top(ev) == 1.5
 
 
 def test_new_stop_evidence_alone_does_not_pass_the_code_ceiling(prof):
@@ -142,3 +175,7 @@ def test_play_refuses_an_uncovered_cap_before_anything_moves(tmp_path, monkeypat
     assert not built  # refused before any rig (or arm) was made
     summ = next(tmp_path.glob("ping_pong/*_returns/summary.json"))
     assert "stop-test evidence" in summ.read_text()
+    for s in tmp_path.glob("ping_pong/*_returns/summary.json"):
+        s.unlink()
+    assert prr.main(["returns", "--twin", "--cap", "2.01"]) == 1  # 12-17: 2.0 is the top, nothing above
+    assert not built

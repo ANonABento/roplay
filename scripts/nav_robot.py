@@ -21,6 +21,7 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py speed --dist 2.0             # nav4 S1: 0.3 m/s for 2 m: map pose vs odometry vs LiDAR
     python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
     python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
+    python scripts/nav_robot.py person-view --secs 10        # read-only: follow's person at the drive posture (12-16)
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -45,7 +46,7 @@ from typing import Any, Callable, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from roplay.runtime.navigation import real_nav  # noqa: E402
+from roplay.runtime.navigation import real_nav, smooth  # noqa: E402
 from roplay.runtime.navigation.vendor_nav import LOC_OK  # noqa: E402
 from roplay.runtime.navigation.watch import stopping_distance  # noqa: E402
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_RESUME, PED_STOP, SMART_TIMEOUT_S,  # noqa: E402
@@ -101,6 +102,7 @@ KILL_AT_SPEED_S = 0.5  # s at speed before the kill
 # is our own stopping distance at the test speed (watch.stopping_distance: 0.13 m at 0.2 m/s): a vendor check that
 # hasn't stopped the base by then has failed anyway.
 VEL_HZ = 20.0  # Hz twist rate in the velocity stages (plan §5)
+VEL_LOG_KEEP = 2400  # velocity-stage log rows kept in the summary (2 min at VEL_HZ; was 200 = 10 s)
 TRACK_HZ = 10.0  # Hz, the head feed's rate (configs/social/head.yaml)
 FAKE_SPEEDUP = 5.0
 FAKE_TABLE_1215 = (0.57 + 0.4, 0.0, 0.4, 0.6, 0.75)  # fake Box (x, y, hx, hy, h): a table edge 0.57 m ahead of home
@@ -228,18 +230,13 @@ class Rig:
         if getattr(self, "_frames", None) is None:
             from types import SimpleNamespace
 
-            from roplay.perception.eyes.scene import HeadFrames
-            from roplay.runtime.g2.head_feed import real_feed
+            from roplay.runtime.g2.head_feed import depth_feed
 
             g = self.g
-            cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
-            feed = real_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(), head_camera=lambda: cam))
-
-            def frames():
-                if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
-                    return None
-                return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
-            self._frames = frames
+            # 12-17: the depth stream alone (the watches read no colour: no JPEG decode, no colour stream received)
+            cam = g.Camera([g.CameraType.kHeadDepth])
+            self._frames = depth_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(),
+                                                      head_camera=lambda: cam))
         return self._frames
 
     def _attach_floor(self, d: real_nav.RealNavDriver) -> None:
@@ -510,9 +507,12 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
     link = None
     try:
         d.v.chassis_control()
-        link = real_nav.TwistLink(d.v, d.clock, budget=d.budget, wait=d._wait)
+        link = real_nav.TwistLink(d.v, d.clock, budget=d.budget, wait=d._wait, on_send=d.poses.note_cmd)
         t0, ev = rig.clock(), threading.Event()
         d.guard.reset()
+        d.ticks.clear()
+        stall = smooth.StallWatch()
+        sm = smooth.enabled()
         while rig.clock() - t0 < secs:
             d._wait(ev, 1.0 / VEL_HZ)
             d.gate.active(d.who)
@@ -521,14 +521,25 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
                 break
             v = d.guard.check((1.0, 0.0), speed, math.inf)
             p = d.poses.pose()
-            log.append({"t": rig.clock() - t0, "pose": p, "dist": v.distance, "stop": v.stop, "speed": d.poses.speed()})
+            spd = d.poses.speed()
+            t = rig.clock() - t0
+            log.append({"t": t, "pose": p, "dist": v.distance, "stop": v.stop, "speed": spd})
             if watch and v.stop:
-                got.update(why="our watch", at=p, dist=v.distance, speed=d.poses.speed())
+                got.update(why="our watch", at=p, dist=v.distance, speed=spd)
+                break
+            # nav-smooth: short of the vendor's smart-mode hold (12-18: it held 0.31-0.39 m short, dithering, while we
+            # pushed on for 8 s); a stall (the vendor holding for something we don't see) ends it too
+            if watch and sm and smooth.held(d.guard.bare_gap()):
+                got.update(why="our watch", hold_gap=True, at=p, dist=v.distance, speed=spd)
+                break
+            if watch and sm and stall.update(t, speed, spd):
+                got.update(why="the vendor's check held it (stalled)", at=p, dist=v.distance, speed=spd)
                 break
             if not watch and v.distance is not None and v.distance < stopping_distance(speed):  # backstop (see above)
                 got.update(why="our backstop (the vendor's check let it through)", at=p, dist=v.distance,
                            speed=d.poses.speed(), backstop=True)
                 break
+            d._tick(t, p, (speed, 0.0, 0.0), ahead=v.distance, speed=spd)  # (the twist sent this tick, real_nav.ticks)
             link.send(speed, 0.0, 0.0)
         link.zero()
         got["t_zero"] = rig.clock()
@@ -553,7 +564,7 @@ def st_velmode(rig: Rig, L: Lines, out: Dict) -> None:
                   "is armed only as a backstop. Enter")
     log: List[Dict] = []
     got = _vel_drive(rig, d, speed, rig.args.secs, watch=False, log=log)
-    out["box"] = {"got": got, "log": log[-200:]}
+    out["box"] = {"got": got, "log": log[-VEL_LOG_KEEP:]}
     if got.get("refused"):
         L.add("smart velocity mode accepted", got["why"], "accepted", False)
         print("  -> follow falls back to re-sent goals (plan §5); tell the user")
@@ -646,7 +657,7 @@ def st_brake(rig: Rig, L: Lines, out: Dict) -> None:
     v = d.guard.check((1.0, 0.0), 0.0, math.inf)
     brake = math.dist(p0[:2], p1[:2]) if p0 and p1 else None
     decel = (got.get("speed", speed) ** 2 / (2 * brake)) if brake else None
-    out.update(got=got, brake_m=brake, decel=decel, gap_after=v.distance, log=log[-200:])
+    out.update(got=got, brake_m=brake, decel=decel, gap_after=v.distance, log=log[-VEL_LOG_KEEP:])
     L.add("our watch stopped it", got["why"], "our watch", got["why"] == "our watch")
     L.add("gap after the stop (m)", None if v.distance is None else round(v.distance, 3), f">= {PASS['brake_gap_m']}",
           v.distance is not None and v.distance >= PASS["brake_gap_m"])
@@ -665,7 +676,7 @@ def _person(rig: Rig, d: real_nav.RealNavDriver):
             a = 2.0 + 0.3 * s
             return [(start[0] + a * math.cos(start[2]), start[1] + a * math.sin(start[2]))], []
         return real_nav.TrackerSource(detect)
-    frames = rig.head_frames()
+    frames = rig.head_frames().new_only()  # (each frame once: the tracker has no age check, 12-17)
     return real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, rig.profile(), d.guard.watch.base_z))
 
 
@@ -931,15 +942,19 @@ def st_speed(rig: Rig, L: Lines, out: Dict) -> None:
     icp = st.icp_shift(a, b, guess=st._rel(o0, o1)) if o0 and o1 else st.icp_shift(a, b)
     dist = {"map": math.dist(p0[:2], p1[:2]) if p1 else None, "odom": math.dist(o0[:2], o1[:2]) if o0 and o1 else None,
             "lidar_icp": None if icp is None else math.hypot(icp[0], icp[1])}
-    v = st.verdict(d.lim.vx, r.speeds, dist)
-    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t}, icp=icp, verdict=v,
-               twist_gain=real_nav.TWIST_GAIN)
+    v = st.verdict(d.lim.vx, r.speeds, dist, gain=real_nav.TWIST_GAIN, overspeed=real_nav.overspeed_stop(r))
+    # 12-17: every poll's raw sample (t, the speed commanded, cruise or not, each estimate, the map / odometry reads with
+    # their stamps): the next robot run can be checked offline
+    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t, "samples": r.samples}, icp=icp,
+               verdict=v, twist_gain=real_nav.TWIST_GAIN)
     L.add("the drive finished", f"{r.status}: {r.why}", "done", r.status == "done")
     L.add("map / odometry / LiDAR distances agree (m)", {k: round(x, 3) for k, x in v["dist_m"].items()},
           f"spread <= {PASS['speed_agree_m']}", v["dist_spread_m"] is not None and v["dist_spread_m"] <= PASS["speed_agree_m"])
-    L.add("base speed / command (odometry, map fit, map)", v["base_gain"], f"1 +- {PASS['speed_gain_tol']}",
-          v["base_gain"] is not None and abs(v["base_gain"] - 1.0) <= PASS["speed_gain_tol"])
-    print(f"  info  per estimate, median / peak x the command: {v['ratio']} / {v['peak']}")
+    L.add("base speed / command in steady cruise (odometry, map fit, map)", v["vs_command"],
+          f"1 +- {PASS['speed_gain_tol']}", v["vs_command"] is not None and v["basis"].startswith("steady")
+          and abs(v["vs_command"] - 1.0) <= PASS["speed_gain_tol"])
+    print(f"  info  per estimate, {v['basis']} / peak x the ceiling: {v['ratio']} / {v['peak']}"
+          f" (the base's own gain: {v['base_gain']}, TWIST_GAIN {real_nav.TWIST_GAIN})")
     print(f"  VERDICT: {v['why']}")
 
 
@@ -996,6 +1011,88 @@ def st_floor(rig: Rig, L: Lines, out: Dict) -> None:
                       "the_robot_in_view": "check: no arm / chest points in the band (the clear-floor line)"})
 
 
+def st_person_view(rig: Rig, L: Lines, out: Dict) -> None:
+    """Follow's person at the drive posture (robot only; nothing moves, no driver): the head pose and where the head's
+    view ends upward, the highest head point by range, people found by the head alone (before 12-16) and with the
+    LiDAR judging a body the view cuts off (table_eyes.people_seen, as `track` / `follow` use it), and their ms; then
+    with nobody in front, people found on the furniture alone."""
+    import numpy as np
+
+    from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH
+    from roplay.runtime.navigation.person_tracker import lidar_people
+    from roplay.runtime.navigation.table_eyes import (HEAD_PITCH, PERSON_MIN_TOP, camera_floor_xy, head_points,
+                                                      people_seen, view_top)
+    from roplay.perception.lidar import scan_to_base
+
+    if rig.fake:
+        L.add("a head camera (robot only: the twin check is tests/test_nav_person_view.py)", False, True, False)
+        return
+    frames, scans, prof = rig.head_frames().new_only(), real_nav.gdk_scans(rig.v), rig.profile()
+    base_z = real_nav.base_link_z(prof)
+    f = frames()
+    if f is None:
+        L.add("head feed", None, "frames", False)
+        return
+    pitch = f.joints.get(HEAD_PITCH)
+    body = {k: round(v, 3) for k, v in f.joints.items() if "_body_" in k}
+    vt = view_top(f)
+    print(f"  info  head pitch {pitch and round(pitch, 3)} (drive pitch {DRIVE_HEAD_PITCH}); body {body}")
+    print(f"  info  camera {vt['camera_z']} m over the floor; the view's top-centre ray {vt['top_slope']:+.3f} m/m; "
+          f"a standing person shows up to {vt['top_z_at']} m (by distance from base_link)")
+
+    def look(secs: float):
+        rows = []
+        t0 = rig.clock()
+        while rig.clock() - t0 < secs:
+            f = frames()
+            if f is not None:
+                lid, bodies = [], 0
+                for s in scans() or []:
+                    if len(s.points):
+                        b = scan_to_base(s, prof)
+                        lid.append(b)
+                        bodies += len(lidar_people(b, base_z, (0.0, 0.0, 0.0)))
+                pts, uv = head_points(f)
+                cam = camera_floor_xy(f)
+                t1 = time.perf_counter()
+                old = people_seen(pts, (), (0.0, 0.0, 0.0), cam)
+                t2 = time.perf_counter()
+                new = people_seen(pts, (), (0.0, 0.0, 0.0), cam, uv=uv,
+                                  lidar=np.concatenate(lid) + [0.0, 0.0, base_z] if lid else None)
+                t3 = time.perf_counter()
+                r = np.hypot(pts[:, 0], pts[:, 1])
+                tops = {b: round(float(pts[(r >= b) & (r < b + 0.5), 2].max()), 2)
+                        for b in (1.0, 1.5, 2.0, 2.5, 3.0, 3.5) if np.any((r >= b) & (r < b + 0.5))}
+                rows.append({"old": old, "new": new, "ms_old": (t2 - t1) * 1e3, "ms_new": (t3 - t2) * 1e3,
+                             "lidar_torsos": bodies, "lidar_pts": int(sum(len(b) for b in lid)), "tops": tops})
+            rig.sleep(0.2)
+        return rows
+
+    rig.typed.ask("stand ~2 m in front of the robot, facing it (in the head camera's view). Enter")
+    a = look(rig.args.secs / 2)
+    if not a:
+        L.add("head frames read", 0, "> 0", False)
+        return
+    near = [min((math.hypot(*p) for p in r["new"]), default=None) for r in a]
+    found = float(np.mean([any(1.0 <= math.hypot(*p) <= 4.0 for p in r["new"]) for r in a]))
+    print(f"  info  highest head point by range (m from base_link: m over the floor), last frame: {a[-1]['tops']}; "
+          f"PERSON_MIN_TOP {PERSON_MIN_TOP}")
+    print(f"  info  head alone (before 12-16) found someone on {np.mean([bool(r['old']) for r in a]):.2f} of frames; "
+          f"LiDAR torso clumps per frame (the tracker's range fix, unfiltered) {np.median([r['lidar_torsos'] for r in a])}")
+    L.add("frames with a person 1-4 m (head + LiDAR)", round(found, 3), ">= 0.8", found >= 0.8)
+    L.add("their distance (m, median)", None if not any(near) else round(float(np.median([n for n in near if n])), 2),
+          "the tape", True)
+    ms = [r["ms_new"] for r in a]
+    L.add("people_seen ms p95 (head + LiDAR)", round(float(np.quantile(ms, 0.95)), 2), "<= 15",
+          float(np.quantile(ms, 0.95)) <= 15.0)
+    rig.typed.ask("now step out of the head camera's view (nobody 0-4 m in front; furniture stays). Enter")
+    b = look(rig.args.secs / 2)
+    false = float(np.mean([bool(r["new"]) for r in b])) if b else None
+    L.add("frames with a person on the furniture alone (head + LiDAR)", false, "<= 0.05 (and no worse than head alone: "
+          f"{np.mean([bool(r['old']) for r in b]) if b else None})", false is not None and false <= 0.05)
+    out.update(person_view={"pitch": pitch, "body": body, "view_top": vt, "with_person": a[-100:], "empty": b[-100:]})
+
+
 def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
     """nav4 A1 / A2: go to a place near furniture by the stand-off arrival (normal_navi to where the vendor plans, then our
     final approach in the plain velocity mode, then the LiDAR dock at a table face): within 3 cm / 2 deg."""
@@ -1036,9 +1133,10 @@ NEXT = {
     "follow": ("next: the voice session (test 11)", "send summary.json (row 9)"),
     "explore": ("next: reloc --tries 3 on the new map (E2)", "see row E1"),
     "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
-    "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
+    "speed": ("next: floor (D1)", "read the VERDICT (a TWIST_GAIN only if it says the base overshoots), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
+    "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),
 }
 
 
@@ -1046,7 +1144,7 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
-          "arrive": st_arrive}
+          "arrive": st_arrive, "person-view": st_person_view}
 
 
 def main(argv=None) -> int:
@@ -1073,6 +1171,10 @@ def main(argv=None) -> int:
     ap.add_argument("--bound", type=float, default=5.0, help="explore: the room bound, +-m round home")
     ap.add_argument("--budget", type=float, default=600.0, help="explore: the time budget, s")
     args = ap.parse_args(argv)
+    from roplay.rally.cpu_budget import _fmt, widen_to_cgroup
+    widened = widen_to_cgroup()  # 12-16: the vendor's 11-13 affinity pin outlives a widened user.slice; children inherit
+    if widened:
+        print(f"cpus: {_fmt(widened[0])} -> {_fmt(widened[1])} (all the cores our cgroup allows)", flush=True)
     if args.stage == "_twist":
         return st_twist_child(args)
     rig = Rig(args)
@@ -1087,6 +1189,8 @@ def main(argv=None) -> int:
         if rig._driver is not None:
             out["budget"] = rig._driver.budget.summary()
             out["events"] = rig._driver.events
+            if rig._driver.ticks:  # nav-smooth: the last velocity drive, tick by tick (real_nav.RealNavDriver._tick)
+                out["ticks"] = list(rig._driver.ticks)
         rig.close()
     out.update(lines=L.rows, passed=L.ok(), ended=time.time())
     (d / "summary.json").write_text(json.dumps(out, indent=1, default=str))
@@ -1099,4 +1203,9 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # 12-17 robot: the vendor GDK's threads abort at interpreter teardown ("terminate called without an active
+    # exception", core dump) after the summary is written, which turned every exit code into 134. Leave without
+    # the teardown: the summary and the stage's result code are already final.
+    _code = main()
+    sys.stdout.flush(); sys.stderr.flush()
+    os._exit(int(_code or 0))

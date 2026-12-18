@@ -101,14 +101,17 @@ def control_loop(rally, secs: float, watch=None, tracker=None, worker=None, jobs
             "gap_ms_max": round(float(g.max()), 2), "over_watchdog": int((g > WATCHDOG_MS).sum()), "jobs_done": done,
             "watch_reads": reads, "watch_stale_frac": round(stale / reads, 4) if reads else None,
             "watch_age_s_p90": {s: (round(float(np.percentile(v, 90)), 3) if v else None) for s, v in fin.items()},
+            "watch_age_s_p99": {s: (round(float(np.percentile(v, 99)), 3) if v else None) for s, v in fin.items()},
             "tracker_obs": obs, "reads_ms_p99": round(float(np.percentile(read_ms, 99)), 3) if read_ms else None}
 
 
 def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: float, now: Callable,
-           cores=OUR_CORES) -> Dict[str, Any]:
-    """One measured window with the planner pool at `procs` (0: the worker thread alone)."""
+           cores=OUR_CORES, loop_rt: bool = False) -> Dict[str, Any]:
+    """One measured window with the planner pool at `procs` (0: the worker thread alone). loop_rt (pp7): the control
+    loop on its own core, everything else on the rest (roplay.rally.loop_rt.isolate), released at the window's end."""
     import os
 
+    from roplay.rally import loop_rt as LR
     from roplay.rally import plan_async
     from roplay.rally.plan_pool import PlanPool, PoolError
 
@@ -120,13 +123,18 @@ def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: f
             pool_err = str(e)
     w = plan_async.PlanWorker(budget_s, "thread")
     pids = {"control": os.getpid()}
-    if watch is not None and watch.child is not None:
+    if watch is not None and hasattr(watch, "pids"):  # one process per watch source (sense_procs.watch_groups)
+        pids.update(watch.pids())
+    elif watch is not None and watch.child is not None:
         pids["watch"] = watch.child.proc.pid
     if tracker is not None and tracker.child is not None:
         pids["tracker"] = tracker.child.proc.pid
     for i, p in enumerate(pool._procs if pool else []):
         pids[f"plan{i + 1}"] = p.pid
+    rt_info = None
     try:
+        if loop_rt:
+            rt_info = LR.isolate([p for k, p in pids.items() if k != "control"], enable=True)
         for x in (watch, tracker):
             if x is not None:
                 x.reset_stats()
@@ -137,13 +145,15 @@ def window(rally, secs: float, watch, tracker, lc, jobs, procs: int, budget_s: f
         w.wait_idle()
     finally:
         w.close()
+        if loop_rt:
+            LR.release()
         if pool is not None:
             pool.close()
         if lc is not None:
             lc.pool = None
         rally.check_pool = None
     jm = np.array(w.stats.wall_ms)
-    out = {"plan_procs": procs, "pool_error": pool_err, "cpu": res, "loop": loop,
+    out = {"plan_procs": procs, "loop_rt": rt_info, "pool_error": pool_err, "cpu": res, "loop": loop,
            "plan_ms": {"n": int(jm.size), "p50": round(float(np.median(jm)), 1) if jm.size else None,
                        "p90": round(float(np.percentile(jm, 90)), 1) if jm.size else None,
                        "max": round(float(jm.max()), 1) if jm.size else None}}
@@ -159,7 +169,7 @@ def lines(res: Dict[str, Any], budget_s: float, line: Callable) -> Dict[str, dic
     """The window's pass lines against BARS (line: play_rally_robot.line)."""
     out: Dict[str, dict] = {}
     p = res["plan_procs"]
-    tag = f"[{p} plan procs] "
+    tag = f"[{p} plan procs{', loop rt' if res.get('loop_rt') else ''}] "
     tr, wa, lp = res.get("tracker") or {}, res.get("watch") or {}, res["loop"]
     if tr:
         v = tr.get("track_ms_p90")
@@ -191,7 +201,10 @@ def lines(res: Dict[str, Any], budget_s: float, line: Callable) -> Dict[str, dic
 def table(res: Dict[str, Any]) -> str:
     """The per-process CPU and timing table, as printed."""
     c = res["cpu"]
-    rows = [f"plan procs {res['plan_procs']}: window {c['secs']} s"]
+    rt = res.get("loop_rt")
+    rows = [f"plan procs {res['plan_procs']}: window {c['secs']} s"
+            + (f", loop rt: control cores {rt.get('control_core')} ({rt.get('scope')}), rest {rt.get('rest')}, gc frozen "
+               f"{(rt.get('gc') or {}).get('frozen')}" if rt else "")]
     for name, v in c["ours_pct_core"].items():
         rows.append(f"  {name:<10} {v if v is not None else '?':>7} % of a core")
     rows.append(f"  {'ours':<10} {c['ours_total_pct_core']:>7} %")

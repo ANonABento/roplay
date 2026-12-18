@@ -136,3 +136,23 @@ Findings to act on:
 2. **Places near furniture**: the vendor won't plan to a spot inside its margin (~0.6 m from a table). Teach a stand spot with clearance and finish with our dock (the plan's "arrival = stance").
 3. **Low obstacles**: a 21 cm box 0.75 m ahead gave the LiDARs 7 points (the watch needs 8): low things near the base are nearly invisible -> the head depth camera should watch the floor ahead while driving.
 4. **Speed**: commanded 0.30 m/s, map-pose speed read 0.36-0.37 twice: check against wheel odometry before any raise.
+
+## Smoothness near things (nav-smooth, after robot 12-18)
+
+The wiggle in front of a box (12-18 brake: 8 s at 0.002-0.024 m/s, the pose swinging +-1 cm / +-1 deg) was our command
+fighting the vendor's smart mode: it holds a forward command ~0.35-0.40 m short of a box and its MPPI tries sideways
+ways out while we keep pushing; our watch's own band at 0.3 m/s is 0.20 m, so it never stopped us. Now
+(`roplay/runtime/navigation/smooth.py`, `ROPLAY_NAV_SMOOTH=0` turns it off): forward speed tapers to stop 0.45 m short
+(bare footprint), held there with a zero twist (drive_path: "blocked" after 5 s, the replanning core: its ladder), a
+stall (commanded, not moving for 1 s) holds too, small turn trims have a deadband, the go-around keeps its side of a
+blocker, follow counts its stop room to the last sighting at the measured 0.5 m/s^2. Twin: `python -m
+roplay.runtime.navigation.smooth_twin` (results/nav_twin/smooth.json vs smooth_off.json).
+
+Every velocity stage's summary now has `ticks` (20 Hz: t, clock, wall = time.time() for watch_rec, the commanded twist,
+map / odometry poses with their times, held reason, the watch's distance ahead, follow's person / gap / detection).
+
+| # | stage | do | pass bar | on failure |
+|---|---|---|---|---|
+| S1 | `brake --speed 0.3` | the 12-18 box ~2 m ahead | stops by `our watch` (`hold_gap` true) ~0.45 m short, no wiggle by eye, `ticks` cmd zero after | still wiggles: send `summary.json` (the ticks show what we sent) |
+| S2 | `speed --dist 2.0` toward the table | as 12-18 083656 | ends `blocked` within ~10 s of reaching the table, no creeping | creeps: send it |
+| S3 | `follow --secs 60` with `scripts/watch_rec.py` alongside | walk, stop dead, then step 0.5 m toward the robot | closest >= 1.15 m while the robot moves (the robot never reverses: a person stepping in closes the gap by themselves -- the ticks' `cmd` 0 says which) | send `summary.json` + the recording |

@@ -432,7 +432,7 @@ def test_real_g2_refuses_arm_motion_while_the_base_drives():
     (["repeat", "--marks", "2", "--visits", "2"], 0), (["goto", "--dist", "1.0", "--supervised"], 0),
     (["goto", "--dist", "1.0"], 1), (["goto", "--dist", "2", "--supervised", "--stop-test"], 0),
     (["places", "teach", "shelf"], 0), (["velmode", "--speed", "0.2"], 0), (["brake", "--speed", "0.3"], 0),
-    (["track", "--secs", "4"], 0), (["follow", "--secs", "8"], 0),
+    (["track", "--secs", "4"], 0), (["follow", "--secs", "8"], 0), (["person-view"], 1),
 ])
 def test_every_runbook_stage_rehearses_on_the_fake(tmp_path, argv, rc):
     import json
@@ -474,7 +474,7 @@ def test_the_voice_lane_drives_with_the_floor_watch_too(monkeypatch):
     d, w, _ = fake_driver()
     made = []
     monkeypatch.setattr(real_nav, "robot_driver", lambda *a, **k: made.append(1) or d)
-    monkeypatch.setattr(head_feed, "real_feed", lambda r: types.SimpleNamespace(frames=lambda: None, depth=lambda: None))
+    monkeypatch.setattr(head_feed, "depth_feed", lambda r: (lambda: None))  # 12-17: the depth-only feed
     d.v.map_id = lambda: "3"
     d.v.grid = lambda m: {"map_id": m}
     robot = types.SimpleNamespace(g2=types.SimpleNamespace(g=None, health=lambda r: []), gate=None, profile=w.profile())

@@ -183,6 +183,7 @@ class ObstacleWatch:
         self._clear = 0
         self.stopped = False
         self.last_extra: Optional[float] = None
+        self.last_obstacles: Optional[np.ndarray] = None
 
     def obstacles(self, scans: Sequence[LidarScan]) -> np.ndarray:
         pts = [scan_to_base(s, self.profile) for s in scans if len(s.points)]
@@ -201,8 +202,10 @@ class ObstacleWatch:
         depth's low ones, floor_watch.py), tested on their own (MIN_POINTS of their own) and fused: the
         nearer distance of the two counts."""
         dist, low = None, False
+        self.last_obstacles = None
         if math.hypot(*direction) > 0:
-            dist = strip_distance(self.obstacles(scans), direction)
+            self.last_obstacles = self.obstacles(scans)  # (nav-smooth: the vendor-footprint gap reuses them)
+            dist = strip_distance(self.last_obstacles, direction)
             if extra is not None and len(extra):
                 d2 = strip_distance(np.asarray(extra, float)[:, :2], direction)
                 self.last_extra = d2

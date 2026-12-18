@@ -59,8 +59,12 @@ FRAME_MAX_AGE = 0.3  # s: an older depth frame is ignored (3 watch ticks; the he
 FLOOR_MEMORY_S = 5.0  # s an obstacle point is remembered in the blind zone (a stop + WATCH_HOLD_S 3 s + a margin)
 MEMORY_MAX = 4000  # remembered points kept at most (the newest)
 
-# (stamp in the driver's clock, floor-frame points (N, 3): base_link x / y, height over the floor) or None
-FloorFrame = Tuple[float, np.ndarray]
+WORKER_PERIOD = 0.1  # s between the robot source's background lifts (the watch's own 10 Hz, real_nav.WATCH_EVERY)
+WORKER_IDLE_S = 1.0  # s without a watch read after which the background lift stops (no CPU while the base is parked)
+
+# (stamp in the driver's clock, floor-frame points (N, 3): base_link x / y, height over the floor[, its floor_split]) or
+# None. The split, when given, is floor_split(points) done by the source (robot: off the watch tick)
+FloorFrame = Tuple  # (float, np.ndarray) or (float, np.ndarray, (np.ndarray, float))
 
 
 def speck_filter(xy: np.ndarray, cell: float = FLOOR_CELL, min_pts: int = FLOOR_CELL_MIN) -> np.ndarray:
@@ -68,8 +72,13 @@ def speck_filter(xy: np.ndarray, cell: float = FLOOR_CELL, min_pts: int = FLOOR_
     if not len(xy):
         return xy
     ij = np.floor(xy / cell).astype(np.int64)
-    _, inv, counts = np.unique(ij, axis=0, return_inverse=True, return_counts=True)
-    return xy[counts[inv.ravel()] >= min_pts]
+    ij -= ij.min(0)
+    span = ij.max(0) + 1
+    key = ij[:, 0] * span[1] + ij[:, 1]  # one int per cell (12-17: np.unique(axis=0) was ~10x slower)
+    if span[0] * span[1] <= 1 << 20:
+        return xy[np.bincount(key)[key] >= min_pts]
+    _, inv, counts = np.unique(key, return_inverse=True, return_counts=True)
+    return xy[counts[inv] >= min_pts]
 
 
 def floor_split(points: np.ndarray, band: Tuple[float, float] = FLOOR_BAND, reach: float = FLOOR_REACH,
@@ -90,13 +99,12 @@ def floor_split(points: np.ndarray, band: Tuple[float, float] = FLOOR_BAND, reac
 
 def _to_odom(xy: np.ndarray, o: Pose) -> np.ndarray:
     c, s = math.cos(o[2]), math.sin(o[2])
-    return np.c_[o[0] + c * xy[:, 0] - s * xy[:, 1], o[1] + s * xy[:, 0] + c * xy[:, 1]]
+    return xy @ np.array([[c, s], [-s, c]]) + (o[0], o[1])  # (a matmul: np.c_ was most of the memory's cost, 12-17)
 
 
 def _from_odom(xy: np.ndarray, o: Pose) -> np.ndarray:
     c, s = math.cos(o[2]), math.sin(o[2])
-    dx, dy = xy[:, 0] - o[0], xy[:, 1] - o[1]
-    return np.c_[c * dx + s * dy, -s * dx + c * dy]
+    return (xy - (o[0], o[1])) @ np.array([[c, -s], [s, c]])
 
 
 @dataclass
@@ -119,6 +127,14 @@ class FloorWatch:
         self._mem = np.zeros((0, 2))  # odom-frame xy
         self._mem_t = np.zeros(0)
         self._last_stamp = -math.inf
+        self._split_of = None  # the points array the cached split is of (a source hands the same one until a new frame)
+        self._split_val: Tuple[np.ndarray, float] = (np.zeros((0, 2)), math.inf)
+
+    def _split(self, pts: np.ndarray) -> Tuple[np.ndarray, float]:
+        """floor_split, once per frame (12-17: it ran again on every tick that saw the same frame)."""
+        if pts is not self._split_of:
+            self._split_val, self._split_of = floor_split(pts), pts
+        return self._split_val
 
     def reset(self) -> None:
         """A new leg: the memory stays (a box is still there), only its age limit applies."""
@@ -142,8 +158,8 @@ class FloorWatch:
             self.stats.stale += 1
         out = np.zeros((0, 2))
         if fresh:
-            stamp, pts = got
-            obs, near = floor_split(pts)
+            stamp, pts = got[0], got[1]
+            obs, near = got[2] if len(got) > 2 else self._split(pts)
             age = max(0.0, now - stamp)
             d = np.asarray(direction, float)
             n = float(np.hypot(*d))
@@ -181,25 +197,99 @@ class FloorWatch:
 
 # --- sources ------------------------------------------------------------------------------------------------------------
 def robot_source(frames: Callable[[], object], clock: Callable[[], float] = time.monotonic,
-                 stride: int = FLOOR_STRIDE) -> Callable[[], Optional[FloorFrame]]:
+                 stride: int = FLOOR_STRIDE, worker: bool = True) -> Callable[[], Optional[FloorFrame]]:
     """The robot's: `frames()` -> perception.eyes.scene.HeadFrames (the head feed's newest depth + joints, as follow's
     tracker), lifted by table_eyes.head_points (the head FK at the frame's joints). Stamped when read (the feed's own
     stamp isn't passed through HeadFrames: the read time is late by the feed's latency, which only makes an obstacle
-    look nearer)."""
+    look nearer).
+
+    12-17 (the check's watch_ms p95 15.6 ms on the loaded Thor, the floor watch's lift the most of it): the lift and
+    floor_split run once per new frame, and with `worker` (default) on a background thread at the watch's rate
+    (LiftWorker), so a watch tick only picks up the newest result; a result older than FRAME_MAX_AGE is not used (the
+    tick lifts inline then, as before)."""
+    lift = _lifter(frames, clock, stride)
+    return LiftWorker(lift, clock) if worker else lift
+
+
+def _lifter(frames: Callable[[], object], clock: Callable[[], float], stride: int) -> Callable[[], Optional[FloorFrame]]:
     from roplay.runtime.navigation.table_eyes import head_points
 
-    last = {"id": None, "out": None}
+    last = {"depth": None, "out": None}
 
     def read() -> Optional[FloorFrame]:
         f = frames()
         if f is None:
             return None
-        key = id(f.depths[0])
-        if key != last["id"]:
+        depth = f.depths[0]
+        if depth is not last["depth"]:  # (the array itself, not its id: a freed frame's id can come back)
+            stamp = clock()
             pts, _ = head_points(f, max_range=FLOOR_REACH + 2.0, stride=stride)
-            last["id"], last["out"] = key, (clock(), pts)
+            last["depth"], last["out"] = depth, (stamp, pts, floor_split(pts))
         return last["out"]
     return read
+
+
+class LiftWorker:
+    """A FloorFrame source that runs `read` (camera read + lift + split) on its own thread every `period` while the
+    watch reads it, and hands the newest result to the watch tick. Nothing changes in what the watch sees: a result
+    older than `max_age` on the driver's clock (a starved thread, the first read, after an idle stop) is replaced by an
+    inline `read` on the tick, exactly the old path; the watch's own FRAME_MAX_AGE check still applies to the frame.
+    The thread stops after `idle_s` without a read (parked: no CPU) and starts again on the next one."""
+
+    def __init__(self, read: Callable[[], Optional[FloorFrame]], clock: Callable[[], float] = time.monotonic,
+                 period: float = WORKER_PERIOD, idle_s: float = WORKER_IDLE_S, max_age: float = FRAME_MAX_AGE):
+        import threading
+
+        self.read_fn, self.clock, self.period, self.idle_s, self.max_age = read, clock, period, idle_s, max_age
+        self._read_lock = threading.Lock()  # one read at a time (the lifter's cache, the camera)
+        self._state = threading.Lock()
+        self._latest: Optional[FloorFrame] = None
+        self._polled = time.monotonic()
+        self._thread: Optional[threading.Thread] = None
+        self.inline = 0  # ticks that read inline (tests, stats)
+        self.errors = 0
+
+    def _read(self) -> Optional[FloorFrame]:
+        with self._read_lock:
+            got = self.read_fn()
+        with self._state:
+            if got is not None and (self._latest is None or got[0] >= self._latest[0]):
+                self._latest = got
+        return got
+
+    def _run(self) -> None:
+        import threading
+
+        ev = threading.Event()
+        while True:
+            with self._state:
+                if time.monotonic() - self._polled > self.idle_s:
+                    self._thread = None
+                    return
+            try:
+                self._read()
+            except Exception:  # noqa: BLE001 -- a failed read is a missing frame (the tick reads inline then)
+                self.errors += 1
+            ev.wait(self.period)
+
+    def __call__(self) -> Optional[FloorFrame]:
+        import threading
+
+        with self._state:
+            self._polled = time.monotonic()
+            got = self._latest
+            if self._thread is None:
+                self._thread = threading.Thread(target=self._run, name="floor-lift", daemon=True)
+                self._thread.start()
+        if got is None or self.clock() - got[0] > self.max_age:
+            self.inline += 1
+            got = self._read()  # (raises as the old path did: FloorWatch counts it a missing frame)
+        return got
+
+    def stop(self) -> None:
+        """Let the thread end now (tests): as if the watch went idle."""
+        with self._state:
+            self._polled = -math.inf
 
 
 def twin_source(sim, true_pose: Callable[[], Pose], clock: Callable[[], float], pitch: float = DRIVE_HEAD_PITCH,

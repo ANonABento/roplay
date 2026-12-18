@@ -183,7 +183,64 @@ def _fake_thor(monkeypatch):
     # the fake GDK lives in this process only: the threads path (sense_procs' own tests cover the process path)
 
     monkeypatch.setattr(P, "SENSE_PROCS", False)
+    # 12-17 (pp8): the fake robot's stereo is the TF's (its rendered pair has the 6.04 cm baseline): its stored baseline
+    import tempfile
+
+    from roplay.rally import stereo_refine
+
+    bf = Path(tempfile.mkdtemp(prefix="pp8_baseline_")) / "stereo_baseline.yaml"
+    bf.write_text("verify_tol_m: 0.005\nrobots:\n  fake:\n    baseline_m: 0.0604\n")
+    monkeypatch.setattr(stereo_refine, "BASELINE_FILE", bf)
+    monkeypatch.setenv("ROPLAY_ROBOT", "fake")
     return tw
+
+
+def test_check_fails_loudly_when_the_stored_baseline_disagrees(tmp_path, monkeypatch):
+    """12-17 (pp8): the stored baseline goes into stereo_calib.json; check verifies it against the head depth camera
+    and fails (never falls back to the TF) when they disagree, or when this robot has none stored."""
+    import json
+
+    from roplay.rally import stereo_refine
+
+    _fake_thor(monkeypatch)
+    monkeypatch.setattr(P, "DATA", tmp_path)
+    bf = tmp_path / "baseline.yaml"
+    bf.write_text("verify_tol_m: 0.005\nrobots:\n  fake:\n    baseline_m: 0.1027\n")  # the fake's pair is 6.04 cm
+    monkeypatch.setattr(stereo_refine, "BASELINE_FILE", bf)
+    assert P.main(["check"]) == 1
+    run = sorted(tmp_path.glob("ping_pong/*_check"))[-1]
+    s = json.loads((run / "summary.json").read_text())["lines"]["stereo_scale"]
+    assert not s["ok"] and "DISAGREES" in s["value"]["why"]
+    assert json.loads((run / "stereo_calib.json").read_text())["metric_baseline_m"] == 0.1027  # applied, flagged
+    monkeypatch.setenv("ROPLAY_ROBOT", "unknown")
+    assert P.main(["check"]) == 1
+    s = json.loads((sorted(tmp_path.glob("ping_pong/*_check"))[-1] / "summary.json").read_text())["lines"]["stereo_scale"]
+    assert "NO STORED BASELINE" in s["value"]["why"]
+
+
+def test_check_applies_and_verifies_a_stored_yaw(tmp_path, monkeypatch):
+    """12-18 (pp9-bounce): a robot stored as baseline + right yaw: check writes both into stereo_calib.json and
+    verifies the disparity offset they leave against the head depth camera; the fake's pair has no yaw, so a stored
+    0 passes and a stored 15 mrad fails loudly (never a silent fallback)."""
+    import json
+
+    from roplay.rally import stereo_refine
+
+    _fake_thor(monkeypatch)
+    monkeypatch.setattr(P, "DATA", tmp_path)
+    bf = tmp_path / "baseline.yaml"
+    for yaw, ok in ((0.0, True), (15.0, False)):
+        bf.write_text(f"verify_tol_yaw_mrad: 8.0\nrobots:\n  fake:\n    baseline_m: 0.0604\n    right_yaw_mrad: {yaw}\n")
+        monkeypatch.setattr(stereo_refine, "BASELINE_FILE", bf)
+        P.main(["check"])
+        run = sorted(tmp_path.glob("ping_pong/*_check"))[-1]
+        s = json.loads((run / "summary.json").read_text())["lines"]["stereo_scale"]
+        res = s["value"]["measured"]["yaw_residual_mrad"]
+        assert s["ok"] is ok and (abs(res) < 3.0 if ok else res < -8.0), s
+        c = json.loads((run / "stereo_calib.json").read_text())
+        assert abs(c["right_yaw_rad"] - yaw * 1e-3) < 1e-9 and c["metric_baseline_m"] == 0.0604
+        if not ok:
+            assert "DISAGREES" in s["value"]["why"]
 
 
 def test_the_robot_branch_runs_on_a_fake_thor(tmp_path, monkeypatch):

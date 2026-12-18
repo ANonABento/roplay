@@ -30,6 +30,12 @@ from roplay.rally.stereo import StereoTracker
 
 PAIR_TOL_S = 0.005  # left / right stamps this close (the pair is hardware-synced or it isn't usable)
 POLL_S = 0.002
+# a left image whose right half isn't in yet (the nearest right is an older frame) is looked at again on the next polls
+# for up to one frame period of the 30 Hz head stereo, instead of being counted unpaired and skipped. 12-16 robot (pp7):
+# with the GPU tracker back at the camera every ~5 ms, it caught left images before their right ones and pairs/s fell
+# from 25-26 to 20-24 (unpaired 139 -> 357 per 30 s); the 30-50 ms CPU path rarely came back that early
+# (tests/test_rally_stereo_pairing.py). After a period the next left is there anyway.
+RIGHT_WAIT_S = 1 / 30
 
 
 def read_intrinsics(g, cam) -> Dict[str, dict]:
@@ -38,7 +44,7 @@ def read_intrinsics(g, cam) -> Dict[str, dict]:
     for side, t in (("left", g.CameraType.kHeadStereoLeft), ("right", g.CameraType.kHeadStereoRight)):
         k = cam.get_camera_intrinsic(t)
         im = cam.get_latest_image(t, 0.0)
-        out[side] = {"intrinsic": [float(v) for v in k.intrinsic], "distortion": [float(v) for v in k.distortion][:5],
+        out[side] = {"intrinsic": [float(v) for v in k.intrinsic], "distortion": [float(v) for v in k.distortion],
                      "size": [int(im.width), int(im.height)]}
     return out
 
@@ -52,6 +58,8 @@ class GdkStereoSource:
         self.L, self.R = gdk.CameraType.kHeadStereoLeft, gdk.CameraType.kHeadStereoRight
         self.cam = cam if cam is not None else gdk.Camera([self.L, self.R])
         self.last_ns: Optional[int] = None
+        self._waiting: Optional[Tuple[int, float]] = None  # (left stamp, when first seen) while its right is awaited
+        self.waited = 0  # pairs completed only because their left was looked at again (RIGHT_WAIT_S)
         from roplay.rally.robot_rig import StampClock
 
         self.clock = StampClock(now)  # camera ns -> the robot clock (wall-clock stamps, or the transport floor)
@@ -75,14 +83,27 @@ class GdkStereoSource:
             return False
         if left is None or left.timestamp_ns == self.last_ns:
             return False
-        self.last_ns = left.timestamp_ns
+        if self._waiting is not None and self._waiting[0] != left.timestamp_ns:
+            self.unpaired += 1  # the awaited right never came before the next left: that frame is lost
+            self._waiting = None
         try:
             right = self.cam.get_nearest_image(self.R, left.timestamp_ns, 20)
         except RuntimeError:
             right = None
         if right is None or abs(right.timestamp_ns - left.timestamp_ns) * 1e-9 > PAIR_TOL_S:
+            # the right half still on its way (none yet, or only older frames): try this left again next poll
+            behind = right is None or right.timestamp_ns < left.timestamp_ns
+            if behind:
+                if self._waiting is None or self._waiting[0] != left.timestamp_ns:
+                    self._waiting = (left.timestamp_ns, self.now())
+                if self.now() - self._waiting[1] < RIGHT_WAIT_S:
+                    return False
+            self.last_ns, self._waiting = left.timestamp_ns, None
             self.unpaired += 1
             return False
+        if self._waiting is not None and self._waiting[0] == left.timestamp_ns:
+            self.waited += 1
+        self.last_ns, self._waiting = left.timestamp_ns, None
         stamp = self.to_robot(left.timestamp_ns)
         lb, rb = bytes(left.data), bytes(right.data)
         if self.rec:

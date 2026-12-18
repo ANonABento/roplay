@@ -154,15 +154,20 @@ class DepthReading:
     def points(self, depth: np.ndarray, mask: Optional[np.ndarray] = None, stride: int = 1,
                max_range: float = math.inf) -> Tuple[np.ndarray, np.ndarray]:
         """(N, 3) points in T's frame of the valid pixels (0 < z < max_range, and `mask` where given;
-        every `stride`-th pixel each way), and their (u, v)."""
-        ok = np.zeros(depth.shape, bool)
+        every `stride`-th pixel each way), and their (u, v). Works on the strided grid only (the same points, in
+        the same row-major order, as `points_cam` on a full-size mask; 12-17: the full-size nonzero was the floor
+        watch's biggest cost on the Thor)."""
         z = depth[::stride, ::stride].astype(np.float64) * self.scale
         sub = (z > 0) & (z < max_range)
         if mask is not None:
             sub &= mask[::stride, ::stride]
-        ok[::stride, ::stride] = sub
-        pc, uv = self.points_cam(depth, ok)
-        return self.to_frame(pc), uv
+        vi, ui = np.nonzero(sub)
+        zz = z[vi, ui]
+        v, u = vi * stride, ui * stride
+        g = _ray_grid(tuple(float(x) for x in self.intrinsics),
+                      tuple(float(x) for x in self.distortion) if self.distortion else None, *depth.shape)
+        xy = g[v, u]
+        return self.to_frame(np.c_[xy * zz[:, None], zz]), np.c_[u, v]
 
     def project(self, pts: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
         """Pixels (N, 2) and z (N,) of points in T's frame."""

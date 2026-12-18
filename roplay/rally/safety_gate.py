@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Sequence
 import numpy as np
 
 from roplay.rally.config import RallyConfig
-from roplay.rally.geometry import TableFrame, clearances, paddle_corners
+from roplay.rally.geometry import TableFrame, clearances, paddle_corners, table_distance
 from roplay.rally.paddle import PaddleKin
 from roplay.rally.schemas import AbortReason, PersonPoint
 
@@ -38,15 +38,22 @@ class SafetyGate:
         sh = kin.ik.cfg.get_transform_frame_to_world(kin.ik.shoulder_body, "body").translation()
         self.shoulder_table = table.to_table(kin.ik._base().inverse().apply(sh))
 
-    def pose(self, q: Dict[str, float], extra: float = 0.0) -> GateResult:
+    def pose(self, q: Dict[str, float], extra: float = 0.0, edge: Optional[float] = None) -> GateResult:
         """Paddle box corners vs the table top and the net, for arm joints q. `extra`: more room on
-        both, for fast moves (a fast arm cuts corners and trails its commands)."""
+        both, for fast moves (a fast arm cuts corners and trails its commands). `edge` (pp9, the swings):
+        also this far from the table's body anywhere -- its end face and edges, where the over-the-table
+        clearance is +inf (geometry.table_distance); the caller's number includes its own lag allowance."""
         pos, R = self.kin.fk(q)
         corners = paddle_corners(pos, R, self.cfg) @ self.table.R.T + self.table.t  # to_table, every corner at once
         tc, nc = clearances(corners)
         if tc < self.cfg.table_clearance_m + extra:
             return GateResult(False, "too_close_to_table", f"paddle {tc * 100:.0f} cm over the table "
                               f"(min {self.cfg.table_clearance_m * 100:.0f})", tc, nc)
+        if edge is not None:
+            td = table_distance(corners)
+            if td < edge:
+                return GateResult(False, "too_close_to_table", f"paddle {td * 100:.0f} cm from the table's edge "
+                                  f"(min {edge * 100:.0f})", tc, nc)
         if nc < self.cfg.net_clearance_m + extra:
             return GateResult(False, "too_close_to_net", f"paddle {nc * 100:.0f} cm from the net "
                               f"(min {self.cfg.net_clearance_m * 100:.0f})", tc, nc)

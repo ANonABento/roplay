@@ -142,7 +142,7 @@ def _smooth(i: np.ndarray, uv: np.ndarray, W: int = 7) -> float:
     return float(np.median(res))
 
 
-def make_tracker(run: Path, calib: Optional[dict], legacy: bool):
+def make_tracker(run: Path, calib: Optional[dict], legacy: bool, gpu=False):
     from roplay.rally.geometry import TableFrame
     from roplay.rally.robot_rig import head_pose_table
     from roplay.rally.stereo import StereoRig, StereoTracker
@@ -152,23 +152,27 @@ def make_tracker(run: Path, calib: Optional[dict], legacy: bool):
     T = head_pose_table(joints, TableFrame(np.array(tb["R"]), np.array(tb["t"])))
     if calib is None:
         calib = {"intrinsics": {"left": ASSUMED_K, "right": ASSUMED_K}, "extrinsics": json.loads(EXTRINSICS.read_text())}
-    rig = StereoRig.from_robot(calib["intrinsics"], calib["extrinsics"])
+    rig = StereoRig.from_calib(calib)
     if legacy:  # as the robot ran on 12-15
         from roplay.rally import stereo
 
-        return StereoTracker(rig, T, transport_s=0.0, **stereo.LEGACY_1215), T
-    return StereoTracker(rig, T, transport_s=0.0), T
+        return StereoTracker(rig, T, transport_s=0.0, gpu=False, **stereo.LEGACY_1215), T
+    if gpu == "points":  # the GPU path's CPU half on the CPU path's own pixels (stereo_gpu.CpuPoints)
+        from roplay.rally.stereo_gpu import CpuPoints
+
+        gpu = CpuPoints(2)
+    return StereoTracker(rig, T, transport_s=0.0, gpu=gpu), T
 
 
 def evaluate(job) -> dict:
-    run, calib, legacy, montage = job
+    run, calib, legacy, montage, gpu = job
     import cv2
 
     from roplay.rally.stereo_robot import recorded_pairs
 
     run = Path(run)
     idx = [json.loads(x) for x in (run / "stereo" / "index.jsonl").read_text().splitlines()]
-    tr, T = make_tracker(run, calib, legacy)
+    tr, T = make_tracker(run, calib, legacy, gpu)
     frames, grey_prev, uv_tr, wall = [], None, [], []
     for (s, lb, rb), rec in zip(recorded_pairs(str(run / "stereo")), idx):
         t0 = time.perf_counter()
@@ -206,6 +210,9 @@ def evaluate(job) -> dict:
     gaps = np.round(np.diff(stamps) / (1 / 30.0)).astype(int)
     out = {
         "run": run.name, "tracker": "legacy_1215" if legacy else "current", "pairs": len(idx),
+        "path": "cpu" if tr.gpu is None else ("points" if gpu == "points" else "gpu"),
+        **({"gpu": {"fused_kernel": tr.gpu.fused, "overflows": tr.gpu.overflows, "errors": tr.gpu.errors,
+                    "mem_mb": tr.gpu.memory_mb()}} if tr.gpu is not None else {}),
         "serves": len(serves), "serves_followed": len(sf),
         "serve_found_after_acquire": round(float(np.mean([p["found_after_acquire"] for p in sf])), 3) if sf else 0.0,
         "serve_acquire_after_frames_median": float(np.median([p["acquire_after_frames"] for p in sf])) if sf else None,
@@ -299,21 +306,26 @@ def main(argv=None) -> int:
     ap.add_argument("--legacy", action="store_true", help="also score the tracker as the robot ran it on 12-15")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--montage", help="write flight montages (reference = green dots, tracker = magenta rings) here")
+    ap.add_argument("--path", choices=("cpu", "gpu", "auto", "points"), default="cpu",
+                    help="the tracker's pixel path (pp7): cpu (default, the reference numbers), gpu (stereo_gpu), auto, "
+                         "points (the GPU path's labelling on the CPU path's pixels: must equal cpu)")
     ap.add_argument("--out")
     a = ap.parse_args(argv)
+    gpu = {"cpu": False, "gpu": True, "auto": None, "points": "points"}[a.path]
     calib = json.loads(Path(a.calib).read_text()) if a.calib else None
-    jobs = [(r, calib, False, a.montage) for r in a.runs] + ([(r, calib, True, None) for r in a.runs] if a.legacy else [])
+    jobs = [(r, calib, False, a.montage, gpu) for r in a.runs] + ([(r, calib, True, None, False) for r in a.runs] if a.legacy else [])
     with Pool(min(a.workers, len(jobs))) as pool:
         res = pool.map(evaluate, jobs)
     out = Path(a.out) if a.out else Path(a.runs[0]).parent / "replay_eval.json"
     out.write_text(json.dumps({"lens": "robot calib" if calib else "ASSUMED_K (fx 1014, no distortion)", "runs": res},
                               indent=1, default=lambda o: o.item() if hasattr(o, "item") else str(o)))
     for r in res:
-        print(f"{r['run']} [{r['tracker']}]: serves {r['serves']} followed {r['serves_followed']} found after acquire "
+        print(f"{r['run']} [{r['tracker']}, {r['path']}]: serves {r['serves']} followed {r['serves_followed']} found after acquire "
               f"{r['serve_found_after_acquire']} (acquired after {r['serve_acquire_after_frames_median']} frames); ref flights {r['flights_ref']}, followed {r['flights_followed']}, found "
               f"{r['found_in_flight_followed']} (all {r['found_in_flight_all']}), false {r['false_sightings']}/"
               f"{r['sightings']} ({r['false_runs']} runs), ms p50 {r['tracker_ms']['p50']} p90 {r['tracker_ms']['p90']},"
-              f" summary rule {r['flight_coverage_summary_rule']}, px noise {r['px_noise_half_scale']}")
+              f" summary rule {r['flight_coverage_summary_rule']}, px noise {r['px_noise_half_scale']}"
+              + (f", gpu {r['gpu']}" if "gpu" in r else ""))
     print("->", out)
     return 0
 
