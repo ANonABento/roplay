@@ -107,6 +107,8 @@ def test_closest_robot_caused_counts_the_robot_closing_in_not_the_person_steppin
     still = _ticks([0.0] * n, list(np.linspace(2.0, 0.7, n)))  # the person walks up to a still robot
     assert F.closest_robot_caused(still) is None
     drive = _ticks(list(np.linspace(0.0, 0.7, n)), [2.0] * n)  # the robot drives up to a still person
+    for tk in drive:
+        tk["cmd"] = [0.2, 0.0, 0.0]  # (under our forward command)
     assert F.closest_robot_caused(drive) == pytest.approx(1.3, abs=0.03)
 
 
@@ -217,3 +219,60 @@ def test_follow_stops_at_once_when_the_person_comes_in_fast():
         cmd = ctl.step(t, 0.05, pose, (x, 0.0))
         out.append((round(x, 2), cmd.v))
     assert all(v == 0.0 for x_, v in out if x_ < 1.5), out
+
+
+# --- backing (docs/research/nav_backing.md) -------------------------------------------------------------------------
+def test_follow_gives_way_to_a_person_walking_in_and_stops_when_they_stop():
+    from roplay.runtime.navigation.follow import GIVING_WAY
+
+    ctl = FollowController()
+    ctl.start(0.0, (1.3, 0.0))
+    pose, t, x = (0.0, 0.0, 0.0), 0.0, 1.3
+    states = []
+    for _ in range(30):  # they walk in at 0.4 m/s from 1.3 m to 0.7 m
+        t += 0.05
+        x = max(0.7, x - 0.02)
+        cmd = ctl.step(t, 0.05, pose, (x, 0.0))
+        states.append(cmd.state)
+    assert GIVING_WAY in states and cmd.v < -0.05 and cmd.v >= -0.15 - 1e-9
+    for _ in range(40):  # they stop at 1.05 m (the robot backed): it stops backing
+        t += 0.05
+        cmd = ctl.step(t, 0.05, pose, (1.05, 0.0))
+    assert cmd.state != GIVING_WAY and cmd.v == 0.0
+
+
+def test_trail_room_is_the_driven_floor_behind_and_ages_out():
+    from roplay.runtime.navigation import backing
+
+    tr = backing.Trail()
+    for k in range(60):  # drove 3 m along +x, now at x = 2.95 facing +x
+        tr.add(float(k) * 0.2, (0.05 * k, 0.0, 0.0))
+    t_now = 12.0
+    room = tr.room(t_now, (2.95, 0.0, 0.0))
+    assert 2.3 < room < 2.8  # back to the trail's start, less the footprint behind base_link, + the off-trail step
+    assert tr.room(t_now, (2.95, 0.0, math.pi / 2)) == pytest.approx(backing.OFF_TRAIL_M)  # turned: nothing driven behind
+    assert tr.room(t_now + backing.TRAIL_AGE_S + 13.0, (2.95, 0.0, 0.0)) == pytest.approx(backing.OFF_TRAIL_M)  # stale
+    assert backing.reverse_speed(2.0, None) == pytest.approx(backing.REV_MAX)
+    assert backing.reverse_speed(2.0, 0.05) == 0.0 and backing.reverse_speed(0.0, None) == 0.0
+
+
+def test_robot_caused_closest_counts_only_our_forward_commands():
+    n = 40
+    ticks = _ticks(list(np.linspace(0.0, 0.5, n)), [1.6] * n)  # the base rolls in 0.5 m ...
+    assert F.closest_robot_caused(ticks) is None  # ... with no forward command of ours (the vendor's own motion)
+    assert F.closest_uncommanded(ticks) == pytest.approx(1.1, abs=0.03)
+    for tk in ticks:
+        tk["cmd"] = [0.2, 0.0, 0.0]
+    assert F.closest_robot_caused(ticks) == pytest.approx(1.1, abs=0.03) and F.closest_uncommanded(ticks) is None
+
+
+@pytest.mark.parametrize("scene", ["follow_walk_in", "follow_walk_in_box"])
+def test_follow_backs_along_its_trail_and_the_rear_watch_holds_it_in_the_twin(scene):
+    from roplay.runtime.navigation import smooth_twin
+
+    m = smooth_twin.run(scene, 0)
+    assert m["contact"] == 0 and m["rev_max"] <= 0.15 + 0.02, m
+    if scene == "follow_walk_in":
+        assert m["reversed_m"] > 1.0 and m["end_gap_person"] > 0.95, m
+    else:  # a box put down behind it: the reverse stops short of it
+        assert 0.1 < m["reversed_m"] < 1.0 and m["min_clear"] > 0.03, m

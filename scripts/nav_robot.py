@@ -788,12 +788,15 @@ def st_follow(rig: Rig, L: Lines, out: Dict) -> None:
     if gaps:
         # the bar judges the robot's own closing in (nav-follow2: 12-17 closest 0.729 m with the base commanding 0
         # whenever the gap was < 1.25 -- the person stepped in); any closest is kept as info
-        from roplay.runtime.navigation.follow_replay import closest_robot_caused
+        from roplay.runtime.navigation.follow_replay import closest_robot_caused, closest_uncommanded
 
         ticks = list(d.ticks)
         mine = closest_robot_caused(ticks) if ticks else min(gaps)
-        out.update(closest_any=round(min(gaps), 3), closest_robot_caused=mine)
-        print(f"  info  closest any {min(gaps):.3f} m (the person's own steps count here; the bar is the robot's)")
+        vend = closest_uncommanded(ticks) if ticks else None
+        out.update(closest_any=round(min(gaps), 3), closest_robot_caused=mine, closest_uncommanded=vend)
+        print(f"  info  closest any {min(gaps):.3f} m (the person's own steps count here; the bar is the robot's under "
+              f"our forward command); the base closing in with no command of ours (the vendor's own motion): "
+              f"{'none' if vend is None else f'{vend:.3f} m'}")
         L.add("closest while the robot closed in (m)", None if mine is None else round(mine, 3), f">= {PED_STOP - 0.05}",
               mine is None or mine >= PED_STOP - 0.05)
         settled = gaps[len(gaps) // 2:]

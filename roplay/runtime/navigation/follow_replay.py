@@ -40,6 +40,8 @@ SOURCES = ("head_depth", "lidar_front", "lidar_rear")
 STAND_SPEED = 0.2  # m/s: a person slower than this (their detections over STAND_WINDOW_S) is standing
 STAND_WINDOW_S = 1.0  # s
 STAND_MIN_S = 1.5  # s standing before the gap is counted as "the gap once they stood"
+CMD_FORWARD = 0.02  # m/s: a forward command of ours
+CMD_WINDOW_S = 0.6  # s after our last forward command the base may still be rolling it out (0.3 m/s at 0.55 m/s^2: 0.55 s)
 ROBOT_CLOSING = 0.05  # m/s: the robot's own speed toward the person over this = the robot is closing in
 
 
@@ -270,10 +272,31 @@ def robot_closing(ticks) -> List[bool]:
     return out
 
 
+def commanded_forward(ticks, window: float = CMD_WINDOW_S) -> List[bool]:
+    """Per tick: did we command forward (> CMD_FORWARD m/s) in the last `window` s (the base still rolling out a command
+    of ours: the braking after it counts)?"""
+    out, last = [], -math.inf
+    for tk in ticks:
+        if tk.get("cmd") and tk["cmd"][0] > CMD_FORWARD:
+            last = tk["t"]
+        out.append(tk["t"] - last <= window)
+    return out
+
+
 def closest_robot_caused(ticks) -> Optional[float]:
-    """The closest gap while the robot itself was closing in (robot_closing): the follow test's 1.15 m bar."""
-    c = robot_closing(ticks)
-    g = [tk["gap"] for tk, m in zip(ticks, c) if m and tk.get("gap") is not None]
+    """The closest gap while the robot itself was closing in under our own forward command (robot_closing and
+    commanded_forward): the follow test's 1.15 m bar. (nav-follow2, 12-17 run d: the 0.975 m 'fail' was the vendor's
+    smart mode moving the base ~0.1 m/s toward the person while we sent vx = 0 and only turned -- closest_uncommanded.)"""
+    c, f = robot_closing(ticks), commanded_forward(ticks)
+    g = [tk["gap"] for tk, m, k in zip(ticks, c, f) if m and k and tk.get("gap") is not None]
+    return min(g) if g else None
+
+
+def closest_uncommanded(ticks) -> Optional[float]:
+    """The closest gap while the base closed in on the person with no forward command of ours (the vendor's own motion:
+    a flag for the robot test, not our controller's bar)."""
+    c, f = robot_closing(ticks), commanded_forward(ticks)
+    g = [tk["gap"] for tk, m, k in zip(ticks, c, f) if m and not k and tk.get("gap") is not None]
     return min(g) if g else None
 
 
@@ -355,10 +378,11 @@ def report(ticks, rows: Sequence[Row]) -> Dict[str, Any]:
         "detect_ms_p50_p95": pct([r.det_ms for r in rows], (50, 95)),
         "closest_m": round(min(tk["gap"] for tk in ticks if tk.get("gap") is not None), 3),
         "closest_robot_caused_m": closest_robot_caused(ticks),
+        "closest_uncommanded_m": closest_uncommanded(ticks),
         "min_gap_commanding_forward_m": round(min(moving), 3) if moving else None,
         "stood_gap_logged_p5_50_95": pct(stood_logged), "stood_gap_replayed_p5_50_95": pct(stood),
     }
 
 
-__all__ = ["Recording", "Row", "align", "closest_robot_caused", "load_ticks", "replay", "report", "robot_closing",
+__all__ = ["Recording", "Row", "align", "closest_robot_caused", "closest_uncommanded", "load_ticks", "replay", "report", "robot_closing",
            "stood_gaps"]

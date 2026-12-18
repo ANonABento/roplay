@@ -30,6 +30,7 @@ from roplay.runtime.navigation.base_limits import (ARRIVE_POS, PED_ABORT_S, PED_
 from roplay.runtime.navigation.places import wrap
 
 FOLLOWING, HOLDING, SEARCHING, LOST, STOPPED = "following", "holding", "searching", "lost", "stopped"
+GIVING_WAY = "giving way"  # backing off the person who walks in (nav-follow2, docs/research/nav_backing.md)
 SENSE_LAG = 0.1  # s, a person position is this old when it arrives: the head feed runs at 10 Hz (configs/social/head.yaml)
 STOP_LAG_S = 0.3  # s (nav-smooth): the person's dead stop reaches the base this late for the stop's room (a frame's age, the
 #                   person model, the DDS hop: unmeasured; SENSE_LAG's 0.1 left 2-3 cm over the 1.15 m bar in the twin)
@@ -47,6 +48,12 @@ GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus 
 WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
 APPROACH_ON = os.environ.get("ROPLAY_FOLLOW_APPROACH", "1") != "0"  # =0: the stop room without the person's approach
 #                                                                  and the ramped stop (before nav-follow2; A/B benches)
+GIVE_WAY_ON = os.environ.get("ROPLAY_FOLLOW_GIVE_WAY", "1") != "0"  # =0: never back away (before nav-follow2)
+GIVE_WAY_IN = PED_STOP - 0.10  # m: the person this close and walking in -> back away ...
+GIVE_WAY_OUT = PED_STOP  # m ... back to the stand-off
+GIVE_WAY_NEAR = 1.00  # m: closer than this, back away even if they stand (to here; the vendor backs off by itself nearer)
+APPROACH_STILL = 0.08  # m/s: slower than this toward the robot = standing (the track's speed scatter on a still person)
+REV_GIVE_WAY = 0.15  # m/s: backing speed cap (backing.REV_MAX; a person stepping back)
 VENDOR_RESUME = 0.2  # m further the person must be than at a vendor hold before follow drives again (ours, nav-follow2)
 MIN_DT = 0.05  # s: the speed update's shortest interval (a 20 Hz tick). A detection folded in ~1 ms after the last one
 #                (the enrolment frame read again on the first tick) made residual / 1 ms = a run-away speed (nav-follow2:
@@ -109,6 +116,7 @@ class FollowController:
         self.why: Optional[str] = None
         self._said = False
         self.gap: Optional[float] = None  # the last step's gap to the track
+        self.giving = False  # backing away from the person (give way)
         self.desire = 0.0  # m/s the last step wanted before the ramp (FollowCmd.v is ramped from the speed really sent:
         #                    under a cap it reads sent + accel * dt, nav-follow2 12-17 run c: "want 0.025-0.065")
         self.resume_at: Optional[float] = None  # after a vendor hold: drive again only past this gap (vendor_held)
@@ -118,6 +126,7 @@ class FollowController:
         self.track = PersonTrack(t, xy)
         self.state, self.v, self.moving, self.why, self._said = FOLLOWING, 0.0, False, None, False
         self.gap, self.resume_at = None, None
+        self.giving = False
 
     def stop(self, why: str) -> None:
         self.state, self.why = STOPPED, why
@@ -166,20 +175,35 @@ class FollowController:
         # gap 1.68 -> 1.07 m in 0.3 s while the command ramped 0.25 -> 0.10 m/s; the robot was still closing at 1.06 m)
         ux, uy = (dx / gap, dy / gap) if gap > 1e-6 else (1.0, 0.0)
         approach = max(0.0, -(self.track.vx * ux + self.track.vy * uy)) if APPROACH_ON else 0.0
-        room = gap - PED_STOP - self.v * STOP_LAG_S - approach * (STOP_LAG_S + self.v / STOP_BRAKE)
+        vf = max(0.0, self.v)  # (backing: no forward speed to stop)
+        room = gap - PED_STOP - vf * STOP_LAG_S - approach * (STOP_LAG_S + vf / STOP_BRAKE)
         if self.moving:
             ff = max(0.0, self.track.vx * math.cos(pose[2]) + self.track.vy * math.sin(pose[2]))
             # the room to the stop is counted to where they were last SEEN (the track's prediction runs on a few frames
             # after a dead stop: beta 0.2), the base covering STOP_LAG_S more before it hears, braking at STOP_BRAKE (what
             # the base really does in velocity mode, not the 1.0 the vendor's stop controller is set to)
             raw = math.hypot(seen[0] - pose[0], seen[1] - pose[1]) if got and seen is not None else gap
-            room = min(gap, raw) - PED_STOP - self.v * STOP_LAG_S - approach * (STOP_LAG_S + self.v / STOP_BRAKE)
+            room = min(gap, raw) - PED_STOP - vf * STOP_LAG_S - approach * (STOP_LAG_S + vf / STOP_BRAKE)
             want = min(self.lim.vx, K_GAP * (gap - PED_STOP) + ff,
                        math.sqrt(2 * min(STOP_BRAKE, self.lim.brake) * max(0.0, room)))
             want *= max(0.0, math.cos(bearing))
         self.state = FOLLOWING if self.moving else HOLDING
         self.desire = max(0.0, want)
         w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
+        if GIVE_WAY_ON and not self.moving:
+            # give way (docs/research/nav_backing.md): the person walks in inside the stand-off -> step back, facing
+            # them, to keep ~PED_STOP; stop backing when they stop (or are back at the stand-off). The driver judges
+            # whether it may (the rear watch, its own trail): backing.py
+            near = gap < GIVE_WAY_IN or (self.giving and gap < GIVE_WAY_OUT)
+            if near and (approach > APPROACH_STILL or gap < GIVE_WAY_NEAR):
+                rev = min(REV_GIVE_WAY, K_GAP * (GIVE_WAY_OUT - gap) + approach)
+                self.giving, self.state, self.desire = True, GIVING_WAY, -rev
+                self.v += max(-self.lim.accel * dt, min(self.lim.accel * dt, -rev - self.v))
+                return FollowCmd(self.v, w, head, GIVING_WAY, None, gap)
+        self.giving = False
+        if self.v < 0.0:  # (was backing: stop the reverse at the base's own brake, a zero command)
+            self.v = 0.0
+            return FollowCmd(0.0, w, head, self.state, None, gap)
         if APPROACH_ON and room <= 0.0 and self.v > 0.0:
             # no room left to the stand-off (they came in, or stopped dead close): a zero command now -- the base brakes
             # at what it can (~0.55 m/s^2 measured), not the command's ramp on top of the lag

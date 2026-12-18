@@ -115,6 +115,8 @@ def measure(trace: List[Tuple], w: FakeWorld, t_run: float, clears: List[float],
         "jerk_rms": round(jerk, 2),
         "verdict_s": None if near_still is None else round(t_end - near_still, 2),
         "min_clear": round(min(clears), 3) if clears else None,
+        "reversed_m": round(float(np.sum(np.clip(-tr[:, 4], 0.0, None) * dt)), 3) if len(tr) else 0.0,
+        "rev_max": round(float(max(0.0, -tr[:, 4].min())), 3) if len(tr) else 0.0,
     }
 
 
@@ -174,12 +176,27 @@ def scenes() -> Dict[str, Scene]:
         # 12-17 gaze run: the person, ahead, turns and crosses back in toward the robot at ~1.2 m/s
         "follow_cross_in": Scene("follow", [], None, secs=16, lead=2.0, walk=[(2.8, 0.0), (1.2, -0.5), (-1.5, -1.4)],
                                  speed=1.2),
+        # nav-follow2 backing (docs/research/nav_backing.md): give way -- they lead it 2 m, turn and walk back at it
+        "follow_walk_in": Scene("follow", [], None, secs=26, lead=1.6, walk=[(3.6, 0.0), (0.8, 0.0)], speed=0.45),
+        # ... and a 0.5 m box put down 0.45 m behind the base while it follows (the rear watch must hold the reverse)
+        "follow_walk_in_box": Scene("follow", [], None, secs=26, lead=1.6, walk=[(3.6, 0.0), (0.8, 0.0)], speed=0.45,
+                                    timeline=[(9.0, "behind", Box(0.0, 0.0, 0.15, 0.25, 0.5))]),
+        # guided back the way it came: 3 m in, then walked back 2.5 m
+        "follow_guided_back": Scene("follow", [], None, secs=40, lead=1.6, walk=[(4.6, 0.0), (1.2, 0.0)], speed=0.4),
+        # boxed in (12-17 run d): it follows into a 0.95 m nook (a wall ahead, walls each side); the person steps out of
+        # a gap in its left wall near the end and walks off back along the outside -- it can't turn in the nook: back out
+        # along the trail, turn, follow
+        "follow_dead_end": Scene("follow", [Box(3.05, 0.0, 0.05, 0.8, 1.0), Box(1.7, 0.525, 0.5, 0.05, 1.0),
+                                            Box(2.95, 0.525, 0.1, 0.05, 1.0), Box(2.1, -0.525, 0.9, 0.05, 1.0)], None,
+                                 secs=50, lead=1.6, walk=[(2.75, 0.0), (2.5, 0.0), (2.5, 1.4), (0.4, 1.4), (-0.8, 1.2)],
+                                 speed=0.35),
         "follow_box_ahead": Scene("follow", [Box(1.3, 0.0, 0.15, 0.25, 0.5)], None, secs=30, lead=2.2,
                                   walk=[(2.2, 0.0), (2.2, 1.4), (0.9, 1.7), (-0.6, 1.2)], speed=0.5),
     }
 
 
 SEEN_P = ((1.2, 0.93), (1.6, 0.56), (2.0, 0.33), (math.inf, 0.90))  # 12-17 robot 1: head people per range (replay)
+WALKER_MIN_GAP = 0.70  # m: a walker stops short of the robot (centre to centre: its 0.4 m front + a step)
 SEEN_BLOCK_S = 0.5  # s: the head's misses come in runs (a body at the view's edge stays there a while)
 
 
@@ -220,6 +237,10 @@ class Walker:
         tx, ty = self.walk[self.k]
         d = math.dist(self.xy, (tx, ty))
         step = self.speed * dt
+        rx, ry = self.w.true[:2]
+        nx, ny = (tx, ty) if d <= step else (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d)
+        if math.dist((nx, ny), (rx, ry)) < WALKER_MIN_GAP and math.dist((nx, ny), (rx, ry)) < math.dist(self.xy, (rx, ry)):
+            return  # (a person doesn't walk into the robot: they wait for it to give way)
         if d <= step:
             self.xy, self.k = (tx, ty), self.k + 1
         else:
@@ -279,7 +300,12 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
             with w.lock:
                 while pending and t >= pending[0][0]:
                     _, what, b = pending.pop(0)
-                    if what == "in":
+                    if what == "behind":  # (dropped on the floor just behind the base: on its trail)
+                        x, y, th = w.true
+                        a = -(FOOTPRINT[1] + 0.45 + b.hx)
+                        b.x, b.y = x + a * math.cos(th), y + a * math.sin(th)
+                        w.obstacles.append(b)
+                    elif what == "in":
                         x, y, th = w.true
                         a = FOOTPRINT[0] + 1.1 + b.hx
                         b.x, b.y = x + a * math.cos(th), y + a * math.sin(th)
@@ -335,7 +361,7 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     return m
 
 
-KEYS = ("contact", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+KEYS = ("contact", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
         "jerk_rms", "verdict_s", "min_clear", "t", "progress")
 
 

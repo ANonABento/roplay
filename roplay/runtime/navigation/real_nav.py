@@ -55,10 +55,10 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.g2 import g2base
-from roplay.runtime.navigation import drive_posture, smooth
+from roplay.runtime.navigation import backing, drive_posture, smooth
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
-from roplay.runtime.navigation.follow import FOLLOWING, LOST, LOST_LINE, STOPPED, FollowController
+from roplay.runtime.navigation.follow import FOLLOWING, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, SMART_MODE, VendorNav
@@ -696,6 +696,9 @@ class RealNavDriver:
         # summaries keep it so a robot run can be replayed in the twin (wall = time.time(), watch_rec's clock)
         self.ticks: Deque[Dict[str, Any]] = collections.deque(maxlen=TICK_KEEP)
         self._turn_pts: Optional[np.ndarray] = None  # nav-follow2: the turn guard's last obstacle points (_turn_ok)
+        from roplay.runtime.navigation.backing import Trail
+
+        self.trail = Trail()  # nav-follow2: the follow frame's recent path (backing.py: floor evidence for reversing)
         # nav-gaze ($ROPLAY_NAV_GAZE=1, nav_gaze.attach): the floor's freshness caps the velocity loops' speed
         # (`speed_cap(vx)` -> vx at most); what the head scheduler reads: the job, its clock origin, the path
         self.speed_cap: Optional[Callable[[float], float]] = None
@@ -1277,6 +1280,9 @@ class RealNavDriver:
         blocked_since: Optional[float] = None
         go_around = go_around_on() and self.guard is not None
         detour: Optional[Tuple[float, float, Pose]] = None  # (odom heading, since, from where): stepping round
+        backout: Optional[Tuple[float, Pose]] = None  # (since, from where): backing out along the trail (boxed in)
+        turn_held_since: Optional[float] = None
+        rear: Optional[LidarGuard] = None  # the rear watch, made at the first reverse
         try:
             while True:
                 woke = self._wait(cancel, TWIST_DT)
@@ -1301,6 +1307,24 @@ class RealNavDriver:
                 seen = self.person.update(t, p)
                 cmd = ctl.step(t, TWIST_DT, p, seen)
                 vx, w = cmd.v, cmd.w
+                self.trail.add(now, p)
+                if backout is not None:  # nav-follow2: boxed in -> back out along the trail until a heading clears
+                    from roplay.runtime.navigation import follow_avoid
+
+                    vx, w = -backing.REV_MAX, 0.0
+                    if tick % WATCH_EVERY == 0:
+                        self._turn_pts = self.guard.turn_points()
+                        h = follow_avoid.detour(self._turn_pts, cmd.head_yaw)
+                        backed = math.dist(p[:2], backout[1][:2])
+                        if h is not None and backed >= BACKOUT_MIN_M:
+                            self._note(f"follow: backed out {backed:.2f} m; stepping round ({math.degrees(h):+.0f} deg)")
+                            detour, backout = (wrap(p[2] + h), now, p), None
+                        elif backed >= BACKOUT_M or now - backout[0] > BACKOUT_S or \
+                                self.trail.room(now, p) <= backing.OFF_TRAIL_M + 1e-6:
+                            link.zero()
+                            self._note(f"follow: backed out {backed:.2f} m, still boxed in: the planner's follow")
+                            res.status, res.why, res.pose, res.t = HANDOVER, "boxed in: going round", p, t
+                            return res
                 if detour is not None:  # nav-follow2: stepping round what was in the way (follow_avoid)
                     from roplay.runtime.navigation import follow_avoid
 
@@ -1330,6 +1354,17 @@ class RealNavDriver:
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
                         if sm:
                             vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                if vx < 0.0:  # nav-follow2: reversing (giving way / backing out) -- backing.py, docs/research/nav_backing.md
+                    if rear is None:
+                        rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
+                    room_b = self.trail.room(now, p)
+                    rh = rear.check((-1.0, 0.0), -vx, room_b)
+                    if rh.stop:
+                        vx, why_held = 0.0, "rear"
+                    else:
+                        vx = -min(-vx, backing.reverse_speed(room_b, rh.distance), self.lim.vx)
+                        if vx > -1e-3:
+                            vx, why_held = 0.0, "trail"
                 # nav-follow2 (12-17 run c): something in the way of the straight line to the person, who is out past
                 # the gap -- held, or crawling at the taper's floor -- for GO_AROUND_S: step round it (follow_avoid: the
                 # heading nearest theirs that clears it), or, when no heading does, the planner's follow takes over
@@ -1346,23 +1381,40 @@ class RealNavDriver:
                     ahead = hit.distance if hit.distance is not None else -1.0
                     self._turn_pts = self.guard.turn_points()
                     h = follow_avoid.detour(self._turn_pts, cmd.head_yaw)
-                    if h is None:
+                    if h is None and self.trail.room(now, p) >= BACKOUT_MIN_M:  # boxed in: back out first
+                        self._note(f"follow: blocked ({why_held or 'taper'}, {ahead:.2f} m ahead), no heading clears "
+                                   "it: backing out along the trail")
+                        backout, blocked_since, vx, why_held = (now, p), None, 0.0, "backout"
+                    elif h is None:
                         link.zero()
                         self._note(f"follow: blocked {now - blocked_since:.1f} s ({why_held or 'taper'}, {ahead:.2f} m "
                                    "ahead), no heading clears it: the planner's follow")
                         res.status, res.why, res.pose, res.t = HANDOVER, "blocked: going round", p, t
                         return res
-                    detour, blocked_since = (wrap(p[2] + h), now, p), None
-                    self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
-                    vx, why_held = 0.0, "detour"
+                    if h is not None:
+                        detour, blocked_since = (wrap(p[2] + h), now, p), None
+                        self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
+                        vx, why_held = 0.0, "detour"
                 vx = self._cap(min(vx, self.lim.vx))
                 self.v_want = ctl.desire  # (nav-gaze reads the controller's wanted speed)
                 if not self._turn_ok(tick, vx, w):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
-                elif why_held is not None and detour is None and abs(cmd.head_yaw) <= TURN_GUARD_MIN:
-                    # held short of something: no heading trims on the spot (drive_path's rule; 12-17 run c: held at a
-                    # box 0.3-0.5 m ahead with trims of 0.15-0.19 rad/s, the smart mode slid the base 0.8 m sideways)
-                    w = 0.0
+                    # boxed in: it must turn to face them (bearing past TURN_FIRST) and can't, for TURN_STUCK_S ->
+                    # back out along the trail (12-17 run d: 234 ticks held 'turn' between the wall and the box)
+                    if go_around and backout is None and detour is None and abs(cmd.head_yaw) > 0.35 and \
+                            cmd.state in (FOLLOWING, HOLDING):
+                        turn_held_since = now if turn_held_since is None else turn_held_since
+                        if now - turn_held_since >= TURN_STUCK_S and self.trail.room(now, p) >= BACKOUT_MIN_M:
+                            self._note("follow: can't turn to face them here: backing out along the trail")
+                            backout, turn_held_since = (now, p), None
+                    else:
+                        turn_held_since = None
+                else:
+                    turn_held_since = None
+                    if why_held is not None and detour is None and abs(cmd.head_yaw) <= TURN_GUARD_MIN:
+                        # held short of something: no heading trims on the spot (drive_path's rule; 12-17 run c: held at
+                        # a box 0.3-0.5 m ahead with trims of 0.15-0.19 rad/s, the smart mode slid the base 0.8 m aside)
+                        w = 0.0
                 ctl.v = vx  # (the controller ramps from what was really sent)
                 if sm:
                     w = wzf(vx, w)
@@ -1372,6 +1424,7 @@ class RealNavDriver:
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
                     ctl.vendor_held()  # (follow: the vendor holds for the person -- wait for them to move off)
                 self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=None if hit is None else hit.distance,
+                           backout=backout is not None or None, detour=detour is not None or None,
                            state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
                            **self._person_row(p, cmd))
                 if self.person.head is not None:
@@ -2232,6 +2285,10 @@ class _DockBase:
 # 1.2-1.6 m, 33 % at 1.6-2 m); the longest such stretch was 4.3 s, standing 1.9 m out
 from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S as FOLLOW_LIDAR_ALONE_S  # noqa: E402
 GO_AROUND_ENV = "ROPLAY_FOLLOW_GO_AROUND"  # =0: the direct follow holds at what's in the way (before nav-follow2)
+BACKOUT_M = 1.0  # m a boxed-in follow backs out along its trail at most before the planner's follow takes over
+BACKOUT_MIN_M = 0.30  # m of trail needed behind to start backing out (and backed before a detour may start)
+BACKOUT_S = 12.0  # s a back-out may take
+TURN_STUCK_S = 1.5  # s the turn guard may hold a needed turn (bearing past 0.35 rad) before backing out
 DETOUR_MAX_S = 8.0  # s a step round may take before follow goes back to straight at the person
 DETOUR_MAX_M = 1.5  # m it may cover
 K_TURN_DETOUR = 2.0  # 1/s, turn rate per radian toward the detour heading (the turn ceiling caps it)
