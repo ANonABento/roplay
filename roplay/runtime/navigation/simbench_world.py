@@ -1,0 +1,562 @@
+"""The navigation sim benchmark's world (nav-simbench): a generated room (simbench_rooms) in the MuJoCo twin, sensed the
+way the robot senses (both Mid-360s ray cast, the head depth camera rendered), the fake vendor GDK on top of it with the
+robot's measured stop physics, people who walk, and a truth monitor that grades every drive.
+
+    rig = Rig(scenario, Knobs(latency=0.15, noise=1.0))   # sim + fake vendor + real_nav driver (+ floor watch)
+    ...  rig.d.go_to(...), rig.d.drive_path(...), rig.d.follow(...)                 # the robot's own code paths
+    rig.mon.segment()                                         # metrics of the drive since the last segment()
+    rig.close()
+
+**What the robot code sees** -- exactly what it sees on the robot, through the same classes: `real_nav.RealNavDriver`
+(PoseWatch, LidarGuard / watch.ObstacleWatch, smooth, turn_guard, the squeeze, arrive, dock) over `vendor_nav.VendorNav`
+over `fake_vendor`'s GDK; LiDAR sweeps by ray casting the room (`house_twin.HouseSim.lidar`, the profile's mounts and
+range noise); the floor watch (`floor_watch.FloorWatch`, on by default on the robot) on head depth frames rendered at
+the drive pitch; follow's person from the head (truth + the robot's measured miss rates, smooth_twin) and the LiDAR.
+
+**The physics knobs** (`Knobs`; defaults = the measured robot):
+- `brake` 0.5 m/s^2: every stop (velocity mode and the vendor's own cancel) slows at this (robot: 0.48-0.57;
+  nav_doorway §1);
+- `latency` 0.15 s: a twist reaches the wheels this long after we send it (robot fit, smooth.LAT_CMD);
+- `noise` x1: the Mid-360 range sigma (profile 2 cm) and the head depth noise (house_twin.DEPTH_SIGMA_PER_M2) times this;
+- `vendor_check`: the fake vendor's smart-mode hold / collision check (True); False = our watch alone (the sweep);
+- `smart_side`: the smart mode's envelope beyond our footprint a side (fake_vendor.SMART_SIDE_GUESS: the robot's
+  sphere model) -- the default bench keeps the modelled vendor;
+- `vendor_sees_low` 0.10 m: clutter at least this tall is in the vendor planner's map and its collision check (its
+  3-D LiDAR costmap keeps 0.06-2.0 m, nav_doorway §2; it plans round what it sees); lower boxes only our floor watch
+  can see (GUESS: robot 12-15, the Mid-360s gave a 21 cm box 7 points at 0.75 m -- a 6-10 cm box far fewer).
+- the vendor's normal_navi decelerates to its own goal on its own profile (VENDOR_BRAKE: it arrives within cm, robot
+  12-15); `brake` is every other stop.
+
+**What the fake vendor's planner knows**: the room's walls, furniture, the clutter above `vendor_sees_low` and the
+people standing still (its costmap's obstacle layer holds them); never a walking person (it doesn't replan round one:
+its collision check stops for them and fails after 5 s, as fake_vendor models).
+"""
+
+from __future__ import annotations
+
+import math
+import tempfile
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Callable, Dict, List, Optional, Sequence, Tuple
+
+import numpy as np
+
+from roplay.runtime.navigation import house_twin
+from roplay.runtime.navigation.base_limits import VENDOR_BRAKE
+from roplay.runtime.navigation.fake_vendor import (ACCEL, CALL_S, FOOTPRINT, ODOM_ORIGIN, SMART_SIDE_GUESS, Box,
+                                                    FakeWorld, fake_driver)
+from roplay.runtime.navigation.house_twin import House, HouseSim, Solid, _rect_dist
+from roplay.runtime.navigation.places import Pose, wrap
+from roplay.runtime.navigation.simbench_rooms import PersonSpec, Scenario
+
+SPEEDUP = 4.0  # sim s per wall s (the LiDAR casts, the floor renders and the monitor keep up on the desktop at 4x)
+MON_DT = 0.05  # s of sim time between truth samples
+DEPTH_SIGMA0 = house_twin.DEPTH_SIGMA_PER_M2
+WZ_DEAD = 0.05  # rad/s: base yaw rate flips counted over this (heading wiggles)
+FLOOR_PERIOD = 1 / 15  # s: the head depth's frame period in the floor source (floor_watch.twin_source)
+
+
+@dataclass
+class Knobs:
+    brake: float = 0.5
+    latency: float = 0.15
+    noise: float = 1.0
+    vendor_check: bool = True
+    smart_side: float = SMART_SIDE_GUESS
+    vendor_sees_low: float = 0.10
+    floor_watch: bool = True
+    speedup: float = SPEEDUP
+
+
+# --- the sensing sim ------------------------------------------------------------------------------------------------------
+class BenchSim(HouseSim):
+    """HouseSim with people that move, extra LiDAR range noise, depth noise x k, and every GL render on one thread."""
+
+    def __init__(self, house: House, seed: int = 0, noise: float = 1.0):
+        super().__init__(house, seed=seed)
+        self.noise = noise
+        self.extra_sigma = 0.02 * math.sqrt(max(0.0, noise ** 2 - 1.0))  # on top of the profile's 2 cm
+        house_twin.DEPTH_SIGMA_PER_M2 = DEPTH_SIGMA0 * noise  # (process-wide: one episode per process at a time)
+        self.gl = ThreadPoolExecutor(1, thread_name_prefix="bench-gl")
+        self._gl_thread: Optional[threading.Thread] = None
+        self.gl.submit(self._mark).result()
+        self.geom = {}
+        for s in house.solids:
+            self.geom[s.name] = self.mj.mj_name2id(self.m, self.mj.mjtObj.mjOBJ_GEOM, s.name)
+        self.groups: Dict[str, List[Solid]] = {}
+        for s in house.solids:
+            if s.kind == "person":
+                self.groups.setdefault(s.group, []).append(s)
+        self._offsets = {g: [(s.x - ss[0].x, s.y - ss[0].y) for s in ss] for g, ss in self.groups.items()}
+
+    def _mark(self):
+        self._gl_thread = threading.current_thread()
+
+    def _on_gl(self, fn, *a, **k):
+        if threading.current_thread() is self._gl_thread:
+            return fn(*a, **k)
+        return self.gl.submit(fn, *a, **k).result()
+
+    def lidar(self, base: Pose, name: str, base_z: float) -> np.ndarray:
+        pts = super().lidar(base, name, base_z)
+        if self.extra_sigma > 0 and len(pts):
+            r = np.linalg.norm(pts, axis=1)
+            k = (r + self.rng.normal(0.0, self.extra_sigma, len(r))) / np.maximum(r, 1e-6)
+            pts = (pts * k[:, None]).astype(np.float32)
+        return pts
+
+    def look(self, base: Pose, head_yaw: float = 0.0, pitch: float = -0.1, rgb: bool = False):
+        return self._on_gl(super().look, base, head_yaw, pitch, rgb)
+
+    def depth_points(self, base: Pose, pitch: float, stride: int, max_range: float) -> np.ndarray:
+        """One head depth frame at `pitch` as floor-frame points (base_link x, y, height over the floor): depth only
+        (the floor watch needs no segmentation), the same camera model and noise as `look`."""
+        return self._on_gl(self._depth_points, base, pitch, stride, max_range)
+
+    def _depth_points(self, base, pitch, stride, max_range):
+        from roplay.runtime.navigation.house_twin import HEAD_F, HEAD_H, HEAD_W, head_camera
+        from roplay.sim import gl
+
+        pos, R = head_camera(base, 0.0, pitch)
+        q = np.zeros(4)
+        self.mj.mju_mat2Quat(q, np.c_[R[:, 0], -R[:, 1], -R[:, 2]].ravel())
+        with self.lock:
+            if self._renderer is None:
+                self._renderer = gl.renderer(self.m, HEAD_H, HEAD_W)
+            rd = self._renderer
+            self.m.cam_pos[0], self.m.cam_quat[0] = pos, q
+            self.mj.mj_forward(self.m, self.d)
+            rd.enable_depth_rendering()
+            rd.update_scene(self.d, "head")
+            depth = rd.render().copy()
+            rd.disable_depth_rendering()
+        depth = depth[::stride, ::stride]
+        depth = depth + self.rng.normal(0.0, 1.0, depth.shape) * house_twin.DEPTH_SIGMA_PER_M2 * depth ** 2
+        v, u = np.nonzero((depth > 0) & (depth < max_range))
+        z = depth[v, u]
+        u, v = u * stride, v * stride
+        pc = np.c_[(u - HEAD_W / 2) / HEAD_F * z, (v - HEAD_H / 2) / HEAD_F * z, z]
+        pos_b, R_b = head_camera((0.0, 0.0, 0.0), 0.0, pitch)
+        return pc @ R_b.T + pos_b
+
+    def move_person(self, group: str, x: float, y: float) -> None:
+        """Move a person (all its boxes) so its first box sits at (x, y): the model (ray casts, renders) and the
+        house's solids (the truth clearance)."""
+        with self.lock:
+            for s, (ox, oy) in zip(self.groups[group], self._offsets[group]):
+                s.x, s.y = x + ox, y + oy
+                gid = self.geom[s.name]
+                self.m.geom_pos[gid][0], self.m.geom_pos[gid][1] = s.x, s.y
+            self.mj.mj_forward(self.m, self.d)
+
+    def close(self) -> None:
+        try:
+            self._on_gl(super().close)
+        finally:
+            self.gl.shutdown(wait=False)
+            house_twin.DEPTH_SIGMA_PER_M2 = DEPTH_SIGMA0
+
+
+class _PlannerView:
+    """What the fake vendor's planner and collision check know of the room (module doc): `house` (walls, furniture,
+    clutter it can see) and the LiDAR (the full room, people included: our sensors see everything)."""
+
+    def __init__(self, sim: BenchSim, house: House):
+        self.sim, self.house = sim, house
+
+    def lidar(self, *a, **k):
+        return self.sim.lidar(*a, **k)
+
+
+class BenchWorld(FakeWorld):
+    """FakeWorld with the measured stop (`brake` for every slow-down) and command latency (a twist is applied
+    `latency` s after it was sent). `vendor_check=False`: the vendor's smart-mode hold and collision check see
+    nothing (our watch alone is the stop: the clearance sweep)."""
+
+    def __init__(self, knobs: Knobs, start: Pose, seed: int = 0):
+        super().__init__(speedup=knobs.speedup, start=start, seed=seed)
+        self.knobs = knobs
+        self.vel_brake = knobs.brake
+        self._cmdq: List[Tuple[float, Tuple[float, float, float]]] = []
+        pnc = self.g.Pnc()
+        w = self
+
+        def move_chassis(tw):
+            w._call("move_chassis", CALL_S / 3)
+            with w.lock:
+                w._cmdq.append((w.t, (tw.linear.x, tw.linear.y, tw.angular.z)))
+        pnc.move_chassis = move_chassis
+        cancel0 = pnc.cancel_task
+
+        def cancel_task(tid):  # (a cancel also drops the twists still in flight)
+            cancel0(tid)
+            with w.lock:
+                w._cmdq.clear()
+        pnc.cancel_task = cancel_task
+        if not knobs.vendor_check:
+            self.ahead = lambda direction, side=0.0: math.inf  # type: ignore[assignment]
+            self.vendor_gap = lambda: math.inf  # type: ignore[assignment]
+
+    def _ramp(self, cur: float, want: float, dt: float, top: float) -> float:
+        want = max(-top, min(top, want))
+        st = self.task
+        # normal_navi's own approach to its goal decelerates on its own profile (the robot arrives within 1.4-3.6 cm,
+        # 12-15); every other slow-down -- a velocity-mode stop, a cancel, a pause -- is the measured brake
+        own = st.type == 1 and st.state in (1, 2, 5)
+        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else (VENDOR_BRAKE if own else self.knobs.brake)
+        return cur + max(-rate * dt, min(rate * dt, want - cur))
+
+    def step(self, dt: float) -> None:
+        with self.lock:
+            L = self.knobs.latency
+            while self._cmdq and self._cmdq[0][0] <= self.t + dt - L:
+                t0, cmd = self._cmdq.pop(0)
+                self.cmd, self.cmd_t = cmd, t0 + L
+                self.twists += 1
+        super().step(dt)
+
+
+# --- people ------------------------------------------------------------------------------------------------------------------
+class Walker:
+    """A person walking waypoints at a speed. `lead`: they wait while the robot is more than LEAD_WAIT m behind (a
+    person leading it: follow); `polite`: they never step within KEEP of the robot's centre -- passing it, they step
+    to their right instead (give way: a person walking at it)."""
+
+    LEAD_WAIT = 3.0
+    KEEP = 0.75  # m centre to centre (the base's 0.40 m front + a step)
+    PASS_SIDE = 0.95  # m off the robot's centre a passing person walks by (its 0.33 half width + ~0.6 m)
+
+    def __init__(self, spec: PersonSpec, mode: str = "route"):
+        self.spec, self.mode = spec, mode
+        self.xy = (spec.x, spec.y)
+        self.k = 0
+        self.t: Optional[float] = None
+        self.hist: List[Tuple[float, Tuple[float, float]]] = []
+        self.path_m = 0.0
+        self.start_t: float = 0.0
+        self.active = True
+
+    def seen(self, lag: float) -> Tuple[float, float]:
+        if not self.hist or lag <= 0:
+            return self.xy
+        want = self.hist[-1][0] - lag
+        for t, xy in reversed(self.hist):
+            if t <= want:
+                return xy
+        return self.hist[0][1]
+
+    def advance(self, t: float, robot: Pose) -> None:
+        self.hist.append((t, self.xy))
+        del self.hist[:-80]
+        if self.t is None:
+            self.t = t
+            return
+        dt, self.t = t - self.t, t
+        if t < self.start_t or self.k >= len(self.spec.walk):
+            return
+        rx, ry = robot[:2]
+        if self.mode == "lead" and math.dist(self.xy, (rx, ry)) > self.LEAD_WAIT:
+            return
+        tx, ty = self.spec.walk[self.k]
+        if self.mode == "polite":
+            # a person walking at the robot passes it: while it is ahead of them within 2.5 m and nearer their line
+            # than PASS_SIDE, they walk for the spot PASS_SIDE to their right of it (re-aimed every step: it moves)
+            hx, hy = tx - self.xy[0], ty - self.xy[1]
+            L = math.hypot(hx, hy)
+            if L > 1e-6:
+                hx, hy = hx / L, hy / L
+                f = (rx - self.xy[0]) * hx + (ry - self.xy[1]) * hy
+                lat = -(rx - self.xy[0]) * hy + (ry - self.xy[1]) * hx  # + : the robot to their left
+                if 0.0 < f < 2.5 and lat > -self.PASS_SIDE:
+                    tx, ty = rx + hy * self.PASS_SIDE, ry - hx * self.PASS_SIDE
+        d = math.dist(self.xy, (tx, ty))
+        step = self.spec.speed * dt
+        if d <= step:
+            nxt, done = (tx, ty), True
+        else:
+            nxt, done = (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d), False
+        if math.dist(nxt, (rx, ry)) < self.KEEP and math.dist(nxt, (rx, ry)) < math.dist(self.xy, (rx, ry)):
+            if self.mode != "polite":
+                return  # (a person doesn't walk into the robot: they wait)
+            # step to their right of the way they walk
+            hx, hy = (tx - self.xy[0]) / max(d, 1e-9), (ty - self.xy[1]) / max(d, 1e-9)
+            nxt, done = (self.xy[0] + step * hy, self.xy[1] - step * hx), False
+            if math.dist(nxt, (rx, ry)) < math.dist(self.xy, (rx, ry)):
+                return
+        self.path_m += math.dist(self.xy, nxt)
+        self.xy = nxt
+        if done:
+            self.k += 1
+
+
+# --- truth ---------------------------------------------------------------------------------------------------------------------
+def _edge_pts(step: float = 0.02) -> np.ndarray:
+    f, b, s = FOOTPRINT
+    u = np.arange(-b, f + 1e-9, step)
+    v = np.arange(-s, s + 1e-9, step)
+    return np.vstack([np.c_[u, np.full_like(u, s)], np.c_[u, np.full_like(u, -s)], np.c_[np.full_like(v, f), v],
+                      np.c_[np.full_like(v, -b), v]])
+
+
+EDGE = _edge_pts()
+
+
+def fp_clear(pose: Pose, solids: Sequence[Solid]) -> float:
+    """The least distance from the base's footprint to these solids (<= 0: touching / overlapping; house_twin's rule)."""
+    if not solids:
+        return math.inf
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    wx = pose[0] + c * EDGE[:, 0] - sn * EDGE[:, 1]
+    wy = pose[1] + sn * EDGE[:, 0] + c * EDGE[:, 1]
+    best = math.inf
+    px, py = np.array([pose[0]]), np.array([pose[1]])
+    for s in solids:
+        if _rect_dist(px, py, s)[0] <= 0:
+            return -1.0
+        best = min(best, float(_rect_dist(wx, wy, s).min()))
+    return best
+
+
+@dataclass
+class Segment:
+    """One drive's truth (between two `Monitor.segment` calls)."""
+    t: float
+    path_m: float
+    min_clear: float  # to anything
+    min_clear_obst: float  # to anything but the target station (parking 6 cm off it is the point)
+    contacts: int  # contact events (rising edges) with anything
+    contact_with: List[str]
+    box_runovers: int  # contact events with low clutter
+    min_clear_low: float
+    min_person_gap: float  # footprint to the nearest person
+    wz_flips: int
+    steer_revs: int
+    poses: List[Tuple[float, float, float]] = field(default_factory=list)
+
+
+class Monitor:
+    """Samples the truth every MON_DT sim s on its own thread; advances the walkers and moves their geoms (and their
+    boxes for the fake vendor's collision check)."""
+
+    def __init__(self, rig: "Rig"):
+        self.rig = rig
+        self.w, self.sim, self.house = rig.w, rig.sim, rig.sc.house
+        self.walkers: List[Walker] = []
+        self.boxes: Dict[str, Box] = {}
+        self.target: Optional[str] = None  # the station label being driven to (its solids don't count in min_clear_obst)
+        self.lock = threading.Lock()
+        self._reset()
+        self.stop = threading.Event()
+        cats = {"low": [s for s in self.house.footprints() if s.kind == "clutter_low"],
+                "static": [s for s in self.house.footprints() if s.kind not in ("person", "clutter_low")],
+                "person": [s for s in self.house.footprints() if s.kind == "person"]}
+        self.cats = cats
+        self.th = threading.Thread(target=self._run, daemon=True, name="bench-monitor")
+        self.th.start()
+
+    def _reset(self):
+        self.t0 = self.w.clock()
+        self.path = 0.0
+        self.last_pose: Optional[Pose] = None
+        self.min_clear = self.min_obst = self.min_low = self.min_person = math.inf
+        self.contacts = self.runovers = 0
+        self.contact_with: List[str] = []
+        self._in_contact = self._in_low = False
+        self.flips = 0
+        self._last_sign = 0
+        self.steer0 = self.w.steer_revs
+        self.poses: List[Tuple[float, float, float]] = []
+
+    def add_walker(self, wk: Walker) -> None:
+        with self.lock:
+            self.walkers.append(wk)
+            b = Box(wk.xy[0], wk.xy[1], 0.15, 0.20, 1.7)
+            self.boxes[wk.spec.name] = b
+            with self.w.lock:
+                self.w.obstacles.append(b)
+
+    def segment(self) -> Segment:
+        with self.lock:
+            seg = Segment(round(self.w.clock() - self.t0, 2), round(self.path, 3), self.min_clear, self.min_obst,
+                          self.contacts, list(self.contact_with), self.runovers, self.min_low, self.min_person,
+                          self.flips, self.w.steer_revs - self.steer0, list(self.poses))
+            self._reset()
+        return seg
+
+    def _run(self):
+        ev = threading.Event()
+        last = -1.0
+        while not self.stop.is_set():
+            self.w.wait(ev, MON_DT / 2)
+            t = self.w.clock()
+            if t - last < MON_DT:
+                continue
+            last = t
+            with self.w.lock:
+                pose, wz = self.w.true, self.w.wz
+            with self.lock:
+                for wk in self.walkers:
+                    if not wk.active:
+                        continue
+                    wk.advance(t, pose)
+                    self.sim.move_person(wk.spec.name, wk.xy[0], wk.xy[1])
+                    b = self.boxes[wk.spec.name]
+                    b.x, b.y = wk.xy[0], wk.xy[1]
+                    if self.w._outline is not None:
+                        pass
+                self._sample(t, pose, wz)
+
+    def _sample(self, t: float, pose: Pose, wz: float) -> None:
+        if self.last_pose is not None:
+            self.path += math.dist(pose[:2], self.last_pose[:2])
+        self.last_pose = pose
+        if not self.poses or math.dist(pose[:2], self.poses[-1][:2]) >= 0.05:
+            self.poses.append((round(pose[0], 3), round(pose[1], 3), round(pose[2], 3)))
+        c_static = fp_clear(pose, self.cats["static"])
+        c_low = fp_clear(pose, self.cats["low"])
+        c_person = fp_clear(pose, self.cats["person"])
+        c_all = min(c_static, c_low, c_person)
+        tgt = self.target
+        if tgt is not None:
+            c_obst = min(fp_clear(pose, [s for s in self.cats["static"] if s.label != tgt]), c_low, c_person)
+        else:
+            c_obst = c_all
+        self.min_clear = min(self.min_clear, c_all)
+        self.min_obst = min(self.min_obst, c_obst)
+        self.min_low = min(self.min_low, c_low)
+        self.min_person = min(self.min_person, c_person)
+        touching = c_all <= 0.0
+        if touching and not self._in_contact:
+            self.contacts += 1
+            what = "low box" if c_low <= 0 else "person" if c_person <= 0 else "furniture/wall"
+            self.contact_with.append(f"{what} t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f}")
+        self._in_contact = touching
+        low = c_low <= 0.0
+        if low and not self._in_low:
+            self.runovers += 1
+        self._in_low = low
+        s = 1 if wz > WZ_DEAD else -1 if wz < -WZ_DEAD else 0
+        if s:
+            if self._last_sign and s != self._last_sign:
+                self.flips += 1
+            self._last_sign = s
+
+    def close(self):
+        self.stop.set()
+        self.th.join(1.0)
+
+
+# --- the rig ---------------------------------------------------------------------------------------------------------------------
+class PersonFeed:
+    """follow's person source: the followed walker as the head sees it (DETECT_LAG old, missed per the robot's measured
+    rates by range, smooth_twin.SEEN_P) plus the LiDAR's torso clump, in the odometry frame (follow's)."""
+
+    def __init__(self, rig: "Rig", seed: int):
+        self.rig = rig
+        self.walker: Optional[Walker] = None
+        self.rng = np.random.default_rng(1000 + seed)
+        self.blocks: Dict[int, float] = {}
+
+    def detect(self, pose):
+        from roplay.runtime.navigation.smooth_twin import DETECT_LAG, SEEN_BLOCK_S, head_seen_p
+        from roplay.runtime.navigation.twin_hw import compose, inverse
+
+        wk = self.walker
+        if wk is None:
+            return [], []
+        w = self.rig.w
+        xy = wk.seen(DETECT_LAG)
+        q = compose(inverse(ODOM_ORIGIN), (xy[0], xy[1], 0.0))
+        k = int(w.clock() / SEEN_BLOCK_S)
+        if k not in self.blocks:
+            self.blocks[k] = float(self.rng.random())
+        x0, y0, th0 = w.true
+        r = math.dist(xy, (x0, y0))
+        b = wrap(math.atan2(xy[1] - y0, xy[0] - x0) - th0)
+        n = self.rng.normal(0.0, 0.03, 2)
+        clumps = [(q[0] + n[0], q[1] + n[1], 40)] if r < 5.0 else []
+        head_ok = abs(b) < 1.2217 + 0.6
+        return ([(q[0], q[1])] if head_ok and self.blocks[k] < head_seen_p(r) else []), clumps
+
+
+class Rig:
+    """One scenario's sim, fake vendor, driver (with the floor watch), the landmark rig's look and the monitor."""
+
+    def __init__(self, sc: Scenario, knobs: Knobs = Knobs(), seed: int = 0, log: Callable[[str], None] = lambda s: None,
+                 map_id: str = "1"):
+        from roplay.runtime.navigation import floor_watch as fw
+        from roplay.runtime.navigation.real_nav import TrackerSource
+
+        self.sc, self.knobs, self.seed = sc, knobs, seed
+        house = sc.house
+        self.sim = BenchSim(house, seed=seed, noise=knobs.noise)
+        walker = {s.group for s in house.solids if s.kind == "person" and s.group == "walker"}
+        plan_solids = [s for s in house.solids if s.group not in walker and not (
+            s.kind == "clutter_low" and s.z1 < knobs.vendor_sees_low)]  # (standing people: in its costmap as obstacles)
+        self.plan_house = House(house.rooms, plan_solids, house.landmarks, house.home, house.surfaces)
+        self.w = BenchWorld(knobs, start=house.home, seed=seed)
+        self.w.scene = _PlannerView(self.sim, self.plan_house)
+        self.w._outline = self.plan_house.outline()  # (fake_vendor.vendor_gap reads it before ahead() made it)
+        for p in sc.people:  # standing people: the vendor's collision check sees them (its LiDAR), its planner doesn't
+            self.w.obstacles.append(Box(p.x, p.y, 0.12, 0.18, 1.7))
+        self.w.plan_paths = True
+        self.w.smart_side = knobs.smart_side
+        self.w.trace = None
+        self.w.start()
+        self.feed = PersonFeed(self, seed)
+        self.drv_log: List[str] = []
+        self.d, _, self.gate = fake_driver(self.w, supervised=True, person=TrackerSource(self.feed.detect),
+                                           log=lambda s: self.drv_log.append(f"{self.w.clock():8.1f} {s}"))
+        self.floor = None
+        if knobs.floor_watch:
+            self.floor = fw.attach(self.d, self._floor_source())
+        self.root = Path(tempfile.mkdtemp(prefix="simbench_"))
+        self.map_id = map_id
+        self.mon = Monitor(self)
+        self.w.wait(threading.Event(), 1.0)  # (the pose poll and the first sweeps)
+        self.mon.segment()
+
+    def _floor_source(self):
+        from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, FLOOR_REACH, FLOOR_STRIDE
+
+        last = {"t": -math.inf, "out": None}
+        lock = threading.Lock()
+
+        def read():
+            now = self.w.clock()
+            with lock:
+                if now - last["t"] >= FLOOR_PERIOD:
+                    pts = self.sim.depth_points(self.w.true, DRIVE_HEAD_PITCH, FLOOR_STRIDE, FLOOR_REACH + 2.0)
+                    last["t"], last["out"] = now, (now, pts)
+                return last["out"]
+        return read
+
+    def to_map(self, xy: Tuple[float, float]) -> Tuple[float, float]:
+        from roplay.runtime.navigation.twin_hw import compose, inverse
+
+        p = compose(inverse(self.w.map_origin), (xy[0], xy[1], 0.0))
+        return p[0], p[1]
+
+    def pose_to_map(self, pose: Pose) -> Pose:
+        from roplay.runtime.navigation.twin_hw import compose, inverse
+
+        return tuple(compose(inverse(self.w.map_origin), tuple(pose)))  # type: ignore[return-value]
+
+    def put(self, pose: Pose) -> None:
+        """Set the base down at a world pose (between tasks: no drive)."""
+        self.w.put(pose)
+        self.w.wait(threading.Event(), 1.0)
+
+    def close(self) -> None:
+        for f in (self.mon.close, self.d.close, self.w.close, self.sim.close):
+            try:
+                f()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+__all__ = ["BenchSim", "BenchWorld", "Knobs", "Monitor", "PersonFeed", "Rig", "Segment", "Walker", "fp_clear"]
