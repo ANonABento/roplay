@@ -55,7 +55,8 @@ def test_flags_off_by_default(monkeypatch):
         monkeypatch.delenv(k, raising=False)
     from roplay.runtime.navigation import nav_tools, seek
 
-    assert not goto2.goto2_on() and not seek.seek_on() and not nav_tools.place_words_on() and goto2.clear_on()
+    # 12-18 user: place words on by default (ROPLAY_PLACE_WORDS=0 for the old resolver)
+    assert not goto2.goto2_on() and not seek.seek_on() and nav_tools.place_words_on() and goto2.clear_on()
 
 
 def test_lead_in_leaves_the_face_beyond_the_hold_gap():
@@ -125,7 +126,7 @@ def test_place_words_in_go_to_asks_on_a_tie(monkeypatch):
     r = tools.go_to("take me to the assembly line")
     assert r.status == "done" and "conveyor belt" in r.say
     tools.stop("test")
-    monkeypatch.delenv("ROPLAY_PLACE_WORDS")
+    monkeypatch.setenv("ROPLAY_PLACE_WORDS", "0")
     assert tools.go_to("take me to the assembly line").status == "refused"  # (the old resolver: not a known name)
 
 

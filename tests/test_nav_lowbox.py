@@ -188,8 +188,8 @@ def test_flag_off_means_no_check():
     class D:
         seen_sweep = None
     assert RealNavDriver._sweep_hold(D(), 0.0, 0.5) is None
-    assert not ss.enabled({})
-    assert ss.enabled({"ROPLAY_NAV_SEEN_SWEEP": "1"})
+    assert ss.enabled({})  # 12-18 user: on by default
+    assert not ss.enabled({"ROPLAY_NAV_SEEN_SWEEP": "0"})
 
 
 def test_bench_head_joints_lag_the_command():

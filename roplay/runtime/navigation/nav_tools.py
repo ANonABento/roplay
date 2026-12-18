@@ -45,7 +45,7 @@ PLACE_WORDS_ENV = "ROPLAY_PLACE_WORDS"
 def place_words_on(env=None) -> bool:
     import os
 
-    return (os.environ if env is None else env).get(PLACE_WORDS_ENV, "") == "1"
+    return (os.environ if env is None else env).get(PLACE_WORDS_ENV, "1") != "0"  # 12-18 user: on by default; =0 for the old behaviour
 
 
 def _landmarks_of(places: PlaceMap) -> List[dict]:

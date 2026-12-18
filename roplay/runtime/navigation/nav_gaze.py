@@ -160,7 +160,7 @@ def policy(env=None) -> str:
 
 
 def quick_start(env=None) -> bool:
-    return (os.environ if env is None else env).get(QUICK_ENV, "") == "1"
+    return (os.environ if env is None else env).get(QUICK_ENV, "1") != "0"  # 12-18 user: on by default; =0 for the old behaviour
 
 
 def enabled(env=None) -> bool:

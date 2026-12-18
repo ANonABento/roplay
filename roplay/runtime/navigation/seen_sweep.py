@@ -98,7 +98,7 @@ VIEW_MARGIN = (0.08, 0.06)  # rad off the view's side / bottom edge a cell must 
 
 
 def enabled(env=None) -> bool:
-    return (os.environ if env is None else env).get(ENV, "") == "1"
+    return (os.environ if env is None else env).get(ENV, "1") != "0"  # 12-18 user: on by default; =0 for the old behaviour
 
 
 @dataclass
