@@ -17,6 +17,7 @@ import { breadcrumbs, describe, filterEvents, KINDS, TOAST_MS, TOASTS_MAX, toast
 import { actedSince, shownAsSticky, stickyHost } from '../lib/task'
 import { hasArm, goScenario, pickedPersona, short, usePicks } from '../lib/picks'
 import { runningWith } from '../lib/settings'
+import { recordingOn } from '../lib/session'
 import type { Speed } from '../lib/speed'
 import { useTick } from './util'
 import { Forms } from './useFit'
@@ -178,9 +179,10 @@ export function ArmBadge() {
   const arm = live ? (session.arm as string | undefined) : hasArm(sc) ? pk.arm : undefined
   if (!arm) return null
   const real = arm === 'real'
+  const rec = recordingOn(session)  // (roplay.recording: people's voices and faces are being recorded on the robot)
   return <span className={'cx-arm' + (real ? ' real' : '')} data-chip="arm"
-    title={(live ? 'This session drives ' : 'The next session will drive ') + (real ? 'the REAL robot arm' : 'the twin: nothing moves') + ' (picked on the Session page; remembered on this laptop)'}>
-    {real ? '◆ REAL ROBOT' : '◇ TWIN'}{!live && <small data-fit data-prio={PRIO.arm}><Forms forms={['next', '']} /></small>}</span>
+    title={(live ? 'This session drives ' : 'The next session will drive ') + (real ? 'the REAL robot arm' : 'the twin: nothing moves') + ' (picked on the Session page; remembered on this laptop)' + (rec ? `. ● REC: ${rec}` : '')}>
+    {real ? '◆ REAL ROBOT' : '◇ TWIN'}{rec && <b className="cx-rec" data-chip="rec"> ● REC</b>}{!live && <small data-fit data-prio={PRIO.arm}><Forms forms={['next', '']} /></small>}</span>
 }
 
 /* ---- toasts: a refusal (or losing control) with its reason and its fix, bottom right, linked to Activity */
