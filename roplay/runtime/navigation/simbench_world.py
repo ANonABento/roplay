@@ -251,8 +251,10 @@ class Walker:
     # circled the robot at 0.76 m for 40 s trying to reach it). (3) Their (x, y) is the body's centre (BenchSim).
     # ROPLAY_BENCH_WALKER2=0: the walker before (A/B)
     WALK2 = __import__("os").environ.get("ROPLAY_BENCH_WALKER2", "1") != "0"
-    WALK_CLEAR = 0.20  # m body to the base's footprint: the least a walking person leaves (a pass in a narrow room)
+    WALK_CLEAR = 0.25  # m body to the base's footprint: the least a walking person leaves (a pass in a narrow room;
+    #                    above follow's 0.20 m person-gap bar, so a pass the walker chose doesn't fail the robot)
     LEAD_SKIP = 1.0  # m: a leader's waypoint this near the robot's centre is skipped (they don't walk to where it stands)
+    PASS_BEYOND = 0.5  # m past the robot's centre the pass aims (along their way)
     SIDESTEP = tuple(math.radians(a) for a in (-30, 30, -60, 60, -90, 90))  # step turns tried when blocked (right first)
 
     def __init__(self, spec: PersonSpec, mode: str = "route"):
@@ -303,8 +305,11 @@ class Walker:
                 hx, hy = hx / L, hy / L
                 f = (rx - self.xy[0]) * hx + (ry - self.xy[1]) * hy
                 lat = -(rx - self.xy[0]) * hy + (ry - self.xy[1]) * hx  # + : the robot to their left
-                if 0.0 < f < 2.5 and lat > -self.PASS_SIDE:
+                if 0.0 < f < 2.5 and lat > -self.PASS_SIDE and (not self.WALK2 or f < L):
                     tx, ty = rx + hy * self.PASS_SIDE, ry - hx * self.PASS_SIDE
+                    if self.WALK2:  # (aim PASS_BEYOND past the robot's centre: the spot right beside it was a fixed
+                        # point once the walker stood on it -- the robot still "ahead" by a hair -- and they stood there)
+                        tx, ty = tx + hx * self.PASS_BEYOND, ty + hy * self.PASS_BEYOND
         d = math.dist(self.xy, (tx, ty))
         step = self.spec.speed * dt
         if d <= step:
