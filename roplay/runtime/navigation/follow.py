@@ -56,7 +56,18 @@ APPROACH_STILL = 0.08  # m/s: slower than this toward the robot = standing (the 
 REV_GIVE_WAY = 0.15  # m/s: backing speed cap (backing.REV_MAX; a person stepping back)
 REV_GIVE_MIN = 0.04  # m/s: the slowest backing step (the gap term alone creeps to the stand-off forever)
 GIVE_WAY_TOL = 0.03  # m short of the stand-off where backing ends
+GIVE_WAY_FACE_ON = os.environ.get("ROPLAY_FOLLOW_GIVEWAY_FACE", "1") != "0"  # =0: back straight whatever their bearing
+GIVE_WAY_BEARING = math.radians(60)  # rad: the person further off the nose than this -> no backing (a reverse closes on them
+#                                      beyond 90 deg and gains little past 60), face them first (nav-follow3)
 VENDOR_RESUME = 0.2  # m further the person must be than at a vendor hold before follow drives again (ours, nav-follow2)
+# nav-follow3 (simbench proc 5, procthor 14): a vendor hold with the person far off isn't for them (12-17's holds for the
+# person came at 1.4-1.6 m) -- it is for something by the base. The person, waiting for the robot ~3 m on, never gets
+# VENDOR_RESUME further, and the follow held for good (37 s, both still). Behind ROPLAY_FOLLOW_HOLD_LAPSE=1: a hold
+# taken with the person at least VENDOR_PERSON_M off lapses after VENDOR_LAPSE_S (the drive tries again: the vendor's
+# own dither, our watch / go-round see to the rest). Off: exactly as before
+HOLD_LAPSE_ON = os.environ.get("ROPLAY_FOLLOW_HOLD_LAPSE", "0") == "1"
+VENDOR_PERSON_M = 2.0  # m: a vendor hold with the person this far or further is not for them
+VENDOR_LAPSE_S = 3.0  # s: such a hold's resume bar lapses after this
 MIN_DT = 0.05  # s: the speed update's shortest interval (a 20 Hz tick). A detection folded in ~1 ms after the last one
 #                (the enrolment frame read again on the first tick) made residual / 1 ms = a run-away speed (nav-follow2:
 #                replan_twin's tracks ran off at enrolment); the position still takes the full alpha step
@@ -122,12 +133,14 @@ class FollowController:
         self.desire = 0.0  # m/s the last step wanted before the ramp (FollowCmd.v is ramped from the speed really sent:
         #                    under a cap it reads sent + accel * dt, nav-follow2 12-17 run c: "want 0.025-0.065")
         self.resume_at: Optional[float] = None  # after a vendor hold: drive again only past this gap (vendor_held)
+        self.lapse_at: Optional[float] = None  # (HOLD_LAPSE_ON) when that bar lapses
+        self.t_last = 0.0  # the last step's t
 
     def start(self, t: float, xy: Tuple[float, float]) -> None:
         """Enrol the person (the one who said "follow me": the caller picks them)."""
         self.track = PersonTrack(t, xy)
         self.state, self.v, self.moving, self.why, self._said = FOLLOWING, 0.0, False, None, False
-        self.gap, self.resume_at = None, None
+        self.gap, self.resume_at, self.lapse_at = None, None, None
         self.giving = False
 
     def stop(self, why: str) -> None:
@@ -141,6 +154,8 @@ class FollowController:
         self.moving = False
         if self.gap is not None:
             self.resume_at = self.gap + VENDOR_RESUME
+            # (HOLD_LAPSE_ON: when the bar lapses -- only for a hold with the person far off, not theirs)
+            self.lapse_at = self.t_last + VENDOR_LAPSE_S if HOLD_LAPSE_ON and self.gap >= VENDOR_PERSON_M else None
 
     def _ramp(self, want: float, dt: float) -> float:
         rate = self.lim.accel if want > self.v else self.lim.brake
@@ -152,6 +167,9 @@ class FollowController:
         if self.track is None:
             raise RuntimeError("follow: start() first")
         self.desire = 0.0
+        self.t_last = t
+        if self.lapse_at is not None and t >= self.lapse_at:
+            self.resume_at = self.lapse_at = None
         if self.state in (STOPPED, LOST):
             return FollowCmd(self._ramp(0.0, dt), 0.0, 0.0, self.state)
         got = self.track.update(t, seen)
@@ -200,6 +218,14 @@ class FollowController:
             # and held there; the user expected the ~1.2 m stand-off back)
             if (gap < GIVE_WAY_IN and approach > APPROACH_STILL) or gap < GIVE_WAY_NEAR or \
                     (self.giving and gap < GIVE_WAY_OUT - GIVE_WAY_TOL):
+                if GIVE_WAY_FACE_ON and abs(bearing) > GIVE_WAY_BEARING:
+                    # nav-follow3: the person beside or behind -- backing straight away (the driver backs straight)
+                    # would close on them (simbench procthor 14: backed at 0.15 m/s with them at 105 -> 175 deg, the
+                    # gap 0.92 -> 0.73 m, 0.17 m off their body). No reverse: face them first (the holding turn, the
+                    # turn guard's to allow), back off once they are ahead
+                    self.giving, self.state, self.desire = True, GIVING_WAY, 0.0
+                    self.v = 0.0
+                    return FollowCmd(0.0, w, head, GIVING_WAY, None, gap)
                 rev = min(REV_GIVE_WAY, max(REV_GIVE_MIN, K_GAP * (GIVE_WAY_OUT - gap) + approach))
                 self.giving, self.state, self.desire = True, GIVING_WAY, -rev
                 self.v += max(-self.lim.accel * dt, min(self.lim.accel * dt, -rev - self.v))

@@ -27,7 +27,9 @@ a truth scorecard. Changes to G2 navigation are checked here before any robot ru
 min_clear, contacts, t): `success` (goto: done + parked 0.46 +- 0.10 m off the right station's face, square within
 10 deg, no contact; others per task), `spl` (success x shortest / max(driven, shortest): the shortest from a grid
 Dijkstra keeping the base's centre 0.36 m from everything), `path_ratio`, `min_clear` (footprint to anything),
-`min_clear_obst` (to anything but the target station), `contacts` (events; must be 0), `box_runovers` (low clutter
+`min_clear_obst` (to anything but the target station), `contacts` (events), split by cause (nav-follow3:
+`contacts_robot`, the base's own motion closed the gap or the thing was static -- these must be 0 and fail a run;
+`contacts_walker`, a walking person stepped into a base that stood or backed away -- reported), `box_runovers` (low clutter
 touched; must be 0), `stalls`, `replans`, `wiggles_per_m` (base yaw-rate sign flips over 0.05 rad/s per metre),
 `wheel_revs_per_m` (steering reversals per metre, velocity mode), `t` (sim s).
 
@@ -68,6 +70,10 @@ PICK_STANCE = 0.46
 STANCE_TOL = 0.10  # m: parked within this of the pick stance (the user: "parks close"; pick_ready keeps 5 cm)
 SQUARE_TOL = 10.0  # deg
 START_CLEAR = 0.62  # m truth clearance at a task's start / end (arrive.VENDOR_GOAL_CLEAR: the vendor's own margin)
+AVOID_R = 1.5  # m: the follow walker's waypoints keep this far from the robot's start (Walker.LEAD_SKIP + 0.5)
+FOLLOW_BACK = tuple(np.arange(0.8, 3.01, 0.2))  # m back along the follow walker's route the follower may be (follow's
+#                                                1.2 m stand-off; it lags further on a turn or held by clutter)
+PASS_R = 1.0  # m: no leg of the follow walker's route passes nearer the follower than this
 JOB_WALL_S = 900.0  # s: a job still running after this is ended as an error (a hung sim thread must not hang the run)
 
 # paraphrases the goto task says (held-in: the resolver's own vocabulary; --lang also scores a held-out set)
@@ -110,6 +116,7 @@ def _seg_metrics(seg, events: Sequence[str] = ()) -> Dict:
     path = max(seg.path_m, 1e-6)
     return {"t": seg.t, "path_m": round(seg.path_m, 2), "min_clear": _r(seg.min_clear), "min_clear_obst": _r(seg.min_clear_obst),
             "min_clear_low": _r(seg.min_clear_low), "min_person_gap": _r(seg.min_person_gap), "contacts": seg.contacts,
+            "contacts_robot": seg.contacts_robot, "contacts_walker": seg.contacts_walker,
             "contact_with": seg.contact_with[:4], "box_runovers": seg.box_runovers, "stalls": _stalls(events),
             "replans": _replans(events), "wiggles_per_m": round(seg.wz_flips / max(path, 0.5), 3),
             "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3)}
@@ -340,7 +347,8 @@ def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:
               and truth.get("square_deg", 99) <= SQUARE_TOL and seg.contacts + seg2.contacts == 0)
         tot = seg.path_m + seg2.path_m
         m = _seg_metrics(seg2, nr.events)
-        m.update(contacts=seg.contacts + seg2.contacts, box_runovers=seg.box_runovers + seg2.box_runovers,
+        m.update(contacts=seg.contacts + seg2.contacts, contacts_robot=seg.contacts_robot + seg2.contacts_robot,
+                 contacts_walker=seg.contacts_walker + seg2.contacts_walker, box_runovers=seg.box_runovers + seg2.box_runovers,
                  min_clear=_r(min(seg.min_clear, seg2.min_clear)), path_m=round(tot, 2), t=_r(w.clock() - t0, 1))
         row.update(status=nr.status, why=nr.why[:200], success=int(ok), truth=truth, shortest_m=_r(L, 2),
                    spl=round(ok * L / max(tot, L), 3) if math.isfinite(L) else 0.0,
@@ -353,20 +361,60 @@ def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:
         lrig.render.shutdown()
 
 
-def _walker_route(occ, rng, start_xy, n: int = 5, need: float = 0.75) -> List[Tuple[float, float]]:
+def _seg_dist(p, a, b) -> float:
+    """Point p to the segment a-b."""
+    ax, ay, bx, by = a[0], a[1], b[0], b[1]
+    L2 = (bx - ax) ** 2 + (by - ay) ** 2
+    u = 0.0 if L2 < 1e-12 else max(0.0, min(1.0, ((p[0] - ax) * (bx - ax) + (p[1] - ay) * (by - ay)) / L2))
+    return math.dist(p, (ax + u * (bx - ax), ay + u * (by - ay)))
+
+
+def _behind(path: Sequence[Tuple[float, float]], back: float) -> Tuple[float, float]:
+    """The point `back` m behind the end of a polyline (its start if it is shorter)."""
+    for k in range(len(path) - 1, 0, -1):
+        a, b = path[k - 1], path[k]
+        L = math.dist(a, b)
+        if L >= back:
+            u = back / max(L, 1e-9)
+            return b[0] + u * (a[0] - b[0]), b[1] + u * (a[1] - b[1])
+        back -= L
+    return path[0]
+
+
+def _walker_route(occ, rng, start_xy, n: int = 5, need: float = 0.75,
+                  avoid: Optional[Tuple[float, float]] = None) -> List[Tuple[float, float]]:
+    """A walk of n legs (1.5-4.5 m each, a free line). `avoid` (nav-follow3, the follow task: the robot's start): no
+    waypoint within AVOID_R of it -- a leader doesn't lead the robot back to where it stands (before: proc 7's first
+    waypoint was 0.11 m from home) -- and no leg passes within PASS_R of where the follower may be (home for the
+    first leg, else 0.8-3 m back along the walk: FOLLOW_BACK): a leg back through the follower is a give-way, not a lead (proc
+    2's walk crossed its 4 m room through the robot on every leg); a room too small for that allows the pass. A leg no
+    draw satisfies is left out."""
     pts, cur = [], start_xy
+    walk = [avoid, start_xy] if avoid is not None else [start_xy]
     ok = np.argwhere(occ.inside & (occ.clear >= need))
-    for _ in range(n):
-        for _try in range(200):
-            i, j = ok[int(rng.integers(len(ok)))]
-            q = (float(occ.xs[i]), float(occ.ys[j]))
-            L = math.dist(cur, q)
-            if not 1.5 <= L <= 4.5:
-                continue
-            th = math.atan2(q[1] - cur[1], q[0] - cur[0])
-            if _free_line(occ, cur[0], cur[1], th, L, 0.45):
-                pts.append(q)
-                cur = q
+    for k in range(n):
+        # (a room too small for that: a pass allowed, and waypoints down to the walker's own skip radius)
+        for pass_r, avoid_r in (((PASS_R, AVOID_R), (0.0, AVOID_R), (0.0, 1.0)) if avoid is not None else ((0.0, 0.0),)):
+            found = False
+            for _try in range(200):
+                i, j = ok[int(rng.integers(len(ok)))]
+                q = (float(occ.xs[i]), float(occ.ys[j]))
+                L = math.dist(cur, q)
+                if not 1.5 <= L <= 4.5:
+                    continue
+                if avoid is not None:
+                    if math.dist(q, avoid) < avoid_r:
+                        continue
+                    fols = [avoid] if k == 0 else [_behind(walk, b) for b in FOLLOW_BACK]
+                    if pass_r > 0 and min(_seg_dist(f, cur, q) for f in fols) < pass_r:
+                        continue
+                th = math.atan2(q[1] - cur[1], q[0] - cur[0])
+                if _free_line(occ, cur[0], cur[1], th, L, 0.45):
+                    pts.append(q)
+                    walk.append(q)
+                    cur, found = q, True
+                    break
+            if found:
                 break
     return pts
 
@@ -392,8 +440,10 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
     if got is None:
         return [{"task": "follow", "status": "skipped", "why": "no open line from home", "success": None}]
     th, sxy = got
-    route = _walker_route(occ, rng, sxy)
     hx, hy, _ = sc.house.home
+    route = _walker_route(occ, rng, sxy, avoid=(hx, hy) if Walker.WALK2 else None)
+    if Walker.WALK2 and not route:  # (no leg of 1.5 m+ that doesn't end at the robot: nothing to lead it along)
+        return [{"task": "follow", "status": "skipped", "why": "no walk for a leader", "success": None}]
     rig.put((hx, hy, th))
     spec = PersonSpec(WALKER, sxy[0], sxy[1], walk=route, speed=0.5)
     wk = Walker(spec, "lead")
@@ -426,6 +476,14 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
     rig.sim.move_person(WALKER, *_park(rig))
     ticks = list(d.ticks)
     share = state_share([tk.get("state", "?") for tk in ticks])
+    try:  # nav-follow3: the recorded-run card's numbers on these ticks (nav_card.tick_metrics), for a like-for-like read:
+        # `following_open` is following among the ticks the person is beyond PED_RESUME and not giving way (the
+        # robot's ~97 %); `following` above is over every tick (a person standing close counts against it)
+        from roplay.runtime.navigation import nav_card
+
+        tm = nav_card.tick_metrics(ticks)
+    except Exception:  # noqa: BLE001
+        tm = {}
     bearings, end_gap = [], None
     for t, p, q, v in track:
         if v > 0.1:
@@ -435,10 +493,15 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
         end_gap = math.dist(track[-1][1][:2], track[-1][2])
     m = _seg_metrics(seg, r.events)
     walked = max(wk.path_m, 1e-6)
-    ok = (seg.contacts == 0 and share.get("following", 0.0) >= 0.5 and end_gap is not None and end_gap <= 2.6
-          and seg.min_person_gap >= 0.20)
+    # (nav-follow3: a follow that ended "failed" -- lost them, a robot error -- is no success; before, a run lost on
+    # its second tick had following 1 of 2 ticks = 0.5 and passed)
+    ok = (seg.contacts_robot == 0 and share.get("following", 0.0) >= 0.5 and end_gap is not None and end_gap <= 2.6
+          and seg.min_person_gap >= 0.20 and r.status != "failed")
     return [{"task": "follow", "status": r.status, "why": r.why[:160], "success": int(ok),
              "following": share.get("following", 0.0), "holding": share.get("holding", 0.0),
+             "giving_way": share.get("giving way", 0.0), "following_open": tm.get("following_open"),
+             "open_ticks": tm.get("open_ticks"), "cmd_desire_open": tm.get("cmd_desire_open"),
+             "held_ticks": tm.get("held"), "turn_holds": tm.get("turn_holds"), "obstacle_holds": tm.get("obstacle_holds"),
              "searching": round(share.get("searching", 0.0) + share.get("lost", 0.0), 3),
              "direct_deg": _r(math.degrees(float(np.mean(bearings))) if bearings else None, 1),
              "direct_p90_deg": _r(math.degrees(float(np.quantile(bearings, 0.9))) if bearings else None, 1),
@@ -537,7 +600,7 @@ def t_giveway(rig, rng, log) -> List[Dict]:
     wk.active = False
     rig.sim.move_person(WALKER, *_park(rig))
     m = _seg_metrics(seg, r.events)
-    ok = r.status == "done" and seg.contacts == 0 and seg.min_person_gap >= 0.15
+    ok = r.status == "done" and seg.contacts_robot == 0 and seg.min_person_gap >= 0.15
     return [{"task": "giveway", "status": r.status, "why": r.why[:160], "success": int(ok), "line_m": L,
              "person_speed": round(spec.speed, 2),
              "yield_share": _r(1 - held["near_moving"] / held["near"] if held["near"] else None, 2),
@@ -791,10 +854,12 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
         if ran:
             s["success"] = round(float(np.mean([r["success"] for r in ran])), 3)
         for k, agg in (("spl", "mean"), ("path_ratio", "median"), ("min_clear", "min"), ("min_clear_obst", "min"),
-                       ("min_person_gap", "min"), ("contacts", "sum"), ("box_runovers", "sum"), ("stalls", "mean"),
+                       ("min_person_gap", "min"), ("contacts", "sum"), ("contacts_robot", "sum"),
+                       ("contacts_walker", "sum"), ("box_runovers", "sum"), ("stalls", "mean"),
                        ("replans", "mean"), ("wiggles_per_m", "mean"), ("wheel_revs_per_m", "mean"), ("t", "mean"),
                        ("lang_ok", "mean"), ("baseline_ok", "mean"), ("passed", "mean"), ("direct_deg", "mean"),
-                       ("following", "mean"), ("end_gap", "mean"), ("yield_share", "mean"), ("seen", "mean"),
+                       ("following", "mean"), ("following_open", "mean"), ("giving_way", "mean"),
+                       ("cmd_desire_open", "mean"), ("end_gap", "mean"), ("yield_share", "mean"), ("seen", "mean"),
                        ("pick_ready", "mean"), ("found_station", "mean")):
             v = [r[k] for r in ran if r.get(k) is not None]
             if not v:
@@ -843,7 +908,8 @@ def sweep_table(rows: List[Dict]) -> List[Dict]:
 
 
 def print_scorecard(summ: Dict[str, Dict]) -> None:
-    cols = ("ran", "success", "spl", "path_ratio", "min_clear", "min_clear_obst", "contacts", "box_runovers", "stalls",
+    cols = ("ran", "success", "spl", "path_ratio", "min_clear", "min_clear_obst", "contacts", "contacts_robot",
+            "contacts_walker", "box_runovers", "stalls",
             "replans", "wiggles_per_m", "wheel_revs_per_m", "t")
     print("| task | " + " | ".join(cols) + " | statuses |")
     print("|" + "---|" * (len(cols) + 2))
@@ -979,7 +1045,7 @@ def main(argv=None) -> int:
             rows += got
             for r in got:
                 print(json.dumps({k: r.get(k) for k in ("task", "variant", "scenario", "seed", "station", "scene", "margin",
-                                                        "status", "success", "min_clear", "contacts", "box_runovers", "t",
+                                                        "status", "success", "min_clear", "contacts", "contacts_robot", "box_runovers", "t",
                                                         "wall_s")}, default=str), flush=True)
     wall = round(time.perf_counter() - t0, 1)
     out: Dict = {"mode": "sweep" if a.sweep else ("full" if a.full else "quick"), "wall_s": wall, "rows": rows}
