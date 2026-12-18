@@ -41,6 +41,7 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
+from roplay.runtime.navigation import turn_guard
 from roplay.runtime.navigation.base_limits import PED_RESUME, PED_STOP, Limits
 from roplay.runtime.navigation.costmap import COSTMAP_RANGE, LiveCostmap, StaticLayer
 from roplay.runtime.navigation.follow import LOST, FollowController
@@ -376,6 +377,8 @@ def run(scene_name: str, ctl_kind: str, seed: int) -> Dict:
                     vx = 0.0
                 elif hit.distance is not None:
                     vx = min(vx, lim.v_for_room(hit.distance - STOP_MARGIN))
+        if turn_guard.enabled() and turn_guard.turn_blocked(pts, vx, w):  # (real_nav._turn_ok, every follower)
+            w = 0.0
         vx = max(-lim.vx, min(vx, lim.vx))
         ctl.v = vx
         head.step(cmd.head_yaw, DT)

@@ -15,6 +15,10 @@ lot, like it's trying to go left, trying to go right, not really going" -- on th
   the turn guard can't pass: replan_twin `around_tight`) to a goal past it (the replanning core);
 - `doorway`: go_around through a 0.9 m door to a goal in the next room;
 - `follow_room`: follow-me (FollowController and, `follow_planned`, the replanning core) round a furnished 7 x 7 m room.
+- nav-follow2 (12-17 robot follow, follow_replay): `*_dropout` -- the head misses the person as on robot 1 at the drive
+  pitch (seen in 93 % of 0.5 s blocks under 1.2 m, 56 % at 1.2-1.6 m, 33 % at 1.6-2.0 m, 90 % past), the LiDAR's torso
+  clump always there (+-3 cm); `follow_box_side` / `follow_box_ahead` -- the person walks round a box beside / on the
+  robot's way, so a turn toward them sweeps the footprint into it (the turn guard's scenes; contacts = min_clear <= 0).
 
 **Measures** per run (the fake's 50 Hz trace of what reached the vendor and what the base did):
 - `cmd_wz_flips_s` / `base_wz_flips_s` / `base_vy_flips_s`: sign reversals per second of our commanded turn, the
@@ -111,6 +115,8 @@ def measure(trace: List[Tuple], w: FakeWorld, t_run: float, clears: List[float],
         "jerk_rms": round(jerk, 2),
         "verdict_s": None if near_still is None else round(t_end - near_still, 2),
         "min_clear": round(min(clears), 3) if clears else None,
+        "reversed_m": round(float(np.sum(np.clip(-tr[:, 4], 0.0, None) * dt)), 3) if len(tr) else 0.0,
+        "rev_max": round(float(max(0.0, -tr[:, 4].min())), 3) if len(tr) else 0.0,
     }
 
 
@@ -122,9 +128,10 @@ def _walls_y(half: float, x0: float = -1.0, x1: float = 5.0, t: float = 0.05) ->
 class Scene:
     def __init__(self, kind: str, boxes: List[Box], arg, timeline: Sequence[Tuple[float, str, Box]] = (),
                  start=(0.0, 0.0, 0.0), secs: float = 60.0, walk: Optional[List[Tuple[float, float]]] = None,
-                 speed: float = 0.6, lead: float = 2.0):
+                 speed: float = 0.6, lead: float = 2.0, dropout: bool = False):
         self.kind, self.boxes, self.arg, self.timeline = kind, boxes, arg, list(timeline)
         self.start, self.secs, self.walk, self.speed, self.lead = start, secs, walk, speed, lead
+        self.dropout = dropout
 
 
 def scenes() -> Dict[str, Scene]:
@@ -149,7 +156,52 @@ def scenes() -> Dict[str, Scene]:
                              lead=1.4),
         "follow_stop_planned": Scene("follow_planned", [], None, start=(-3.2, 0.0, 0.0), secs=24, walk=[(2.6, 0.0)],
                                      speed=0.28, lead=1.4),
+        # nav-follow2: the head's misses at the drive pitch (12-17), the LiDAR torso always there
+        "follow_room_dropout": Scene("follow", room, None, secs=45, walk=walk, dropout=True),
+        "follow_stop_dropout": Scene("follow", [], None, start=(-3.2, 0.0, 0.0), secs=24, walk=[(0.6, 0.0)], speed=0.5,
+                                     lead=1.6, dropout=True),
+        # nav-follow2: a box beside / on the way while the person walks round it (the turn guard)
+        # (the box at the robot's left flank where it stops behind the person, who then turns left: an on-the-spot
+        # turn swings the front-left corner into it; run() shifts the box along x by seed)
+        "follow_box_side": Scene("follow", [Box(1.75, 0.58, 0.15, 0.15, 0.5)], None, secs=30, lead=1.6,
+                                 walk=[(3.0, 0.0), (3.0, 2.0), (0.5, 2.2)], speed=0.3),
+        "follow_box_side_planned": Scene("follow_planned", [Box(1.75, 0.58, 0.15, 0.15, 0.5)], None, secs=30, lead=1.6,
+                                         walk=[(3.0, 0.0), (3.0, 2.0), (0.5, 2.2)], speed=0.3),
+        # 12-17 run c (robot 1): a 0.3 m box 0.4 m ahead of the bumper, a bit off-centre; the person 2 m out behind it
+        # walks away -- a person would step round the box at once
+        "follow_box_front": Scene("follow", [Box(0.4 + 0.4 + 0.15, 0.10, 0.15, 0.15, 0.5)], None, secs=30, lead=2.0,
+                                  walk=[(3.3, 0.2), (3.4, -1.6)], speed=0.5),
+        "follow_box_front_planned": Scene("follow_planned", [Box(0.4 + 0.4 + 0.15, 0.10, 0.15, 0.15, 0.5)], None,
+                                          secs=30, lead=2.0, walk=[(3.3, 0.2), (3.4, -1.6)], speed=0.5),
+        # 12-17 gaze run: the person, ahead, turns and crosses back in toward the robot at ~1.2 m/s
+        "follow_cross_in": Scene("follow", [], None, secs=16, lead=2.0, walk=[(2.8, 0.0), (1.2, -0.5), (-1.5, -1.4)],
+                                 speed=1.2),
+        # nav-follow2 backing (docs/research/nav_backing.md): give way -- they lead it 2 m, turn and walk back at it
+        "follow_walk_in": Scene("follow", [], None, secs=26, lead=1.6, walk=[(3.6, 0.0), (0.8, 0.0)], speed=0.45),
+        # ... and a 0.5 m box put down 0.45 m behind the base while it follows (the rear watch must hold the reverse)
+        "follow_walk_in_box": Scene("follow", [], None, secs=26, lead=1.6, walk=[(3.6, 0.0), (0.8, 0.0)], speed=0.45,
+                                    timeline=[(9.0, "behind", Box(0.0, 0.0, 0.15, 0.25, 0.5))]),
+        # guided back the way it came: 3 m in, then walked back 2.5 m
+        "follow_guided_back": Scene("follow", [], None, secs=40, lead=1.6, walk=[(4.6, 0.0), (1.2, 0.0)], speed=0.4),
+        # boxed in (12-17 run d): it follows into a 0.95 m nook (a wall ahead, walls each side); the person steps out of
+        # a gap in its left wall near the end and walks off back along the outside -- it can't turn in the nook: back out
+        # along the trail, turn, follow
+        "follow_dead_end": Scene("follow", [Box(3.05, 0.0, 0.05, 0.8, 1.0), Box(1.7, 0.525, 0.5, 0.05, 1.0),
+                                            Box(2.95, 0.525, 0.1, 0.05, 1.0), Box(2.1, -0.525, 0.9, 0.05, 1.0)], None,
+                                 secs=50, lead=1.6, walk=[(2.75, 0.0), (2.5, 0.0), (2.5, 1.4), (0.4, 1.4), (-0.8, 1.2)],
+                                 speed=0.35),
+        "follow_box_ahead": Scene("follow", [Box(1.3, 0.0, 0.15, 0.25, 0.5)], None, secs=30, lead=2.2,
+                                  walk=[(2.2, 0.0), (2.2, 1.4), (0.9, 1.7), (-0.6, 1.2)], speed=0.5),
     }
+
+
+SEEN_P = ((1.2, 0.93), (1.6, 0.56), (2.0, 0.33), (math.inf, 0.90))  # 12-17 robot 1: head people per range (replay)
+WALKER_MIN_GAP = 0.70  # m: a walker stops short of the robot (centre to centre: its 0.4 m front + a step)
+SEEN_BLOCK_S = 0.5  # s: the head's misses come in runs (a body at the view's edge stays there a while)
+
+
+def head_seen_p(r: float) -> float:
+    return next(p for hi, p in SEEN_P if r < hi)
 
 
 class Walker:
@@ -185,6 +237,10 @@ class Walker:
         tx, ty = self.walk[self.k]
         d = math.dist(self.xy, (tx, ty))
         step = self.speed * dt
+        rx, ry = self.w.true[:2]
+        nx, ny = (tx, ty) if d <= step else (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d)
+        if math.dist((nx, ny), (rx, ry)) < WALKER_MIN_GAP and math.dist((nx, ny), (rx, ry)) < math.dist(self.xy, (rx, ry)):
+            return  # (a person doesn't walk into the robot: they wait for it to give way)
         if d <= step:
             self.xy, self.k = (tx, ty), self.k + 1
         else:
@@ -197,6 +253,9 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     sc = scenes()[name]
     w = FakeWorld(speedup=speedup, start=sc.start, seed=seed)
     w.obstacles = list(sc.boxes)
+    if name.startswith("follow_box_side"):  # (where the box sits along the robot's flank: -0.24 .. +0.24 m by seed)
+        b = sc.boxes[0]
+        w.obstacles = [Box(b.x + 0.12 * (seed % 5) - 0.24, b.y, b.hx, b.hy, b.h)]
     w.walls = FakeWorld._walls((0.0, 0.0, 0.0))  # (the room round the origin, wherever the base starts)
     w.start()
     walker = None
@@ -204,13 +263,24 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     if sc.kind.startswith("follow"):
         walker = Walker(w, sc.walk, sc.speed, DETECT_LAG, sc.lead)
 
+        rng = np.random.default_rng(1000 + seed)
+        blocks: Dict[int, float] = {}
+
         def detect(pose):
             # follow's frame is odometry (a Base): the world xy into it
             from roplay.runtime.navigation.fake_vendor import ODOM_ORIGIN
             from roplay.runtime.navigation.twin_hw import compose, inverse
             xy = walker.seen()
             q = compose(inverse(ODOM_ORIGIN), (xy[0], xy[1], 0.0))
-            return [(q[0], q[1])], []
+            if not sc.dropout:
+                return [(q[0], q[1])], []
+            k = int(w.clock() / SEEN_BLOCK_S)
+            if k not in blocks:
+                blocks[k] = float(rng.random())
+            r = math.dist(xy, w.true[:2])
+            n = rng.normal(0.0, 0.03, 2)
+            clumps = [(q[0] + n[0], q[1] + n[1], 40)] if r < 5.0 else []
+            return ([(q[0], q[1])] if blocks[k] < head_seen_p(r) else []), clumps
         person = real_nav.TrackerSource(detect)
     if sc.kind == "follow_planned":
         os.environ["ROPLAY_NAV_REPLAN"] = "1"
@@ -230,7 +300,12 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
             with w.lock:
                 while pending and t >= pending[0][0]:
                     _, what, b = pending.pop(0)
-                    if what == "in":
+                    if what == "behind":  # (dropped on the floor just behind the base: on its trail)
+                        x, y, th = w.true
+                        a = -(FOOTPRINT[1] + 0.45 + b.hx)
+                        b.x, b.y = x + a * math.cos(th), y + a * math.sin(th)
+                        w.obstacles.append(b)
+                    elif what == "in":
                         x, y, th = w.true
                         a = FOOTPRINT[0] + 1.1 + b.hx
                         b.x, b.y = x + a * math.cos(th), y + a * math.sin(th)
@@ -270,6 +345,14 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     if gaps:
         m["min_gap_person"] = round(min(gaps[20:] or gaps), 3)  # (truth; after the first 2 s: the start's own gap)
         m["end_gap_person"] = round(gaps[-1], 3)
+    if walker is not None and d.ticks:
+        from roplay.runtime.navigation.follow_replay import closest_robot_caused, state_share
+
+        ticks = list(d.ticks)
+        st = state_share([tk.get("state", "?") for tk in ticks])
+        m.update(following=st.get("following", 0.0), holding=st.get("holding", 0.0),
+                 searching=st.get("searching", 0.0) + st.get("lost", 0.0), closest_robot=closest_robot_caused(ticks))
+    m["contact"] = int(m.get("min_clear") is not None and m["min_clear"] <= 0.0)
     m.update(scene=name, seed=seed, status=r.status, why=r.why[:120], t=round(t_end, 2),
              progress=round(math.dist(p0[:2], p1[:2]) / max(t_end, 1e-6), 3), wall_s=round(time.perf_counter() - wall0, 1),
              events=[e for e in r.events if "smooth" in e or "held" in e or "stall" in e][-6:])
@@ -278,7 +361,7 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     return m
 
 
-KEYS = ("min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+KEYS = ("contact", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
         "jerk_rms", "verdict_s", "min_clear", "t", "progress")
 
 
@@ -290,7 +373,8 @@ def summarise(rows: List[Dict]) -> Dict:
         for k in KEYS:
             v = [r[k] for r in rs if r.get(k) is not None]
             if v:
-                s[k] = round(float(min(v) if k in ("min_clear", "min_gap_person") else np.mean(v)), 3)
+                s[k] = round(float(min(v) if k in ("min_clear", "min_gap_person", "closest_robot") else
+                                   sum(v) if k == "contact" else np.mean(v)), 3)
         out[name] = s
     return out
 

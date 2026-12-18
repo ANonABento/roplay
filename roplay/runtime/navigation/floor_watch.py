@@ -97,6 +97,12 @@ def floor_split(points: np.ndarray, band: Tuple[float, float] = FLOOR_BAND, reac
     return obs, near
 
 
+def _cell_keys(xy: np.ndarray, cell: float = FLOOR_CELL) -> np.ndarray:
+    """One int64 per FLOOR_CELL cell of odom-frame xy (nav-gaze's replace rule)."""
+    ij = np.floor(np.asarray(xy, float).reshape(-1, 2) / cell).astype(np.int64) + (1 << 20)
+    return (ij[:, 0] << 21) | ij[:, 1]
+
+
 def _to_odom(xy: np.ndarray, o: Pose) -> np.ndarray:
     c, s = math.cos(o[2]), math.sin(o[2])
     return xy @ np.array([[c, s], [-s, c]]) + (o[0], o[1])  # (a matmul: np.c_ was most of the memory's cost, 12-17)
@@ -129,6 +135,12 @@ class FloorWatch:
         self._last_stamp = -math.inf
         self._split_of = None  # the points array the cached split is of (a source hands the same one until a new frame)
         self._split_val: Tuple[np.ndarray, float] = (np.zeros((0, 2)), math.inf)
+        # nav-gaze (nav_gaze.attach sets it): what a frame sees replaces the memory cell by cell where the frame really
+        # saw the floor, not "everything nearer than its near edge" -- with the head turned or looking up, the near edge
+        # straight ahead says nothing about the floor to the side, and the old rule forgot boxes there (twin 12-17)
+        self.replace_seen = False
+        self._seen_of = None
+        self._seen_keys = np.zeros(0, np.int64)
 
     def _split(self, pts: np.ndarray) -> Tuple[np.ndarray, float]:
         """floor_split, once per frame (12-17: it ran again on every tick that saw the same frame)."""
@@ -170,14 +182,19 @@ class FloorWatch:
                 self._last_stamp = stamp
             self.stats.near_x = near
             out = obs
+            seen = self._seen(pts, o) if self.replace_seen and o is not None else None
             if o is not None:
-                self._remember(obs, o, now, near)
+                self._remember(obs, o, now, near, seen)
+        else:
+            seen = None
         if o is not None and len(self._mem):
             keep = now - self._mem_t <= FLOOR_MEMORY_S
             self._mem, self._mem_t = self._mem[keep], self._mem_t[keep]
             if len(self._mem):
                 mem = _from_odom(self._mem, o)
-                if fresh:  # what the camera sees now replaces the memory there
+                if fresh and seen is not None:  # (nav-gaze) the memory goes where this frame saw the floor
+                    mem = mem[~np.isin(_cell_keys(self._mem), seen)]
+                elif fresh:  # what the camera sees now replaces the memory there
                     mem = mem[mem[:, 0] < self.stats.near_x]
                 out = np.vstack([out, mem]) if len(out) else mem
         if len(out):
@@ -185,10 +202,23 @@ class FloorWatch:
         self.stats.ms.append((time.perf_counter() - t0) * 1e3)
         return out
 
-    def _remember(self, obs: np.ndarray, o: Pose, now: float, near: float) -> None:
+    def _seen(self, pts: np.ndarray, o: Pose) -> np.ndarray:
+        """The odom cells (keys) this frame saw the floor or something low in, within the floor region (once a frame)."""
+        if pts is not self._seen_of:
+            p = np.asarray(pts, float)
+            keep = (p[:, 0] > 0.0) & (p[:, 0] < FLOOR_REACH) & (np.abs(p[:, 1]) < FLOOR_SIDE) & (p[:, 2] < FLOOR_BAND[1]) \
+                if len(p) else np.zeros(0, bool)
+            self._seen_keys = np.unique(_cell_keys(_to_odom(p[keep, :2], o))) if keep.any() else np.zeros(0, np.int64)
+            self._seen_of = pts
+        return self._seen_keys
+
+    def _remember(self, obs: np.ndarray, o: Pose, now: float, near: float, seen: Optional[np.ndarray] = None) -> None:
         if len(self._mem):  # forget what's now in view (seen again below if still there)
-            mem = _from_odom(self._mem, o)
-            keep = mem[:, 0] < near
+            if seen is not None:
+                keep = ~np.isin(_cell_keys(self._mem), seen)
+            else:
+                mem = _from_odom(self._mem, o)
+                keep = mem[:, 0] < near
             self._mem, self._mem_t = self._mem[keep], self._mem_t[keep]
         if len(obs):
             self._mem = np.vstack([self._mem, _to_odom(obs, o)])[-MEMORY_MAX:]
