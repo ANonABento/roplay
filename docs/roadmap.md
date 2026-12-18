@@ -55,22 +55,32 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
-## Status 12-17 (on the Thor: g2-runtime 58fc564)
+## Status 12-17, late (the Thor runs g2-runtime with the nav session's follow-me work, which includes 62803b5)
 
 | # | Checkpoint | Where it stands |
 |---|---|---|
 | 1 | Cleanup pick-and-place | 2 of 3 on the robot (can, cube). Deployed since: per-phase rehearsal gap (ball 0/6 -> 6/6 in the twin), speed pass (~44-53 s/item est.), ASR item names (17/18), early rehearsal during the read-back (~7 s/item). Next robot session: third item + ball, watch the early-rehearsal log lines. |
 | 1.5 | Social | Gestures, chat, sight, GLAGIOS persona (6 + 1) in. |
-| 2 | Navigation | nav4 (arrive, floor watch, drive posture) and nav5 replanning drive core (`ROPLAY_NAV_REPLAN=1`, off) merged; nav-words, follow-me person view merged. Robot testing pending. |
+| 2 | Navigation | Owned by the nav session: nav4 (arrive, floor watch, drive posture), nav5 replanning core, nav-words, follow-me (person view, follow2 backing), nav-smooth, nav-doorway merged. Follow-me on the robot 12-17. |
 | 3 | Close the box | Not started (RLDX 1.1 from teleop). |
-| D2 | Two-item menu | Base re-dock vs obstacle stop fixed on a branch; held until demo 2's arm fold passes `test_demo_scene_burger_then_soda` again (agent on it). |
+| D2 | Two-item menu | Base re-dock vs obstacle stop merged (62803b5): re-docks planned 2 cm short of the stop, grab checks where the base ended; demo-2 lean fixes (riding straighten, lift-clear before the unchanged 3 cm back-off, empty-hand retreat, IK re-sync); `test_demo_scene_burger_then_soda` 3/3. Robot gap: no LiDAR in the planner's stop view on RealG2, vendor relative move overshoots 4-6 cm. |
 | side | Ping pong | pp6-pp9 merged (GPU tracker/watch, stereo calibration, handover, nudge, stance, plan); robot sessions by the ping pong agents. |
 
-Platform: processes M0 (observe-only manager, `roplay/processes`, `docs/research/processes_design_1216.md`) on the
-Thor; M1 (state lines into the brain) next after the user's go. Fewer-models research done
-(`docs/research/fewer_models_1216.md`: first merge to try = a learned pick; do now = a synchronized session recorder).
-Next robot-free night: our own speech model recording (see Later). Open for the user: carry gap 25.6 vs 20 mm,
-speed caps, table-tilt branches, link2, 4 vendor fault lines, bin ~2 cm closer.
+Platform and data:
+- Processes M0 (observe-only manager, `roplay/processes`, `docs/research/processes_design_1216.md`) on the Thor;
+  M1 (state lines into the brain) after M0's CPU numbers from a robot session and the user's go.
+- Fewer-models research merged (`docs/research/fewer_models_1216.md`): first merge to try = a learned pick;
+  do now = a synchronized session recorder.
+- **Session recorder (in progress, agent, branch session-recorder):** one clock for mic + TTS audio, STT, every
+  brain turn (replayable), cameras, joints, gate verdicts, operator actions, outcome labels; LeRobot v3 + JSONL
+  sidecar under `~/roplay_data/sessions`; off by default (`ROPLAY_RECORD=1`) until measured on the Thor. Feeds
+  dreaming (brain-turn replay set), our own speech model (robot-heard audio + echo reference), a learned pick and
+  an audio-in brain in shadow.
+- Next robot-free night: our own speech model recording (see Later).
+
+Next robot session (demo 1): third item + ball for the done bar; check the early-rehearsal log lines; collect M0's
+per-process CPU numbers. Open for the user: carry gap 25.6 vs 20 mm, speed caps, table-tilt branches, link2,
+4 vendor fault lines, bin ~2 cm closer.
 
 ## Plan 12-11: checkpoints to demo 2 (user, 12-11; read this first)
 
