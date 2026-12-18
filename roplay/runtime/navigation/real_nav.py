@@ -572,9 +572,19 @@ class LidarGuard:
         the floor watch's last low ones."""
         t0 = time.perf_counter()
         pts = self.watch.obstacles(self.scans() or [])
-        if self.last_floor is not None and len(self.last_floor):
-            pts = np.vstack([pts, np.asarray(self.last_floor, float).reshape(-1, 2)[:, :2]]) if len(pts) else \
-                np.asarray(self.last_floor, float).reshape(-1, 2)[:, :2]
+        # the floor watch asked now (its newest frame + its memory, aged out), not `last_floor`: that is the last
+        # *forward* check's snapshot, and with the base turning on the spot (no forward check) it stayed forever --
+        # 12-18 clear_r1b: 12 s of 'turn' holds (47-59 s) on low points seen ahead at 46 s, the person at the robot's
+        # left-rear out of the head's reach the whole time -> 'searching'
+        fl = None
+        if self.floor is not None:
+            try:
+                fl = self.floor.obstacles((1.0, 0.0), 0.0)
+            except Exception:  # noqa: BLE001 -- no floor frame: the LiDAR's points alone
+                fl = None
+        if fl is not None and len(fl):
+            f2 = np.asarray(fl, float).reshape(-1, 2)[:, :2]
+            pts = np.vstack([pts, f2]) if len(pts) else f2
         self.budget.add("turn_check_ms", (time.perf_counter() - t0) * 1e3)
         return pts
 
@@ -702,6 +712,7 @@ class RealNavDriver:
         from roplay.runtime.navigation.turn_guard import SelfMask
 
         self._self_mask = SelfMask()  # nav-follow2: the robot's own LiDAR returns, left out of the turn guard
+        self._person_xy: Optional[Tuple[float, float]] = None  # the followed person (follow frame), for _turn_points
         # nav-gaze ($ROPLAY_NAV_GAZE=1, nav_gaze.attach): the floor's freshness caps the velocity loops' speed
         # (`speed_cap(vx)` -> vx at most); what the head scheduler reads: the job, its clock origin, the path
         self.speed_cap: Optional[Callable[[float], float]] = None
@@ -1256,11 +1267,21 @@ class RealNavDriver:
         return pose is not None and self._self_mask.probe(self.clock(), pose, hits)
 
     def _turn_points(self, pose: Optional[Pose] = None) -> np.ndarray:
-        """The turn guard's obstacle points without the robot's own (turn_guard.SelfMask, fed with each read)."""
+        """The turn guard's obstacle points without the robot's own (turn_guard.SelfMask, fed with each read) and
+        without the followed person's own body when they stand clear of the sweep (PERSON_CLEAR_M: turning to face
+        them must not be refused on their legs, or the floor watch's memory of their feet)."""
         raw = self.guard.turn_points()
         if pose is not None:
             self._self_mask.update(self.clock(), pose, raw)
-        return self._self_mask.filter(raw)
+        pts = self._self_mask.filter(raw)
+        per = self._person_xy
+        if pose is not None and per is not None and pts is not None and len(pts):
+            c, s_ = math.cos(pose[2]), math.sin(pose[2])
+            dx, dy = per[0] - pose[0], per[1] - pose[1]
+            bx, by = c * dx + s_ * dy, -s_ * dx + c * dy
+            if math.hypot(bx, by) >= PERSON_CLEAR_M:
+                pts = pts[np.hypot(pts[:, 0] - bx, pts[:, 1] - by) > PERSON_BODY_R]
+        return pts
 
     def _enrolled_at(self) -> float:
         """When the person was enrolled on the follow's clock (TrackerSource stamps the look that found them; a
@@ -1326,6 +1347,8 @@ class RealNavDriver:
                 cmd = ctl.step(t, TWIST_DT, p, seen)
                 vx, w = cmd.v, cmd.w
                 self.trail.add(now, p)
+                tr_ = getattr(self.person, "tracker", None)
+                self._person_xy = (tr_.track.x, tr_.track.y) if tr_ is not None and tr_.track is not None else None
                 if backout is not None:  # nav-follow2: boxed in -> back out along the trail until a heading clears
                     from roplay.runtime.navigation import follow_avoid
 
@@ -2433,6 +2456,9 @@ class _DockBase:
 # 1.2-1.6 m, 33 % at 1.6-2 m); the longest such stretch was 4.3 s, standing 1.9 m out
 from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S as FOLLOW_LIDAR_ALONE_S  # noqa: E402
 GO_AROUND_ENV = "ROPLAY_FOLLOW_GO_AROUND"  # =0: the direct follow holds at what's in the way (before nav-follow2)
+PERSON_CLEAR_M = 0.80  # m: the followed person's middle at least this far from base_link is clear of the turning
+#                       footprint (corners sweep 0.52 m + the 0.05 margin; their front is ~0.15 m nearer than their middle)
+PERSON_BODY_R = 0.30  # m round their middle: their own body / legs / feet, left out of the turn guard's points then
 BACKOUT_M = 1.0  # m a boxed-in follow backs out along its trail at most before the planner's follow takes over
 BACKOUT_MIN_M = 0.30  # m of trail needed behind to start backing out (and backed before a detour may start)
 BACKOUT_S = 12.0  # s a back-out may take

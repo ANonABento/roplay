@@ -316,3 +316,30 @@ def test_self_mask_never_takes_a_wall_alongside_for_the_robot():
         wall = np.c_[xs - (x0 % 0.02), np.full(len(xs), 0.36)]
         m.update(0.1 * k, (x0, 0.0, 0.0), wall)
     assert not m.cells
+
+
+def test_turn_points_ask_the_floor_watch_now_not_the_last_forward_check():
+    """12-18 clear_r1b: turning on the spot runs no forward check, so `last_floor` (the person's feet seen beside the
+    front at 47 s) stayed in the turn guard's points for 12 s of 'turn' holds; the floor watch asked now has let go."""
+    from types import SimpleNamespace
+
+    from roplay.runtime.navigation.real_nav import Budget, LidarGuard
+
+    g = object.__new__(LidarGuard)
+    g.watch = SimpleNamespace(obstacles=lambda scans: np.zeros((0, 2)))
+    g.scans = lambda: []
+    g.budget = Budget()
+    g.last_floor = _box(0.3, 0.45, 0.1, 0.1)  # stale: beside the front-left corner
+    g.floor = SimpleNamespace(obstacles=lambda direction, speed: np.zeros((0, 2)))  # now: nothing there
+    assert not turn_guard.turn_blocked(g.turn_points(), 0.0, 0.4)
+    g.floor = SimpleNamespace(obstacles=lambda direction, speed: _box(0.3, 0.45, 0.1, 0.1))
+    assert turn_guard.turn_blocked(g.turn_points(), 0.0, 0.4)
+
+
+def test_follow_turns_to_face_a_person_who_walks_round_behind_it_in_the_twin():
+    """12-18 clear_r1b: the user walked round to its left-rear at 0.8-1.5 m and it froze ('turn' held, 'searching').
+    Twin: the head can't see past its reach, the LiDAR keeps them; it turns (and gives way) to face them."""
+    from roplay.runtime.navigation import smooth_twin
+
+    m = smooth_twin.run("person_behind_close", 0)
+    assert m["contact"] == 0 and m["end_bearing"] < 0.5 and m["searching"] < 0.1, m

@@ -244,11 +244,15 @@ def scenes() -> Dict[str, Scene]:
         **doorway_scenes(),
     }
     out["follow_strap"].attached = strap
+    out["person_behind_close"] = Scene("follow", [], None, secs=30, lead=1.6, speed=0.4,
+                                       walk=[(1.0, 0.9), (-0.2, 1.0), (-1.0, 0.35)])
+    out["person_behind_close"].head_fov = True  # (12-18 clear_r1b: they walked round to its left-rear at 0.8-1.5 m)
     return out
 
 
 SEEN_P = ((1.2, 0.93), (1.6, 0.56), (2.0, 0.33), (math.inf, 0.90))  # 12-17 robot 1: head people per range (replay)
 WALKER_MIN_GAP = 0.70  # m: a walker stops short of the robot (centre to centre: its 0.4 m front + a step)
+HEAD_SEES = 1.2217 + 0.6  # rad off the base's heading the head can see a person (yaw limit + half its 70 deg view)
 SEEN_BLOCK_S = 0.5  # s: the head's misses come in runs (a body at the view's edge stays there a while)
 
 
@@ -330,6 +334,13 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
             from roplay.runtime.navigation.twin_hw import compose, inverse
             xy = walker.seen()
             q = compose(inverse(ODOM_ORIGIN), (xy[0], xy[1], 0.0))
+            if getattr(sc, "head_fov", False):  # the head can't see behind: past its yaw limit + half its view
+                x0, y0, th0 = w.true
+                b = math.atan2(xy[1] - y0, xy[0] - x0) - th0
+                b = math.atan2(math.sin(b), math.cos(b))
+                n = rng.normal(0.0, 0.03, 2)
+                clumps = [(q[0] + n[0], q[1] + n[1], 40, 1.5)]
+                return ([(q[0], q[1])] if abs(b) < HEAD_SEES else []), clumps
             if not sc.dropout:
                 return [(q[0], q[1])], []
             k = int(w.clock() / SEEN_BLOCK_S)
@@ -403,6 +414,10 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     if gaps:
         m["min_gap_person"] = round(min(gaps[20:] or gaps), 3)  # (truth; after the first 2 s: the start's own gap)
         m["end_gap_person"] = round(gaps[-1], 3)
+    if walker is not None:
+        x0, y0, th0 = w.true
+        b = math.atan2(walker.xy[1] - y0, walker.xy[0] - x0) - th0
+        m["end_bearing"] = round(abs(math.atan2(math.sin(b), math.cos(b))), 3)
     if walker is not None and d.ticks:
         from roplay.runtime.navigation.follow_replay import closest_robot_caused, state_share
 
@@ -424,7 +439,7 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     return m
 
 
-KEYS = ("passed", "squeezes", "contact", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+KEYS = ("passed", "squeezes", "contact", "end_bearing", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
         "jerk_rms", "verdict_s", "min_clear", "t", "progress")
 
 
