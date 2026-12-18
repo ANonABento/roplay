@@ -48,7 +48,7 @@ def rule_decider():
         if "then follow" in text:
             seq = [Decision("Sure.", "order", {"items": "everything"}),
                    Decision("", "switch_scenario", {"to": "follow", "when": "after"}),
-                   Decision("", "fetch", {"item": "can"}),
+                   Decision("", "fetch", {"item": "everything"}),
                    Decision("The table's clear; I'll follow you now.")]
             return seq[min(step, 3)]
         if "clean up the table" in text:
@@ -134,6 +134,15 @@ def make_build(dec, scene):
             from roplay.social.session_live import SocialLive
 
             s = SocialLive.open("default", dec, arm="twin", player=player, frames=None)
+            d = getattr(s.nav, "driver", None)
+            if d is not None and hasattr(d, "walker") and d.walker is None:  # (--nav twin: a person to follow)
+                import math
+
+                from roplay.runtime.navigation.twin_drive import Walker
+
+                x, y, yaw = d.base.pose
+                ahead = [(x + r * math.cos(yaw), y + r * math.sin(yaw)) for r in (1.0, 2.0, 3.0, 4.0)]
+                d.walker = Walker(points=ahead, speed=0.5, start_s=0.5)
             return BrainVoice(s.brain), s
         from roplay.rally.live import RallyLive
 

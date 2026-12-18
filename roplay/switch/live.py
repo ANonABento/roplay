@@ -58,10 +58,9 @@ def scenario_list(reg=None, ids=None) -> str:
 def tool_spec(sw: ScenarioSwitcher):
     from roplay.orchestrator.tools import Arg, ToolSpec
 
-    return ToolSpec(TOOL, "Change what you are doing (your mode): load another scenario's tools. when=now switches "
-                          "at once (what you were doing is kept to come back to); when=after runs it once the current "
-                          "work is finished ('finish X, then Y'). to=back returns to what you did before.",
-                    (Arg("to", "scenario", "the scenario"), Arg("when", "switch_when", "now or after")))
+    return ToolSpec(TOOL, "Change mode. now: at once (this mode is kept to return to); after: once the current "
+                          "work is done. to=back: the previous mode.",
+                    (Arg("to", "scenario", "mode"), Arg("when", "switch_when", "now or after")))
 
 
 def _allowed(name: str, allow) -> bool:

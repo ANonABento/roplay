@@ -24,25 +24,36 @@ PREFILL_S_PER_TOKEN = 0.26e-3  # Edge-LLM published prefill (brain_skills_design
 USER_LINE_TOKENS = 20  # a spoken line
 
 
-def tokenizer():
-    from transformers import AutoTokenizer
+TOK_PY = os.path.expanduser("~/.venvs/roplay-eyes/bin/python")  # (the voice venv has no tokenizers: a helper venv)
+TOK_JSON = "~/.cache/huggingface/hub/models--lmstudio-community--gemma-4-26B-A4B-it-QAT-MLX-4bit/snapshots/*/tokenizer.json"
 
-    snaps = glob.glob(os.path.expanduser("~/.cache/huggingface/hub/models--lmstudio-community--gemma-4-26B-A4B-it-QAT-"
-                                         "MLX-4bit/snapshots/*/"))
-    if not snaps:
+
+def tokenizer():
+    """texts -> token counts with the decider's Gemma 4 tokenizer (one helper subprocess per call); None: chars/4."""
+    import subprocess
+
+    files = glob.glob(os.path.expanduser(TOK_JSON))
+    if not files or not os.path.exists(TOK_PY):
         return None
+    code = ("import json,sys; from tokenizers import Tokenizer; t=Tokenizer.from_file(sys.argv[1]); "
+            "print(json.dumps([len(t.encode(x).ids) for x in json.load(sys.stdin)]))")
+
+    def count(texts):
+        out = subprocess.run([TOK_PY, "-c", code, files[0]], input=json.dumps(texts), capture_output=True, text=True,
+                             check=True)
+        return json.loads(out.stdout)
     try:
-        return AutoTokenizer.from_pretrained(snaps[0], local_files_only=True)
+        count(["hello"])
     except Exception as e:  # noqa: BLE001
         print(f"no tokenizer ({type(e).__name__}: {e}); chars/4", file=sys.stderr)
         return None
+    return count
 
 
 def measure(brain, tok):
     system = brain.system
     tools = json.dumps(brain.tb.schemas(exclude=brain._hidden(_turn())))
-    n = (lambda s: len(tok.encode(s))) if tok is not None else (lambda s: len(s) // 4)
-    ts, tt = n(system), n(tools)
+    ts, tt = tok([system, tools]) if tok is not None else (len(system) // 4, len(tools) // 4)
     total = ts + tt
     return {"system_chars": len(system), "tools_chars": len(tools), "system_tokens": ts, "tools_tokens": tt,
             "tokens": total, "n_tools": len(json.loads(tools)),

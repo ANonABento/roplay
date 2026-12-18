@@ -344,6 +344,12 @@ class ScenarioSwitcher:
                 if r.status != "refused":
                     self.started_by[proc.name] = target.id
                 rep.started.append({"name": ps.name, "status": r.status, "say": r.say})
+            for s in rep.started:  # a process that could not start is said (off the turn), never silent
+                if s["status"] == "refused" and callable(getattr(slot.respond, "say_now", None)):
+                    try:
+                        slot.respond.say_now(s["say"])
+                    except Exception:  # noqa: BLE001
+                        log.exception("%ssay failed", TAG)
             rep.steps["processes"] = time.perf_counter() - t
             return self._done(rep, t0)
         finally:
