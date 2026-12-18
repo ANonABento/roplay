@@ -309,7 +309,8 @@ class SeenSweep:
         need = np.array([not ev((int(i), int(j))) for i, j in keys.tolist()], bool)
         if need.any() and len(self.poses):
             idx = np.nonzero(need)[0]
-            need[idx[self._under_kept(np.c_[wx[idx], wy[idx]], pose, t)]] = False
+            # (the reverse only: kept poses at most DRIVEN_S old -- the turn's check as before, a finding: docs §11)
+            need[idx[self._under_kept(np.c_[wx[idx], wy[idx]], pose, None if lately else t)]] = False
         cells = {tuple(k) for k in keys[need].tolist()}
         bad = set()
         for (i, j) in cells:
