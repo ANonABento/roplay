@@ -413,3 +413,15 @@ def test_keep_pieces_never_shut_the_gate_on_the_person_or_creep_along_a_rail():
     assert tr2.update(0.2, (0.0, 0.0, 0.0), [], [(-1.5, 0.35, 20, math.nan, True)]).source != "keep"  # 0.6 m on
     out = tr2.update(0.3, (0.0, 0.0, 0.0), [], [(-1.1, 0.1, 20, math.nan, True, (-1.9, 0.5, -0.1, 0.9))])
     assert out.source != "keep"  # they aren't inside that merged clump: not pressed against it
+
+
+def test_the_off_trail_step_is_measured_from_the_trail_not_granted_again_each_tick():
+    """nav-overnight (simbench procthor 0): a follow that never drove forward backed away 1.5 m blind, OFF_TRAIL_M at a
+    time -- the reverse's own poses stretched the trail and a short trail re-granted the step from every pose."""
+    from roplay.runtime.navigation import backing
+
+    tr = backing.Trail()
+    tr.add(0.0, (0.0, 0.0, 0.0))  # enrolled here, never drove forward
+    assert tr.room(1.0, (0.0, 0.0, 0.0)) == pytest.approx(backing.OFF_TRAIL_M)
+    assert tr.room(1.0, (-0.11, 0.0, 0.0)) < backing.OFF_TRAIL_M - 0.005  # 11 cm back: the step is being used up
+    assert tr.room(1.0, (-0.21, 0.0, 0.0)) == 0.0  # used up: no more reversing off the driven floor

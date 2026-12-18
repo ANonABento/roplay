@@ -58,7 +58,7 @@ from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation import backing, drive_posture, smooth
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
-from roplay.runtime.navigation.follow import FOLLOWING, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
+from roplay.runtime.navigation.follow import FOLLOWING, GIVING_WAY, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, PLAIN_MODE, SMART_MODE, VendorNav
@@ -1363,7 +1363,10 @@ class RealNavDriver:
                 seen = self.person.update(t, p)
                 cmd = ctl.step(t, dt_tick, p, seen)
                 vx, w = cmd.v, cmd.w
-                self.trail.add(now, p)
+                if self.v_now > 1e-3 or not self.trail.pts:  # (nav-overnight: only floor driven forward is evidence -- a reverse added its
+                    # own poses -- and so did each held tick after one -- and so stretched the trail behind it,
+                    # OFF_TRAIL_M at a time, without end: simbench procthor 0, a give-way backed 1.5 m blind onto a box)
+                    self.trail.add(now, p)
                 tr_ = getattr(self.person, "tracker", None)
                 self._person_xy = (tr_.track.x, tr_.track.y) if tr_ is not None and tr_.track is not None else None
                 if backout is not None:  # nav-follow2: boxed in -> back out along the trail until a heading clears
@@ -1480,6 +1483,11 @@ class RealNavDriver:
                         detour, blocked_since = (wrap(p[2] + h), now, p), None
                         self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
                         vx, why_held = 0.0, "detour"
+                if cmd.state == GIVING_WAY and vx < 0.0 and abs(w) > 0.0:
+                    # nav-overnight (simbench procthor 3): backing away from the person within ~1 m, a reversing arc
+                    # swings the front corners at them -- back straight (a turn on the spot to face them is still the
+                    # turn guard's to allow: their body within PERSON_CLEAR_M counts)
+                    w = 0.0
                 v0 = min(vx, self.lim.vx)
                 vx = self._cap(v0)
                 if vx < v0 - 1e-6:
