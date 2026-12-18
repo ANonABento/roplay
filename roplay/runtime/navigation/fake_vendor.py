@@ -31,9 +31,13 @@ What it models (and where each number comes from; GUESS = ours until the robot s
   (navigation_plan_1211 §2: remote_control.xml mode 0). `plain_ok=False`: refused.
 - **Speed truth** (nav4): `twist_gain` (the base drives gain x the commanded twist), `odom_scale` (TF odometry reads
   scale x the true motion), `pose_jitter_s` (get_curr_pose returns the pose of up to this long ago, uniformly, with its
-  own `timestamp_ns`: a SLAM output that isn't in step with our poll).
+  own `timestamp_ns`: a SLAM output that isn't in step with our poll). The robot's shape (12-17 S1: the map pose
+  repeated on consecutive reads, then jumped; no stamp read back): `pose_hold_s` (the SLAM output refreshes only every
+  ~this long, +-30 %, held -- noise included -- between), `pose_stamps=False` (no `timestamp_ns`), `odom_hold_s` (the
+  same for TF odom), `read_lag_s` (a pose / TF read returns up to this long after its value was taken: a busy Thor).
 - **Injections**: `charger`, `chassis_error`, `navi_refuse`, `smart_ok`, `plain_ok`, `pause_ok`, `lose_loc_at`,
-  `force_collision`, `obstacles`, `park_roll`, `twist_gain`, `odom_scale`, `pose_jitter_s`, `goal_margin`.
+  `force_collision`, `obstacles`, `park_roll`, `twist_gain`, `odom_scale`, `pose_jitter_s`, `pose_hold_s`,
+  `pose_stamps`, `odom_hold_s`, `read_lag_s`, `goal_margin`.
 """
 
 from __future__ import annotations
@@ -149,6 +153,14 @@ class FakeWorld:
         self.twist_gain = 1.0
         self.odom_scale = 1.0
         self.pose_jitter_s = 0.0
+        self.pose_hold_s = 0.0  # s: the SLAM output's refresh period (0: every read is fresh)
+        self.pose_stamps = True  # get_curr_pose carries timestamp_ns (the robot's, 12-17: none read back)
+        self.odom_hold_s = 0.0  # s: TF odom's refresh period (0: fresh)
+        self.read_lag_s = 0.0  # s: a pose / TF read returns up to this long after its value was taken
+        self._slam_out: Optional[Tuple[float, Pose, Tuple[float, float]]] = None  # (t, true pose, noise) held
+        self._slam_next = -math.inf
+        self._odom_out: Optional[Pose] = None
+        self._odom_next = -math.inf
         self.goal_margin: Optional[float] = None  # None: arrive.VENDOR_GOAL_CLEAR; 0: the planner takes any goal
         self._hist: List[Tuple[float, Pose]] = []
         self._odom_acc: Pose = compose(inverse(ODOM_ORIGIN), tuple(start))  # type: ignore[assignment]
@@ -203,6 +215,20 @@ class FakeWorld:
         return compose(self.map_origin, map_pose)
 
     def odom_pose(self) -> Pose:
+        if self.odom_hold_s > 0 and self._odom_out is not None:
+            return self._odom_out
+        return self._odom_now()
+
+    def odom_read(self) -> Pose:
+        """TF odom as a read sees it (held, and `read_lag_s` late)."""
+        with self.lock:
+            p = self.odom_pose()
+            lag = self.rng.uniform(0.0, self.read_lag_s) if self.read_lag_s > 0 else 0.0
+        if lag:
+            time.sleep(lag / self.speedup)
+        return p
+
+    def _odom_now(self) -> Pose:
         if self.odom_scale == 1.0:
             return compose(inverse(ODOM_ORIGIN), self.true)
         return self._odom_acc  # (integrated from scaled steps: a wheel-radius error)
@@ -213,6 +239,7 @@ class FakeWorld:
             self.true = tuple(pose)  # type: ignore[assignment]
             self._odom_acc = compose(inverse(ODOM_ORIGIN), self.true)
             self._hist.clear()
+            self._slam_out, self._slam_next, self._odom_out, self._odom_next = None, -math.inf, None, -math.inf
 
     def clearance(self, x: float, y: float) -> float:
         """Distance from a floor point to the nearest furniture footprint (the scene's solids, or the boxes): what the
@@ -311,6 +338,12 @@ class FakeWorld:
                 self._hist.append((self.t, self.true))
                 while self._hist and self.t - self._hist[0][0] > POSE_HIST_S:
                     self._hist.pop(0)
+            if self.pose_hold_s > 0 and self.t >= self._slam_next:  # the SLAM publishes (held until the next)
+                self._slam_out = (self.t, self.true, tuple(self.rng.normal(0.0, POSE_NOISE, 2)))
+                self._slam_next = self.t + self.pose_hold_s * self.rng.uniform(0.7, 1.3)
+            if self.odom_hold_s > 0 and self.t >= self._odom_next:
+                self._odom_out = self._odom_now()
+                self._odom_next = self.t + self.odom_hold_s * self.rng.uniform(0.7, 1.3)
             if self.lose_loc_at is not None and self.t >= self.lose_loc_at:
                 self.localised = False
             st = self.task
@@ -479,13 +512,20 @@ class FakeWorld:
                     if not w.localised:
                         raise RuntimeError("Slam odom is null")
                     t_pose, true = w.t, w.true
+                    n = None
                     if w.pose_jitter_s > 0 and w._hist:  # an older pose, stamped with its own time
                         want = w.t - w.rng.uniform(0.0, w.pose_jitter_s)
                         t_pose, true = min(w._hist, key=lambda h: abs(h[0] - want))
+                    elif w.pose_hold_s > 0 and w._slam_out is not None:  # the last published output, as it was
+                        t_pose, true, n = w._slam_out
                     x, y, th = compose(inverse(w.map_origin), true)
-                    n = w.rng.normal(0.0, POSE_NOISE, 2)
-                    return NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th),
-                              timestamp_ns=int(t_pose * 1e9))
+                    n = w.rng.normal(0.0, POSE_NOISE, 2) if n is None else n
+                    lag = w.rng.uniform(0.0, w.read_lag_s) if w.read_lag_s > 0 else 0.0
+                    kw = {"timestamp_ns": int(t_pose * 1e9)} if w.pose_stamps else {}
+                    out = NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th), **kw)
+                if lag:
+                    time.sleep(lag / w.speedup)
+                return out
 
             def get_odom_info(self):
                 w._call("get_odom_info")
@@ -572,7 +612,7 @@ class FakeWorld:
                           height=1)
 
         pnc, slam, mp, rb, li = Pnc(), Slam(), Map(), Robot(), Lidar()
-        tf = TF(lambda: w.odom_pose())
+        tf = TF(w.odom_read)
         return NS(NaviReq=NaviReq, Twist=Twist, LidarType=NS(kLidarFront=0, kLidarBack=1),
                   Pnc=lambda: pnc, Slam=lambda: slam, Map=lambda: mp, Robot=lambda: rb, Lidar=lambda: li, TF=lambda: tf)
 
