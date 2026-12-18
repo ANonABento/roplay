@@ -1274,6 +1274,8 @@ def st_floor(rig: Rig, L: Lines, out: Dict) -> None:
           ms_p95 is not None and ms_p95 <= PASS["floor_ms_p95"])
     L.add("obstacle points on the clear floor (max)", max(n) if n else None, PASS["floor_false_pts"],
           bool(n) and max(n) <= PASS["floor_false_pts"])
+    out["floor_calib"] = cal = fl.stats.calib()  # nav-floor-scorecard: the floor the frames showed vs the head model
+    print(f"  info  floor self-calibration (median offset m / slopes m per m vs the head model): {cal}")
     rig.typed.ask("now a low box (10-20 cm tall) on the floor ~0.8 m ahead, in front of the robot. Enter")
     n2, _, _ = watch(rig.args.secs / 2)
     from roplay.runtime.navigation.watch import strip_distance

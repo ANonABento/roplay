@@ -62,6 +62,8 @@ def test_a_box_in_the_blind_zone_is_remembered_and_forgotten_once_seen_gone():
     clock, odom = [0.0], [(0.0, 0.0, 0.0)]
     frame = {"pts": np.vstack([_floor(0.9), _box(1.0)])}  # seen ahead, the view starting 0.9 m out
     W = fw.FloorWatch(lambda: (clock[0], frame["pts"]), odom=lambda: odom[0], clock=lambda: clock[0])
+    assert len(W.obstacles((1.0, 0.0), 0.0)) == 0  # one frame's blob isn't handed on (the floor watch confirms)
+    clock[0], frame["pts"] = 0.1, frame["pts"].copy()  # a second frame sees it at the same spot
     assert len(W.obstacles((1.0, 0.0), 0.0))
     odom[0] = (0.5, 0.0, 0.0)  # drove 0.5 m: the box is 0.5 m ahead, under the view's near edge (0.9 m)
     clock[0], frame["pts"] = 1.0, _floor(0.9)
@@ -72,6 +74,9 @@ def test_a_box_in_the_blind_zone_is_remembered_and_forgotten_once_seen_gone():
     W2 = fw.FloorWatch(lambda: (clock[0], frame["pts"]), odom=lambda: odom[0], clock=lambda: clock[0])
     frame["pts"] = np.vstack([_floor(0.4), _box(1.0)])
     W2.obstacles((1.0, 0.0), 0.0)
+    clock[0], frame["pts"] = clock[0] + 0.1, frame["pts"].copy()
+    assert len(W2.obstacles((1.0, 0.0), 0.0))
+    clock[0] += 0.1
     frame["pts"] = _floor(0.4)  # the view reaches past it now and it's gone (someone moved it)
     assert len(W2.obstacles((1.0, 0.0), 0.0)) == 0
 
@@ -136,7 +141,7 @@ class _Cam:
 
         self.reads += 1
         assert kind == "depth"  # never the colour stream
-        raw = np.full((4, 6), 1000 + self.k, np.uint16)
+        raw = np.full((4, 6), 1000 + self.k % 1000, np.uint16)
         return types.SimpleNamespace(data=raw.tobytes(), height=4, width=6, timestamp_ns=self.k)
 
 
@@ -147,12 +152,88 @@ def test_the_depth_feed_decodes_each_new_frame_once_and_hands_back_the_same_one(
     feed = DepthFeed(cam, "depth", lambda: joints.append(1) or {"j": 0.1})
     a = feed()
     assert a.color is None and a.depths[0].dtype == np.uint16 and a.depths[0][0, 0] == 1001 and a.joints == {"j": 0.1}
-    assert feed() is a and feed.decoded == 1 and len(joints) == 1  # the same frame: no decode, no joint read
+    assert feed() is a and feed.decoded == 1  # the same frame: no decode
+    assert len(joints) == 2 and len(feed.jlog.t) == 0  # (each read reads the joints: no head joints in them to log)
     once = feed.new_only()
     assert once() is a and once() is None  # follow's tracker: each frame once (HeadFeed's old semantics)
     cam.k = 2
     b = feed()
     assert b is not a and b.depths[0][0, 0] == 1002 and feed.decoded == 2 and once() is b
+
+
+def _tilted(p: np.ndarray, slope_x: float, slope_y: float = 0.0, off: float = 0.0) -> np.ndarray:
+    """Points as a head model off by a small rotation (about the camera) / height reads them: the floor then reads
+    z ~ off + sx x + sy y."""
+    c = np.array(fw.CAM_PIVOT)
+    a, b = math.atan(slope_x), math.atan(slope_y)
+    Ry = np.array([[math.cos(a), 0, -math.sin(a)], [0, 1, 0], [math.sin(a), 0, math.cos(a)]])  # x up by sx per m
+    Rx = np.array([[1, 0, 0], [0, math.cos(b), -math.sin(b)], [0, math.sin(b), math.cos(b)]])
+    return (p - c) @ (Rx @ Ry).T + c + [0.0, 0.0, off]
+
+
+def test_the_floor_fit_takes_out_a_head_model_error_and_keeps_the_boxes():
+    """nav-floor-scorecard: a 5 deg pitch / 2 deg roll / 3 cm height error read the flat floor up to 14 cm 'high' at
+    1.6 m (12-17: 2-9 cm at 1-1.6 m with the head moving): the frame's own floor plane takes it out; a 6 cm box stays."""
+    rng = np.random.default_rng(3)
+    floor = _floor(0.5, 3.0, 1.5, 0.03)
+    floor[:, 2] += rng.normal(0, 0.006, len(floor))
+    for sx, sy, off in ((0.087, 0.035, 0.03), (-0.087, -0.035, -0.03), (0.0, 0.0, 0.0)):
+        obs, _ = fw.floor_split(_tilted(floor, sx, sy, off))
+        assert len(obs) == 0, (sx, sy, off)
+        fit = fw.fit_floor(_tilted(floor, sx, sy, off))
+        assert fit.ok and fit.bx == pytest.approx(sx, abs=0.01) and fit.by == pytest.approx(sy, abs=0.01)
+        obs, _ = fw.floor_split(_tilted(np.vstack([floor, _box(1.0, h=0.06)]), sx, sy, off))
+        assert len(obs) > 10 and obs[:, 0].min() == pytest.approx(1.0, abs=0.03)
+
+
+def test_a_sliver_of_floor_beside_a_person_cant_tilt_the_floor_into_the_band():
+    """12-18 run 140957 (replayed by floor_card): a person 1.0 m ahead fills the view, the floor shows only at
+    1.3-1.5 m, 3 cm low; 048ae91's line fit tilted through the shoes and lifted that floor 8-9 cm into the band."""
+    person = np.vstack([np.c_[np.full(400, 1.0) + np.random.default_rng(1).uniform(0, 0.2, 400),
+                              np.random.default_rng(2).uniform(-0.25, 0.25, 400),
+                              np.random.default_rng(3).uniform(0.0, 1.6, 400)]])
+    sliver = _floor(1.3, 1.55, 0.6, 0.03)
+    sliver[:, 2] -= 0.033
+    obs, _ = fw.floor_split(np.vstack([person, sliver]))
+    assert len(obs) and obs[:, 0].max() < 1.25  # the person's legs only, nothing on the floor behind them
+
+
+def test_a_remembered_box_face_stays_when_the_frame_sees_only_its_top():
+    """The memory keeps what no later frame contradicts: driving up to a box, its near face goes under the view while
+    the top is still seen; the floor watch's distance stays at the face (the old 'replace where seen' rule lost it and
+    read the box 7-14 cm farther in the sim card)."""
+    clock, odom = [0.0], [(0.0, 0.0, 0.0)]
+    frame = {"pts": np.vstack([_floor(0.6), _box(1.0, h=0.15)])}
+    W = fw.FloorWatch(lambda: (clock[0], frame["pts"]), odom=lambda: odom[0], clock=lambda: clock[0])
+    W.obstacles((1.0, 0.0), 0.0)
+    clock[0], frame["pts"] = 0.1, frame["pts"].copy()  # a second frame
+    assert W.obstacles((1.0, 0.0), 0.0)[:, 0].min() == pytest.approx(1.0, abs=0.03)
+    odom[0], clock[0] = (0.5, 0.0, 0.0), 0.5  # 0.5 m on: the face is 0.5 m ahead, the view sees the top from 0.57 m
+    b = _box(0.5, h=0.15)
+    frame["pts"] = np.vstack([_floor(0.75), b[(b[:, 2] >= 0.149) & (b[:, 0] >= 0.57)]])
+    got = W.obstacles((1.0, 0.0), 0.0)
+    from roplay.runtime.navigation.watch import strip_distance
+
+    assert strip_distance(got, (1.0, 0.0)) == pytest.approx(0.10, abs=0.03)  # face 0.5 m - the bumper 0.4 m
+
+
+def test_the_depth_feed_hands_the_joints_at_the_frames_exposure():
+    """12-17: the joints read with a head frame are ~0.14 s newer than its exposure; the feed logs the head's joints at
+    every read and gives each new frame `exposure_joints` (and `head_rate`), which the floor watch lifts with."""
+    from roplay.runtime.g2.head_feed import DepthFeed
+
+    cam, now = _Cam(), [10.0]
+    pitch = lambda t: 0.6 * (t - 10.0)  # a head pitching down at 0.6 rad/s  # noqa: E731
+    feed = DepthFeed(cam, "depth", lambda: {fw.HEAD_PITCH_J: pitch(now[0]), fw.HEAD_YAW_J: 0.0}, clock=lambda: now[0])
+    for k in range(30):  # 30 Hz reads, each a new frame stamped at its arrival (camera clock = ours + 5 s)
+        now[0] = 10.0 + k / 30
+        cam.k = int((now[0] + 5.0) * 1e9)
+        f = feed()
+    assert f.joints[fw.HEAD_PITCH_J] == pytest.approx(pitch(now[0]))
+    assert f.exposure_joints[fw.HEAD_PITCH_J] == pytest.approx(pitch(now[0] - fw.HEAD_LAG_S), abs=1e-3)
+    assert f.head_rate == pytest.approx(0.6, abs=0.01)
+    fe, fixed = fw.exposure_frames(f)
+    assert fixed and fe.joints[fw.HEAD_PITCH_J] == f.exposure_joints[fw.HEAD_PITCH_J]
 
 
 def test_the_lift_worker_hands_the_newest_lift_and_never_a_stale_one():
@@ -161,7 +242,7 @@ def test_the_lift_worker_hands_the_newest_lift_and_never_a_stale_one():
 
     def read():
         reads.append(clock[0])
-        return (clock[0], _box(1.0), fw.floor_split(_box(1.0)))
+        return (clock[0], _box(1.0), fw.floor_split(np.vstack([_floor(), _box(1.0)])))
 
     w = fw.LiftWorker(read, clock=lambda: clock[0], period=0.01, idle_s=0.2)
     try:
