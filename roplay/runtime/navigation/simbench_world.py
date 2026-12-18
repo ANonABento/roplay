@@ -238,7 +238,7 @@ class Walker:
     # as the polite one does. Before, it stopped at KEEP and waited -- and with the robot reversing only over floor it
     # drove forward (nav-overnight), the two deadlocked: follow 0 of 12 for a reason not in the follow code. False: the
     # old walker (A/B)
-    LEAD_PASSES = True
+    LEAD_PASSES = __import__("os").environ.get("ROPLAY_BENCH_LEAD_PASSES", "1") != "0"
 
     def __init__(self, spec: PersonSpec, mode: str = "route"):
         self.spec, self.mode = spec, mode
