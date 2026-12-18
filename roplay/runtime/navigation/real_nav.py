@@ -776,15 +776,15 @@ class RealNavDriver:
         r = ss.check(now, pose, vx, w)
         if r.ok:
             return None
-        sched = getattr(self.gaze, "sched", None)
-        if r.look is not None and sched is not None:
-            sched.request_sweep(now, *r.look)  # (the glance goes for the whole turn's floor)
         from roplay.runtime.navigation.seen_sweep import W_TRY
 
-        for f in W_TRY:  # meanwhile the fastest part of the turn that sweeps only floor with evidence
+        for f in W_TRY:  # the fastest part of the turn that sweeps only floor with evidence goes (no glance: no wait)
             if abs(w * f) >= W_MIN and ss.check(now, pose, vx, w * f, count=False).ok:
                 self._sweep_w = w * f
                 return None
+        sched = getattr(self.gaze, "sched", None)
+        if r.look is not None and sched is not None:  # none does: the turn waits, the head glances there
+            sched.request_sweep(now, *r.look)
         return r.why
 
     def _person_row(self, p: Optional[Pose], cmd=None) -> Dict[str, Any]:

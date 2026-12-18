@@ -304,7 +304,8 @@ class SeenSweep:
             seeable[:] = False
         n_blind = int(np.count_nonzero(~seeable))
         look = None
-        if seeable.any():
+        if seeable.any() and not n_blind:  # (a glance only when it can free the turn: with floor no head pose sees in
+            #                                  the way too, it would be a look down for nothing -- 12-17's complaint)
             s_ = bxy[seeable]
             yaw = math.atan2(float(np.mean(np.sin(np.arctan2(s_[:, 1], s_[:, 0])))),
                              float(np.mean(np.cos(np.arctan2(s_[:, 1], s_[:, 0])))))
@@ -316,7 +317,7 @@ class SeenSweep:
             self.stats["looks"] += 1
         if n_blind:
             self.stats["blind"] += 1
-        return SweepCheck(False, len(bad), n_blind, look, "sweep blind" if look is None else "sweep")
+        return SweepCheck(False, len(bad), n_blind, look, "sweep" if look is not None else "sweep blind")
 
 
 def attach(driver, gaze) -> Optional[SeenSweep]:
