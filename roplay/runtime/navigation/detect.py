@@ -24,7 +24,8 @@ from typing import Dict, List, Optional, Protocol, Sequence
 
 import numpy as np
 
-LANDMARKS = ("ping pong table", "table", "shelf", "counter", "bin", "door")  # the landmark words (user 12-15)
+LANDMARKS = ("ping pong table", "table", "shelf", "counter", "bin", "door",  # the landmark words (user 12-15)
+             "conveyor belt")  # robot 1's room (user 12-17: a conveyor belt, a table, a shelf); +0.1 s of Thor GPU a look
 ITEM_WORDS = ("soda can", "mug", "tennis ball", "remote", "book")  # things people ask for (house_twin.ITEMS)
 
 # --- the twin detector's errors (TWIN GUESS: to be replaced by the robot looks' graded rates) ---------------------------

@@ -113,6 +113,17 @@ NOPATH_STEP = 0.01  # m between the points checked along the way for the planner
 SMART_SIDE_GUESS = 0.15  # m: the smart mode's envelope beyond each side of our footprint (nav-doorway, computed from
 #                          g02/robot_node.yaml: chassis half width 0.318 + base_link sphere inflation 0.16 - 0.33)
 POSE_HIST_S = 1.0  # s of true poses kept for a jittered get_curr_pose (pose_jitter_s must stay under it)
+# --- the planner (nav-find-rehearse, `plan_paths`: off by default, older benches unchanged): normal_navi goes ROUND
+# furniture as the vendor's global planner does (12-15: the vendor drove a loop round the table), not in a straight line.
+# A grid Dijkstra over the scene's footprints, the base's centre kept PLAN_CLEAR from them, a soft cost near things,
+# line-of-sight shortcuts.
+PLAN_RES = 0.05  # m (the vendor map's cell)
+PLAN_CLEAR = 0.62  # m from any footprint for the base's centre along the way: the same costmap margin its goals need
+#                   (arrive.VENDOR_GOAL_CLEAR: circumscribed 0.46 + inflation 0.16; 0.50 passed table corners close enough
+#                   for our watch to hold the 0.7 m/s drive, room-1 twin 12-17)
+PLAN_SOFT_R = 0.9  # m: nearer than this costs extra (keeps to the middle)
+PLAN_ESCAPE = 0.40  # m round the start where cells under PLAN_CLEAR are still passable (a start beside furniture)
+WAYPOINT_TOL = 0.20  # m: an intermediate waypoint this near is passed (the route's next one is steered at)
 
 
 def NS(**kw):
@@ -200,6 +211,9 @@ class FakeWorld:
         # nav-doorway: the smart mode's envelope this much wider than the footprint a side (its sphere model, base_link
         # inflated 0.16 m: SMART_SIDE_GUESS); 0 = the bare footprint as before (the default: older benches unchanged)
         self.smart_side = 0.0
+        self.plan_paths = False  # normal_navi plans round the scene's furniture (above; needs `scene`)
+        self.route: List[Tuple[float, float]] = []  # world xy waypoints left (the last: the route's end)
+        self.route_nopath = False  # the route ends short of a goal inside the planner's margin ("No valid path" there)
         self.wheel = [0.0] * len(WHEELS)  # rad, each wheel's steering angle (0: rolling along x)
         self._steer_dir = [0] * len(WHEELS)
         self._steer_acc = [0.0] * len(WHEELS)  # rad steered in the current direction
@@ -318,6 +332,85 @@ class FakeWorld:
         from roplay.runtime.navigation.arrive import VENDOR_GOAL_CLEAR
 
         return VENDOR_GOAL_CLEAR if self.goal_margin is None else self.goal_margin
+
+    def _plan(self, goal: Pose) -> Tuple[List[Tuple[float, float]], bool]:
+        """The route (world xy waypoints) from the base to `goal` (world) round the scene's footprints, and whether
+        it ends short of a goal inside the planner's margin (then at the reachable cell nearest the goal)."""
+        import heapq
+
+        from scipy import ndimage
+
+        h = self.scene.house
+        bx0, bx1, by0, by1 = h.bounds
+        xs = np.arange(bx0 + PLAN_RES / 2, bx1, PLAN_RES)
+        ys = np.arange(by0 + PLAN_RES / 2, by1, PLAN_RES)
+        gx, gy = np.meshgrid(xs, ys, indexing="ij")
+        occ = h.clearance(gx, gy) <= 0.0
+        occ[[0, -1], :] = occ[:, [0, -1]] = True
+        clear = ndimage.distance_transform_edt(~occ) * PLAN_RES
+        nx, ny = occ.shape
+
+        def cell(x, y):
+            return (min(nx - 1, max(0, int((x - bx0) / PLAN_RES))), min(ny - 1, max(0, int((y - by0) / PLAN_RES))))
+        s, g = cell(*self.true[:2]), cell(goal[0], goal[1])
+        ok = clear >= PLAN_CLEAR
+        near_start = np.hypot(gx - self.true[0], gy - self.true[1]) <= PLAN_ESCAPE
+        ok = ok | (near_start & ~occ & (clear > 0.30))
+        goal_ok = bool(clear[g] >= self._goal_clear() or self._goal_clear() <= 0)
+        cost = 1.0 + 3.0 * np.clip((PLAN_SOFT_R - clear) / PLAN_SOFT_R, 0.0, 1.0)
+        dist = np.full(occ.shape, np.inf)
+        prev = np.full(occ.shape + (2,), -1, np.int32)
+        dist[s] = 0.0
+        pq = [(0.0, s)]
+        steps = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414),
+                 (-1, -1, 1.414)]
+        while pq:
+            dd, (i, j) = heapq.heappop(pq)
+            if dd > dist[i, j]:
+                continue
+            if (i, j) == g and goal_ok:
+                break
+            for di, dj, w in steps:
+                a, b = i + di, j + dj
+                if 0 <= a < nx and 0 <= b < ny and ok[a, b]:
+                    nd = dd + w * PLAN_RES * cost[a, b]
+                    if nd < dist[a, b]:
+                        dist[a, b] = nd
+                        prev[a, b] = (i, j)
+                        heapq.heappush(pq, (nd, (a, b)))
+        # the end: the goal when reachable (and clear of the margin), else the reached cell nearest it
+        reached = np.isfinite(dist) & (clear >= self._goal_clear())
+        end, nopath = g, False
+        if not (goal_ok and np.isfinite(dist[g])):
+            if not reached.any():
+                return [], True
+            k = np.argmin(np.where(reached, np.hypot(gx - goal[0], gy - goal[1]), np.inf))
+            end, nopath = np.unravel_index(k, occ.shape), True
+        cells = [tuple(end)]
+        while cells[-1] != s and prev[cells[-1]][0] >= 0:
+            cells.append(tuple(prev[cells[-1]]))
+        cells.reverse()
+        pts = [(float(xs[i]), float(ys[j])) for i, j in cells]
+        pts[-1] = (goal[0], goal[1]) if not nopath else pts[-1]
+
+        def los(p, q):
+            n = max(2, int(math.dist(p, q) / (PLAN_RES / 2)))
+            for f in np.linspace(0, 1, n):
+                c = cell(p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1]))
+                if not ok[c]:
+                    return False
+            return True
+        out, k = [], 0
+        cur = tuple(self.true[:2])
+        while k < len(pts):
+            far = k
+            for m in range(len(pts) - 1, k - 1, -1):
+                if los(cur, pts[m]):
+                    far = m
+                    break
+            out.append(pts[far])
+            cur, k = pts[far], far + 1
+        return out, nopath
 
     # --- the world -----------------------------------------------------------------------------------------------------
     @staticmethod
@@ -500,13 +593,26 @@ class FakeWorld:
             st.state = 2
         goal = self.to_world(self.goal)
         x, y, th = self.true
+        rest = 0.0  # m of the route beyond its next waypoint (plan_paths)
+        if self.plan_paths and self.scene is not None and self.phase not in ("turn", "roll"):
+            while len(self.route) > 1 and math.hypot(self.route[0][0] - x, self.route[0][1] - y) < WAYPOINT_TOL:
+                self.route.pop(0)
+            if not self.route or (self.route_nopath and len(self.route) == 1
+                                  and math.hypot(self.route[0][0] - x, self.route[0][1] - y) <= GOAL_TOL):
+                self._move(dt, 0.0, 0.0, 0.0)  # its route ends at the margin: it stops there and gives up (12-15)
+                if self._still():
+                    st.state = 8
+                    st.message = f"No valid path (goal inside the planner's {self._goal_clear():.2f} m margin)"
+                return
+            goal = (self.route[0][0], self.route[0][1], goal[2])
+            rest = sum(math.dist(a, b) for a, b in zip(self.route, self.route[1:]))
         d = math.hypot(goal[0] - x, goal[1] - y)
         if self.phase == "roll":
             self._move(dt, self.park_roll / 0.5 if self.phase_t < 0.5 else 0.0, 0.0, 0.0)
             if self.phase_t >= 0.5 and self._still():
                 st.state, st.message, self.phase = 9, "", ""
             return
-        dv = d  # the distance it plans to drive: short of the goal when the goal is inside the planner's margin
+        dv = d + rest  # the distance it plans to drive: short of the goal when the goal is inside the planner's margin
         if self._nopath_left is not None and self.phase != "turn":
             dv = d - self._nopath_left
             if dv <= GOAL_TOL:  # its path ends at the margin: it stops there and gives up (robot 12-15)
@@ -581,7 +687,12 @@ class FakeWorld:
                     self._new(1)
                     p, q = req.target.position, req.target.orientation
                     w.goal = (p.x, p.y, 2 * math.atan2(q.z, q.w))
-                    w._nopath_left = w._no_path_left()
+                    w.route, w.route_nopath = [], False
+                    if w.plan_paths and w.scene is not None:  # round the furniture (above); its end may be short
+                        w.route, w.route_nopath = w._plan(w.to_world(w.goal))
+                        w._nopath_left = None
+                    else:
+                        w._nopath_left = w._no_path_left()
 
             def pause_task(self, tid):
                 w._call("pause_task")
