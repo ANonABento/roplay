@@ -77,6 +77,14 @@ class Knobs:
     # looks (the joints reach the command HEAD_LAG_S late), and the gaze's speed cap / start gate run on the drive.
     # Before (ROPLAY_BENCH_GAZE=0) the floor camera always looked straight ahead at the drive pitch: the kind case
     gaze: bool = __import__("os").environ.get("ROPLAY_BENCH_GAZE", "1") != "0"
+    # nav-goto3 (12-18): the vendor's padding (vendor_pad). `vendor_infl`: robot_node.yaml's base_link sphere inflation
+    # (0.16 today) -> the smart envelope, its hold, normal_navi's goal / path margin and its own stop, all lowered by
+    # the same amount; doors open to normal_navi where the body's side need (vendor_pad.door_side) fits. `plain`: our
+    # velocity loops in the vendor's plain mode (ROPLAY_NAV_PLAIN=1, set by the job). `navi_vx`: normal_navi's top speed
+    # (None: base_limits.VENDOR_VX 0.7)
+    vendor_infl: float = 0.16
+    plain: bool = False
+    navi_vx: Optional[float] = None
 
 
 # --- the sensing sim ------------------------------------------------------------------------------------------------------
@@ -705,6 +713,19 @@ class Rig:
             self.w.obstacles.append(Box(p.x, p.y, 0.12, 0.18, 1.7))
         self.w.plan_paths = True
         self.w.smart_side = knobs.smart_side
+        from roplay.runtime.navigation import vendor_pad as vp
+        from roplay.runtime.navigation.fake_vendor import PLAN_CLEAR, SMART_HOLD_D, VENDOR_STOP
+
+        less = vp.less(knobs.vendor_infl)
+        if knobs.smart_side == SMART_SIDE_GUESS:  # (the sweep's 0.0 stays)
+            self.w.smart_side = vp.smart_side(knobs.vendor_infl)
+        self.w.smart_hold_d = max(0.05, SMART_HOLD_D - less)
+        self.w.plan_clear = PLAN_CLEAR - less
+        self.w.goal_margin = vp.goal_clear(knobs.vendor_infl)
+        self.w.navi_stop = max(0.10, VENDOR_STOP - less)
+        self.w.doors, self.w.door_side = list(sc.doors), vp.door_side(knobs.vendor_infl)
+        if knobs.navi_vx:
+            self.w.navi_vx = knobs.navi_vx
         self.w.trace = None
         self.w.start()
         self.feed = PersonFeed(self, seed)
@@ -793,7 +814,9 @@ class Rig:
     def put(self, pose: Pose) -> None:
         """Set the base down at a world pose (between tasks: no drive)."""
         self.w.put(pose)
-        self.w.wait(threading.Event(), 1.0)
+        # (nav-goto3: 1.5 s, past real_nav.SPEED_FIT_S 1.0 + a poll: at 1.0 s a drive starting at once read the jump as
+        # 2.3 m/s and stopped on "overspeed" -- doorway proc 1, plain)
+        self.w.wait(threading.Event(), 1.5)
 
     def close(self) -> None:
         for f in (self.mon.close, self.d.close, self.w.close, self.sim.close):

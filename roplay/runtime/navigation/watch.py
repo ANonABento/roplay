@@ -195,6 +195,8 @@ class ObstacleWatch:
         # nav-goto2: (points (N, 2), direction, side_margin) -> the distance ahead, or None; None: the straight strip
         # (strip_distance). go_to's normal_navi sets an arc along the measured turn while it drives (goto2.arc_distance)
         self.distance_fn = None
+        self.band: Optional[Tuple[float, float]] = None  # nav-goto3: the heights watched (None: lidar.OBSTACLE_BAND);
+        #   the vendor's plain mode (ROPLAY_NAV_PLAIN=1) sets the whole body's (smooth.BODY_BAND): its 3-D check is off
         self.reset()
 
     def reset(self) -> None:
@@ -212,6 +214,8 @@ class ObstacleWatch:
         allp = np.vstack(pts)
         if self.tether:
             allp = drop_tether(allp, self.base_z)
+        if self.band is not None:
+            return obstacles_2d(allp, self.base_z, self.band)
         return obstacles_2d(allp, self.base_z)
 
     def update(self, scans: Sequence[LidarScan], direction: Sequence[float], speed: float,

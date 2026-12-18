@@ -196,6 +196,37 @@ def _free_line(occ, x, y, th, length, need) -> bool:
     return True
 
 
+FREE_AHEAD = 0.30  # m: a drive that ended blocked with this much truly free ahead of its footprint held for nothing
+
+
+def _free_ahead(rig, reach: float = 1.0, step: float = 0.05, skip=None) -> float:
+    """nav-goto3: how far the base's footprint could truly slide straight ahead before touching anything (truth;
+    `skip`: a station label left out -- the place it parks at)."""
+    from roplay.runtime.navigation.simbench_world import fp_clear
+
+    solids = [s_ for s_ in rig.sc.house.footprints() if s_.group != WALKER_GROUP and (skip is None or s_.label != skip)]
+    x, y, th = rig.w.true
+    d = 0.0
+    while d < reach:
+        nd = d + step
+        if fp_clear((x + nd * math.cos(th), y + nd * math.sin(th), th), solids) <= 0.0:
+            break
+        d = nd
+    return d
+
+
+def _false_hold(rig, status: str, skip=None) -> Dict:
+    """nav-goto3: a `blocked` end with FREE_AHEAD of truly free floor straight ahead (a hold for nothing: the vendor's
+    padding, our margin, a phantom) -> false_hold 1. `free_ahead` on every blocked row."""
+    if status != "blocked":
+        return {"false_hold": 0}
+    try:
+        fa = _free_ahead(rig, skip=skip)
+    except Exception:  # noqa: BLE001
+        return {"false_hold": None}
+    return {"false_hold": int(fa >= FREE_AHEAD), "free_ahead": round(fa, 2)}
+
+
 # --- tasks --------------------------------------------------------------------------------------------------------------
 def t_goto(rig, rng, log) -> List[Dict]:
     from roplay.runtime.navigation import look_around as la
@@ -254,8 +285,10 @@ def t_goto(rig, rng, log) -> List[Dict]:
             rig.mon.target = lab
             rig.mon.segment()
             gm = _gaze_mark(rig)
+            spin0 = w.navi_spin_s
             nr = d.go_to(tuple(r.place.pose), threading.Event(), place=r.place)
             seg = rig.mon.segment()
+            row.update(vendor_spin_s=round(w.navi_spin_s - spin0, 2), **_false_hold(rig, nr.status, lab))
             rig.mon.target = None
             truth = grade_stance(sc.house, lab, w.true)
             right = math.dist(w.true[:2], st.stand[:2]) < 1.2 or (truth.get("face_m", 9) < 0.8)
@@ -377,6 +410,7 @@ def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:
         rig.mon.target = lab
         nr = d.go_to(tuple(r.place.pose), threading.Event(), place=r.place)
         seg2 = rig.mon.segment()
+        row.update(**_false_hold(rig, nr.status, lab))
         truth = grade_stance(sc.house, lab, w.true)
         ok = (nr.status == "done" and abs(truth.get("face_m", 9) - PICK_STANCE) <= STANCE_TOL
               and truth.get("square_deg", 99) <= SQUARE_TOL and seg.contacts + seg2.contacts == 0)
@@ -585,6 +619,7 @@ def t_doorway(rig, rng, log, variant: str = "default") -> List[Dict]:
             p = w.true
             past = ((p[0] - dr.x) * -sgn * n[0] + (p[1] - dr.y) * -sgn * n[1]) > 0.6
             m = _seg_metrics(seg, r.events)
+            m.update(_false_hold(rig, r.status))
             sq = [e for e in r.events if e.startswith("squeezes ")]
             return [{"task": "doorway", "variant": variant, "door_w": round(dr.width, 3), "angle_deg": round(math.degrees(ang), 1),
                      "offset_m": round(off, 3), "status": r.status, "why": r.why[:160],
@@ -729,18 +764,22 @@ def t_sweep(rig, rng, log, scene: str, info: Dict) -> List[Dict]:
 
 
 MARGIN_KNOBS = ("watch.SIDE_MARGIN", "watch.STOP_MARGIN", "real_nav.STOP_MARGIN", "smooth.HOLD_GAP",
-                "smooth.SQUEEZE_SIDE", "smooth.TIGHT_HOLD_GAP", "smooth.TIGHT_BASE")
+                "smooth.SQUEEZE_SIDE", "smooth.TIGHT_HOLD_GAP", "smooth.TIGHT_BASE", "smooth.PLAIN_HOLD_GAP")
 
 
-def apply_margin(m: Optional[float]) -> Dict:
-    """Our clearance margins set to m (the sweep; module globals in this worker process). None: leave the defaults."""
+def apply_margin(m: Optional[float], smart_floor: bool = False) -> Dict:
+    """Our clearance margins set to m (the sweep; module globals in this worker process). None: leave the defaults.
+    `smart_floor` (nav-goto3's padding grid, the smart mode on): the hold gap stays at least the vendor's own hold + 5 cm
+    (below it we would push into the smart mode's hold: its dither) -- our margin m is then the side / stop margins and
+    the plain mode's hold (squeezes, ROPLAY_NAV_PLAIN)."""
     from roplay.runtime.navigation import real_nav, smooth, watch
 
     mods = {"watch": watch, "smooth": smooth, "real_nav": real_nav}
     before = {k: getattr(mods[k.split(".")[0]], k.split(".")[1]) for k in MARGIN_KNOBS}
     if m is not None:
         watch.SIDE_MARGIN = watch.STOP_MARGIN = real_nav.STOP_MARGIN = m
-        smooth.HOLD_GAP = m
+        smooth.HOLD_GAP = max(m, smooth.HOLD_GAP) if smart_floor else m
+        smooth.PLAIN_HOLD_GAP = m
         smooth.SQUEEZE_SIDE = m
         smooth.TIGHT_HOLD_GAP = m
         smooth.TIGHT_BASE = max(0.0, m - smooth.SENSE_ERR)
@@ -769,7 +808,18 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         lines.append(s)
         if verbose:
             print(s, flush=True)
-    before = apply_margin(job.get("margin"))
+    # nav-goto3: the vendor's padding (vendor_pad: our modules' numbers for its inflation), the plain mode, normal_navi's
+    # top speed and any per-job flags (the job's "env": ROPLAY_NAV_GOTO3 / SEEK ...), all undone after the job
+    from roplay.runtime.navigation import vendor_pad
+
+    env_before = {k: os.environ.get(k) for k in list(job.get("env", {})) + [vendor_pad.PLAIN_ENV, "ROPLAY_NAV_NAVI_VX"]}
+    os.environ.update({k: str(v) for k, v in job.get("env", {}).items()})
+    if kn.plain:
+        os.environ[vendor_pad.PLAIN_ENV] = "1"
+    if kn.navi_vx:
+        os.environ["ROPLAY_NAV_NAVI_VX"] = str(kn.navi_vx)
+    pad_before = vendor_pad.apply(kn.vendor_infl) if abs(kn.vendor_infl - vendor_pad.TODAY) > 1e-9 else None
+    before = apply_margin(job.get("margin"), smart_floor=not kn.plain and job.get("task") != "sweep")
     rig = None
     import signal
 
@@ -779,7 +829,12 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
     if old_alarm is not None:
         signal.alarm(int(JOB_WALL_S))
     base = {"task": task, "source": src, "seed": seed, "variant": job.get("variant", "default"),
-            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake", "gaze")}}
+            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake", "gaze",
+                                                  "vendor_infl", "plain", "navi_vx")}}
+    if job.get("env"):
+        base["env"] = dict(job["env"])
+    if job.get("pad") is not None:
+        base["pad"] = job["pad"]
     if job.get("margin_label") is not None or job.get("margin") is not None:
         base["margin"] = job.get("margin_label") or job["margin"]
     try:
@@ -819,6 +874,13 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         if rig is not None:
             rig.close()
         restore(before)
+        if pad_before is not None:
+            vendor_pad.restore(pad_before)
+        for k, v in env_before.items():
+            if v is None:
+                os.environ.pop(k, None)
+            else:
+                os.environ[k] = v
     wall = round(time.perf_counter() - t_wall, 1)
     return [{**base, **r, "wall_s": wall} for r in rows]
 
@@ -866,6 +928,27 @@ def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int =
     return jobs
 
 
+# nav-goto3: the vendor's padding, modelled (vendor_pad). a = today; b = our velocity loops in the plain mode (no smart
+# check: our layer only); c = robot_node.yaml's base_link sphere inflation lowered 0.16 -> PAD_C_INFL (every vendor
+# check: the smart envelope, the hold, normal_navi's goal / path margins and doors); bc = both
+PAD_C_INFL = 0.04
+PADS = {"a": {}, "b": {"plain": True}, "c": {"vendor_infl": PAD_C_INFL}, "bc": {"plain": True, "vendor_infl": PAD_C_INFL}}
+
+
+def grid_jobs(base: List[Dict], pads: Sequence[str], margins: Sequence) -> List[Dict]:
+    """The scorecard's jobs once per (padding variant, our margin)."""
+    out = []
+    for pad in pads:
+        for m in margins:
+            for j in base:
+                if j["task"] == "doorway" and j.get("variant") == "tight" and pad != "a":
+                    continue  # (the squeeze is the smart mode's: off in plain; in c the door question is the padding's)
+                jj = dict(j, pad=pad, margin=None if m == "default" else float(m), margin_label=str(m))
+                jj["knobs"] = {**j.get("knobs", {}), **PADS[pad]}
+                out.append(jj)
+    return out
+
+
 def sweep_jobs(margins: Sequence, noises: Sequence[float], latencies: Sequence[float], seeds: int,
                scenes: Sequence[str] = SWEEP_SCENES) -> List[Dict]:
     out = []
@@ -883,7 +966,8 @@ def sweep_jobs(margins: Sequence, noises: Sequence[float], latencies: Sequence[f
 # --- summaries ------------------------------------------------------------------------------------------------------------------
 def summarise(rows: List[Dict]) -> Dict[str, Dict]:
     out: Dict[str, Dict] = {}
-    keyf = (lambda r: r["task"] + ("/" + r["variant"] if r.get("variant", "default") != "default" else ""))
+    keyf = (lambda r: r["task"] + ("/" + r["variant"] if r.get("variant", "default") != "default" else "")
+            + (f" @{r['pad']}/{r.get('margin')}" if r.get("pad") is not None else ""))
     for key in sorted({keyf(r) for r in rows}):
         rs = [r for r in rows if keyf(r) == key]
         ran = [r for r in rs if r.get("success") is not None]
@@ -900,7 +984,8 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
                        ("cmd_desire_open", "mean"), ("end_gap", "mean"), ("yield_share", "mean"), ("seen", "mean"),
                        ("pick_ready", "mean"), ("found_station", "mean"), ("head_down", "mean"),
                        ("floor_looks", "mean"), ("gaze_start_max_s", "max"), ("gaze_start_total_s", "mean"),
-                       ("sweep_wait_ticks", "mean"), ("stale_ticks", "mean")):
+                       ("sweep_wait_ticks", "mean"), ("stale_ticks", "mean"), ("false_hold", "sum"),
+                       ("vendor_spin_s", "mean")):
             v = [r[k] for r in ran if r.get(k) is not None]
             if not v:
                 continue
@@ -949,7 +1034,7 @@ def sweep_table(rows: List[Dict]) -> List[Dict]:
 
 def print_scorecard(summ: Dict[str, Dict]) -> None:
     cols = ("ran", "success", "spl", "path_ratio", "min_clear", "min_clear_obst", "contacts", "contacts_robot",
-            "contacts_walker", "box_runovers", "stalls",
+            "contacts_walker", "box_runovers", "false_hold", "vendor_spin_s", "stalls",
             "replans", "wiggles_per_m", "wheel_revs_per_m", "t")
     print("| task | " + " | ".join(cols) + " | statuses |")
     print("|" + "---|" * (len(cols) + 2))
@@ -1026,6 +1111,7 @@ def main(argv=None) -> int:
     g.add_argument("--full", action="store_true")
     g.add_argument("--sweep", action="store_true")
     g.add_argument("--lang", action="store_true")
+    g.add_argument("--grid", action="store_true", help="nav-goto3: the scorecard per padding variant x our margin")
     g.add_argument("--one", nargs=3, metavar=("TASK", "SOURCE", "SEED"))
     ap.add_argument("--variant", default="default")
     ap.add_argument("--workers", type=int, default=3)
@@ -1040,6 +1126,9 @@ def main(argv=None) -> int:
     ap.add_argument("--speedup", type=float, default=None)
     ap.add_argument("--knob", action="append", default=[], help="a Knobs field=value for every job (cancel_brake=1.0)")
     ap.add_argument("--tasks", default="", help="only these tasks (comma list)")
+    ap.add_argument("--no-real", action="store_true", help="leave robot 1's real room (room1real) out")
+    ap.add_argument("--pads", default="a,b,c", help="--grid: padding variants (a today, b plain, c inflation lowered, bc)")
+    ap.add_argument("--env", action="append", default=[], help="K=V set for every job (ROPLAY_NAV_GOTO3=1)")
     ap.add_argument("--out", default="")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -1054,6 +1143,13 @@ def main(argv=None) -> int:
         job = {"task": a.one[0], "source": a.one[1], "seed": int(a.one[2]), "variant": a.variant}
         if a.speedup:
             job["knobs"] = {"speedup": a.speedup}
+        for kv in a.knob:
+            k, v = kv.split("=")
+            job.setdefault("knobs", {})[k] = (v.lower() == "true") if v.lower() in ("true", "false") else float(v)
+        if a.env:
+            job["env"] = dict(kv.split("=", 1) for kv in a.env)
+        if a.margins != "default,0.15,0.10,0.08,0.06,0.05" and "," not in a.margins:
+            job["margin"] = None if a.margins == "default" else float(a.margins)
         rows = run_job(job, verbose=True)
         for r in rows:
             print(json.dumps(r, default=str))
@@ -1062,10 +1158,19 @@ def main(argv=None) -> int:
         jobs = sweep_jobs(a.margins.split(","), [float(x) for x in a.noises.split(",")],
                           [float(x) for x in a.latencies.split(",")], a.sweep_seeds, a.scenes.split(","))
     else:
-        mode = "full" if a.full else "quick"
+        mode = "full" if (a.full or a.grid) else "quick"
         n_proc = a.proc if a.proc is not None else (12 if mode == "full" else 2)
         n_thor = a.procthor if a.procthor is not None else (12 if mode == "full" else 1)
         jobs = jobs_for(mode, n_proc, n_thor, a.seed0, a.workers)
+        if a.tasks:
+            jobs = [j for j in jobs if j["task"] in a.tasks.split(",")]
+        if a.no_real:
+            jobs = [j for j in jobs if j["source"] != "room1real"]
+        if a.grid:
+            jobs = grid_jobs(jobs, a.pads.split(","), a.margins.split(","))
+    if a.env:
+        for j in jobs:
+            j["env"] = {**j.get("env", {}), **dict(kv.split("=", 1) for kv in a.env)}
     if a.speedup:
         for j in jobs:
             j.setdefault("knobs", {})["speedup"] = a.speedup
@@ -1084,7 +1189,7 @@ def main(argv=None) -> int:
             got = f.result()
             rows += got
             for r in got:
-                print(json.dumps({k: r.get(k) for k in ("task", "variant", "scenario", "seed", "station", "scene", "margin",
+                print(json.dumps({k: r.get(k) for k in ("task", "variant", "pad", "scenario", "seed", "station", "scene", "margin",
                                                         "status", "success", "min_clear", "contacts", "contacts_robot", "box_runovers", "t",
                                                         "wall_s")}, default=str), flush=True)
     wall = round(time.perf_counter() - t0, 1)

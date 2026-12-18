@@ -40,6 +40,11 @@ from roplay.runtime.navigation.places import Pose, TableBox, wrap
 # --- the vendor's planner margin (docs/research/agibot_self_answers_1208.md §C2, robot_node.yaml) ---------------------
 VENDOR_CIRCUMSCRIBED_R = 0.460  # m, the chassis octagon's circumscribed radius
 VENDOR_BASE_INFLATION = 0.16  # m, the collision model's inflation of the base
+if abs(__import__("roplay.runtime.navigation.vendor_pad", fromlist=["x"]).base_inflation() - 0.16) > 1e-9:
+    # nav-goto3: the robot's robot_node.yaml changed (ROPLAY_VENDOR_BASE_INFLATION; unset: 0.16 as above)
+    from roplay.runtime.navigation.vendor_pad import base_inflation as _infl
+
+    VENDOR_BASE_INFLATION = _infl()
 VENDOR_GOAL_CLEAR = VENDOR_CIRCUMSCRIBED_R + VENDOR_BASE_INFLATION  # 0.62 m: robot 12-15 refused 0.57 (consistent)
 COSTMAP_CELL = 0.05  # m, the vendor map's resolution (fake_vendor.GRID, the 12-08 map's grid_map.resolution)
 LIDAR_RANGE_NOISE = 0.02  # m, Mid-360 range sigma (profile lidars.range_sigma_m; dock.INLIER's note)

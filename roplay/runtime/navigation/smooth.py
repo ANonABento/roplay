@@ -49,17 +49,29 @@ def enabled(env=None) -> bool:
     return (os.environ if env is None else env).get(SMOOTH_ENV, "1") != "0"
 
 
+PLAIN_HOLD_GAP = 0.15  # m: nav-goto3, our hold gap when our velocity loops run in the vendor's plain mode
+#                        (ROPLAY_NAV_PLAIN=1: no vendor hold to keep clear of; nav_simbench §5 step 1, 0.15-0.24 m short)
+
+
+def hold_gap() -> float:
+    """Our hold gap now: HOLD_GAP (the smart mode's hold + 5 cm), or PLAIN_HOLD_GAP under ROPLAY_NAV_PLAIN=1."""
+    from roplay.runtime.navigation.vendor_pad import plain_on
+
+    return PLAIN_HOLD_GAP if plain_on() else HOLD_GAP
+
+
 def cap(distance: Optional[float]) -> float:
     """The fastest forward command with `distance` m free ahead (None / inf: nothing seen)."""
     if distance is None or not math.isfinite(distance):
         return math.inf
-    if distance <= HOLD_GAP:
+    g = hold_gap()
+    if distance <= g:
         return 0.0
-    return max(MIN_V, HOLD_K * (distance - HOLD_GAP))
+    return max(MIN_V, HOLD_K * (distance - g))
 
 
 def held(distance: Optional[float]) -> bool:
-    return distance is not None and distance <= HOLD_GAP
+    return distance is not None and distance <= hold_gap()
 
 
 class WzFilter:
@@ -128,6 +140,14 @@ VENDOR_SIDE = 0.15  # m beyond each side of our footprint where the smart mode's
 #                     past our 0.33 (the elbows: 0.344 + 0.05 = 0.394; the hands: 0.21 + 0.21 = 0.42 -- inside it). Its
 #                     measured hold AHEAD (0.35-0.40) is more than the spheres give (0.14): if the sides hold wider too,
 #                     the stall trigger (Squeeze.update `stalled`) still starts the squeeze
+# nav-goto3: the vendor's padding as configured on the robot (vendor_pad: ROPLAY_VENDOR_BASE_INFLATION; unset = 0.16 =
+# the numbers above, unchanged)
+from roplay.runtime.navigation import vendor_pad as _vp  # noqa: E402
+
+if abs(_vp.base_inflation() - _vp.TODAY) > 1e-9:
+    VENDOR_HOLD = _vp.vendor_hold(_vp.base_inflation())
+    HOLD_GAP = VENDOR_HOLD + _vp.HOLD_SPARE
+    VENDOR_SIDE = _vp.smart_side(_vp.base_inflation())
 CARRY_HALF_WIDTH = 0.344  # m: the robot's widest point in the carry pose, base_link frame -- the elbows (arm_*_link4,
 #                           1.0-1.2 m up), from the twin model's FK of posture.carry_pose (12-17); the chassis is 0.318
 SQUEEZE_V = 0.10  # m/s: the fastest forward speed in the plain mode (gap_for(0.1) = 0.125 m; the watch's own band 0.075 m)
@@ -393,7 +413,7 @@ class Squeeze:
     # --- what the loop uses ------------------------------------------------------------------------------------
     def hold_gap(self) -> float:
         if not self.plain:
-            return HOLD_GAP
+            return hold_gap()
         return TIGHT_HOLD_GAP if self.ahead_gap is None else self.ahead_gap
 
     def held(self, distance: Optional[float]) -> bool:
