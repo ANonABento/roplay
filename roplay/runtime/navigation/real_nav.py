@@ -572,9 +572,19 @@ class LidarGuard:
         the floor watch's last low ones."""
         t0 = time.perf_counter()
         pts = self.watch.obstacles(self.scans() or [])
-        if self.last_floor is not None and len(self.last_floor):
-            pts = np.vstack([pts, np.asarray(self.last_floor, float).reshape(-1, 2)[:, :2]]) if len(pts) else \
-                np.asarray(self.last_floor, float).reshape(-1, 2)[:, :2]
+        # the floor watch asked now (its newest frame + its memory, aged out), not `last_floor`: that is the last
+        # *forward* check's snapshot, and with the base turning on the spot (no forward check) it stayed forever --
+        # 12-18 clear_r1b: 12 s of 'turn' holds (47-59 s) on low points seen ahead at 46 s, the person at the robot's
+        # left-rear out of the head's reach the whole time -> 'searching'
+        fl = None
+        if self.floor is not None:
+            try:
+                fl = self.floor.obstacles((1.0, 0.0), 0.0)
+            except Exception:  # noqa: BLE001 -- no floor frame: the LiDAR's points alone
+                fl = None
+        if fl is not None and len(fl):
+            f2 = np.asarray(fl, float).reshape(-1, 2)[:, :2]
+            pts = np.vstack([pts, f2]) if len(pts) else f2
         self.budget.add("turn_check_ms", (time.perf_counter() - t0) * 1e3)
         return pts
 
