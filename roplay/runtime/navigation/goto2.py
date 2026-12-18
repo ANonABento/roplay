@@ -17,20 +17,25 @@ m/s^2 and 0.15 s: smooth.A_MEAS / LAT_CMD; a cancelled normal_navi's braking is 
 the replanning loop), and the watch's stop band gets the latency term (watch.stopping_distance had DECEL 0.5 and no
 latency: at 0.7 m/s the 0.105 m the base covers before it brakes was missing). Strictly slower / earlier: never faster.
 
-**2. go_to by our planner** (`ROPLAY_NAV_GOTO2=1`, off by default: it changes what the robot does). go_to's drive to
-the place is the replanning core (replan.ReplanCore over costmap.LiveCostmap: the LiDARs, the floor watch's low
-points, marks where something held it) in the vendor's smart velocity mode at our 0.3 m/s ceiling, under every rule of
-`real_nav.go_around` (the gate, the dead-man, the watchdog, our watches, the turn guard), the speed capped by the law
-above, smooth's taper and wz filter (no wiggle), and the core's recovery ladder instead of giving up: wait 2 s, mark
-what held it and plan round (twice), back up 0.3 m, ask; only then blocked. What held it may be our LiDAR watch, a
-low box in the floor watch, or the vendor's own smart-mode check (a stall).
-- The drive ends at a **lead-in** (`lead_in`), not at the vendor's stand-off: in the smart mode the vendor holds a
-  forward command ~0.35-0.40 m short of a face (smooth.HOLD_GAP 0.45 keeps us out of it), so the core cannot reach a
-  stand-off 0.29 m from the face. The lead-in is the final pose backed along its heading until the face is HOLD_GAP +
-  LEAD_SPARE ahead of the bumper; our final approach (plain mode, our watch) does the rest, as it already does from
-  the vendor's stand-off.
-- A drive held near the end (within APPROACH_REACH of the place, the straight leg clear) goes on with the final
-  approach instead of ending blocked.
+**2. Round blockers, and the arc watch** (`ROPLAY_NAV_GOTO2=1`, off by default: it changes what the robot does).
+- normal_navi still drives (the vendor's planner, its 0.7 m/s), but our watch sweeps the footprint along the ARC the
+  base is measured to drive (`arc_distance`: its curvature from the last ARC_WINDOW_S of map poses) instead of the
+  straight strip: the 12-18 contacts came after cancels for furniture the vendor's route was curving past.
+- When it ends `blocked` (our LiDAR watch, a low box in the floor watch, the vendor's collision wait) go_to backs off
+  ROUND_BACK_M if the blocker is just ahead (room to turn; the thing back in the head camera's view), then goes ROUND
+  it by the replanning core (real_nav.go_around: replan.ReplanCore over costmap.LiveCostmap -- the LiDARs, the floor
+  watch's low points, the blocker marked -- in the smart velocity mode at our 0.3 m/s ceiling, the clearance law above,
+  smooth's taper and wz filter, the turn guard, the squeeze on for the doors, and the core's ladder: wait 2 s, mark and
+  plan round twice, back up, ask; only then blocked). The route prefers PREFER clearance (the smart mode's envelope:
+  0.51 m) and caps the speed by that envelope's gap ahead (`envelope_cap`: never ask the vendor for more than it lets
+  through -- no stall, no dither).
+- The way round ends at a **lead-in** (`lead_in`), not the stand-off: in the smart mode the vendor holds a forward
+  command ~0.35-0.40 m short of a face, so the core can't reach a stand-off 0.29 m from it. The lead-in is the final
+  pose backed along its heading until the face is HOLD_GAP + LEAD_SPARE ahead of the bumper; our final approach (plain
+  mode, our watch) does the rest, as it does from the vendor's stand-off. Held within LEAD_REACH of the lead-in and
+  facing the place, the approach goes on from there.
+`ROPLAY_NAV_GOTO2=planned`: the whole drive by the core (no normal_navi): the bench's first try, kept for A/B (slower,
+more held: see docs/research/nav_simbench.md §8).
 """
 
 from __future__ import annotations
@@ -41,7 +46,7 @@ from typing import Optional
 
 from roplay.runtime.navigation.places import Pose
 
-GOTO2_ENV = "ROPLAY_NAV_GOTO2"  # "1": go_to's drive by our planner in the velocity mode (default off)
+GOTO2_ENV = "ROPLAY_NAV_GOTO2"  # "1": the arc watch + round blockers; "planned": the whole drive by our planner
 CLEAR_ENV = "ROPLAY_NAV_CLEAR"  # "0": the old speed caps (Limits.v_for_room) and stop band (no latency term)
 CLEAR_A = 0.5  # m/s^2: the braking assumed (the brief: the conservative case; velocity mode measured 0.48-0.57)
 CLEAR_LAT = 0.15  # s: command -> wheels braking (smooth.LAT_CMD, fitted to both robot stops we have)
