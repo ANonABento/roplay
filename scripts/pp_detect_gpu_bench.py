@@ -42,11 +42,28 @@ def main(argv=None) -> int:
     ap.add_argument("--loops", type=int, default=3)
     ap.add_argument("--variants", default="cpu_base,gpu_base,cpu_d2,gpu_d2")
     ap.add_argument("--out", default=None)
+    ap.add_argument("--contend", type=int, default=0, help="N: an N x N fp16 matmul loop on the GPU meanwhile "
+                    "(a stand-in for Edge-LLM generating; pp7-gputrack's bench --contend)")
     a = ap.parse_args(argv)
     from roplay.rally.stereo_robot import recorded_pairs
 
     T = np.load(a.head)
     pairs = list(recorded_pairs(a.stereo))
+    if a.contend:  # another process's GPU load (Edge-LLM generating): back-to-back matmuls on their own stream
+        import threading
+
+        import torch
+
+        def burn():
+            s = torch.cuda.Stream()
+            x = torch.randn(a.contend, a.contend, device="cuda", dtype=torch.float16)
+            with torch.cuda.stream(s):
+                while True:
+                    y = x @ x
+                    s.synchronize()
+                    del y
+
+        threading.Thread(target=burn, daemon=True).start()
     res, seen = {}, {}
     for v in a.variants.split(","):
         ms, obs = [], []
