@@ -364,7 +364,9 @@ class Squeeze:
         if not self.on:
             self.want_plain = False
             return self
-        self.body_gap = _robust_min(_contact(pts, direction, BODY_SIDE))
+        # (nav-goto2: the body hold's strip is the elbows' own width -- BODY_SIDE less SENSE_ERR: a 0.80 m door's jambs
+        # read 2 cm in with the Mid-360's noise and held every squeeze inside it, simbench doorway tight 4 of 5)
+        self.body_gap = _robust_min(_contact(pts, direction, BODY_HOLD_SIDE))
         narrow = self.vendor_narrow(pts, direction, EXIT_SLACK if self.plain else 0.0, remaining)
         if not self.plain:
             self.want_plain = (narrow or stalled) and self.passage(pts, remaining, direction)
@@ -444,3 +446,4 @@ def _body_side() -> float:
 
 
 BODY_SIDE = _body_side()  # 0.044 m
+BODY_HOLD_SIDE = max(0.0, BODY_SIDE - SENSE_ERR)  # 0.014 m: the hold's strip, noise allowed for (Squeeze.update)
