@@ -41,7 +41,9 @@ STAND_SPEED = 0.2  # m/s: a person slower than this (their detections over STAND
 STAND_WINDOW_S = 1.0  # s
 STAND_MIN_S = 1.5  # s standing before the gap is counted as "the gap once they stood"
 CMD_FORWARD = 0.02  # m/s: a forward command of ours
-CMD_WINDOW_S = 0.6  # s after our last forward command the base may still be rolling it out (0.3 m/s at 0.55 m/s^2: 0.55 s)
+CMD_WINDOW_S = 0.7  # s: the longest roll-out of a forward command (0.3 m/s at CMD_BRAKE + the lag)
+CMD_BRAKE = 0.55  # m/s^2 the base sheds speed at (robot 12-15 / 12-18: 0.5-0.57)
+CMD_LAG_S = 0.15  # s from our command to the wheels
 ROBOT_CLOSING = 0.05  # m/s: the robot's own speed toward the person over this = the robot is closing in
 
 
@@ -273,13 +275,14 @@ def robot_closing(ticks) -> List[bool]:
 
 
 def commanded_forward(ticks, window: float = CMD_WINDOW_S) -> List[bool]:
-    """Per tick: did we command forward (> CMD_FORWARD m/s) in the last `window` s (the base still rolling out a command
-    of ours: the braking after it counts)?"""
-    out, last = [], -math.inf
+    """Per tick: is the base still rolling out a forward command of ours -- within that command's own stop time (its
+    speed / CMD_BRAKE + CMD_LAG_S, at most `window`) after the last forward command? (12-18 R1b: a fixed 0.6 s caught the
+    person walking in right after a 0.03 m/s command, which the base had shed in ~0.2 s.)"""
+    out, last, v_last = [], -math.inf, 0.0
     for tk in ticks:
         if tk.get("cmd") and tk["cmd"][0] > CMD_FORWARD:
-            last = tk["t"]
-        out.append(tk["t"] - last <= window)
+            last, v_last = tk["t"], tk["cmd"][0]
+        out.append(tk["t"] - last <= min(window, v_last / CMD_BRAKE + CMD_LAG_S))
     return out
 
 

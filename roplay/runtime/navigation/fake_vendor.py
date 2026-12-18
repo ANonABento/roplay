@@ -332,7 +332,9 @@ class FakeWorld:
         x, y, th = self.true
         c, s = math.cos(th), math.sin(th)
         dx, dy = P[:, 0] - x, P[:, 1] - y
-        return np.c_[c * dx + s * dy, -s * dx + c * dy, P[:, 2]]
+        out = np.c_[c * dx + s * dy, -s * dx + c * dy, P[:, 2]]
+        att = getattr(self, "attached", None)  # base-frame points riding with the robot (a strap, a cable: nav-follow2)
+        return np.vstack([out, np.asarray(att, float)]) if att is not None and len(att) else out
 
     def ahead(self, direction: Tuple[float, float]) -> float:
         """How far the footprint can slide along `direction` (base frame) before touching an obstacle box."""

@@ -140,7 +140,9 @@ def scenes() -> Dict[str, Scene]:
             Box(-2.6, 2.0, 0.3, 0.3, 0.8)]
     walk = [(2.2, 0.0), (2.4, -1.6), (0.5, -1.0), (-1.0, 0.2), (-2.4, 0.4), (-1.0, 2.4), (1.0, 2.8), (2.6, 2.6)]
     door = [Box(1.6, (0.45 + 3.5) / 2, 0.05, (3.5 - 0.45) / 2, 2.0), Box(1.6, -(0.45 + 3.5) / 2, 0.05, (3.5 - 0.45) / 2, 2.0)]
-    return {
+    strap = np.array([[x, y, z] for x in np.arange(0.04, 0.11, 0.01) for y in (0.345, 0.355, 0.365)
+                      for z in (0.37, 0.40, 0.42)])
+    out = {
         "box_ahead": Scene("path", [Box(2.0 + 0.15, 0.0, 0.15, 0.15, 0.4)], [(0.0, 0.0), (3.0, 0.0)], secs=40),
         "table_end": Scene("path", [Box(2.0 + 0.40 + 0.25 + 0.4, 0.0, 0.4, 0.6, 0.75)], [(0.0, 0.0), (2.0, 0.0)], secs=50),
         "person_in": Scene("path", [], [(0.0, 0.0), (3.0, 0.0)], timeline=[(2.0, "in", person), (6.0, "out", person)],
@@ -190,9 +192,14 @@ def scenes() -> Dict[str, Scene]:
                                             Box(2.95, 0.525, 0.1, 0.05, 1.0), Box(2.1, -0.525, 0.9, 0.05, 1.0)], None,
                                  secs=50, lead=1.6, walk=[(2.75, 0.0), (2.5, 0.0), (2.5, 1.4), (0.4, 1.4), (-0.8, 1.2)],
                                  speed=0.35),
+        # 12-18 R1: something hanging on the robot's left (returns 1-4 cm outside the footprint's side, 0.37-0.42 m up,
+        # riding with it) -- the turn guard refused 79 % of the turns; the person leads it round a corner
+        "follow_strap": Scene("follow", [], None, secs=30, lead=1.8, walk=[(2.6, 0.0), (2.6, 1.8), (0.6, 2.2)], speed=0.4),
         "follow_box_ahead": Scene("follow", [Box(1.3, 0.0, 0.15, 0.25, 0.5)], None, secs=30, lead=2.2,
                                   walk=[(2.2, 0.0), (2.2, 1.4), (0.9, 1.7), (-0.6, 1.2)], speed=0.5),
     }
+    out["follow_strap"].attached = strap
+    return out
 
 
 SEEN_P = ((1.2, 0.93), (1.6, 0.56), (2.0, 0.33), (math.inf, 0.90))  # 12-17 robot 1: head people per range (replay)
@@ -253,6 +260,8 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     sc = scenes()[name]
     w = FakeWorld(speedup=speedup, start=sc.start, seed=seed)
     w.obstacles = list(sc.boxes)
+    if getattr(sc, "attached", None) is not None:
+        w.attached = sc.attached
     if name.startswith("follow_box_side"):  # (where the box sits along the robot's flank: -0.24 .. +0.24 m by seed)
         b = sc.boxes[0]
         w.obstacles = [Box(b.x + 0.12 * (seed % 5) - 0.24, b.y, b.hx, b.hy, b.h)]

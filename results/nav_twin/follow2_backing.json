@@ -635,5 +635,337 @@
    1.002,
    1.512
   ]
+ },
+ "r1_fix": {
+  "note": "12-18 R1/R1b: turn_guard.SelfMask + probe; give way back to the stand-off; robot-caused closest per-command roll-out window. smooth_twin 3 seeds.",
+  "after": {
+   "follow_strap": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.378,
+    "holding": 0.622,
+    "searching": 0.0,
+    "closest_robot": 1.247,
+    "min_gap_person": 1.244,
+    "end_gap_person": 1.245,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.303,
+    "steer_rad": 22.86,
+    "push_held_s": 0.72,
+    "dither_s": 0.0,
+    "jerk_rms": 0.947,
+    "min_clear": Infinity,
+    "t": 30.693,
+    "progress": 0.067
+   },
+   "follow_walk_in": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 2.04,
+    "rev_max": 0.15,
+    "following": 0.241,
+    "holding": 0.239,
+    "searching": 0.0,
+    "closest_robot": 1.339,
+    "min_gap_person": 0.701,
+    "end_gap_person": 1.173,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.807,
+    "min_clear": Infinity,
+    "t": 26.62,
+    "progress": 0.014
+   },
+   "follow_walk_in_box": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.671,
+    "rev_max": 0.15,
+    "following": 0.256,
+    "holding": 0.016,
+    "searching": 0.0,
+    "closest_robot": 1.366,
+    "min_gap_person": 0.701,
+    "end_gap_person": 0.726,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.73,
+    "min_clear": 0.062,
+    "t": 26.647,
+    "progress": 0.038
+   },
+   "follow_guided_back": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 2.646,
+    "rev_max": 0.15,
+    "following": 0.226,
+    "holding": 0.354,
+    "searching": 0.0,
+    "closest_robot": 1.336,
+    "min_gap_person": 0.7,
+    "end_gap_person": 1.172,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.647,
+    "min_clear": Infinity,
+    "t": 40.593,
+    "progress": 0.001
+   },
+   "follow_dead_end": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 1.52,
+    "rev_max": 0.15,
+    "following": 0.839,
+    "holding": 0.161,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 1.242,
+    "end_gap_person": 2.347,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.132,
+    "steer_rad": 5.46,
+    "push_held_s": 0.067,
+    "dither_s": 0.0,
+    "jerk_rms": 2.007,
+    "verdict_s": 30.633,
+    "min_clear": 0.134,
+    "t": 50.773,
+    "progress": 0.029
+   },
+   "follow_box_front": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.346,
+    "holding": 0.654,
+    "searching": 0.0,
+    "closest_robot": 1.248,
+    "min_gap_person": 1.243,
+    "end_gap_person": 1.245,
+    "cmd_wz_flips_s": 0.065,
+    "base_wz_flips_s": 0.065,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.5,
+    "steer_rad": 15.187,
+    "push_held_s": 0.147,
+    "dither_s": 0.0,
+    "jerk_rms": 0.813,
+    "verdict_s": 29.62,
+    "min_clear": 0.128,
+    "t": 30.66,
+    "progress": 0.082
+   },
+   "follow_box_side": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.542,
+    "holding": 0.458,
+    "searching": 0.0,
+    "closest_robot": 1.229,
+    "min_gap_person": 1.205,
+    "end_gap_person": 1.245,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.196,
+    "steer_rad": 18.43,
+    "push_held_s": 0.16,
+    "dither_s": 0.0,
+    "jerk_rms": 1.397,
+    "min_clear": 0.059,
+    "t": 30.653,
+    "progress": 0.075
+   },
+   "follow_room": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.32,
+    "rev_max": 0.15,
+    "following": 0.515,
+    "holding": 0.43,
+    "searching": 0.0,
+    "closest_robot": 1.244,
+    "min_gap_person": 0.801,
+    "end_gap_person": 1.243,
+    "cmd_wz_flips_s": 0.044,
+    "base_wz_flips_s": 0.044,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.723,
+    "steer_rad": 52.947,
+    "push_held_s": 0.36,
+    "dither_s": 0.0,
+    "jerk_rms": 1.117,
+    "verdict_s": 23.16,
+    "min_clear": 0.134,
+    "t": 45.653,
+    "progress": 0.065
+   },
+   "follow_stop": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.601,
+    "holding": 0.399,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 1.244,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.28,
+    "min_clear": Infinity,
+    "t": 24.687,
+    "progress": 0.184
+   },
+   "follow_cross_in": {
+    "status": [
+     "stopped",
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.123,
+    "rev_max": 0.15,
+    "following": 0.584,
+    "holding": 0.33,
+    "searching": 0.0,
+    "closest_robot": 1.249,
+    "min_gap_person": 0.719,
+    "end_gap_person": 1.245,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.56,
+    "steer_rad": 31.343,
+    "push_held_s": 0.393,
+    "dither_s": 0.0,
+    "jerk_rms": 1.467,
+    "min_clear": Infinity,
+    "t": 16.667,
+    "progress": 0.054
+   }
+  },
+  "replay_r1b": {
+   "ticks": 762,
+   "secs": 57.5,
+   "tick_hz": 13.2,
+   "logged_states": {
+    "following": 0.702,
+    "giving way": 0.033,
+    "holding": 0.169,
+    "searching": 0.096
+   },
+   "replayed_states": {
+    "following": 0.867,
+    "giving way": 0.034,
+    "holding": 0.079,
+    "searching": 0.02
+   },
+   "state_agreement": 0.81,
+   "logged_seen_frac": 0.932,
+   "replayed_seen_frac": 0.954,
+   "head_frame_new_frac": 1.0,
+   "head_people_frac": 0.617,
+   "replayed_sources": {
+    "enrolled": 0.001,
+    "head": 0.021,
+    "head+lidar": 0.458,
+    "lidar": 0.474,
+    "predicted": 0.046
+   },
+   "why_searching_replayed": {
+    "head saw nobody": 1.0
+   },
+   "det_vs_logged_m_p50_p95": [
+    0.022,
+    0.162
+   ],
+   "detect_ms_p50_p95": [
+    23.041,
+    33.686
+   ],
+   "closest_m": 0.908,
+   "closest_robot_caused_m": 1.073,
+   "closest_uncommanded_m": 2.235,
+   "min_gap_commanding_forward_m": 1.384,
+   "stood_gap_logged_p5_50_95": [
+    1.939,
+    2.189,
+    2.268
+   ],
+   "stood_gap_replayed_p5_50_95": [
+    1.944,
+    2.165,
+    2.268
+   ]
+  }
  }
 }

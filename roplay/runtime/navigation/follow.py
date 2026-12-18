@@ -54,6 +54,8 @@ GIVE_WAY_OUT = PED_STOP  # m ... back to the stand-off
 GIVE_WAY_NEAR = 1.00  # m: closer than this, back away even if they stand (to here; the vendor backs off by itself nearer)
 APPROACH_STILL = 0.08  # m/s: slower than this toward the robot = standing (the track's speed scatter on a still person)
 REV_GIVE_WAY = 0.15  # m/s: backing speed cap (backing.REV_MAX; a person stepping back)
+REV_GIVE_MIN = 0.04  # m/s: the slowest backing step (the gap term alone creeps to the stand-off forever)
+GIVE_WAY_TOL = 0.03  # m short of the stand-off where backing ends
 VENDOR_RESUME = 0.2  # m further the person must be than at a vendor hold before follow drives again (ours, nav-follow2)
 MIN_DT = 0.05  # s: the speed update's shortest interval (a 20 Hz tick). A detection folded in ~1 ms after the last one
 #                (the enrolment frame read again on the first tick) made residual / 1 ms = a run-away speed (nav-follow2:
@@ -191,12 +193,14 @@ class FollowController:
         self.desire = max(0.0, want)
         w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
         if GIVE_WAY_ON and not self.moving:
-            # give way (docs/research/nav_backing.md): the person walks in inside the stand-off -> step back, facing
-            # them, to keep ~PED_STOP; stop backing when they stop (or are back at the stand-off). The driver judges
+            # give way (docs/research/nav_backing.md): the person walks in inside the stand-off (or stands closer than
+            # GIVE_WAY_NEAR) -> step back, facing them, to the stand-off PED_STOP, then hold. The driver judges
             # whether it may (the rear watch, its own trail): backing.py
-            near = gap < GIVE_WAY_IN or (self.giving and gap < GIVE_WAY_OUT)
-            if near and (approach > APPROACH_STILL or gap < GIVE_WAY_NEAR):
-                rev = min(REV_GIVE_WAY, K_GAP * (GIVE_WAY_OUT - gap) + approach)
+            # once giving way it backs on to the stand-off even when they have stopped (12-18 R1b: it stopped at 1.0 m
+            # and held there; the user expected the ~1.2 m stand-off back)
+            if (gap < GIVE_WAY_IN and approach > APPROACH_STILL) or gap < GIVE_WAY_NEAR or \
+                    (self.giving and gap < GIVE_WAY_OUT - GIVE_WAY_TOL):
+                rev = min(REV_GIVE_WAY, max(REV_GIVE_MIN, K_GAP * (GIVE_WAY_OUT - gap) + approach))
                 self.giving, self.state, self.desire = True, GIVING_WAY, -rev
                 self.v += max(-self.lim.accel * dt, min(self.lim.accel * dt, -rev - self.v))
                 return FollowCmd(self.v, w, head, GIVING_WAY, None, gap)
