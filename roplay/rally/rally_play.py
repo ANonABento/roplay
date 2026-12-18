@@ -643,13 +643,29 @@ def _job_plan(rally: Rally, lim: Limits, drive: Drive, ekf, bounced: bool, q0, g
     return job
 
 
-def _job_update(rally: Rally, lim: Limits, ekf, plan: SwingPlan, off):
+UPDATE_AT_CMD = False  # pp-speed (12-18; on with ROPLAY_RALLY_FAST=1, roplay.rally.fast_mode): re-plans and re-aims
+# branch from the path time the arm is COMMANDED at, not the loop's clock. Without a feedforward the command leads its
+# path by LAG_S (85 ms): a re-plan branching at now + PLAN_LATENCY_S (50 ms) or a re-aim offset starting at now lies
+# already in the command's past, so the command stepped onto the new path in one tick -- at 2-3 rad/s a velocity step
+# of up to ~4 rad/s in 10 ms (twin, 12-18: commanded accelerations of 100-400 rad/s^2 against the vendor servo's
+# 21-24), and a re-aim closer than LAG_S to contact arrived as a position step. On: both start at the command's time.
+
+
+def _update_now(rally: Rally, drive: "Drive", now: float) -> float:
+    """The time a re-plan / re-aim branches from: now, or (UPDATE_AT_CMD, no feedforward) the next command's path time."""
+    if not UPDATE_AT_CMD or drive is None or drive.ff:
+        return now
+    return now + 1.0 / rally.rate + LAG_S
+
+
+def _job_update(rally: Rally, lim: Limits, ekf, plan: SwingPlan, off, drive=None):
     """The re-plan / re-aim job (plan_async): rally.refine's re-plan, else the across-the-face re-aim, as the loop
     does them, from the time it will be applied. ("plan", new plan) / ("off", offset) / ("none", None)."""
     snap = copy.deepcopy(ekf)
     refine = getattr(rally, "refine", None)
 
     def job(t_apply: float):
+        t_apply = _update_now(rally, drive, t_apply)
         if t_apply >= plan.t_contact:
             return "none", None
         new = refine(rally, snap, t_apply, lim, plan, off) if refine is not None else None
@@ -842,18 +858,19 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
             elif plan is not None and fresh and now < plan.t_contact and worker is not None and \
                     (not early or (ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG)):
                 if not worker.busy:
-                    worker.submit("update", version, now, _job_update(rally, lim, ekf, plan, off))
+                    worker.submit("update", version, now, _job_update(rally, lim, ekf, plan, off, drive))
             elif plan is not None and fresh and now < plan.t_contact and \
                     (not early or (ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG)):
                 # (an early plan from swing reading waits for a settled track before re-planning / re-aiming)
                 # rally.refine (the low-cap stroke, roplay.rally.lowcap): before the stroke commits it may
                 # re-plan from the arm's current path state (continuous: no stop, no jump); None = keep
                 refine = getattr(rally, "refine", None)
-                new = refine(rally, ekf, now, lim, plan, off) if refine is not None else None
+                t_up = _update_now(rally, drive, now)
+                new = refine(rally, ekf, t_up, lim, plan, off) if refine is not None and t_up < plan.t_contact else None
                 if new is not None:
                     plan, off = new, None
-                else:
-                    off = _correct(rally, lim, plan, off, ekf, now)
+                elif t_up < plan.t_contact:
+                    off = _correct(rally, lim, plan, off, ekf, t_up)
         if not contact and v[0] > 0.3 and x[0] < -0.5:
             contact = True
             contact_at = now

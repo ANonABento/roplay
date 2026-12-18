@@ -41,8 +41,11 @@ MOVING_RAD_S = 0.2  # a joint counts as moving (for the lag fit) above this comm
 
 
 class PointLog:
-    def __init__(self, rally, robot, tracker, out_dir: Path):
+    def __init__(self, rally, robot, tracker, out_dir: Path, effort_fn=None):
+        """effort_fn (pp-speed 12-18, twin diagnostics; None: not logged): names -> each joint's motor torque (N*m)
+        per tick, saved as `eff` beside `meas`."""
         self.rally, self.robot, self.tracker = rally, robot, tracker
+        self.effort_fn = effort_fn
         self.dir = Path(out_dir) / "points"
         self.dir.mkdir(parents=True, exist_ok=True)
         self.names = list(rally.names)
@@ -54,6 +57,7 @@ class PointLog:
         self.cmd: List[List[float]] = []
         self.meas: List[List[float]] = []
         self.phase: List[str] = []
+        self.eff: List[List[float]] = []
         self.t0 = self.robot.now()
         self._seen0 = len(getattr(_inner(self.tracker), "seen", []) or [])
         lc = getattr(self.rally, "planner", None)
@@ -65,6 +69,8 @@ class PointLog:
         self.cmd.append([qc[n] for n in self.names])
         self.meas.append([q_meas[n] for n in self.names])
         self.phase.append(str(getattr(self.rally, "phase", "")))
+        if self.effort_fn is not None:
+            self.eff.append(list(self.effort_fn(self.names)))
 
     def end(self, receipt, verdict: Optional[Dict[str, Any]] = None, extra: Optional[Dict[str, Any]] = None) -> Path:
         """Write the point; start the next one."""
@@ -75,7 +81,8 @@ class PointLog:
         dec = (getattr(lc, "decisions", []) or [])[self._dec0:]
         stem = self.dir / f"p{self.n:03d}"
         np.savez_compressed(stem.with_suffix(".npz"), t=np.array(self.t), cmd=np.array(self.cmd),
-                            meas=np.array(self.meas), ball=ball, frames=frames)
+                            meas=np.array(self.meas), ball=ball, frames=frames,
+                            **({"eff": np.array(self.eff), "phase": np.array(self.phase)} if self.effort_fn is not None else {}))
         tb = self.rally.table
         stem.with_suffix(".json").write_text(json.dumps({
             "point": self.n, "t0": self.t0, "names": self.names, "phases": sorted(set(self.phase)),
