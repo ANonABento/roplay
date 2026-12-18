@@ -217,16 +217,23 @@ def alongside(pts, side: float, ahead: float = 0.0) -> int:
     return int(np.sum((p[:, 0] > -b) & (p[:, 0] < f + ahead) & (np.abs(p[:, 1]) < s + side)))
 
 
-def line_up(pts, remaining: float = math.inf) -> Optional[Tuple[float, float]]:
+def line_up(pts, remaining: float = math.inf, prefer: int = 0) -> Optional[Tuple[float, float]]:
     """(turn, sidestep): the smallest turn on the spot (rad, + left, up to SQUEEZE_FAN) and sideways step (m, SIDESTEPS)
     after which our swept strip (SQUEEZE_SIDE a side) is clear SQUEEZE_PASS straight ahead (or to the leg's end); None:
     no way through. (The footprint turns with the base: met at 13 deg a 0.76 m door is 0.88 m wide to it -- it must
-    turn square first; off-centre it steps sideways: the wheels steer.)"""
+    turn square first; off-centre it steps sideways: the wheels steer.) The strip must be clear for the whole body
+    to pass (SQUEEZE_PASS + its length): a box turned 14 deg slides its front 0.7 m through a 0.80 m door before its
+    widest part reaches the jambs. `prefer` (+1 / -1): among equal turns, that side first (no left-right hunting
+    while squaring up)."""
     import numpy as np
 
-    need = min(SQUEEZE_PASS, max(0.0, remaining)) + TIGHT_HOLD_GAP
+    from roplay.runtime.navigation.watch import FOOTPRINT
+
+    need = min(SQUEEZE_PASS + FOOTPRINT[0] + FOOTPRINT[1], max(0.0, remaining)) + TIGHT_HOLD_GAP
     p = np.asarray(pts, float).reshape(-1, 2) if pts is not None and len(pts) else np.zeros((0, 2))
-    turns = [0.0] + [sgn * k * SQUEEZE_FAN / SQUEEZE_FAN_N for k in range(1, SQUEEZE_FAN_N + 1) for sgn in (1, -1)]
+    first = -1 if prefer < 0 else 1
+    turns = [0.0] + [sgn * k * SQUEEZE_FAN / SQUEEZE_FAN_N for k in range(1, SQUEEZE_FAN_N + 1)
+                     for sgn in (first, -first)]
     for a in turns:
         c, s_ = math.cos(a), math.sin(a)
         q = p @ np.array([[c, -s_], [s_, c]])  # (the points in the base's frame once turned by a)
@@ -302,9 +309,12 @@ class Squeeze:
             self.count += 1
         self.clear_since = None
 
+    def _prefer(self) -> int:
+        return 0 if self.lined is None or not self.lined[0] else (1 if self.lined[0] > 0 else -1)
+
     def passage(self, pts, remaining: float, direction=(1.0, 0.0)) -> bool:
         """A way through for OUR envelope: `line_up` found one (kept in self.lined)."""
-        self.lined = line_up(pts, remaining)
+        self.lined = line_up(pts, remaining, self._prefer())
         return self.lined is not None
 
     def vendor_narrow(self, pts, direction=(1.0, 0.0), slack: float = 0.0, remaining: float = math.inf) -> bool:
@@ -329,7 +339,7 @@ class Squeeze:
         if narrow:
             self.clear_since = None
             self.want_plain = True
-            self.lined = line_up(pts, remaining)
+            self.lined = line_up(pts, remaining, self._prefer())
         else:
             self.clear_since = now if self.clear_since is None else self.clear_since
             self.want_plain = now - self.clear_since < SQUEEZE_EXIT_S

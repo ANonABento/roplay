@@ -1592,9 +1592,10 @@ class RealNavDriver:
                 self.gate.release_motion()
 
     # --- nav-doorway: a squeeze through a narrow passage in the vendor's plain mode (ROPLAY_NAV_TIGHT=1) ----------------
-    def _squeeze_points(self) -> np.ndarray:
+    def _squeeze_points(self, pose: Optional[Pose] = None) -> np.ndarray:
         """The last watch check's base-frame obstacle points (LiDAR band) and the floor watch's low ones (stale by at most
-        one tick: the policy's input, not the stop -- the stop is the watch's own check)."""
+        one tick: the policy's input, not the stop -- the stop is the watch's own check), less the robot's own returns
+        (nav-follow2's turn_guard.SelfMask: a hanging cable at the side would read as a narrowing forever)."""
         if self.guard is None:
             return np.zeros((0, 2))
         obs = self.guard.watch.last_obstacles
@@ -1602,7 +1603,13 @@ class RealNavDriver:
         ex = self.guard.last_extra_pts
         if ex is not None and len(ex):
             parts.append(np.asarray(ex, float).reshape(-1, 2)[:, :2])
-        return np.vstack(parts) if parts else np.zeros((0, 2))
+        pts = np.vstack(parts) if parts else np.zeros((0, 2))
+        mask = getattr(self, "_self_mask", None)
+        if mask is not None and len(pts):
+            if pose is not None:
+                mask.update(self.clock(), pose, pts)
+            pts = mask.filter(pts)
+        return pts
 
     def _squeeze_mode(self, sq: "smooth.Squeeze", plain: bool) -> None:
         """The watch's margins for the vendor mode now (plain: SQUEEZE_SIDE and the tight stop band; smart: the
@@ -1643,13 +1650,13 @@ class RealNavDriver:
                    f"({sq.why}; switch {ms:.0f} ms)")
         return None
 
-    def _squeeze_tick(self, sq: "smooth.Squeeze", link: "TwistLink", now: float, remaining: float, vx: float) -> \
-            Tuple[float, float, Optional[str]]:
+    def _squeeze_tick(self, sq: "smooth.Squeeze", link: "TwistLink", now: float, remaining: float, vx: float,
+                      pose: Optional[Pose] = None) -> Tuple[float, float, Optional[str]]:
         """One tick of the tight mode in a velocity loop: (forward cap, sideways vy, a fatal reason or None). The cap is
         0 while a switch waits for the base to slow to SQUEEZE_V."""
         if not sq.on or self.guard is None:
             return math.inf, 0.0, None
-        pts = self._squeeze_points()
+        pts = self._squeeze_points(pose)
         sq.update(now, pts, remaining)
         if sq.want_plain != sq.plain:
             if max(self.poses.speed(), self.v_now) > smooth.SQUEEZE_V + 0.02:
@@ -1686,6 +1693,8 @@ class RealNavDriver:
                 now = self.clock()
                 tick += 1
                 self.gate.active(self.who)
+                if sq.plain or sq.want_plain:  # (nav-doorway: a squeeze crawls under NAVI_MIN_SPEED: its time is extra)
+                    limit += TWIST_DT
                 if now - t0 > limit:
                     link.zero()
                     res.brake_m = self._standstill(p or (0.0, 0.0, 0.0))
@@ -1721,7 +1730,7 @@ class RealNavDriver:
                     return res
                 vx, wz = cmd.vx, cmd.wz
                 why_held = None
-                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, fol.straight_left(p[0], p[1]), vx)
+                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, fol.straight_left(p[0], p[1]), vx, p)
                 if sq_fatal is not None:
                     link.zero()
                     res.status, res.why, res.pose, res.t = "failed", sq_fatal, self.poses.pose(), now - t0
@@ -1898,7 +1907,7 @@ class RealNavDriver:
                     return res
                 vx, w = cmd.v, cmd.w
                 room = self._replan_room(step, p, cmd)
-                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, room, vx)
+                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, room, vx, p)
                 if sq_fatal is not None:
                     link.zero()
                     res.status, res.why, res.pose, res.t, res.fatal = "failed", sq_fatal, where(), t, True
