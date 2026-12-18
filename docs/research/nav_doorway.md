@@ -78,7 +78,7 @@ the shared `collision_checker` (`common/app.yaml`: costmap_node's inflation laye
 So in mode 2 a 0.80 m door can't be passed whatever we do; the twin reproduces it (`door80_straight`, tight off:
 blocked, the vendor dithering at the door). The side envelope's exact width is a **GUESS** from the config (twin:
 SMART_SIDE_GUESS 0.13; our trigger uses VENDOR_SIDE 0.16, generous on purpose: too wide only means a squeeze where
-mode 2 might have passed). Robot test R2 below measures it.
+mode 2 might have passed). Now computed from the sphere config: VENDOR_SIDE 0.15 (§6).
 
 ## 3. Options and the recommendation
 
@@ -173,7 +173,7 @@ creep as progress: a slower verdict, to fix with the core's owner if it matters.
 
 Costs seen: a squeeze crawls at 0.1 m/s (a 0.80 door from 0.6 m before to clear behind: ~15 s), plus two mode switches
 (twin 50-95 ms each; robot expected 1-2 s). VENDOR_SIDE 0.16 also squeezes a box 15 cm beside the way that the
-modelled vendor (0.13) would pass: lower it after R2 measures the real envelope.
+modelled vendor would pass (now VENDOR_SIDE 0.15, computed: §6).
 
 ### The robot's 12-17 "box in the playing field" (follow 20261218_125611, watchrec selfmask_r1c)
 
@@ -188,19 +188,66 @@ exists: going round it is a planning job (follow_avoid / the replanning core, na
 The margins remove the 0.45 m stop-short (the robot can get within ~0.10 m before it has to plan) and the vendor's
 dither; they don't by themselves walk it round a box in its path. Note the follow loop itself (`_follow_smart`) isn't wired yet; the planned follow is.
 
-## 6. Robot test plan (supervised, e-stop in hand, cable-free, after the user's OK)
+## 6. Robot test: one run
 
-Set up: two boxes / a door frame with the clear width **tape-measured** at 0.3 m height (write it down), the robot
-1.5 m before it, square; arms in the carry pose. Start with `ROPLAY_NAV_TIGHT=1`.
+`ROPLAY_NAV_TIGHT=1 python scripts/nav_robot.py doorway --dist 3 --width 0.80 --supervised` (supervised, e-stop in hand,
+console page open, arms in the carry pose). Set up a gap from two boxes, or use the real door, ~1.5 m straight ahead;
+tape-measure its clear width at 0.3 m height and pass it as `--width`. The stage drives drive_path 3 m straight through.
+Pass lines:
+- the drive finished `done`;
+- at least one squeeze (plain mode in, smart mode out);
+- mode switch p95 < 2000 ms;
+- the body strip's least side room >= 0;
+- the operator types `ok`: nothing touched, and it stopped short of the **foot** someone put into the gap during the
+  crawl (that's the foot test, folded into the same run).
 
-| # | what | pass | if not |
-|---|---|---|---|
-| R0 | tape the robot: widest point incl. arms in the carry pose (both sides from base_link) | <= 0.33 m a side | wider: tell us (FOOTPRINT / SQUEEZE_SIDE must grow; a 0.76 door may be out) |
-| R1 | mode switch: in mode 2 standing, then crawling 0.1 m/s, `_squeeze_switch` to 0 and back (drive_path 1 m in the open with a box 8 cm beside the way) | events "squeeze: plain mode" and "smart mode again"; `squeeze_switch_ms` < 2000 each; the base never jerks | "plain mode refused" / slow switch: send summary.json |
-| R2 | the vendor's side envelope: tight OFF, drive_path 2 m past a box at 25, 20, 15, 10 cm beside the way (0.2 m/s) | note where it starts to slow / dither | sets VENDOR_SIDE / SMART_SIDE_GUESS from data |
-| R3 | 0.90 m gap, straight, tight ON | done, no contact, min clearance from the LiDAR log >= 5 cm | |
-| R4 | 0.80 m gap (door), straight, then with a 30 deg approach | done, no contact; the 30 deg run squares up before entering | stop at any touch |
-| R5 | 0.76 m gap | done, or a clean "blocked" before the jambs (never a touch) | |
-| R6 | a person puts a foot into the gap while it crawls | stops >= 3 cm short | stop the session |
+The summary logs the events, the switch ms, the side room, the holds inside the squeeze and every tick (`squeeze`,
+`held`, `ahead`). Rehearsed on the fake: 4/4 PASS, switches 108-112 ms, side room 0.026 m for 0.80 m.
+Next: the same with `--width 0.76`, then a real door.
 
-Logs: `summary.json` per run (ticks with `squeeze`, `held`, `ahead`; events; budget).
+R0 and R2 are no longer robot tests:
+- R0 (widest point) comes from the twin model's FK of the carry pose: the elbows (arm_*_link4, 1.0-1.2 m up) are at
+  +-0.344 m, the chassis +-0.318 m, the front 0.382 m. CARRY_HALF_WIDTH 0.344 sets the squeeze's body strip:
+  BODY_SIDE = 0.344 - 0.33 + 0.03 = 0.044 beyond the footprint, a 0.748 m strip. That leaves 2.6 cm a side in a 0.80 m
+  door and 0.6 cm in a 0.76 m one.
+- R2 (the vendor's side envelope) is computed from its sphere config: chassis 0.318 + base_link inflation 0.16 = 0.478,
+  so VENDOR_SIDE = 0.15 past our 0.33. The elbows (0.344 + 0.05) and the hands (0.21 + 0.21) are inside that. The
+  front hold the vendor really shows (0.35-0.40) is more than the spheres give (0.14), so the sides may also hold
+  wider than computed. That's covered: a stall in the smart mode (StallWatch) with a way through for us starts the
+  squeeze too.
+
+## 7. Full-height check and the replanning core (coordinator, 12-17)
+
+- The squeeze switches the vendor's 3-D whole-body check off, so the squeeze itself now looks at the **whole height**.
+  Its points are the LiDARs' full band 0.05-1.8 m: smooth.BODY_BAND = explore.OBST_BAND (base top plus the carried
+  arms; the robot's crouched top is 1.5-1.6 m), the robot's own box removed, the floor watch's low points, and nav-
+  follow2's SelfMask. On top of that, its width is the carry-pose envelope (BODY_SIDE).
+- A table top, counter or shelf edge over the strip therefore blocks the squeeze's entry, because line_up finds no
+  way through. If it shows up during a squeeze, the base is held: body_gap is checked against the tight hold gap and
+  tapered to it.
+- The head depth only adds the low band (the floor watch); the Mid-360s see well above 0.6 m. The arms' actual pose is
+  enforced by the carry-pose preflight (arms_ok), whose envelope is CARRY_HALF_WIDTH.
+- go_around starts no squeeze within 1.0 m of its goal (SQUEEZE_GOAL_KEEP). A squeeze creeping inside the old 0.45 m
+  hold gap is reported to the replanning core as held, so its ladder runs as before.
+- around_box still reaches the twin's 90 s cut-off, but now only because crawling past its box took ~30 s: at the end
+  it is held 0.36 m from the wall and the core's ladder (wait, mark, ask 30 s) runs as before. It doesn't creep anymore.
+
+### Twin after the full-height check (v3: ON with 1 seed; OFF = the earlier 2-seed run, new scenes 1 seed)
+
+| scene | OFF | ON |
+|---|---|---|
+| door80_straight | blocked | **done, min clear 0.070**, 23 s |
+| door80_30deg | blocked | **done, 0.054**, 28 s |
+| door80_around | blocked | **done, 0.041**, 64 s |
+| door76_straight | blocked | **done, 0.050**, 23 s |
+| door76_30deg | blocked | blocked, 0.206 (the 0.748 m body strip can't square up into 0.76 m from 30 deg: 0.6 cm a side) |
+| door76_around | blocked | not through (90 s cut-off), 0.066 |
+| corridor90 | blocked | **done, 0.120** |
+| box_pass15 / box_pass20 | done 0.15 / 0.20 | done 0.15 (squeezed, 24 s) / 0.20 (no squeeze, 11 s) |
+| **table_across** (a 0.72 m top across the way, no legs) | blocked 0.38 | **blocked 0.39, no squeeze** |
+| **table_over_side** (a top overhanging the strip by 3 cm) | blocked | done, 0.054: line_up stepped it out from under first; the strip never under the top |
+| **shelf_over_side** (a 1.0 m shelf edge over the strip by 5 cm) | blocked | done, 0.055: the same |
+| table_beside7 (a top 7 cm beside) | blocked | done, 0.070 |
+| older scenes | -- | all within noise of OFF; table_end done (0.27); around_box ends on the 90 s cut-off (held 0.36 m from the wall, ladder running) |
+| **contacts (35 scenes)** | 0 | **0** |
+

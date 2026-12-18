@@ -163,6 +163,16 @@ def doorway_scenes() -> Dict[str, Scene]:
         y = FOOTPRINT[2] + c_cm / 100 + 0.15
         out[f"box_pass{c_cm}"] = Scene("path", [Box(1.6, y, 0.15, 0.15, 0.4)], [(0.0, 0.0), (3.0, 0.0)], secs=50,
                                        smart_side=G, past_x=1.6 + 0.15 + FOOTPRINT[1])
+    # overhangs (coordinator 12-17): what the vendor's 3-D check sees and our 0.05-0.6 m watch doesn't -- a squeeze must
+    # never switch the vendor's check off under them (contact = the footprint under the top: the arms / torso hit)
+    out["table_across"] = Scene("path", [Box(1.9, 0.0, 0.4, 0.6, 0.75, z0=0.72)], [(0.0, 0.0), (3.0, 0.0)], secs=40,
+                                smart_side=G, past_x=1.9 + 0.4 + FOOTPRINT[1])
+    out["table_over_side"] = Scene("path", [Box(1.9, FOOTPRINT[2] - 0.03 + 0.4, 0.4, 0.4, 0.75, z0=0.72)],
+                                   [(0.0, 0.0), (3.0, 0.0)], secs=40, smart_side=G, past_x=1.9 + 0.4 + FOOTPRINT[1])
+    out["shelf_over_side"] = Scene("path", [Box(1.9, FOOTPRINT[2] - 0.05 + 0.15, 0.5, 0.15, 1.02, z0=0.98)],
+                                   [(0.0, 0.0), (3.0, 0.0)], secs=40, smart_side=G, past_x=1.9 + 0.5 + FOOTPRINT[1])
+    out["table_beside7"] = Scene("path", [Box(1.9, FOOTPRINT[2] + 0.07 + 0.4, 0.4, 0.4, 0.75, z0=0.72)],
+                                 [(0.0, 0.0), (3.0, 0.0)], secs=40, smart_side=G, past_x=1.9 + 0.4 + FOOTPRINT[1])
     out["corridor90"] = Scene("path", _walls_y(0.45, 0.6, 2.4), [(0.0, 0.0), (3.0, 0.0)], secs=90, smart_side=G,
                               past_x=2.4 + FOOTPRINT[1])
     return out

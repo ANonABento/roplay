@@ -1598,7 +1598,11 @@ class RealNavDriver:
         (nav-follow2's turn_guard.SelfMask: a hanging cable at the side would read as a narrowing forever)."""
         if self.guard is None:
             return np.zeros((0, 2))
-        obs = self.guard.watch.last_obstacles
+        # the whole body band (smooth.BODY_BAND = explore.OBST_BAND 0.05-1.8 m, the robot's own box removed): the
+        # vendor's 3-D check sees table tops / shelf edges at arm and torso height; a squeeze must too (coordinator 12-17)
+        t0 = time.perf_counter()
+        obs, _ = self.guard.costmap_points()
+        self.budget.add("squeeze_points_ms", (time.perf_counter() - t0) * 1e3)
         parts = [obs] if obs is not None and len(obs) else []
         ex = self.guard.last_extra_pts
         if ex is not None and len(ex):
@@ -1651,13 +1655,18 @@ class RealNavDriver:
         return None
 
     def _squeeze_tick(self, sq: "smooth.Squeeze", link: "TwistLink", now: float, remaining: float, vx: float,
-                      pose: Optional[Pose] = None) -> Tuple[float, float, Optional[str]]:
+                      pose: Optional[Pose] = None, allow: bool = True, stalled: bool = False) -> \
+            Tuple[float, float, Optional[str]]:
         """One tick of the tight mode in a velocity loop: (forward cap, sideways vy, a fatal reason or None). The cap is
-        0 while a switch waits for the base to slow to SQUEEZE_V."""
-        if not sq.on or self.guard is None:
+        0 while a switch waits for the base to slow to SQUEEZE_V. `allow` False: no new squeeze starts (one running
+        goes on)."""
+        if not sq.on or self.guard is None or (not allow and not sq.plain and not sq.want_plain):
             return math.inf, 0.0, None
         pts = self._squeeze_points(pose)
-        sq.update(now, pts, remaining)
+        sq.update(now, pts, remaining, stalled=stalled)
+        if sq.plain:  # (the robot day's numbers: the body strip's side room while squeezing)
+            self.squeeze_side_min = min(getattr(self, "squeeze_side_min", math.inf),
+                                        smooth.lateral_room(pts, 1), smooth.lateral_room(pts, -1))
         if sq.want_plain != sq.plain:
             if max(self.poses.speed(), self.v_now) > smooth.SQUEEZE_V + 0.02:
                 return smooth.SQUEEZE_V, 0.0, None  # (slow first: the switch brakes)
@@ -1730,7 +1739,8 @@ class RealNavDriver:
                     return res
                 vx, wz = cmd.vx, cmd.wz
                 why_held = None
-                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, fol.straight_left(p[0], p[1]), vx, p)
+                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, fol.straight_left(p[0], p[1]), vx, p,
+                                                          stalled=stall.holding(now))
                 if sq_fatal is not None:
                     link.zero()
                     res.status, res.why, res.pose, res.t = "failed", sq_fatal, self.poses.pose(), now - t0
@@ -1907,7 +1917,11 @@ class RealNavDriver:
                     return res
                 vx, w = cmd.v, cmd.w
                 room = self._replan_room(step, p, cmd)
-                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, room, vx, p)
+                gxy = getattr(step, "goal_xy", None)  # (go_around: no squeeze starts near the goal -- arriving next to a
+                #   wall is the arrival's business; the twin's around_box crept at a wall it can't reach for 90 s)
+                sq_cap, vy, sq_fatal = self._squeeze_tick(
+                    sq, link, now, room, vx, p, gxy is None or math.dist(p[:2], gxy) > smooth.SQUEEZE_GOAL_KEEP,
+                    stalled=stall.holding(now))
                 if sq_fatal is not None:
                     link.zero()
                     res.status, res.why, res.pose, res.t, res.fatal = "failed", sq_fatal, where(), t, True
@@ -1945,8 +1959,11 @@ class RealNavDriver:
                     w = 0.0
                     if why_held is None:
                         why_held = "turn"
-                watch = Watch(stop, hit.distance, rear_stop, tb_now or swept,
-                              self.guard.held_points(hit.distance) if stop else None)
+                # nav-doorway: a squeeze creeping inside the old 0.45 m hold gap is "held" to the core (its ladder runs as
+                # before: a creep toward a wall it can't reach isn't progress -- twin around_box ran to its time limit)
+                core_stop = stop or (sq.plain and vx > 0 and smooth.held(self.guard.bare_gap()))
+                watch = Watch(core_stop, hit.distance, rear_stop, tb_now or swept,
+                              self.guard.held_points(hit.distance) if core_stop else None)
                 vx = max(-self.lim.vx, min(vx, self.lim.vx))
                 if vx > 0:
                     vx = min(vx, self.v_now + self.lim.accel * TWIST_DT)
@@ -2068,6 +2085,7 @@ class RealNavDriver:
                 def __call__(s, t, pose, watch):
                     return core.step(t, TWIST_DT, pose, g, watch)
             _Step.core = core
+            _Step.goal_xy = (goal[0], goal[1])  # (nav-doorway: no squeeze starts within SQUEEZE_GOAL_KEEP of it)
             limit = START_S + 3.0 * math.dist(p[:2], goal[:2]) / NAVI_MIN_SPEED + ASK_HOLD_S
             r = self._replan_loop(cm, _Step(), cancel, self.poses.pose, "going around", limit)
             if r.status == "done":

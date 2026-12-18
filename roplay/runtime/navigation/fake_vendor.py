@@ -110,8 +110,8 @@ STEER_RATE = 3.0  # rad/s a wheel steers at (GUESS; 11-28: the wheels steer to t
 STEER_MIN_V = 0.005  # m/s at a wheel: slower than this the wheel keeps its angle
 STEER_REV = math.radians(2.0)  # rad: a steering move this big against the last one counts as a reversal
 NOPATH_STEP = 0.01  # m between the points checked along the way for the planner's margin
-SMART_SIDE_GUESS = 0.13  # m: the smart mode's envelope beyond each side of the chassis (nav-doorway GUESS from
-#                          g02/robot_node.yaml: base_link spheres inflated 0.16 m; to measure, docs/research/nav_doorway.md)
+SMART_SIDE_GUESS = 0.15  # m: the smart mode's envelope beyond each side of our footprint (nav-doorway, computed from
+#                          g02/robot_node.yaml: chassis half width 0.318 + base_link sphere inflation 0.16 - 0.33)
 POSE_HIST_S = 1.0  # s of true poses kept for a jittered get_curr_pose (pose_jitter_s must stay under it)
 
 
@@ -131,11 +131,14 @@ class Box:
     hx: float = 0.15
     hy: float = 0.15
     h: float = 0.3
+    z0: float = 0.0  # m: its underside over the floor (nav-doorway: > 0 = an overhang -- a table top, a shelf -- with
+    #                  nothing under it; its faces are then sampled z0..h, above the watch's band)
 
     def points(self, step: float = 0.02) -> np.ndarray:
-        """Points on its four faces in the watch's band."""
+        """Points on its four faces in the watch's band (an overhang: from its underside to its top, every 2 cm)."""
         out = []
-        for z in np.arange(0.08, min(self.h, 0.6), 0.08):
+        zs = np.arange(0.08, min(self.h, 0.6), 0.08) if self.z0 <= 0.0 else np.arange(self.z0, self.h + 1e-9, 0.02)
+        for z in zs:
             for sx in (-1, 1):
                 ys = np.arange(-self.hy, self.hy + 1e-9, step)
                 out.append(np.c_[np.full(len(ys), self.x + sx * self.hx), self.y + ys, np.full(len(ys), z)])

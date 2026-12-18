@@ -21,6 +21,8 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py speed --dist 2.0             # nav4 S1: 0.3 m/s for 2 m: map pose vs odometry vs LiDAR
     python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
     python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
+    ROPLAY_NAV_TIGHT=1 python scripts/nav_robot.py doorway --dist 3 --width 0.80 --supervised  # nav-doorway: the
+                                                             # squeeze through a gap / door 1.5 m ahead (+ the foot test)
     python scripts/nav_robot.py person-view --secs 10        # read-only: follow's person at the drive posture (12-16)
     python scripts/nav_robot.py gaze-g0 --cycles 2           # nav-gaze G0: the head's gaze moves, base still (head only)
     python scripts/nav_robot.py gaze-live --secs 60          # nav-gaze live, base still: the real scheduler on the user
@@ -181,6 +183,13 @@ class Rig:
                 self.world.localised = True
             if args.stage in ("brake", "velmode"):
                 self.world.obstacles.append(Box(1.6, 0.0))
+            if args.stage == "doorway":  # a wall with a door --width wide half way along --dist, the vendor's envelope
+                from roplay.runtime.navigation.fake_vendor import SMART_SIDE_GUESS
+
+                h, x = args.width / 2, args.dist / 2
+                self.world.obstacles += [Box(x, (h + 3.0) / 2, 0.05, (3.0 - h) / 2, 2.0),
+                                         Box(x, -(h + 3.0) / 2, 0.05, (3.0 - h) / 2, 2.0)]
+                self.world.smart_side = SMART_SIDE_GUESS
             if args.stage == "arrive":  # the 12-15 case: home (the map origin) 0.57 m from a table edge, the base 2 m back
                 self.world.obstacles.append(Box(*FAKE_TABLE_1215))
                 self.world.put(FAKE_START_1215)
@@ -1023,6 +1032,53 @@ def st_speed(rig: Rig, L: Lines, out: Dict) -> None:
     print(f"  VERDICT: {v['why']}")
 
 
+def st_doorway(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav-doorway, the one robot run (docs/research/nav_doorway.md §6): drive_path straight --dist m through a gap / door
+    about half way (its clear width tape-measured at 0.3 m height: --width), ROPLAY_NAV_TIGHT=1, supervised. Logs the
+    squeeze (mode switches and their ms, the body strip's least side room, holds, the drive's result). Doubles as the
+    foot test: while it crawls through, someone puts a foot into the gap ahead of it -- it must stop short."""
+    if not smooth.tight_on():
+        L.add("ROPLAY_NAV_TIGHT=1 set", "unset", "set", False)
+        return
+    if not (rig.args.supervised or rig.fake):
+        L.add("--supervised (someone at the e-stop)", "missing", "--supervised", False)
+        return
+    d = rig.driver(_lim(rig), supervised=True)
+    if why := d.preflight(nav=False):
+        L.add("ready to drive", why, "ready", False)
+        return
+    rig.typed.ask(f"the gap ({rig.args.width:.2f} m clear, tape-measured at 0.3 m height) ~{rig.args.dist / 2:.1f} m straight "
+                  f"ahead, {rig.args.dist:.1f} m of floor to its far side, the robot square to it, arms in the carry pose. "
+                  "Foot test: while it crawls through, put a foot into the gap ahead of it, then take it away. Enter")
+    rig.sleep(SETTLE_S)
+    p0 = rig.mean_pose()
+    if p0 is None:
+        L.add("a map pose (reloc first)", None, "a pose", False)
+        return
+    goal = (p0[0] + rig.args.dist * math.cos(p0[2]), p0[1] + rig.args.dist * math.sin(p0[2]))
+    d.squeeze_side_min = math.inf
+    r, _ = run_job(rig, lambda ev: d.drive_path([p0[:2], goal], ev, goal_yaw=p0[2]))
+    rig.sleep(SETTLE_S)
+    p1 = rig.mean_pose()
+    b = d.budget.summary() if hasattr(d.budget, "summary") else {}
+    sw = (b or {}).get("squeeze_switch_ms")
+    sq = [e for e in r.events if "squeeze" in e]
+    held = [k.get("held") for k in d.ticks if k.get("squeeze") == "plain" and k.get("held")]
+    side = getattr(d, "squeeze_side_min", math.inf)
+    out.update(doorway={"status": r.status, "why": r.why, "t": r.t, "events": r.events, "squeeze_switch_ms": sw,
+                        "side_room_min": None if not math.isfinite(side) else side, "held_in_squeeze": held,
+                        "width": rig.args.width, "moved": None if p0 is None or p1 is None else math.dist(p0[:2], p1[:2]),
+                        "ticks": list(d.ticks)})
+    L.add("through the gap (drive done)", f"{r.status}: {r.why}", "done", r.status == "done")
+    L.add("squeezed (plain mode in, smart mode out)", sq[-3:], ">= 1 squeeze", any("plain mode" in e for e in sq))
+    L.add("mode switch ms (p95)", sw and sw.get("p95"), "< 2000", bool(sw) and (sw.get("p95") or 0) < 2000)
+    L.add("least side room while squeezing (m, the body strip)", None if not math.isfinite(side) else round(side, 3),
+          ">= 0", math.isfinite(side) and side >= 0.0)
+    if not rig.fake:
+        a = rig.typed.ask("did anything touch the robot / did it stop short of the foot? type 'ok' or what happened")
+        L.add("no touch, stopped short of the foot (operator)", a, "ok", a.strip().lower() == "ok")
+
+
 def st_floor(rig: Rig, L: Lines, out: Dict) -> None:
     """nav4 D1 (robot only; nothing moves): the head depth floor watch with the head at the drive pitch (home pose):
     where its floor view starts, its ms per tick, nothing on a clear floor, then a low box seen."""
@@ -1464,6 +1520,7 @@ NEXT = {
     "speed": ("next: floor (D1)", "read the VERDICT (a TWIST_GAIN only if it says the base overshoots), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
+    "doorway": ("next: the same at 0.76 m (--width 0.76), then a real door", "send summary.json (doorway: events, ticks)"),
     "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),
     "gaze-g0": ("next: gaze-g1 (a low box ahead)", "send summary.json (g0: trail, peaks)"),
     "gaze-g1": ("next: ROPLAY_NAV_GAZE=1 follow --secs 60 (G2)", "send summary.json (g1: holds)"),
@@ -1477,7 +1534,7 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
           "arrive": st_arrive, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
-          "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live}
+          "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live, "doorway": st_doorway}
 
 
 def main(argv=None) -> int:
@@ -1494,6 +1551,7 @@ def main(argv=None) -> int:
     ap.add_argument("--marks", type=int, default=3)
     ap.add_argument("--visits", type=int, default=3)
     ap.add_argument("--dist", type=float, default=1.0)
+    ap.add_argument("--width", type=float, default=0.80, help="doorway: the gap's clear width, tape-measured (m)")
     ap.add_argument("--place", default="", help="goto / arrive: a place name (arrive: home by default)")
     ap.add_argument("--supervised", action="store_true",
                     help="someone at the e-stop: normal_navi (the vendor's 0.7 m/s) allowed under our 0.3 ceiling")

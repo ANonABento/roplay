@@ -172,3 +172,30 @@ def test_drive_path_squeezes_through_a_door_the_smart_mode_holds_at(monkeypatch)
 def test_plain_mode_refused_falls_back_to_todays_hold(monkeypatch):
     r, x, clear = _door_drive(monkeypatch, tight=True, plain_ok=False)
     assert r.status == "blocked" and x < 1.8 and clear > 0.0
+
+
+def test_body_side_comes_from_the_carry_pose_elbows_and_vendor_side_from_its_spheres():
+    assert smooth.CARRY_HALF_WIDTH > FOOTPRINT[2]  # (the elbows stick out past the footprint)
+    assert smooth.BODY_SIDE == pytest.approx(smooth.CARRY_HALF_WIDTH - FOOTPRINT[2] + smooth.SQUEEZE_SIDE)
+    assert smooth.VENDOR_SIDE == pytest.approx(0.318 + 0.16 - FOOTPRINT[2], abs=0.005)
+    from roplay.runtime.navigation.explore import OBST_BAND
+
+    assert smooth.BODY_BAND == OBST_BAND
+
+
+def test_an_overhang_over_the_strip_never_starts_a_squeeze():
+    sq = smooth.Squeeze(True)
+    door = _door_pts(FOOTPRINT[0] + 0.5, 0.80)
+    assert sq.update(0.0, door, 3.0).want_plain
+    top = Box(FOOTPRINT[0] + 0.7, 0.0, 0.4, 0.6, 0.75, z0=0.72).points(0.02)[:, :2]  # a table top across the way
+    assert not smooth.Squeeze(True).update(0.0, np.vstack([door, top]), 3.0).want_plain
+    sq2 = smooth.Squeeze(True)  # ... and one appearing mid-squeeze holds it
+    sq2.switched(True)
+    sq2.update(0.0, np.vstack([door, Box(0.55, 0.0, 0.1, 0.6, 1.02, z0=0.98).points(0.02)[:, :2]]), 3.0)
+    assert sq2.held(None) and sq2.cap(5.0) == 0.0
+
+
+def test_a_stall_in_the_smart_mode_starts_a_squeeze_where_we_fit():
+    wide = _door_pts(FOOTPRINT[0] + 0.5, 0.98)  # wider than VENDOR_SIDE says the vendor needs
+    assert not smooth.Squeeze(True).update(0.0, wide, 3.0).want_plain
+    assert smooth.Squeeze(True).update(0.0, wide, 3.0, stalled=True).want_plain
