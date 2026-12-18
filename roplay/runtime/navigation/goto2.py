@@ -238,6 +238,38 @@ def held_by_the_place(pose, goal, place, blocker) -> bool:
     return abs(u) <= t.depth / 2 + PLACE_BOX_TOL and abs(v) <= t.length / 2 + PLACE_BOX_TOL
 
 
+SPOT_SHIFTS = (0.0, 0.35, -0.35, 0.70, -0.70)  # m along a seen table's face a go_to's spot may move when blocked near it
+SPOT_END_KEEP = 0.25  # m: a shifted spot keeps this far inside the face's ends
+SPOT_SHIFT_COST = 0.3  # m of blocker distance one metre of shift is worth (the place's own spot first, all else equal)
+VENDOR_WAIT_AHEAD = 0.25  # m past the bumper where the vendor's own collision wait saw something (fake_vendor.VENDOR_STOP)
+
+
+def spot_away_from(goal, place, target, blocker):
+    """(goal, lead-in) for going round a block near a seen table: the place's spot, or one shifted along its face
+    (SPOT_SHIFTS, inside its ends) whose lead-in is farthest from `blocker` (map xy; None: the place's own) -- a low box
+    or a chair in front of the spot otherwise held the way round at the same thing every time (12-18 bench). Without
+    an anchor: (goal, lead_in) as they are."""
+    if place is None or not getattr(place, "anchor", None) or blocker is None:
+        return goal, lead_in(goal, place, target)
+    from roplay.runtime.navigation.places import EDGE, FAR_SIDE
+
+    t = place.table()
+    spot = place.anchor.get("spot", EDGE)
+    length = t.length if spot in (EDGE, FAR_SIDE) else t.depth
+    lim = max(0.0, length / 2 - SPOT_END_KEEP)
+    tx, ty = -math.sin(goal[2]), math.cos(goal[2])  # along the face (the goal faces it)
+    best = None
+    for a in SPOT_SHIFTS:
+        if abs(a) > lim + 1e-9:
+            continue
+        g = (goal[0] + a * tx, goal[1] + a * ty, goal[2])
+        li = lead_in(g, place, target)
+        score = math.dist(li[:2], blocker) - SPOT_SHIFT_COST * abs(a)
+        if best is None or score > best[0]:
+            best = (score, g, li)
+    return best[1], best[2]
+
+
 def _prefer():
     from roplay.runtime.navigation import smooth
     from roplay.runtime.navigation.watch import FOOTPRINT

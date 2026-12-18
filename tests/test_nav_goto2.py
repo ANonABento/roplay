@@ -161,3 +161,17 @@ def test_room1_is_map4_and_the_old_room_stays_behind_a_flag(monkeypatch):
     assert h.rooms == [rt.ROOM] and {lm.label for lm in h.landmarks} == {"table", "conveyor belt", "shelf"}
     assert rt.TABLE["confirmed"] is False  # (the 0.87 m top may be the conveyor)
     assert not any(s.kind in ("person", "clutter", "clutter_low") for s in h.solids)
+
+
+def test_a_blocked_spot_moves_along_the_face_away_from_the_blocker():
+    from roplay.runtime.navigation.places import Place
+
+    goal = (0.0, 0.0, 0.0)  # facing +x: the face 0.46 m ahead, running along y
+    p = Place("conveyor belt", goal, "table", anchor={"x": 0.76, "y": 0.0, "yaw": 0.0, "depth": 0.6, "length": 3.0,
+                                                     "spot": "edge"})
+    g, li = goto2.spot_away_from(goal, p, goal, (0.3, 0.1))  # something just ahead, a little to the left
+    assert g[1] < -0.3 and g[0] == pytest.approx(0.0) and g[2] == 0.0  # moved right along the face
+    assert li[1] == pytest.approx(g[1]) and li[0] < g[0]
+    assert goto2.spot_away_from(goal, p, goal, None)[0] == goal
+    short = Place("shelf", goal, "table", anchor={"x": 0.6, "y": 0.0, "yaw": 0.0, "depth": 0.3, "length": 0.6})
+    assert goto2.spot_away_from(goal, short, goal, (0.3, 0.1))[0] == goal  # (no room along a short face)

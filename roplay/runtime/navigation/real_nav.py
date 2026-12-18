@@ -2305,7 +2305,9 @@ class RealNavDriver:
             # nav-goto2: blocked on the way (our watch, a low box in the floor watch, the vendor's collision wait): round
             # it by our planner in the velocity mode, the blocker marked, to the lead-in (the smart mode can't reach the
             # stand-off), then the final approach as before
-            lead = goto2.lead_in(goal, place, target)
+            q = self.poses.pose()
+            near = r.blocker if r.blocker is not None else (self._ahead(goto2.VENDOR_WAIT_AHEAD) if q else None)
+            goal, lead = goto2.spot_away_from(goal, place, target, near)  # (a spot along the face away from it)
             self._note(f"goto2: blocked ({r.why[:80]}): going round to ({lead[0]:.2f}, {lead[1]:.2f})")
             events.append(self.events[-1])
             q = self.poses.pose()
