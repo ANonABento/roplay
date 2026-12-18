@@ -22,6 +22,10 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py floor --secs 20              # nav4 D1: the head depth floor watch, base still: near edge, ms
     python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
     python scripts/nav_robot.py person-view --secs 10        # read-only: follow's person at the drive posture (12-16)
+    python scripts/nav_robot.py gaze-g0 --cycles 2           # nav-gaze G0: the head's gaze moves, base still (head only)
+    python scripts/nav_robot.py gaze-g1                      # nav-gaze G1: base still, a low box ahead: each floor look sees it
+    ROPLAY_NAV_GAZE=1 python scripts/nav_robot.py follow --secs 60   # nav-gaze G2: follow-me with the gaze
+    ROPLAY_NAV_GAZE=1 python scripts/nav_robot.py gaze-g3 --dist 1.5 # nav-gaze G3: drive_path with a left turn (looks in)
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -218,6 +222,7 @@ class Rig:
                 scans=real_nav.gdk_scans(self.v), profile=self.profile(), base_z=z, person=person,
                 lim=lim or Limits.ceiling(), supervised=supervised, clock=self.clock, wait=self.wait, who="nav_robot")
             self._attach_floor(self._driver)
+            self._attach_gaze(self._driver)
         d = self._driver
         d.lim, d.supervised, d.person = lim or d.lim, supervised, person or d.person
         return d
@@ -248,6 +253,30 @@ class Rig:
             floor_watch.attach(d, floor_watch.robot_source(self.head_frames(), self.clock))
         except Exception as e:  # noqa: BLE001 -- the LiDAR watch still runs; said in the summary
             print(f"  info  no floor watch (head feed: {type(e).__name__}: {e}): the LiDAR watch alone")
+
+    def head_io(self):
+        """(send, read) for the head's yaw + pitch: the GDK head servo stream (robot) or the fake's in-memory head."""
+        from roplay.runtime.navigation import nav_gaze
+
+        if getattr(self, "_head_io", None) is None:
+            if self.fake:
+                io = nav_gaze.FakeHeadIO()
+                self._head_io = (io.send, io.read)
+            else:
+                self._head_io = nav_gaze.gdk_head_io(self.v.robot, self.g2.positions)
+        return self._head_io
+
+    def _attach_gaze(self, d: real_nav.RealNavDriver) -> None:
+        """nav-gaze (ROPLAY_NAV_GAZE=1): the head scheduled while the base drives (no RealG2 here: the gate and the
+        dead-man are checked every tick; no contact guard -- head only, e-stop in hand)."""
+        from roplay.runtime.navigation import nav_gaze
+
+        if not nav_gaze.enabled():
+            return
+        send, read = self.head_io()
+        if nav_gaze.attach(d, send, read, self.gate, None) is not None:
+            print(f"  info  nav-gaze on ({nav_gaze.FLAG_ENV}=1): the head looks up / at the person / into turns, "
+                  "glances at the floor; the speed follows the floor's freshness")
 
     def places(self):
         return real_nav.robot_places(self.v.map_id(), DATA.joinpath(*real_nav.MAPS_DIR))
@@ -696,8 +725,11 @@ def st_track(rig: Rig, L: Lines, out: Dict) -> None:
 
 
 def st_follow(rig: Rig, L: Lines, out: Dict) -> None:
+    from roplay.runtime.navigation import nav_gaze
+
     d = rig.driver(_lim(rig))
     d.person = _person(rig, d)
+    nav_gaze.wire_person(d)  # (nav-gaze G2: the look up before enrol, LiDAR through a floor look; no-op when off)
     rig.typed.ask("stand ~2 m in front, say/think 'follow me', Enter; walk 5 m, turn, stop; type `stop` + Enter to end")
     gaps: List[float] = []
     stop_after = rig.args.secs
@@ -713,6 +745,10 @@ def st_follow(rig: Rig, L: Lines, out: Dict) -> None:
     threading.Thread(target=watch, daemon=True).start()
     r, t_stop = run_job(rig, d.follow, stop_after=stop_after)
     out.update(status=r.status, why=r.why, gaps=gaps[-1200:], stop_ms=r.stop_ms, max_speed=r.max_speed, events=r.events)
+    if d.gaze is not None:
+        sm = d.gaze.summary()
+        out["gaze"] = {**sm, "log": d.gaze.log[-600:], "enrol_tries": getattr(d.person, "enrol_tries", None)}
+        L.add("gaze: floor looks while following", sm["floor_looks"], ">= 1", sm["floor_looks"] >= 1)
     L.add("ended by the stop", r.status, "stopped", r.status == "stopped")
     L.add("stop -> zero twist ms", None if r.stop_ms is None else round(r.stop_ms, 1), PASS["stop_cancel_ms"],
           r.stop_ms is not None and r.stop_ms <= PASS["stop_cancel_ms"])
@@ -1097,6 +1133,105 @@ def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
     print(f"  info  stand-off {p.standoff}; events: {r.events[-6:]}")
 
 
+def st_gaze_g0(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav-gaze G0 (base still, nothing else moving; head only): the gaze's moves -- up at a person 2 m out, down at
+    the floor, left / right, back -- at the maker's head speed on the head servo stream; commanded vs measured."""
+    from roplay.runtime.navigation import nav_gaze
+
+    send, read = rig.head_io()
+    rig.typed.ask("base still, arms in the carry pose, nobody within 1 m of the head; e-stop in hand. Enter")
+    rec = nav_gaze.head_cycle(send, read, rig.gate, cycles=rig.args.cycles, sleep=rig.sleep)
+    out["g0"] = rec
+    L.add("the gaze cycle ran (gate, dead-man, head free)", rec.get("why", "ok"), "ok", rec["ok"])
+    if rec["ok"]:
+        L.add("commanded speed peak (rad/s)", rec["peak_vel"], f"<= {nav_gaze.HEAD_VEL + 0.01}",
+              rec["peak_vel"] <= nav_gaze.HEAD_VEL + 0.01)
+        L.add("commanded acceleration peak (rad/s^2)", rec["peak_acc"], f"<= {nav_gaze.HEAD_ACC * 1.05:.2f}",
+              rec["peak_acc"] <= nav_gaze.HEAD_ACC * 1.05)
+        L.add("measured vs commanded, worst (rad)", rec["trail_max_rad"], f"<= {GAZE_TRAIL_RAD}",
+              rig.fake or rec["trail_max_rad"] <= GAZE_TRAIL_RAD)
+
+
+def st_gaze_g1(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav-gaze G1 (robot; base still, head only): a low box ~0.9 m ahead; the gaze cycle, and at every hold the floor
+    watch's strip distance: each floor look straight ahead sees the box; the looks up / to the side keep it (memory,
+    the "seen" replace rule) -- what the floor watch has is what the drive would stop for."""
+    from roplay.runtime.navigation import nav_gaze
+    from roplay.runtime.navigation.watch import strip_distance
+
+    if rig.fake:
+        L.add("a head camera (robot only: the twin bench is nav_gaze_twin)", False, True, False)
+        return
+    d = rig.driver()
+    fl = d.guard.floor if d.guard is not None else None
+    if fl is None:
+        L.add("floor watch attached (ROPLAY_NAV_FLOOR not 0, head feed up)", None, "attached", False)
+        return
+    fl.replace_seen = True
+    send, read = rig.head_io()
+    rig.typed.ask("a low box (10-20 cm tall) on the floor ~0.9 m straight ahead; base still; e-stop in hand. Enter")
+    holds: List[Dict] = []
+
+    def on_hold(name: str, yaw: float, pitch: float) -> None:
+        got = []
+        for _ in range(6):  # ~0.3 s of watch ticks at the hold
+            got.append(strip_distance(fl.obstacles((1.0, 0.0), 0.0), (1.0, 0.0)))
+            rig.sleep(0.05)
+        dist = next((x for x in reversed(got) if x is not None), None)
+        holds.append({"name": name, "yaw": round(yaw, 3), "pitch": round(pitch, 3),
+                      "dist": None if dist is None else round(dist, 3), "near_x": fl.stats.near_x})
+    rec = nav_gaze.head_cycle(send, read, rig.gate, cycles=rig.args.cycles, sleep=rig.sleep, on_hold=on_hold)
+    out["g1"] = {**rec, "holds": holds}
+    L.add("the gaze cycle ran", rec.get("why", "ok"), "ok", rec["ok"])
+    floor = [h for h in holds if h["name"] == "floor"]
+    L.add("the box seen at every straight-ahead floor look", f"{sum(h['dist'] is not None for h in floor)}/{len(floor)}",
+          "all", bool(floor) and all(h["dist"] is not None for h in floor))
+    other = [h for h in holds if h["name"] != "floor"]
+    L.add("kept while looking up / aside (memory)", f"{sum(h['dist'] is not None for h in other)}/{len(other)}", "all",
+          bool(other) and all(h["dist"] is not None for h in other))
+
+
+def st_gaze_g3(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav-gaze G3 (ROPLAY_NAV_GAZE=1, supervised): drive_path from here --dist m ahead, then 1 m to the left (our
+    velocity drive at the ceiling, the watch): the head looks into the turn before the base turns, floor looks on the
+    way, the speed capped by the floor's freshness. Needs ~--dist + 0.8 m clear ahead and 1.4 m to the left."""
+    from roplay.runtime.navigation import nav_gaze
+
+    d = rig.driver(_lim(rig))
+    if d.gaze is None:
+        L.add(f"nav-gaze on ({nav_gaze.FLAG_ENV}=1)", False, True, False)
+        return
+    p = d.poses.pose()
+    if p is None:
+        L.add("localised (map pose)", None, "a pose", False)
+        return
+    c, s_ = math.cos(p[2]), math.sin(p[2])
+    a = (p[0] + rig.args.dist * c, p[1] + rig.args.dist * s_)
+    b = (a[0] - 1.0 * s_, a[1] + 1.0 * c)
+    rig.typed.ask(f"clear floor {rig.args.dist + 0.8:.1f} m ahead and 1.4 m to the left after it; e-stop in hand. Enter")
+    sent: List[float] = []
+    done = threading.Event()
+
+    def watch():  # the commanded speed (the twist sent), as follow's line reads it
+        while not done.is_set():
+            sent.append(d.v_now)
+            time.sleep(0.02)
+    threading.Thread(target=watch, daemon=True).start()
+    r, _ = run_job(rig, lambda ev: d.drive_path([p[:2], a, b], ev, goal_yaw=p[2] + math.pi / 2))
+    done.set()
+    sm = d.gaze.summary()
+    out.update(status=r.status, why=r.why, measured_max_speed=r.max_speed, gaze={**sm, "log": d.gaze.log[-1200:]})
+    L.add("drove the path", r.status, "done", r.status == "done")
+    top = max(sent) if sent else 0.0
+    L.add("commanded speed never over the ceiling (m/s)", round(top, 3), d.lim.vx, top <= d.lim.vx + 1e-9)
+    L.add("floor looks on the way", sm["floor_looks"], ">= 2", sm["floor_looks"] >= 2)
+    turned = [x for x in d.gaze.log if x["yaw"] > 0.3]
+    L.add("the head looked left into the turn", len(turned) > 0, True, len(turned) > 0)
+
+
+GAZE_TRAIL_RAD = 0.1  # rad: G0's measured-vs-commanded bar (0.66 rad/s x a ~0.1 s servo lag + a margin; H0 measures it)
+
+
 # what to do after each stage: (on pass, on fail); printed as the stage's last line
 NEXT = {
     "status": ("next: check (one verdict), then reloc", "fix the FAIL lines (their row in the runbook), then status again"),
@@ -1118,6 +1253,9 @@ NEXT = {
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
     "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),
+    "gaze-g0": ("next: gaze-g1 (a low box ahead)", "send summary.json (g0: trail, peaks)"),
+    "gaze-g1": ("next: ROPLAY_NAV_GAZE=1 follow --secs 60 (G2)", "send summary.json (g1: holds)"),
+    "gaze-g3": ("next: the voice session with ROPLAY_NAV_GAZE=1", "send summary.json (gaze log)"),
 }
 
 
@@ -1125,7 +1263,8 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
-          "arrive": st_arrive, "person-view": st_person_view}
+          "arrive": st_arrive, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
+          "gaze-g3": st_gaze_g3}
 
 
 def main(argv=None) -> int:
@@ -1151,6 +1290,7 @@ def main(argv=None) -> int:
     ap.add_argument("--secs", type=float, default=8.0)
     ap.add_argument("--bound", type=float, default=5.0, help="explore: the room bound, +-m round home")
     ap.add_argument("--budget", type=float, default=600.0, help="explore: the time budget, s")
+    ap.add_argument("--cycles", type=int, default=2, help="gaze-g0 / g1: times through the gaze moves")
     args = ap.parse_args(argv)
     from roplay.rally.cpu_budget import _fmt, widen_to_cgroup
     widened = widen_to_cgroup()  # 12-16: the vendor's 11-13 affinity pin outlives a widened user.slice; children inherit

@@ -40,6 +40,8 @@ LIDAR_MIN_WIDE = 0.06  # m: thinner is a pole
 LIDAR_MATCH = 0.45  # m: a torso clump this close to the head's detection is the same person
 LIDAR_RANGE = 5.0  # m: the vendor lidar person detector's +-5 m (vendor_assets_thor_1212 §9; twin_drive.SEE_RANGE)
 ROBOT_KEEP_OUT = 0.45  # m around base_link: the robot itself (table_eyes.ROBOT_KEEP_OUT)
+LIDAR_ALONE_S = 2.0  # s after the head last saw them that a LiDAR torso clump alone (in the gate) still counts as them:
+#                      nav_gaze's floor look (to the floor and back ~1.5 s) hides their top from the head; 0 = off
 
 
 def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> List[Tuple[float, float, int]]:
@@ -83,9 +85,11 @@ class TrackOut:
 
 
 class PersonTracker:
-    def __init__(self, use_lidar: bool = True):
+    def __init__(self, use_lidar: bool = True, lidar_alone_s: float = 0.0):
         self.track: Optional[PersonTrack] = None
         self.use_lidar = use_lidar
+        self.lidar_alone_s = lidar_alone_s  # nav_gaze sets LIDAR_ALONE_S (off by default: today's tracker)
+        self.head_seen = -math.inf  # the last time the head camera itself saw them
         self.log: List[Tuple[float, str]] = []
         self.last_det: Optional[Tuple[float, float]] = None  # the detection folded in last (before the filter)
 
@@ -94,6 +98,7 @@ class PersonTracker:
         if not people:
             return False
         self.track = PersonTrack(t, min(people, key=lambda p: math.dist(p, near)))
+        self.head_seen = t
         return True
 
     def gate(self, t: float) -> float:
@@ -121,8 +126,15 @@ class PersonTracker:
                 body = min(lidar, key=lambda q: math.dist(q[:2], det))
                 if math.dist(body[:2], det) <= LIDAR_MATCH:
                     det, src = (body[0], body[1]), "head+lidar"
+        elif self.use_lidar and lidar and t - self.head_seen <= self.lidar_alone_s:
+            # the head looks elsewhere (a floor look): the torso clump nearest the prediction, inside the gate
+            body = min(lidar, key=lambda q: math.dist(q[:2], (px, py)))
+            if math.dist(body[:2], (px, py)) <= min(g, GATE0 + LIDAR_MATCH):
+                det, src = (body[0], body[1]), "lidar"
         seen = det is not None and tr.update(t, det)
         self.last_det = det if seen else None
+        if seen and src != "lidar":
+            self.head_seen = t
         if not seen:
             src = "predicted"
         ex, ey = tr.predict(t) if not seen else (tr.x, tr.y)

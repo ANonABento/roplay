@@ -511,8 +511,21 @@ class RealNavDriver:
         # and the map's occupied cells for the planner's static layer (map frame; None: the live layers alone)
         self.on_say: Callable[[str], None] = lambda line: None
         self.static_map: Optional[Callable[[], Any]] = None
+        # nav-gaze ($ROPLAY_NAV_GAZE=1, nav_gaze.attach): the floor's freshness caps the velocity loops' speed
+        # (`speed_cap(vx)` -> vx at most); what the head scheduler reads: the job, its clock origin, the path
+        self.speed_cap: Optional[Callable[[float], float]] = None
+        self.job_kind: Optional[str] = None  # "follow" / "drive" while one runs
+        self.job_t0 = 0.0  # the follow loop's t origin (the person track's clock) on self.clock
+        self.path_now: Optional[Sequence[Tuple[float, float]]] = None  # drive_path's map-frame path while it drives
+        self.gaze = None
         if start:
             self.poses.start()
+
+    def _cap(self, vx: float) -> float:
+        """nav-gaze: the speed the floor's freshness allows (no hook / not forward: vx as it is)."""
+        if self.speed_cap is None or vx <= 0.0:
+            return vx
+        return min(vx, self.speed_cap(vx))
 
     # --- NavTools' interface -----------------------------------------------------------------------------------
     def pose(self) -> Pose:
@@ -965,10 +978,12 @@ class RealNavDriver:
             else:
                 from roplay.runtime.navigation import replan
 
+                self.job_kind = "follow"
                 r = self._follow_planned(cancel) if replan.enabled() else self._follow_smart(cancel)
             r.events = list(self.events) + r.events
             return r
         finally:
+            self.job_kind = None
             speeds = self.poses.end_drive()
             if r is not None:
                 r.speeds = speeds
@@ -990,7 +1005,7 @@ class RealNavDriver:
 
     def _follow_smart(self, cancel: threading.Event) -> NavResult:
         ctl = FollowController(self.lim)
-        t0 = self.clock()
+        t0 = self.job_t0 = self.clock()
         p = self._follow_pose()
         if p is None or not self.person.start(0.0, p):
             self._end_remote()
@@ -1029,7 +1044,7 @@ class RealNavDriver:
                         vx = 0.0
                     elif hit.distance is not None:
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
-                vx = min(vx, self.lim.vx)
+                vx = self._cap(min(vx, self.lim.vx))
                 ctl.v = vx  # (the controller ramps from what was really sent)
                 link.send(vx, 0.0, cmd.w)
                 if self.person.head is not None:
@@ -1098,6 +1113,7 @@ class RealNavDriver:
                 self._note(f"smart velocity mode refused ({e})")
                 return NavResult("refused", f"no velocity mode: {e}", self.poses.pose())
             self.mode = "smart"
+            self.job_kind, self.path_now = "drive", list(path)
             r = self._drive_smart(PathFollower(path, self.lim, goal_yaw), cancel, abort)
             r.events = list(self.events) + r.events
             self._note(f"drive_path {r.status}: {r.why}, top speed {r.max_speed:.2f} m/s, {r.t:.1f} s")
@@ -1109,6 +1125,7 @@ class RealNavDriver:
                 if speeds:
                     self._note(f"drive_path speeds (median while moving): " + ", ".join(
                         f"{k} {v['median']:.3f}" for k, v in speeds.items()))
+            self.job_kind, self.path_now = None, None
             self.mode = None
             self.v_now = 0.0
             if took:
@@ -1261,7 +1278,7 @@ class RealNavDriver:
                             return res
                         continue
                     held_since = None
-                vx = min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT)
+                vx = self._cap(min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT))
                 link.send(vx, 0.0, cmd.wz)
                 self.v_now = vx
                 res.max_speed = max(res.max_speed, self.poses.speed())
@@ -1377,6 +1394,7 @@ class RealNavDriver:
                 vx = max(-self.lim.vx, min(vx, self.lim.vx))
                 if vx > 0:
                     vx = min(vx, self.v_now + self.lim.accel * TWIST_DT)
+                vx = self._cap(vx)
                 if hasattr(step, "set_v"):
                     step.set_v(vx)
                 link.send(vx, 0.0, w)
@@ -1407,6 +1425,7 @@ class RealNavDriver:
         with a base, else the map pose: then the static layer too)."""
         from roplay.runtime.navigation.replan import PlannedFollow
 
+        self.job_t0 = self.clock()
         p = self._follow_pose()
         if p is None or not self.person.start(0.0, p):
             self._end_remote()
@@ -1817,21 +1836,37 @@ class TrackerSource:
     crossings). `head(yaw)`: turns the head (None: the head stays; the base turns toward them)."""
 
     ENROL_AHEAD = 1.5  # m ahead of the robot: who "follow me" means when nobody is pointed out (the nearest to it)
+    ENROL_TRIES = 8  # head frames tried before "I can't see you" (12-17 robot 1: one frame, no person in it -> failed;
+    #                  the tracker's feed gives each frame once, so a read between frames is None: try a few, 10 Hz)
+    ENROL_EVERY_S = 0.1
 
     def __init__(self, detect: Callable[[Pose], Tuple[Sequence[Tuple[float, float]], Sequence]],
-                 head: Optional[Callable[[float], None]] = None):
+                 head: Optional[Callable[[float], None]] = None, sleep: Callable[[float], None] = time.sleep):
         from roplay.runtime.navigation.person_tracker import PersonTracker
 
-        self.detect, self.head = detect, head
+        self.detect, self.head, self.sleep = detect, head, sleep
         self.tracker = PersonTracker()
         self._t = 0.0
         self.last = None  # the tracker's last TrackOut
+        self.before_enrol: Optional[Callable[[], object]] = None  # nav_gaze: the head looks up at who's ahead first
+        self.enrol_tries = 0
 
     def start(self, t: float, pose: Pose) -> bool:
-        people, _ = self.detect(pose)
+        if self.before_enrol is not None:
+            try:
+                self.before_enrol()
+            except Exception:  # noqa: BLE001 -- enrol at the head's pose as it is
+                pass
         ahead = (pose[0] + self.ENROL_AHEAD * math.cos(pose[2]), pose[1] + self.ENROL_AHEAD * math.sin(pose[2]))
         self._t = t
-        return self.tracker.start(t, list(people), ahead)
+        for k in range(self.ENROL_TRIES):
+            self.enrol_tries = k + 1
+            people, _ = self.detect(pose)
+            if self.tracker.start(t, list(people), ahead):
+                return True
+            if k + 1 < self.ENROL_TRIES:
+                self.sleep(self.ENROL_EVERY_S)
+        return False
 
     def where(self) -> Tuple[float, float]:
         tr = self.tracker.track

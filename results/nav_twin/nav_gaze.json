@@ -1,0 +1,5999 @@
+{
+ "summary": {
+  "fixed": {
+   "follow_runs": 10,
+   "follow_success": 10,
+   "detectable_pct": 97.59,
+   "face_pct": 1.53,
+   "follow_mean_speed": 0.271,
+   "floor_miss_ticks": 0,
+   "contacts": 5,
+   "follow_box_stopped": "5/10",
+   "turn_box_pass": "10/10",
+   "look_lead_s": null,
+   "enrol_upright": "60/60",
+   "enrol_crouched": "53/60",
+   "head_peak_vel": 0.0,
+   "head_peak_acc": 0.0,
+   "head_jerk_p99": 0.0
+  },
+  "yaw": {
+   "follow_runs": 10,
+   "follow_success": 10,
+   "detectable_pct": 100.0,
+   "face_pct": 3.05,
+   "follow_mean_speed": 0.271,
+   "floor_miss_ticks": 0,
+   "contacts": 5,
+   "follow_box_stopped": "5/10",
+   "turn_box_pass": "10/10",
+   "look_lead_s": null,
+   "enrol_upright": "60/60",
+   "enrol_crouched": "53/60",
+   "head_peak_vel": 0.66,
+   "head_peak_acc": 18.91,
+   "head_jerk_p99": 272.4
+  },
+  "gaze": {
+   "follow_runs": 10,
+   "follow_success": 10,
+   "detectable_pct": 99.88,
+   "face_pct": 50.11,
+   "follow_mean_speed": 0.269,
+   "floor_miss_ticks": 0,
+   "contacts": 7,
+   "follow_box_stopped": "4/10",
+   "turn_box_pass": "10/10",
+   "look_lead_s": 2.6,
+   "enrol_upright": "60/60",
+   "enrol_crouched": "60/60",
+   "head_peak_vel": 0.66,
+   "head_peak_acc": 3.4,
+   "head_jerk_p99": 59.9,
+   "floor_looks_per_run": 19.0,
+   "stale_s_per_run": 0.52
+  },
+  "gaze_nolidar": {
+   "follow_runs": 10,
+   "follow_success": 10,
+   "detectable_pct": 99.67,
+   "face_pct": 50.11,
+   "follow_mean_speed": 0.269,
+   "floor_miss_ticks": 0,
+   "contacts": 7,
+   "follow_box_stopped": "4/10",
+   "turn_box_pass": "10/10",
+   "look_lead_s": 2.6,
+   "enrol_upright": "60/60",
+   "enrol_crouched": "60/60",
+   "head_peak_vel": 0.66,
+   "head_peak_acc": 3.4,
+   "head_jerk_p99": 59.9,
+   "floor_looks_per_run": 19.0,
+   "stale_s_per_run": 0.52
+  }
+ },
+ "rows": [
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 98.6,
+   "face_pct": 3.1,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.274,
+   "travelled": 8.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 98.9,
+   "face_pct": 2.4,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.274,
+   "travelled": 9.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 2,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 99.8,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.28,
+   "travelled": 9.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 3,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 42.1,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.28,
+   "travelled": 10.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 91.2,
+   "face_pct": 1.3,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.257,
+   "travelled": 7.6,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 95.9,
+   "face_pct": 2.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.264,
+   "travelled": 8.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 6,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 98.8,
+   "face_pct": 2.4,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.275,
+   "travelled": 9.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 7,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 98.6,
+   "face_pct": 3.3,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.272,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 8,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 99.5,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.278,
+   "travelled": 9.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "fixed",
+   "seed": 9,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.1,
+   "detectable_pct": 94.6,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.256,
+   "travelled": 7.6,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 100.0,
+   "face_pct": 4.6,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.274,
+   "travelled": 8.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 14.3,
+     "jerk_p99": 250.3,
+     "travel_rad": 6.81
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 4.6,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.274,
+   "travelled": 9.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 14.14,
+     "jerk_p99": 259.0,
+     "travel_rad": 6.82
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 2,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 100.0,
+   "face_pct": 0.5,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.28,
+   "travelled": 9.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 12.63,
+     "jerk_p99": 228.7,
+     "travel_rad": 6.75
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 3,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 42.1,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.28,
+   "travelled": 10.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 14.95,
+     "jerk_p99": 226.5,
+     "travel_rad": 6.83
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 100.0,
+   "face_pct": 4.9,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.255,
+   "travelled": 8.0,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 14.02,
+     "jerk_p99": 272.4,
+     "travel_rad": 7.23
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 100.0,
+   "face_pct": 4.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.266,
+   "travelled": 8.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 11.12,
+     "jerk_p99": 208.6,
+     "travel_rad": 6.88
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 6,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 100.0,
+   "face_pct": 4.5,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.275,
+   "travelled": 9.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 12.56,
+     "jerk_p99": 252.5,
+     "travel_rad": 6.84
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 7,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 100.0,
+   "face_pct": 4.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.272,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 18.91,
+     "jerk_p99": 239.2,
+     "travel_rad": 6.74
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 8,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 100.0,
+   "face_pct": 0.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.278,
+   "travelled": 9.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 9.87,
+     "jerk_p99": 198.7,
+     "travel_rad": 6.93
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "yaw",
+   "seed": 9,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.1,
+   "detectable_pct": 100.0,
+   "face_pct": 1.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.254,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 10.93,
+     "jerk_p99": 210.5,
+     "travel_rad": 6.97
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 99.5,
+   "face_pct": 49.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.272,
+   "travelled": 8.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.505,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.5,
+     "travel_rad": 6.64
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.5,
+     "travel_rad": 8.96
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 86,
+     "floor": 411,
+     "up": 236
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 50.6,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.272,
+   "travelled": 9.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.516,
+     "peak_acc": 3.4,
+     "jerk_p99": 58.0,
+     "travel_rad": 6.5
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.7,
+     "travel_rad": 9.32
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "17",
+    "stale_ticks": 10,
+    "by_mode": {
+     "floor": 424,
+     "up": 251,
+     "free": 78
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 2,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 100.0,
+   "face_pct": 51.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.278,
+   "travelled": 9.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.547,
+     "peak_acc": 3.4,
+     "jerk_p99": 54.5,
+     "travel_rad": 7.72
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.0,
+     "travel_rad": 9.9
+    }
+   },
+   "gaze": {
+    "floor_looks": 20,
+    "turn_looks": 0,
+    "forced": "17",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 83,
+     "floor": 447,
+     "up": 275
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 3,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 42.1,
+   "detectable_pct": 100.0,
+   "face_pct": 51.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.278,
+   "travelled": 10.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.484,
+     "peak_acc": 3.4,
+     "jerk_p99": 54.7,
+     "travel_rad": 7.97
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.2,
+     "travel_rad": 10.48
+    }
+   },
+   "gaze": {
+    "floor_looks": 21,
+    "turn_looks": 0,
+    "forced": "18",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 87,
+     "floor": 471,
+     "up": 285
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 100.0,
+   "face_pct": 50.9,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.255,
+   "travelled": 7.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.607,
+     "peak_acc": 3.4,
+     "jerk_p99": 59.9,
+     "travel_rad": 5.87
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.8,
+     "travel_rad": 8.63
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 53,
+     "floor": 402,
+     "up": 238
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 100.0,
+   "face_pct": 49.7,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.265,
+   "travelled": 8.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.472,
+     "peak_acc": 3.4,
+     "jerk_p99": 49.8,
+     "travel_rad": 6.04
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.7,
+     "travel_rad": 8.77
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "15",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 69,
+     "floor": 404,
+     "up": 239
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 6,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 100.0,
+   "face_pct": 48.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.273,
+   "travelled": 9.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.49,
+     "peak_acc": 3.4,
+     "jerk_p99": 55.6,
+     "travel_rad": 6.58
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.1,
+     "travel_rad": 9.78
+    }
+   },
+   "gaze": {
+    "floor_looks": 20,
+    "turn_looks": 0,
+    "forced": "17",
+    "stale_ticks": 11,
+    "by_mode": {
+     "floor": 446,
+     "up": 227,
+     "free": 77
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 7,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 99.3,
+   "face_pct": 47.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.27,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.519,
+     "peak_acc": 3.4,
+     "jerk_p99": 51.6,
+     "travel_rad": 6.55
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.1,
+     "travel_rad": 9.48
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 10,
+    "by_mode": {
+     "floor": 431,
+     "up": 227,
+     "free": 76
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 8,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 100.0,
+   "face_pct": 51.5,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.276,
+   "travelled": 9.6,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.526,
+     "peak_acc": 3.4,
+     "jerk_p99": 57.0,
+     "travel_rad": 7.62
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.6,
+     "travel_rad": 9.65
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 92,
+     "floor": 426,
+     "up": 273
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze",
+   "seed": 9,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.1,
+   "detectable_pct": 100.0,
+   "face_pct": 50.6,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.253,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.604,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.3,
+     "travel_rad": 5.87
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.7,
+     "travel_rad": 8.77
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "floor": 390,
+     "up": 248,
+     "free": 63
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 98.5,
+   "face_pct": 49.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.272,
+   "travelled": 8.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.505,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.5,
+     "travel_rad": 6.67
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.1,
+     "travel_rad": 8.93
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 86,
+     "floor": 411,
+     "up": 236
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 50.6,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.272,
+   "travelled": 9.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.516,
+     "peak_acc": 3.4,
+     "jerk_p99": 58.0,
+     "travel_rad": 6.5
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.7,
+     "travel_rad": 9.32
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "17",
+    "stale_ticks": 10,
+    "by_mode": {
+     "floor": 424,
+     "up": 251,
+     "free": 78
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 2,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 100.0,
+   "face_pct": 51.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.278,
+   "travelled": 9.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.547,
+     "peak_acc": 3.4,
+     "jerk_p99": 54.5,
+     "travel_rad": 7.72
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.0,
+     "travel_rad": 9.9
+    }
+   },
+   "gaze": {
+    "floor_looks": 20,
+    "turn_looks": 0,
+    "forced": "17",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 83,
+     "floor": 447,
+     "up": 275
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 3,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 42.1,
+   "detectable_pct": 100.0,
+   "face_pct": 51.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 2,
+   "mean_speed": 0.278,
+   "travelled": 10.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.484,
+     "peak_acc": 3.4,
+     "jerk_p99": 54.7,
+     "travel_rad": 7.97
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.2,
+     "travel_rad": 10.48
+    }
+   },
+   "gaze": {
+    "floor_looks": 21,
+    "turn_looks": 0,
+    "forced": "18",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 87,
+     "floor": 471,
+     "up": 285
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 100.0,
+   "face_pct": 50.9,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.255,
+   "travelled": 7.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.607,
+     "peak_acc": 3.4,
+     "jerk_p99": 59.9,
+     "travel_rad": 5.87
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.8,
+     "travel_rad": 8.63
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 53,
+     "floor": 402,
+     "up": 238
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 100.0,
+   "face_pct": 49.7,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.265,
+   "travelled": 8.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.472,
+     "peak_acc": 3.4,
+     "jerk_p99": 49.8,
+     "travel_rad": 6.04
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.7,
+     "travel_rad": 8.77
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "15",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 69,
+     "floor": 404,
+     "up": 239
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 6,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 100.0,
+   "face_pct": 48.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.273,
+   "travelled": 9.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.49,
+     "peak_acc": 3.4,
+     "jerk_p99": 55.6,
+     "travel_rad": 6.58
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.1,
+     "travel_rad": 9.78
+    }
+   },
+   "gaze": {
+    "floor_looks": 20,
+    "turn_looks": 0,
+    "forced": "17",
+    "stale_ticks": 11,
+    "by_mode": {
+     "floor": 446,
+     "up": 227,
+     "free": 77
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 7,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 98.2,
+   "face_pct": 47.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.27,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.519,
+     "peak_acc": 3.4,
+     "jerk_p99": 51.6,
+     "travel_rad": 6.61
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.0,
+     "travel_rad": 9.43
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 10,
+    "by_mode": {
+     "floor": 431,
+     "up": 227,
+     "free": 76
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 8,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 100.0,
+   "face_pct": 51.5,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.276,
+   "travelled": 9.6,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.526,
+     "peak_acc": 3.4,
+     "jerk_p99": 57.0,
+     "travel_rad": 7.62
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.6,
+     "travel_rad": 9.65
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 92,
+     "floor": 426,
+     "up": 273
+    }
+   }
+  },
+  {
+   "scene": "room7",
+   "mode": "gaze_nolidar",
+   "seed": 9,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.1,
+   "detectable_pct": 100.0,
+   "face_pct": 50.6,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 3,
+   "mean_speed": 0.253,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.604,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.3,
+     "travel_rad": 5.87
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.7,
+     "travel_rad": 8.77
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "floor": 390,
+     "up": 248,
+     "free": 63
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 98.6,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.27,
+   "travelled": 8.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.273,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 2,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 94.4,
+   "face_pct": 2.0,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.264,
+   "travelled": 6.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 3,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 42.3,
+   "detectable_pct": 94.8,
+   "face_pct": 2.0,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.269,
+   "travelled": 7.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 94.2,
+   "face_pct": 3.8,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.257,
+   "travelled": 7.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 98.5,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.265,
+   "travelled": 8.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 6,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 96.9,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.262,
+   "travelled": 8.0,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 7,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 95.2,
+   "face_pct": 1.9,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.258,
+   "travelled": 7.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 8,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 99.7,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.267,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "fixed",
+   "seed": 9,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 35.5,
+   "detectable_pct": 94.1,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.258,
+   "travelled": 7.5,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.27,
+   "travelled": 8.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 15.3,
+     "jerk_p99": 239.3,
+     "travel_rad": 6.58
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.273,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 11.45,
+     "jerk_p99": 252.5,
+     "travel_rad": 6.7
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 2,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 94.4,
+   "face_pct": 2.1,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.264,
+   "travelled": 6.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.585,
+     "peak_acc": 10.18,
+     "jerk_p99": 224.4,
+     "travel_rad": 6.18
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 3,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 42.3,
+   "detectable_pct": 94.8,
+   "face_pct": 2.1,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.269,
+   "travelled": 7.4,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.625,
+     "peak_acc": 9.55,
+     "jerk_p99": 228.4,
+     "travel_rad": 6.17
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 100.0,
+   "face_pct": 4.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.255,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 13.72,
+     "jerk_p99": 270.2,
+     "travel_rad": 7.03
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 100.0,
+   "face_pct": 4.5,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.265,
+   "travelled": 8.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 15.31,
+     "jerk_p99": 232.5,
+     "travel_rad": 6.8
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 6,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.262,
+   "travelled": 8.0,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 13.44,
+     "jerk_p99": 247.5,
+     "travel_rad": 6.71
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 7,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 95.2,
+   "face_pct": 2.2,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.258,
+   "travelled": 7.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 11.23,
+     "jerk_p99": 250.3,
+     "travel_rad": 6.82
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 8,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 100.0,
+   "face_pct": 0.0,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.267,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 9.87,
+     "jerk_p99": 205.7,
+     "travel_rad": 7.06
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "yaw",
+   "seed": 9,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 35.5,
+   "detectable_pct": 100.0,
+   "face_pct": 4.2,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.255,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 14.29,
+     "jerk_p99": 217.5,
+     "travel_rad": 7.19
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 100.0,
+   "face_pct": 49.9,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.268,
+   "travelled": 8.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.526,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.6,
+     "travel_rad": 5.63
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.5,
+     "travel_rad": 9.27
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 37,
+     "floor": 413,
+     "up": 283
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 50.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.272,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.516,
+     "peak_acc": 3.4,
+     "jerk_p99": 58.0,
+     "travel_rad": 6.59
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.6,
+     "travel_rad": 9.33
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 14,
+    "by_mode": {
+     "floor": 428,
+     "up": 266,
+     "free": 59
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 2,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 93.2,
+   "face_pct": 50.4,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.262,
+   "travelled": 6.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.535,
+     "peak_acc": 3.4,
+     "jerk_p99": 50.2,
+     "travel_rad": 6.71
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.5,
+     "travel_rad": 8.97
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "13",
+    "stale_ticks": 33,
+    "by_mode": {
+     "free": 62,
+     "floor": 381,
+     "up": 362
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 3,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 42.1,
+   "detectable_pct": 93.4,
+   "face_pct": 50.2,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.264,
+   "travelled": 7.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.592,
+     "peak_acc": 3.4,
+     "jerk_p99": 61.0,
+     "travel_rad": 7.09
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.4,
+     "travel_rad": 9.61
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "13",
+    "stale_ticks": 25,
+    "by_mode": {
+     "free": 77,
+     "floor": 408,
+     "up": 358
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 98.4,
+   "face_pct": 50.1,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.254,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.607,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.3,
+     "travel_rad": 6.11
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.2,
+     "travel_rad": 8.52
+    }
+   },
+   "gaze": {
+    "floor_looks": 17,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 65,
+     "floor": 377,
+     "up": 251
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 99.6,
+   "face_pct": 49.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.264,
+   "travelled": 8.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.579,
+     "peak_acc": 3.4,
+     "jerk_p99": 45.5,
+     "travel_rad": 6.01
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 37.6,
+     "travel_rad": 8.9
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "15",
+    "stale_ticks": 9,
+    "by_mode": {
+     "free": 43,
+     "floor": 405,
+     "up": 264
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 6,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 100.0,
+   "face_pct": 52.5,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.26,
+   "travelled": 7.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.507,
+     "peak_acc": 3.4,
+     "jerk_p99": 53.7,
+     "travel_rad": 6.73
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.5,
+     "travel_rad": 8.93
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "15",
+    "stale_ticks": 20,
+    "by_mode": {
+     "floor": 399,
+     "up": 269,
+     "free": 82
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 7,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 95.2,
+   "face_pct": 51.0,
+   "floor_miss_ticks": 0,
+   "contacts": 2,
+   "lows": 1,
+   "mean_speed": 0.251,
+   "travelled": 7.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.548,
+     "peak_acc": 3.4,
+     "jerk_p99": 58.1,
+     "travel_rad": 6.06
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.2,
+     "travel_rad": 8.55
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 18,
+    "by_mode": {
+     "floor": 382,
+     "up": 284,
+     "free": 68
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 8,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 100.0,
+   "face_pct": 52.1,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.265,
+   "travelled": 8.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.478,
+     "peak_acc": 3.4,
+     "jerk_p99": 54.8,
+     "travel_rad": 7.4
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.7,
+     "travel_rad": 9.6
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 91,
+     "floor": 427,
+     "up": 273
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze",
+   "seed": 9,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 100.0,
+   "face_pct": 51.4,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.254,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.573,
+     "peak_acc": 3.4,
+     "jerk_p99": 51.3,
+     "travel_rad": 6.33
+    },
+    "pitch": {
+     "peak_vel": 0.657,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.6,
+     "travel_rad": 8.75
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 18,
+    "by_mode": {
+     "floor": 398,
+     "up": 252,
+     "free": 62
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 0,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 100.0,
+   "face_pct": 49.9,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.268,
+   "travelled": 8.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.526,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.6,
+     "travel_rad": 5.63
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.5,
+     "travel_rad": 9.27
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 11,
+    "by_mode": {
+     "free": 37,
+     "floor": 413,
+     "up": 283
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 1,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 37.6,
+   "detectable_pct": 100.0,
+   "face_pct": 50.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.272,
+   "travelled": 8.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.516,
+     "peak_acc": 3.4,
+     "jerk_p99": 58.0,
+     "travel_rad": 6.59
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.6,
+     "travel_rad": 9.33
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 14,
+    "by_mode": {
+     "floor": 428,
+     "up": 266,
+     "free": 59
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 2,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 40.2,
+   "detectable_pct": 93.2,
+   "face_pct": 50.4,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.262,
+   "travelled": 6.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.458,
+     "peak_acc": 3.4,
+     "jerk_p99": 50.2,
+     "travel_rad": 6.52
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.5,
+     "travel_rad": 8.97
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "13",
+    "stale_ticks": 33,
+    "by_mode": {
+     "free": 62,
+     "floor": 381,
+     "up": 362
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 3,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 42.1,
+   "detectable_pct": 93.4,
+   "face_pct": 49.9,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.264,
+   "travelled": 7.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.592,
+     "peak_acc": 3.4,
+     "jerk_p99": 60.0,
+     "travel_rad": 6.88
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.4,
+     "travel_rad": 9.59
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "13",
+    "stale_ticks": 25,
+    "by_mode": {
+     "free": 77,
+     "floor": 408,
+     "up": 358
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 4,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 34.7,
+   "detectable_pct": 98.4,
+   "face_pct": 50.1,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.254,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.607,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.3,
+     "travel_rad": 6.11
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.7,
+     "travel_rad": 8.5
+    }
+   },
+   "gaze": {
+    "floor_looks": 17,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 65,
+     "floor": 377,
+     "up": 251
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 5,
+   "success": true,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 99.6,
+   "face_pct": 49.2,
+   "floor_miss_ticks": 0,
+   "contacts": 0,
+   "lows": 1,
+   "mean_speed": 0.264,
+   "travelled": 8.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.579,
+     "peak_acc": 3.4,
+     "jerk_p99": 45.5,
+     "travel_rad": 6.01
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 37.8,
+     "travel_rad": 8.89
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "15",
+    "stale_ticks": 9,
+    "by_mode": {
+     "free": 43,
+     "floor": 405,
+     "up": 264
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 6,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 37.5,
+   "detectable_pct": 100.0,
+   "face_pct": 52.5,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.26,
+   "travelled": 7.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.507,
+     "peak_acc": 3.4,
+     "jerk_p99": 53.7,
+     "travel_rad": 6.73
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.5,
+     "travel_rad": 8.93
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "15",
+    "stale_ticks": 20,
+    "by_mode": {
+     "floor": 399,
+     "up": 269,
+     "free": 82
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 7,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 36.7,
+   "detectable_pct": 95.2,
+   "face_pct": 51.0,
+   "floor_miss_ticks": 0,
+   "contacts": 2,
+   "lows": 1,
+   "mean_speed": 0.251,
+   "travelled": 7.2,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.548,
+     "peak_acc": 3.4,
+     "jerk_p99": 56.0,
+     "travel_rad": 6.28
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.2,
+     "travel_rad": 8.55
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "14",
+    "stale_ticks": 18,
+    "by_mode": {
+     "floor": 382,
+     "up": 284,
+     "free": 68
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 8,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 39.5,
+   "detectable_pct": 100.0,
+   "face_pct": 52.1,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.265,
+   "travelled": 8.8,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.478,
+     "peak_acc": 3.4,
+     "jerk_p99": 54.8,
+     "travel_rad": 7.4
+    },
+    "pitch": {
+     "peak_vel": 0.658,
+     "peak_acc": 3.4,
+     "jerk_p99": 34.7,
+     "travel_rad": 9.6
+    }
+   },
+   "gaze": {
+    "floor_looks": 19,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 10,
+    "by_mode": {
+     "free": 91,
+     "floor": 427,
+     "up": 273
+    }
+   }
+  },
+  {
+   "scene": "room7_block",
+   "mode": "gaze_nolidar",
+   "seed": 9,
+   "success": false,
+   "end": "arrived",
+   "sim_s": 35.6,
+   "detectable_pct": 100.0,
+   "face_pct": 51.4,
+   "floor_miss_ticks": 0,
+   "contacts": 1,
+   "lows": 1,
+   "mean_speed": 0.254,
+   "travelled": 7.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.573,
+     "peak_acc": 3.4,
+     "jerk_p99": 51.3,
+     "travel_rad": 6.33
+    },
+    "pitch": {
+     "peak_vel": 0.657,
+     "peak_acc": 3.4,
+     "jerk_p99": 35.6,
+     "travel_rad": 8.75
+    }
+   },
+   "gaze": {
+    "floor_looks": 18,
+    "turn_looks": 0,
+    "forced": "16",
+    "stale_ticks": 18,
+    "by_mode": {
+     "floor": 398,
+     "up": 252,
+     "free": 62
+    }
+   }
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 0,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 1,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 2,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 3,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 4,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 21.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 5,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 6,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 7,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.5,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 8,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "fixed",
+   "seed": 9,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 0,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 1,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 2,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 3,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 4,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 21.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 5,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 6,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 7,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.5,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 8,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "yaw",
+   "seed": 9,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    },
+    "pitch": {
+     "peak_vel": 0.0,
+     "peak_acc": 0.0,
+     "jerk_p99": 0.0,
+     "travel_rad": 0.0
+    }
+   },
+   "look_lead_s": null
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 0,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.6,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 1,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.8,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.76
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 2,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 30.7,
+     "travel_rad": 2.75
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.57
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 3,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.8,
+     "travel_rad": 2.75
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.52
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 4,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 21.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.3,
+     "travel_rad": 2.77
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.87
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 5,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.5,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 6,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.8,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 7,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.5,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.7,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 8,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 30.8,
+     "travel_rad": 2.75
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.55
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze",
+   "seed": 9,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.5,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 0,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.6,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 1,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.8,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.76
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 2,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 30.7,
+     "travel_rad": 2.75
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.57
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 3,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.1,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.8,
+     "travel_rad": 2.75
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.52
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 4,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 21.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.3,
+     "travel_rad": 2.77
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.87
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 5,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.5,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 6,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.3,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.8,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 7,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.5,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.7,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 8,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 19.7,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 30.8,
+     "travel_rad": 2.75
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.55
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "turn_box",
+   "mode": "gaze_nolidar",
+   "seed": 9,
+   "status": "blocked",
+   "pass": true,
+   "contacts": 0,
+   "floor_miss_ticks": 0,
+   "sim_s": 20.9,
+   "head": {
+    "yaw": {
+     "peak_vel": 0.66,
+     "peak_acc": 3.4,
+     "jerk_p99": 32.5,
+     "travel_rad": 2.76
+    },
+    "pitch": {
+     "peak_vel": 0.656,
+     "peak_acc": 3.4,
+     "jerk_p99": 33.0,
+     "travel_rad": 3.79
+    }
+   },
+   "look_lead_s": 2.6
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 0,
+   "dist": 2.46,
+   "bearing": -0.16,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 1,
+   "dist": 2.27,
+   "bearing": 0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 2,
+   "dist": 1.89,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 3,
+   "dist": 1.63,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 4,
+   "dist": 2.91,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 5,
+   "dist": 2.71,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 6,
+   "dist": 2.31,
+   "bearing": -0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 7,
+   "dist": 2.44,
+   "bearing": 0.28,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 8,
+   "dist": 1.99,
+   "bearing": 0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 9,
+   "dist": 2.81,
+   "bearing": -0.15,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 10,
+   "dist": 2.93,
+   "bearing": -0.2,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 11,
+   "dist": 1.69,
+   "bearing": -0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 12,
+   "dist": 1.88,
+   "bearing": 0.31,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 13,
+   "dist": 2.8,
+   "bearing": 0.25,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 14,
+   "dist": 2.75,
+   "bearing": -0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 15,
+   "dist": 2.54,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 16,
+   "dist": 2.35,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 17,
+   "dist": 2.77,
+   "bearing": -0.24,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 18,
+   "dist": 2.1,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 19,
+   "dist": 2.13,
+   "bearing": 0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 20,
+   "dist": 1.92,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 21,
+   "dist": 2.67,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 22,
+   "dist": 2.05,
+   "bearing": -0.21,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 23,
+   "dist": 2.54,
+   "bearing": 0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 24,
+   "dist": 2.0,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 25,
+   "dist": 1.74,
+   "bearing": -0.35,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 26,
+   "dist": 2.24,
+   "bearing": -0.19,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 27,
+   "dist": 2.55,
+   "bearing": -0.13,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 28,
+   "dist": 2.78,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 29,
+   "dist": 1.58,
+   "bearing": 0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 30,
+   "dist": 1.85,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 31,
+   "dist": 2.85,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 32,
+   "dist": 1.74,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 33,
+   "dist": 2.17,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 34,
+   "dist": 1.51,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 35,
+   "dist": 2.01,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 36,
+   "dist": 1.77,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 37,
+   "dist": 2.56,
+   "bearing": 0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 38,
+   "dist": 2.23,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 39,
+   "dist": 2.25,
+   "bearing": 0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 40,
+   "dist": 2.59,
+   "bearing": 0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 41,
+   "dist": 2.93,
+   "bearing": 0.19,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 42,
+   "dist": 2.66,
+   "bearing": -0.04,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 43,
+   "dist": 2.48,
+   "bearing": -0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 44,
+   "dist": 1.68,
+   "bearing": -0.17,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 45,
+   "dist": 2.36,
+   "bearing": 0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 46,
+   "dist": 2.86,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 47,
+   "dist": 2.61,
+   "bearing": 0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 48,
+   "dist": 2.08,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 49,
+   "dist": 2.04,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 50,
+   "dist": 2.68,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 51,
+   "dist": 2.91,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 52,
+   "dist": 2.42,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 53,
+   "dist": 1.52,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 54,
+   "dist": 1.83,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 55,
+   "dist": 2.75,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 56,
+   "dist": 2.59,
+   "bearing": -0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 57,
+   "dist": 2.53,
+   "bearing": -0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 58,
+   "dist": 1.96,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "fixed",
+   "seed": 59,
+   "dist": 2.38,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 0,
+   "dist": 2.46,
+   "bearing": -0.16,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 1,
+   "dist": 2.27,
+   "bearing": 0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 2,
+   "dist": 1.89,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 3,
+   "dist": 1.63,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 4,
+   "dist": 2.91,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 5,
+   "dist": 2.71,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 6,
+   "dist": 2.31,
+   "bearing": -0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 7,
+   "dist": 2.44,
+   "bearing": 0.28,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 8,
+   "dist": 1.99,
+   "bearing": 0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 9,
+   "dist": 2.81,
+   "bearing": -0.15,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 10,
+   "dist": 2.93,
+   "bearing": -0.2,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 11,
+   "dist": 1.69,
+   "bearing": -0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 12,
+   "dist": 1.88,
+   "bearing": 0.31,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 13,
+   "dist": 2.8,
+   "bearing": 0.25,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 14,
+   "dist": 2.75,
+   "bearing": -0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 15,
+   "dist": 2.54,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 16,
+   "dist": 2.35,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 17,
+   "dist": 2.77,
+   "bearing": -0.24,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 18,
+   "dist": 2.1,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 19,
+   "dist": 2.13,
+   "bearing": 0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 20,
+   "dist": 1.92,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 21,
+   "dist": 2.67,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 22,
+   "dist": 2.05,
+   "bearing": -0.21,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 23,
+   "dist": 2.54,
+   "bearing": 0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 24,
+   "dist": 2.0,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 25,
+   "dist": 1.74,
+   "bearing": -0.35,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 26,
+   "dist": 2.24,
+   "bearing": -0.19,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 27,
+   "dist": 2.55,
+   "bearing": -0.13,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 28,
+   "dist": 2.78,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 29,
+   "dist": 1.58,
+   "bearing": 0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 30,
+   "dist": 1.85,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 31,
+   "dist": 2.85,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 32,
+   "dist": 1.74,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 33,
+   "dist": 2.17,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 34,
+   "dist": 1.51,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 35,
+   "dist": 2.01,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 36,
+   "dist": 1.77,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 37,
+   "dist": 2.56,
+   "bearing": 0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 38,
+   "dist": 2.23,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 39,
+   "dist": 2.25,
+   "bearing": 0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 40,
+   "dist": 2.59,
+   "bearing": 0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 41,
+   "dist": 2.93,
+   "bearing": 0.19,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 42,
+   "dist": 2.66,
+   "bearing": -0.04,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 43,
+   "dist": 2.48,
+   "bearing": -0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 44,
+   "dist": 1.68,
+   "bearing": -0.17,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 45,
+   "dist": 2.36,
+   "bearing": 0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 46,
+   "dist": 2.86,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 47,
+   "dist": 2.61,
+   "bearing": 0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 48,
+   "dist": 2.08,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 49,
+   "dist": 2.04,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 50,
+   "dist": 2.68,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 51,
+   "dist": 2.91,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": false
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 52,
+   "dist": 2.42,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 53,
+   "dist": 1.52,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 54,
+   "dist": 1.83,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 55,
+   "dist": 2.75,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 56,
+   "dist": 2.59,
+   "bearing": -0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 57,
+   "dist": 2.53,
+   "bearing": -0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 58,
+   "dist": 1.96,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "yaw",
+   "seed": 59,
+   "dist": 2.38,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 0,
+   "dist": 2.46,
+   "bearing": -0.16,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 1,
+   "dist": 2.27,
+   "bearing": 0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 2,
+   "dist": 1.89,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 3,
+   "dist": 1.63,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 4,
+   "dist": 2.91,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 5,
+   "dist": 2.71,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 6,
+   "dist": 2.31,
+   "bearing": -0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 7,
+   "dist": 2.44,
+   "bearing": 0.28,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 8,
+   "dist": 1.99,
+   "bearing": 0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 9,
+   "dist": 2.81,
+   "bearing": -0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 10,
+   "dist": 2.93,
+   "bearing": -0.2,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 11,
+   "dist": 1.69,
+   "bearing": -0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 12,
+   "dist": 1.88,
+   "bearing": 0.31,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 13,
+   "dist": 2.8,
+   "bearing": 0.25,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 14,
+   "dist": 2.75,
+   "bearing": -0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 15,
+   "dist": 2.54,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 16,
+   "dist": 2.35,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 17,
+   "dist": 2.77,
+   "bearing": -0.24,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 18,
+   "dist": 2.1,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 19,
+   "dist": 2.13,
+   "bearing": 0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 20,
+   "dist": 1.92,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 21,
+   "dist": 2.67,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 22,
+   "dist": 2.05,
+   "bearing": -0.21,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 23,
+   "dist": 2.54,
+   "bearing": 0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 24,
+   "dist": 2.0,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 25,
+   "dist": 1.74,
+   "bearing": -0.35,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 26,
+   "dist": 2.24,
+   "bearing": -0.19,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 27,
+   "dist": 2.55,
+   "bearing": -0.13,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 28,
+   "dist": 2.78,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 29,
+   "dist": 1.58,
+   "bearing": 0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 30,
+   "dist": 1.85,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 31,
+   "dist": 2.85,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 32,
+   "dist": 1.74,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 33,
+   "dist": 2.17,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 34,
+   "dist": 1.51,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 35,
+   "dist": 2.01,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 36,
+   "dist": 1.77,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 37,
+   "dist": 2.56,
+   "bearing": 0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 38,
+   "dist": 2.23,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 39,
+   "dist": 2.25,
+   "bearing": 0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 40,
+   "dist": 2.59,
+   "bearing": 0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 41,
+   "dist": 2.93,
+   "bearing": 0.19,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 42,
+   "dist": 2.66,
+   "bearing": -0.04,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 43,
+   "dist": 2.48,
+   "bearing": -0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 44,
+   "dist": 1.68,
+   "bearing": -0.17,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 45,
+   "dist": 2.36,
+   "bearing": 0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 46,
+   "dist": 2.86,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 47,
+   "dist": 2.61,
+   "bearing": 0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 48,
+   "dist": 2.08,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 49,
+   "dist": 2.04,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 50,
+   "dist": 2.68,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 51,
+   "dist": 2.91,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 52,
+   "dist": 2.42,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 53,
+   "dist": 1.52,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 54,
+   "dist": 1.83,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 55,
+   "dist": 2.75,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 56,
+   "dist": 2.59,
+   "bearing": -0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 57,
+   "dist": 2.53,
+   "bearing": -0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 58,
+   "dist": 1.96,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze",
+   "seed": 59,
+   "dist": 2.38,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 0,
+   "dist": 2.46,
+   "bearing": -0.16,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 1,
+   "dist": 2.27,
+   "bearing": 0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 2,
+   "dist": 1.89,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 3,
+   "dist": 1.63,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 4,
+   "dist": 2.91,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 5,
+   "dist": 2.71,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 6,
+   "dist": 2.31,
+   "bearing": -0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 7,
+   "dist": 2.44,
+   "bearing": 0.28,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 8,
+   "dist": 1.99,
+   "bearing": 0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 9,
+   "dist": 2.81,
+   "bearing": -0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 10,
+   "dist": 2.93,
+   "bearing": -0.2,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 11,
+   "dist": 1.69,
+   "bearing": -0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 12,
+   "dist": 1.88,
+   "bearing": 0.31,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 13,
+   "dist": 2.8,
+   "bearing": 0.25,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 14,
+   "dist": 2.75,
+   "bearing": -0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 15,
+   "dist": 2.54,
+   "bearing": 0.22,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 16,
+   "dist": 2.35,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 17,
+   "dist": 2.77,
+   "bearing": -0.24,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 18,
+   "dist": 2.1,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 19,
+   "dist": 2.13,
+   "bearing": 0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 20,
+   "dist": 1.92,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 21,
+   "dist": 2.67,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 22,
+   "dist": 2.05,
+   "bearing": -0.21,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 23,
+   "dist": 2.54,
+   "bearing": 0.1,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 24,
+   "dist": 2.0,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 25,
+   "dist": 1.74,
+   "bearing": -0.35,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 26,
+   "dist": 2.24,
+   "bearing": -0.19,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 27,
+   "dist": 2.55,
+   "bearing": -0.13,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 28,
+   "dist": 2.78,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 29,
+   "dist": 1.58,
+   "bearing": 0.0,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 30,
+   "dist": 1.85,
+   "bearing": -0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 31,
+   "dist": 2.85,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 32,
+   "dist": 1.74,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 33,
+   "dist": 2.17,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 34,
+   "dist": 1.51,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 35,
+   "dist": 2.01,
+   "bearing": -0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 36,
+   "dist": 1.77,
+   "bearing": -0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 37,
+   "dist": 2.56,
+   "bearing": 0.11,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 38,
+   "dist": 2.23,
+   "bearing": -0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 39,
+   "dist": 2.25,
+   "bearing": 0.03,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 40,
+   "dist": 2.59,
+   "bearing": 0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 41,
+   "dist": 2.93,
+   "bearing": 0.19,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 42,
+   "dist": 2.66,
+   "bearing": -0.04,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 43,
+   "dist": 2.48,
+   "bearing": -0.32,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 44,
+   "dist": 1.68,
+   "bearing": -0.17,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 45,
+   "dist": 2.36,
+   "bearing": 0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 46,
+   "dist": 2.86,
+   "bearing": -0.3,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 47,
+   "dist": 2.61,
+   "bearing": 0.18,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 48,
+   "dist": 2.08,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 49,
+   "dist": 2.04,
+   "bearing": 0.07,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 50,
+   "dist": 2.68,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 51,
+   "dist": 2.91,
+   "bearing": -0.14,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 52,
+   "dist": 2.42,
+   "bearing": 0.05,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 53,
+   "dist": 1.52,
+   "bearing": 0.15,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 54,
+   "dist": 1.83,
+   "bearing": 0.01,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 55,
+   "dist": 2.75,
+   "bearing": 0.26,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 56,
+   "dist": 2.59,
+   "bearing": -0.34,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 57,
+   "dist": 2.53,
+   "bearing": -0.02,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 58,
+   "dist": 1.96,
+   "bearing": 0.27,
+   "upright": true,
+   "crouched": true
+  },
+  {
+   "scene": "enrol",
+   "mode": "gaze_nolidar",
+   "seed": 59,
+   "dist": 2.38,
+   "bearing": 0.23,
+   "upright": true,
+   "crouched": true
+  }
+ ],
+ "wall_s": 45.6
+}

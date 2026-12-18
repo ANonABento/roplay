@@ -1,0 +1,347 @@
+"""nav-gaze (user 12-17 at robot 1: the head looks for the person, checks the ground, looks for the person...): the
+scheduler's motion limits, the floor's freshness and the speed it allows, the look into a turn, the person framing,
+LiDAR-alone tracking through a floor look, the enrol retries, the floor watch's "seen" replace rule, the robot head
+loop on fakes, and the twin's bars on one seed."""
+
+from __future__ import annotations
+
+import math
+
+import numpy as np
+import pytest
+
+from roplay.runtime.navigation import nav_gaze as ng
+from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, FloorWatch
+from roplay.runtime.navigation.watch import FOOTPRINT, stopping_distance
+
+
+# --- the head's motion ------------------------------------------------------------------------------------------------
+def _run_axis(targets, steps=120, dt=0.05):
+    h = ng.HeadMotion(0.0, DRIVE_HEAD_PITCH)
+    ys, ps = [], []
+    for k in range(steps):
+        y, p = targets(k * dt)
+        a, b = h.step(y, p, dt)
+        ys.append(a)
+        ps.append(b)
+    return h, np.array(ys), np.array(ps)
+
+
+@pytest.mark.parametrize("target", [(0.6, -0.1), (-1.0, 0.1), (0.05, DRIVE_HEAD_PITCH)])
+def test_the_head_lands_on_a_target_within_the_makers_speed_and_acceleration(target):
+    dt = 0.05
+    h, ys, ps = _run_axis(lambda t: target, dt=dt)
+    assert ys[-1] == pytest.approx(target[0], abs=1e-6) and ps[-1] == pytest.approx(target[1], abs=1e-6)
+    for q, goal in ((ys, target[0]), (ps, target[1])):
+        start = 0.0 if q is ys else DRIVE_HEAD_PITCH
+        v = np.diff(np.r_[start, q]) / dt
+        assert np.abs(v).max() <= ng.HEAD_VEL + 1e-6
+        assert np.abs(np.diff(np.r_[0.0, v]) / dt).max() <= ng.HEAD_ACC + 1e-6
+        lo, hi = sorted((start, goal))
+        assert q.min() >= lo - 0.01 and q.max() <= hi + 0.01  # no overshoot
+
+
+def test_tracking_a_moving_target_stays_inside_the_limits():
+    dt = 0.05
+    _, ys, ps = _run_axis(lambda t: (0.8 * math.sin(1.3 * t), 0.15 + 0.2 * math.sin(0.9 * t)), steps=300, dt=dt)
+    for q in (ys, ps):
+        v = np.diff(q) / dt
+        assert np.abs(v).max() <= ng.HEAD_VEL + 1e-6
+        assert np.abs(np.diff(v) / dt).max() <= ng.HEAD_ACC + 1e-6
+
+
+# --- framing a person ---------------------------------------------------------------------------------------------------
+@pytest.mark.parametrize("d", [1.2, 1.5, 2.0, 3.0, 4.0])
+def test_the_person_pitch_frames_their_feet_and_their_head_further_out(d):
+    p = ng.person_pitch(d)
+    base = (0.0, 0.0, 0.0)
+    assert ng.in_view(base, 0.0, p, (d, 0.0, 0.15))  # the body from near the floor (people_seen's cut-off rule)
+    assert ng.in_view(base, 0.0, p, (d, 0.0, 0.75))
+    if d >= 1.5:
+        assert ng.in_view(base, 0.0, p, (d, 0.0, 1.7))  # and their face
+    assert ng.PITCH_UP <= p < DRIVE_HEAD_PITCH
+
+
+def test_the_drive_pitch_sees_the_floor_from_the_blind_edge():
+    assert ng.floor_near(DRIVE_HEAD_PITCH) < ng.BLIND < ng.floor_near(ng.person_pitch(2.0))
+
+
+# --- the floor's freshness ----------------------------------------------------------------------------------------------
+def test_a_floor_look_makes_the_corridor_fresh_and_the_speed_full_then_it_ages():
+    ff = ng.FloorFresh()
+    pose = (0.0, 0.0, 0.0)
+    assert ff.corridor(0.0, pose) == 0.0 and ng.cap_for(0.0, 0.3) == ng.STALE_V  # nothing seen: slow, not stopped
+    ff.mark_view(0.0, pose, 0.0, DRIVE_HEAD_PITCH)
+    reach = ff.corridor(0.1, pose)
+    assert reach >= 1.5 and ng.cap_for(reach, 0.3) == 0.3
+    # driven on 0.6 m without another look: the corridor shrinks by as much
+    assert ff.corridor(2.0, (0.6, 0.0, 0.0)) == pytest.approx(reach - 0.6, abs=0.06)
+    # older than FRESH_S: stale again
+    assert ff.corridor(ng.FRESH_S + 0.5, pose) == 0.0
+
+
+def test_the_cap_keeps_the_stopping_zone_inside_the_fresh_corridor():
+    for reach in np.arange(0.6, 1.7, 0.05):
+        v = ng.cap_for(float(reach), 0.3)
+        if v > ng.STALE_V:
+            assert FOOTPRINT[0] + stopping_distance(v) + v * ng.FRAME_LAG <= reach + 1e-9
+
+
+def test_looking_up_at_a_person_leaves_the_near_floor_unseen():
+    ff = ng.FloorFresh()
+    ff.mark_view(0.0, (0.0, 0.0, 0.0), 0.0, ng.person_pitch(2.0))
+    assert ff.corridor(0.1, (0.0, 0.0, 0.0)) == 0.0  # the rows from the blind edge were never in that view
+
+
+def test_the_corridor_follows_the_arc_of_a_turn():
+    ff = ng.FloorFresh()
+    ff.mark_view(0.0, (0.0, 0.0, 0.0), 0.0, DRIVE_HEAD_PITCH)  # the floor straight ahead only
+    straight = ff.corridor(0.1, (0.0, 0.0, 0.0), 0.0)
+    turning = ff.corridor(0.1, (0.0, 0.0, 0.0), 1.5)  # a tight left arc leaves the straight strip
+    assert turning < straight
+
+
+# --- the schedule -------------------------------------------------------------------------------------------------------
+def _drive(sched, secs, v=0.3, person=None, ahead=None, dt=0.05, pose=(0.0, 0.0, 0.0), w=0.0):
+    x, y, th = pose
+    t, modes, caps = 0.0, [], []
+    for _ in range(int(secs / dt)):
+        sched.floor.mark_view(t, (x, y, th), sched.head.yaw.p, sched.head.pitch.p)
+        cap = sched.speed_cap(t, (x, y, th), 0.3)
+        vv = min(v, cap)
+        caps.append(cap)
+        p = person(t) if callable(person) else person
+        a = ahead(t, (x, y, th)) if callable(ahead) else ahead
+        out = sched.step(t, dt, ng.GazeIn((x, y, th), vv, v_want=v, w=w, person=p, ahead=a, vmax=0.3))
+        modes.append(out.mode)
+        x, y, th = x + vv * math.cos(th) * dt, y + vv * math.sin(th) * dt, th + w * dt
+        t += dt
+    return modes, caps, (x, y, th)
+
+
+def test_driving_after_a_person_the_head_alternates_up_and_floor_and_the_speed_never_drops():
+    s = ng.GazeScheduler()
+    modes, caps, end = _drive(s, 20.0, person=lambda t: (1.6 + 0.3 * t, 0.0))
+    assert ng.UP in modes and ng.FLOOR in modes
+    assert modes.count(ng.UP) > 0.4 * len(modes)  # mostly looking at the person
+    assert min(caps[20:]) >= 0.3  # the floor looks came in time: the cap never had to slow the base
+    assert s.stats.floor_looks >= 4
+
+
+def test_a_stale_floor_slows_the_base_until_the_look_lands():
+    s = ng.GazeScheduler(pitch=ng.PITCH_UP)  # starting with the head up: nothing on the floor seen yet
+    modes, caps, _ = _drive(s, 3.0)
+    assert caps[0] == ng.STALE_V and modes[0] == ng.FLOOR  # slow at once, and the head goes down first
+    assert max(caps) == 0.3  # back to full speed once it saw the floor
+
+
+def test_standing_still_the_head_is_free_on_the_person():
+    s = ng.GazeScheduler(pitch=ng.PITCH_UP)
+    out = None
+    for k in range(60):
+        out = s.step(k * 0.05, 0.05, ng.GazeIn((0.0, 0.0, 0.0), 0.0, person=(2.0, 0.5)))
+    assert out.mode == ng.FREE and s.stats.floor_looks == 0
+    assert out.yaw == pytest.approx(math.atan2(0.5, 2.0), abs=0.02)
+
+
+def test_the_head_looks_into_a_turn_before_the_base_turns():
+    path = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)]
+    s = ng.GazeScheduler()
+
+    def ahead(t, pose):
+        return ng.path_bearing(path, pose, 1.0)
+    yaws, xs = [], []
+    x, t = 0.0, 0.0
+    while x < 1.9:
+        s.floor.mark_view(t, (x, 0.0, 0.0), s.head.yaw.p, s.head.pitch.p)
+        out = s.step(t, 0.05, ng.GazeIn((x, 0.0, 0.0), 0.3, v_want=0.3, ahead=ahead(t, (x, 0.0, 0.0)), vmax=0.3))
+        yaws.append(out.yaw)
+        xs.append(x)
+        x += 0.3 * 0.05
+        t += 0.05
+    assert max(yaws) > 0.4  # turned left toward the corner while still driving straight at it
+    first = next(i for i, y in enumerate(yaws) if y > 0.3)
+    assert xs[first] < 1.6
+
+
+def test_path_bearing_walks_from_the_nearest_point_on_the_path():
+    path = [(0.0, 0.0), (2.0, 0.0), (2.0, 2.0)]
+    assert ng.path_bearing(path, (0.5, 0.0, 0.0), 1.0) == pytest.approx(0.0, abs=1e-6)
+    assert ng.path_bearing(path, (1.8, 0.0, 0.0), 1.0) > 0.8  # round the corner
+    assert ng.path_bearing(path, (0.5, 0.0, 0.0), 1.0) is not None
+
+
+# --- tracking through a floor look -------------------------------------------------------------------------------------
+def test_the_lidar_alone_keeps_the_person_through_a_floor_look_only_when_asked():
+    from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S, PersonTracker
+
+    for alone, want in ((0.0, False), (LIDAR_ALONE_S, True)):
+        tr = PersonTracker(lidar_alone_s=alone)
+        tr.start(0.0, [(2.0, 0.0)], (1.5, 0.0))
+        tr.update(0.1, (0.0, 0.0, 0.0), [(2.0, 0.0)], [(2.0, 0.0, 30)])
+        out = tr.update(0.5, (0.0, 0.0, 0.0), [], [(2.02, 0.01, 30)])  # the head looks down: the LiDAR torso alone
+        assert out.seen is want
+        if want:
+            assert out.source == "lidar"
+    tr = PersonTracker(lidar_alone_s=LIDAR_ALONE_S)
+    tr.start(0.0, [(2.0, 0.0)], (1.5, 0.0))
+    out = tr.update(LIDAR_ALONE_S + 0.5, (0.0, 0.0, 0.0), [], [(2.0, 0.0, 30)])
+    assert not out.seen  # too long without the head: the LiDAR alone isn't trusted
+
+
+def test_follow_enrol_tries_a_few_frames_and_looks_up_first():
+    from roplay.runtime.navigation.real_nav import TrackerSource
+
+    calls = {"n": 0, "look": 0}
+
+    def detect(pose):
+        calls["n"] += 1
+        return ([] if calls["n"] < 3 else [(2.0, 0.0)]), []
+    src = TrackerSource(detect, sleep=lambda s: None)
+    src.before_enrol = lambda: calls.__setitem__("look", calls["look"] + 1)
+    assert src.start(0.0, (0.0, 0.0, 0.0)) and src.enrol_tries == 3 and calls["look"] == 1
+    src = TrackerSource(lambda pose: ([], []), sleep=lambda s: None)
+    assert not src.start(0.0, (0.0, 0.0, 0.0)) and src.enrol_tries == TrackerSource.ENROL_TRIES
+
+
+# --- the floor watch's memory with the head turned ----------------------------------------------------------------------
+def _frame_floor(x0, x1, y0, y1, step=0.02):
+    xs, ys = np.meshgrid(np.arange(x0, x1, step), np.arange(y0, y1, step))
+    return np.c_[xs.ravel(), ys.ravel(), np.zeros(xs.size)]
+
+
+def _box_pts(x, y, h=0.15, half=0.08, step=0.02):
+    ys, zs = np.meshgrid(np.arange(y - half, y + half, step), np.arange(0.06, h, step))
+    return np.c_[np.full(ys.size, x), ys.ravel(), zs.ravel()]
+
+
+@pytest.mark.parametrize("seen_rule", [False, True])
+def test_a_frame_looking_aside_forgets_a_box_only_under_the_old_rule(seen_rule):
+    now = {"t": 0.0}
+    frames = {"f": (0.0, np.vstack([_frame_floor(0.6, 1.6, -0.6, 0.6), _box_pts(1.2, -0.4)]))}
+    fw = FloorWatch(lambda: frames["f"], odom=lambda: (0.0, 0.0, 0.0), clock=lambda: now["t"])
+    fw.replace_seen = seen_rule
+    assert len(fw.obstacles()) > 0
+    # the head turned left and up: the floor straight ahead is seen from 1.0 m, the right side (the box) not at all
+    now["t"] = 0.2
+    frames["f"] = (0.2, _frame_floor(1.0, 1.6, 0.0, 0.6))
+    kept = fw.obstacles()
+    assert (len(kept) > 0) is seen_rule
+
+
+def test_the_seen_rule_still_forgets_a_box_that_was_taken_away():
+    now = {"t": 0.0}
+    frames = {"f": (0.0, np.vstack([_frame_floor(0.6, 1.6, -0.6, 0.6), _box_pts(1.2, -0.4)]))}
+    fw = FloorWatch(lambda: frames["f"], odom=lambda: (0.0, 0.0, 0.0), clock=lambda: now["t"])
+    fw.replace_seen = True
+    assert len(fw.obstacles()) > 0
+    now["t"] = 0.2
+    frames["f"] = (0.2, _frame_floor(0.6, 1.6, -0.6, 0.6))  # the same view, no box now
+    assert len(fw.obstacles()) == 0
+
+
+# --- on the robot (fakes) -----------------------------------------------------------------------------------------------
+class _Gate:
+    def __init__(self):
+        self.closed, self.busy, self.moving, self.still = None, None, 0, 0
+
+    def check(self):
+        if self.closed:
+            raise RuntimeError(self.closed)
+
+    def require_deadman(self):
+        pass
+
+    def head_busy(self):
+        return self.busy
+
+    def head_moving(self, who, until):
+        self.moving += 1
+
+    def head_still(self):
+        self.still += 1
+
+
+class _Driver:
+    def __init__(self):
+        from roplay.runtime.navigation.base_limits import Limits
+
+        self.mode, self.v_now, self.lim, self.person, self.guard = "smart", 0.3, Limits.ceiling(), None, None
+        self.on_close, self.speed_cap, self.gaze, self.job_kind, self.path_now = [], None, None, None, None
+        self.pose = [0.0, 0.0, 0.0]
+        self.clock = lambda: self.t
+        self.t = 0.0
+
+    def _follow_pose(self):
+        return tuple(self.pose)
+
+
+def test_the_robot_head_moves_yaw_and_pitch_and_yields_to_the_gate():
+    d, gate, io = _Driver(), _Gate(), ng.FakeHeadIO(pitch=ng.PITCH_UP)
+    gh = ng.GazeHead(d, io.send, io.read, gate, clock=d.clock)
+    for k in range(40):
+        d.t = k * 0.05
+        d.pose[0] += 0.3 * 0.05
+        gh.tick()
+    assert gh.sent == 40 and gate.moving == 40
+    assert io.q[2] > ng.PITCH_UP + 0.1  # it went down for the floor (nothing seen: the cap was STALE_V meanwhile)
+    gate.closed = "pause"
+    gh.tick()
+    assert gh.sent == 40 and any("pause" in k for k in gh.skipped)
+    gate.closed, gate.busy = None, "capture_view.py pid 1"
+    gh.tick()
+    assert gh.sent == 40
+    gh._end()
+    assert gate.still == 1
+
+
+def test_attach_is_off_by_default_and_wires_the_cap_only_with_a_floor_watch(monkeypatch):
+    d = _Driver()
+    io = ng.FakeHeadIO()
+    monkeypatch.delenv(ng.FLAG_ENV, raising=False)
+    assert ng.attach(d, io.send, io.read, _Gate()) is None and d.speed_cap is None
+    monkeypatch.setenv(ng.FLAG_ENV, "1")
+    gh = ng.attach(d, io.send, io.read, _Gate(), say_log=lambda s: None)
+    try:
+        assert gh is not None and d.gaze is gh and d.speed_cap is None  # no floor watch: nothing to keep fresh
+    finally:
+        gh.close()
+    d2 = _Driver()
+    d2.guard = type("G", (), {"floor": FloorWatch(lambda: None), "last_floor": None, "last_distance": None})()
+    gh2 = ng.attach(d2, io.send, io.read, _Gate(), say_log=lambda s: None)
+    try:
+        assert d2.speed_cap is not None and d2.guard.floor.replace_seen
+    finally:
+        gh2.close()
+
+
+def test_the_driver_cap_hook_only_lowers_forward_speed():
+    from roplay.runtime.navigation.real_nav import RealNavDriver
+
+    d = RealNavDriver.__new__(RealNavDriver)
+    d.speed_cap = None
+    assert d._cap(0.3) == 0.3
+    d.speed_cap = lambda vx: 0.1
+    assert d._cap(0.3) == 0.1 and d._cap(0.05) == 0.05 and d._cap(-0.2) == -0.2
+
+
+def test_the_g0_cycle_runs_on_a_fake_head_inside_the_limits():
+    io, gate = ng.FakeHeadIO(), _Gate()
+    holds = []
+    rec = ng.head_cycle(io.send, io.read, gate, cycles=1, sleep=lambda s: None,
+                        on_hold=lambda n, y, p: holds.append(n))
+    assert rec["ok"] and rec["peak_vel"] <= ng.HEAD_VEL + 1e-6 and rec["peak_acc"] <= ng.HEAD_ACC + 1e-6
+    assert holds[:2] == ["person", "floor"] and gate.still == 1
+
+
+# --- the twin's bars, one seed ------------------------------------------------------------------------------------------
+def test_the_twin_follow_keeps_the_person_and_misses_no_low_box():
+    from roplay.runtime.navigation import nav_gaze_twin as T
+
+    g = T.run_follow("gaze", 0)
+    f = T.run_follow("fixed", 0)
+    assert g["success"] and g["detectable_pct"] >= 90.0 and g["floor_miss_ticks"] == 0
+    assert g["face_pct"] > f["face_pct"] + 20.0
+    assert g["mean_speed"] >= 0.9 * f["mean_speed"]
+    tb = T.run_turn("gaze", 0)
+    assert tb["pass"] and tb["floor_miss_ticks"] == 0 and tb["look_lead_s"] is not None and tb["look_lead_s"] > 0.5
