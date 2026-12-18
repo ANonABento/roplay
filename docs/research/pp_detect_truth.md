@@ -1,4 +1,141 @@
-# Ping pong ball detection against ground truth (12-18, pp10-detect)
+# Ping pong ball detection against ground truth (12-18, pp10-detect + pp-detect2)
+
+Two passes. **Second pass (pp-detect2, branch `pp-detect2`)** first: a better truth, a held-out split by run, and the
+opt-in tracker changes that passed the scorecard gate. The first pass (pp10-detect) follows unchanged below it.
+
+## Second pass (pp-detect2, 12-18 PM)
+
+### TL;DR: held-out runs (150301, 153004, 153525: whole runs, never trained or tuned on), truth pass 2
+
+| row | before: 12-17 tracker | after: `ROPLAY_BALL_DETECT2=1` | |
+|---|---|---|---|
+| recall, truth-visible frames (conf >= 0.5, n 564) | 73.4 % | **75.4 %** | + |
+| ... ball moving >= 0.8 m/s (n 430) | 78.6 % | **81.2 %** | + |
+| ... 0-1.5 / 1.5-2.5 / 2.5-3.5 / > 3.5 m | 92.8 / 60.1 / 47.6 / 81.1 % | 92.4 / 65.5 / 48.6 / 84.9 % | 1 frame less near (noise) |
+| ... speed < 2 / 2-5 / > 5 m/s | 64.8 / 91.5 / 85.7 % | 66.9 / 93.2 / 85.7 % | + |
+| ... background table / room / person (n 2) | 90.3 / 63.5 / 100 % | 90.3 / 66.6 / 100 % | + |
+| precision, SAM-checked (every sighting checked) | 92.1 % (1494) | **96.1 %** (1559) | + |
+| ... at SAM >= 0.4 | 83.3 % | 85.8 % | + |
+| sightings with no ball at all (SAM < 0.2) | 118 | **61** | halved |
+| 3D error p50 / p90, frames each matched | 7.5 / 56.5 cm | 7.8 / 59.8 cm | more far frames matched |
+| ... on the 401 frames BOTH matched | 7.3 / 56.6 cm | 7.3 / 55.8 cm | same fixes |
+| flights toward the robot: tracked / found share mean / p50 | 9 of 12 / 0.85 / 0.95 | 9 of 12 / 0.85 / 0.87 | p50 of 12 flights: noisy |
+| tracker ms p50 / p90, Mac CPU, interleaved pair by pair (150301 / 153004) | 22.0 / 30.7, 17.8 / 24.0 | 26.4 / 36.7, 21.2 / 29.9 | **+3.4-4.4 / +6 ms** |
+
+Training runs (145954, 151328, 154420; the verifier was trained there, so not an honest number, for scale only):
+recall 69.8 -> 72.5 %, moving 78.0 -> 82.2 %, precision (SAM) 88.1 -> 95.1 %.
+
+So: precision moved most (92 -> 96 %, half the false sightings gone); recall +2 points (+2.6 for moving balls), most of
+it at 1.5-2.5 m and > 3.5 m. Every row is better or level except **latency: +3.4-4.4 ms p50, +6 ms p90 on the Mac CPU**
+-- by the merge-gate rule that is a row that got worse, so it is the user's call (it stays opt-in). 99 % is still far.
+What is left is mostly not detection (see "What is still failing").
+
+### Step 1: truth pass 2 (`scripts/pp_truth_samtrack.py`, `pp_truth_label.py trackjobs / fit2 / label2`)
+
+- **SAM tracker**: every plausible first-pass piece seeds 4 fronts (each view, forward and backward); SAM3 follows the
+  ball frame by frame in native-pixel crops around an image-space constant-acceleration prediction (gate 28 px + 0.6 x
+  speed + 18 px per missed frame; stops after 3 misses, when it leaves the image, or stands still for 8 frames). 620
+  fronts, 4495 new SAM balls (stops: lost 403, still 108, left the image 106). Backward fronts run to the paddle / the
+  toss; forward ones through bounces and hits, where the colour tracks broke.
+- **fit2**: each piece's colour blobs + its fronts' SAM balls; pieces whose observations coincide merged into one flight;
+  split at image-velocity reversals; every piece refitted (same ballistic model, exposure offset and outlier rule).
+- **label2**: every SAM ball any crop or the tracker saw in that frame counts as evidence (no crop at the live tracker's
+  pixels: the truth stays independent of it); a frame where SAM is sure (>= 0.5) of the ball on the piece's pixel is a
+  sure frame whatever the piece's rms (longer pieces carry SAM's centres of blurred balls).
+- Result, all six runs: truth-visible frames 1472 -> 1730, the scorecard's set (conf >= 0.5) **666 -> 1353**; plausible
+  pieces 155 -> 181 covering 1520 -> 1956 frames; piece length p50 / p90 / max 9 / 15 / 22 -> 10 / 18 / 30 frames.
+  Held-out: 213 -> 564 truth frames, flights toward the robot 4 -> 12.
+- The first pass's 144 `occluded` frames: 37 are now visible (the fit had run past a bounce / hit), 52 still occluded,
+  55 no longer on any piece. The live tracker still sees the ball on 61 of the held-out set's 90 `occluded` frames: that
+  label stays the truth's weakest.
+- Checks: the ball on the table reads z = 1.4 cm (true 2.0, n 193); the fit's 3D vs SAM's own centres triangulated
+  (single-frame, noisy itself) p50 3.9 / 8.5 / 12.9 / 54 cm at 0-1.5 / 1.5-2.5 / 2.5-3.5 / > 3.5 m. Weak spot: slow
+  pieces of a ball rolling on the floor beside the robot are fitted as flights (gravity, no floor): their depth can be
+  off by ~0.4 m (e.g. 153004 #249 reads z -0.34, it is on the floor). They are not in play; they are in the recall set.
+- **12-17 recordings: none usable.** `data/robot/pp_1217` holds only `stereo_calib.json`; every `*watchrec*` (pp_1215's
+  two 12-17 runs and all of `nav_1217/ping_pong`) carries head depth + LiDAR, no stereo pair (`20261216_154027_sensors`
+  is an empty run). Nothing to add until a 12-17-style session is recorded with `sensors`.
+- **Held-out split** (`pp_detect_score.HOLDOUT`): 150301 + 153004 (+ 153525, the no-play run: precision only), 31 %
+  of the frames, 42 % of the truth frames; `--split heldout|train|all`. The verifier's data refuses held-out runs.
+- SAM ran on the Mac (MPS, ~2.1 s per 9-crop call, ~1.2 h): the Spark link moved 0.5-2.5 MB/s, so the 3.4 GB SAM3
+  weights would have taken hours (copy stopped, partial copy removed). The Spark trained the verifier.
+
+### Step 2: the learned candidate check (`roplay/rally/ball_verify.py`, `scripts/pp_verify_data.py`, `pp_verify_train.py`)
+
+Why this shape (measured first, a gate-by-gate replay of the base tracker on truth 1): 133 of the 179 misses had the
+strict colour blob in both views (the tracker's rules dropped them, not the eye), and the far ball is desaturated (hue
+~0.3, saturation ~0.25 at 3-4 m: 0-9 strict pixels even at full resolution, 7-30 looser-rule pixels at 1/2 scale). So:
+the looser rule finds, a small CNN decides.
+
+- Data: every whole-frame colour candidate of the training runs, labelled by SAM / the truth only (ball: on a truth ball
+  or a SAM ball >= 0.5 -- in play or not; not-ball: inside a window SAM looked at, nothing there): 23.9 k patches, 2857
+  balls. (Data v1 also took small blobs in 1/2-scale whole-frame SAM samples as not-ball -- SAM misses far balls there;
+  v2 doesn't.) Hard negatives come as they are: orange chairs, the counter edge, faces, arms, the paddle, the logo.
+- Net: 24 x 24 patch at the decode scale + the same window of the frame before (9 channels: current, previous,
+  difference), 4 conv blocks, ~1.3 M MAC; NumPy inference (BatchNorm folded; no torch needed on the Mac or the Thor's CPU
+  path), ~0.35 ms + 0.23 ms per patch. Trained on the Spark (GB10, 40 epochs, ~15 s); on the validation training run
+  (151328): balls kept 98.3 %, not-balls dropped 98.8 %. On the held-out truth balls it scores every one of the 546 looser-rule
+  candidates on a truth ball >= 0.5 (53 of them beyond 3.5 m); 18 truth balls have no looser-rule blob at all.
+- In the tracker (`detect2` keys, `DETECT2_ON`): `verifier` on the whole-frame search's strict candidates;
+  `loose_search`: plus up to 6 looser-rule blobs whose green level changed >= 10 since the frame before (colour-and-
+  motion; the looser rule alone marks ~100 blobs a frame here, and a first version that searched them all lost the far
+  ball among them: recall 62 %, precision 99 %); `verify_window`: the tracked window's candidates too (once a track had
+  started, its window took orange chairs, the paddle and arms). With a verifier the CPU path runs (the GPU pass keeps no
+  decoded frame).
+
+### Steps 3-5: tried, did not pass the gate (opt-in keys, off)
+
+| step | what | held-out result |
+|---|---|---|
+| 3 far search | full-res windows: the strict rule gets 0-9 px on a far ball even at full res (above), so a full-res decode (+10-20 ms per JPEG on the CPU) buys the colour rule nothing; `loose_far` (the looser rule in a tracked window beyond 2.3 m) instead | recall 70.9 %, precision 87.6 %: worse |
+| 4 pre-warm | `StereoTracker.prewarm_static(frames)`: blocks with colour in >= 80 % of an empty-scene capture are scenery from frame 1 (the recordings have no setup stereo capture: replayed with each run's first 30 frames) | no row changed: with the verifier the early counter-edge sightings are gone anyway (153525: 10 -> 0) |
+| 5 far depth | `fuse_depth`: each fix fused with the track's ballistic prediction, noise along the ray z^2/(fB) x 1.6 px, 1 px across | on the 401 common frames p50 7.3 -> 6.3 cm, p90 55.8 -> 57.7; better at 0-3.5 m (p90 14.1 -> 13.5, 52.4 -> 47.9, 61.9 -> 61.0) but > 3.5 m p90 97.5 -> 105.9 (n 39): fails on that row |
+| rules | `search_cap` 96, `size_lo` 0.25, `sight_line` (under the top only behind the top), `max_range` 6 m (diagnosed misses) | truth 1: recall 73.7 -> 72.8 %; the misses moved to other gates (`sight_line`: 15 'volume' -> 'acquire', a new track may not start below the top) |
+
+The 3D rows are dominated by range, and there by the truth itself (+-0.5-0.9 m at > 3.5 m) and the far depth bias of
+the live fixes; a fusion that helps there needs a longer history (a backward smoother adds latency) or a bias model.
+
+### What is still failing (held-out, after; `scripts/pp_detect_misses.py`, sheets in `~/roplay_data/pp_truth2/misses_d2_verifier,loose_search,verify_window/`)
+
+139 missed frames of 564:
+
+| group | n | examples (run, frame index) |
+|---|---|---|
+| on / near the floor (z < -0.6 m): balls rolling beside the robot | 34 | 153004 258, 316, 447, 1891 |
+| 1.5-2.5 m, no sighting (many: a ball on the floor whose truth depth is short, see step 1; a ball resting on the table at the net) | 31 | 150301 663; 153004 248, 381, 1683 |
+| slow (< 0.8 m/s), no sighting: rolling / at rest, dropped by the still rules by design | 34 | 150301 1002, 1026; 153004 346, 501, 1880 |
+| > 2.5 m, no sighting: the server's toss and far balls on the table | 11 | 153004 270, 1694, 1697, 2226 |
+| > 2.5 m / 1.5-2.5 m, a sighting elsewhere (two balls; the tracker follows one) | 25 | 153004 269, 299, 312, 769; 231, 267 |
+| near < 1.5 m | 4 | 153004 1869-1871, 627 |
+
+So most of the remaining misses are balls not in play (floor, rolling, at rest, a second ball): the recall set counts
+every ball SAM can see. The tracker-side gaps that matter for play: far tosses (11), the far depth (3D p90 ~1 m at
+> 3.5 m), and the tracker following only one ball. Next, in order: an in-play truth flag (exclude floor / resting balls
+from recall, or score them separately); the GPU port of `DETECT2_ON` (the looser-and-moving mask in the GPU colour
+pass, the verifier as a 1.3 M MAC net on the GPU) so it runs on the Thor's GPU path within the 25 ms bar -- on the
+Thor's CPU path the 12-15 tracker already ran 48-54 ms p90; a far-range learned detector (ball_net on full-res far
+windows, GPU) for the tosses; more sessions recorded with `sensors` (the truth has 12 flights toward the robot in the
+held-out runs: the per-flight rows are noisy).
+
+### Reproduce (pass 2)
+
+```
+D=data/robot/pp_1215; export PP_TRUTH=~/roplay_data/pp_truth2       # a copy of pass 1's dir (cands, fit, sam, ...)
+PYTHONPATH=. .venv/bin/python scripts/pp_truth_label.py trackjobs $D/*_sensors
+~/.venvs/roplay-sam3/bin/python scripts/pp_truth_samtrack.py $PP_TRUTH/2026*                  # ~1.2 h, Mac MPS
+for s in fit2 label2; do PYTHONPATH=. .venv/bin/python scripts/pp_truth_label.py $s $D/*_sensors; done
+PYTHONPATH=. .venv/bin/python scripts/pp_verify_data.py $D/20261216_{145954,151328,154420}_sensors --out train.npz
+python scripts/pp_verify_train.py train.npz --out verify.pt   # GPU host; then ball_verify.export_npz(pt, npz)
+for V in base d2:1; do PYTHONPATH=. .venv/bin/python scripts/pp_detect_score.py $D/*_sensors --split heldout \
+    --variant $V --samjobs --out ...; done    # then scripts/pp_truth_sam.py on the runs with new jobs, and score again
+PYTHONPATH=. .venv/bin/python scripts/pp_detect_misses.py $D/*_sensors --variant d2:1
+```
+Machine-readable: `pp_detect2_heldout_{base,detect2,detect2_fuse,base_truth1}.json`, `pp_detect2_train_{base,detect2}.json`.
+(The tables above were scored with the variant spelled `d2:verifier,loose_search,verify_window`, which is `d2:1`.)
+
+---
+
+## First pass (pp10-detect, 12-18 AM)
 
 Status: first full pass over `data/robot/pp_1215` (the 12-16 head-stereo `sensors` recordings). Numbers: Results below
 (machine-readable: `docs/research/pp_detect_truth.json`, twin runs `pp_detect_truth_sim*.json`). Everything ran on the

@@ -1,0 +1,348 @@
+{
+ "truth_visible_frames": 564,
+ "live_sightings": 1559,
+ "recall": 0.754,
+ "recall_moving": {
+  "n": 430,
+  "recall": 0.812
+ },
+ "precision": 0.366,
+ "precision_counting_balls_not_in_play": 0.961,
+ "live_on_ball_not_in_play": 928,
+ "live_false": 61,
+ "precision_sam_verified": 0.961,
+ "sam_checked_sightings": 1559,
+ "precision_sam_verified_at_0.4": 0.858,
+ "recall_all_balls_sam_samples": {
+  "balls": 194,
+  "recall": 0.376
+ },
+ "err_3d": {
+  "n": 425,
+  "p50_cm": 7.8,
+  "p90_cm": 59.8,
+  "depth_p50_cm": 7.8,
+  "depth_signed_p50_cm": 2.0,
+  "lateral_p50_cm": 0.3,
+  "px_p50": 1.0
+ },
+ "by_distance": {
+  "0-1.5": {
+   "n": 237,
+   "recall": 0.924,
+   "err": {
+    "n": 219,
+    "p50_cm": 3.9,
+    "p90_cm": 14.1,
+    "depth_p50_cm": 3.9,
+    "depth_signed_p50_cm": 3.4,
+    "lateral_p50_cm": 0.2,
+    "px_p50": 1.0
+   }
+  },
+  "1.5-2.5": {
+   "n": 168,
+   "recall": 0.655,
+   "err": {
+    "n": 110,
+    "p50_cm": 11.1,
+    "p90_cm": 56.0,
+    "depth_p50_cm": 11.1,
+    "depth_signed_p50_cm": 4.8,
+    "lateral_p50_cm": 0.3,
+    "px_p50": 1.0
+   }
+  },
+  "2.5-3.5": {
+   "n": 105,
+   "recall": 0.486,
+   "err": {
+    "n": 51,
+    "p50_cm": 24.6,
+    "p90_cm": 61.9,
+    "depth_p50_cm": 24.6,
+    "depth_signed_p50_cm": -15.1,
+    "lateral_p50_cm": 0.5,
+    "px_p50": 1.0
+   }
+  },
+  "3.5-9": {
+   "n": 53,
+   "recall": 0.849,
+   "err": {
+    "n": 45,
+    "p50_cm": 61.7,
+    "p90_cm": 98.0,
+    "depth_p50_cm": 61.7,
+    "depth_signed_p50_cm": -61.7,
+    "lateral_p50_cm": 0.7,
+    "px_p50": 1.2
+   }
+  }
+ },
+ "by_speed": {
+  "0-2": {
+   "n": 381,
+   "recall": 0.669,
+   "err": {
+    "n": 255,
+    "p50_cm": 6.6,
+    "p90_cm": 64.9,
+    "depth_p50_cm": 6.6,
+    "depth_signed_p50_cm": 0.9,
+    "lateral_p50_cm": 0.2,
+    "px_p50": 0.9
+   }
+  },
+  "2-5": {
+   "n": 176,
+   "recall": 0.932,
+   "err": {
+    "n": 164,
+    "p50_cm": 9.5,
+    "p90_cm": 34.8,
+    "depth_p50_cm": 9.5,
+    "depth_signed_p50_cm": 5.4,
+    "lateral_p50_cm": 0.3,
+    "px_p50": 1.1
+   }
+  },
+  "5-40": {
+   "n": 7,
+   "recall": 0.857,
+   "err": {
+    "n": 6,
+    "p50_cm": 83.2,
+    "p90_cm": 190.0,
+    "depth_p50_cm": 83.2,
+    "depth_signed_p50_cm": -59.8,
+    "lateral_p50_cm": 0.6,
+    "px_p50": 0.9
+   }
+  }
+ },
+ "by_background": {
+  "table": {
+   "n": 206,
+   "recall": 0.903,
+   "err": {
+    "n": 186,
+    "p50_cm": 4.2,
+    "p90_cm": 19.8,
+    "depth_p50_cm": 4.2,
+    "depth_signed_p50_cm": 3.0,
+    "lateral_p50_cm": 0.2,
+    "px_p50": 0.9
+   }
+  },
+  "person": {
+   "n": 2,
+   "recall": 1.0,
+   "err": {
+    "n": 2,
+    "p50_cm": 86.2,
+    "p90_cm": 143.9,
+    "depth_p50_cm": 86.2,
+    "depth_signed_p50_cm": -72.2,
+    "lateral_p50_cm": 0.4,
+    "px_p50": 1.1
+   }
+  },
+  "room": {
+   "n": 356,
+   "recall": 0.666,
+   "err": {
+    "n": 237,
+    "p50_cm": 13.1,
+    "p90_cm": 75.7,
+    "depth_p50_cm": 13.1,
+    "depth_signed_p50_cm": -0.1,
+    "lateral_p50_cm": 0.3,
+    "px_p50": 1.1
+   }
+  }
+ },
+ "occluded_frames": 90,
+ "live_on_occluded": 65,
+ "on_table_z_cm": {
+  "n": 41,
+  "truth_p50": 3.8,
+  "live_p50": 3.4,
+  "ball_radius": 2.0
+ },
+ "noise_px": {
+  "n": 425,
+  "disparity_sigma_px": 3.11,
+  "disparity_bias_px": 0.86,
+  "lateral_px_p50": 1.71,
+  "lateral_sigma_px_per_axis": 1.92
+ },
+ "flights": {
+  "n": 12,
+  "tracked": 9,
+  "found_p50": 0.869,
+  "found_mean": 0.846,
+  "first_live_after_p50": 0.0,
+  "longest_gap_p50": 2.0,
+  "list": [
+   {
+    "i0": 143,
+    "i1": 148,
+    "frames": 6,
+    "visible": 6,
+    "found": 1.0,
+    "first_live_after": 0,
+    "longest_gap": 0,
+    "reached_paddle_zone": true,
+    "tracked": true,
+    "run": "20261216_150301_sensors"
+   },
+   {
+    "i0": 663,
+    "i1": 668,
+    "frames": 6,
+    "visible": 6,
+    "found": 0.833,
+    "first_live_after": 1,
+    "longest_gap": 1,
+    "reached_paddle_zone": true,
+    "tracked": true,
+    "run": "20261216_150301_sensors"
+   },
+   {
+    "i0": 776,
+    "i1": 786,
+    "frames": 11,
+    "visible": 11,
+    "found": 1.0,
+    "first_live_after": 0,
+    "longest_gap": 0,
+    "reached_paddle_zone": true,
+    "tracked": true,
+    "run": "20261216_150301_sensors"
+   },
+   {
+    "i0": 968,
+    "i1": 1018,
+    "frames": 51,
+    "visible": 44,
+    "found": 0.795,
+    "first_live_after": 0,
+    "longest_gap": 6,
+    "reached_paddle_zone": false,
+    "tracked": true,
+    "run": "20261216_150301_sensors"
+   },
+   {
+    "i0": 4,
+    "i1": 6,
+    "frames": 3,
+    "visible": 3,
+    "found": 1.0,
+    "first_live_after": 0,
+    "longest_gap": 0,
+    "reached_paddle_zone": true,
+    "tracked": false,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 92,
+    "i1": 94,
+    "frames": 3,
+    "visible": 3,
+    "found": 1.0,
+    "first_live_after": 0,
+    "longest_gap": 0,
+    "reached_paddle_zone": true,
+    "tracked": false,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 428,
+    "i1": 461,
+    "frames": 34,
+    "visible": 34,
+    "found": 0.235,
+    "first_live_after": 0,
+    "longest_gap": 24,
+    "reached_paddle_zone": false,
+    "tracked": true,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 750,
+    "i1": 820,
+    "frames": 71,
+    "visible": 67,
+    "found": 0.881,
+    "first_live_after": 0,
+    "longest_gap": 10,
+    "reached_paddle_zone": true,
+    "tracked": true,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 1304,
+    "i1": 1346,
+    "frames": 43,
+    "visible": 28,
+    "found": 0.857,
+    "first_live_after": 11,
+    "longest_gap": 11,
+    "reached_paddle_zone": false,
+    "tracked": true,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 1505,
+    "i1": 1518,
+    "frames": 14,
+    "visible": 14,
+    "found": 0.786,
+    "first_live_after": 0,
+    "longest_gap": 3,
+    "reached_paddle_zone": true,
+    "tracked": true,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 1563,
+    "i1": 1593,
+    "frames": 29,
+    "visible": 25,
+    "found": 0.76,
+    "first_live_after": 0,
+    "longest_gap": 6,
+    "reached_paddle_zone": true,
+    "tracked": true,
+    "run": "20261216_153004_sensors"
+   },
+   {
+    "i0": 2127,
+    "i1": 2127,
+    "frames": 1,
+    "visible": 1,
+    "found": 1.0,
+    "first_live_after": 0,
+    "longest_gap": 0,
+    "reached_paddle_zone": false,
+    "tracked": false,
+    "run": "20261216_153004_sensors"
+   }
+  ]
+ },
+ "latency": {
+  "tracker_ms_mac_p50": 24.3,
+  "tracker_ms_mac_p90": 41.2
+ },
+ "min_conf": 0.5,
+ "runs": [
+  "20261216_150301_sensors",
+  "20261216_153004_sensors",
+  "20261216_153525_sensors"
+ ],
+ "variant": "d2:verifier,loose_search,verify_window",
+ "split": "heldout",
+ "truth_dir": "/Users/bentomac/roplay_data/pp_truth2",
+ "unchecked_live": 0
+}

@@ -42,14 +42,53 @@ DIST_BINS = [(0, 1.5), (1.5, 2.5), (2.5, 3.5), (3.5, 9)]
 SPEED_BINS = [(0, 2), (2, 5), (5, 40)]
 
 
-def live_run(run: Path) -> dict:
-    """The live tracker over every pair: (stamp, left uv, table pos) or None, and its ms per pair."""
+HOLDOUT = ("20261216_150301_sensors", "20261216_153004_sensors", "20261216_153525_sensors")  # (12-18 pp-detect2)
+# whole runs held out of every training / tuning step (the learned verifier is trained on the other three); the
+# before -> after table in docs/research/pp_detect_truth.md is on these
+VARIANTS = {  # name -> the live tracker's opt-in options (roplay.rally.stereo.detect2_options) + replay extras
+    "base": {},
+}
+
+
+def variant_spec(name: str) -> dict:
+    """A named variant, or 'd2:<ROPLAY_BALL_DETECT2 string>[;prewarm=N]' (e.g. d2:1;prewarm=30)."""
+    if name in VARIANTS:
+        return dict(VARIANTS[name])
+    if name.startswith("d2:"):
+        body, *extra = name[3:].split(";")
+        spec = {"detect2": body}
+        for e in extra:
+            k, _, v = e.partition("=")
+            spec[k] = int(v)
+        return spec
+    raise SystemExit(f"unknown variant {name!r}")
+
+
+def live_run(run: Path, variant: str = "base") -> dict:
+    """The live tracker over every pair: (stamp, left uv, table pos) or None, and its ms per pair. variant: the
+    tracker's opt-in options (VARIANTS / variant_spec); prewarm=N: its StaticMap pre-loaded from the run's first N
+    left frames (stereo.StereoTracker.prewarm_static: the stand-in for setup's empty-scene capture)."""
     import ball_replay_eval as E
     import pp_truth_label as T
     from roplay.rally.stereo_robot import recorded_pairs
 
     calib = json.loads(T.CALIB.read_text())
-    tr, _ = E.make_tracker(run, calib, False, False)
+    spec = variant_spec(variant)
+    if not spec:
+        tr, _ = E.make_tracker(run, calib, False, False)
+    else:
+        from roplay.rally.stereo import StereoRig, StereoTracker
+
+        _, Th = E.make_tracker(run, calib, False, False)
+        tr = StereoTracker(StereoRig.from_calib(calib), Th, transport_s=0.0, gpu=False,
+                           detect2=spec.get("detect2", {}))
+        if spec.get("prewarm"):
+            lefts = []
+            for s, lb, rb in recorded_pairs(str(run / "stereo")):
+                lefts.append(lb)
+                if len(lefts) >= spec["prewarm"]:
+                    break
+            tr.prewarm_static(lefts)
     out, ms = [], []
     for s, lb, rb in recorded_pairs(str(run / "stereo")):
         t0 = time.perf_counter()
@@ -102,6 +141,8 @@ def score_run(run: Path, live: dict, min_conf: float) -> dict:
     unexpl = {}
     for u in truth.get("unexplained_sam", []):
         unexpl.setdefault(u["i"], []).append(u["uv"])
+    cover = sam_cover(T.OUT / run.name, sam)
+    uncovered = []
     rows = []
     for fr, lv in zip(truth["frames"], live["live"]):
         st = fr["state"]
@@ -124,10 +165,15 @@ def score_run(run: Path, live: dict, min_conf: float) -> dict:
                            match=bool(e_px <= MATCH_PX + 8 or np.linalg.norm(d) <= MATCH_M))
         if lv is not None and not row.get("match"):
             # SAM on a crop at the live pixel: a ball there (the truth's flights missed it, or it is not in play)?
-            sc = [d[0] for d in sam.get("crops", {}).get(f"live_{fr['i']}_l", [])
-                  if np.hypot(d[1] - lv["uv"][0], d[2] - lv["uv"][1]) <= SAM_PX + d[3]]
+            # (12-18 pp-detect2: any SAM crop of this frame that covers the pixel counts -- a tracker variant's new
+            # sightings are checked by `--samjobs` crops, older ones by the crops already run)
+            win = [w for w in cover.get(fr["i"], []) if w[0] + COVER_PX <= lv["uv"][0] < w[0] + SAM_CROP - COVER_PX
+                   and w[1] + COVER_PX <= lv["uv"][1] < w[1] + SAM_CROP - COVER_PX]
+            sc = [d[0] for w in win for d in w[2] if np.hypot(d[1] - lv["uv"][0], d[2] - lv["uv"][1]) <= SAM_PX + d[3]]
             row["sam_live"] = max(sc) if sc else 0.0
-            if sam.get("crops") and f"live_{fr['i']}_l" in sam["crops"]:
+            if not win:
+                uncovered.append((fr["i"], lv["uv"]))
+            if win:
                 row["fp_kind"] = "real ball (SAM), off the truth flights" if row["sam_live"] >= SAM_OK else "false"
             else:
                 near = any(np.hypot(lv["uv"][0] - u, lv["uv"][1] - v) < 30 for u, v in unexpl.get(fr["i"], []))
@@ -173,7 +219,46 @@ def score_run(run: Path, live: dict, min_conf: float) -> dict:
                                 min(r["x"] for r in fr_) <= PADDLE_X, "tracked": len(hits) >= 5})
         chain = [k] if k is not None else []
     return {"run": run.name, "rows": rows, "flights": flights, "ms": live["ms"],
-            "read_minus_stamp_ms": None}
+            "read_minus_stamp_ms": None, "uncovered": uncovered}
+
+
+SAM_CROP = 336  # scripts/pp_truth_sam.py CROP
+COVER_PX = 24  # a live pixel this far inside a SAM crop's window is checked by it
+
+
+def sam_cover(d: Path, sam: dict) -> Dict[int, list]:
+    """frame -> [(x0, y0, dets)] for every left-view SAM crop run there (window from its job's centre)."""
+    jp = d / "sam_jobs.json"
+    if not jp.exists():
+        return {}
+    out: Dict[int, list] = {}
+    for j in json.loads(jp.read_text())["crops"]:
+        if j["side"] != "l" or j["id"] not in sam.get("crops", {}):
+            continue
+        x0 = min(max(int(round(j["u"] - SAM_CROP / 2)), 0), 1920 - SAM_CROP)
+        y0 = min(max(int(round(j["v"] - SAM_CROP / 2)), 0), 1536 - SAM_CROP)
+        i = int(j["id"].split("_")[1]) if j["id"].startswith("live") else int(j["id"].split("_")[0])
+        out.setdefault(i, []).append((x0, y0, sam["crops"][j["id"]]))
+    return out
+
+
+def add_samjobs(run: Path, uncovered) -> int:
+    """SAM crop jobs (scripts/pp_truth_sam.py) for live sightings no crop covers yet: appended to sam_jobs.json."""
+    import pp_truth_label as T
+
+    jp = T.OUT / run.name / "sam_jobs.json"
+    jobs = json.loads(jp.read_text())
+    idx = T.index(run)
+    have = {j["id"] for j in jobs["crops"]}
+    new = 0
+    for i, uv in uncovered:
+        jid = f"live_{i}_l_{int(round(uv[0] / 4))}_{int(round(uv[1] / 4))}"
+        if jid not in have:
+            jobs["crops"].append({"id": jid, "n": idx[i]["n"], "side": "l", "u": uv[0], "v": uv[1]})
+            have.add(jid)
+            new += 1
+    jp.write_text(json.dumps(jobs))
+    return new
 
 
 def summarise(results: List[dict], min_conf: float) -> dict:
@@ -202,6 +287,9 @@ def summarise(results: List[dict], min_conf: float) -> dict:
 
     out = {"truth_visible_frames": len(vis), "live_sightings": len(live),
            "recall": rec(vis)["recall"],
+           # (12-18 pp-detect2) the ball moving >= 0.8 m/s (the truth's own 'flight' speed): balls rolling / at rest /
+           # held are dropped by the tracker's still rules by design
+           "recall_moving": rec([r for r in vis if (r.get("speed") or 0) >= 0.8]),
            "precision": round(len(on_truth) / len(live), 3) if live else None,
            "precision_counting_balls_not_in_play": round((len(on_truth) + len(off_play)) / len(live), 3) if live else None,
            "live_on_ball_not_in_play": len(off_play), "live_false": len(false),
@@ -333,6 +421,12 @@ def main(argv=None) -> int:
     ap.add_argument("--no-noise", action="store_true", help="--sim: without the real-noise model")
     ap.add_argument("--noise-model", type=int, default=1, choices=[1, 2], help="--sim: 1 = the 12-17 real-noise model, "
                     "2 = the 12-18 truth-matched one (stereo_sim.TRUTH_*)")
+    ap.add_argument("--variant", default="base", help="the live tracker's opt-in options: a VARIANTS name or "
+                    "'d2:<ROPLAY_BALL_DETECT2 string>[;prewarm=N]' (own replay cache per variant)")
+    ap.add_argument("--split", default="all", choices=["all", "heldout", "train"],
+                    help="score only the held-out runs (HOLDOUT) / only the others")
+    ap.add_argument("--samjobs", action="store_true", help="append SAM crop jobs for live sightings no SAM crop covers "
+                    "(then scripts/pp_truth_sam.py <PP_TRUTH>/<run>, and score again)")
     a = ap.parse_args(argv)
     import pp_truth_label as T
 
@@ -348,17 +442,28 @@ def main(argv=None) -> int:
         print(json.dumps({k: v for k, v in s.items() if k not in ("flights",)}, indent=1, default=float))
         return 0
     runs = [r for r in T.runs_of(a.runs) if (T.OUT / r.name / "truth.json").exists()]
-    cache = T.OUT / "live_cache"
+    if a.split == "heldout":
+        runs = [r for r in runs if r.name in HOLDOUT]
+    elif a.split == "train":
+        runs = [r for r in runs if r.name not in HOLDOUT]
+    cache = T.OUT / "live_cache" if a.variant == "base" else T.OUT / "live_cache" / a.variant.replace("/", "_")
     cache.mkdir(parents=True, exist_ok=True)
     todo = [r for r in runs if not (cache / f"{r.name}.json").exists()]
     if todo:
+        from functools import partial
+
         with Pool(min(a.workers, 3)) as pool:
-            for lv in pool.imap_unordered(live_run, todo):
+            for lv in pool.imap_unordered(partial(live_run, variant=a.variant), todo):
                 (cache / f"{lv['run']}.json").write_text(json.dumps(lv))
                 print(f"live {lv['run']}: {sum(x is not None for x in lv['live'])} sightings", flush=True)
     results = [score_run(r, json.loads((cache / f"{r.name}.json").read_text()), a.min_conf) for r in runs]
+    if a.samjobs:
+        for r, res in zip(runs, results):
+            print(f"{r.name}: {add_samjobs(r, res['uncovered'])} new SAM crop jobs for unchecked live sightings")
     s = summarise(results, a.min_conf)
     s["runs"] = [r.name for r in runs]
+    s["variant"], s["split"], s["truth_dir"] = a.variant, a.split, str(T.OUT)
+    s["unchecked_live"] = sum(len(res["uncovered"]) for res in results)
     Path(a.out).write_text(json.dumps(s, indent=1, default=float))
     print(json.dumps({k: v for k, v in s.items() if k not in ("flights",)}, indent=1, default=float))
     print("flights", {k: v for k, v in s["flights"].items() if k != "list"})
