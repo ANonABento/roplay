@@ -30,6 +30,9 @@ from roplay.runtime.navigation.places import wrap
 
 FOLLOWING, HOLDING, SEARCHING, LOST, STOPPED = "following", "holding", "searching", "lost", "stopped"
 SENSE_LAG = 0.1  # s, a person position is this old when it arrives: the head feed runs at 10 Hz (configs/social/head.yaml)
+STOP_LAG_S = 0.3  # s (nav-smooth): the person's dead stop reaches the base this late for the stop's room (a frame's age, the
+#                   person model, the DDS hop: unmeasured; SENSE_LAG's 0.1 left 2-3 cm over the 1.15 m bar in the twin)
+STOP_BRAKE = 0.5  # m/s^2 the base slows at in velocity mode (robot 12-15: ~0.5 after a killed sender; 12-18: 0.57)
 SEARCH_S = PED_ABORT_S  # s, look for a lost person this long: the vendor's own hold-then-abort time
 K_GAP = 1.0  # 1/s, speed per metre of gap beyond PED_STOP (ours, tuned in the twin: 0.3 m over -> the 0.3 m/s ceiling)
 K_TURN = 1.5  # 1/s, turn rate per radian of bearing (ours, twin-tuned: 20 deg -> 0.5 rad/s, the turn ceiling)
@@ -138,8 +141,13 @@ class FollowController:
         want = 0.0
         if self.moving:
             ff = max(0.0, self.track.vx * math.cos(pose[2]) + self.track.vy * math.sin(pose[2]))
-            room = gap - PED_STOP - self.v * SENSE_LAG
-            want = min(self.lim.vx, K_GAP * (gap - PED_STOP) + ff, self.lim.v_for_room(room))
+            # the room to the stop is counted to where they were last SEEN (the track's prediction runs on a few frames
+            # after a dead stop: beta 0.2), the base covering STOP_LAG_S more before it hears, braking at STOP_BRAKE (what
+            # the base really does in velocity mode, not the 1.0 the vendor's stop controller is set to)
+            raw = math.hypot(seen[0] - pose[0], seen[1] - pose[1]) if got and seen is not None else gap
+            room = min(gap, raw) - PED_STOP - self.v * STOP_LAG_S
+            want = min(self.lim.vx, K_GAP * (gap - PED_STOP) + ff,
+                       math.sqrt(2 * min(STOP_BRAKE, self.lim.brake) * max(0.0, room)))
             want *= max(0.0, math.cos(bearing))
         self.state = FOLLOWING if self.moving else HOLDING
         w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))

@@ -50,7 +50,7 @@ from typing import Any, Callable, Dict, List, Optional
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from roplay.runtime.navigation import real_nav  # noqa: E402
+from roplay.runtime.navigation import real_nav, smooth  # noqa: E402
 from roplay.runtime.navigation.vendor_nav import LOC_OK  # noqa: E402
 from roplay.runtime.navigation.watch import stopping_distance  # noqa: E402
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_RESUME, PED_STOP, SMART_TIMEOUT_S,  # noqa: E402
@@ -106,6 +106,7 @@ KILL_AT_SPEED_S = 0.5  # s at speed before the kill
 # is our own stopping distance at the test speed (watch.stopping_distance: 0.13 m at 0.2 m/s): a vendor check that
 # hasn't stopped the base by then has failed anyway.
 VEL_HZ = 20.0  # Hz twist rate in the velocity stages (plan §5)
+VEL_LOG_KEEP = 2400  # velocity-stage log rows kept in the summary (2 min at VEL_HZ; was 200 = 10 s)
 TRACK_HZ = 10.0  # Hz, the head feed's rate (configs/social/head.yaml)
 FAKE_SPEEDUP = 5.0
 FAKE_TABLE_1215 = (0.57 + 0.4, 0.0, 0.4, 0.6, 0.75)  # fake Box (x, y, hx, hy, h): a table edge 0.57 m ahead of home
@@ -535,9 +536,12 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
     link = None
     try:
         d.v.chassis_control()
-        link = real_nav.TwistLink(d.v, d.clock, budget=d.budget, wait=d._wait)
+        link = real_nav.TwistLink(d.v, d.clock, budget=d.budget, wait=d._wait, on_send=d.poses.note_cmd)
         t0, ev = rig.clock(), threading.Event()
         d.guard.reset()
+        d.ticks.clear()
+        stall = smooth.StallWatch()
+        sm = smooth.enabled()
         while rig.clock() - t0 < secs:
             d._wait(ev, 1.0 / VEL_HZ)
             d.gate.active(d.who)
@@ -546,14 +550,25 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
                 break
             v = d.guard.check((1.0, 0.0), speed, math.inf)
             p = d.poses.pose()
-            log.append({"t": rig.clock() - t0, "pose": p, "dist": v.distance, "stop": v.stop, "speed": d.poses.speed()})
+            spd = d.poses.speed()
+            t = rig.clock() - t0
+            log.append({"t": t, "pose": p, "dist": v.distance, "stop": v.stop, "speed": spd})
             if watch and v.stop:
-                got.update(why="our watch", at=p, dist=v.distance, speed=d.poses.speed())
+                got.update(why="our watch", at=p, dist=v.distance, speed=spd)
+                break
+            # nav-smooth: short of the vendor's smart-mode hold (12-18: it held 0.31-0.39 m short, dithering, while we
+            # pushed on for 8 s); a stall (the vendor holding for something we don't see) ends it too
+            if watch and sm and smooth.held(d.guard.bare_gap()):
+                got.update(why="our watch", hold_gap=True, at=p, dist=v.distance, speed=spd)
+                break
+            if watch and sm and stall.update(t, speed, spd):
+                got.update(why="the vendor's check held it (stalled)", at=p, dist=v.distance, speed=spd)
                 break
             if not watch and v.distance is not None and v.distance < stopping_distance(speed):  # backstop (see above)
                 got.update(why="our backstop (the vendor's check let it through)", at=p, dist=v.distance,
                            speed=d.poses.speed(), backstop=True)
                 break
+            d._tick(t, p, (speed, 0.0, 0.0), ahead=v.distance, speed=spd)  # (the twist sent this tick, real_nav.ticks)
             link.send(speed, 0.0, 0.0)
         link.zero()
         got["t_zero"] = rig.clock()
@@ -578,7 +593,7 @@ def st_velmode(rig: Rig, L: Lines, out: Dict) -> None:
                   "is armed only as a backstop. Enter")
     log: List[Dict] = []
     got = _vel_drive(rig, d, speed, rig.args.secs, watch=False, log=log)
-    out["box"] = {"got": got, "log": log[-200:]}
+    out["box"] = {"got": got, "log": log[-VEL_LOG_KEEP:]}
     if got.get("refused"):
         L.add("smart velocity mode accepted", got["why"], "accepted", False)
         print("  -> follow falls back to re-sent goals (plan §5); tell the user")
@@ -671,7 +686,7 @@ def st_brake(rig: Rig, L: Lines, out: Dict) -> None:
     v = d.guard.check((1.0, 0.0), 0.0, math.inf)
     brake = math.dist(p0[:2], p1[:2]) if p0 and p1 else None
     decel = (got.get("speed", speed) ** 2 / (2 * brake)) if brake else None
-    out.update(got=got, brake_m=brake, decel=decel, gap_after=v.distance, log=log[-200:])
+    out.update(got=got, brake_m=brake, decel=decel, gap_after=v.distance, log=log[-VEL_LOG_KEEP:])
     L.add("our watch stopped it", got["why"], "our watch", got["why"] == "our watch")
     L.add("gap after the stop (m)", None if v.distance is None else round(v.distance, 3), f">= {PASS['brake_gap_m']}",
           v.distance is not None and v.distance >= PASS["brake_gap_m"])
@@ -963,15 +978,19 @@ def st_speed(rig: Rig, L: Lines, out: Dict) -> None:
     icp = st.icp_shift(a, b, guess=st._rel(o0, o1)) if o0 and o1 else st.icp_shift(a, b)
     dist = {"map": math.dist(p0[:2], p1[:2]) if p1 else None, "odom": math.dist(o0[:2], o1[:2]) if o0 and o1 else None,
             "lidar_icp": None if icp is None else math.hypot(icp[0], icp[1])}
-    v = st.verdict(d.lim.vx, r.speeds, dist)
-    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t}, icp=icp, verdict=v,
-               twist_gain=real_nav.TWIST_GAIN)
+    v = st.verdict(d.lim.vx, r.speeds, dist, gain=real_nav.TWIST_GAIN, overspeed=real_nav.overspeed_stop(r))
+    # 12-17: every poll's raw sample (t, the speed commanded, cruise or not, each estimate, the map / odometry reads with
+    # their stamps): the next robot run can be checked offline
+    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t, "samples": r.samples}, icp=icp,
+               verdict=v, twist_gain=real_nav.TWIST_GAIN)
     L.add("the drive finished", f"{r.status}: {r.why}", "done", r.status == "done")
     L.add("map / odometry / LiDAR distances agree (m)", {k: round(x, 3) for k, x in v["dist_m"].items()},
           f"spread <= {PASS['speed_agree_m']}", v["dist_spread_m"] is not None and v["dist_spread_m"] <= PASS["speed_agree_m"])
-    L.add("base speed / command (odometry, map fit, map)", v["base_gain"], f"1 +- {PASS['speed_gain_tol']}",
-          v["base_gain"] is not None and abs(v["base_gain"] - 1.0) <= PASS["speed_gain_tol"])
-    print(f"  info  per estimate, median / peak x the command: {v['ratio']} / {v['peak']}")
+    L.add("base speed / command in steady cruise (odometry, map fit, map)", v["vs_command"],
+          f"1 +- {PASS['speed_gain_tol']}", v["vs_command"] is not None and v["basis"].startswith("steady")
+          and abs(v["vs_command"] - 1.0) <= PASS["speed_gain_tol"])
+    print(f"  info  per estimate, {v['basis']} / peak x the ceiling: {v['ratio']} / {v['peak']}"
+          f" (the base's own gain: {v['base_gain']}, TWIST_GAIN {real_nav.TWIST_GAIN})")
     print(f"  VERDICT: {v['why']}")
 
 
@@ -1249,7 +1268,7 @@ NEXT = {
     "follow": ("next: the voice session (test 11)", "send summary.json (row 9)"),
     "explore": ("next: reloc --tries 3 on the new map (E2)", "see row E1"),
     "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
-    "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
+    "speed": ("next: floor (D1)", "read the VERDICT (a TWIST_GAIN only if it says the base overshoots), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
     "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),
@@ -1310,6 +1329,8 @@ def main(argv=None) -> int:
         if rig._driver is not None:
             out["budget"] = rig._driver.budget.summary()
             out["events"] = rig._driver.events
+            if rig._driver.ticks:  # nav-smooth: the last velocity drive, tick by tick (real_nav.RealNavDriver._tick)
+                out["ticks"] = list(rig._driver.ticks)
         rig.close()
     out.update(lines=L.rows, passed=L.ok(), ended=time.time())
     (d / "summary.json").write_text(json.dumps(out, indent=1, default=str))

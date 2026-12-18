@@ -31,9 +31,18 @@ What it models (and where each number comes from; GUESS = ours until the robot s
   (navigation_plan_1211 §2: remote_control.xml mode 0). `plain_ok=False`: refused.
 - **Speed truth** (nav4): `twist_gain` (the base drives gain x the commanded twist), `odom_scale` (TF odometry reads
   scale x the true motion), `pose_jitter_s` (get_curr_pose returns the pose of up to this long ago, uniformly, with its
-  own `timestamp_ns`: a SLAM output that isn't in step with our poll).
+  own `timestamp_ns`: a SLAM output that isn't in step with our poll). The robot's shape (12-17 S1: the map pose
+  repeated on consecutive reads, then jumped; no stamp read back): `pose_hold_s` (the SLAM output refreshes only every
+  ~this long, +-30 %, held -- noise included -- between), `pose_stamps=False` (no `timestamp_ns`), `odom_hold_s` (the
+  same for TF odom), `read_lag_s` (a pose / TF read returns up to this long after its value was taken: a busy Thor).
+- **The smart mode's hold** (nav-smooth, `smart_hold`, default on): a forward command is slowed in the gap ahead and
+  held SMART_HOLD_D short, and while it is still pushed the MPPI dithers sideways (robot 12-15 / 12-18); False: the old
+  TTC slow-down. **Steerable wheels** (`steer_model`): four wheels steered at STEER_RATE, the twist scaled while one is
+  off its angle; `steer_revs` counts reversals. `vel_brake`: velocity mode slows at the measured 0.55 m/s^2.
+  `trace` = [] records every velocity-mode step for the benches (smooth_twin).
 - **Injections**: `charger`, `chassis_error`, `navi_refuse`, `smart_ok`, `plain_ok`, `pause_ok`, `lose_loc_at`,
-  `force_collision`, `obstacles`, `park_roll`, `twist_gain`, `odom_scale`, `pose_jitter_s`, `goal_margin`.
+  `force_collision`, `obstacles`, `park_roll`, `twist_gain`, `odom_scale`, `pose_jitter_s`, `pose_hold_s`,
+  `pose_stamps`, `odom_hold_s`, `read_lag_s`, `goal_margin`.
 """
 
 from __future__ import annotations
@@ -78,6 +87,28 @@ LIDAR_PERIOD_S = 0.1  # s, a Mid-360 sweep (profile lidars.rate_hz 10)
 GRID = dict(origin=(-10.0, -10.0), resolution=0.05, width=400, height=400)  # the 12-08 map's origin (agibot_self_answers C1)
 ODOM_ORIGIN: Pose = (0.7, -1.3, 2.0)  # the odom frame in the world: anything but the identity (twin_hw.ODOM_ORIGIN)
 PLAIN_MODE = 0  # request_chassis_control: plain remote control, no collision check (navigation_plan_1211 §2)
+# --- the smart mode's hold (nav-smooth, `smart_hold`; robot 12-15 velmode A and 12-18 brake 084445) ---------------------
+# Commanded 0.3 m/s straight at a box: the vendor slowed it from ~0.8-1 m roughly linearly in the gap, held it 0.31-0.39 m
+# short (our strip distance) and, while our forward command went on, its MPPI kept trying sideways ways out: over 8 s the
+# pose wandered +-1.2 cm in x, 1.5 cm in y and +-0.017 rad in yaw at 0.002-0.024 m/s (the user: "trying to go left, trying
+# to go right, not really going"). With a zero command it stood still (12-15: "stopped 0.40 m short").
+SMART_HOLD_D = 0.35  # m (footprint contact distance) where the smart mode holds a forward command
+SMART_SLOW_K = 0.8  # 1/s: the speed it lets through = SMART_SLOW_K x (gap - SMART_HOLD_D) (12-18: 0.22 m/s at 0.48 m, 0.09
+#                     at 0.38; full 0.3 m/s from ~0.73 m)
+DITHER_BAND = 0.06  # m: a forward command inside SMART_HOLD_D + this sets off the MPPI's dither
+DITHER_PERIOD = (0.3, 0.8)  # s a sideways try lasts before it tries the other way (GUESS: 12-18 x/yaw swung every ~0.5 s)
+DITHER_VY = 0.02  # m/s sideways while trying (12-18: y wandered 1.5 cm)
+DITHER_WZ = 0.05  # rad/s turning while trying (12-18: yaw swung +-0.017 rad)
+DITHER_VX = 0.02  # m/s forward / back (12-18: x wandered +-1.2 cm)
+VEL_BRAKE = 0.55  # m/s^2 the base slows at in velocity mode, measured (12-15 velmode B: ~0.5 after a killed sender;
+#                   12-18 brake 083245: 0.57 from 0.39 m/s), not the stabilisation controller's 1.0 (VENDOR_BRAKE)
+# --- the steerable wheels (nav-smooth, `steer_model`): four steer+drive wheels (docs/plan.md), steered to each wheel's
+# own velocity direction (folded to +-90 deg: a wheel can drive backwards); while one is off its angle the base moves only
+# cos(off) as fast (the traction pushes partly sideways) ---------------------------------------------------------------
+WHEELS = ((0.25, 0.22), (0.25, -0.22), (-0.25, 0.22), (-0.25, -0.22))  # m, base_link (GUESS: inside the 0.40/0.39/0.33 box)
+STEER_RATE = 3.0  # rad/s a wheel steers at (GUESS; 11-28: the wheels steer to their parking angle in ~0.3 s)
+STEER_MIN_V = 0.005  # m/s at a wheel: slower than this the wheel keeps its angle
+STEER_REV = math.radians(2.0)  # rad: a steering move this big against the last one counts as a reversal
 NOPATH_STEP = 0.01  # m between the points checked along the way for the planner's margin
 POSE_HIST_S = 1.0  # s of true poses kept for a jittered get_curr_pose (pose_jitter_s must stay under it)
 
@@ -149,7 +180,26 @@ class FakeWorld:
         self.twist_gain = 1.0
         self.odom_scale = 1.0
         self.pose_jitter_s = 0.0
+        self.pose_hold_s = 0.0  # s: the SLAM output's refresh period (0: every read is fresh)
+        self.pose_stamps = True  # get_curr_pose carries timestamp_ns (the robot's, 12-17: none read back)
+        self.odom_hold_s = 0.0  # s: TF odom's refresh period (0: fresh)
+        self.read_lag_s = 0.0  # s: a pose / TF read returns up to this long after its value was taken
+        self._slam_out: Optional[Tuple[float, Pose, Tuple[float, float]]] = None  # (t, true pose, noise) held
+        self._slam_next = -math.inf
+        self._odom_out: Optional[Pose] = None
+        self._odom_next = -math.inf
         self.goal_margin: Optional[float] = None  # None: arrive.VENDOR_GOAL_CLEAR; 0: the planner takes any goal
+        self.smart_hold = True  # the smart mode as the robot does it (hold + dither, above); False: the old TTC slow-down
+        self.vel_brake: Optional[float] = VEL_BRAKE  # m/s^2 slowing in velocity mode (None: VENDOR_BRAKE as before)
+        self.steer_model = True  # the steerable wheels in velocity mode (above); False: the base follows the twist at once
+        self.wheel = [0.0] * len(WHEELS)  # rad, each wheel's steering angle (0: rolling along x)
+        self._steer_dir = [0] * len(WHEELS)
+        self._steer_acc = [0.0] * len(WHEELS)  # rad steered in the current direction
+        self.steer_revs = 0  # steering reversals (all wheels)
+        self.steer_rad = 0.0  # rad steered (all wheels)
+        self._dither_side, self._dither_next, self._dither_vx = 1, 0.0, 0.0
+        self.dither_s = 0.0  # s the smart mode spent dithering (holding a forward command)
+        self.trace: Optional[List[Tuple]] = None  # benches: [] -> (t, cmd vx, vy, wz, base vx, vy, wz, gap, steer revs so far)
         self._hist: List[Tuple[float, Pose]] = []
         self._odom_acc: Pose = compose(inverse(ODOM_ORIGIN), tuple(start))  # type: ignore[assignment]
         self._nopath_left: Optional[float] = None  # m short of the goal where the planner's path ends (None: none)
@@ -203,6 +253,20 @@ class FakeWorld:
         return compose(self.map_origin, map_pose)
 
     def odom_pose(self) -> Pose:
+        if self.odom_hold_s > 0 and self._odom_out is not None:
+            return self._odom_out
+        return self._odom_now()
+
+    def odom_read(self) -> Pose:
+        """TF odom as a read sees it (held, and `read_lag_s` late)."""
+        with self.lock:
+            p = self.odom_pose()
+            lag = self.rng.uniform(0.0, self.read_lag_s) if self.read_lag_s > 0 else 0.0
+        if lag:
+            time.sleep(lag / self.speedup)
+        return p
+
+    def _odom_now(self) -> Pose:
         if self.odom_scale == 1.0:
             return compose(inverse(ODOM_ORIGIN), self.true)
         return self._odom_acc  # (integrated from scaled steps: a wheel-radius error)
@@ -213,6 +277,7 @@ class FakeWorld:
             self.true = tuple(pose)  # type: ignore[assignment]
             self._odom_acc = compose(inverse(ODOM_ORIGIN), self.true)
             self._hist.clear()
+            self._slam_out, self._slam_next, self._odom_out, self._odom_next = None, -math.inf, None, -math.inf
 
     def clearance(self, x: float, y: float) -> float:
         """Distance from a floor point to the nearest furniture footprint (the scene's solids, or the boxes): what the
@@ -286,7 +351,8 @@ class FakeWorld:
 
     def _ramp(self, cur: float, want: float, dt: float, top: float) -> float:
         want = max(-top, min(top, want))
-        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else VENDOR_BRAKE
+        brake = VENDOR_BRAKE if self.task.type != 3 or self.vel_brake is None else self.vel_brake
+        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else brake
         return cur + max(-rate * dt, min(rate * dt, want - cur))
 
     def _move(self, dt: float, vx: float, vy: float, wz: float) -> None:
@@ -301,6 +367,49 @@ class FakeWorld:
             k = self.odom_scale
             self._odom_acc = compose(self._odom_acc, (k * self.vx * dt, k * self.vy * dt, self.wz * dt))
 
+    def _smart(self, dt: float, gap: float, vx: float, vy: float, wz: float) -> Tuple[float, float, float]:
+        """The smart mode on a forward command `vx` > 0 with `gap` m free ahead: slowed in the gap; inside the hold its
+        MPPI dithers (a sideways try one way, then the other) instead of standing still (robot 12-18)."""
+        if self.force_collision:
+            gap = min(gap, SMART_HOLD_D)
+        if gap >= SMART_HOLD_D + DITHER_BAND:
+            return min(vx, max(0.0, SMART_SLOW_K * (gap - SMART_HOLD_D))), vy, wz
+        if self.t >= self._dither_next:
+            self._dither_side = -self._dither_side if self.rng.random() < 0.7 else self._dither_side
+            self._dither_next = self.t + self.rng.uniform(*DITHER_PERIOD)
+            self._dither_vx = self.rng.uniform(-DITHER_VX, DITHER_VX)
+        self.dither_s += dt
+        s = self._dither_side
+        fx = self._dither_vx if gap > SMART_HOLD_D - 0.03 else -DITHER_VX
+        return fx, s * DITHER_VY, s * DITHER_WZ
+
+    def _steer(self, dt: float, vx: float, vy: float, wz: float) -> Tuple[float, float, float]:
+        """Steer each wheel toward its own velocity's direction at STEER_RATE; the twist scaled by the worst wheel's
+        cos(off-angle). Counts the steering reversals (a wheel steered back the way it came by more than STEER_REV)."""
+        scale = 1.0
+        for i, (px, py) in enumerate(WHEELS):
+            ux, uy = vx - wz * py, vy + wz * px
+            if math.hypot(ux, uy) < STEER_MIN_V:
+                continue
+            a = math.atan2(uy, ux)
+            if a > math.pi / 2:
+                a -= math.pi
+            elif a < -math.pi / 2:
+                a += math.pi
+            err = a - self.wheel[i]
+            step = max(-STEER_RATE * dt, min(STEER_RATE * dt, err))
+            if abs(step) > 1e-9:
+                d = 1 if step > 0 else -1
+                if d != self._steer_dir[i]:
+                    if self._steer_dir[i] != 0 and self._steer_acc[i] >= STEER_REV:
+                        self.steer_revs += 1
+                    self._steer_dir[i], self._steer_acc[i] = d, 0.0
+                self._steer_acc[i] += abs(step)
+                self.steer_rad += abs(step)
+            self.wheel[i] += step
+            scale = min(scale, max(0.0, math.cos(err - step)))
+        return vx * scale, vy * scale, wz * scale
+
     def _still(self) -> bool:
         return abs(self.vx) < 1e-3 and abs(self.vy) < 1e-3
 
@@ -311,17 +420,32 @@ class FakeWorld:
                 self._hist.append((self.t, self.true))
                 while self._hist and self.t - self._hist[0][0] > POSE_HIST_S:
                     self._hist.pop(0)
+            if self.pose_hold_s > 0 and self.t >= self._slam_next:  # the SLAM publishes (held until the next)
+                self._slam_out = (self.t, self.true, tuple(self.rng.normal(0.0, POSE_NOISE, 2)))
+                self._slam_next = self.t + self.pose_hold_s * self.rng.uniform(0.7, 1.3)
+            if self.odom_hold_s > 0 and self.t >= self._odom_next:
+                self._odom_out = self._odom_now()
+                self._odom_next = self.t + self.odom_hold_s * self.rng.uniform(0.7, 1.3)
             if self.lose_loc_at is not None and self.t >= self.lose_loc_at:
                 self.localised = False
             st = self.task
             if st.type == 3 and st.state == 2:  # velocity mode
                 fresh = self.t - self.cmd_t <= SMART_TIMEOUT_S
                 vx, vy, wz = self.cmd if fresh else (0.0, 0.0, 0.0)
+                cmd = (vx, vy, wz)
                 vx, vy = vx * self.twist_gain, vy * self.twist_gain
+                gap = math.nan
                 if vx > 0 and self.mode != PLAIN_MODE:  # (the smart mode's check; plain mode has none)
-                    room = self.ahead((1.0, 0.0)) - VENDOR_STOP / 2
-                    vx = min(vx, max(0.0, room / TTC_WARN_S))
+                    gap = self.ahead((1.0, 0.0))
+                    if self.smart_hold:
+                        vx, vy, wz = self._smart(dt, gap, vx, vy, wz)
+                    else:
+                        vx = min(vx, max(0.0, (gap - VENDOR_STOP / 2) / TTC_WARN_S))
+                if self.steer_model:
+                    vx, vy, wz = self._steer(dt, vx, vy, wz)
                 self._move(dt, vx, vy, wz)
+                if self.trace is not None:
+                    self.trace.append((self.t, *cmd, self.vx, self.vy, self.wz, gap, self.steer_revs))
                 return
             if st.state in (1, 2, 5) and st.type == 1:
                 self._navi(dt)
@@ -479,13 +603,20 @@ class FakeWorld:
                     if not w.localised:
                         raise RuntimeError("Slam odom is null")
                     t_pose, true = w.t, w.true
+                    n = None
                     if w.pose_jitter_s > 0 and w._hist:  # an older pose, stamped with its own time
                         want = w.t - w.rng.uniform(0.0, w.pose_jitter_s)
                         t_pose, true = min(w._hist, key=lambda h: abs(h[0] - want))
+                    elif w.pose_hold_s > 0 and w._slam_out is not None:  # the last published output, as it was
+                        t_pose, true, n = w._slam_out
                     x, y, th = compose(inverse(w.map_origin), true)
-                    n = w.rng.normal(0.0, POSE_NOISE, 2)
-                    return NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th),
-                              timestamp_ns=int(t_pose * 1e9))
+                    n = w.rng.normal(0.0, POSE_NOISE, 2) if n is None else n
+                    lag = w.rng.uniform(0.0, w.read_lag_s) if w.read_lag_s > 0 else 0.0
+                    kw = {"timestamp_ns": int(t_pose * 1e9)} if w.pose_stamps else {}
+                    out = NS(position=NS(x=x + n[0], y=y + n[1], z=0.0), orientation=_quat(th), **kw)
+                if lag:
+                    time.sleep(lag / w.speedup)
+                return out
 
             def get_odom_info(self):
                 w._call("get_odom_info")
@@ -572,7 +703,7 @@ class FakeWorld:
                           height=1)
 
         pnc, slam, mp, rb, li = Pnc(), Slam(), Map(), Robot(), Lidar()
-        tf = TF(lambda: w.odom_pose())
+        tf = TF(w.odom_read)
         return NS(NaviReq=NaviReq, Twist=Twist, LidarType=NS(kLidarFront=0, kLidarBack=1),
                   Pnc=lambda: pnc, Slam=lambda: slam, Map=lambda: mp, Robot=lambda: rb, Lidar=lambda: li, TF=lambda: tf)
 

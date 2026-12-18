@@ -189,19 +189,25 @@ def test_the_lidar_alone_keeps_the_person_through_a_floor_look_only_when_asked()
     assert not out.seen  # too long without the head: the LiDAR alone isn't trusted
 
 
-def test_follow_enrol_tries_a_few_frames_and_looks_up_first():
+def test_follow_enrol_keeps_looking_for_its_wait_and_looks_up_first():
     from roplay.runtime.navigation.real_nav import TrackerSource
 
     calls = {"n": 0, "look": 0}
+    now = {"t": 0.0}
+
+    def sleep(s):
+        now["t"] += s
 
     def detect(pose):
         calls["n"] += 1
         return ([] if calls["n"] < 3 else [(2.0, 0.0)]), []
-    src = TrackerSource(detect, sleep=lambda s: None)
+    src = TrackerSource(detect, sleep=sleep, clock=lambda: now["t"])
     src.before_enrol = lambda: calls.__setitem__("look", calls["look"] + 1)
-    assert src.start(0.0, (0.0, 0.0, 0.0)) and src.enrol_tries == 3 and calls["look"] == 1
-    src = TrackerSource(lambda pose: ([], []), sleep=lambda s: None)
-    assert not src.start(0.0, (0.0, 0.0, 0.0)) and src.enrol_tries == TrackerSource.ENROL_TRIES
+    assert src.start(0.0, (0.0, 0.0, 0.0)) and src.enrol_tries == 3 and calls["look"] == 1  # one look-up, then waits
+    now["t"] = 0.0
+    src = TrackerSource(lambda pose: ([], []), sleep=sleep, clock=lambda: now["t"])
+    assert not src.start(0.0, (0.0, 0.0, 0.0))
+    assert now["t"] == pytest.approx(TrackerSource.ENROL_WAIT_S, abs=0.11)  # one time-bounded wait, not nested tries
 
 
 # --- the floor watch's memory with the head turned ----------------------------------------------------------------------
