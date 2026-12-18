@@ -47,11 +47,21 @@ CLEAR_A = 0.5  # m/s^2: the braking assumed (the brief: the conservative case; v
 CLEAR_LAT = 0.15  # s: command -> wheels braking (smooth.LAT_CMD, fitted to both robot stops we have)
 CLEAR_MARGIN = 0.05  # m kept on top (watch.STOP_MARGIN, path_follow.ROOM_MARGIN)
 LEAD_SPARE = 0.04  # m: the lead-in leaves the face this far beyond smooth.HOLD_GAP (pose noise, the face's quantile)
-APPROACH_REACH = 0.95  # m: a planned drive held this near the place goes on with the final approach (< APPROACH_MAX)
+LEAD_REACH = 0.30  # m: a drive held this near its lead-in, facing the place (LEAD_YAW), goes on with the final approach
+LEAD_YAW = math.radians(20)  # rad (12-18 bench: from further / at an angle the approach's heading trim swung a corner in)
+ARC_WINDOW_S = 0.4  # s of map poses the curvature is measured over (4 polls)
+ARC_MIN_DS = 0.05  # m: moved less than this in the window: no curvature (straight strip)
+
+
+def goto2_mode(env=None) -> str:
+    """"" (off), "1" (normal_navi with the arc watch, round blockers by our planner) or "planned" (the whole drive by
+    our planner in the velocity mode)."""
+    v = (os.environ if env is None else env).get(GOTO2_ENV, "").strip().lower()
+    return v if v in ("1", "planned") else ""
 
 
 def goto2_on(env=None) -> bool:
-    return (os.environ if env is None else env).get(GOTO2_ENV, "") == "1"
+    return goto2_mode(env) != ""
 
 
 def clear_on(env=None) -> bool:
@@ -131,8 +141,63 @@ def envelope_cap(gap: float) -> float:
     return max(ENV_MIN_V, ENV_K * (gap - ENV_HOLD))
 
 
-__all__ = ["APPROACH_REACH", "CLEAR_A", "CLEAR_LAT", "ENV_HOLD", "clear_on", "clear_speed", "envelope_cap",
+__all__ = ["LEAD_REACH", "CLEAR_A", "CLEAR_LAT", "ENV_HOLD", "clear_on", "clear_speed", "envelope_cap",
            "envelope_gap", "goto2_on", "lead_in", "room_speed", "stop_distance"]
+
+
+# --- the arc watch (go_to's normal_navi under ROPLAY_NAV_GOTO2=1) ---------------------------------------------------------
+# The 12-18 bench's contacts (failure mode 1) came after our watch cancelled the vendor's 0.7 m/s drive for something
+# 0.44-0.60 m ahead in its STRAIGHT strip while the vendor's route was curving past it (its planner keeps 0.62 m from what
+# it knows): the cancel made the base roll straight on, into it. The watch now sweeps the footprint along the arc the base
+# is measured to drive (its speed and yaw rate): furniture the route curves round isn't "ahead", a thing on the curve is.
+ARC_MIN_K = 0.05  # 1/m: straighter than this is the straight strip
+ARC_STEP = 0.04  # m between the footprint poses swept along the arc
+ARC_REACH = 2.5  # m swept at most (beyond the 0.7 m/s band: 0.79 m)
+ARC_MAX_K = 2.0  # 1/m: the curvature used at most (tighter turns: the base slows; the arc saturates)
+
+
+def arc_distance(points, direction, side_margin: float, k: float, reach: float = ARC_REACH,
+                 step: float = ARC_STEP) -> Optional[float]:
+    """How far (along the arc) the footprint, `side_margin` wider a side, can drive at curvature `k` (1/m, + left) from
+    the base frame before MIN_POINTS of `points` are inside it (the watch's robust count); None: nothing in reach.
+    Points already beside / inside the widened footprint at the start don't count (as travel_to_contact)."""
+    import numpy as np
+
+    from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS, strip_distance
+
+    k = max(-ARC_MAX_K, min(ARC_MAX_K, k))
+    if abs(k) < ARC_MIN_K:
+        return strip_distance(points, direction, side_margin=side_margin)
+    p = np.asarray(points, float).reshape(-1, 2)
+    if len(p) < MIN_POINTS:
+        return None
+    f, b, sd = FOOTPRINT
+    hw = sd + side_margin
+    start_in = (p[:, 0] < f) & (p[:, 0] > -b) & (np.abs(p[:, 1]) < hw)
+    r = np.hypot(p[:, 0], p[:, 1])
+    p = p[~start_in & (r < reach + f + hw)]
+    if len(p) < MIN_POINTS:
+        return None
+    for s_ in np.arange(step, reach + 1e-9, step):
+        th = k * s_
+        x, y = math.sin(th) / k, (1.0 - math.cos(th)) / k
+        c, sn = math.cos(th), math.sin(th)
+        qx = c * (p[:, 0] - x) + sn * (p[:, 1] - y)
+        qy = -sn * (p[:, 0] - x) + c * (p[:, 1] - y)
+        if int(np.sum((qx < f) & (qx > -b) & (np.abs(qy) < hw))) >= MIN_POINTS:
+            return float(s_ - step)
+    return None
+
+
+def arc_fn(curvature):
+    """A watch.ObstacleWatch.distance_fn sweeping along `curvature()` (1/m) when driving forward."""
+    def fn(points, direction, side_margin):
+        from roplay.runtime.navigation.watch import strip_distance
+
+        if direction[0] <= 0.8 * math.hypot(direction[0], direction[1]):
+            return strip_distance(points, direction, side_margin=side_margin)
+        return arc_distance(points, direction, side_margin, curvature())
+    return fn
 
 
 def _prefer():

@@ -192,6 +192,9 @@ class ObstacleWatch:
         # smooth.tight_stopping_distance while it runs in the vendor's plain mode; the defaults are the module's)
         self.side_margin = SIDE_MARGIN
         self.stop_band = stopping_distance
+        # nav-goto2: (points (N, 2), direction, side_margin) -> the distance ahead, or None; None: the straight strip
+        # (strip_distance). go_to's normal_navi sets an arc along the measured turn while it drives (goto2.arc_distance)
+        self.distance_fn = None
         self.reset()
 
     def reset(self) -> None:
@@ -222,9 +225,10 @@ class ObstacleWatch:
         self.last_obstacles = None
         if math.hypot(*direction) > 0:
             self.last_obstacles = self.obstacles(scans)  # (nav-smooth: the vendor-footprint gap reuses them)
-            dist = strip_distance(self.last_obstacles, direction, side_margin=self.side_margin)
+            dist_of = self.distance_fn or strip_distance
+            dist = dist_of(self.last_obstacles, direction, side_margin=self.side_margin)
             if extra is not None and len(extra):
-                d2 = strip_distance(np.asarray(extra, float)[:, :2], direction, side_margin=self.side_margin)
+                d2 = dist_of(np.asarray(extra, float)[:, :2], direction, side_margin=self.side_margin)
                 self.last_extra = d2
                 if d2 is not None and (dist is None or d2 < dist):
                     dist, low = d2, True

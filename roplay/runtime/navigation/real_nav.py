@@ -2226,14 +2226,26 @@ class RealNavDriver:
         if so is None and place is not None and getattr(place, "anchor", None):
             so = ar.standoff_pose(goal, ar.box_outline(place.table()))
         target = tuple(so) if so is not None else goal
-        g2 = goto2.goto2_on()
-        if g2:  # nav-goto2: our planned drive ends at the lead-in (the smart mode can't reach the stand-off)
+        g2 = goto2.goto2_mode()
+        if g2 == "planned":  # nav-goto2: our planned drive ends at the lead-in (the smart mode can't reach the stand-off)
             target = goto2.lead_in(goal, place, target)
         r = self._goto_leg(target, cancel)
         events += r.events
+        if g2 == "1" and r.status == "blocked" and not cancel.is_set() and not self._gate_closed():
+            # nav-goto2: blocked on the way (our watch, a low box in the floor watch, the vendor's collision wait): round
+            # it by our planner in the velocity mode, the blocker marked, to the lead-in (the smart mode can't reach the
+            # stand-off), then the final approach as before
+            lead = goto2.lead_in(goal, place, target)
+            self._note(f"goto2: blocked ({r.why[:80]}): going round to ({lead[0]:.2f}, {lead[1]:.2f})")
+            events.append(self.events[-1])
+            r = self.go_around(lead, cancel, blocker=r.blocker, prefer=goto2.PREFER)
+            events += r.events
+            target = lead
         if g2 and r.status == "blocked" and (q := self.poses.pose()) is not None and \
-                math.dist(q[:2], goal[:2]) <= goto2.APPROACH_REACH:
-            self._note(f"goto2: held {math.dist(q[:2], goal[:2]):.2f} m from the place: the final approach from here")
+                math.dist(q[:2], target[:2]) <= goto2.LEAD_REACH and abs(wrap(q[2] - target[2])) <= goto2.LEAD_YAW:
+            # held just short of the lead-in, facing the place: the final approach from here (its straight leg under
+            # our watch); anywhere else the drive ends blocked as before
+            self._note(f"goto2: held {math.dist(q[:2], target[:2]):.2f} m short of the lead-in: the final approach")
             events.append(self.events[-1])
             r = NavResult("done", "near enough for the final approach", q, events=[])
             target = q
@@ -2299,9 +2311,35 @@ class RealNavDriver:
     def _goto_leg(self, target: Pose, cancel: threading.Event) -> NavResult:
         """go_to's drive to the stand-off: the vendor's normal_navi (default), or with $ROPLAY_NAV_GOTO2=1 our own planned
         drive in the smart velocity mode (goto2.py: the replanning core, the speed limited by clearance, round blockers)."""
-        if goto2.goto2_on():
+        mode = goto2.goto2_mode()
+        if mode == "planned":
             return self.go_around(target, cancel, prefer=goto2.PREFER)
+        if mode == "1" and self.guard is not None:  # (the arc watch while normal_navi drives)
+            w = self.guard.watch
+            w.distance_fn = goto2.arc_fn(self._curvature)
+            try:
+                return self.navigate_to(target, cancel)
+            finally:
+                w.distance_fn = None
         return self.navigate_to(target, cancel)
+
+    def _curvature(self) -> float:
+        """nav-goto2: the curvature (1/m, + left) the base drives now, from the map poses of the last ARC_WINDOW_S
+        (yaw change / distance); 0 while it barely moves."""
+        h = list(self.poses.mtrack.h)
+        if len(h) < 2:
+            return 0.0
+        t1, p1 = h[-1]
+        p0 = None
+        for t, p in reversed(h):
+            if t1 - t >= goto2.ARC_WINDOW_S:
+                p0 = p
+                break
+        p0 = p0 or h[0][1]
+        ds = math.dist(p0[:2], p1[:2])
+        if ds < goto2.ARC_MIN_DS:
+            return 0.0
+        return wrap(p1[2] - p0[2]) / ds
 
     def _arrive_end(self, r: NavResult, events: List[str], t0: float) -> NavResult:
         r.events = events + [e for e in r.events if e not in events]
