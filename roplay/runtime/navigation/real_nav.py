@@ -2116,11 +2116,20 @@ class TrackerSource:
         self._t = 0.0
         self.last = None  # the tracker's last TrackOut
 
+    ENROL_WAIT_S = 8.0  # s "follow me" keeps looking for the person before it says it can't see them (12-17 robot:
+    #                     a single look at start failed twice -- the first frame had nobody in it yet)
+
     def start(self, t: float, pose: Pose) -> bool:
-        people, _ = self.detect(pose)
         ahead = (pose[0] + self.ENROL_AHEAD * math.cos(pose[2]), pose[1] + self.ENROL_AHEAD * math.sin(pose[2]))
         self._t = t
-        return self.tracker.start(t, list(people), ahead)
+        t_end = time.monotonic() + self.ENROL_WAIT_S
+        while True:
+            people, _ = self.detect(pose)
+            if self.tracker.start(t, list(people), ahead):
+                return True
+            if time.monotonic() >= t_end:
+                return False
+            time.sleep(0.1)  # the base is still: nothing moves while it looks
 
     def where(self) -> Tuple[float, float]:
         tr = self.tracker.track
