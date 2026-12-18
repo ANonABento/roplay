@@ -203,3 +203,13 @@ def test_bench_head_joints_lag_the_command():
     y, p = h.at(1.0)
     assert y == pytest.approx(1.0 - 0.14, abs=0.02) and p == pytest.approx(0.35)
     assert h.at(0.1)[0] < 0.01  # (before the first command reached the joints)
+
+
+def test_twists_in_flight_extend_the_checked_sweep():
+    """A turn slowed from 0.5 to 0.12 rad/s still turns at 0.5 for the command latency: checked too (bench proc 7)."""
+    slow = ss.swept_points(0.0, -0.12, margin=ss.MARGIN, min_angle=0.0)
+    led = ss.swept_points(0.0, -0.12, margin=ss.MARGIN, min_angle=0.0, lead=[(0.0, -0.5, 0.1), (0.0, -0.5, 0.1)])
+    assert len(led) > len(slow) * 1.3
+    # the in-flight part is where a front corner goes first: further round than the slow turn alone reaches
+    ang = lambda P: np.arctan2(P[:, 1], P[:, 0])
+    assert ang(led[led[:, 0] > 0.2]).min() < ang(slow[slow[:, 0] > 0.2]).min() - 0.02

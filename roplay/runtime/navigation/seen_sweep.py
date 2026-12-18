@@ -52,7 +52,7 @@ from __future__ import annotations
 import math
 import os
 from dataclasses import dataclass
-from typing import Dict, Optional, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
@@ -125,8 +125,17 @@ def _footprint_cells_inside(pose, cell: float, fp=FOOTPRINT) -> np.ndarray:
     return ij[ok]
 
 
+def _roll(x: float, y: float, th: float, v: float, w: float, t: float) -> Tuple[float, float, float]:
+    """The unicycle from (x, y, th) after t s of (v, w)."""
+    if abs(w) < 1e-9:
+        return x + v * t * math.cos(th), y + v * t * math.sin(th), th
+    th1 = th + w * t
+    return x + (v / w) * (math.sin(th1) - math.sin(th)), y - (v / w) * (math.cos(th1) - math.cos(th)), th1
+
+
 def swept_points(v: float, w: float, fp=FOOTPRINT, margin: Optional[float] = None, horizon: Optional[float] = None,
-                 grid: float = GRID, min_angle: Optional[float] = None) -> np.ndarray:
+                 grid: float = GRID, min_angle: Optional[float] = None,
+                 lead: Sequence[Tuple[float, float, float]] = ()) -> np.ndarray:
     """Base-frame sample points (GRID apart) of the area the footprint grown by `margin` sweeps over the turn guard's
     roll-out of (v, w), less the bare footprint now and the straight strip ahead of it (the forward corridor's)."""
     from roplay.runtime.navigation import turn_guard as tg
@@ -137,7 +146,18 @@ def swept_points(v: float, w: float, fp=FOOTPRINT, margin: Optional[float] = Non
         return np.zeros((0, 2))
     f, b, s = fp
     T = max(horizon, (tg.SWEEP_MIN_ANGLE if min_angle is None else min_angle) / abs(w))
-    R = math.hypot(max(f, b) + margin, s + margin) + abs(v) * T + grid
+    # the twists already sent and not yet at the wheels (`lead`: (v, w, dt) each, oldest first) move the base first
+    # (bench 12-18, proc 7: a turn slowed from 0.5 to 0.12 rad/s was checked for 0.1 rad, but the 0.5 still in flight
+    # turned it on: a front corner met a box the slow turn's check never reached)
+    poses = []
+    x0 = y0 = th0 = 0.0
+    for lv, lw, ldt in lead:
+        for k in range(1, 4):
+            poses.append(_roll(x0, y0, th0, lv, lw, ldt * k / 3))
+        x0, y0, th0 = poses[-1]
+    for k in range(1, SWEEP_N + 1):
+        poses.append(_roll(x0, y0, th0, v, w, T * k / SWEEP_N))
+    R = math.hypot(max(f, b) + margin, s + margin) + max(math.hypot(px, py) for px, py, _ in poses) + grid
     xs = np.arange(-R, R + 1e-9, grid)
     X, Y = np.meshgrid(xs, xs, indexing="ij")
     p = np.c_[X.ravel(), Y.ravel()]
@@ -146,10 +166,7 @@ def swept_points(v: float, w: float, fp=FOOTPRINT, margin: Optional[float] = Non
     strip = (p[:, 0] >= f) & (np.abs(p[:, 1]) < s + margin)
     p = p[~now_in & ~strip]
     hit = np.zeros(len(p), bool)
-    for k in range(1, SWEEP_N + 1):
-        t = T * k / SWEEP_N
-        th = w * t
-        x, y = ((v / w) * math.sin(th), (v / w) * (1 - math.cos(th))) if abs(v) > 1e-6 else (0.0, 0.0)
+    for x, y, th in poses:
         c, sn = math.cos(th), math.sin(th)
         dx, dy = p[:, 0] - x, p[:, 1] - y
         bx, by = c * dx + sn * dy, -sn * dx + c * dy
@@ -231,15 +248,16 @@ class SeenSweep:
         td = self.driven.get(key)
         return td is not None and t - td <= DRIVEN_S
 
-    def check(self, t: float, pose, v: float, w: float, count: bool = True) -> SweepCheck:
-        """(count False: a trial of a slower turn -- no stats, no glance bookkeeping)"""
+    def check(self, t: float, pose, v: float, w: float, count: bool = True,
+              lead: Sequence[Tuple[float, float, float]] = ()) -> SweepCheck:
+        """(count False: a trial of a slower turn -- no stats, no glance bookkeeping; `lead`: the twists in flight)"""
         if abs(w) < W_MIN:
             return SweepCheck(True)
         if count:
             self.stats["checks"] += 1
         # (the turn guard's roll-out without its least angle: that one makes a slow trim look seconds ahead for LiDAR
         # points; the floor only needs what the base covers before the next ticks can stop it, SWEEP_S)
-        pts = swept_points(v, w, margin=MARGIN, min_angle=0.0)
+        pts = swept_points(v, w, margin=MARGIN, min_angle=0.0, lead=lead)
         if not len(pts):
             return SweepCheck(True)
         c, sn = math.cos(pose[2]), math.sin(pose[2])

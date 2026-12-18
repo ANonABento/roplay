@@ -742,6 +742,18 @@ class RealNavDriver:
             return vx
         return min(vx, self.speed_cap(vx))
 
+    def _in_flight(self, now: float) -> List[Tuple[float, float, float]]:
+        """nav-lowbox: the twists sent in the last smooth.LAT_CMD + TWIST_DT (not at the wheels yet, or just): (v, w,
+        dt) each, oldest first, dt until the next one (the last until now + one tick)."""
+        from roplay.runtime.navigation.smooth import LAT_CMD
+
+        c = [x for x in list(getattr(self.poses, "cmds", ())) if now - x[0] <= LAT_CMD + TWIST_DT]
+        out = []
+        for i, (t0, v, w) in enumerate(c):
+            t1 = c[i + 1][0] if i + 1 < len(c) else now + TWIST_DT
+            out.append((float(v), float(w), max(0.0, t1 - t0)))
+        return out
+
     def _sweep_w_now(self, w: float) -> float:
         """The turn rate _sweep_hold let through (a slower part of `w`, or `w`)."""
         v, self._sweep_w = self._sweep_w, None
@@ -773,13 +785,14 @@ class RealNavDriver:
                 pass
         if abs(w) < W_MIN:
             return None
-        r = ss.check(now, pose, vx, w)
+        lead = self._in_flight(now)
+        r = ss.check(now, pose, vx, w, lead=lead)
         if r.ok:
             return None
         from roplay.runtime.navigation.seen_sweep import W_TRY
 
         for f in W_TRY:  # the fastest part of the turn that sweeps only floor with evidence goes (no glance: no wait)
-            if abs(w * f) >= W_MIN and ss.check(now, pose, vx, w * f, count=False).ok:
+            if abs(w * f) >= W_MIN and ss.check(now, pose, vx, w * f, count=False, lead=lead).ok:
                 self._sweep_w = w * f
                 return None
         sched = getattr(self.gaze, "sched", None)
