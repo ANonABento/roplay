@@ -91,15 +91,9 @@ def robot_driver(session, cfg: Dict):
     g2 = r.g2  # g2common (its `gdk` module and `health`)
     frames = None  # the head feed's newest depth (HeadFrames): follow's tracker and the floor watch
     try:
-        from roplay.runtime.g2.head_feed import real_feed
-        from roplay.perception.eyes.scene import HeadFrames
+        from roplay.runtime.g2.head_feed import depth_feed
 
-        feed = real_feed(r)
-
-        def frames():
-            if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
-                return None
-            return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
+        frames = depth_feed(r)  # 12-17: the depth alone (no colour decode per watch tick)
     except Exception as e:  # noqa: BLE001 -- no follow, no floor watch; go_to still offered (the LiDAR watch)
         log.warning("[voice] social  nav: no head feed (follow refused, LiDAR watch only): %s: %s", type(e).__name__, e)
     d = real_nav.robot_driver(g2.g, r, r.gate, g2.health, nav_limits(cfg),
@@ -109,7 +103,9 @@ def robot_driver(session, cfg: Dict):
     if frames is not None and floor_watch.attach(d, floor_watch.robot_source(frames, d.clock)) is not None:
         log.info("[voice] social  nav: the head depth floor watch is on (%s=0 turns it off)", floor_watch.FLOOR_ENV)
     if frames is not None and _env_on(FOLLOW_ENV):
-        d.person = real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, r.profile, d.guard.watch.base_z))
+        tracker_frames = getattr(frames, "new_only", lambda: frames)()  # (each frame once, as before 12-17)
+        d.person = real_nav.TrackerSource(real_nav.head_lidar_detect(tracker_frames, d.guard.scans, r.profile,
+                                                                     d.guard.watch.base_z))
     map_id = d.v.map_id()
     try:
         grid = d.v.grid(map_id)
