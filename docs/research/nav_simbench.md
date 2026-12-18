@@ -708,3 +708,280 @@ Every recorded-run metric is unchanged with the face fix.
 2. Follow in a cluttered spot with a low (5-10 cm) box near the path: does a turn toward the person sweep a corner
    over it? (The bench's open failure; on the robot the head is on the person, not the floor.)
 3. The hold after a vendor stall with the person ~3 m off and waiting: does it ever drive again? (Bench: never.)
+
+## 10. nav-lowbox: never run over a low box (12-18)
+
+User, 12-18: *"I don't want to run over a box."* Branch `nav-lowbox` (from g2-runtime 944187b4, the nav-follow3 merge).
+Not merged, not pushed. Bench runs on the NVIDIA Spark (`--full --proc 8 --procthor 8 --tasks follow,giveway,goto
+--workers 3`, two at a time, 11 follow / 5 give-way / 57 goto rows each); `scripts/nav_scorecard.py` and
+`scripts/floor_scorecard.py` on the Mac.
+
+**Short answer.** The bench was the kind case (§9.3 2). Driven by the real gaze head, the run-overs rise to 19 in 77
+follow runs (0-7 per 11). They are the *rear* corners, and sometimes the front ones, swinging over a box as the base
+turns on the spot. That floor is beside or behind the base, where no head pose can see it. The fix, behind
+`ROPLAY_NAV_SEEN_SWEEP=1`: before a turn or an arc is sent, the floor its footprint will sweep must have evidence
+(seen in two floor-watch frames lately, seen clear in the last 20 s, or covered by the base itself). Otherwise the
+turn slows to the part that has evidence, or waits while the head glances there. Result: **0 run-overs** in every
+flag-on run, with follow success and following share up. The cost is head-down time and the longest start hold
+(§10.5).
+
+### 10.1 Step 1: the honest bench
+
+`simbench_world.Rig` now runs nav_gaze on the bench's driver exactly as `nav_gaze.attach` does on the robot (where
+`ROPLAY_NAV_GAZE=1` is set). That means the intent scheduler, the gaze speed cap and start gate, the floor watch's
+memory replaced where it saw the floor, the look up before enrol, and LiDAR-alone tracking through a glance.
+
+- **The head (`BenchHead`).** It moves at the maker's 0.66 rad/s and 3.4 rad/s² on nav_gaze's min-jerk path, within
+  its pan and pitch limits. The joints reach the command `floor_watch.HEAD_LAG_S` (0.14 s) late.
+- **The floor frames.** Each depth frame is rendered where that lagged head looks, and lifted at the same pose (the
+  robot lifts with the joints at exposure). Before this, every frame was rendered at yaw 0 and the drive pitch.
+- **The scheduler's clock.** The gaze thread runs on the sim clock.
+- `ROPLAY_BENCH_GAZE=0` gives the old bench.
+- **The person.** Still handed over at the robot's measured miss rates whatever the head's yaw (unchanged; a caveat
+  below).
+
+Rows now carry `head_down` (the share of the gaze's ticks spent in a floor look: the 12-17 complaint),
+`floor_looks`, `gaze_start_max_s` / `gaze_start_total_s` (nav_card: a start held still for a floor look),
+`sweep_wait_ticks`, and, on every contact, where on the footprint and in what motion it came (`fp(x, y) v= w=`).
+
+### 10.2 Where the run-overs are
+
+Here are the 14 robot-caused low-box contacts of the five flag-off runs that carry the contact point (v2_base a/b/c,
+v4_base_d, v4_base_12; seeds proc 4, 5, 7 and procthor 7):
+
+| motion at contact | contacts | footprint point |
+|---|---|---|
+| turn on the spot (v 0, \|w\| 0.35-0.5) | 9 | front corners 4 (fp(+0.40, ±0.33)), rear corners 5 (fp(-0.39, ±0.33), fp(-0.31, ±0.33)) |
+| arc (v 0.05-0.23, w -0.45) | 2 | rear-left side (-0.31, +0.33); front-right side (+0.17, -0.33) |
+| straight on after the arc's contact (same event chain) | 2 | right side (+0.13 / +0.07, -0.33) |
+| reversing along the trail after a spin met the box | 1 | rear edge (-0.39, -0.05) |
+
+Two things follow from this:
+- **The rear corners can't be glanced at.** From the base's own pose, no head pose sees the floor beside or behind
+  it. The view's near edge is ~0.37 m ahead even at the head's lowest pitch (0.4712), and the floor watch keeps only
+  points ahead of base_link. So evidence for that floor can only be older: frames from when it lay ahead, or the
+  base's own footprint.
+- **The front corners and the arcs' sides can be glanced at**, if the head goes there before the turn.
+
+### 10.3 Step 2: no turn over floor without evidence (`ROPLAY_NAV_SEEN_SWEEP=1`, off by default)
+
+Code: `roplay/runtime/navigation/seen_sweep.py` (the module doc is the full argument), hooked into
+`real_nav._sweep_hold`. It is called by every velocity loop (`_follow_smart`, `_drive_smart`, the replan loop). It
+needs `ROPLAY_NAV_GAZE=1` (the robot's setting) and attaches in `nav_gaze.attach`.
+
+**The check.** Each tick with a turn in the twist (|w| > 0.05 rad/s):
+1. Take the area the footprint (+2 cm) sweeps over the next 0.8 s (`turn_guard.SWEEP_S`), less the footprint now and
+   the straight strip ahead (still the gaze corridor's). The twists already sent but not yet at the wheels
+   (`smooth.LAT_CMD` + a tick) are rolled out first.
+2. Every swept point needs evidence:
+   - **seen**: in two frames the floor watch itself folded into its memory within 4.5 s, so anything low there is in
+     the memory, confirmed, and the turn guard refuses the turn if it would touch it;
+   - **seen clear**: the floor watch's own levelled frame showed floor there, with nothing in the band in or next to
+     the cell, within `SEEN_CLEAR_S` 20 s (GUESS), and nothing in the band seen there since;
+   - **driven**: the point lay under the footprint at one of the poses of the last 60 s (`backing.TRAIL_AGE_S`,
+     the trail's own age; an exact test on the kept poses, so a second turn on the same spot isn't held by the cells
+     on the edge of the first).
+3. A cell without evidence counts only as part of a 2 x 2 block (10 cm) of such cells. A thing that size touching a
+   cell with evidence has points in that cell.
+
+**What happens when the check fails:**
+- The fastest part of the turn (½, ¼) whose sweep has evidence goes. The base turns as far as the floor is known,
+  more slowly, and the head doesn't move.
+- If none does, the turn waits (w = 0; an arc goes straight, since the forward strip is the corridor's). If every
+  unseen cell is one a head pose can see, the gaze glances there: `GazeScheduler.request_sweep`, the head straight to
+  the cells' middle, down to the joint limit 0.4712 if the nearest needs it. The glance ends the tick the turn stops
+  asking (the frames say when it's done, not a dwell). That is the intent gaze's "glance where it will move".
+- If some unseen cell is one no head pose can see (`sweep blind`), there is no glance (it would be a look down for
+  nothing). The turn is held as the turn guard holds one, with the same way out: past `TURN_STUCK_S`, follow backs
+  out along its trail.
+- A glance that hasn't given its cells evidence within 3 s from about the same pose stops: those cells then count as
+  blind.
+
+**The start (GUESS, said as one).** A motion loop begins where the base can turn on the spot. It drove there, or a
+person placed it (the bench keeps boxes 0.95 m+ off home). So the start pose's turn circle (0.62 m) counts as
+driven, except cells a frame saw something in the band in during the last 60 s. Without this, a robot that stood
+still for more than 20 s could never turn: the floor beside and behind it is in no head pose's view.
+
+**Also under the flag:**
+- The floor watch folds in its newest frame at 10 Hz while the base stands or turns (before, only while it drove
+  forward). The floor the head sees while it watches the person becomes evidence for a later turn.
+
+**In every mode (inert without the flag):**
+- `FloorWatch.on_view` hands each trusted frame to `FloorFresh.mark_clear`.
+- Each contact in the bench says where on the footprint it came.
+
+### 10.4 Before → after (Spark; mean over runs, range in brackets)
+
+The final flag-on code is `b918e260`. Flag off is behaviour-identical to g2-runtime: `_sweep_hold` returns at once
+without the flag, and the gaze's sweep look never starts.
+
+**follow, 8 + 8 rooms (11 follow rooms a run):**
+
+| bench, code | runs | success | low-box run-overs (robot-caused) | following | following_open | cmd/desire open | least person gap | path_ratio |
+|---|---|---|---|---|---|---|---|---|
+| old bench (head fixed straight ahead), g2-runtime | 2 | 0.364 | 2 (1 / 1) | 0.444 | 0.834 | 0.808 | 0.204 | 0.250 |
+| honest bench, flag off, first 4 runs (¹) | 4 | 0.364 (0.18-0.55) | 9 (2 / 1 / 6 / 0) | 0.466 | 0.837 | 0.686 | 0.200 | 0.219 |
+| **honest bench, flag off** | 4 | 0.409 (0.36-0.45) | **12** (1 / 7 / 2 / 2) | 0.466 | 0.835 | 0.688 (0.66-0.71) | 0.198 | 0.218 |
+| **honest bench, `ROPLAY_NAV_SEEN_SWEEP=1`** | 3 | **0.576** (0.45-0.64) | **0** (0 / 0 / 0) | **0.561** | 0.843 | 0.649 (0.61-0.69) | **0.248** | 0.288 |
+
+**follow, 12 + 12 rooms (16 follow rooms a run):**
+
+| | runs | success | run-overs | following | following_open | cmd/desire open | least person gap |
+|---|---|---|---|---|---|---|---|
+| flag off | 3 | 0.500 | **8** (2 / 4 / 2) | 0.508 | 0.879 | 0.693 | 0.204 |
+| flag on | 2 | 0.562 | **0** (0 / 0) | 0.552 | 0.866 | 0.649 (0.59-0.70) | 0.209 |
+
+**giveway** (5 or 8 rooms a run): 1.000 success, 0 contacts in every run, on and off.
+
+(¹) These four ran before the fix for `BenchHead` returning NaN for the first 0.14 s after its first command. They
+are kept for the run-over count only.
+
+The honest baseline has 29 robot-caused low-box run-overs in 136 follow runs (0-7 per run). The flag-on code had
+none in its 5 final runs (65 follow runs). Over every flag-on version this branch ran, there were 289 follow runs and
+one run-over: v4, 12 + 12, `proc 7`, fp(+0.31, -0.33) at w -0.12. That was a turn slowed to a quarter while the
+faster twist still in flight turned it on. Since then the check rolls the in-flight twists out first, where they turn
+faster than the turn checked.
+
+**goto** is not changed by the flag. Its run-overs and contacts come at the vendor's own turns (normal_navi spinning at
+±1.0 rad/s, or arcing at 0.3 m/s), at the same seeds with the flag on and off (procthor 1 table, proc 0 / procthor 3
+shelf, proc 3 conveyor):
+- low-box run-overs: flag off 4 in 8 runs (all in one run), flag on 2 in the 3 final runs;
+- furniture contacts at a vendor spin: ~1.5 a run either way;
+- success 0.382 / 0.374.
+This is §4 failure mode 1's family, and it stays open (§10.7).
+
+### 10.5 What it costs
+
+| (follow, 8 + 8) | flag off (4 runs) | flag on (3 runs) | 12 + 12 off / on |
+|---|---|---|---|
+| head down (the gaze's ticks in a floor look) | 0.188 (0.18-0.19) | **0.227** (0.22-0.24) | 0.180 / 0.211 |
+| floor looks per run | 5.9 | 7.2 | 5.3 / 5.7 |
+| start hold, longest | 1.41 s | **1.70 s** (1.44-2.14) | 1.36 / **2.57 s** |
+| start hold, total per run | 1.59 s | 1.07 s | 1.32 / 1.01 s |
+| cmd vs desire, open | 0.688 | 0.649 | 0.693 / 0.649 |
+| following (every tick) / following_open | 0.466 / 0.835 | 0.561 / 0.843 | 0.508 / 0.879 → 0.552 / 0.866 |
+| turn waiting for a glance (`sweep`) | - | 9 ticks a run (~0.45 s) | |
+| turn held for floor no head pose sees (`sweep blind`, named first) | - | 121 ticks a run | |
+| backing out along the trail | - | 15 ticks a run | |
+| follow ended "lost" | 0 of 44 | 2 of 33 | |
+
+Head down was 0.20 → 0.35 in the first versions. The glance held a dwell of its own after the turn had its frames,
+and looked even when floor no head pose sees was also in the way. Those two fixes brought it to 0.23: +4 points on
+the intent gaze's 18-19 %.
+
+The longest start hold rises: a turn at the start that waits for its glance. But the total held per run falls,
+because a slower part of the turn goes instead of the whole one waiting.
+
+`sweep blind` is the price of the rear corners. A turn that would swing them over floor nobody has seen goes
+straight, if it is an arc, or holds. Mostly the robot drives on and turns once the floor is known.
+
+### 10.6 The gate
+
+| gate | result |
+|---|---|
+| low-box run-overs, honest bench, flag on | **follow and give-way: 0** in every final run (8 + 8 three times, 12 + 12 twice), on the Spark. goto: 0-1 a run, the vendor's own turns, not changed by the flag (§10.4) |
+| `scripts/nav_scorecard.py` (flag on) vs `follow3_face_full.json` (the g2-runtime card) | **PASS**, `results/nav_scorecard/lowbox_sweep_v7.json` |
+| `scripts/floor_scorecard.py compare` real / sim vs `real_after` / `sim_after` | **nothing worse**: identical numbers. The floor watch's output doesn't change; only the `on_view` hook was added (`results/nav_floor/real_lowbox.json`, `sim_lowbox.json`) |
+| behind a flag unless every row is equal or better | not every row is (head down, the longest start hold, cmd/desire): **`ROPLAY_NAV_SEEN_SWEEP=1`, default off** |
+
+The nav scorecard, row by row:
+- **Real (the 10 recorded runs, flag on):** following_open 0.968 → 0.968; cmd/desire 0.787 → 0.791; spin 0.029 →
+  0.013; swivels 39 → 12; turn holds (clear) 20 → 10, cable 38 → 8; searching 0.025 → 0.025; phantom holds 0 → 0.
+  Every other row is the same. The longest gaze start hold is 2.313 s, as before.
+- **Twins:** within noise. smooth closest_robot 1.203 → 1.224; steer_revs 1.137 → 1.098; room1 t2 6/8 → 7/8, t3
+  6/8 → 5/8 (the room1 seeds swing like that between runs; not marked worse); replan 29/52 and 0 contacts. The
+  twins run no gaze head, so the flag can't act there: they show only that nothing else moved.
+- **Two caveats.**
+  - The real replay is open loop. A glance asked for can't add a frame (the head looked where it looked that day).
+  - Sweep holds are named `sweep` / `sweep blind`, not `turn`, so `turn_holds` can't show them. cmd/desire does.
+- **An intermediate version failed this gate.** v6 rolled the in-flight twists out for every turn. In the replay,
+  clear_r1b's searching went 0.084 → 0.231, with 6 phantom holds. Rolling them out only where they turn faster than
+  the turn checked (the slowed-turn case that caused the run-over) put it back.
+
+Bench noise at 11 follow rooms is about ±0.1 success (§9.4). The success and following gains are at the edge of it.
+The run-overs (12 → 0 and 8 → 0) and head down (+0.04, both sides' ranges apart) are not.
+
+### 10.7 Not covered, and findings
+
+- **goto's normal_navi turns.** The vendor spins on the spot (1.0 rad/s) when a navigation starts or replans, and
+  arcs at 0.3-0.7 m/s. Neither its planner nor its check sees a box under 10 cm. Our watch judges only the straight
+  strip, and the seen-sweep check runs only in our own velocity loops. To cover it: turn the base ourselves (velocity
+  mode, the check on) to the path's first heading before handing the goal over, plus §4's cancel-brake measurement.
+  Not done.
+- **The start circle is a guess.** At a motion loop's start the base's own turn circle counts as driven. On the
+  robot, the robot test below checks it.
+- **Seen-clear lifetime: 20 s (GUESS).** Nothing re-measures it.
+- **The other turns are not covered.** The look-around's 360° (at home), dock, the final approach's squaring, and
+  reversing all stay the turn guard's and the trail's.
+- **The bench's person** is still handed to follow whatever the head's yaw. A floor glance does cost the real robot
+  detections. The tracker's LiDAR-alone coast covers it, but the bench doesn't charge for it.
+- **Finding, not changed (nav_gaze, the intent policy).** In `GazeScheduler.step`, the `else:` after
+  `if self.mode in (UP, FREE)` sets an ongoing floor look's target to `(ahead, PITCH_FLOOR)`. So after its first tick,
+  every intent floor look goes to the drive pitch straight down the way: the shallow, person-leaning look that
+  `_floor_target` plans is overwritten. The sweep glance is exempt (`elif not self.sweep_look`). Worth a look in
+  nav-gaze's lane: it may be part of why looks "deepen".
+
+### 10.8 Files and tests
+
+- `roplay/runtime/navigation/seen_sweep.py` (new): the check, the start circle, the glance give-up, `attach`.
+- `roplay/runtime/navigation/real_nav.py`:
+  - `seen_sweep` / `_sweep_w` on the driver;
+  - `_sweep_hold`, `_in_flight`, `_sweep_w_now`, hooked in `_follow_smart`, `_drive_smart` and the replan loop;
+  - a `sweep blind` hold takes follow's turn-stuck way out;
+  - all inert without the flag.
+- `roplay/runtime/navigation/nav_gaze.py`:
+  - `GazeScheduler.request_sweep` and the sweep look (down to the joint limit for that look only);
+  - `FloorFresh.mark_clear` / `clear` / `occ` / `fw_seen`;
+  - `attach` calls `seen_sweep.attach`;
+  - the summary carries `sweep_looks` and `seen_sweep`.
+- `roplay/runtime/navigation/floor_watch.py`: `FloorWatch.on_view` (once per new trusted frame; None by default).
+- `roplay/runtime/navigation/follow_shadow.py`: attaches the check under the flag, as on the robot.
+- `roplay/runtime/navigation/simbench_world.py`: `BenchHead`, the gaze on the bench's driver (`Knobs.gaze`,
+  `ROPLAY_BENCH_GAZE=0` old), frames rendered at the head's yaw and pitch, the contact point and motion.
+- `scripts/nav_simbench.py`: `_gaze_mark` / `_gaze_cols` (head_down, floor looks, the start gate, sweep waits) on
+  follow, give-way and goto rows and in the summary.
+- `tests/test_nav_lowbox.py` (13 tests):
+  - the swept area (rear corners in, the strip out);
+  - each kind of evidence, and seen-in-a-cell cancelling seen clear;
+  - the single-gap-cell rule and the start circle;
+  - the glance request and its end, and the give-up;
+  - `on_view` once a frame, two frames for seen;
+  - the flag off;
+  - `BenchHead`'s lag;
+  - the in-flight roll-out.
+  With `test_nav_gaze.py`, `test_nav_floor_speed_looks.py`, `test_nav_simbench.py`, `test_nav_follow3.py`: all pass
+  on the Mac.
+- Not touched: safety.py, motion_gate.py, rehearsed.py, orchestrator/tools.py, sim/skills.py, real_g2.py,
+  table_live.py, brain.py, home.py, the vendor config, speed caps, any safety or test bar.
+- Results:
+  - `results/nav_simbench/lowbox_{old_a,old_b, honest_0a..0d, honest_a..d, honest_12a..c, sweep_a..c, sweep_12a,12b}.json`;
+  - `results/nav_scorecard/lowbox_sweep.json` (all sections) and `lowbox_sweep_v7.json` (the real section on the
+    final code, merged);
+  - `results/nav_floor/{real,sim}_lowbox.json`.
+
+### 10.9 Robot test, 5 minutes (supervised, someone at the e-stop; robot 1; nothing here needs it first)
+
+Setup: a low box (6-10 cm tall, a shoebox lid on a book will do). Stand 2 m ahead of the robot.
+
+    ROPLAY_NAV_GAZE=1 ROPLAY_NAV_SEEN_SWEEP=1 python scripts/nav_robot.py follow --secs 90
+
+1. **The start circle (1 min).** Put the box 25-30 cm off the robot's rear-right corner before saying "follow me".
+   Walk to its left (~70°) so it must turn left on the spot: the rear-right corner swings toward the box.
+   - *Expected:* the box is inside the start circle and in no frame, so the turn goes. This is the GUESS: watch that
+     corner, e-stop if it closes in.
+   - *The point:* record whether the corner passes clear of the box. This is the case the start circle can't see.
+2. **The rear corner mid-follow (2 min).** Lead the robot 2-3 m straight (it drives past the box at ~20 cm on its
+   right). Then step to its left so it turns on the spot.
+   - *Expected:* `held: sweep blind` in the tick log, and no turn while the rear-right corner would swing over the
+     box. It goes straight on or backs out along its trail, then turns.
+   - *Fail:* any contact. Send `summary.json`.
+3. **A front corner (1 min).** Box ~0.5 m ahead-left of the front-left corner, never in view (you stand right). Step
+   left.
+   - *Expected:* the head glances down-left (`gaze.sweep_looks` ≥ 1, `held: sweep` for ~0.5 s), then the turn either
+     goes (the box isn't on the sweep) or is refused by the turn guard (it is).
+4. **The cost (1 min).** Walk an open L.
+   - *Expected:* head down ≤ ~25 % (the summary's floor ticks / ticks), starts within ~2.5 s, no "staring at the
+     floor".
+
+Send `summary.json`. Its `gaze.seen_sweep` holds `{checks, held, blind, looks}`, `gaze.sweep_looks` the glances, and
+the tick log `held` counts `sweep` / `sweep blind`.

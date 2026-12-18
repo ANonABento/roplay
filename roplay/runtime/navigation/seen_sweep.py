@@ -9,39 +9,44 @@ never was, and with the head on the person the floor there may never have been i
 bench found exactly that: 0-4 low-box run-overs per 11 follow runs, each as the base turned toward the person or
 stepped round something (docs/research/nav_simbench.md §9.3 2, §4 failure mode 3).
 
-**The rule.** Before a twist with a turn in it (|w| > W_MIN) is sent, the area the footprint (+ the turn guard's
-SWEEP_MARGIN) sweeps over the turn guard's roll-out (turn_guard.SWEEP_S, at least SWEEP_MIN_ANGLE of the turn), less
-the footprint now and the straight strip ahead (that one is the gaze's forward corridor, as before), must lie on floor
-with evidence, cell by cell (nav_gaze.CELL, odometry frame):
+**The rule.** Before a twist with a turn in it (|w| > W_MIN) is sent, the area the footprint (+ MARGIN) sweeps over
+the turn guard's roll-out (turn_guard.SWEEP_S; the twists still in flight first, where they turn faster than this one),
+less the footprint now and the straight strip ahead (that one is the gaze's forward corridor, as before), must lie on
+floor with evidence (nav_gaze.CELL cells, odometry frame):
 
 - **seen lately** -- in two frames the floor watch itself folded into its memory, the later within nav_gaze.FRESH_S
   (`FloorFresh.fw_seen`): anything low there is in the memory, confirmed (seen twice), and the turn guard, which reads
   that memory, refuses the turn if a corner would meet it. (Not the gaze thread's own marks: a frame the floor watch
-  never folded in -- it reads only the newest one, when the drive asks -- is in nobody's memory. So while a turn waits,
-  the driver asks the floor watch every tick: the glance's frames reach the memory); or
+  never folded in -- it reads only the newest one, when the drive asks -- is in nobody's memory. So under the flag the
+  driver asks the floor watch at 10 Hz, every tick while turning: a glance's frames reach the memory); or
 - **seen clear** -- the floor watch's own levelled frame showed floor there and nothing in the band in or next to the
   cell, within SEEN_CLEAR_S, and nothing in the band seen there since (`FloorFresh.mark_clear`, fed by
   `FloorWatch.on_view`, once per trusted frame); or
-- **driven** -- the cell lay wholly under the base's footprint within DRIVEN_S (backing.TRAIL_AGE_S: the trail's own
-  age for driven floor as evidence).
+- **driven** -- the point lay under the footprint at one of the poses kept for DRIVEN_S (backing.TRAIL_AGE_S: the
+  trail's own age for driven floor as evidence; an exact test, so a second turn on the same spot isn't held by the
+  cells on the edge of the first), or the cell lay wholly under it; the motion loop's start circle counts too (START_R,
+  the GUESS below).
 
 A cell without evidence only matters as part of a 2 x 2 block of such cells (10 cm): a thing at least 10 cm across
 that touches a cell with evidence has points in it, so the floor watch has it (stride-4 depth leaves single-cell gaps
 at range; a box isn't hidden in one).
 
-**When it doesn't hold.** The turn waits (w = 0: a turn on the spot holds, an arc goes straight -- the forward strip is
-the corridor's) and the gaze glances at the unseen cells (`GazeScheduler.request_sweep`: the head straight to them, at
-the yaw of their middle and the pitch that brings the nearest into view) -- the intent gaze's "glance where it will
-move" for a turn. The turn goes the tick the frames show the cells: it waits as long as the glance takes. Cells no head
-pose can see from here (beside or behind the base: the view's near edge is ~0.5 m out at the lowest pitch, and the
-floor watch keeps only what lies ahead of base_link) can't be glanced at: the turn waits for them as for the others
-(`blind`), held by name; the follow's own ways out (back out along the trail, the planner's follow) are unchanged. A
-glance that hasn't given its cells evidence after LOOK_GIVEUP_S from about the same pose stops (they count as blind
-until the base moves).
+**When it doesn't hold.** (1) The fastest part of the turn (W_TRY: 1/2, 1/4) whose sweep has evidence goes -- the
+base turns as far as the floor is known, slower, and the head doesn't move. (2) Else the turn waits (w = 0: a turn on
+the spot holds, an arc goes straight -- the forward strip is the corridor's), and if every cell without evidence is
+one a head pose can see, the gaze glances there (`GazeScheduler.request_sweep`: the head straight to the cells' middle,
+down to SWEEP_PITCH_MAX if the nearest needs it) -- the intent gaze's "glance where it will move" for a turn. The turn
+goes the tick the frames show the cells, and the glance ends then: it waits as long as the glance takes. (3) Cells no
+head pose can see from here (beside or behind the base: the view's near edge is ~0.37 m out at the lowest pitch, and
+the floor watch keeps only what lies ahead of base_link) can't be glanced at: no glance (it would be a look down for
+nothing), the turn held by name (`sweep blind`) as the turn guard holds one -- follow's way out after TURN_STUCK_S is
+the same (back out along its trail). A glance that hasn't given its cells evidence after LOOK_GIVEUP_S from about the
+same pose stops (they count as blind until the base moves).
 
-The bench (12-18, nav-lowbox) found the run-overs were the **rear** corners turning on the spot (`--one follow proc 4`:
-fp(-0.37, -0.33) and fp(-0.39, +0.31) at w 0.5): floor no head pose can see from there. So evidence for it can only
-come from earlier frames (when it lay ahead) or the base's own footprint -- hence seen clear and driven.
+The bench (12-18, nav-lowbox; docs/research/nav_simbench.md §10) found the run-overs at the corners turning on the spot,
+the rear ones as often as the front (`--one follow proc 4`: fp(-0.37, -0.33) and fp(-0.39, +0.31) at w 0.5): the rear
+ones over floor no head pose can see from there. So evidence for it can only come from earlier frames (when it lay
+ahead) or the base's own footprint -- hence seen clear and driven.
 
 Not covered here: the forward strip's blind zone (nav_gaze's BLIND, excused as before), reversing (the trail and the
 rear watch: backing.py), sideways (not driven under gaze).

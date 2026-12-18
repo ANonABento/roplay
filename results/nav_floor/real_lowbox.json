@@ -1,0 +1,1453 @@
+{
+ "card": "real",
+ "variant": "current",
+ "data": "/Users/bentomac/roplay/data/robot",
+ "runs": {
+  "20261218_093915_watchrec_follow1217": {
+   "rec": "20261218_093915_watchrec_follow1217",
+   "nav": null,
+   "offset": 0.0,
+   "secs": 56.9,
+   "floor_ms_p95": 7.460392918437715,
+   "total": {
+    "ticks": 745,
+    "metres": 0.0,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 33333,
+    "person_points": 0,
+    "phantom_ticks_per_m": null,
+    "recall_cases": 64,
+    "recall_hits": 64,
+    "recall": 1.0,
+    "low_cases": 22,
+    "low_hits": 22
+   },
+   "bins": {
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 745,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 64,
+     "recall_hits": 64
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 745,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_094353_watchrec_follow1217b": {
+   "rec": "20261218_094353_watchrec_follow1217b",
+   "nav": "20261218_094357_follow",
+   "offset": 1797558227.9313862,
+   "secs": 280.4,
+   "floor_ms_p95": 11.248566489666695,
+   "total": {
+    "ticks": 859,
+    "metres": 3.73,
+    "phantom_points": 17,
+    "phantom_ticks": 4,
+    "phantom_acting_ticks": 1,
+    "phantom_hold_ticks": 1,
+    "certain_points": 0,
+    "stale_points": 23,
+    "stale_ticks": 3,
+    "certain_ticks": 0,
+    "real_points": 126621,
+    "person_points": 0,
+    "phantom_ticks_per_m": 1.073,
+    "recall_cases": 5,
+    "recall_hits": 5,
+    "recall": 1.0,
+    "low_cases": 0,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 859,
+     "phantom_points": 17,
+     "phantom_ticks": 4,
+     "phantom_acting_ticks": 1,
+     "recall_cases": 5,
+     "recall_hits": 5
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 859,
+     "phantom_points": 17,
+     "phantom_ticks": 4,
+     "phantom_acting_ticks": 1
+    }
+   },
+   "examples": [
+    {
+     "t": 5.83,
+     "n": 10,
+     "certain": 0,
+     "pitch": 0.354,
+     "yaw": 0.0,
+     "head_rate": 0.0,
+     "dist": 0.24
+    },
+    {
+     "t": 5.7,
+     "n": 4,
+     "certain": 0,
+     "pitch": 0.354,
+     "yaw": 0.0,
+     "head_rate": 0.0,
+     "dist": null
+    },
+    {
+     "t": 5.77,
+     "n": 2,
+     "certain": 0,
+     "pitch": 0.354,
+     "yaw": 0.0,
+     "head_rate": 0.0,
+     "dist": null
+    },
+    {
+     "t": 56.57,
+     "n": 1,
+     "certain": 0,
+     "pitch": 0.354,
+     "yaw": 0.0,
+     "head_rate": 0.0,
+     "dist": null
+    }
+   ]
+  },
+  "20261218_104755_watchrec_follow1217c": {
+   "rec": "20261218_104755_watchrec_follow1217c",
+   "nav": "20261218_104758_follow",
+   "offset": 1797562069.101532,
+   "secs": 94.9,
+   "floor_ms_p95": 12.507666833698748,
+   "total": {
+    "ticks": 213,
+    "metres": 1.33,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 145225,
+    "person_points": 0,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 213,
+    "recall_hits": 212,
+    "recall": 0.995,
+    "low_cases": 213,
+    "low_hits": 212
+   },
+   "bins": {
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 213,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 213,
+     "recall_hits": 212
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 213,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_111539_watchrec_follow1217gaze": {
+   "rec": "20261218_111539_watchrec_follow1217gaze",
+   "nav": "20261218_111542_follow",
+   "offset": 1797563733.1145737,
+   "secs": 256.2,
+   "floor_ms_p95": 10.608253255486487,
+   "total": {
+    "ticks": 816,
+    "metres": 3.76,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 185492,
+    "person_points": 3,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 157,
+    "recall_hits": 152,
+    "recall": 0.968,
+    "low_cases": 155,
+    "low_hits": 151
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 513,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 79,
+     "recall_hits": 76
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 84,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 27,
+     "recall_hits": 27
+    },
+    "pitch +0.05..+0.20 |yaw| +0.50..+1.60": {
+     "ticks": 35,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 12,
+     "recall_hits": 12
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 91,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 8,
+     "recall_hits": 7
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 20,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 7,
+     "recall_hits": 7
+    },
+    "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+     "ticks": 1,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 1,
+     "recall_hits": 1
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 40,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 12,
+     "recall_hits": 12
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 32,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 11,
+     "recall_hits": 10
+    },
+    "head moving": {
+     "ticks": 350,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 466,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_114608_watchrec_follow1217d": {
+   "rec": "20261218_114608_watchrec_follow1217d",
+   "nav": "20261218_114611_follow",
+   "offset": 1797565561.249661,
+   "secs": 179.4,
+   "floor_ms_p95": 10.704003088176247,
+   "total": {
+    "ticks": 792,
+    "metres": 3.2,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 64054,
+    "person_points": 1,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 54,
+    "recall_hits": 33,
+    "recall": 0.611,
+    "low_cases": 31,
+    "low_hits": 30
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 368,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 18,
+     "recall_hits": 12
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 32,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.05..+0.20 |yaw| +0.50..+1.60": {
+     "ticks": 17,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 119,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 15,
+     "recall_hits": 5
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 19,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+     "ticks": 2,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 47,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 18,
+     "recall_hits": 13
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 23,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.50..+1.60": {
+     "ticks": 1,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+     "ticks": 60,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 3,
+     "recall_hits": 3
+    },
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 37,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.50..+1.60": {
+     "ticks": 67,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "head moving": {
+     "ticks": 315,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 477,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_122322_watchrec_giveway_r1": {
+   "rec": "20261218_122322_watchrec_giveway_r1",
+   "nav": "20261218_122323_follow",
+   "offset": 1797567793.3760862,
+   "secs": 130.7,
+   "floor_ms_p95": 10.249933786690233,
+   "total": {
+    "ticks": 783,
+    "metres": 0.85,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 47145,
+    "person_points": 0,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 266,
+    "recall_hits": 264,
+    "recall": 0.992,
+    "low_cases": 189,
+    "low_hits": 180
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 66,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 27,
+     "recall_hits": 26
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 18,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 12,
+     "recall_hits": 12
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 49,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 27,
+     "recall_hits": 27
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 5,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 1,
+     "recall_hits": 1
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 490,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 126,
+     "recall_hits": 125
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 20,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+     "ticks": 135,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 73,
+     "recall_hits": 73
+    },
+    "head moving": {
+     "ticks": 210,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 573,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_122912_watchrec_giveway_r1b": {
+   "rec": "20261218_122912_watchrec_giveway_r1b",
+   "nav": "20261218_122914_follow",
+   "offset": 1797568145.777623,
+   "secs": 120.0,
+   "floor_ms_p95": 10.21017860621214,
+   "total": {
+    "ticks": 762,
+    "metres": 2.51,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 161,
+    "stale_ticks": 17,
+    "certain_ticks": 0,
+    "real_points": 51849,
+    "person_points": 0,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 79,
+    "recall_hits": 46,
+    "recall": 0.582,
+    "low_cases": 44,
+    "low_hits": 26
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 73,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 3,
+     "recall_hits": 3
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 29,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 8,
+     "recall_hits": 3
+    },
+    "pitch +0.05..+0.20 |yaw| +0.50..+1.60": {
+     "ticks": 36,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 5,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 41,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 5,
+     "recall_hits": 5
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 21,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 5,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+     "ticks": 15,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 1,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 126,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 26,
+     "recall_hits": 26
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 56,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 8,
+     "recall_hits": 6
+    },
+    "pitch +0.30..+0.60 |yaw| +0.50..+1.60": {
+     "ticks": 29,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+     "ticks": 199,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 57,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 10,
+     "recall_hits": 2
+    },
+    "pitch -0.30..+0.05 |yaw| +0.50..+1.60": {
+     "ticks": 80,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 8,
+     "recall_hits": 1
+    },
+    "head moving": {
+     "ticks": 489,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 273,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_125608_watchrec_selfmask_r1c": {
+   "rec": "20261218_125608_watchrec_selfmask_r1c",
+   "nav": "20261218_125611_follow",
+   "offset": 1797569761.3263063,
+   "secs": 181.3,
+   "floor_ms_p95": 10.551690123975275,
+   "total": {
+    "ticks": 726,
+    "metres": 1.92,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 45,
+    "stale_ticks": 17,
+    "certain_ticks": 0,
+    "real_points": 90014,
+    "person_points": 0,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 250,
+    "recall_hits": 139,
+    "recall": 0.556,
+    "low_cases": 70,
+    "low_hits": 68
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 74,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 24,
+     "recall_hits": 21
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 19,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 7,
+     "recall_hits": 6
+    },
+    "pitch +0.05..+0.20 |yaw| +0.50..+1.60": {
+     "ticks": 6,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 67,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 16,
+     "recall_hits": 16
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 12,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 3,
+     "recall_hits": 3
+    },
+    "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+     "ticks": 4,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 2,
+     "recall_hits": 2
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 125,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 33,
+     "recall_hits": 33
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 31,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 15,
+     "recall_hits": 15
+    },
+    "pitch +0.30..+0.60 |yaw| +0.50..+1.60": {
+     "ticks": 5,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+     "ticks": 245,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 91,
+     "recall_hits": 12
+    },
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 84,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 43,
+     "recall_hits": 22
+    },
+    "pitch -0.30..+0.05 |yaw| +0.50..+1.60": {
+     "ticks": 54,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 16,
+     "recall_hits": 9
+    },
+    "head moving": {
+     "ticks": 378,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 348,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_130057_watchrec_clear_r1b": {
+   "rec": "20261218_130057_watchrec_clear_r1b",
+   "nav": "20261218_130102_follow",
+   "offset": 1797570053.0340388,
+   "secs": 85.7,
+   "floor_ms_p95": 10.13720412738621,
+   "total": {
+    "ticks": 677,
+    "metres": 3.24,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 64987,
+    "person_points": 0,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 62,
+    "recall_hits": 32,
+    "recall": 0.516,
+    "low_cases": 16,
+    "low_hits": 12
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 60,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 19,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 4,
+     "recall_hits": 2
+    },
+    "pitch +0.05..+0.20 |yaw| +0.50..+1.60": {
+     "ticks": 74,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 18,
+     "recall_hits": 1
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 28,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 18,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 7,
+     "recall_hits": 7
+    },
+    "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+     "ticks": 20,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 1,
+     "recall_hits": 1
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 81,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 45,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 19,
+     "recall_hits": 19
+    },
+    "pitch +0.30..+0.60 |yaw| +0.50..+1.60": {
+     "ticks": 16,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 1,
+     "recall_hits": 1
+    },
+    "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+     "ticks": 156,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 48,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 10,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.50..+1.60": {
+     "ticks": 112,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 2,
+     "recall_hits": 1
+    },
+    "head moving": {
+     "ticks": 327,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 350,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261218_140952_watchrec_behind_r1b": {
+   "rec": "20261218_140952_watchrec_behind_r1b",
+   "nav": "20261218_140957_follow",
+   "offset": 1797574188.2395146,
+   "secs": 87.6,
+   "floor_ms_p95": 10.041711805388331,
+   "total": {
+    "ticks": 517,
+    "metres": 2.6,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 37344,
+    "person_points": 0,
+    "phantom_ticks_per_m": 0.0,
+    "recall_cases": 1,
+    "recall_hits": 0,
+    "recall": 0.0,
+    "low_cases": 1,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+     "ticks": 74,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 15,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+     "ticks": 51,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+     "ticks": 13,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+     "ticks": 2,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+     "ticks": 82,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+     "ticks": 34,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch +0.30..+0.60 |yaw| +0.50..+1.60": {
+     "ticks": 3,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+     "ticks": 214,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 1,
+     "recall_hits": 0
+    },
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 29,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 0,
+     "recall_hits": 0
+    },
+    "head moving": {
+     "ticks": 279,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 238,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261216_151856_watchrec_empty": {
+   "rec": "20261216_151856_watchrec_empty",
+   "nav": null,
+   "offset": 0.0,
+   "secs": 55.6,
+   "floor_ms_p95": 10.197591688483953,
+   "total": {
+    "ticks": 295,
+    "metres": 0.0,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 1931,
+    "person_points": 0,
+    "phantom_ticks_per_m": null,
+    "recall_cases": 295,
+    "recall_hits": 105,
+    "recall": 0.356,
+    "low_cases": 0,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 295,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 295,
+     "recall_hits": 105
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 295,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261216_152723_watchrec_walk": {
+   "rec": "20261216_152723_watchrec_walk",
+   "nav": null,
+   "offset": 0.0,
+   "secs": 77.0,
+   "floor_ms_p95": 9.857450239360332,
+   "total": {
+    "ticks": 395,
+    "metres": 0.0,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 2632,
+    "person_points": 0,
+    "phantom_ticks_per_m": null,
+    "recall_cases": 389,
+    "recall_hits": 168,
+    "recall": 0.432,
+    "low_cases": 0,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 395,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 389,
+     "recall_hits": 168
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 395,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261216_153749_watchrec_approach": {
+   "rec": "20261216_153749_watchrec_approach",
+   "nav": null,
+   "offset": 0.0,
+   "secs": 76.3,
+   "floor_ms_p95": 9.793391171842813,
+   "total": {
+    "ticks": 395,
+    "metres": 0.0,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 2678,
+    "person_points": 0,
+    "phantom_ticks_per_m": null,
+    "recall_cases": 389,
+    "recall_hits": 152,
+    "recall": 0.391,
+    "low_cases": 0,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+     "ticks": 395,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 389,
+     "recall_hits": 152
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 395,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261217_145152_watchrec_nopaddle_balls": {
+   "rec": "20261217_145152_watchrec_nopaddle_balls",
+   "nav": null,
+   "offset": 0.0,
+   "secs": 6.5,
+   "floor_ms_p95": 4.917399398982525,
+   "total": {
+    "ticks": 295,
+    "metres": 0.0,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 0,
+    "person_points": 0,
+    "phantom_ticks_per_m": null,
+    "recall_cases": 295,
+    "recall_hits": 0,
+    "recall": 0.0,
+    "low_cases": 0,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 295,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 295,
+     "recall_hits": 0
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 295,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  },
+  "20261217_145335_watchrec_nopaddle_still": {
+   "rec": "20261217_145335_watchrec_nopaddle_still",
+   "nav": null,
+   "offset": 0.0,
+   "secs": 6.3,
+   "floor_ms_p95": 4.672458022832871,
+   "total": {
+    "ticks": 295,
+    "metres": 0.0,
+    "phantom_points": 0,
+    "phantom_ticks": 0,
+    "phantom_acting_ticks": 0,
+    "phantom_hold_ticks": 0,
+    "certain_points": 0,
+    "stale_points": 0,
+    "stale_ticks": 0,
+    "certain_ticks": 0,
+    "real_points": 0,
+    "person_points": 0,
+    "phantom_ticks_per_m": null,
+    "recall_cases": 295,
+    "recall_hits": 0,
+    "recall": 0.0,
+    "low_cases": 0,
+    "low_hits": 0
+   },
+   "bins": {
+    "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+     "ticks": 295,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0,
+     "recall_cases": 295,
+     "recall_hits": 0
+    },
+    "head moving": {
+     "ticks": 0,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    },
+    "head still": {
+     "ticks": 295,
+     "phantom_points": 0,
+     "phantom_ticks": 0,
+     "phantom_acting_ticks": 0
+    }
+   },
+   "examples": []
+  }
+ },
+ "total": {
+  "ticks": 8565,
+  "metres": 23.14,
+  "stale_points": 229,
+  "stale_ticks": 37,
+  "phantom_points": 17,
+  "phantom_ticks": 4,
+  "phantom_acting_ticks": 1,
+  "phantom_hold_ticks": 1,
+  "certain_points": 0,
+  "certain_ticks": 0,
+  "real_points": 853305,
+  "person_points": 4,
+  "recall_cases": 2814,
+  "recall_hits": 1372,
+  "low_cases": 741,
+  "low_hits": 701,
+  "phantom_ticks_per_m": 0.173,
+  "recall": 0.488,
+  "low_recall": 0.946
+ },
+ "bins": {
+  "head moving": {
+   "ticks": 2348,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0
+  },
+  "head still": {
+   "ticks": 6217,
+   "phantom_points": 17,
+   "phantom_ticks": 4,
+   "phantom_acting_ticks": 1
+  },
+  "pitch +0.05..+0.20 |yaw| +0.00..+0.20": {
+   "ticks": 1228,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 151,
+   "recall_hits": 138
+  },
+  "pitch +0.05..+0.20 |yaw| +0.20..+0.50": {
+   "ticks": 1301,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 1131,
+   "recall_hits": 475
+  },
+  "pitch +0.05..+0.20 |yaw| +0.50..+1.60": {
+   "ticks": 168,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 35,
+   "recall_hits": 13
+  },
+  "pitch +0.20..+0.30 |yaw| +0.00..+0.20": {
+   "ticks": 446,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 71,
+   "recall_hits": 60
+  },
+  "pitch +0.20..+0.30 |yaw| +0.20..+0.50": {
+   "ticks": 108,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 23,
+   "recall_hits": 18
+  },
+  "pitch +0.20..+0.30 |yaw| +0.50..+1.60": {
+   "ticks": 44,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 5,
+   "recall_hits": 4
+  },
+  "pitch +0.30..+0.60 |yaw| +0.00..+0.20": {
+   "ticks": 2595,
+   "phantom_points": 17,
+   "phantom_ticks": 4,
+   "phantom_acting_ticks": 1,
+   "recall_cases": 284,
+   "recall_hits": 278
+  },
+  "pitch +0.30..+0.60 |yaw| +0.20..+0.50": {
+   "ticks": 454,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 266,
+   "recall_hits": 262
+  },
+  "pitch +0.30..+0.60 |yaw| +0.50..+1.60": {
+   "ticks": 54,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 1,
+   "recall_hits": 1
+  },
+  "pitch -0.30..+0.05 |yaw| +0.00..+0.20": {
+   "ticks": 1009,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 168,
+   "recall_hits": 88
+  },
+  "pitch -0.30..+0.05 |yaw| +0.20..+0.50": {
+   "ticks": 845,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 653,
+   "recall_hits": 24
+  },
+  "pitch -0.30..+0.05 |yaw| +0.50..+1.60": {
+   "ticks": 313,
+   "phantom_points": 0,
+   "phantom_ticks": 0,
+   "phantom_acting_ticks": 0,
+   "recall_cases": 26,
+   "recall_hits": 11
+  }
+ }
+}
