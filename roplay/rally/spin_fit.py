@@ -29,6 +29,35 @@ MAX_OBS = 30  # the most recent frames used (1 s at 30 Hz)
 SPIN_SIGMA = 120.0  # rad/s prior (casual rallies: 10-30 rev/s; DeepMind's amateur data: median ~55 rad/s)
 FIT_DT = 0.004  # integration step in the fit (s)
 WARM_ITERS = 2  # LM iterations per new frame from the last fit (cold start: staged, 6 a stage)
+# 12-18 (pp-detect4): ROPLAY_BALL_HONEST_COV=1 -- each frame weighed by its full 3x3 covariance (whitened residuals:
+# stereo depth noise lies along the camera ray, ~10-30x the noise across it at 2-4 m), not by one isotropic
+# sqrt(trace / 3). Off by default.
+
+
+# a model-error floor (m) added to each frame's covariance when weighing it in full (the physics, blur and exposure
+# offsets the camera noise does not describe). 12-18 sweep on the training runs (0, 0.5, 1, 2, 4 cm): none beat the
+# isotropic weighting on the contact rows; 0 kept
+MODEL_SIGMA_M = 0.0
+
+
+def honest_cov_on() -> bool:
+    import os
+
+    return os.environ.get("ROPLAY_BALL_HONEST_COV", "") not in ("", "0", "false")
+
+
+def _whiten(C: np.ndarray) -> np.ndarray:
+    """W with W C W^T = I (W = L^-1, C = L L^T): residual r -> W r. C (..., 3, 3)."""
+    C = np.asarray(C, float)
+    C = 0.5 * (C + np.swapaxes(C, -1, -2)) + 1e-10 * np.eye(3)
+    return np.linalg.inv(np.linalg.cholesky(C))
+
+
+def _wres(w: np.ndarray, d: np.ndarray) -> np.ndarray:
+    """Weighted residuals: w (n,) per-frame 1/sigma or (n, 3, 3) whitening matrices; d (..., n, 3)."""
+    if w.ndim == 1:
+        return d * w[:, None]
+    return np.einsum("nij,...nj->...ni", w, d)
 
 
 @dataclass
@@ -91,7 +120,8 @@ def fit_track(ts: np.ndarray, zs: np.ndarray, sig: np.ndarray, prm: bp.BallParam
               iters: int = 6, x0: Optional[np.ndarray] = None, staged: bool = True,
               spin_mean: Optional[np.ndarray] = None) -> Tuple[np.ndarray, float]:
     """Levenberg-Marquardt fit of x = [p0 (3), v0 (3), s_top, s_side] at ts[0] to positions zs (n, 3) with
-    per-frame sigma sig (n,). Returns (x, rms in m). The bounce makes the cost kinked in the bounce time,
+    per-frame sigma sig (n,) -- or (n, 3, 3) covariances (ROPLAY_BALL_HONEST_COV). Returns (x, rms in m). The bounce
+    makes the cost kinked in the bounce time,
     so a cold start fits the first frames, then more (staged), each from the last answer. spin_mean:
     the prior's centre (s_top, s_side) rad/s -- zero unless the game says what's coming (an attack).
     spin_sigma: the prior's width, one number or (top, side)."""
@@ -126,11 +156,11 @@ def _rms(x, ts, zs, prm) -> float:
 
 
 def _lm(x, ts, zs, sig, prm, spin_sigma, iters, mean=np.zeros(2)):
-    w_obs = 1.0 / sig[:, None]
+    w = 1.0 / sig if sig.ndim == 1 else _whiten(sig)
     eps = np.array([1e-4] * 3 + [1e-3] * 3 + [1.0, 1.0])
 
     def cost_of(P0, xx):
-        return float(np.sum(((P0 - zs) * w_obs) ** 2) + np.sum(((xx[6:8] - mean) / spin_sigma) ** 2))
+        return float(np.sum(_wres(w, P0 - zs) ** 2) + np.sum(((xx[6:8] - mean) / spin_sigma) ** 2))
 
     lam = 1e-3
     for _ in range(iters):
@@ -138,8 +168,8 @@ def _lm(x, ts, zs, sig, prm, spin_sigma, iters, mean=np.zeros(2)):
         X[1:] += np.diag(eps)
         P = _positions(X, ts, prm)  # (9, n, 3)
         cost = cost_of(P[0], x)
-        r = np.concatenate([((P[0] - zs) * w_obs).ravel(), (x[6:8] - mean) / spin_sigma])
-        J = np.vstack([((P[1:] - P[0]) * w_obs[None]).reshape(8, -1).T / eps,
+        r = np.concatenate([_wres(w, P[0] - zs).ravel(), (x[6:8] - mean) / spin_sigma])
+        J = np.vstack([_wres(w, P[1:] - P[0]).reshape(8, -1).T / eps,
                        np.hstack([np.zeros((2, 6)), np.eye(2) / spin_sigma])])
         H, g = J.T @ J, J.T @ r
         for _ in range(6):
@@ -163,8 +193,9 @@ class SpinAwareEKF(BallEKF):
 
     def __init__(self, prm: Optional[bp.BallParams] = None, spin_sigma: float = SPIN_SIGMA,
                  spin_mean: Optional[Tuple[float, float]] = None, prior: str = "flat",
-                 warm_iters: int = WARM_ITERS):
-        """spin_mean: the spin prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge).
+                 warm_iters: int = WARM_ITERS, aniso: Optional[bool] = None):
+        """aniso: weigh each frame by its full covariance (None: ROPLAY_BALL_HONEST_COV). spin_mean: the spin
+        prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge).
         prior: how the prior moves with the track (`prior_for`: "flat" = fixed, the original; "ramp",
         "dm", "dm_ramp"). warm_iters: LM iterations per new frame from the last fit."""
         super().__init__()
@@ -172,14 +203,15 @@ class SpinAwareEKF(BallEKF):
         self.spin_sigma = spin_sigma
         self.spin_mean = None if spin_mean is None else np.asarray(spin_mean, float)
         self.prior, self.warm_iters = prior, warm_iters
+        self.aniso = honest_cov_on() if aniso is None else bool(aniso)
         self.obs: List[Tuple[float, np.ndarray, float]] = []
         self._fit: Optional[Fit] = None
         self._fit_n = -1
 
     def reset(self) -> None:
-        prm, ss, sm, pr, wi = self.prm, self.spin_sigma, self.spin_mean, self.prior, self.warm_iters
+        prm, ss, sm, pr, wi, an = self.prm, self.spin_sigma, self.spin_mean, self.prior, self.warm_iters, self.aniso
         super().reset()
-        self.__init__(prm, ss, sm, pr, wi)
+        self.__init__(prm, ss, sm, pr, wi, an)
 
     def update(self, obs) -> None:
         n_before = self.n_updates
@@ -189,8 +221,9 @@ class SpinAwareEKF(BallEKF):
             self.obs = []
             self._fit, self._fit_n = None, -1
         if self.t is not None and abs(self.t - obs.stamp_s) < 1e-9:
+            C = np.asarray(obs.cov_m2, float)
             self.obs.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float),
-                             float(np.sqrt(np.trace(np.asarray(obs.cov_m2, float)) / 3))))
+                             C + MODEL_SIGMA_M ** 2 * np.eye(3) if self.aniso else float(np.sqrt(np.trace(C) / 3))))
             self.obs = self.obs[-MAX_OBS:]
 
     @property
@@ -235,11 +268,12 @@ class SpinAwareEKF(BallEKF):
         X = np.repeat(x[None], 9, 0)
         X[1:] += np.diag(eps)
         P = _positions(X, ts, self.prm)
-        w = 1.0 / sg[:, None]
-        J = np.vstack([((P[1:] - P[0]) * w[None]).reshape(8, -1).T / eps, np.hstack([np.zeros((2, 6)), np.diag(1.0 / sigma)])])
+        w = 1.0 / sg if sg.ndim == 1 else _whiten(sg)
+        J = np.vstack([_wres(w, P[1:] - P[0]).reshape(8, -1).T / eps,
+                       np.hstack([np.zeros((2, 6)), np.diag(1.0 / sigma)])])
         H = J.T @ J
         dof = max(1, 3 * len(ts) - 8)
-        chi2 = float(np.sum(((P[0] - zs) * w) ** 2)) / dof
+        chi2 = float(np.sum(_wres(w, P[0] - zs) ** 2)) / dof
         try:
             C = np.linalg.inv(H + 1e-9 * np.eye(8)) * max(1.0, chi2)
             L = np.linalg.cholesky(0.5 * (C + C.T) + 1e-12 * np.eye(8))
