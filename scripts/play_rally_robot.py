@@ -1724,6 +1724,7 @@ def cmd_play(a) -> int:
     from roplay.rally import robot_play as P
     from roplay.rally.point_log import PointLog, VirtualBall
     import roplay.rally.rally_play as rp
+    from roplay.robot import speed_policy
 
     mode = a.cmd
     prof = load_profile("agibot_g2_omnipicker")
@@ -1761,6 +1762,15 @@ def cmd_play(a) -> int:
     watch, sense = ws
     # the speed: no two-cap governor (it would hold NEAR: robot_play doc); the operator-only session's cap and link limit
     rig.arm.speed_cap = None
+    if not rig.twin_mode and a.cap > speed_policy.session_top(rig.arm.profile) + 1e-9:
+        # 12-17 (user: "arm can go higher"): ping pong's own operator-only top, asked for this process only
+        # (speed_refusal passed: within speed_caps.rally_top_rad_s and the stop-test evidence); RealG2 refuses otherwise
+        try:
+            rig.arm.use_rally_top(a.cap)
+        except ValueError as e:
+            sense.stop()
+            lines["rally_top"] = line(str(e), "RealG2 takes ping pong's top (operator-only session)", False)
+            return report(d, lines, {})
     lv = P.link_limit(prof, op)
     if rig.twin_mode:
         P.use_robot_link_limit(rig.arm, a.twin_link if a.twin_link is not None else lv)
@@ -2478,7 +2488,7 @@ def main(argv=None) -> int:
 
     for name in ("shadow", "returns", "rally"):  # 12-14: R3-R5 at speed (the real path)
         p = sub.add_parser(name)
-        p.add_argument("--cap", type=float, default=MORNING_CAP_RAD_S, help="rad/s; refused above the stop-test evidence")
+        p.add_argument("--cap", type=float, default=MORNING_CAP_RAD_S, help="rad/s; refused above the stop-test evidence and speed_caps.rally_top_rad_s (2.0, user 12-17)")
         p.add_argument("--session", default="latest", help="the setup's session file or 'latest' (the robot needs it: the "
                        "table is calibrated before the stance)")
         p.add_argument("--points", type=int, default=0, help="points (0: shadow 10, returns 10, rally 10)")

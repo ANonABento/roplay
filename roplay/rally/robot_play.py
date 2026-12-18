@@ -6,7 +6,9 @@ Speed (`speed_refusal`). The real path plays at a cap the stop-test evidence cov
   <= stop_pass_s; 12-08: 1.0 / 1.5 / 2.0 rad/s stopped in 0.118 / 0.149 / 0.168 s);
 - cap > the NEAR cap needs the operator-only session (ROPLAY_OPERATOR_ONLY=1, roplay.robot.speed_policy): RealG2 then
   caps every joint at the session's top class speed (`session_top`, the transit class 1.5) and every link point at
-  speed_caps.operator_link_speed_m_s; the cap asked must be within session_top too, else RealG2 would clip it;
+  speed_caps.operator_link_speed_m_s; the cap asked must be within ping pong's own top (`speed_policy.rally_top`:
+  speed_caps.rally_top_rad_s, 2.0, user 12-17), and above session_top the play asks RealG2 for it in this process
+  (RealG2.use_rally_top), else RealG2 would clip it. No other program's top changes;
 - the two-cap governor is not used for play: its clear radius at 1.5 rad/s is ~6.8 m (roplay.robot.speed_cap
   clear_radius_m with the profile's stop numbers), past what the person watch covers (head_depth.WATCH_RADIUS 3.0 m),
   so it would never leave NEAR. The person rule that holds the arm is the rally gate's: no motion while a tracked
@@ -66,7 +68,7 @@ READY_FACE_TOL_DEG = 5.0
 def speed_refusal(profile, cap: float, operator_only: bool) -> Optional[str]:
     """Why the real arm may not play at `cap` rad/s (None: it may). Module doc: evidence, session, its top speed."""
     from roplay.embodiment.profile import evidence_ceiling
-    from roplay.robot.speed_policy import near_cap, session_top
+    from roplay.robot.speed_policy import near_cap, rally_top
 
     ev = evidence_ceiling(profile)
     if cap > ev + 1e-9:
@@ -80,9 +82,9 @@ def speed_refusal(profile, cap: float, operator_only: bool) -> Optional[str]:
     if not operator_only:
         return (f"{cap:g} rad/s is above the NEAR cap ({near:g}): start the session with ROPLAY_OPERATOR_ONLY=1 "
                 f"(only the operator at the e-stop near the robot; the feeder stays behind the far end line)")
-    top = session_top(profile)
+    top = rally_top(profile)
     if cap > top + 1e-9:
-        return f"{cap:g} rad/s is above the operator-only session's top speed ({top:g}, the transit class)"
+        return f"{cap:g} rad/s is above ping pong's operator-only top speed ({top:g}, speed_caps.rally_top_rad_s)"
     return None
 
 

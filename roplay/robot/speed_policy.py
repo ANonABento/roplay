@@ -84,6 +84,16 @@ def session_top(profile) -> float:
     return min(float(profile.control.clear_cap()), speed_ceiling(profile))
 
 
+def rally_top(profile) -> float:
+    """Ping pong's top joint speed (rad/s) on the real arm in the operator-only session (user 12-17: "arm can go
+    higher"): speed_caps.rally_top_rad_s under the speed ceiling (the hard ceiling and the stop-test evidence), never
+    below session_top; unset: session_top. Only the rally robot path asks for it (robot_play.speed_refusal,
+    RealG2.use_rally_top); session_top stays every other program's top."""
+    top = session_top(profile)
+    v = getattr(profile.speed_caps, "rally_top_rad_s", None)
+    return top if not v else max(top, min(float(v), speed_ceiling(profile)))
+
+
 def class_limits(profile, cap_now: float) -> Dict[str, Tuple[float, float]]:
     """{class: (vel rad/s, accel rad/s^2)} under the cap in force now (`cap_now`: roplay.robot.speed_cap.current_cap).
     At NEAR (cap_now at or below the NEAR cap) every class is also capped at near_accel_rad_s2."""
