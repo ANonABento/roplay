@@ -130,6 +130,7 @@ AIM_MAX_SHIFT = 0.15  # m: a fit moving the goal more than this isn't the place'
 AIM_END_IN = 0.10  # m: the face's ends kept out of the fit (a corner, a leg)
 AIM_HALF_MAX = 0.60  # m either side of the spot measured at most (a 3 m conveyor: the part in front)
 AIM_MAX_TURN = math.radians(12)  # rad: same for the heading (the room-1 twin's far shelf: 8 deg off)
+FOOTPRINT_FRONT = 0.40  # m base_link -> the bumper (watch.FOOTPRINT[0])
 STANDOFF_RANGE = 3.0  # m: LiDAR points this near count for a stand-off (lidar.OBSTACLE_RANGE)
 APPROACH_K_YAW = 1.0  # 1/s: the approach's heading trim gain (capped at arrive.APPROACH_WZ)
 HALT_END, HALT_HOLD = "end", "hold"
@@ -2241,6 +2242,13 @@ class RealNavDriver:
             lead = goto2.lead_in(goal, place, target)
             self._note(f"goto2: blocked ({r.why[:80]}): going round to ({lead[0]:.2f}, {lead[1]:.2f})")
             events.append(self.events[-1])
+            q = self.poses.pose()
+            if q is not None and r.blocker is not None and \
+                    math.dist(q[:2], r.blocker) - FOOTPRINT_FRONT < goto2.ROUND_BACK_NEAR:
+                # held just short of it (the cancel's roll): back out first -- room to turn, and the thing back in the head
+                # camera's view (its near edge is ~0.5 m ahead) so the floor watch puts it in the planner's costmap
+                b = self.back_off(goto2.ROUND_BACK_M, cancel)
+                events.append(f"goto2: backed off first: {b.status} ({b.why})")
             self.tight_now = True
             try:
                 r = self.go_around(lead, cancel, blocker=r.blocker, prefer=goto2.PREFER)

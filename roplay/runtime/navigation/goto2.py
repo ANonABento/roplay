@@ -46,9 +46,11 @@ CLEAR_ENV = "ROPLAY_NAV_CLEAR"  # "0": the old speed caps (Limits.v_for_room) an
 CLEAR_A = 0.5  # m/s^2: the braking assumed (the brief: the conservative case; velocity mode measured 0.48-0.57)
 CLEAR_LAT = 0.15  # s: command -> wheels braking (smooth.LAT_CMD, fitted to both robot stops we have)
 CLEAR_MARGIN = 0.05  # m kept on top (watch.STOP_MARGIN, path_follow.ROOM_MARGIN)
-LEAD_SPARE = 0.04  # m: the lead-in leaves the face this far beyond smooth.HOLD_GAP (pose noise, the face's quantile)
+LEAD_SPARE = 0.10  # m: the lead-in leaves the face this far beyond smooth.HOLD_GAP (pose noise, the face fit, the place 3-8 cm off)
 LEAD_REACH = 0.30  # m: a drive held this near its lead-in, facing the place (LEAD_YAW), goes on with the final approach
 LEAD_YAW = math.radians(20)  # rad (12-18 bench: from further / at an angle the approach's heading trim swung a corner in)
+ROUND_BACK_NEAR = 0.35  # m bumper -> the blocker under which go_to backs off before going round
+ROUND_BACK_M = 0.30  # m backed off (real_nav.back_off: straight back, the rear watch)
 ARC_WINDOW_S = 0.4  # s of map poses the curvature is measured over (4 polls)
 ARC_MIN_DS = 0.05  # m: moved less than this in the window: no curvature (straight strip)
 
