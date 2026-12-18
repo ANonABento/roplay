@@ -60,7 +60,9 @@ def drop_tether(points_base: np.ndarray, base_z: float, box=TETHER_BOX) -> np.nd
 
 
 # nav-goto2: the time from our stop to the wheels braking (smooth.LAT_CMD, fitted to both robot stops we have; goto2.py).
-# The band had none: at the vendor's 0.7 m/s that is 0.105 m the base covers before it brakes. ROPLAY_NAV_CLEAR=0: off
+# The watch's stop band had none: at the vendor's 0.7 m/s that is 0.105 m the base covers before it brakes. Added in
+# ObstacleWatch.update on top of the default band (stopping_distance itself stays as it was: the floor watch's reach,
+# the gaze's speed cap and the floor scorecard are sized from it). ROPLAY_NAV_CLEAR=0: off
 CMD_LATENCY = 0.15  # s
 
 
@@ -71,9 +73,8 @@ def cmd_latency(env=None) -> float:
 
 
 def stopping_distance(speed: float, sweep_period: float = 0.1) -> float:
-    """Braking distance + margin + what the base covers while the stop is being confirmed and while the stop reaches
-    the wheels (CMD_LATENCY)."""
-    return speed * speed / (2 * DECEL) + STOP_MARGIN + speed * (sweep_period * CONFIRM + cmd_latency())
+    """Braking distance + margin + what the base covers while the stop is being confirmed."""
+    return speed * speed / (2 * DECEL) + STOP_MARGIN + speed * sweep_period * CONFIRM
 
 
 def travel_to_contact(points: np.ndarray, direction: Sequence[float], footprint=FOOTPRINT,
@@ -227,7 +228,10 @@ class ObstacleWatch:
                 self.last_extra = d2
                 if d2 is not None and (dist is None or d2 < dist):
                     dist, low = d2, True
-        limit = min(self.stop_band(speed), remaining) if not self.stopped else remaining
+        band = self.stop_band(speed)
+        if self.stop_band is stopping_distance:  # (nav-goto2: the command latency; the squeeze's band has its own)
+            band += max(0.0, speed) * cmd_latency()
+        limit = min(band, remaining) if not self.stopped else remaining
         blocked = dist is not None and dist < limit
         if blocked:
             self._seen, self._clear = self._seen + 1, 0

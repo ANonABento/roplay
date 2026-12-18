@@ -45,11 +45,7 @@ def test_speed_scaled_gap_and_the_taper_stay_outside_the_stop_physics():
         assert d >= smooth.gap_for(v)
     # the watch's stop band while squeezing is inside the hold gap at crawl speed (the hold, not the watch, stops it)
     assert smooth.tight_stopping_distance(smooth.SQUEEZE_V) < smooth.gap_for(smooth.SQUEEZE_V)
-    # (the measured latency counted: more than the old band without it -- nav-goto2 gave the default band the latency
-    # term too, ROPLAY_NAV_CLEAR=0 is the old one)
-    from roplay.runtime.navigation.watch import CONFIRM, DECEL, STOP_MARGIN
-
-    assert smooth.tight_stopping_distance(0.3) > 0.3 ** 2 / (2 * DECEL) + STOP_MARGIN + 0.3 * 0.1 * CONFIRM
+    assert smooth.tight_stopping_distance(0.3) > stopping_distance(0.3)  # (the measured latency counted)
 
 
 def test_off_by_default_and_the_watch_keeps_its_margins(monkeypatch):

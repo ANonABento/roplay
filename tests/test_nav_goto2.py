@@ -31,9 +31,23 @@ def test_room_speed_is_never_faster_than_before(monkeypatch):
 
 
 def test_the_stop_band_counts_the_command_latency(monkeypatch):
-    with_lat = stopping_distance(0.7)
+    from roplay.runtime.navigation.watch import ObstacleWatch
+    from roplay.runtime.navigation.fake_vendor import BASE_Z, FakeWorld
+
+    w = ObstacleWatch(FakeWorld().profile(), BASE_Z)
+    d = stopping_distance(0.7) + 0.7 * 0.15 - 0.02  # inside the band only with the latency term
+    pts = _wall(FOOTPRINT[0] + d, -0.3, 0.3)
+
+    def stops(n=2):
+        w.reset()
+        v = None
+        for _ in range(n):
+            v = w.update([], (1.0, 0.0), 0.7, 9.0, extra=pts)
+        return v.stop
+    assert stops()
     monkeypatch.setenv(goto2.CLEAR_ENV, "0")
-    assert with_lat - stopping_distance(0.7) == pytest.approx(0.7 * 0.15)
+    assert not stops()
+    assert stopping_distance(0.7) == pytest.approx(0.49 + 0.05 + 0.14)  # (the function itself unchanged)
 
 
 def test_flags_off_by_default(monkeypatch):
