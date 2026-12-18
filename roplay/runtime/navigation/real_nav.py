@@ -2235,6 +2235,14 @@ class RealNavDriver:
             target = goto2.lead_in(goal, place, target)
         r = self._goto_leg(target, cancel)
         events += r.events
+        q0 = self.poses.pose()
+        if g2 == "1" and r.status == "blocked" and q0 is not None and goto2.held_by_the_place(q0, goal, place, r.blocker):
+            # nav-goto2: held at the place itself (its own face in our strip near the stand-off): the final approach from
+            # here; going round the place to reach it was the 12-18 bench's most common "blocked"
+            self._note(f"goto2: held by the {getattr(place, 'name', 'place')} itself {math.dist(q0[:2], goal[:2]):.2f} m "
+                       f"from its spot: the final approach from here")
+            events.append(self.events[-1])
+            r, target = NavResult("done", "at the place", q0, events=[]), q0
         if g2 == "1" and r.status == "blocked" and not cancel.is_set() and not self._gate_closed():
             # nav-goto2: blocked on the way (our watch, a low box in the floor watch, the vendor's collision wait): round
             # it by our planner in the velocity mode, the blocker marked, to the lead-in (the smart mode can't reach the

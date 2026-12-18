@@ -213,6 +213,31 @@ def arc_fn(curvature):
     return fn
 
 
+PLACE_NEAR = 0.80  # m from the place's spot: a drive held this near, by the place itself, goes on with the approach
+PLACE_FACING = math.radians(30)  # rad: and facing it within this (the approach's heading trim is short)
+PLACE_BOX_TOL = 0.15  # m round the place's box (its anchor) a blocker counts as the place itself
+
+
+def held_by_the_place(pose, goal, place, blocker) -> bool:
+    """A drive held near a seen table's spot by that table itself (the blocker in its box + PLACE_BOX_TOL, or no
+    blocker point -- the vendor's own wait -- that near), facing it: the final approach can go on from here."""
+    if place is None or not getattr(place, "anchor", None) or pose is None:
+        return False
+    if math.dist(pose[:2], goal[:2]) > PLACE_NEAR:
+        return False
+    from roplay.runtime.navigation.places import wrap
+
+    if abs(wrap(goal[2] - pose[2])) > PLACE_FACING:
+        return False
+    if blocker is None:
+        return True
+    t = place.table()
+    c, s_ = math.cos(t.yaw), math.sin(t.yaw)
+    dx, dy = blocker[0] - t.x, blocker[1] - t.y
+    u, v = c * dx + s_ * dy, -s_ * dx + c * dy
+    return abs(u) <= t.depth / 2 + PLACE_BOX_TOL and abs(v) <= t.length / 2 + PLACE_BOX_TOL
+
+
 def _prefer():
     from roplay.runtime.navigation import smooth
     from roplay.runtime.navigation.watch import FOOTPRINT
