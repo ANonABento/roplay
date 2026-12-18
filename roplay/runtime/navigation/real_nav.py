@@ -1382,6 +1382,9 @@ class RealNavDriver:
                         w = max(-self.lim.wz, min(self.lim.wz, K_TURN_DETOUR * err))
                         vx = 0.0 if abs(err) > follow_avoid.TURN_FIRST else \
                             min(self.lim.vx * math.cos(err), self.v_now + self.lim.accel * TWIST_DT)
+                thr: List[str] = []  # what lowered vx this tick, in order (logged)
+                if detour is not None or backout is not None:
+                    thr.append("detour" if detour is not None else "backout")
                 hit = self.guard.check((1.0, 0.0), max(vx, 0.0), math.inf) if vx > 0 else None
                 why_held = None
                 if hit is not None:
@@ -1392,9 +1395,15 @@ class RealNavDriver:
                     elif sm and stall.holding(now):
                         vx, why_held = 0.0, "stall"
                     elif hit.distance is not None:
+                        v0 = vx
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                        if vx < v0 - 1e-6:
+                            thr.append("room")
                         if sm:
+                            v0 = vx
                             vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                            if vx < v0 - 1e-6:
+                                thr.append("taper")
                 if vx < 0.0:  # nav-follow2: reversing (giving way / backing out) -- backing.py, docs/research/nav_backing.md
                     if rear is None:
                         rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
@@ -1436,7 +1445,10 @@ class RealNavDriver:
                         detour, blocked_since = (wrap(p[2] + h), now, p), None
                         self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
                         vx, why_held = 0.0, "detour"
-                vx = self._cap(min(vx, self.lim.vx))
+                v0 = min(vx, self.lim.vx)
+                vx = self._cap(v0)
+                if vx < v0 - 1e-6:
+                    thr.append("gaze")  # (nav-gaze's floor freshness: the start look / the stale-floor creep)
                 self.v_want = ctl.desire  # (nav-gaze reads the controller's wanted speed)
                 if not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
@@ -1464,7 +1476,10 @@ class RealNavDriver:
                 if sm and stall.update(now, vx, spd):
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
                     ctl.vendor_held()  # (follow: the vendor holds for the person -- wait for them to move off)
+                if why_held is None and ctl.desire > vx + THROTTLE_TOL:  # (every throttle named: nav-follow2 12-18)
+                    why_held = thr[0] if thr else ("ramp" if cmd.v > vx - 1e-6 else "cap")
                 self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=None if hit is None else hit.distance,
+                           throttle=thr or None,
                            backout=backout is not None or None, detour=detour is not None or None,
                            state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
                            **self._person_row(p, cmd))
@@ -2456,6 +2471,7 @@ class _DockBase:
 # 1.2-1.6 m, 33 % at 1.6-2 m); the longest such stretch was 4.3 s, standing 1.9 m out
 from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S as FOLLOW_LIDAR_ALONE_S  # noqa: E402
 GO_AROUND_ENV = "ROPLAY_FOLLOW_GO_AROUND"  # =0: the direct follow holds at what's in the way (before nav-follow2)
+THROTTLE_TOL = 0.02  # m/s: sent this much under the controller's desire = throttled (the tick's `held` names why)
 PERSON_CLEAR_M = 0.80  # m: the followed person's middle at least this far from base_link is clear of the turning
 #                       footprint (corners sweep 0.52 m + the 0.05 margin; their front is ~0.15 m nearer than their middle)
 PERSON_BODY_R = 0.30  # m round their middle: their own body / legs / feet, left out of the turn guard's points then

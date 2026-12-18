@@ -244,6 +244,10 @@ def scenes() -> Dict[str, Scene]:
         **doorway_scenes(),
     }
     out["follow_strap"].attached = strap
+    # 12-18 run 140957 (user: "a weird dance... I want it to drive directly at me; completely empty space"): an empty
+    # room, the person walks away, comes back toward it, walks round it
+    out["follow_empty"] = Scene("follow", [], None, secs=40, lead=1.6, speed=0.5,
+                                walk=[(3.2, 0.0), (1.6, 0.0), (1.6, 1.8), (-1.0, 1.8), (-1.0, -1.0), (1.5, -1.2)])
     out["person_behind_close"] = Scene("follow", [], None, secs=30, lead=1.6, speed=0.4,
                                        walk=[(1.0, 0.9), (-0.2, 1.0), (-1.0, 0.35)])
     out["person_behind_close"].head_fov = True  # (12-18 clear_r1b: they walked round to its left-rear at 0.8-1.5 m)
@@ -423,6 +427,9 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
 
         ticks = list(d.ticks)
         st = state_share([tk.get("state", "?") for tk in ticks])
+        fol = [tk for tk in ticks if tk.get("state") == "following"]
+        m["throttled"] = round(sum(1 for tk in fol if tk.get("desire", 0.0) - tk["cmd"][0] > 0.05) / max(1, len(fol)), 3)
+        m["unnamed"] = sum(1 for tk in ticks if tk.get("desire", 0.0) - tk["cmd"][0] > 0.02 and not tk.get("held"))
         m.update(following=st.get("following", 0.0), holding=st.get("holding", 0.0),
                  searching=st.get("searching", 0.0) + st.get("lost", 0.0), closest_robot=closest_robot_caused(ticks))
     m["contact"] = int(m.get("min_clear") is not None and m["min_clear"] <= 0.0)
