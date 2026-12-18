@@ -55,7 +55,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.g2 import g2base
-from roplay.runtime.navigation import backing, drive_posture, smooth
+from roplay.runtime.navigation import backing, drive_posture, goto2, smooth
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
 from roplay.runtime.navigation.follow import FOLLOWING, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
@@ -1708,7 +1708,7 @@ class RealNavDriver:
         if not sq.on or self.guard is None or (not allow and not sq.plain and not sq.want_plain):
             return math.inf, 0.0, None
         pts = self._squeeze_points(pose)
-        sq.update(now, pts, remaining, stalled=stalled)
+        sq.update(now, pts, remaining, stalled=stalled, xy=None if pose is None else (pose[0], pose[1]))
         if sq.plain:  # (the robot day's numbers: the body strip's side room while squeezing)
             self.squeeze_side_min = min(getattr(self, "squeeze_side_min", math.inf),
                                         smooth.lateral_room(pts, 1), smooth.lateral_room(pts, -1))
@@ -1898,6 +1898,8 @@ class RealNavDriver:
         rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
         self.guard.reset()
         watch, tick, tb_now = Watch(), 0, False
+        env_pts = None  # nav-goto2: the body band's obstacle points (the costmap's), for the smart mode's envelope cap
+        env_on = bool(getattr(step, "env_cap", False))
         self._turn_pts = None
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
         sq = smooth.Squeeze(smooth.tight_on() and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1): off -> exactly as before
@@ -1929,6 +1931,7 @@ class RealNavDriver:
                 if tick % WATCH_EVERY == 1:  # (the first tick too)
                     t1 = time.perf_counter()
                     obst, free = self.guard.costmap_points()
+                    env_pts = obst
                     cm.add_lidar(t, p, obst, free)
                     fl = self.guard.last_floor
                     if self.guard.floor is not None and fl is not None:
@@ -1974,9 +1977,14 @@ class RealNavDriver:
                 hit = self.guard.check((1.0, vy / max(vx, smooth.SQUEEZE_V)) if vx > 0 else (1.0, 0.0),
                                        max(vx, self.v_now, self.lim.vx if not sq.plain else smooth.SQUEEZE_V), room)
                 stop, why_held = hit.stop, ("watch" if hit.stop else None)
+                env_gap = math.inf
+                if env_on and vx > 0 and not sq.plain and not sq.want_plain and env_pts is not None:
+                    env_gap = goto2.envelope_gap(env_pts)  # (nav-goto2: the smart mode's envelope, VENDOR_SIDE a side)
                 if sm and vx > 0 and not stop:  # nav-smooth: never into the vendor's hold; a stall holds too
                     if sq.held(self.guard.bare_gap()):
                         stop, why_held = True, "hold gap"
+                    elif env_gap <= goto2.ENV_HOLD:
+                        stop, why_held = True, "envelope"
                     elif stall.holding(now):
                         stop, why_held = True, "stall"
                 if vx > 0:
@@ -1984,9 +1992,11 @@ class RealNavDriver:
                         vx = 0.0
                         w = 0.0 if sm and abs(getattr(cmd, "turn", 0.0)) <= TURN_GUARD_MIN else w
                     elif hit.distance is not None:
-                        vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                        vx = min(vx, goto2.room_speed(self.lim, hit.distance - STOP_MARGIN))  # (nav-goto2: the law)
                         if sm:
                             vx = min(vx, sq.cap(self.guard.bare_gap()))
+                    if not stop:
+                        vx = min(vx, goto2.envelope_cap(env_gap))  # (nav-goto2: never more than the smart mode lets by)
                     vx = min(vx, sq_cap)
                 rear_stop = False
                 if vx < 0:
@@ -2090,7 +2100,7 @@ class RealNavDriver:
         return r
 
     def go_around(self, goal: Pose, cancel: threading.Event, blocker: Optional[Tuple[float, float]] = None,
-                  place=None) -> NavResult:
+                  place=None, prefer: Optional[Tuple[float, float]] = None) -> NavResult:
         """nav5, the blocked drive's "go around" answer: the replanning core to the goal in our velocity mode (so it
         works where the vendor's normal_navi refuses), the blocker marked in its costmap, at our ceiling, under every
         rule drive_path has (preflight, a localised map pose, the dead-man and one-mover lock, the gate / stop word /
@@ -2122,6 +2132,7 @@ class RealNavDriver:
             if blocker is not None:
                 cm.mark(blocker, MARK_R, MARK_S)
             core = ReplanCore(cm, self.lim)
+            core.planner.prefer = prefer  # (nav-goto2: go_to's planned drive keeps the smart mode's envelope clear)
             g = Goal((goal[0], goal[1]), yaw=goal[2], tag="goal", ask=ASK_GOAL)
 
             class _Step:
@@ -2131,6 +2142,7 @@ class RealNavDriver:
                     return core.step(t, TWIST_DT, pose, g, watch)
             _Step.core = core
             _Step.goal_xy = (goal[0], goal[1])  # (nav-doorway: no squeeze starts within SQUEEZE_GOAL_KEEP of it)
+            _Step.env_cap = prefer is not None  # (nav-goto2: go_to's planned drive caps by the smart mode's envelope)
             limit = START_S + 3.0 * math.dist(p[:2], goal[:2]) / NAVI_MIN_SPEED + ASK_HOLD_S
             r = self._replan_loop(cm, _Step(), cancel, self.poses.pose, "going around", limit)
             if r.status == "done":
@@ -2214,8 +2226,17 @@ class RealNavDriver:
         if so is None and place is not None and getattr(place, "anchor", None):
             so = ar.standoff_pose(goal, ar.box_outline(place.table()))
         target = tuple(so) if so is not None else goal
-        r = self.navigate_to(target, cancel)
+        g2 = goto2.goto2_on()
+        if g2:  # nav-goto2: our planned drive ends at the lead-in (the smart mode can't reach the stand-off)
+            target = goto2.lead_in(goal, place, target)
+        r = self._goto_leg(target, cancel)
         events += r.events
+        if g2 and r.status == "blocked" and (q := self.poses.pose()) is not None and \
+                math.dist(q[:2], goal[:2]) <= goto2.APPROACH_REACH:
+            self._note(f"goto2: held {math.dist(q[:2], goal[:2]):.2f} m from the place: the final approach from here")
+            events.append(self.events[-1])
+            r = NavResult("done", "near enough for the final approach", q, events=[])
+            target = q
         if r.status in ("failed", "refused") and ar.NO_PATH in r.why:
             so = self.standoff_for(goal, place)
             if so is None:
@@ -2274,6 +2295,13 @@ class RealNavDriver:
                    f"stopped {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off the place (bar "
                    f"{ar.ARRIVE_FINE_POS * 100:.0f} cm / {math.degrees(ar.ARRIVE_FINE_YAW):.0f} deg)")
         return self._arrive_end(res, events, t0)
+
+    def _goto_leg(self, target: Pose, cancel: threading.Event) -> NavResult:
+        """go_to's drive to the stand-off: the vendor's normal_navi (default), or with $ROPLAY_NAV_GOTO2=1 our own planned
+        drive in the smart velocity mode (goto2.py: the replanning core, the speed limited by clearance, round blockers)."""
+        if goto2.goto2_on():
+            return self.go_around(target, cancel, prefer=goto2.PREFER)
+        return self.navigate_to(target, cancel)
 
     def _arrive_end(self, r: NavResult, events: List[str], t0: float) -> NavResult:
         r.events = events + [e for e in r.events if e not in events]

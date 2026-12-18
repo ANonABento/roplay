@@ -41,10 +41,28 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, List, Optional
 
-ROOM = (-2.0, 5.0, -3.5, 3.5)  # m, interior x0, x1, y0, y1 (home at the origin facing +x)
-TABLE = dict(x=2.2, y=-0.6, depth=0.8, length=1.2, top=0.75)  # depth along x
-CONVEYOR = dict(x=1.5, y=3.5 - 0.05 - 0.30, length=3.0, width=0.6, top=0.85, frame=0.15)  # along x, by the north wall
-SHELF = dict(x=5.0 - 0.05 - 0.225, y=-1.5, depth=0.45, width=1.0, decks=(0.30, 0.75, 1.20))  # by the east wall
+# --- the room before nav-goto2 (assumed, 7 x 7 m): kept behind ROPLAY_ROOM1_OLD=1 / room1(old=True) -------------------
+OLD_ROOM = (-2.0, 5.0, -3.5, 3.5)  # m, interior x0, x1, y0, y1 (home at the origin facing +x)
+OLD_TABLE = dict(x=2.2, y=-0.6, depth=0.8, length=1.2, top=0.75)  # depth along x
+OLD_CONVEYOR = dict(x=1.5, y=3.5 - 0.05 - 0.30, length=3.0, width=0.6, top=0.85, frame=0.15)  # along x, by the north wall
+OLD_SHELF = dict(x=5.0 - 0.05 - 0.225, y=-1.5, depth=0.45, width=1.0, decks=(0.30, 0.75, 1.20))  # by the east wall
+OLD_ENV = "ROPLAY_ROOM1_OLD"  # "1": the assumed 7 x 7 m room (old benches, tests written against it)
+# --- the room from map 4 (nav-goto2, 12-18: simbench_room1, data/robot/nav_1217/map4; 20 cells/m, the grid shifted
+# (-0.20, -0.175) m onto map.pcd). The walls are the map's occupied cells the point cloud backs; the one flat top in the
+# map is THE TABLE here, but its 0.87 m top is the conveyor's height, not a table's: UNCONFIRMED (check on the robot).
+# Neither a conveyor belt nor a shelf can be told apart in the map: both are placed by the bench generator's rules
+# against the enclosure's free walls (simbench_room1.room1_real seed MAP4_SEED) -- an assumption, not a measurement.
+MAP4_SEED = 0
+ROOM = (-2.78, 1.72, -1.93, 1.28)  # m: the largest box inside every wall line (simbench_room1.INNER)
+TABLE = dict(x=1.0335, y=-0.1975, depth=0.649, length=1.227, top=0.865, confirmed=False)  # from map.pcd (depth along x)
+CONVEYOR = dict(x=-2.38, y=-0.370, length=2.41, width=0.6, top=0.85, frame=0.15, along="y", placed=True)
+SHELF = dict(x=-1.427, y=-1.605, depth=0.45, width=1.0, decks=(0.30, 0.75, 1.20), along="x", placed=True)
+
+
+def old_on(env=None) -> bool:
+    import os
+
+    return (os.environ if env is None else env).get(OLD_ENV, "") == "1"
 ROBOT_HEAD_PITCH = 0.3535  # rad: the home pose's head pitch (the drive pitch; every 12-18 recording's head joint 3)
 SPEEDUP = 4.0
 PUT_SETTLE_S = 1.2  # s (arrive_twin.PUT_SETTLE_S)
@@ -54,10 +72,39 @@ FRONT = 0.40  # m base_link -> the base's front (watch.FOOTPRINT)
 TRUST_WAIT_S = 35.0  # s: T2 asked this long after the last sighting (find.TRUST_S 30: else it answers from memory alone)
 
 
-def room1():
-    """The room as a house_twin.House (module doc)."""
+def room1(old: Optional[bool] = None):
+    """The room as a house_twin.House: map 4's (the walls, the table; the conveyor and the shelf placed) unless `old`
+    / ROPLAY_ROOM1_OLD=1 (the assumed 7 x 7 m room, module doc). Without map 4's files (data/ is never committed): the
+    old room, said in the log."""
+    if old is None:
+        old = old_on()
+    if not old:
+        try:
+            return room1_map4()
+        except (FileNotFoundError, OSError) as e:
+            import logging
+
+            logging.getLogger(__name__).warning("room1: map 4 not found (%s): the old assumed room", e)
+    return room1_old()
+
+
+def room1_map4(seed: int = MAP4_SEED):
+    """Robot 1's room from map 4 (simbench_room1.room1_real: the map's walls and table, the conveyor and the shelf placed
+    by the generator), without the bench's clutter and people: walls, the table, the conveyor belt, the shelf."""
+    from roplay.runtime.navigation.house_twin import House
+    from roplay.runtime.navigation.simbench_room1 import room1_real
+
+    sc = room1_real(seed)
+    h = sc.house
+    keep = [s for s in h.solids if s.kind in ("mapcell", "wall", "furniture") and s.group != "walker"]
+    return House(list(h.rooms), keep, list(h.landmarks), h.home, dict(h.surfaces))
+
+
+def room1_old():
+    """The assumed 7 x 7 m room (before nav-goto2)."""
     from roplay.runtime.navigation.house_twin import WALL_H, WALL_RGBA, WALL_T, House, Landmark, Solid, _legs
 
+    ROOM, TABLE, CONVEYOR, SHELF = OLD_ROOM, OLD_TABLE, OLD_CONVEYOR, OLD_SHELF
     x0, x1, y0, y1 = ROOM
     t = WALL_T
     S: List = [Solid("wall_s", (x0 + x1) / 2, y0 - t / 2, (x1 - x0) / 2 + t, t / 2, 0.0, WALL_H, kind="wall", rgba=WALL_RGBA),

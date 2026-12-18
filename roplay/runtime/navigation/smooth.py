@@ -153,6 +153,12 @@ CENTRE_DEAD = 0.01  # m off the middle not corrected (the 2 cm LiDAR noise; each
 EXIT_SLACK = 0.03  # m: leaving a squeeze needs the vendor's envelope this much wider clear (+ 2x ahead) than entering
 SQUEEZE_GOAL_KEEP = 1.0  # m: go_around starts no squeeze this near its goal (the arrival's last metre, as before)
 SIDE_REACH = 0.25  # m beyond each side looked at for the gap's walls (a door jamb, a box, a corridor wall)
+# nav-goto2: a squeeze the vendor's hold started (a stall: its envelope met something our model of it doesn't see -- a
+# door jamb's thin edge gives the LiDAR fewer than MIN_POINTS in the envelope) stays in the plain mode until the base has
+# crawled this far from where it began: the body's length and SQUEEZE_PASS, i.e. through the passage. Before (12-18
+# simbench `doorway proc 1 --variant tight`), the model saw no narrowing, went back to the smart mode 0.5 s later and
+# the vendor held it again at the jamb, until the drive's time ran out.
+STALL_THROUGH_M = 0.40 + 0.39 + SQUEEZE_PASS  # m (FOOTPRINT front + back + SQUEEZE_PASS: 1.39)
 
 
 # the body strip's side margin beyond FOOTPRINT (whole height: the elbows stick out 1.4 cm past the footprint's side):
@@ -324,6 +330,7 @@ class Squeeze:
         # (BODY_BAND, LiDARs + the floor watch), so a table top / shelf edge over the strip -- which the vendor's
         # sphere check sees and our 0.05-0.6 m watch doesn't -- blocks a squeeze's entry (line_up) and holds it in one
         self.body_gap = math.inf
+        self.stall_from: Optional[Tuple[float, float]] = None  # nav-goto2: where a stall-started squeeze began (xy)
 
     def switched(self, plain: bool) -> None:
         self.plain = plain
@@ -349,9 +356,11 @@ class Squeeze:
         look = min(SQUEEZE_LOOK + 2 * slack, max(0.0, remaining) + VENDOR_HOLD + 0.05)
         return _robust_min(_contact(pts, direction, VENDOR_SIDE + slack)) < look
 
-    def update(self, now: float, pts, remaining: float = math.inf, direction=(1.0, 0.0), stalled: bool = False) -> "Squeeze":
+    def update(self, now: float, pts, remaining: float = math.inf, direction=(1.0, 0.0), stalled: bool = False,
+               xy: Optional[Tuple[float, float]] = None) -> "Squeeze":
         """One tick. `stalled`: the smart mode is holding a forward command (smooth.StallWatch): its envelope is wider
-        than VENDOR_SIDE here -- with a way through for us, that starts a squeeze too."""
+        than VENDOR_SIDE here -- with a way through for us, that starts a squeeze too. `xy`: where the base is (map or
+        odometry frame): a stall-started squeeze stays plain until STALL_THROUGH_M from where it began."""
         if not self.on:
             self.want_plain = False
             return self
@@ -360,7 +369,14 @@ class Squeeze:
         if not self.plain:
             self.want_plain = (narrow or stalled) and self.passage(pts, remaining, direction)
             self.why = "narrow ahead, a passage for us" if self.want_plain else ""
+            # (a stall our envelope model doesn't explain: remember where, the exit then waits until through)
+            self.stall_from = tuple(xy) if self.want_plain and stalled and not narrow and xy is not None else None
             return self
+        if self.stall_from is not None and xy is not None:
+            if math.dist(self.stall_from, xy) < STALL_THROUGH_M:
+                narrow = True  # (not through yet: the passage the vendor held us at is still round the body)
+            else:
+                self.stall_from = None
         if narrow:
             self.clear_since = None
             self.want_plain = True

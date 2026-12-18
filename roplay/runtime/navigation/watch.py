@@ -59,9 +59,21 @@ def drop_tether(points_base: np.ndarray, base_z: float, box=TETHER_BOX) -> np.nd
     return points_base[~inside]
 
 
+# nav-goto2: the time from our stop to the wheels braking (smooth.LAT_CMD, fitted to both robot stops we have; goto2.py).
+# The band had none: at the vendor's 0.7 m/s that is 0.105 m the base covers before it brakes. ROPLAY_NAV_CLEAR=0: off
+CMD_LATENCY = 0.15  # s
+
+
+def cmd_latency(env=None) -> float:
+    import os
+
+    return 0.0 if (env if env is not None else os.environ).get("ROPLAY_NAV_CLEAR", "1") == "0" else CMD_LATENCY
+
+
 def stopping_distance(speed: float, sweep_period: float = 0.1) -> float:
-    """Braking distance + margin + what the base covers while the stop is being confirmed."""
-    return speed * speed / (2 * DECEL) + STOP_MARGIN + speed * sweep_period * CONFIRM
+    """Braking distance + margin + what the base covers while the stop is being confirmed and while the stop reaches
+    the wheels (CMD_LATENCY)."""
+    return speed * speed / (2 * DECEL) + STOP_MARGIN + speed * (sweep_period * CONFIRM + cmd_latency())
 
 
 def travel_to_contact(points: np.ndarray, direction: Sequence[float], footprint=FOOTPRINT,
