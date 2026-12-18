@@ -22,6 +22,7 @@ mj_collision per check (~20 us), not a distance query per geom pair.
 from __future__ import annotations
 
 import copy
+import math
 import time
 from typing import Callable, Dict, Optional, Tuple
 
@@ -69,6 +70,29 @@ GAP_SHARE = 0.5  # the deviation may use at most this share of REHEARSE_GAP (S9)
 # command and settles ~70 ms after it stops (docs/research/arm_lag_fit.md: the 11-28 bench fits, the 12-02 / 11-30
 # stops): a deviation built at speed is gone ~160 ms later. 0.5 s is three times that.
 SPEED_HOLD_S = 0.5
+# The carry's floor (12-17, the user: "keep 20 and test lower and try to minimize"): the world gap of a carry stage
+# (`<tool>:carry`, the held item on its way to the bin / place) is max(CARRY_GAP_ENV's mm, the S9 deviation term of its
+# commanded speed) -- never under what the measured tracking at that speed needs (rehearsal_gap), never above the
+# session's gap. Unset (the default): REHEARSE_GAP, as every other phase -- nothing changes. For robot trials of a
+# candidate; the default stays 20 mm until the user picks.
+CARRY_GAP_ENV = "ROPLAY_CARRY_GAP_MM"
+
+
+def carry_gap_floor(env=None) -> Optional[float]:
+    """The carry stage's gap floor from CARRY_GAP_ENV (m), or None (unset / unreadable: REHEARSE_GAP). Clipped to
+    [GAP_MIN, REHEARSE_GAP]: a carry is never held to less than the gate's own minimum nor to more than the rest."""
+    import os
+
+    raw = (os.environ if env is None else env).get(CARRY_GAP_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        mm = float(raw)
+    except ValueError:
+        return None
+    if not math.isfinite(mm):
+        return None
+    return min(REHEARSE_GAP, max(GAP_MIN, mm * 1e-3))
 
 ROBOT = ("arm_", "gripper_", "body_", "head_", "base_link", "chassis")
 PAD_BODIES = ("inner_link4", "outer_link4")  # the OmniPicker's fingertips (rubber pads)
@@ -116,7 +140,9 @@ class ClearanceGate:
         self.gap_now = self.gap  # the world gap of the check being made
         self.v_now = None  # rad/s: the commanded speed that sized it (None: not sized by speed)
         self._vwin: list = []  # [(t, rad/s)] the window's commanded speeds, decreasing (its front: the peak)
-        self._gap_memo: Dict[float, Optional[float]] = {}
+        self._gap_memo: Dict[Tuple[float, float], Optional[float]] = {}
+        # a carry stage's floor (CARRY_GAP_ENV; None: base_gap there too); only with the gap sized by speed
+        self.carry_floor = carry_gap_floor() if self.cap is not None else None
         self.stage_gap: Dict[str, Dict] = {}  # stage -> {"gap_m": widest applied, "v": fastest command seen, "checks"}
         self._cmd_ids, self._cmd_prev, self._cmd_t = None, None, None
         prof = getattr(robot, "profile", None)
@@ -264,17 +290,19 @@ class ClearanceGate:
             w.pop(0)
         return w[0][1] if w else 0.0
 
-    def gap_at(self, v: float) -> Optional[float]:
+    def gap_at(self, v: float, carry: bool = False) -> Optional[float]:
         """The world gap for a joint command at `v` rad/s: rehearsal_gap at the next measured speed at or above it
         (measured_speed_at: no interpolating between the measured speeds), never above the session's (`gap`, the
         cap's). A command faster than the cap is clipped to it: the twin's servo refuses a commanded step above the
         cap, so what reads faster is a hold snapping the command to where the joints are, not motion. None: the fit
-        has no data for it (the caller fails closed)."""
+        has no data for it (the caller fails closed). carry: a carry stage's check, its floor `carry_floor`
+        (CARRY_GAP_ENV) in place of `base_gap` -- the S9 deviation term still holds."""
         v = min(float(v), self.cap) if self.cap is not None else float(v)
-        key = round(v, 3)
+        base = self.carry_floor if carry and self.carry_floor is not None else self.base_gap
+        key = (round(v, 3), round(base, 5))
         if key not in self._gap_memo:
-            at = measured_speed_at(key)
-            g = rehearsal_gap(at, base=self.base_gap, lever_m=self.lever_m) if at is not None else {"ok": False}
+            at = measured_speed_at(key[0])
+            g = rehearsal_gap(at, base=base, lever_m=self.lever_m) if at is not None else {"ok": False}
             self._gap_memo[key] = None if not g["ok"] else min(float(g["gap_m"]), self.gap)
         return self._gap_memo[key]
 
@@ -283,10 +311,10 @@ class ClearanceGate:
         if self._cmd_ids is None:
             return
         v = self.speed_now(self.r.now())
-        g = self.gap_at(v)
+        st = self._phase()
+        g = self.gap_at(v, carry=self.carry_floor is not None and st.split(":")[1:2] == ["carry"])
         self.v_now = v
         self.gap_now = self.gap if g is None else g
-        st = self._phase()
         b = self.stage_gap.get(st)  # (replaced, never changed in place: TrajectoryGate.snapshot's shallow copy keeps it)
         self.stage_gap[st] = ({"gap_m": self.gap_now, "v": v, "checks": 1} if b is None else
                               {"gap_m": max(b["gap_m"], self.gap_now), "v": max(b["v"], v), "checks": b["checks"] + 1})

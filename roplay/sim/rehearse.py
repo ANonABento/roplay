@@ -458,8 +458,14 @@ def gate_gap(g: Dict) -> Dict:
 def gap_receipt(g: Dict, clearance: Optional[Dict]) -> Dict:
     """The receipt's gap: the session's (gap_m: the widest any check could need) and `by_stage`, the gap each phase
     was held to by its commanded speed ({stage: {gap_m, cmd_rad_s, checks}}; gate.ClearanceGate.report)."""
+    from roplay.sim.gate import carry_gap_floor
+
     by = (clearance or {}).get("gap_by_stage")
-    return dict(g, by_stage=by, sized_by="commanded joint speed" if by is not None else "session cap")
+    out = dict(g, by_stage=by, sized_by="commanded joint speed" if by is not None else "session cap")
+    floor = carry_gap_floor() if by is not None else None
+    if floor is not None:  # (a carry floor under trial, ROPLAY_CARRY_GAP_MM: said; unset, the receipt is as before)
+        out["carry_floor_m"] = round(floor, 4)
+    return out
 
 
 def gap_refusal(item: str, g: Dict) -> Dict:
