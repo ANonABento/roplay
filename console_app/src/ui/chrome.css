@@ -64,6 +64,7 @@
 .cx-arm{height:28px;display:flex;align-items:center;gap:6px;padding:0 10px;border:1px solid var(--cx-line);border-radius:var(--cx-r);font:600 12px var(--cx-mono);color:var(--cx-mute);white-space:nowrap;flex:none}
 .cx-arm.real{border:2px solid var(--cx-real);color:var(--cx-real);background:var(--cx-realBg)}
 .cx-arm small{font-weight:400;color:var(--cx-faint)}.cx-arm small:empty{display:none}
+.cx-arm .cx-rec{font-weight:700;color:var(--cx-text,inherit)}  /* ● REC: the session records voices and faces (roplay.recording) */
 
 /* row 2: the pages, the Running-with strip, Activity */
 .cx-r2{height:32px;display:flex;align-items:stretch;gap:2px;padding:0 12px;border-top:1px solid var(--cx-panel);min-width:0}
