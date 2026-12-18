@@ -107,6 +107,10 @@ class ObstacleWatch:
     def __init__(self, profile: EmbodimentProfile, base_z: float, tether: Optional[bool] = None):
         self.profile, self.base_z = profile, base_z
         self.tether = tether_on() if tether is None else tether
+        # nav-doorway: the strip's side margin and the stop band, per watch (a squeeze sets smooth.SQUEEZE_SIDE and
+        # smooth.tight_stopping_distance while it runs in the vendor's plain mode; the defaults are the module's)
+        self.side_margin = SIDE_MARGIN
+        self.stop_band = stopping_distance
         self.reset()
 
     def reset(self) -> None:
@@ -137,13 +141,13 @@ class ObstacleWatch:
         self.last_obstacles = None
         if math.hypot(*direction) > 0:
             self.last_obstacles = self.obstacles(scans)  # (nav-smooth: the vendor-footprint gap reuses them)
-            dist = strip_distance(self.last_obstacles, direction)
+            dist = strip_distance(self.last_obstacles, direction, side_margin=self.side_margin)
             if extra is not None and len(extra):
-                d2 = strip_distance(np.asarray(extra, float)[:, :2], direction)
+                d2 = strip_distance(np.asarray(extra, float)[:, :2], direction, side_margin=self.side_margin)
                 self.last_extra = d2
                 if d2 is not None and (dist is None or d2 < dist):
                     dist, low = d2, True
-        limit = min(stopping_distance(speed), remaining) if not self.stopped else remaining
+        limit = min(self.stop_band(speed), remaining) if not self.stopped else remaining
         blocked = dist is not None and dist < limit
         if blocked:
             self._seen, self._clear = self._seen + 1, 0

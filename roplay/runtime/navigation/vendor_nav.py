@@ -40,6 +40,8 @@ import numpy as np
 Pose = Tuple[float, float, float]
 
 SMART_MODE = 2  # request_chassis_control: "smart" remote control, collision check on (GUESS: bt_tree/remote_control.xml)
+PLAIN_MODE = 0  # request_chassis_control: plain remote control, NO vendor collision check (remote_controller.yaml
+#                 enable_collision_check: false; arrive.PLAIN_MODE, nav-doorway's squeeze)
 LIDAR_STEP = 22  # bytes per GDK LiDAR point (roplay.rally.robot_rig.LIDAR_STEP: x y z f32, reflectivity u8, tag u8, t u64)
 LIDAR_TIMEOUT_MS = 0.0  # get_latest_pointcloud: the newest sweep, never wait (robot_rig reads it the same way)
 LIDAR_NAMES = {"lidar_front": "kLidarFront", "lidar_rear": "kLidarBack"}  # profile name -> g.LidarType (base_move.py)

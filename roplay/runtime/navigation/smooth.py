@@ -26,7 +26,7 @@ from __future__ import annotations
 
 import math
 import os
-from typing import Optional
+from typing import Optional, Tuple
 
 SMOOTH_ENV = "ROPLAY_NAV_SMOOTH"
 VENDOR_HOLD = 0.40  # m ahead (our strip distance) where the smart mode holds a forward command (12-15: 0.40; 12-18:
@@ -106,4 +106,271 @@ class StallWatch:
         return False
 
 
-__all__ = ["HOLD_GAP", "StallWatch", "VENDOR_HOLD", "WzFilter", "cap", "enabled", "held"]
+# --- nav-doorway: the tight mode, behind ROPLAY_NAV_TIGHT=1 (docs/research/nav_doorway.md) ----------------------------
+# Why the 0.45 m above can't just be lowered: in the smart mode the vendor's collision check (remote_controller_smart.yaml
+# enable_collision_check, enable_3d: the robot's sphere model -- base_link spheres inflated 0.16 m, the live arms, a
+# 0.21 m sphere per hand, g02/robot_node.yaml) holds us ~0.35-0.40 m short ahead and, by the same inflation, ~0.13-0.16 m
+# beyond each side of the chassis: a 0.66 m base is ~0.92-0.98 m wide to it, wider than a door. So a squeeze is driven in
+# the vendor's PLAIN mode (0: remote_controller.yaml, enable_collision_check: false; already ours for the final approach,
+# arrive.PLAIN_MODE), at crawl speed, with OUR watch as the stop, and only where our sensors show a passage our own
+# envelope fits through; everywhere else the smart mode stays on (the vendor's check is a second layer).
+TIGHT_ENV = "ROPLAY_NAV_TIGHT"
+# The stop physics (robot): velocity-mode braking A_MEAS and the command latency LAT_CMD fitted to both stops we have --
+# 12-15 velmode B (0.36 m/s -> 0.19 m) and 12-17 brake 093738 (our watch's zero at 0.187 m/s -> 0.065 m):
+# d = v * LAT_CMD + v^2 / (2 A_MEAS) solves to A_MEAS 0.48 m/s^2, LAT_CMD 0.15 s.
+A_MEAS = 0.48  # m/s^2
+LAT_CMD = 0.15  # s from our zero twist to the wheels braking (DDS, the vendor's controller at 100 Hz, its ramp)
+LAT_SENSE = 0.20  # s: an obstacle seen in CONFIRM (2) sweeps of the 10 Hz Mid-360 before the watch stops
+SENSE_ERR = 0.03  # m: Mid-360 range sigma 2 cm + the quantile's spread on a face (watch.QUANTILE)
+TIGHT_BASE = 0.05  # m always kept beyond the physics (pose noise ~3 mm, the 5 cm costmap cell, the unknown)
+VENDOR_SIDE = 0.16  # m beyond each side of the chassis where the smart mode's check reacts (base_link inflation 0.16;
+#                     generous on purpose: too wide only means a squeeze where the smart mode might have passed)
+SQUEEZE_V = 0.10  # m/s: the fastest forward speed in the plain mode (gap_for(0.1) = 0.125 m; the watch's own band 0.075 m)
+SQUEEZE_SIDE = 0.03  # m: the watch's side margin while squeezing (0.66 m base -> a 0.72 m swept strip: a 0.76 m door
+#                      leaves 2 cm a side, a 0.80 m one 4 cm, centred)
+SQUEEZE_LOOK = 0.60  # m ahead (footprint contact, the vendor's envelope): a narrowing this near starts a squeeze (the
+#                      vendor holds at 0.35-0.40 and lets 0.16-0.2 m/s through at 0.6: our 0.3 -> 0.1 m/s needs ~0.13 m)
+SQUEEZE_PASS = 0.60  # m our swept strip must be clear ahead (or to the leg's end) for a squeeze: a passage, not a wall
+SQUEEZE_FAN = math.radians(20)  # rad: the most a squeeze turns on the spot to square up to a passage
+SQUEEZE_FAN_N = 8  # turns a side tested (2.5 deg apart)
+ALIGN_TOL = math.radians(2.0)  # rad: squared up (the turn left under this is left to the path's own trims)
+ALIGN_K = 1.0  # 1/s: turn rate per rad while squaring up (at most ALIGN_WZ)
+ALIGN_WZ = 0.2  # rad/s
+TURN_R = 0.53  # m: a turn on the spot sweeps the corners to this (real_nav.TURN_SWEEP_R)
+SIDESTEPS = (0.0, 0.04, -0.04, 0.08, -0.08, 0.12, -0.12)  # m sideways a passage may lie (the centring steps there)
+SQUEEZE_EXIT_S = 0.5  # s the vendor's envelope must stay clear (ahead and alongside) before the smart mode comes back
+SQUEEZE_CENTRE_K = 0.6  # 1/s: sideways speed per metre off the gap's middle (the wheels steer: no turn needed)
+SQUEEZE_VY = 0.05  # m/s: the most sideways speed while centring (half SQUEEZE_V: the strip test follows the motion)
+CENTRE_DEAD = 0.01  # m off the middle not corrected (the 2 cm LiDAR noise; each correction re-steers the wheels)
+EXIT_SLACK = 0.03  # m: leaving a squeeze needs the vendor's envelope this much wider clear (+ 2x ahead) than entering
+SIDE_REACH = 0.25  # m beyond each side looked at for the gap's walls (a door jamb, a box, a corridor wall)
+
+
+def tight_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(TIGHT_ENV, "") == "1"
+
+
+def gap_for(v: float) -> float:
+    """The speed-scaled stop gap (bare footprint, m): what the base needs to stop from `v` m/s on our own watch --
+    sensing (LAT_SENSE) + command latency (LAT_CMD) + braking (A_MEAS) + SENSE_ERR + TIGHT_BASE. 0.08 m standing,
+    0.10 m at MIN_V, 0.125 m at 0.1 m/s, 0.28 m at 0.3 m/s."""
+    v = max(0.0, v)
+    return TIGHT_BASE + SENSE_ERR + v * (LAT_SENSE + LAT_CMD) + v * v / (2 * A_MEAS)
+
+
+TIGHT_HOLD_GAP = gap_for(MIN_V)  # m (0.096): a squeeze's hold gap (the taper below arrives at MIN_V)
+
+
+def tight_stopping_distance(speed: float, sweep_period: float = 0.1) -> float:
+    """The watch's stop band while squeezing: watch.stopping_distance with the measured braking and the command
+    latency (the default one has DECEL 0.5 and no latency: at 0.3 m/s its 5 cm margin is all latency) and a 3 cm
+    margin. 0.075 m at 0.1 m/s."""
+    from roplay.runtime.navigation.watch import CONFIRM
+
+    v = max(0.0, speed)
+    return v * (sweep_period * CONFIRM + LAT_CMD) + v * v / (2 * A_MEAS) + SENSE_ERR
+
+
+def cap_at(distance: Optional[float], gap: float) -> float:
+    """`cap` with another hold gap (the squeeze's): the same HOLD_K taper, which stays outside gap_for at every speed
+    (v = HOLD_K (d - gap) needs d = gap + v / 0.8: 0.47 m at 0.3 m/s where gap_for asks 0.28)."""
+    if distance is None or not math.isfinite(distance):
+        return math.inf
+    if distance <= gap:
+        return 0.0
+    return max(MIN_V, HOLD_K * (distance - gap))
+
+
+def _contact(pts, direction, side: float):
+    from roplay.runtime.navigation.watch import travel_to_contact
+
+    import numpy as np
+
+    if pts is None or not len(pts):
+        return np.zeros(0)
+    t = travel_to_contact(pts, direction, side_margin=side)
+    return t[np.isfinite(t)]
+
+
+def _robust_min(t, k: int = 2) -> float:
+    """The (k+1)-th smallest (one or two stray returns don't count; real_nav.BARE_KTH), inf when too few."""
+    import numpy as np
+
+    from roplay.runtime.navigation.watch import MIN_POINTS
+
+    if len(t) < MIN_POINTS:
+        return math.inf
+    return float(np.partition(t, k)[k])
+
+
+def alongside(pts, side: float, ahead: float = 0.0) -> int:
+    """How many points lie beside / on the footprint widened by `side` (x from its back to `ahead` past its front):
+    the vendor's check sees them as a collision now."""
+    import numpy as np
+
+    from roplay.runtime.navigation.watch import FOOTPRINT
+
+    if pts is None or not len(pts):
+        return 0
+    f, b, s = FOOTPRINT
+    p = np.asarray(pts, float)
+    return int(np.sum((p[:, 0] > -b) & (p[:, 0] < f + ahead) & (np.abs(p[:, 1]) < s + side)))
+
+
+def line_up(pts, remaining: float = math.inf) -> Optional[Tuple[float, float]]:
+    """(turn, sidestep): the smallest turn on the spot (rad, + left, up to SQUEEZE_FAN) and sideways step (m, SIDESTEPS)
+    after which our swept strip (SQUEEZE_SIDE a side) is clear SQUEEZE_PASS straight ahead (or to the leg's end); None:
+    no way through. (The footprint turns with the base: met at 13 deg a 0.76 m door is 0.88 m wide to it -- it must
+    turn square first; off-centre it steps sideways: the wheels steer.)"""
+    import numpy as np
+
+    need = min(SQUEEZE_PASS, max(0.0, remaining)) + TIGHT_HOLD_GAP
+    p = np.asarray(pts, float).reshape(-1, 2) if pts is not None and len(pts) else np.zeros((0, 2))
+    turns = [0.0] + [sgn * k * SQUEEZE_FAN / SQUEEZE_FAN_N for k in range(1, SQUEEZE_FAN_N + 1) for sgn in (1, -1)]
+    for a in turns:
+        c, s_ = math.cos(a), math.sin(a)
+        q = p @ np.array([[c, -s_], [s_, c]])  # (the points in the base's frame once turned by a)
+        if a and len(p) and np.any(np.hypot(p[:, 0], p[:, 1]) < TURN_R):
+            continue  # (no room to turn: a corner would sweep into something)
+        for dy in SIDESTEPS:
+            if dy and lateral_room(q, 1 if dy > 0 else -1) < abs(dy) + SENSE_ERR:
+                continue
+            if _robust_min(_contact(q - (0.0, dy), (1.0, 0.0), SQUEEZE_SIDE)) >= need:
+                return a, dy
+    return None
+
+
+def lateral_room(pts, sign: int) -> float:
+    """How far the footprint (SQUEEZE_SIDE wider a side) can step sideways (`sign` +1 left, -1 right) before touching
+    something (robust: the 3rd nearest; inf: nothing)."""
+    return _robust_min(_contact(pts, (0.0, float(sign)), SQUEEZE_SIDE))
+
+
+def centre_offset(pts, ahead: float = 0.60) -> Optional[float]:
+    """Where the gap's middle is sideways (base frame, m, + left), from the nearest things beside the footprint (x
+    from its back to `ahead` past its front, within SIDE_REACH of its sides): both sides seen -> their middle; one
+    side -> the offset that keeps SQUEEZE_SIDE + 2 cm from it (0 if already further); none -> None."""
+    import numpy as np
+
+    from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS
+
+    if pts is None or not len(pts):
+        return None
+    f, b, s = FOOTPRINT
+    p = np.asarray(pts, float)
+    band = (p[:, 0] > -b) & (p[:, 0] < f + ahead) & (np.abs(p[:, 1]) < s + SIDE_REACH) & (np.abs(p[:, 1]) >= s * 0.5)
+    left, right = p[band & (p[:, 1] > 0), 1], p[band & (p[:, 1] < 0), 1]
+    k = 2  # (BARE_KTH: one or two stray returns don't move the middle)
+    yl = float(np.partition(left, k)[k]) if len(left) >= MIN_POINTS // 2 else None
+    yr = float(-np.partition(-right, k)[k]) if len(right) >= MIN_POINTS // 2 else None
+    if yl is not None and yr is not None:
+        return (yl + yr) / 2
+    keep = s + SQUEEZE_SIDE + 0.02
+    if yl is not None:
+        return min(0.0, yl - keep)
+    if yr is not None:
+        return max(0.0, yr + keep)
+    return None
+
+
+class Squeeze:
+    """The tight mode's policy (pure: real_nav does the vendor calls). Each tick `update(now, pts, remaining, speed)`
+    with the base-frame obstacle points (LiDAR band + the floor watch's low ones) says which vendor mode the drive
+    wants (`want_plain`), the forward cap, the hold gap and the watch's side margin to use, and a centring vy:
+
+    - smart mode (normal): a narrowing in the vendor's envelope (VENDOR_SIDE a side) within SQUEEZE_LOOK ahead or
+      beside the base, with OUR swept strip (SQUEEZE_SIDE a side) clear SQUEEZE_PASS on (or to the leg's end): a
+      passage the vendor would hold us in -> `want_plain` (the driver stops, switches, crawls through);
+    - plain mode: forward capped at SQUEEZE_V and by the taper to TIGHT_HOLD_GAP, the watch at SQUEEZE_SIDE with the
+      tight stop band, vy toward the gap's middle; the vendor's envelope clear ahead and alongside for SQUEEZE_EXIT_S
+      -> back to the smart mode.
+    A wall / box straight ahead (our strip blocked short of SQUEEZE_PASS) is no passage: the smart mode's own hold
+    (HOLD_GAP) stays, and the loop's held path (ask / go around) as before."""
+
+    def __init__(self, on: Optional[bool] = None):
+        self.on = tight_on() if on is None else on
+        self.plain = False  # the vendor's mode now: the driver sets it after a switch (`switched`)
+        self.want_plain = False
+        self.clear_since: Optional[float] = None
+        self.count = 0  # squeezes begun
+        self.why = ""
+        self.lined: Optional[Tuple[float, float]] = None  # line_up's (turn, sidestep) at the last look
+
+    def switched(self, plain: bool) -> None:
+        self.plain = plain
+        if plain:
+            self.count += 1
+        self.clear_since = None
+
+    def passage(self, pts, remaining: float, direction=(1.0, 0.0)) -> bool:
+        """A way through for OUR envelope: `line_up` found one (kept in self.lined)."""
+        self.lined = line_up(pts, remaining)
+        return self.lined is not None
+
+    def vendor_narrow(self, pts, direction=(1.0, 0.0), slack: float = 0.0, remaining: float = math.inf) -> bool:
+        """The vendor's envelope (VENDOR_SIDE + `slack` a side) meets something within SQUEEZE_LOOK + 2 `slack` ahead
+        -- and near enough that it would hold us before the leg's end (`remaining` + VENDOR_HOLD: a wall past a path's
+        end is no narrowing) --, or beside the base now. (`slack` > 0 while squeezing: the way out is harder than the
+        way in -- no flapping.)"""
+        if alongside(pts, VENDOR_SIDE + slack) >= 3:
+            return True
+        look = min(SQUEEZE_LOOK + 2 * slack, max(0.0, remaining) + VENDOR_HOLD + 0.05)
+        return _robust_min(_contact(pts, direction, VENDOR_SIDE + slack)) < look
+
+    def update(self, now: float, pts, remaining: float = math.inf, direction=(1.0, 0.0)) -> "Squeeze":
+        if not self.on:
+            self.want_plain = False
+            return self
+        narrow = self.vendor_narrow(pts, direction, EXIT_SLACK if self.plain else 0.0, remaining)
+        if not self.plain:
+            self.want_plain = narrow and self.passage(pts, remaining, direction)
+            self.why = "narrow ahead, a passage for us" if self.want_plain else ""
+            return self
+        if narrow:
+            self.clear_since = None
+            self.want_plain = True
+            self.lined = line_up(pts, remaining)
+        else:
+            self.clear_since = now if self.clear_since is None else self.clear_since
+            self.want_plain = now - self.clear_since < SQUEEZE_EXIT_S
+        self.why = "squeezing" if self.want_plain else "clear: back to the smart mode"
+        return self
+
+    # --- what the loop uses ------------------------------------------------------------------------------------
+    def hold_gap(self) -> float:
+        return TIGHT_HOLD_GAP if self.plain else HOLD_GAP
+
+    def held(self, distance: Optional[float]) -> bool:
+        return distance is not None and distance <= self.hold_gap()
+
+    def cap(self, distance: Optional[float]) -> float:
+        """The forward cap: the taper to this mode's hold gap; while squeezing (or about to) SQUEEZE_V too."""
+        c = cap_at(distance, self.hold_gap())
+        if self.plain or self.want_plain:
+            c = min(c, SQUEEZE_V)
+        return c
+
+    def align_wz(self) -> Optional[float]:
+        """While squeezing: the turn on the spot that squares the base up to the passage (None: square enough; the
+        loop then drives). The loop sends it with vx = vy = 0 (the corners' room was checked by line_up)."""
+        if not self.plain or self.lined is None or abs(self.lined[0]) < ALIGN_TOL:
+            return None
+        return max(-ALIGN_WZ, min(ALIGN_WZ, ALIGN_K * self.lined[0]))
+
+    def vy(self, pts) -> float:
+        """Sideways speed toward the gap's middle (plain mode only; 0 in the smart mode, with nothing beside, or with
+        no room to step that way: lateral_room past the stop band at that speed)."""
+        if not self.plain:
+            return 0.0
+        off = centre_offset(pts)
+        if off is None or abs(off) < CENTRE_DEAD:
+            return 0.0
+        v = max(-SQUEEZE_VY, min(SQUEEZE_VY, SQUEEZE_CENTRE_K * off))
+        if lateral_room(pts, 1 if v > 0 else -1) < tight_stopping_distance(abs(v)) + 0.01:
+            return 0.0
+        return v
+
+
+__all__ = ["HOLD_GAP", "SQUEEZE_SIDE", "SQUEEZE_V", "Squeeze", "StallWatch", "TIGHT_HOLD_GAP", "VENDOR_HOLD",
+           "VENDOR_SIDE", "WzFilter", "cap", "cap_at", "centre_offset", "enabled", "gap_for", "held", "tight_on",
+           "tight_stopping_distance"]

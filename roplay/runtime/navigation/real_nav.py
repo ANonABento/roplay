@@ -61,7 +61,7 @@ from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_A
 from roplay.runtime.navigation.follow import FOLLOWING, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.g2.g2base import compose as compose_pose
-from roplay.runtime.navigation.vendor_nav import LOC_OK, SMART_MODE, VendorNav
+from roplay.runtime.navigation.vendor_nav import LOC_OK, PLAIN_MODE, SMART_MODE, VendorNav
 
 # --- timing ------------------------------------------------------------------------------------------------------
 POSE_HZ = 10.0  # Hz, map pose poll (plan §2 watches loc at 5 Hz; 10 Hz for the map dot and the arrival check)
@@ -1573,6 +1573,75 @@ class RealNavDriver:
             if took:
                 self.gate.release_motion()
 
+    # --- nav-doorway: a squeeze through a narrow passage in the vendor's plain mode (ROPLAY_NAV_TIGHT=1) ----------------
+    def _squeeze_points(self) -> np.ndarray:
+        """The last watch check's base-frame obstacle points (LiDAR band) and the floor watch's low ones (stale by at most
+        one tick: the policy's input, not the stop -- the stop is the watch's own check)."""
+        if self.guard is None:
+            return np.zeros((0, 2))
+        obs = self.guard.watch.last_obstacles
+        parts = [obs] if obs is not None and len(obs) else []
+        ex = self.guard.last_extra_pts
+        if ex is not None and len(ex):
+            parts.append(np.asarray(ex, float).reshape(-1, 2)[:, :2])
+        return np.vstack(parts) if parts else np.zeros((0, 2))
+
+    def _squeeze_mode(self, sq: "smooth.Squeeze", plain: bool) -> None:
+        """The watch's margins for the vendor mode now (plain: SQUEEZE_SIDE and the tight stop band; smart: the
+        module's)."""
+        from roplay.runtime.navigation import watch as wmod
+
+        sq.switched(plain)
+        if self.guard is not None:
+            w = self.guard.watch
+            w.side_margin = smooth.SQUEEZE_SIDE if plain else wmod.SIDE_MARGIN
+            w.stop_band = smooth.tight_stopping_distance if plain else wmod.stopping_distance
+
+    def _squeeze_switch(self, sq: "smooth.Squeeze", link: "TwistLink") -> Optional[str]:
+        """Change the vendor's velocity mode to what `sq` wants, the base already crawling (<= SQUEEZE_V): zero, end the
+        remote-control task (the vendor takes a new mode only from idle: the base brakes, ~2 cm from 0.1 m/s), request
+        the other mode. None: switched; else why not (the drive goes on in the mode it has: a refused plain mode means
+        the smart one's hold, as before)."""
+        plain = sq.want_plain
+        mode = PLAIN_MODE if plain else SMART_MODE
+        t0 = time.perf_counter()
+        link.zero()
+        self._end_remote()
+        try:
+            self.v.chassis_control(mode)
+        except Exception as e:  # noqa: BLE001
+            try:
+                self.v.chassis_control(SMART_MODE if plain else PLAIN_MODE)  # (back to the one it had)
+            except Exception as e2:  # noqa: BLE001
+                return f"no velocity mode after the switch: {e}; {e2}"
+            sq.on = sq.on and not plain  # (plain refused: no more squeezes this drive)
+            self._note(f"squeeze: {'plain' if plain else 'smart'} mode refused ({e})")
+            return f"{'plain' if plain else 'smart'} mode refused: {e}"
+        self._squeeze_mode(sq, plain)
+        self.mode = "squeeze" if plain else "smart"
+        ms = (time.perf_counter() - t0) * 1e3
+        self.budget.add("squeeze_switch_ms", ms)
+        self._note(f"squeeze: {'plain mode, crawling through' if plain else 'clear, smart mode again'} "
+                   f"({sq.why}; switch {ms:.0f} ms)")
+        return None
+
+    def _squeeze_tick(self, sq: "smooth.Squeeze", link: "TwistLink", now: float, remaining: float, vx: float) -> \
+            Tuple[float, float, Optional[str]]:
+        """One tick of the tight mode in a velocity loop: (forward cap, sideways vy, a fatal reason or None). The cap is
+        0 while a switch waits for the base to slow to SQUEEZE_V."""
+        if not sq.on or self.guard is None:
+            return math.inf, 0.0, None
+        pts = self._squeeze_points()
+        sq.update(now, pts, remaining)
+        if sq.want_plain != sq.plain:
+            if max(self.poses.speed(), self.v_now) > smooth.SQUEEZE_V + 0.02:
+                return smooth.SQUEEZE_V, 0.0, None  # (slow first: the switch brakes)
+            why = self._squeeze_switch(sq, link)
+            if why is not None and why.startswith("no velocity mode"):
+                return 0.0, 0.0, why
+            self.v_now = 0.0
+        return math.inf, sq.vy(pts) if vx > 0 else 0.0, None  # (vx: the path's wish, before any hold)
+
     def _drive_smart(self, fol, cancel: threading.Event, abort: Callable[[Pose], Optional[str]]) -> NavResult:
         t0 = self.clock()
         p = self.poses.pose()
@@ -1582,6 +1651,8 @@ class RealNavDriver:
         held_since: Optional[float] = None
         held_at: Pose = p or (0.0, 0.0, 0.0)
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
+        sq = smooth.Squeeze(smooth.tight_on() and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1): off -> exactly as before
+        vy = 0.0
         self.ticks.clear()
         tick = 0
         room = math.inf
@@ -1632,20 +1703,29 @@ class RealNavDriver:
                     return res
                 vx, wz = cmd.vx, cmd.wz
                 why_held = None
+                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, fol.straight_left(p[0], p[1]), vx)
+                if sq_fatal is not None:
+                    link.zero()
+                    res.status, res.why, res.pose, res.t = "failed", sq_fatal, self.poses.pose(), now - t0
+                    return res
                 if tick % WATCH_EVERY == 0 or vx > 0:
-                    hit = self.guard.check((1.0, 0.0), max(vx, self.v_now), fol.straight_left(p[0], p[1])) \
-                        if vx > 0 else None
+                    hit = self.guard.check((1.0, vy / max(vx, smooth.SQUEEZE_V)),
+                                           min(max(vx, self.v_now), smooth.SQUEEZE_V) if sq.plain else max(vx, self.v_now),
+                                           fol.straight_left(p[0], p[1])) if vx > 0 else None
                     room = hit.distance if hit is not None and hit.distance is not None else math.inf
                     if hit is not None and hit.stop:
                         why_held = "watch"
-                    elif sm and hit is not None and smooth.held(self.guard.bare_gap()):
+                    elif sm and hit is not None and sq.held(self.guard.bare_gap()):
                         why_held = "hold gap"  # (nav-smooth: short of the vendor's hold, never pushed into it)
                     elif sm and vx > 0 and stall.holding(now):
                         why_held = "stall"
                     if why_held is not None:
                         vx = 0.0
-                        if cmd.phase == "drive":
+                        if cmd.phase == "drive" and not (sq.on and why_held == "hold gap" and abs(wz) >= smooth.WZ_TRIM_ON
+                                                         and self.guard.turn_blocked() is None):
                             wz = 0.0  # (held: no heading trims on the spot -- the wheels re-steer for each)
+                        # (nav-doorway: held by the hold gap at an angle -- a door's jamb in the strip -- the heading
+                        # the path wants is turned to on the spot where the corners clear: lined up, the strip clears)
                         if held_since is None:
                             held_since, held_at = now, p
                             self._note(f"smooth: held ({why_held}, {room:.2f} m ahead)" if sm else "held")
@@ -1661,7 +1741,8 @@ class RealNavDriver:
                     elif vx > 0 and held_since is not None and (not sm or math.dist(p[:2], held_at[:2]) > HOLD_PROGRESS_M):
                         held_since = None
                     if sm and vx > 0 and hit is not None:
-                        vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                        vx = min(vx, sq.cap(self.guard.bare_gap()))
+                vx = min(vx, sq_cap)
                 if vx == 0.0 and abs(cmd.turn) > TURN_GUARD_MIN:  # turning on the spot: room for the corners?
                     if tick % WATCH_EVERY == 0 or turn_near is _UNCHECKED:  # (the LiDAR's rate; kept between checks)
                         turn_near = self.guard.turn_blocked()
@@ -1679,12 +1760,19 @@ class RealNavDriver:
                 vx = self._cap(min(vx, self.lim.vx, self.v_now + self.lim.accel * TWIST_DT))
                 if sm and cmd.phase == "drive":
                     wz = wzf(vx, wz)
-                link.send(vx, 0.0, wz)
+                vy = vy if vx > 0 or (sq.plain and why_held == "hold gap") else 0.0  # (nav-doorway: held short of a
+                #   jamb, the centring may still step sideways -- Squeeze.vy checked the room that way)
+                if (aw := sq.align_wz()) is not None:  # nav-doorway: square up to the passage first, on the spot
+                    vx, vy, wz = 0.0, 0.0, aw
+                elif sq.plain and cmd.phase == "drive":
+                    wz = 0.0  # (squeezing: the heading line_up squared stays -- the path's trims fought it, twin 30 deg)
+                link.send(vx, vy, wz)
                 self.v_now = vx
                 spd = self.poses.speed()
                 if sm and stall.update(now, vx, spd):
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
-                self._tick(now - t0, p, (vx, 0.0, wz), held=why_held, ahead=room)
+                self._tick(now - t0, p, (vx, vy, wz), held=why_held, ahead=room,
+                           squeeze=("plain" if sq.plain else "wants" if sq.want_plain else None))
                 steady = self.poses.speed_fit()
                 res.max_speed = max(res.max_speed, spd)
                 if (why := self._overspeed(steady)) is not None:
@@ -1694,8 +1782,10 @@ class RealNavDriver:
                     return res
         finally:
             link.close()
-            res.events += [f"watchdog stalls {link.stalls}"]
+            res.events += [f"watchdog stalls {link.stalls}"] + ([f"squeezes {sq.count}"] if sq.on else [])
             self._end_remote()
+            if sq.plain:
+                self._squeeze_mode(sq, False)
 
     # --- nav5: the replanning core's velocity loop (follow by the planner; go around) ---------------------------------
     def _costmap(self, centre: Tuple[float, float], map_frame: bool):
@@ -1728,6 +1818,7 @@ class RealNavDriver:
         watch, tick, tb_now = Watch(), 0, False
         self._turn_pts = None
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
+        sq = smooth.Squeeze(smooth.tight_on() and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1): off -> exactly as before
         if not handover:
             self.ticks.clear()
         try:
@@ -1789,10 +1880,16 @@ class RealNavDriver:
                     return res
                 vx, w = cmd.v, cmd.w
                 room = self._replan_room(step, p, cmd)
-                hit = self.guard.check((1.0, 0.0), max(vx, self.v_now, self.lim.vx), room)
+                sq_cap, vy, sq_fatal = self._squeeze_tick(sq, link, now, room, vx)
+                if sq_fatal is not None:
+                    link.zero()
+                    res.status, res.why, res.pose, res.t, res.fatal = "failed", sq_fatal, where(), t, True
+                    return res
+                hit = self.guard.check((1.0, vy / max(vx, smooth.SQUEEZE_V)) if vx > 0 else (1.0, 0.0),
+                                       max(vx, self.v_now, self.lim.vx if not sq.plain else smooth.SQUEEZE_V), room)
                 stop, why_held = hit.stop, ("watch" if hit.stop else None)
                 if sm and vx > 0 and not stop:  # nav-smooth: never into the vendor's hold; a stall holds too
-                    if smooth.held(self.guard.bare_gap()):
+                    if sq.held(self.guard.bare_gap()):
                         stop, why_held = True, "hold gap"
                     elif stall.holding(now):
                         stop, why_held = True, "stall"
@@ -1803,7 +1900,8 @@ class RealNavDriver:
                     elif hit.distance is not None:
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
                         if sm:
-                            vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                            vx = min(vx, sq.cap(self.guard.bare_gap()))
+                    vx = min(vx, sq_cap)
                 rear_stop = False
                 if vx < 0:
                     rh = rear.check((-1.0, 0.0), max(-vx, BACKOFF_SPEED), BACKUP_M)
@@ -1830,11 +1928,13 @@ class RealNavDriver:
                     w = wzf(vx, w)
                 if hasattr(step, "set_v"):
                     step.set_v(vx)
-                link.send(vx, 0.0, w)
+                vy = vy if vx > 0 else 0.0
+                link.send(vx, vy, w)
                 spd = self.poses.speed()
                 if sm and stall.update(now, vx, spd):
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
-                self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=hit.distance, state=str(cmd.state),
+                self._tick(t, p, (vx, vy, w), held=why_held, ahead=hit.distance, state=str(cmd.state),
+                           squeeze=("plain" if sq.plain else "wants" if sq.want_plain else None),
                            **self._person_row(p, cmd))
                 if self.person is not None and getattr(self.person, "head", None) is not None and \
                         getattr(cmd, "head_yaw", None) is not None:
@@ -1851,8 +1951,11 @@ class RealNavDriver:
                     return res
         finally:
             link.close()
-            res.events += [f"watchdog stalls {link.stalls}"] + list(getattr(step, "events", []))[-20:]
+            res.events += [f"watchdog stalls {link.stalls}"] + list(getattr(step, "events", []))[-20:] + \
+                ([f"squeezes {sq.count}"] if sq.on else [])
             self._end_remote()
+            if sq.plain:
+                self._squeeze_mode(sq, False)
 
     @staticmethod
     def _replan_room(step, p: Pose, cmd) -> float:

@@ -128,10 +128,44 @@ def _walls_y(half: float, x0: float = -1.0, x1: float = 5.0, t: float = 0.05) ->
 class Scene:
     def __init__(self, kind: str, boxes: List[Box], arg, timeline: Sequence[Tuple[float, str, Box]] = (),
                  start=(0.0, 0.0, 0.0), secs: float = 60.0, walk: Optional[List[Tuple[float, float]]] = None,
-                 speed: float = 0.6, lead: float = 2.0, dropout: bool = False):
+                 speed: float = 0.6, lead: float = 2.0, dropout: bool = False, smart_side: Optional[float] = None,
+                 past_x: Optional[float] = None):
         self.kind, self.boxes, self.arg, self.timeline = kind, boxes, arg, list(timeline)
         self.start, self.secs, self.walk, self.speed, self.lead = start, secs, walk, speed, lead
         self.dropout = dropout
+        self.smart_side = smart_side  # nav-doorway: the vendor envelope a side (None: SMOOTH_TWIN_SMART_SIDE or 0)
+        self.past_x = past_x  # nav-doorway: "passed" = the base's centre got past this world x
+
+
+def _door(x: float, width: float, reach: float = 3.5, t: float = 0.05) -> List[Box]:
+    """A wall across the way at `x` (2 t thick) with a door `width` wide centred on y = 0 (the jambs' faces)."""
+    h = width / 2
+    return [Box(x, (h + reach) / 2, t, (reach - h) / 2, 2.0), Box(x, -(h + reach) / 2, t, (reach - h) / 2, 2.0)]
+
+
+def doorway_scenes() -> Dict[str, Scene]:
+    """nav-doorway (docs/research/nav_doorway.md): the user's 12-17 goal -- through a normal door, past a box in the
+    open -- with the vendor's smart-mode envelope modelled SMART_SIDE_GUESS wider than the chassis a side."""
+    from roplay.runtime.navigation.fake_vendor import SMART_SIDE_GUESS as G
+
+    a = math.radians(30)
+    s30 = (1.8 - 0.7 - 1.2 * math.cos(a), -1.2 * math.sin(a), a)
+    out = {}
+    for w_cm in (80, 76):
+        w = w_cm / 100
+        out[f"door{w_cm}_straight"] = Scene("path", _door(1.8, w), [(0.0, 0.0), (3.0, 0.0)], secs=60, smart_side=G,
+                                            past_x=1.8 + 0.05 + FOOTPRINT[1])
+        out[f"door{w_cm}_30deg"] = Scene("path", _door(1.8, w), [s30[:2], (1.1, 0.0), (3.0, 0.0)], start=s30, secs=70,
+                                         smart_side=G, past_x=1.8 + 0.05 + FOOTPRINT[1])
+        out[f"door{w_cm}_around"] = Scene("around", _door(1.6, w), ((3.0, 0.2, 0.0), None), start=(0.0, -0.9, 0.3),
+                                          secs=90, smart_side=G, past_x=1.6 + 0.05 + FOOTPRINT[1])
+    for c_cm in (15, 20):  # a 30 cm box beside the way, its near face c cm from the footprint's side
+        y = FOOTPRINT[2] + c_cm / 100 + 0.15
+        out[f"box_pass{c_cm}"] = Scene("path", [Box(1.6, y, 0.15, 0.15, 0.4)], [(0.0, 0.0), (3.0, 0.0)], secs=50,
+                                       smart_side=G, past_x=1.6 + 0.15 + FOOTPRINT[1])
+    out["corridor90"] = Scene("path", _walls_y(0.45, 0.6, 2.4), [(0.0, 0.0), (3.0, 0.0)], secs=90, smart_side=G,
+                              past_x=2.4 + FOOTPRINT[1])
+    return out
 
 
 def scenes() -> Dict[str, Scene]:
@@ -192,6 +226,7 @@ def scenes() -> Dict[str, Scene]:
                                  speed=0.35),
         "follow_box_ahead": Scene("follow", [Box(1.3, 0.0, 0.15, 0.25, 0.5)], None, secs=30, lead=2.2,
                                   walk=[(2.2, 0.0), (2.2, 1.4), (0.9, 1.7), (-0.6, 1.2)], speed=0.5),
+        **doorway_scenes(),
     }
 
 
@@ -257,6 +292,10 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
         b = sc.boxes[0]
         w.obstacles = [Box(b.x + 0.12 * (seed % 5) - 0.24, b.y, b.hx, b.hy, b.h)]
     w.walls = FakeWorld._walls((0.0, 0.0, 0.0))  # (the room round the origin, wherever the base starts)
+    side = sc.smart_side if sc.smart_side is not None else float(os.environ.get("SMOOTH_TWIN_SMART_SIDE") or 0.0)
+    w.smart_side = side
+    if sc.past_x is not None:  # (nav-doorway scenes: paths and goals in world coordinates -- the map at the origin)
+        w.map_origin = (0.0, 0.0, 0.0)
     w.start()
     walker = None
     person = None
@@ -353,6 +392,11 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
         m.update(following=st.get("following", 0.0), holding=st.get("holding", 0.0),
                  searching=st.get("searching", 0.0) + st.get("lost", 0.0), closest_robot=closest_robot_caused(ticks))
     m["contact"] = int(m.get("min_clear") is not None and m["min_clear"] <= 0.0)
+    if sc.past_x is not None:  # nav-doorway: through (the base's centre past the door / box / corridor)
+        m["passed"] = int(w.true[0] > sc.past_x)
+    sqz = [e for e in r.events if e.startswith("squeezes ")]
+    if sqz:
+        m["squeezes"] = int(sqz[-1].split()[1])
     m.update(scene=name, seed=seed, status=r.status, why=r.why[:120], t=round(t_end, 2),
              progress=round(math.dist(p0[:2], p1[:2]) / max(t_end, 1e-6), 3), wall_s=round(time.perf_counter() - wall0, 1),
              events=[e for e in r.events if "smooth" in e or "held" in e or "stall" in e][-6:])
@@ -361,7 +405,7 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     return m
 
 
-KEYS = ("contact", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+KEYS = ("passed", "squeezes", "contact", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
         "jerk_rms", "verdict_s", "min_clear", "t", "progress")
 
 
@@ -374,7 +418,7 @@ def summarise(rows: List[Dict]) -> Dict:
             v = [r[k] for r in rs if r.get(k) is not None]
             if v:
                 s[k] = round(float(min(v) if k in ("min_clear", "min_gap_person", "closest_robot") else
-                                   sum(v) if k == "contact" else np.mean(v)), 3)
+                                   sum(v) if k in ("contact", "passed") else np.mean(v)), 3)
         out[name] = s
     return out
 

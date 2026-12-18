@@ -110,6 +110,8 @@ STEER_RATE = 3.0  # rad/s a wheel steers at (GUESS; 11-28: the wheels steer to t
 STEER_MIN_V = 0.005  # m/s at a wheel: slower than this the wheel keeps its angle
 STEER_REV = math.radians(2.0)  # rad: a steering move this big against the last one counts as a reversal
 NOPATH_STEP = 0.01  # m between the points checked along the way for the planner's margin
+SMART_SIDE_GUESS = 0.13  # m: the smart mode's envelope beyond each side of the chassis (nav-doorway GUESS from
+#                          g02/robot_node.yaml: base_link spheres inflated 0.16 m; to measure, docs/research/nav_doorway.md)
 POSE_HIST_S = 1.0  # s of true poses kept for a jittered get_curr_pose (pose_jitter_s must stay under it)
 
 
@@ -192,6 +194,9 @@ class FakeWorld:
         self.smart_hold = True  # the smart mode as the robot does it (hold + dither, above); False: the old TTC slow-down
         self.vel_brake: Optional[float] = VEL_BRAKE  # m/s^2 slowing in velocity mode (None: VENDOR_BRAKE as before)
         self.steer_model = True  # the steerable wheels in velocity mode (above); False: the base follows the twist at once
+        # nav-doorway: the smart mode's envelope this much wider than the footprint a side (its sphere model, base_link
+        # inflated 0.16 m: SMART_SIDE_GUESS); 0 = the bare footprint as before (the default: older benches unchanged)
+        self.smart_side = 0.0
         self.wheel = [0.0] * len(WHEELS)  # rad, each wheel's steering angle (0: rolling along x)
         self._steer_dir = [0] * len(WHEELS)
         self._steer_acc = [0.0] * len(WHEELS)  # rad steered in the current direction
@@ -334,8 +339,26 @@ class FakeWorld:
         dx, dy = P[:, 0] - x, P[:, 1] - y
         return np.c_[c * dx + s * dy, -s * dx + c * dy, P[:, 2]]
 
-    def ahead(self, direction: Tuple[float, float]) -> float:
-        """How far the footprint can slide along `direction` (base frame) before touching an obstacle box."""
+    def vendor_gap(self) -> float:
+        """The smart mode's gap ahead with its envelope `smart_side` wider than the footprint a side (nav-doorway: the
+        vendor's inflated sphere model); 0 when something is already inside that envelope (a collision now: held)."""
+        if self.smart_side <= 0.0:
+            return self.ahead((1.0, 0.0))
+        if not self.obstacles and self.scene is None:
+            return math.inf
+        P = np.vstack([b.points(0.05) for b in self.obstacles] + ([self._outline] if self._outline is not None else []))
+        x, y, th = self.true
+        c, s = math.cos(th), math.sin(th)
+        dx, dy = P[:, 0] - x, P[:, 1] - y
+        q = np.c_[c * dx + s * dy, -s * dx + c * dy]
+        fx, bx, sy = FOOTPRINT
+        if np.any((q[:, 0] > -bx) & (q[:, 0] < fx) & (np.abs(q[:, 1]) < sy + self.smart_side)):
+            return 0.0
+        return self.ahead((1.0, 0.0), self.smart_side)
+
+    def ahead(self, direction: Tuple[float, float], side: float = 0.0) -> float:
+        """How far the footprint (`side` wider a side) can slide along `direction` (base frame) before touching an
+        obstacle box."""
         from roplay.runtime.navigation.watch import travel_to_contact
 
         if (not self.obstacles and self.scene is None) or math.hypot(*direction) < 1e-9:
@@ -346,7 +369,7 @@ class FakeWorld:
         x, y, th = self.true
         c, s = math.cos(th), math.sin(th)
         dx, dy = P[:, 0] - x, P[:, 1] - y
-        t = travel_to_contact(np.c_[c * dx + s * dy, -s * dx + c * dy], direction, FOOTPRINT, 0.0)
+        t = travel_to_contact(np.c_[c * dx + s * dy, -s * dx + c * dy], direction, FOOTPRINT, side)
         return float(t.min()) if len(t) else math.inf
 
     def _ramp(self, cur: float, want: float, dt: float, top: float) -> float:
@@ -436,7 +459,7 @@ class FakeWorld:
                 vx, vy = vx * self.twist_gain, vy * self.twist_gain
                 gap = math.nan
                 if vx > 0 and self.mode != PLAIN_MODE:  # (the smart mode's check; plain mode has none)
-                    gap = self.ahead((1.0, 0.0))
+                    gap = self.vendor_gap()
                     if self.smart_hold:
                         vx, vy, wz = self._smart(dt, gap, vx, vy, wz)
                     else:
