@@ -24,8 +24,11 @@ S3  surface choice and presence: no work surface -> ERROR "I can't see the table
     within reach; candidate items on the table out of reach (how far); the bin of the last look not found again
     within BIN_MOVED_M.
 CAL the head calibration at this look: head / torso joints outside the range it was fitted on (its `valid`
-    block); the work plane tilted or the floor off by more than its limits; the plane's noise at 1 m above
-    NOISE_WARN_MM.
+    block); the floor off by more than its limit, read on a large central floor patch only (scene.floor_check:
+    >= 20k points away from the image edges; else skipped, info, with why); the plane's noise at 1 m above
+    NOISE_WARN_MM. Camera drift itself is the arm misfit's to say (selfcal.check_look, when the arms are seen).
+TABLE the work plane's tilt (info): the table's own, not calibration drift (12-15) -- the twin builds the top tilted
+    as measured (objects.table_tilt), or level with the reason in TableMeas.tilt_fit.
 """
 
 from __future__ import annotations
@@ -50,6 +53,8 @@ OUTLINE_IN_M = 0.05  # m: S1 counts a thing on the plane when it lies this far i
 EDGE_DIFF_M = 0.03  # m: the near edge from the |y| < 0.3 m band and from the edge line disagree by this much
 BIN_MOVED_M = 0.05  # m: the last look's bin not found again within this ...
 BIN_MEMORY_S = 600.0  # s: ... when that look was this recent (one sitting at the table; a robot moved since: says so)
+TABLE_TILT_INFO_DEG = 0.5  # deg: a table top tilted past this is said (info: scene, not calibration), unless the
+#                           head calibration's `valid.table_tilt_deg` says otherwise
 NOISE_WARN_MM = 6.0  # mm: the work plane's depth noise at 1 m above this (the A0 sensor check: ~5 mm at 1 m worst)
 
 _LAST_BIN: Dict[str, Any] = {}  # the bin of the last look in this process (the warm worker's looks), for S3
@@ -246,12 +251,22 @@ def cal(view) -> List[Dict[str, Any]]:
         out.append(_c("CAL", "warn", f"head calib unvalidated at this pose: {o['joint']} {o['value']:+.3f} rad, "
                                      f"fitted {o['fitted'][0]:+.3f}..{o['fitted'][1]:+.3f}", **o))
     lim = h.get("calib_limits") or {}
-    if "table_tilt_deg" in h and "table_tilt_deg" in lim and h["table_tilt_deg"] > lim["table_tilt_deg"]:
-        out.append(_c("CAL", "warn", f"the table reads {h['table_tilt_deg']:.2f} deg tilted (calib held-out < "
-                                     f"{lim['table_tilt_deg']} deg): calibration drift?", table_tilt_deg=h["table_tilt_deg"]))
+    if "table_tilt_deg" in h and h["table_tilt_deg"] > float(lim.get("table_tilt_deg", TABLE_TILT_INFO_DEG)):
+        # the table's own tilt (12-15: 1.4-2.1 deg on 204 looks since the 12-10 table, the camera unmoved by the arm
+        # misfit): scene, not calibration -- the twin builds the top tilted as measured (objects.table_tilt)
+        out.append(_c("TABLE", "info", f"the table top is tilted {h['table_tilt_deg']:.2f} deg (pitch "
+                                       f"{h.get('table_pitch_deg', 0.0):+.2f}, roll {h.get('table_roll_deg', 0.0):+.2f}): "
+                                       "the twin builds it so (camera drift is the arm misfit's to say)",
+                      table_tilt_deg=h["table_tilt_deg"], pitch_deg=h.get("table_pitch_deg"),
+                      roll_deg=h.get("table_roll_deg")))
     if "floor_height_mm" in h and "floor_abs_mm" in lim and abs(h["floor_height_mm"]) > lim["floor_abs_mm"]:
-        out.append(_c("CAL", "warn", f"the floor reads {h['floor_height_mm']:+.0f} mm (limit {lim['floor_abs_mm']:.0f}): "
-                                     "calibration drift?", floor_height_mm=h["floor_height_mm"]))
+        out.append(_c("CAL", "warn", f"the floor reads {h['floor_height_mm']:+.0f} mm over "
+                                     f"{h.get('floor_central_n', 0)} central points (limit {lim['floor_abs_mm']:.0f}): "
+                                     "calibration drift?", floor_height_mm=h["floor_height_mm"],
+                      floor_central_n=h.get("floor_central_n")))
+    elif h.get("floor_check_skipped") and "floor_abs_mm" in lim:
+        out.append(_c("CAL", "info", f"floor check skipped: {h['floor_check_skipped']}",
+                      floor_check_skipped=h["floor_check_skipped"]))
     if h.get("table_sigma_1m_mm") is not None and h["table_sigma_1m_mm"] > NOISE_WARN_MM:
         out.append(_c("CAL", "warn", f"the table's depth noise is {h['table_sigma_1m_mm']:.1f} mm at 1 m "
                                      f"(> {NOISE_WARN_MM} mm)", table_sigma_1m_mm=h["table_sigma_1m_mm"]))

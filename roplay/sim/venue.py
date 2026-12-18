@@ -53,10 +53,20 @@ class Table(BaseModel):
     # a wire shelf: the top of each wire deck above the floor, low to high (empty: a solid table).
     # The twin builds and grades with these; the robot finds the decks by depth (an answer key).
     levels: list[float] = []
+    # A tilted top (the eyes' fitted plane, 12-15: the real table reads 1.4-2.1 deg): `height` is the top at the
+    # centre (pose x, y), the top plane's upward normal is (tan pitch, tan roll, 1) normalised, world frame (tilt_normal).
+    # 0, 0: level, as every table was before (a solid table only; a shelf is always level).
+    pitch: float = 0.0
+    roll: float = 0.0
 
     @property
     def is_shelf(self) -> bool:
         return bool(self.levels)
+
+    def top_at(self, x, y):
+        """The top's height over world (x, y) (its tilted plane; `height` when level)."""
+        return self.height - math.tan(self.pitch) * (np.asarray(x, float) - self.pose.x) \
+            - math.tan(self.roll) * (np.asarray(y, float) - self.pose.y)
 
     def surfaces(self) -> list[float]:
         """Heights things can stand on: every deck of a shelf, else the table top."""
@@ -87,6 +97,33 @@ class Table(BaseModel):
         c, s = math.cos(self.pose.yaw), math.sin(self.pose.yaw)
         lx, ly = u - self.size[0] / 2, v
         return self.pose.x + c * lx - s * ly, self.pose.y + s * lx + c * ly
+
+
+def tilt_normal(pitch: float, roll: float) -> np.ndarray:
+    """A tilted top's upward unit normal from its pitch / roll (rad): pitch = atan2(nx, nz) (+: the top falls
+    away from the robot, +x), roll = atan2(ny, nz) (+: it falls to the left, +y)."""
+    n = np.array([math.tan(pitch), math.tan(roll), 1.0])
+    return n / np.linalg.norm(n)
+
+
+def tilt_from_normal(n) -> tuple[float, float]:
+    """(pitch, roll) rad of an upward plane normal (the inverse of tilt_normal)."""
+    n = np.asarray(n, float)
+    if n[2] < 0:
+        n = -n
+    return float(math.atan2(n[0], n[2])), float(math.atan2(n[1], n[2]))
+
+
+def quat_z_to(n) -> list[float]:
+    """The shortest rotation taking +z to the unit vector n, as a MuJoCo quaternion [w, x, y, z]."""
+    n = np.asarray(n, float) / np.linalg.norm(n)
+    ax = np.array([-n[1], n[0], 0.0])  # z x n
+    s = float(np.linalg.norm(ax))
+    if s < 1e-12:
+        return [1.0, 0.0, 0.0, 0.0]
+    a = math.atan2(s, float(n[2]))
+    ax /= s
+    return [math.cos(a / 2), *(ax * math.sin(a / 2)).tolist()]
 
 
 BIN_WALL = 0.008  # m: the twin bin's wall and floor thickness (a box bin's always were 8 mm)

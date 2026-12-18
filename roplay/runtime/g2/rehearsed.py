@@ -177,13 +177,13 @@ class RehearsedSkills(SimSkills):
     def _scene_now(self):
         """The scene as the robot believes it now: items still on the table, at their mirror poses."""
         sc = self.r.scene
-        table_h = next(iter(sc.venue.tables.values())).height
+        tb = next(iter(sc.venue.tables.values()))
         items = []
         for it in sc.items:
             if it.name.startswith("binned_"):
                 continue  # (in the bin: _with_binned adds them)
             p = self.r.d.body(it.name).xpos
-            if abs(p[2] - (table_h + (it.dims[1] if it.shape == "cylinder" else it.dims[2]) / 2)) > 0.03:
+            if abs(p[2] - (float(tb.top_at(p[0], p[1])) + (it.dims[1] if it.shape == "cylinder" else it.dims[2]) / 2)) > 0.03:
                 continue  # not standing on the table (in the hand, in the bin): not part of this rehearsal
             items.append(it.model_copy(update={"pos": (float(p[0]), float(p[1]), float(p[2]))}))
         return sc.model_copy(update={"items": items})
@@ -479,7 +479,7 @@ class RehearsedSkills(SimSkills):
         if not near or near[0][0] > FIND_NEAR_M:
             return False, f"I looked again and can't see the {it.kind} near where it was"
         d, m = near[0]
-        self.r.believe_item_at(item, (m.x, m.y, meas.table.height), yaw=m.yaw)
+        self.r.believe_item_at(item, (m.x, m.y, float(meas.table.top_at(m.x, m.y))), yaw=m.yaw)
         self.lost.discard(item)
         self.r._record("found_again", item=item, x=m.x, y=m.y, moved_m=round(d, 3))
         return True, f"found it {d * 100:.0f} cm from where it was"
