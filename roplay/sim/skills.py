@@ -358,7 +358,9 @@ class SimSkills:
         r, h = self.r, self.held
         upright = r._upright_torso()
         if not self._straighten_riding(upright):
+            t_l = r.now()
             lean_holding_hands(r, self.gp.iks, upright, sync_qpos=r.d.qpos)
+            r._record("straightened", how="hands_still", move_s=round(r.now() - t_l, 2))
         ik = self.gp.iks[h.arm]
         ik.sync(r.d.qpos)
         ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
@@ -407,6 +409,9 @@ class SimSkills:
             return True
         if not hasattr(r, "planning_state"):
             return False
+        import time as _time
+
+        t_chk = _time.perf_counter()
         m, qpos = r.planning_state(r.base_pose())
         held = (self.held.item,) if self.held else ()
         g0 = joint_path_gap(m, qpos, now, now, steps=1, skip=held)[0]
@@ -414,14 +419,17 @@ class SimSkills:
         for f in np.linspace(0.0, 1.0, RIDE_STEPS + 1)[1:]:
             q = {j: now[j] + f * (upright[j] - now[j]) for j in names}
             if joint_path_gap(m, qpos, q, q, steps=1, skip=held)[0] < need:
+                r._record("straighten", how="hands_still", check_ms=round((_time.perf_counter() - t_chk) * 1e3, 1))
                 return False
+        check_ms = round((_time.perf_counter() - t_chk) * 1e3, 1)
         if hasattr(r, "end_servo"):
             r.end_servo()
         from roplay.motion.grab import LEAN_VEL
         from roplay.robot.speed_cap import current_cap
 
+        t0 = r.now()
         r.move_joints(names, [upright[j] for j in names], min(LEAN_VEL, current_cap(r)))
-        r._record("straighten", how="riding", from_gap=round(g0, 4))
+        r._record("straighten", how="riding", from_gap=round(g0, 4), check_ms=check_ms, move_s=round(r.now() - t0, 2))
         return True
 
     def _carry_path(self, ik, arm: str, p_now: np.ndarray, q_now: np.ndarray, z_up: float, ignore=(),
