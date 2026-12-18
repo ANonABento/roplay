@@ -123,6 +123,13 @@ MIN_BACKOFF = 0.02  # m/s: the slowest reverse command short of stopping
 TURN_GUARD_MIN = math.radians(10)  # rad: a smaller turn left (a heading trim at a table spot) moves a corner < 9 cm: unguarded
 STANDOFF_BAND = (0.05, 1.80)  # m over the floor: what a stand-off keeps clear of (explore.OBST_BAND: the base and the
 #                               carried arms; the vendor's costmap holds table tops, robot 12-15: refused at a table edge)
+AIM_BAND = (0.05, 1.00)  # m over the floor: the face fit before the final approach (_aim): the legs and the top's edge
+AIM_SWEEPS = 3  # LiDAR sweeps merged for it (dock.SWEEPS)
+AIM_EXPECT_TOL = 0.15  # m: the face within this of where the place says (dock.EXPECT_TOL 0.10 + the eyes' 5 cm)
+AIM_MAX_SHIFT = 0.15  # m: a fit moving the goal more than this isn't the place's face (a wall behind, a box beside)
+AIM_END_IN = 0.10  # m: the face's ends kept out of the fit (a corner, a leg)
+AIM_HALF_MAX = 0.60  # m either side of the spot measured at most (a 3 m conveyor: the part in front)
+AIM_MAX_TURN = math.radians(12)  # rad: same for the heading (the room-1 twin's far shelf: 8 deg off)
 STANDOFF_RANGE = 3.0  # m: LiDAR points this near count for a stand-off (lidar.OBSTACLE_RANGE)
 APPROACH_K_YAW = 1.0  # 1/s: the approach's heading trim gain (capped at arrive.APPROACH_WZ)
 HALT_END, HALT_HOLD = "end", "hold"
@@ -1382,6 +1389,9 @@ class RealNavDriver:
                         w = max(-self.lim.wz, min(self.lim.wz, K_TURN_DETOUR * err))
                         vx = 0.0 if abs(err) > follow_avoid.TURN_FIRST else \
                             min(self.lim.vx * math.cos(err), self.v_now + self.lim.accel * TWIST_DT)
+                thr: List[str] = []  # what lowered vx this tick, in order (logged)
+                if detour is not None or backout is not None:
+                    thr.append("detour" if detour is not None else "backout")
                 hit = self.guard.check((1.0, 0.0), max(vx, 0.0), math.inf) if vx > 0 else None
                 why_held = None
                 if hit is not None:
@@ -1392,9 +1402,15 @@ class RealNavDriver:
                     elif sm and stall.holding(now):
                         vx, why_held = 0.0, "stall"
                     elif hit.distance is not None:
+                        v0 = vx
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
+                        if vx < v0 - 1e-6:
+                            thr.append("room")
                         if sm:
+                            v0 = vx
                             vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                            if vx < v0 - 1e-6:
+                                thr.append("taper")
                 if vx < 0.0:  # nav-follow2: reversing (giving way / backing out) -- backing.py, docs/research/nav_backing.md
                     if rear is None:
                         rear = LidarGuard(self.guard.scans, self.guard.watch.profile, self.guard.watch.base_z, self.budget)
@@ -1436,7 +1452,10 @@ class RealNavDriver:
                         detour, blocked_since = (wrap(p[2] + h), now, p), None
                         self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
                         vx, why_held = 0.0, "detour"
-                vx = self._cap(min(vx, self.lim.vx))
+                v0 = min(vx, self.lim.vx)
+                vx = self._cap(v0)
+                if vx < v0 - 1e-6:
+                    thr.append("gaze")  # (nav-gaze's floor freshness: the start look / the stale-floor creep)
                 self.v_want = ctl.desire  # (nav-gaze reads the controller's wanted speed)
                 if not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
@@ -1464,7 +1483,10 @@ class RealNavDriver:
                 if sm and stall.update(now, vx, spd):
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
                     ctl.vendor_held()  # (follow: the vendor holds for the person -- wait for them to move off)
+                if why_held is None and ctl.desire > vx + THROTTLE_TOL:  # (every throttle named: nav-follow2 12-18)
+                    why_held = thr[0] if thr else ("ramp" if cmd.v > vx - 1e-6 else "cap")
                 self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=None if hit is None else hit.distance,
+                           throttle=thr or None,
                            backout=backout is not None or None, detour=detour is not None or None,
                            state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
                            **self._person_row(p, cmd))
@@ -2182,6 +2204,12 @@ class RealNavDriver:
 
         t0 = self.clock()
         events: List[str] = []
+        dep = self._depart(cancel)  # nav-find-rehearse: out of a stand spot first (the last arrival left it there)
+        if dep is not None:
+            events += dep.events
+            if dep.status != "done":
+                dep.why = f"couldn't back out of the stand spot first: {dep.why}"
+                return self._arrive_end(dep, events, t0)
         so = getattr(place, "standoff", None) if place is not None else None
         if so is None and place is not None and getattr(place, "anchor", None):
             so = ar.standoff_pose(goal, ar.box_outline(place.table()))
@@ -2205,8 +2233,14 @@ class RealNavDriver:
         if r.status != "done":
             return self._arrive_end(r, events, t0)
         speeds = r.speeds
-        approached = False
+        approached = aimed = False
         if math.dist(target[:2], goal[:2]) > ar.SAME_POSE or abs(wrap(target[2] - goal[2])) > ar.APPROACH_YAW:
+            got = self._aim(goal, place)  # nav-find-rehearse: the face measured from the stand-off, the goal on it
+            if got is not None:
+                goal, why = got
+                aimed = True
+            if self.events and self.events[-1].startswith("aim:"):
+                events.append(self.events[-1])
             a = self.approach(goal, cancel)
             events += a.events
             if a.status != "done":
@@ -2214,7 +2248,9 @@ class RealNavDriver:
                 return self._arrive_end(a, events, t0)
             r, approached = a, True
         docked = None
-        if place is not None and getattr(place, "anchor", None) and self.guard is not None:
+        if place is not None and getattr(place, "anchor", None) and self.guard is not None and not aimed:
+            # (aimed: the goal is on the face measured from the stand-off already; the dock's low band then fitted a
+            # wire shelf's bottom deck 6 cm off it and stepped the base 2 cm in, 8.6 cm sideways: room-1 twin 12-17)
             ok, why = self._dock_at(place, cancel)
             events.append(f"dock: {why}")
             docked = why if ok else None
@@ -2244,6 +2280,105 @@ class RealNavDriver:
         r.t = self.clock() - t0
         self._note(f"arrive {r.status}: {r.why}")
         return r
+
+    def _depart(self, cancel: threading.Event) -> Optional[NavResult]:
+        """Back out of a stand spot before a drive (nav-find-rehearse, room-1 twin): an arrival leaves the base at a
+        pick's stance, 0.46 m from a table face, inside the vendor planner's margin (arrive.VENDOR_GOAL_CLEAR 0.62 m)
+        and inside the footprint's own turning circle (TURN_SWEEP_R 0.53 m): normal_navi's first move from there is a
+        turn on the spot whose corners swept into the table in the twin (a contact on every go_to that left a table).
+        So when the LiDAR has something nearer than arrive.STANDOFF_CLEAR, the base first rolls straight out to where
+        it is clear (arrive.standoff_pose from the pose here: back along its heading first), by our final approach
+        (plain mode, our watch along the motion, crawl speed). None: clear already (nothing done)."""
+        from roplay.runtime.navigation import arrive as ar
+
+        p = self.poses.pose()
+        if p is None or self.guard is None or not hasattr(self.guard, "scans"):
+            return None
+        obs = self._standoff_obstacles(p)
+        if ar.clearance(p[:2], obs) >= ar.STANDOFF_CLEAR:
+            return None
+        out = ar.standoff_pose(p, obs)
+        if out is None or math.dist(out[:2], p[:2]) <= ar.SAME_POSE:
+            return None  # boxed in: the drive itself says so (the vendor's check, our watch)
+        self._note(f"depart: {ar.clearance(p[:2], obs):.2f} m from the nearest thing: backing "
+                   f"{math.dist(out[:2], p[:2]):.2f} m out before the drive")
+        note = self.events[-1]
+        r = self.approach(out, cancel)
+        r.events = [note] + r.events
+        return r
+
+    def _aim(self, goal: Pose, place) -> Optional[Tuple[Pose, str]]:
+        """At the stand-off, before the final approach to a seen table's spot (nav-find-rehearse): its near face
+        measured in the LiDAR over AIM_BAND -- the base's band and the top's edge (a table top at 0.75 m, a conveyor's
+        frame, a shelf's decks: the dock's 0.05-0.60 m band sees only legs there and found no face on any of the
+        room-1 twin's three) -- by arrive.near_face, and the approach's goal put STANDOFF from it, square to it, at the
+        place's own spot along it. The place's box comes from the head looks (a far shelf's yaw 8 deg off, stances
+        3-8 cm out in the room-1 twin); the face measured from ~0.7 m is the better one. Only a face within
+        AIM_MAX_SHIFT / AIM_MAX_TURN of the place counts (else a wall, a box beside: the place stands). None: no table
+        anchor, no face, or too far off."""
+        from roplay.perception.lidar import scan_to_base
+        from roplay.runtime.navigation.arrive import leg, near_face
+        from roplay.runtime.navigation.places import EDGE, FAR_SIDE, STANDOFF
+
+        if place is None or not getattr(place, "anchor", None) or self.guard is None:
+            return None
+        p = self.poses.pose()
+        if p is None:
+            return None
+        t = place.table()
+        spot = place.anchor.get("spot", EDGE)
+        length = t.length if spot in (EDGE, FAR_SIDE) else t.depth
+        dx, dy, dyaw = leg(p, goal)
+        expect = STANDOFF + math.hypot(dx, dy)  # the face this far ahead (the stand-off backs straight out)
+        half = max(0.15, min(length / 2 - AIM_END_IN, AIM_HALF_MAX))  # across the face round the spot, ends kept out
+        pts = []
+        ev = threading.Event()
+        for k in range(AIM_SWEEPS):
+            if k:
+                self._wait(ev, 0.1)
+            for sc in self.guard.scans() or []:
+                if not len(sc.points):
+                    continue
+                b = scan_to_base(sc, self.guard.watch.profile)
+                h = b[:, 2] + self.guard.watch.base_z
+                pts.append(b[(h > AIM_BAND[0]) & (h < AIM_BAND[1]), :2])
+        got = near_face(np.vstack(pts), expect, AIM_EXPECT_TOL, dy - half, dy + half) if pts else None
+        if got is None:
+            self._note(f"aim: no face in the LiDAR {expect:.2f} m ahead: the place's own goal")
+            return None
+        dist, th, bins = got
+        n = np.array([math.cos(th), math.sin(th)])
+        tv = np.array([-n[1], n[0]])
+        side = float(np.array([dx, dy]) @ tv)  # the place's spot along the face (kept)
+        g = (dist - STANDOFF) * n + side * tv
+        new = compose_pose(p, (float(g[0]), float(g[1]), th))
+        shift = math.dist(new[:2], goal[:2])
+        turn = abs(wrap(new[2] - goal[2]))
+        if shift > AIM_MAX_SHIFT or turn > AIM_MAX_TURN:
+            self._note(f"aim: a face {dist:.2f} m ahead would move the goal {shift * 100:.0f} cm / "
+                       f"{math.degrees(turn):.1f} deg: not this place's, its own goal kept")
+            return None
+        why = (f"aim: face {dist:.3f} m ahead, {math.degrees(th):.1f} deg ({bins} bins); the goal moved "
+               f"{shift * 100:.1f} cm / {math.degrees(turn):.1f} deg onto it")
+        self._note(why)
+        return new, why
+
+    def _standoff_obstacles(self, p: Pose):
+        """The LiDAR's obstacle points (map xy) at pose p, every height the base and arms could touch (standoff_for)."""
+        from roplay.perception.lidar import blocks_base, scan_to_base
+        from roplay.runtime.navigation import arrive as ar
+        from roplay.runtime.navigation.watch import drop_tether
+
+        sets = []
+        for sc in self.guard.scans() or []:
+            if not len(sc.points):
+                continue
+            b = scan_to_base(sc, self.guard.watch.profile)
+            if self.guard.watch.tether:
+                b = drop_tether(b, self.guard.watch.base_z)
+            keep = blocks_base(b, self.guard.watch.base_z, STANDOFF_BAND, STANDOFF_RANGE)
+            sets.append(ar.base_to_map(b[keep], p))
+        return ar.obstacles_near(sets)
 
     def standoff_for(self, goal: Pose, place=None) -> Optional[Pose]:
         """A stand-off for `goal` from what the LiDAR sees now (every height the base and its arms could touch: the
@@ -2456,6 +2591,7 @@ class _DockBase:
 # 1.2-1.6 m, 33 % at 1.6-2 m); the longest such stretch was 4.3 s, standing 1.9 m out
 from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S as FOLLOW_LIDAR_ALONE_S  # noqa: E402
 GO_AROUND_ENV = "ROPLAY_FOLLOW_GO_AROUND"  # =0: the direct follow holds at what's in the way (before nav-follow2)
+THROTTLE_TOL = 0.02  # m/s: sent this much under the controller's desire = throttled (the tick's `held` names why)
 PERSON_CLEAR_M = 0.80  # m: the followed person's middle at least this far from base_link is clear of the turning
 #                       footprint (corners sweep 0.52 m + the 0.05 margin; their front is ~0.15 m nearer than their middle)
 PERSON_BODY_R = 0.30  # m round their middle: their own body / legs / feet, left out of the turn guard's points then

@@ -510,6 +510,7 @@ def main(argv=None):
         listener.on_partial, listener.on_final = judge.on_partial, judge.on_final
         sink = face.tap(listener) if face is not None else listener
 
+        seg = None  # (the Thor's own segmenter, below; the board cuts the turns itself)
         if args.front == "board":  # the voice board cuts the turns; we answer its end-of-turn questions
             from roplay.runtime.g2.voice.front_link import BoardFront
 
@@ -531,12 +532,14 @@ def main(argv=None):
             seg = Segmenter(maybe_agc(barge_sink, args.agc), beam=beam, endpoint=endpoint, residual=residual)
             seg.quick_end = lambda: interrupt.paused  # the reply waits on this turn: end it at first pause
             HalMic(seg)
+        _record_voice(seg=seg, out=out, listener=listener)  # $ROPLAY_RECORD=1 only (roplay.recording)
         models = f"stt {args.stt}{' + ' + args.final_stt if final is not None else ''}, tts {args.tts}, brain {args.brain}"
         while True:  # one session; a warm process (sessions) parks after it and may serve the next
             if sessions is not None:
                 system, ending, respond = sessions.system, sessions.ending, sessions.respond
             follow(system, interrupt=interrupt, out=out, respond=respond, face=face, say=say_back, ending=ending,
                    go=lambda r=respond: greet(args, prof, r, tts_, out, voice, face, greeting[0], interrupt.memory))
+            _record_watch(system, interrupt)  # (the recorder's writer reads them: nothing on their paths)
             system.start()  # (paused or muted already: listening, but nothing said until RESUME / Go)
             from roplay.models.provenance import line
 
@@ -677,6 +680,7 @@ def _build_brain(args, prof, face, ending=None):
             respond.job_items = table.item_words  # a stop / item word reaches a job with no reply attached too
             respond.hear_as = table.hear_items  # "The canon." -> "The can." (a misheard name of a seen thing)
             _observe(table, "cleanup")
+            _record(table, "cleanup", args)
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "social":  # checkpoint 1.5: chat, sight, gestures, no table (roplay.social.session_live)
@@ -704,6 +708,7 @@ def _build_brain(args, prof, face, ending=None):
             respond = BrainVoice(table.brain)
             respond.job_items = table.item_words
             _observe(table, "social")
+            _record(table, "social", args)
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         elif args.scenario == "ping_pong":  # ping pong (roplay/rally/live.py): the twin; the real arm after robot day
@@ -722,6 +727,7 @@ def _build_brain(args, prof, face, ending=None):
             step("arm", None, f"{args.arm} arm up")
             respond = table.voice  # stop words (partial or final) reach the arm mid-point; chatter doesn't
             _observe(table, "ping_pong")
+            _record(table, "ping_pong", args)
             if ending is not None:
                 _close_on_exit(table, respond, ending)
         else:
@@ -810,6 +816,48 @@ def _observe(table, scenario: str) -> None:
         observe_session(table, scenario)
     except Exception:  # noqa: BLE001 -- the manager never stops a session starting
         logging.getLogger("roplay.voice").exception("[voice] process manager not attached")
+
+
+def _record(table, scenario: str, args) -> None:
+    """The session recorder (roplay.recording; off unless $ROPLAY_RECORD=1): the brain's requests, tools, the robot's
+    state, the head frames, on one clock. Before _close_on_exit: the session's close then also closes the recorder.
+    Never stops a session starting. On: a `recording` step on the console's Starting list (people are recorded)."""
+    try:
+        from roplay import recording
+
+        if not recording.enabled():
+            return
+        rec = recording.record_session(table, scenario, models=getattr(table, "models", None) or session_models(args),
+                                       persona=args.persona)
+        if rec is not None:
+            from roplay.recording.retention import DEFAULT_KEEP_DAYS, KEEP_DAYS_ENV
+
+            days = os.environ.get(KEEP_DAYS_ENV, str(DEFAULT_KEEP_DAYS)).rstrip("0").rstrip(".")
+            step("recording", None, f"ON: voices, faces and the robot are recorded on this machine only "
+                                    f"(session {rec.id}, kept {days} days)")
+    except Exception:  # noqa: BLE001 -- the recorder never stops a session starting
+        logging.getLogger("roplay.voice").exception("[voice] record  not attached")
+
+
+def _record_voice(seg=None, out=None, listener=None) -> None:
+    """The mic (raw + beamformed), the speaker as played and the STT, tapped once per process for the recorder."""
+    try:
+        from roplay import recording
+
+        if recording.enabled():
+            recording.attach_voice(seg=seg, out=out, listener=listener)
+    except Exception:  # noqa: BLE001
+        logging.getLogger("roplay.voice").exception("[voice] record  voice not tapped")
+
+
+def _record_watch(system, interrupt) -> None:
+    try:
+        from roplay import recording
+
+        if recording.enabled():
+            recording.watch_system(system, interrupt)
+    except Exception:  # noqa: BLE001
+        logging.getLogger("roplay.voice").exception("[voice] record  system not watched")
 
 
 def _close_on_exit(table, respond, ending) -> None:

@@ -153,7 +153,6 @@ def robot_finder(session, driver, places: PlaceMap):
     from roplay.runtime.g2.head_feed import real_feed
     from roplay.runtime.navigation import real_nav
     from roplay.runtime.navigation.detect import ITEM_WORDS, LANDMARKS, Sam3Detector
-    from roplay.runtime.navigation.find import Finder
     from roplay.runtime.navigation.landmarks import LandmarkRig
     from roplay.runtime.navigation.object_memory import ObjectMemory
     from roplay.runtime.navigation.robot_eyes import head_grab
@@ -167,17 +166,9 @@ def robot_finder(session, driver, places: PlaceMap):
     memory = ObjectMemory(places.map_id, real_nav.maps_root())  # (wall-clock stamps: kept across sessions)
     rig = LandmarkRig(head_grab(frames, driver.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
                       clock=time.time)
+    from roplay.runtime.navigation.find import driver_finder  # (one wiring: nav_robot's find stage, the room-1 twin)
 
-    def goto(pose, cancel):
-        return driver.go_to(pose, cancel).status
-
-    def turn(yaw, cancel):
-        p = driver.pose()
-        return driver.go_to((p[0], p[1], yaw), cancel).status
-    from roplay.runtime.navigation.find_words import ItemWords
-
-    return Finder(memory, places, goto, rig.look_now, driver.pose, ask=None, turn=turn, clock=time.time,
-                  log=lambda s: log.info("[voice] find    %s", s), words=ItemWords(lambda: rig.words))
+    return driver_finder(driver, places, rig, memory, clock=time.time, log=lambda s: log.info("[voice] find    %s", s))
 
 
 def make_finder(session, driver, places: PlaceMap):

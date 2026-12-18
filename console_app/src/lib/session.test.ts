@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { blockers, robotFix, robotStep, runsStep, safeFixes, startStep, whoStep, type Item, type RobotCtx } from './session'
+import { blockers, recordingOn, robotFix, robotStep, runsStep, safeFixes, startStep, whoStep, type Item, type RobotCtx } from './session'
 
 const C = (o: Partial<RobotCtx> = {}): RobotCtx => ({ gate: ['start', 'x'], startPoseSaved: true, brain: 'edge', llmJob: null, fix: { Battery: 'Charge it.' }, ...o })
 
@@ -59,5 +59,16 @@ describe('Session stepper (M5)', () => {
     expect(e.rows[1].level).toBe('bad')
     expect(startStep({ state: 'starting', steps: [{ id: 'a', label: 'A', state: 'ok', detail: '' }, { id: 'b', label: 'B', state: 'running', detail: '' }] }).summary).toBe('starting: 1/2 steps')
     expect(startStep({ state: 'ready' }).level).toBe('ok')
+  })
+})
+
+describe('recording badge', () => {
+  it('shows while a live session reports its recording step, never otherwise', () => {
+    const step = { id: 'recording', state: 'ok', detail: 'ON: voices, faces and the robot are recorded' }
+    expect(recordingOn({ live: true, steps: [step] })).toContain('ON:')
+    expect(recordingOn({ live: false, state: 'ready', steps: [step] })).toContain('ON:')
+    expect(recordingOn({ live: false, state: 'ended', steps: [step] })).toBeNull()
+    expect(recordingOn({ live: true, steps: [{ id: 'arm', state: 'ok' }] })).toBeNull()
+    expect(recordingOn(null)).toBeNull()
   })
 })

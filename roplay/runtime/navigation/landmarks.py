@@ -53,6 +53,11 @@ LIFT_STRIDE = 2  # px: every 2nd pixel each way (a 640 x 400 look: plenty for a 
 FLOOR_CUT = 0.04  # m over the floor: lower points are the floor around a thing, not it
 FOOT_RES = 0.05  # m per footprint cell (the occupancy grid's)
 MIN_POINTS = 30  # lifted points for a sighting (fewer: a sliver, a far edge)
+CELL_MIN_PTS = 3  # lifted points a footprint cell needs in one look (landmarks): the depth noise (sigma ~ r^2: 2 cm at
+#                   2.3 m, 9 cm at 4.7 m) smears a face's points along the view ray into sparse cells past it, and every
+#                   such cell grew the footprint -- room-1 twin 12-17: a 0.45 m deep shelf seen as 0.76 m, a 0.6 m
+#                   conveyor 0.75 m, a 0.8 m table 0.9 m, so each arrival stood 5-16 cm short of the pick's 0.46 m. With
+#                   3 points a cell: 0.45 / 0.65 / 0.85 m (the rest is the 5 cm cell)
 MERGE_GAP = 0.35  # m between a sighting's footprint and an entry's centre to merge (a look sees part of a 2.7 m table)
 CELL_KEEP = 0.25  # a footprint cell kept in the estimate when seen in at least this fraction of the entry's hits
 MIN_HITS = 2  # looks that saw it before it is suggested
@@ -63,7 +68,7 @@ HIDDEN_TOL = 0.4  # m: the depth at its centre's pixel shorter than its distance
 #                   side: its own front face) = hidden behind something else
 FRAME_MARGIN_PX = 30  # px inside the image edge for "in frame"
 DOOR_STANDOFF = 0.80  # m before a doorway's centre (the base fits square in front of it, its front 0.4 m clear)
-TABLE_LIKE = ("ping pong table", "table", "counter", "shelf", "bin")
+TABLE_LIKE = ("ping pong table", "table", "counter", "shelf", "bin", "conveyor belt")
 PP_SIZE = (1.525, 2.74)  # ITTF depth x length: a ping pong table's footprint snaps to it (table_eyes.PP_*)
 
 
@@ -96,7 +101,9 @@ def lift(view, det: Detection, pose: Pose, t: float = 0.0) -> Optional[Sighting]
         return None
     c, s = math.cos(pose[2]), math.sin(pose[2])
     xy = np.c_[pose[0] + c * pb[:, 0] - s * pb[:, 1], pose[1] + s * pb[:, 0] + c * pb[:, 1]]
-    cells = np.unique(np.floor(xy / FOOT_RES).astype(np.int64), axis=0)
+    cells, n = np.unique(np.floor(xy / FOOT_RES).astype(np.int64), axis=0, return_counts=True)
+    if det.kind == "landmark" and int((n >= CELL_MIN_PTS).sum()) >= 3:
+        cells = cells[n >= CELL_MIN_PTS]  # depth noise's thin tails out (module doc: the room-1 twin's sizes)
     med = np.median(xy, axis=0)
     return Sighting(det.label, cells, float(np.quantile(pb[:, 2], 0.98)), det.score, t, (pose[0], pose[1]), det.kind,
                     (float(med[0]), float(med[1]), float(np.median(pb[:, 2]))))
@@ -134,8 +141,10 @@ class Entry:
         if len(pts) < 3:
             c = pts.mean(0) if len(pts) else np.zeros(2)
             return float(c[0]), float(c[1]), 0.0, FOOT_RES, FOOT_RES
-        corners = np.vstack([pts + [dx, dy] for dx in (-FOOT_RES / 2, FOOT_RES / 2) for dy in (-FOOT_RES / 2, FOOT_RES / 2)])
-        (cx, cy), (w, h), ang = cv2.minAreaRect(corners.astype(np.float32))
+        # (the cells' centres, not their corners: a face lies anywhere in its edge cell, so the centres are off by
+        # +-res/2 around it -- the corners put every face res/2 = 2.5 cm out, i.e. each arrival 2.5 cm short)
+        (cx, cy), (w, h), ang = cv2.minAreaRect(pts.astype(np.float32))
+        w, h = max(w, FOOT_RES), max(h, FOOT_RES)
         yaw = math.radians(ang)
         if w > h:  # depth along yaw = the short side
             w, h, yaw = h, w, yaw + math.pi / 2

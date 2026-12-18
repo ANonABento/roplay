@@ -50,7 +50,8 @@ TURN_ROUND = math.pi  # rad: the base's turn to look behind
 LOOK_BACK_M = 0.30  # m further back than a place's stand spot to look from: a table's spot (places.STANDOFF 0.46 m from
 #                    its face) is the dock's, closer than the vendor's own collision check lets the base drive to
 #                    (fake_vendor.VENDOR_STOP); 0.76 m from the face the camera still sees the whole top (40 deg down)
-SEARCH_LABELS = ("ping pong table", "table", "counter", "shelf")  # landmarks things sit on (not a bin, not a door)
+SEARCH_LABELS = ("ping pong table", "table", "counter", "shelf", "conveyor belt")  # landmarks things sit on (not a bin,
+#                                                                                   not a door)
 NEAR_PLACE_M = 1.5  # m: a place's stand spot this near a remembered spot is "the place by it"
 MAX_PLACES = 6  # places gone to before asking
 SEEN_SAME_M = 0.4  # m: a found sighting this near a memory entry confirms it
@@ -357,6 +358,21 @@ class Finder:
     def _near_place(self, xyz, place) -> bool:
         t = place.table()
         return (_dist_to_box(xyz[:2], t) if t is not None else math.dist(place.pose[:2], xyz[:2])) <= NEAR_PLACE_M
+
+
+def driver_finder(driver, places: PlaceMap, rig, memory: ObjectMemory, clock: Callable[[], float] = time.time,
+                  log: Callable[[str], None] = lambda s: None) -> Finder:
+    """The robot's Finder on a real_nav driver (one wiring for the session's nav lane, nav_robot's `find` stage and the
+    room-1 twin): drives by the driver's go_to (the stand-off arrival), turns by go_to to its own spot, looks through
+    `rig.look_now` (landmarks.LandmarkRig on the head feed / the twin's camera), the rig's words."""
+    def goto(pose, cancel):
+        return driver.go_to(tuple(pose), cancel).status
+
+    def turn(yaw, cancel):
+        p = driver.pose()
+        return driver.go_to((p[0], p[1], yaw), cancel).status
+    return Finder(memory, places, goto, rig.look_now, driver.pose, ask=None, turn=turn, clock=clock, log=log,
+                  words=ItemWords(lambda: rig.words))
 
 
 def pass_me(finder: Finder, call: Callable[[str, Dict[str, str]], object], item: str,

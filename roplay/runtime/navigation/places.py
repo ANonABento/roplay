@@ -203,8 +203,11 @@ class PlaceMap:
                 return p
         want = set(key.split())
         hits = [p for p in self.places.values() if want <= set(normalise(p.name).split())]
-        if len(hits) > 1:  # several: prefer the plain name ('table' -> 'table', not 'table left end')
-            plain = [p for p in hits if len(p.name.split()) == len(want)]
+        if len(hits) > 1:  # several: prefer the plainest name ('table' -> 'table', not 'table left end'; 'conveyor' ->
+            # 'conveyor belt', not 'conveyor belt left end': nav-find-rehearse, the room-1 twin's "go to the conveyor"
+            # resolved to nothing when the plain name had more words than were said)
+            fewest = min(len(p.name.split()) for p in hits)
+            plain = [p for p in hits if len(p.name.split()) == fewest]
             hits = plain if len(plain) == 1 else hits
         return hits[0] if len(hits) == 1 else None
 

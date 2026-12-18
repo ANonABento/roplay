@@ -44,6 +44,9 @@ everything from C0 / S1 on has not.
 | 8 | `track --secs 120` (N6; test 8) | base still. The user walks 1-4 m around; someone crosses once; stop on taped ranges when asked | person kept ≥ 90 % of frames; range within 10 cm at the tapes | lost or switched: send `summary.json` (rows). Range off: the head depth scale / LiDAR extrinsics |
 | 9 | `follow --secs 60` (N8; tests 9-10) | open space: "follow me", walk 5 m, turn, stop; type `stop`. Then once more with a crossing person and a box | stopped by `stop`; zero twist ≤ 50 ms; never over 0.3 m/s; closest ≥ 1.15 m; holds 1.0-1.6 m when the user stands | too close: stop; send it. Lost often: the head isn't turned while following (the base turns instead); tell us |
 
+**Robot 1's room (12-17): T1-T3 in ~15 min** -- `look` (the look-around, suggestions saved), `places accept-all`,
+`arrive --place table|shelf|conveyor`, `find --item "soda can"`: docs/nav_room1_runbook.md (twin: room1_twin).
+
 **Navigation 3 rows (12-15): explore, landmarks, find.** After rows 0-2 and 6-7 pass (velocity mode accepted, our
 watch stops it). Every motion here is real_nav's velocity mode at **0.3 m/s** (the ceiling holds: no supervised flag
 needed), under the same dead-man, PAUSE / STOP, charger, carry-pose and LiDAR-watch rules. Twin first: every row's
