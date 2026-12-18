@@ -33,7 +33,7 @@ sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "scripts"))
 
 MATCH_PX = 10.0
-SAM_OK = 0.4  # a SAM ball (scripts/pp_truth_sam.py) this sure within SAM_PX (+ its radius) of a live pixel: a real ball
+SAM_OK = 0.2  # (12-18 review: balls in a hand / mid-toss score 0.2-0.35) a SAM ball (scripts/pp_truth_sam.py) this sure within SAM_PX (+ its radius) of a live pixel: a real ball
 SAM_PX = 12.0
 SAM_SAMPLE = 0.6  # whole-frame SAM samples: balls at least this sure (the all-balls recall)
 MATCH_M = 0.15
@@ -108,10 +108,15 @@ def score_run(run: Path, live: dict, min_conf: float) -> dict:
         row = {"i": fr["i"], "state": st, "conf": fr["conf"], "live": lv is not None}
         if st in ("visible", "occluded") and fr.get("P"):
             P = np.array(fr["P"])
-            row.update(dist=float(np.linalg.norm(P - head)), speed=fr.get("speed"), seg=fr.get("seg"),
+            row.update(z=float(P[2]), y=float(P[1]), live_z=None if lv is None else float(lv["P"][2]),
+                       dist=float(np.linalg.norm(P - head)), speed=fr.get("speed"), seg=fr.get("seg"),
                        bg=background(cams, P, head, persons.get(fr["i"])), x=float(P[0]))
             if lv is not None:
-                e_px = float(np.hypot(lv["uv"][0] - fr["uvl"][0], lv["uv"][1] - fr["uvl"][1]))
+                # the truth pixel: SAM's ball centre where SAM is sure (a fast, blurred ball's fit can trail it by a
+                # radius: review sheet 12-18), else the fit's projection
+                ev = (fr.get("ev") or {}).get("l") or {}
+                tuv = ev["sam_uv"] if ev.get("sam_uv") and ev.get("sam") and ev["sam"][0] >= 0.5 else fr["uvl"]
+                e_px = float(np.hypot(lv["uv"][0] - tuv[0], lv["uv"][1] - tuv[1]))
                 d = np.array(lv["P"]) - P
                 ray = (P - cams.T_cam[0][:3, 3]) / np.linalg.norm(P - cams.T_cam[0][:3, 3])
                 row.update(e_px=e_px, e3=float(np.linalg.norm(d)), e_depth=float(d @ ray),
@@ -150,8 +155,8 @@ def score_run(run: Path, live: dict, min_conf: float) -> dict:
             fr_ = sorted([r for c in chain for r in by_seg[c]], key=lambda r: r["i"])
             vis = [r for r in fr_ if r["state"] == "visible" and (r["conf"] or 0) >= min_conf]
             toward = len(fr_) >= 6 and fr_[0]["x"] - min(r["x"] for r in fr_) > 0.8
-            if vis and toward:
-                zone = [r for r in fr_ if r["i"] >= vis[0]["i"] and (r["x"] >= PADDLE_X or r is fr_[0])]
+            zone = [r for r in fr_ if vis and r["i"] >= vis[0]["i"] and r["x"] >= PADDLE_X]
+            if vis and toward and zone:
                 found = [r.get("match", False) for r in zone if r["state"] == "visible"]
                 hits = [r["i"] for r in zone if r.get("match")]
                 gaps, cur = [], 0
@@ -203,6 +208,8 @@ def summarise(results: List[dict], min_conf: float) -> dict:
            "precision_sam_verified": round(sum(r.get("match") or r.get("fp_kind", "").startswith("real ball") for r in checked)
                                            / len(checked), 3) if checked else None,
            "sam_checked_sightings": len(checked),
+           "precision_sam_verified_at_0.4": round(sum(bool(r.get("match")) or r.get("sam_live", 0) >= 0.4 for r in checked)
+                                                  / len(checked), 3) if checked else None,
            "recall_all_balls_sam_samples": {"balls": len(samp), "recall": round(float(np.mean([b[2] for b in samp])), 3)
                                             if samp else None},
            "err_3d": err(vis),
@@ -216,6 +223,29 @@ def summarise(results: List[dict], min_conf: float) -> dict:
                              for b in ("table", "person", "room")},
            "occluded_frames": sum(r["state"] == "occluded" for r in rows),
            "live_on_occluded": sum(r["state"] == "occluded" and r["live"] for r in rows)}
+    # an independent check of the depth scale: a ball touching the table is at z = +2 cm (its radius). Truth / live z at
+    # the truth frames within 4 cm of the table top over the table (bounces, rolls)
+    low = [r for r in vis if r.get("z") is not None and r["z"] < 0.06 and abs(r.get("x", 9)) <= 1.37 and
+           abs(r.get("y", 9)) <= 0.76]
+    out["on_table_z_cm"] = {"n": len(low), "truth_p50": round(100 * float(np.median([r["z"] for r in low])), 1) if low else None,
+                            "live_p50": round(100 * float(np.median([r["live_z"] for r in low if r.get("match")])), 1)
+                            if any(r.get("match") for r in low) else None, "ball_radius": 2.0}
+    # the live sightings' noise in the real camera's pixels (the twin's real-noise model's units: stereo_sim.REAL_NOISE_*):
+    # depth error -> disparity px (f B / z^2), lateral error -> px (f / z); robust sigma (1.4826 MAD). The truth has its
+    # own error, so these are upper bounds on the live tracker's
+    m = [r for r in vis if r.get("match")]
+    if m:
+        f_px, B = 1014.0, 0.0604
+        dd = np.array([r["e_depth"] * f_px * B / r["dist"] ** 2 for r in m])
+        lat = np.array([r["e_lat"] * f_px / r["dist"] for r in m])
+
+        def mad(x):
+            return float(1.4826 * np.median(np.abs(x - np.median(x))))
+
+        out["noise_px"] = {"n": len(m), "disparity_sigma_px": round(mad(dd), 2),
+                           "disparity_bias_px": round(float(np.median(dd)), 2),
+                           "lateral_px_p50": round(float(np.median(lat)), 2),
+                           "lateral_sigma_px_per_axis": round(float(np.sqrt(np.mean(np.minimum(lat, 20) ** 2) / 2)), 2)}
     fl = [f for res in results for f in res["flights"]]
     out["flights"] = {"n": len(fl), "tracked": sum(f["tracked"] for f in fl),
                       "found_p50": round(float(np.median([f["found"] for f in fl])), 3) if fl else None,
@@ -230,7 +260,7 @@ def summarise(results: List[dict], min_conf: float) -> dict:
     return out
 
 
-def sim_run(run: str, real_noise: bool = True, seed: int = 0) -> dict:
+def sim_run(run: str, real_noise: bool = True, seed: int = 0, model: int = 1) -> dict:
     """The same scorecard rows on a twin recording (play_rally_robot.py --twin ... <run>/stereo/, its index carries the
     true ball per pair): the twin's rig (stereo_sim.sim_rig), the live tracker on the rendered pairs, and -- as the
     twin's rally sees it with ROPLAY_TWIN_REAL_NOISE=1 -- the real-noise model added to each sighting. Truth: in play
@@ -263,6 +293,9 @@ def sim_run(run: str, real_noise: bool = True, seed: int = 0) -> dict:
         speed = None if prev is None else float(np.linalg.norm(P - prev[1]) / max(s - prev[0], 1e-3))
         prev = (s, P)
         row = {"i": rec["n"], "state": "visible" if inside else "none", "conf": 1.0, "live": o is not None}
+        if o is not None and real_noise and model == 2 and rng.random() < SS.truth_drop(
+                float(np.linalg.norm(np.asarray(o.pos_table_m) - T_cam[:3, 3]))):
+            o = None  # (the truth-matched model's range drop)
         if o is not None:
             q = np.asarray(o.pos_table_m, float)
             if real_noise:  # RenderedStereo._noisy, the same draw
@@ -271,7 +304,7 @@ def sim_run(run: str, real_noise: bool = True, seed: int = 0) -> dict:
                 e = p / r
                 n = rng.normal(size=3)
                 lat = n - (n @ e) * e
-                d = lat * r / SS.REAL_NOISE_F_PX * SS.REAL_NOISE_LAT_PX + e * rng.normal() * p[2] * r / (
+                d = lat * r / SS.REAL_NOISE_F_PX * (SS.TRUTH_LAT_PX if model == 2 else SS.REAL_NOISE_LAT_PX) + e * rng.normal() * p[2] * r / (
                     SS.REAL_NOISE_F_PX * SS.REAL_NOISE_B_M) * SS.REAL_NOISE_D_PX
                 q = q + T_cam[:3, :3] @ d
         if inside:
@@ -297,6 +330,8 @@ def main(argv=None) -> int:
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--sim", action="store_true", help="the runs are twin recordings (their own truth): sim_run")
     ap.add_argument("--no-noise", action="store_true", help="--sim: without the real-noise model")
+    ap.add_argument("--noise-model", type=int, default=1, choices=[1, 2], help="--sim: 1 = the 12-17 real-noise model, "
+                    "2 = the 12-18 truth-matched one (stereo_sim.TRUTH_*)")
     a = ap.parse_args(argv)
     import pp_truth_label as T
 
@@ -304,10 +339,10 @@ def main(argv=None) -> int:
         from functools import partial
 
         with Pool(min(a.workers, 3)) as pool:
-            results = list(pool.imap_unordered(partial(sim_run, real_noise=not a.no_noise), a.runs))
+            results = list(pool.imap_unordered(partial(sim_run, real_noise=not a.no_noise, model=a.noise_model), a.runs))
         s = summarise(results, 0.0)
         s["runs"] = [r["run"] for r in results]
-        s["real_noise"] = not a.no_noise
+        s["real_noise"] = (a.noise_model if not a.no_noise else 0)
         Path(a.out).write_text(json.dumps(s, indent=1, default=float))
         print(json.dumps({k: v for k, v in s.items() if k not in ("flights",)}, indent=1, default=float))
         return 0

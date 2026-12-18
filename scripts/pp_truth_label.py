@@ -629,7 +629,7 @@ def samjobs_run(run: Path) -> str:
     return f"{run.name}: segments {len({f['seg'] for f in pr['frames']})}, crop jobs {len(crops)}, frame jobs {len(frames)}"
 
 
-POSE_BEFORE, POSE_AFTER = 24, 4  # frames around each plausible segment's start the pose runs on (the stroke / toss)
+POSE_BEFORE, POSE_AFTER = 14, 2  # frames around each plausible segment's start the pose runs on (the stroke / toss)
 
 
 def posejobs_run(run: Path) -> str:
@@ -648,7 +648,8 @@ def posejobs_run(run: Path) -> str:
         roi[side] = [float(x0), float(y0), float(x1), float(y1)]
     want = set()
     for s in fit["segments"]:
-        if plausible(s):
+        # serves / returns leaving the server: past the net, coming toward the robot (the stroke-prior study's flights)
+        if plausible(s) and s["p0"][0] > 0.0 and s["v0"][0] < -1.0:
             want.update(range(max(0, s["i0"] - POSE_BEFORE), min(len(idx), s["i0"] + POSE_AFTER)))
     frames = [[i, idx[i]["n"], side] for i in sorted(want) for side in ("l", "r")]
     (OUT / run.name / "pose_jobs.json").write_text(json.dumps({"stereo_dir": str(run / "stereo"), "roi": roi,

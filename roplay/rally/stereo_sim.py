@@ -114,6 +114,28 @@ REAL_NOISE_D_PX = 1.6
 REAL_NOISE_LAT_PX = 5.6
 REAL_NOISE_F_PX = 1014.0  # the real camera these pixels are in
 REAL_NOISE_B_M = 0.0604
+# 12-18 (pp10-detect, docs/research/pp_detect_truth.md): the live tracker scored against an offline truth (stereo
+# ballistic fits + SAM3) on the 12-16 recordings. ROPLAY_TWIN_REAL_NOISE=2 opts into this model instead (=1 unchanged):
+# disparity as above (truth: 1.6 px), lateral 1.7 px per axis (truth: 1.65; the live blob vs SAM's ball centre 1.0 px
+# median -- the 5.6 px above came from smooth-path residuals of the 12-17 run), and sightings dropped by range from the
+# head where the real tracker found fewer of the truth's in-flight frames than the twin's (real / twin recall by
+# range: TRUTH_DROP_BY_RANGE = 1 - real / twin)
+TRUTH_LAT_PX = 1.7
+TRUTH_DROP_BY_RANGE = ((1.5, 0.13), (2.5, 0.21), (3.5, 0.13), (99.0, 0.34))  # (up to m, drop probability)
+
+
+def truth_drop(range_m: float) -> float:
+    """TRUTH_DROP_BY_RANGE's drop probability for a sighting this far from the camera."""
+    for up_to, p in TRUTH_DROP_BY_RANGE:
+        if range_m <= up_to:
+            return p
+    return TRUTH_DROP_BY_RANGE[-1][1]
+
+
+def noise_model() -> int:
+    """0 off, 1 the 12-17 real-noise model, 2 the 12-18 truth-matched one (ROPLAY_TWIN_REAL_NOISE)."""
+    v = os.environ.get("ROPLAY_TWIN_REAL_NOISE", "0")
+    return int(v) if v in ("1", "2") else 0
 
 
 class RenderedStereo:
@@ -135,6 +157,10 @@ class RenderedStereo:
         self.period, self.quality = 1.0 / rate_hz, quality
         # real_noise (pp9): add the real head stereo's measured noise to the sightings (None: ROPLAY_TWIN_REAL_NOISE=1)
         self.real_noise = os.environ.get("ROPLAY_TWIN_REAL_NOISE") == "1" if real_noise is None else real_noise
+        # 12-18 (pp10-detect): ROPLAY_TWIN_REAL_NOISE=2: the truth-matched model (TRUTH_*) -- lateral 1.7 px, range drops
+        self.truth_noise = noise_model() == 2 if real_noise is None else False
+        if self.truth_noise:
+            self.real_noise = True
         self.noise_rng = np.random.default_rng(seed + 7919)
         self.rng = np.random.default_rng(seed)
         self.next_capture: Optional[float] = None
@@ -166,9 +192,15 @@ class RenderedStereo:
 
     def poll(self, now: float) -> List[BallObservation]:
         obs = self.tracker.poll(now)
+        if getattr(self, "truth_noise", False):
+            obs = [o for o in obs if self.noise_rng.random() >= truth_drop(self._range(o))]
         if self.real_noise:
             obs = [self._noisy(o) for o in obs]
         return obs
+
+    def _range(self, o: BallObservation) -> float:
+        T = self.tracker.T_cam_table
+        return float(np.linalg.norm(np.asarray(o.pos_table_m) - T[:3, 3]))
 
     def _noisy(self, o: BallObservation) -> BallObservation:
         """The observation moved by the real head stereo's measured per-sighting noise (REAL_NOISE_*), along / across
@@ -180,7 +212,8 @@ class RenderedStereo:
         f, B = REAL_NOISE_F_PX, REAL_NOISE_B_M  # the real camera's metres, whatever the twin rig's lens
         n = self.noise_rng.normal(size=3)
         lat = n - (n @ e) * e
-        d = lat * rng_m / f * REAL_NOISE_LAT_PX + e * self.noise_rng.normal() * p[2] * rng_m / (f * B) * REAL_NOISE_D_PX
+        lat_px = TRUTH_LAT_PX if getattr(self, "truth_noise", False) else REAL_NOISE_LAT_PX
+        d = lat * rng_m / f * lat_px + e * self.noise_rng.normal() * p[2] * rng_m / (f * B) * REAL_NOISE_D_PX
         return replace(o, pos_table_m=np.asarray(o.pos_table_m) + T[:3, :3] @ d)
 
 
