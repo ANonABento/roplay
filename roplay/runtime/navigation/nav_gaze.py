@@ -686,10 +686,12 @@ class GazeScheduler:
                 abs(self.head.yaw.p - target[0]) <= 0.05
             if arrived and self.dwell_from is None:
                 self.dwell_from = t
-            done = self.dwell_from is not None and t - self.dwell_from >= DWELL_S
             over = (self.dwell_from is not None and t - self.dwell_from > SWEEP_LOOK_MAX_S) or \
                 t - self.since > SWEEP_TRAVEL_MAX_S
-            if (done and req is None) or over:
+            # back up the moment the driver stops asking (its turn has the frames it needed, or it gave up): no dwell
+            # of our own -- the frames, not the clock, say when the look is done (bench 12-18: a fixed dwell after
+            # arrival kept the head down ~6x as long as the turn waited)
+            if req is None or over:
                 self.last_floor = t
                 self.mode, self.since, self.dwell_from, self.sweep_look = UP, t, None, False
                 self.sweep_req = None
