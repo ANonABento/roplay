@@ -733,7 +733,16 @@ def st_follow(rig: Rig, L: Lines, out: Dict) -> None:
           r.stop_ms is not None and r.stop_ms <= PASS["stop_cancel_ms"])
     L.add("speed never over the ceiling (m/s)", round(r.max_speed, 3), d.lim.vx, r.max_speed <= d.lim.vx + 1e-9)
     if gaps:
-        L.add("closest (m)", round(min(gaps), 3), f">= {PED_STOP - 0.05}", min(gaps) >= PED_STOP - 0.05)
+        # the bar judges the robot's own closing in (nav-follow2: 12-17 closest 0.729 m with the base commanding 0
+        # whenever the gap was < 1.25 -- the person stepped in); any closest is kept as info
+        from roplay.runtime.navigation.follow_replay import closest_robot_caused
+
+        ticks = list(d.ticks)
+        mine = closest_robot_caused(ticks) if ticks else min(gaps)
+        out.update(closest_any=round(min(gaps), 3), closest_robot_caused=mine)
+        print(f"  info  closest any {min(gaps):.3f} m (the person's own steps count here; the bar is the robot's)")
+        L.add("closest while the robot closed in (m)", None if mine is None else round(mine, 3), f">= {PED_STOP - 0.05}",
+              mine is None or mine >= PED_STOP - 0.05)
         settled = gaps[len(gaps) // 2:]
         L.add("gap once they stood (m)", round(settled[-1], 3), f"{PASS['follow_gap_lo_m']}-{PASS['follow_gap_hi_m']}",
               PASS["follow_gap_lo_m"] <= settled[-1] <= max(PASS["follow_gap_hi_m"], PED_RESUME))

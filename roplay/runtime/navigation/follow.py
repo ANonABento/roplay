@@ -44,6 +44,10 @@ COAST_S = 0.5  # s: unseen this long, the track stops moving on its last speed a
 GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus the head's detection scatter (twin:
 #              people_seen's spread on a still person is ~2-4 cm; a walk at WALK_MAX covers 0.15 m per frame)
 WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
+VENDOR_RESUME = 0.2  # m further the person must be than at a vendor hold before follow drives again (ours, nav-follow2)
+MIN_DT = 0.05  # s: the speed update's shortest interval (a 20 Hz tick). A detection folded in ~1 ms after the last one
+#                (the enrolment frame read again on the first tick) made residual / 1 ms = a run-away speed (nav-follow2:
+#                replan_twin's tracks ran off at enrolment); the position still takes the full alpha step
 
 
 @dataclass
@@ -83,7 +87,7 @@ class PersonTrack:
         # the residual built up since they were last seen: after a coast the track's own t is where it stopped (up to
         # COAST_S after last_seen, maybe a hair before now), and dividing by that left ~1 ms made a ~100 m/s speed
         # (nav-person-view 12-16: twin N6 seed 1 at the drive pitch, the user hidden 0.5 s by a crosser -> lost)
-        dt = max(t - self.last_seen, 1e-3)
+        dt = max(t - self.last_seen, MIN_DT)
         rx, ry = xy[0] - px, xy[1] - py
         self.x, self.y = px + TRACK_ALPHA * rx, py + TRACK_ALPHA * ry
         self.vx += TRACK_BETA * rx / dt
@@ -101,14 +105,26 @@ class FollowController:
         self.moving = False
         self.why: Optional[str] = None
         self._said = False
+        self.gap: Optional[float] = None  # the last step's gap to the track
+        self.resume_at: Optional[float] = None  # after a vendor hold: drive again only past this gap (vendor_held)
 
     def start(self, t: float, xy: Tuple[float, float]) -> None:
         """Enrol the person (the one who said "follow me": the caller picks them)."""
         self.track = PersonTrack(t, xy)
         self.state, self.v, self.moving, self.why, self._said = FOLLOWING, 0.0, False, None, False
+        self.gap, self.resume_at = None, None
 
     def stop(self, why: str) -> None:
         self.state, self.why = STOPPED, why
+
+    def vendor_held(self) -> None:
+        """The base didn't move for our forward command (smooth.StallWatch: the vendor's smart mode holding -- in a
+        follow, most often for the person themselves, a costmap obstacle 1.4-1.6 m out on 12-17). Stop asking: hold
+        until they are VENDOR_RESUME m further than now (or the gap rule's own restart if that's further), instead of
+        re-pushing into the hold every STALL_PAUSE (nav-follow2)."""
+        self.moving = False
+        if self.gap is not None:
+            self.resume_at = self.gap + VENDOR_RESUME
 
     def _ramp(self, want: float, dt: float) -> float:
         rate = self.lim.accel if want > self.v else self.lim.brake
@@ -134,10 +150,11 @@ class FollowController:
             self.state, self.moving = SEARCHING, False
             w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
             return FollowCmd(self._ramp(0.0, dt), w, head, SEARCHING, None, gap)
-        if gap > PED_RESUME:
-            self.moving = True
+        self.gap = gap
+        if gap > PED_RESUME and (self.resume_at is None or gap > self.resume_at):
+            self.moving, self.resume_at = True, None
         elif gap <= PED_STOP + ARRIVE_POS:  # at the gap, within the arrival bar: stop (no creeping at the set point)
-            self.moving = False
+            self.moving, self.resume_at = False, None
         want = 0.0
         if self.moving:
             ff = max(0.0, self.track.vx * math.cos(pose[2]) + self.track.vy * math.sin(pose[2]))

@@ -1,0 +1,149 @@
+"""nav-follow2 (12-17 robot 1 follow-me): the replay bench, the tracker's LiDAR keep, the swept-turn guard, the enrolment
+stamp, the vendor-hold wait, the robot-caused closest."""
+
+import json
+import math
+
+import numpy as np
+import pytest
+
+from roplay.runtime.navigation import follow_replay as F
+from roplay.runtime.navigation import turn_guard
+from roplay.runtime.navigation.follow import FollowController, PersonTrack
+from roplay.runtime.navigation.person_tracker import PersonTracker
+
+
+def _box(cx, cy, hx, hy, step=0.02):
+    xs, ys = np.arange(cx - hx, cx + hx + 1e-9, step), np.arange(cy - hy, cy + hy + 1e-9, step)
+    return np.vstack([np.c_[xs, np.full_like(xs, cy - hy)], np.c_[xs, np.full_like(xs, cy + hy)],
+                      np.c_[np.full_like(ys, cx - hx), ys], np.c_[np.full_like(ys, cx + hx), ys]])
+
+
+# --- the swept-turn guard ------------------------------------------------------------------------------------------
+def test_turn_guard_blocks_a_turn_into_a_box_at_the_flank_and_lets_the_other_way_go():
+    box = _box(0.05, 0.55, 0.15, 0.12)  # beside the front-left corner (0.40, 0.33): outside the footprint now
+    assert turn_guard.turn_blocked(box, 0.0, 0.4)  # left on the spot: the front-left corner swings into it
+    assert not turn_guard.turn_blocked(box, 0.0, -0.4)  # right: away
+    assert turn_guard.turn_blocked(box, 0.2, 0.4)  # an arc to the left too
+    assert not turn_guard.turn_blocked(box, 0.2, 0.0)  # straight on: the forward watch's job, not the turn's
+
+
+def test_turn_guard_ignores_far_things_points_inside_the_footprint_and_specks():
+    assert not turn_guard.turn_blocked(_box(1.5, 0.0, 0.2, 0.2), 0.0, 0.5)  # ahead, out of the corners' reach
+    assert not turn_guard.turn_blocked(np.array([[0.1, 0.1]] * 20), 0.0, 0.5)  # inside the footprint: own / touching
+    assert not turn_guard.turn_blocked(np.array([[0.05, 0.5], [0.06, 0.5]]), 0.0, 0.5)  # 2 points < MIN_HITS
+    assert not turn_guard.turn_blocked(None, 0.0, 0.5)
+    assert not turn_guard.turn_blocked(_box(0.05, 0.55, 0.15, 0.12), 0.0, 0.0)  # no turn
+    assert not turn_guard.enabled({"ROPLAY_NAV_TURN_GUARD": "0"}) and turn_guard.enabled({})
+
+
+# --- the tracks ----------------------------------------------------------------------------------------------------
+def test_person_track_update_right_after_enrolment_keeps_a_sane_speed():
+    tr = PersonTrack(2.0, (1.5, 0.0))
+    assert tr.update(2.001, (1.55, 0.0))  # 1 ms later, 5 cm off (the enrolment frame's scatter)
+    assert math.hypot(tr.vx, tr.vy) < 0.5  # (before: 0.2 * 0.05 / 0.001 = 10 m/s and the track ran away)
+
+
+def test_tracker_keeps_the_person_on_a_lidar_clump_while_the_head_misses_then_lets_go():
+    tr = PersonTracker(lidar_alone_s=6.0)
+    assert tr.start(0.0, [(1.6, 0.0)], (1.5, 0.0))
+    pose = (0.0, 0.0, 0.0)
+    t, x = 0.0, 1.6
+    for _ in range(40):  # 4 s at 10 Hz: the head sees nobody, the torso clump walks away at 0.3 m/s
+        t += 0.1
+        x += 0.03
+        out = tr.update(t, pose, [], [(x, 0.01, 40)])
+        assert out.seen and out.source == "lidar"
+    assert abs(out.xy[0] - x) < 0.1
+    out = tr.update(t + 0.1, pose, [(x + 0.03, 0.0)], [(x + 0.03, 0.0, 40)])
+    assert out.source == "head+lidar"
+    # a clump outside the gate is not them; past lidar_alone_s without the head: predicted (searching)
+    assert not tr.update(t + 0.2, pose, [], [(x + 1.5, 1.5, 40)]).seen
+    t2 = t + 0.1 + 6.5
+    assert not tr.update(t2, pose, [], [(x + 0.03, 0.0, 40)]).seen
+    # the tracker's own default stays the head alone (nav_gaze turns it on for a floor look)
+    assert PersonTracker().lidar_alone_s == 0.0
+
+
+def test_tracker_source_stamps_the_enrolment_when_the_person_was_really_seen(monkeypatch):
+    from roplay.runtime.navigation import real_nav
+
+    clock = {"t": 100.0}
+    monkeypatch.setattr(real_nav.time, "monotonic", lambda: clock["t"])
+    monkeypatch.setattr(real_nav.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
+    looks = iter([[], [], [], [(1.5, 0.0)]])  # nobody in the first three looks (12-17: the first frame was empty)
+    src = real_nav.TrackerSource(lambda pose: (next(looks), []))
+    assert src.start(0.0, (0.0, 0.0, 0.0))
+    assert src.last_seen() == pytest.approx(0.3, abs=1e-6)  # (before: 0.0 -- "unseen 0.3 s" on the first tick)
+
+
+def test_follow_waits_for_the_person_to_move_off_after_a_vendor_hold():
+    ctl = FollowController()
+    ctl.start(0.0, (1.7, 0.0))
+    pose = (0.0, 0.0, 0.0)
+    t = 0.0
+    for _ in range(5):
+        t += 0.05
+        cmd = ctl.step(t, 0.05, pose, (1.7, 0.0))
+    assert cmd.state == "following"
+    ctl.vendor_held()  # the base didn't move for our forward command: the vendor holds for them
+    for _ in range(5):
+        t += 0.05
+        cmd = ctl.step(t, 0.05, pose, (1.75, 0.0))
+    assert cmd.state == "holding"
+    for _ in range(20):  # they walk on past gap + VENDOR_RESUME: follow again
+        t += 0.05
+        cmd = ctl.step(t, 0.05, pose, (2.0, 0.0))
+    assert cmd.state == "following" and ctl.resume_at is None
+
+
+# --- the replay bench's measures ------------------------------------------------------------------------------------
+def _ticks(robot_x, person_x, dt=0.07):
+    return [{"t": i * dt, "wall": 1000.0 + i * dt, "cmd": [0.0, 0.0, 0.0], "pose": [rx, 0.0, 0.0],
+             "person": [px, 0.0], "gap": px - rx, "state": "holding"} for i, (rx, px) in enumerate(zip(robot_x, person_x))]
+
+
+def test_closest_robot_caused_counts_the_robot_closing_in_not_the_person_stepping_in():
+    n = 40
+    still = _ticks([0.0] * n, list(np.linspace(2.0, 0.7, n)))  # the person walks up to a still robot
+    assert F.closest_robot_caused(still) is None
+    drive = _ticks(list(np.linspace(0.0, 0.7, n)), [2.0] * n)  # the robot drives up to a still person
+    assert F.closest_robot_caused(drive) == pytest.approx(1.3, abs=0.03)
+
+
+def test_stood_gaps_only_once_the_person_stood_long_enough():
+    times = [i * 0.1 for i in range(60)]
+    xy = [(1.0 + 0.5 * min(t, 2.0), 0.0) for t in times]  # walks 2 s, then stands
+    gaps = [p[0] for p in xy]
+    got = F.stood_gaps(times, xy, gaps)
+    assert got and all(g == pytest.approx(2.0) for g in got)
+    assert len(got) <= 60 - 20 - int(F.STAND_MIN_S / 0.1) + 2
+
+
+def test_align_recovers_the_recording_clock_from_lidar_walls(tmp_path):
+    """A robot turning in a 6 x 6 m room; its LiDAR sweeps (base frame) recorded on a clock `off` s behind the wall
+    clock: align finds `off` from the walls' sharpness alone."""
+    off = 1.234e3
+    w0 = 5000.0
+    times = np.arange(0.0, 12.0, 0.07)
+    ticks = []
+    for t in times:
+        th = 0.4 * t
+        ticks.append({"t": float(t), "wall": w0 + t, "cmd": [0.0, 0.0, 0.4], "pose": [0.3 * math.sin(th), 0.0, th],
+                      "odom": [0.3 * math.sin(th), 0.0, th], "odom_t": w0 + t, "odom_stamped": True})
+    s = np.arange(-3.0, 3.0, 0.03)
+    room = np.vstack([np.c_[s, np.full_like(s, 3.0)], np.c_[s, np.full_like(s, -3.0)], np.c_[np.full_like(s, 3.0), s],
+                      np.c_[np.full_like(s, -3.0), s]])
+    (tmp_path / "meta.json").write_text(json.dumps({"joints": {}}))
+    for k, t in enumerate(np.arange(0.5, 11.5, 0.1)):
+        th = 0.4 * t
+        x = 0.3 * math.sin(th)
+        c, si = math.cos(th), math.sin(th)
+        d = room - [x, 0.0]
+        base = np.c_[c * d[:, 0] + si * d[:, 1], -si * d[:, 0] + c * d[:, 1], np.full(len(d), 0.5)]
+        st = w0 + t - off
+        np.savez(tmp_path / f"lidar_front_{k + 1:05d}.npz", stamp=st, arrival=st + 0.02, joints=json.dumps({}),
+                 points=base.astype(np.float32))
+    rec = F.Recording(str(tmp_path), sources=("lidar_front",))
+    got = F.align(ticks, rec, guess=off + 0.8, span=1.5)
+    assert got == pytest.approx(off, abs=0.05)
