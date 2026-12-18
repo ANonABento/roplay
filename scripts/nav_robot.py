@@ -932,15 +932,19 @@ def st_speed(rig: Rig, L: Lines, out: Dict) -> None:
     icp = st.icp_shift(a, b, guess=st._rel(o0, o1)) if o0 and o1 else st.icp_shift(a, b)
     dist = {"map": math.dist(p0[:2], p1[:2]) if p1 else None, "odom": math.dist(o0[:2], o1[:2]) if o0 and o1 else None,
             "lidar_icp": None if icp is None else math.hypot(icp[0], icp[1])}
-    v = st.verdict(d.lim.vx, r.speeds, dist)
-    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t}, icp=icp, verdict=v,
-               twist_gain=real_nav.TWIST_GAIN)
+    v = st.verdict(d.lim.vx, r.speeds, dist, gain=real_nav.TWIST_GAIN, overspeed=real_nav.overspeed_stop(r))
+    # 12-17: every poll's raw sample (t, the speed commanded, cruise or not, each estimate, the map / odometry reads with
+    # their stamps): the next robot run can be checked offline
+    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t, "samples": r.samples}, icp=icp,
+               verdict=v, twist_gain=real_nav.TWIST_GAIN)
     L.add("the drive finished", f"{r.status}: {r.why}", "done", r.status == "done")
     L.add("map / odometry / LiDAR distances agree (m)", {k: round(x, 3) for k, x in v["dist_m"].items()},
           f"spread <= {PASS['speed_agree_m']}", v["dist_spread_m"] is not None and v["dist_spread_m"] <= PASS["speed_agree_m"])
-    L.add("base speed / command (odometry, map fit, map)", v["base_gain"], f"1 +- {PASS['speed_gain_tol']}",
-          v["base_gain"] is not None and abs(v["base_gain"] - 1.0) <= PASS["speed_gain_tol"])
-    print(f"  info  per estimate, median / peak x the command: {v['ratio']} / {v['peak']}")
+    L.add("base speed / command in steady cruise (odometry, map fit, map)", v["vs_command"],
+          f"1 +- {PASS['speed_gain_tol']}", v["vs_command"] is not None and v["basis"].startswith("steady")
+          and abs(v["vs_command"] - 1.0) <= PASS["speed_gain_tol"])
+    print(f"  info  per estimate, {v['basis']} / peak x the ceiling: {v['ratio']} / {v['peak']}"
+          f" (the base's own gain: {v['base_gain']}, TWIST_GAIN {real_nav.TWIST_GAIN})")
     print(f"  VERDICT: {v['why']}")
 
 
@@ -1119,7 +1123,7 @@ NEXT = {
     "follow": ("next: the voice session (test 11)", "send summary.json (row 9)"),
     "explore": ("next: reloc --tries 3 on the new map (E2)", "see row E1"),
     "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
-    "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
+    "speed": ("next: floor (D1)", "read the VERDICT (a TWIST_GAIN only if it says the base overshoots), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
     "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),

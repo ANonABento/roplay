@@ -206,6 +206,16 @@ class Base:
                 return base_pose_in_odom((t.x, t.y), (q.x, q.y, q.z, q.w))
         return None
 
+    def pose_stamped(self) -> Tuple[Optional[Pose], Optional[float]]:
+        """(pose(), the transform's own stamp in s or None): nav speed truth dedupes repeated odometry by it."""
+        from roplay.runtime.navigation.vendor_nav import stamp_of
+
+        for x in self.tf.get_all_tf_from_base_link():
+            if x.child_frame_id == "odom":
+                t, q = x.transform.translation, x.transform.rotation
+                return base_pose_in_odom((t.x, t.y), (q.x, q.y, q.z, q.w)), stamp_of(x)
+        return None, None
+
     def wait_pose(self, timeout: float = 3.0) -> Optional[Pose]:
         t0 = self.clock()
         while (p := self.pose()) is None and self.clock() - t0 < timeout:  # TF needs ~1 s after it's made
