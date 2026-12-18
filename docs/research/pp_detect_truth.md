@@ -1,4 +1,168 @@
-# Ping pong ball detection against ground truth (12-18, pp10-detect + pp-detect2)
+# Ping pong ball detection against ground truth (12-18, pp10-detect + pp-detect2 + pp-detect3)
+
+## Third pass (pp-detect3, branch `pp-detect3`, 12-18 night)
+
+Held-out runs only (150301, 153004, 153525: whole runs), truth pass 2, scorecard `scripts/pp_detect_score.py`.
+"base" = the 12-17 tracker, "detect2" = `ROPLAY_BALL_DETECT2=1`. Machine-readable: `pp_detect3_*.json`.
+
+### TL;DR
+
+- **The balls that matter (in play): recall 94.6 -> 95.2 %, precision 96.3 -> 95.5 %** (186 in-play frames; the
+  all-balls 75.4 % is mostly balls on the floor / rolling / at rest). 9 in-play frames missed, 3 of them beyond 2.5 m
+  (all three: the tracker was on another ball). 11 flights from a seen hit: found share 0.84 -> 0.94; first sighting
+  after the hit p50 0 ms, p90 137 -> 100 ms.
+- **Far depth is a calibration problem past ~3 m, not something a filter fixes**. Two checks that need no truth label
+  agree: balls lying on the table read ~20 % too near at 3-3.5 m and within +-2-4 % at 1-2.5 m, and far flights fall
+  at 7.4 m/s^2 in the raw stereo instead of 9.8. Physics filters (a ballistic fit along each flight, in pixels or on
+  the fixes) improve the planner's contact prediction 0.3-0.5 s ahead on the held-out runs. On all six runs they are
+  level with the planner's own EKF, and they make the 2.5-3.5 m 3D rows worse. So they did not pass the gate and are
+  not wired in.
+- **detect2 now runs on the GPU path** (the opt-in, now in `DETECT2_ON`): on the replay it gives the same sightings
+  as the CPU detect2 path, frame for frame. Spark GB10 (2 cores pinned): detect2 adds **+1.4 ms p50 / +1.5 ms p90**
+  on the GPU path, against +8.5 ms p90 on the CPU path. **Thor estimate: ~9-10 ms p90 idle, ~24-26 ms with Edge-LLM
+  generating** (the base GPU path measured 7.3 / 22.7 ms in pp7), against the 25 ms bar. The CPU path with detect2 is
+  ~55-65 ms.
+- **The far tosses can be recovered from this camera.** They are 5.4-5.9 px in radius, SAM scores them 0.6-0.8, and
+  the looser colour rule marks 11-27 decoded px on them. What is missing is a model in the tracker (a desaturated slow
+  ball at the top of a toss, rejected by the colour, still and verifier rules), not hardware. By the in-play rule they
+  are not in play either.
+
+### Step 1: in-play flag (`pp_detect_score.play_pieces`, `play_kind`)
+
+Each truth piece (one fitted ballistic flight between bounces and hits) is classified from its fit and the table
+geometry. A piece is **in play** if all of these hold: speed >= 1.5 m/s; median |vx| >= 1 m/s and at least half
+of |vy| (it travels end to end); it passes over the table's length (|x| <= 1.37, |y| <= 1.06, z >= -0.05); it starts
+above z = -0.15 (not after a floor bounce or roll); and it is not a junk fit (> 15 m/s). A frame of an in-play piece
+lower than z -0.4 counts as floor. The other classes are `server_end` (tosses, juggles), `slow` (rolls, dribbles,
+rests), `floor`, `off_table` and `junk`. A piece that starts low over the table and rising, or continues the in-play
+piece just before it, is a table bounce. Otherwise a hit starts it, and that hit starts a flight for the
+first-sighting row. This approximates "between a hit and the next hit, the net or the floor" with physics only; the
+paddle itself is not seen. I checked it piece by piece on the held-out runs (listing in the session).
+
+| held-out, in play | base | detect2 |
+|---|---|---|
+| recall (186 truth frames) | 94.6 % | **95.2 %** |
+| ... 0-1.5 / 1.5-2.5 / 2.5-3.5 / > 3.5 m (n 97 / 46 / 40 / 3) | 100 / 89.1 / 87.5 / 100 | 100 / 87.0 / 92.5 / 100 |
+| ... toward the robot (n 162) | 94.4 % | 94.4 % |
+| precision (sightings on in-play frames, on that ball) | 96.3 % (242) | 95.5 % (247): 2 sightings, noise |
+| 3D p50 / p90 | 9.6 / 34.9 cm | 10.1 / 45.1 cm (2 more far frames matched) |
+| flights from a seen hit: found any / found share mean | 10 of 11 / 0.84 | 11 of 11 / 0.94 |
+| first live sighting after the hit p50 / p90 | 0 / 137 ms | 0 / 100 ms |
+| all balls: recall / precision (SAM) | 73.4 / 92.1 % | 75.4 / 96.1 % |
+| recall of balls not in play (detect2): floor / slow / server end / off table | | 19 / 85 / 92 / 89 % (n 115 / 212 / 13 / 36) |
+
+The 9 in-play misses are 153004 767-769 (a serve at 3.2-3.4 m while the tracker held a second ball), 778, 1332-1333,
+1515-1516 (no sighting, 1.6-2.5 m) and 150301 663. Recall on the balls that matter is ~95 %. To reach 99 %, the next
+thing is to follow more than one ball (or switch to the one in play), not to detect better.
+
+### Step 2: far depth and the planner's contact prediction (`filter_run`, `roplay/rally/flight_fit.py`)
+
+**What the planner consumes.** On the robot, `robot_play` sets `rally.predictor = "spin"`: a `SpinAwareEKF`, which is
+a batch least-squares fit since the last hit (drag, Magnus, spin-aware bounce, DeepMind spin prior). The twin and dev
+default is `BallEKF` (6 states, gravity, drag and bounce). So a fit across frames already exists. It weighs each fix
+isotropically, by sqrt(trace(C)/3). The tracker's covariance assumes 0.3 px of disparity noise, while the measured
+noise is 1.6-3 px. The scorecard now runs the cached sightings through the predictor. It reports the in-play 3D
+error before and after the predictor, and the predicted crossing of the paddle plane (x = -1.30, rally_play.READY_X)
+against the truth's crossing, binned by how long before the crossing the prediction was made.
+
+**Diagnosis (needs no truth labels).**
+- The live pixels agree with SAM's ball centres to within 0.4 px of disparity at every range.
+- The truth's fit departs from SAM's own disparity by +3.9 px (near) and -5.1 px (beyond 3.5 m).
+- Fitting a free constant acceleration to each flight's raw live 3D points gives a fall of 11.6 m/s^2 at 0.6-2.5 m
+  and 9.2 m/s^2 at 2.5-3.5 m. Beyond 3.5 m it is 7.4 m/s^2 (4 flights, ratio 0.78).
+- Balls on the table (true z +2 cm), live stereo by range: 1-2.5 m within +-2-4 % of range. At 3-3.5 m the reading
+  is +12 cm high, i.e. **~20 % too near** (n 8).
+So beyond ~3 m the stereo reads short, consistently, both static and in flight: the calibration (TF baseline + 15.2
+mrad yaw, fitted on the centre line at 1.15-3.21 m) does not hold past its range. That is a missing model (lens or
+mounts beyond 3.2 m), not noise. Near the robot the static depth is right. The extra fall seen there in flight is
+most likely topspin after the bounce, which is physics. The truth is itself a no-spin fit, so its near-range 3D
+(~5-8 cm) is partly truth error.
+
+**Tried (held-out; d2 sightings; 8 flights reach the plane, 70-80 predictions; p50 / p90 cm):**
+
+| predictor | 3D in play | 0-1.5 / 1.5-2.5 / 2.5-3.5 / >3.5 m | contact 0-0.1 s | 0.1-0.2 | 0.2-0.3 | 0.3-0.5 |
+|---|---|---|---|---|---|---|
+| raw fixes | 10.1 / 45.1 | 7.3/19.7, 12.9/51.6, 23.0/60.7, 97/104 | | | | |
+| BallEKF (twin default) | 8.0 / 47.8 | 5.2/19.0, 14.9/54.9, 18.3/59.6, 90/103 | 5.5 / 25.4 | 11.9 / 25.1 | 10.8 / 18.0 | 36.2 / 64.5 |
+| SpinAwareEKF "dm" (**the robot's**) | 9.1 / 38.4 | 5.9/19.7, 12.7/52.3, 20.2/59.6, 94/104 | 5.7 / 39.4 | 7.2 / 38.2 | 10.4 / 44.4 | 12.2 / 59.8 |
+| BallEKF, honest covariance (3 px disparity, 1.5 px lateral) | 7.8 / 35.2 | 4.8/15.9, 11.1/51.4, 23.2/59.0, 82/101 | 6.9 / 26.0 | 13.0 / 22.7 | 12.1 / 19.0 | 30.3 / 64.4 |
+| flight fit in pixels (no spin, gravity + drag + bounce, <= 24 frames, split on rms > 3 px) | 6.1 / 43.4 | 3.1/14.7, 9.8/52.0, 15.4/61.9, 60/99 | 5.3 / 22.5 | 10.4 / 20.7 | 13.4 / 16.7 | 10.3 / 13.3 |
+| FlightEKF (the same fit on the fixes, honest covariance) | 7.0 / 41.5 | 3.2/15.5, 8.5/66.1, 22.7/63.3, 106/113 | 7.3 / 13.1 | 9.5 / 20.8 | 13.7 / 19.4 | 13.5 / 23.8 |
+
+On all six runs (the filter is not trained; ~30 flights), BallEKF / spin / flight fit / FlightEKF read:
+- contact 0.3-0.5 s: 14.5/47.3, 17.8/43.9, 12.6/41.6 and 13.9/42.6.
+- 3D at 2.5-3.5 m: 17.3/51.4, 17.6/55.9, 17.6/57.8 and 21.2/70.0.
+- 3D beyond 3.5 m: 90/147, 94/147, 47/84 and 52/115.
+
+The held-out gain in the 0.3-0.5 s contact row does not survive on all runs, and the 2.5-3.5 m 3D rows get worse.
+**Not kept**: `flight_fit.py` (FlightFit, FlightFitPoints, FlightEKF) stays as a scorecard tool
+(`--filter ff|flight|spin|ekf`, `--filter-cov px:D,L`) and is not wired into the tracker or the planner. Feeding
+fitted positions into BallEKF as fixes (`ff+ekf`) is worse than the raw fixes, because it counts each window twice.
+
+What the planner gets today (held-out, the robot's spin predictor): contact error p50 6-12 cm at every lead up to
+0.5 s, with p90 38-60 cm tails. The 6-state EKF has p50 5.5 / 12 / 11 / 36 cm and p90 25 / 25 / 18 / 65 cm at
+0-0.1 / 0.1-0.2 / 0.2-0.3 / 0.3-0.5 s. Next, in order:
+1. Extend the stereo calibration to 3-4.5 m (static balls or the table's far corners and net posts, against the head
+   depth or the table's known size). That is the far bias.
+2. Give the spin fit an honest anisotropic covariance (an opt-in in spin_fit plus an `obs_cov` key in the tracker),
+   so far depth stops pulling the spin estimate.
+
+### Step 3: detect2 on the GPU path (`stereo_gpu.GpuColour(d2=True)`, `TorchVerifier`; `StereoTracker._locate_points`)
+
+- The colour kernel also produces the left view's loose pixels whose green level moved by >= 10 since the frame
+  before, and the right view's loose mask over the whole view. Both come back in the same single copy (3-bit codes).
+  The decoded left views (this pair and the frame before) stay on the GPU.
+- The verifier runs in torch on windows cut from those frames. Candidates are batched, so there is one forward pass
+  and one copy back per call. On CUDA it matches the NumPy net to 1.6e-4 (TF32); on the CPU device to 1e-7.
+- No new dependency: torch and torchvision are already in the Thor venv (`configs/thor/venv.lock.txt`: torch
+  2.14.1+cu130, torchvision 0.29.2). The Spark venv has the same torch.
+- Equivalence: the tracker half on the CPU path's own pixels (`CpuPoints(d2=True)`, variant `d2:1;points=1`) gives
+  the same sightings as the CPU detect2 path on every held-out frame (418 + 1141 sightings, all identical).
+- The real GPU pass vs the CPU path on 85 pairs of 153004 (two in-play serves): detect2 65 vs 65 sightings, none
+  only on one side, 3D difference p50 0.07 / p90 1.9 cm (the decode differs). Base: 69 vs 58.
+- `"gpu": True` is now in `DETECT2_ON`, so `ROPLAY_BALL_DETECT2=1` takes the GPU path where CUDA is available.
+  `1,gpu=0` gives pp-detect2's CPU-only behaviour; `loose_far` stays on the CPU.
+
+| Spark GB10, 2 cores pinned, 85 pairs (CPU rows x 2 timed loops, GPU rows x 5) | p50 | p90 |
+|---|---|---|
+| CPU base / CPU detect2 | 7.3 / 9.5 ms | 12.8 / 21.4 ms |
+| GPU base / GPU detect2 | 13.0 / 14.4 ms | 14.7 / 16.2 ms |
+| ... with an fp16 4096 matmul loop on the GPU | 13.8 / 15.1 ms | 15.8 / 17.0 ms |
+| verify call (~10 candidates) | 0.9-1.3 ms | |
+
+On the Spark, the GPU path's floor is the nvJPEG decode (~13 ms), and its Grace CPU cores beat it. **Thor
+estimate**: pp7 measured the Thor GPU path at p90 7.3 ms idle and 22.7 ms with Edge-LLM generating. detect2 adds
+~1.5 ms on the Spark; allowing for the Thor's slower CPU on the extra labelling and similar kernel-launch cost, that
+is +1.5-3 ms. So **~9-10 ms p90 idle and ~24-26 ms under Edge-LLM, at the 25 ms bar**. This is an estimate, not a
+measurement: it needs a Thor run of `scripts/pp_detect_gpu_bench.py`, with no ssh from here. The CPU path with
+detect2 would be ~55-65 ms (the 12-15 run was 48-54 ms, plus detect2).
+
+### Step 4: the far tosses (`pp_detect3_far_misses.json`; sheet in the session scratchpad)
+
+There are 5 far toss frames with no sighting (153004 1565, 1643, 2218, 2225, 2226), plus 760-763 where the tracker
+was on another ball. All are at 3.5-3.8 m and 0.7-0.9 m above the far end.
+- Pixel size: 5.4-5.9 px radius at full res (2.7-3 px decoded).
+- Motion: 10-25 px per frame (763: 56 px, smeared).
+- Colour: saturation 0.51-0.57, hue 0.44-0.55, at the strict rule's edge. Strict pixels 1-80 at full res and 1-18
+  decoded; the loose rule gives 11-27 decoded px.
+- SAM scores 0.6-0.8, and they are plainly visible in the crops.
+
+**Verdict: recoverable from this camera**, so neither physics nor hardware is the limit. The missing model is in the
+tracker: a desaturated slow ball at the top of a toss falls to the strict colour rule, the still rules and a
+verifier with few tosses in its training data. A higher-resolution crop mode would help only the smeared case. A
+second camera is not needed for these. They are not in play by the step 1 rule (the serve's hit comes after the
+toss), so they are an early-acquisition win, not a recall one. The other far misses are balls on the floor (2.5-3 m,
+clear 7-8 px balls, not in play) and a ball resting at the net.
+
+### Notes
+
+- `tests/test_rally_stereo.py::test_the_robot_source_pairs_frames_records_and_replays` (0.2 s wall-clock assertion)
+  is known to fail on baseline. It passed in this session's run (load dependent) and was not touched.
+- Reproduce: `scripts/pp_detect_score.py <runs> --split heldout --variant base|d2:1|'d2:1;points=1' [--filter
+  ekf|spin|ff|flight --filter-cov live|px:3,1.5]`; GPU: `scripts/pp_detect_gpu_bench.py <stereo dir> --head
+  T.npy [--contend 4096]`. A stale `live_cache/d2:1` from an older verifier was moved to `stale_d2:1_pp-detect2`.
+
+---
 
 Two passes. **Second pass (pp-detect2, branch `pp-detect2`)** first: a better truth, a held-out split by run, and the
 opt-in tracker changes that passed the scorecard gate. The first pass (pp10-detect) follows unchanged below it.

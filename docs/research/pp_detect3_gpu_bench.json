@@ -1,0 +1,124 @@
+{
+ "bench1": {
+  "cpu_base": {
+   "pairs": 85,
+   "ms_p50": 7.33,
+   "ms_p90": 12.84,
+   "ms_p99": 15.81,
+   "ms_mean": 8.61,
+   "found": 58,
+   "verify_ms_p50": null,
+   "verify_calls": 0,
+   "gpu_overflows": null,
+   "gpu_fused": null
+  },
+  "gpu_base": {
+   "pairs": 85,
+   "ms_p50": 13.26,
+   "ms_p90": 14.85,
+   "ms_p99": 18.12,
+   "ms_mean": 13.55,
+   "found": 69,
+   "verify_ms_p50": null,
+   "verify_calls": 0,
+   "gpu_overflows": 0,
+   "gpu_fused": true
+  },
+  "cpu_d2": {
+   "pairs": 85,
+   "ms_p50": 9.54,
+   "ms_p90": 21.35,
+   "ms_p99": 22.37,
+   "ms_mean": 13.71,
+   "found": 65,
+   "verify_ms_p50": null,
+   "verify_calls": 0,
+   "gpu_overflows": null,
+   "gpu_fused": null
+  },
+  "gpu_d2": {
+   "pairs": 85,
+   "ms_p50": 13.99,
+   "ms_p90": 16.0,
+   "ms_p99": 18.37,
+   "ms_mean": 14.31,
+   "found": 65,
+   "verify_ms_p50": 1.18,
+   "verify_calls": 103,
+   "gpu_overflows": 0,
+   "gpu_fused": true
+  },
+  "cpu_base_vs_gpu_base": {
+   "both": 54,
+   "only_cpu_base": 4,
+   "only_gpu_base": 15,
+   "dist_p50_cm": 0.12,
+   "dist_p90_cm": 2.87
+  },
+  "cpu_d2_vs_gpu_d2": {
+   "both": 65,
+   "only_cpu_d2": 0,
+   "only_gpu_d2": 0,
+   "dist_p50_cm": 0.07,
+   "dist_p90_cm": 1.93
+  },
+  "device": "NVIDIA GB10",
+  "torch": "2.14.1+cu130"
+ },
+ "bench_c0": {
+  "gpu_base": {
+   "pairs": 85,
+   "ms_p50": 12.98,
+   "ms_p90": 14.7,
+   "ms_p99": 18.22,
+   "ms_mean": 13.29,
+   "found": 69,
+   "verify_ms_p50": null,
+   "verify_calls": 0,
+   "gpu_overflows": 0,
+   "gpu_fused": true
+  },
+  "gpu_d2": {
+   "pairs": 85,
+   "ms_p50": 14.41,
+   "ms_p90": 16.17,
+   "ms_p99": 17.97,
+   "ms_mean": 14.56,
+   "found": 65,
+   "verify_ms_p50": 1.31,
+   "verify_calls": 103,
+   "gpu_overflows": 0,
+   "gpu_fused": true
+  },
+  "device": "NVIDIA GB10",
+  "torch": "2.14.1+cu130"
+ },
+ "bench_c4096": {
+  "gpu_base": {
+   "pairs": 85,
+   "ms_p50": 13.82,
+   "ms_p90": 15.77,
+   "ms_p99": 19.07,
+   "ms_mean": 14.11,
+   "found": 69,
+   "verify_ms_p50": null,
+   "verify_calls": 0,
+   "gpu_overflows": 0,
+   "gpu_fused": true
+  },
+  "gpu_d2": {
+   "pairs": 85,
+   "ms_p50": 15.11,
+   "ms_p90": 17.0,
+   "ms_p99": 18.4,
+   "ms_mean": 15.33,
+   "found": 65,
+   "verify_ms_p50": 0.89,
+   "verify_calls": 103,
+   "gpu_overflows": 0,
+   "gpu_fused": true
+  },
+  "device": "NVIDIA GB10",
+  "torch": "2.14.1+cu130"
+ }
+}

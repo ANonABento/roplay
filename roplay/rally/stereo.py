@@ -105,6 +105,10 @@ DETECT2_ON = {
     # ... and on a tracked ball's window candidates (once a track had started, its window took orange chairs, the paddle
     # and arms near the predicted spot)
     "verify_window": True,
+    # 12-18 (pp-detect3): all of it on the GPU pass where CUDA is there (stereo_gpu.GpuColour(d2=True): the looser-and-
+    # moving pixels in the colour kernel, the verifier in torch on windows of the frames already on the GPU); the CPU
+    # path otherwise (the Mac, ROPLAY_TRACK_GPU=0, a GPU error). "gpu=0": the CPU path even with CUDA (12-18 pp-detect2)
+    "gpu": True,
 }
 DETECT2_DEFAULTS = {  # each option's value when named without one (ROPLAY_BALL_DETECT2="size_lo,sight_line")
     **DETECT2_ON,
@@ -125,7 +129,10 @@ FUSE_DISP_PX, FUSE_LAT_PX, FUSE_ACC, FUSE_GATE, FUSE_V0 = 1.6, 1.0, 3.0, 6.0, 15
 LOOSE_EXTRA, LOOSE_DIFF, LOOSE_MAX_PX = 6, 10, 40000
 _flag = lambda s: s not in ("0", "false")  # noqa: E731
 _DETECT2_PARSE = {"search_cap": int, "size_lo": float, "max_range": float, "sight_line": _flag, "fuse_depth": _flag,
-                  "verifier": str, "verify_min": float, "loose_search": _flag, "loose_far": float, "verify_window": _flag}
+                  "verifier": str, "verify_min": float, "loose_search": _flag, "loose_far": float, "verify_window": _flag,
+                  "gpu": _flag}
+D2_GPU_OK = {"verifier", "loose_search", "verify_window", "gpu", "search_cap", "size_lo", "sight_line", "max_range",
+             "fuse_depth", "verify_min"}  # detect2 keys the GPU pass does as the CPU path does (loose_far: CPU only)
 
 
 def detect2_options(spec=None) -> dict:
@@ -828,14 +835,21 @@ class StereoTracker:
         # in the table frame, so a frame taken after the head turned still predicts where the ball is)
         self.proc_ms: List[float] = []
         self.last_uv: Optional[Tuple[float, float]] = None  # the last sighting's left blob (full-resolution px)
+        self.last_uvr: Optional[Tuple[float, float]] = None  # ... and its right blob (as found)
         self.frames = self.found = 0
         self.seen: List[Tuple[float, Optional[BallObservation]]] = []  # every pair: (stamp, observation or None)
         self.gpu = None
+        # detect2 with its verifier: the GPU pass only with its detect2 half (pp-detect3: "gpu", in DETECT2_ON) and keys
+        # it does like the CPU path
+        d2_gpu = self.verifier is not None and bool(self.d2.get("gpu")) and set(self.d2) <= D2_GPU_OK
         if gpu is not False and detector is None and lazy_right and not refine and colour == "ball" and \
-                self.verifier is None:  # (detect2 verifier: CPU path only -- the GPU pass keeps no decoded frame)
+                (self.verifier is None or d2_gpu):
             from roplay.rally import stereo_gpu
 
-            self.gpu = stereo_gpu.make(scale, gpu, warm_size=rig.left.size)
+            self.gpu = stereo_gpu.make(scale, gpu, warm_size=rig.left.size, d2=d2_gpu,
+                                       verifier=self.verifier if d2_gpu else None)
+            if self.gpu is not None and d2_gpu and not getattr(self.gpu, "d2", False):
+                self.gpu = None  # (a given points object without the detect2 half: the CPU path does it all)
         self._gpu_errors = 0
 
     def set_head(self, T_head_table: np.ndarray) -> None:
@@ -1143,9 +1157,14 @@ class StereoTracker:
         if mov is None:
             return []
         flat = np.flatnonzero(mov)  # (scattered pixels: labelling the set pixels beats labelling their bounding box)
-        if len(flat) > LOOSE_MAX_PX:
+        return self._loose_points(flat, len(flat), mov.shape[1], strict)
+
+    def _loose_points(self, flat: Optional[np.ndarray], n: int, width: int, strict: List[Blob]) -> List[Blob]:
+        """_loose_moving from the moved loose pixels' sorted raster indices (the GPU pass's ColourPoints.loose; n: how
+        many there were)."""
+        if flat is None or n > LOOSE_MAX_PX:
             return []  # the whole view changed (the head moved, the light flickered): no motion cue this frame
-        bl = blobs_in_points(flat, mov.shape[1], self.scale, min_area=2, max_blobs=4 * LOOSE_EXTRA)
+        bl = blobs_in_points(flat, width, self.scale, min_area=2, max_blobs=4 * LOOSE_EXTRA)
         bl = [b for b in bl if all(abs(b.u - c.u) > 2 * self.scale or abs(b.v - c.v) > 2 * self.scale for c in strict)
               and (self.static is None or not self.static.still(b, self.scale))]
         return bl[:LOOSE_EXTRA]
@@ -1300,10 +1319,14 @@ class StereoTracker:
     def _locate_points(self, stamp: float, pts, pred) -> Optional[Tuple[np.ndarray, np.ndarray]]:
         """_locate_colour on the GPU pass's set pixels (stereo_gpu.ColourPoints): the same windows, rules, order."""
         w = pts.shape[1]
+        ver = self.verifier is not None and hasattr(self.gpu, "verify")  # (pp-detect3: detect2 on the GPU pass)
         if pred is not None:
             rl = self._roi(self.rig.left, np.eye(4), pred, pts.shape)
             if rl is not None:
                 bls = blobs_in_points(pts.left, w, self.scale, rl)
+                if bls and ver and self.d2.get("verify_window"):  # (_locate_colour's verify_window)
+                    sc = self.gpu.verify(bls, self.scale)
+                    bls = [b for b, s in zip(bls, sc) if s >= self._verify_min]
                 if bls:
                     rr = pts.near_roi
                     brs = blobs_in_points(pts.near, w, self.scale, rr, min_area=2) if rr is not None else []
@@ -1314,12 +1337,19 @@ class StereoTracker:
         if self.static is not None:
             self.static.update_points(pts.left, pts.shape)
         bls = self._search_order(bls, pts.left, w)
+        loose = ver and self.d2.get("loose_search")
+        if ver:  # (_search_colour's detect2: the looser rule finds, the verifier decides)
+            if loose:
+                bls = bls + self._loose_points(pts.loose, pts.n_loose, w, bls)
+            if bls:
+                sc = self.gpu.verify(bls, self.scale)
+                bls = [b for b, s in zip(bls, sc) if s >= self._verify_min][:MAX_SEARCH_BLOBS]
         brs: List[Blob] = []
         for bl in bls:
             roi = self._band(bl, pts.shape)
             if roi is None:
                 continue
-            for b in blobs_in_points(pts.right, w, self.scale, roi):
+            for b in blobs_in_points(pts.near if loose else pts.right, w, self.scale, roi):
                 if all(abs(b.u - c.u) > 1 or abs(b.v - c.v) > 1 for c in brs):
                     brs.append(b)
         best = self._pair(bls, brs, pred) if bls and brs else None
@@ -1345,6 +1375,7 @@ class StereoTracker:
         self._prev_r = (stamp, float(br.u), float(br.v))
         self.last = (stamp, p_t, v)
         self.last_uv = (float(bl.u), float(bl.v))
+        self.last_uvr = (float(br.u), float(br.v))  # (12-18 pp-detect3: the scorecard's filter rows)
         if self.static is not None:
             self._hist = (self._hist if v is not None else [])[-(STILL_DROP - 1):] + [(stamp, p_t)]
             t0, p0 = self._hist[0]

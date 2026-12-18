@@ -39,6 +39,7 @@ ENV_SPIN = "ROPLAY_TRACK_GPU_SPIN"  # "1": keep the driver's default (spinning) 
 MAX_POINTS = 1 << 15
 GPU_MAX_ERRORS = 5
 STRICT, NEAR = 1, 2  # the code bits: the strict rule (both views), the loose one (right window only)
+MOV = 4  # (pp-detect3, d2) the left view's loose pixels that moved (stereo.StereoTracker._loose_moving's rule)
 
 
 def wanted() -> bool:
@@ -58,12 +59,17 @@ def available() -> bool:
 @dataclass
 class ColourPoints:
     """One pair's set pixels (sorted raster indices in the 1/scale image of `shape`): left strict, right strict, right
-    loose inside `near_roi` (None: no window asked)."""
+    loose inside `near_roi` (None: no window asked). With the detect2 pass (pp-detect3, GpuColour(d2=True)): `near` is
+    the right view's loose pixels over the whole view (the search's epipolar bands take them too), `loose` the left
+    view's loose pixels whose green level changed by >= stereo.LOOSE_DIFF since the frame before (None: no frame
+    before), `n_loose` how many there were (over stereo.LOOSE_MAX_PX: none copied back -- no motion cue)."""
     shape: Tuple[int, int]
     left: np.ndarray
     right: np.ndarray
     near: np.ndarray
     near_roi: Optional[Tuple[int, int, int, int]]
+    loose: Optional[np.ndarray] = None
+    n_loose: int = 0
 
 
 def _rule_src(name: str, val_min: int, sat_min: int, hue) -> str:
@@ -120,9 +126,20 @@ class GpuColour:
     """decode + 1/scale + colour codes + compaction for one stereo pair on the GPU (module doc)."""
 
     def __init__(self, scale: int = 2, device: str = "cuda", max_points: int = MAX_POINTS, priority: int = -1,
-                 sleep_waits: Optional[bool] = None):
+                 sleep_waits: Optional[bool] = None, d2: bool = False, verifier=None):
+        """d2 (pp-detect3): the detect2 search's extra pixels too (ColourPoints.loose / the right view's whole loose
+        mask) and the decoded left views kept on the GPU (this pair's and the one before) for `verify` -- the learned
+        candidate check (roplay.rally.ball_verify; `verifier`: its BallVerifier, whose weights run here in torch)."""
         import torch
         from torchvision.io import decode_jpeg
+
+        self.d2 = bool(d2)
+        self.shift = 3 if self.d2 else 2  # bits per set pixel's code in the copied-back list
+        self._prev_left = None  # (3, h, w) int16 on the device: the frame before's decoded left view
+        self._cur_left = None
+        self._verify_prev = None
+        self.tv = TorchVerifier(verifier, device) if verifier is not None else None
+        self.verify_ms: list = []
 
         if sleep_waits is None:
             sleep_waits = os.environ.get(ENV_SPIN, "0") != "1"
@@ -136,7 +153,7 @@ class GpuColour:
         # high priority: the GPU is shared with voice / Edge-LLM (their kernels yield to ours between blocks)
         self.stream = torch.cuda.Stream(self.device, priority=priority) if cuda else None
         self.done = torch.cuda.Event(blocking=True) if cuda else None  # synchronize() sleeps, doesn't spin
-        self.host = torch.empty(max_points + 1, dtype=torch.int32, pin_memory=cuda)
+        self.host = torch.empty(max_points + 2, dtype=torch.int32, pin_memory=cuda)  # header (1, d2: 2) + the codes
         self._static = hasattr(torch, "nonzero_static")
         self.fused = False
         self._code = _code_torch
@@ -163,6 +180,11 @@ class GpuColour:
         j = bytes(encode_jpeg(img, quality=90).numpy())
         for roi in (None, lambda shape: (0, 0, min(64, shape[1]), min(64, shape[0]))):
             self.frame(j, j, roi)
+        if self.tv is not None:  # (the verifier's kernels and buffers too, at a few batch sizes)
+            for k in (1, 3, 12):
+                self.verify([S.Blob(100.0 + 10 * i, 100.0, 4.0, 1.0) for i in range(k)], self.scale)
+            self.verify_ms = []
+        self._prev_left = self._cur_left = self._verify_prev = None
         self.frames = 0
 
     def _codes(self, jpegs: Sequence[bytes], near_roi_fn):
@@ -181,18 +203,52 @@ class GpuColour:
             x = x.to(torch.int16)
         code = self._code(x[:, 0], x[:, 1], x[:, 2])  # (2, h, w)
         roi = near_roi_fn((h, w)) if near_roi_fn is not None else None
-        keep = code & STRICT  # both views strict; the loose bit only in the right window
-        if roi is not None:
-            u0, v0, u1, v1 = roi
-            keep[1, v0:v1, u0:u1] = code[1, v0:v1, u0:u1]
+        n_mov = None
+        if self.d2:
+            # the right view's loose bit everywhere (the search's bands use it); the left view's loose pixels whose
+            # green level moved since the frame before (MOV); the decoded left kept for verify
+            keep = code.clone()
+            keep[0] &= STRICT
+            prev = self._prev_left
+            if prev is not None and prev.shape == x[0].shape:
+                mov = ((code[0] & NEAR) > 0) & ((x[0, 1] - prev[1]).abs() >= S.LOOSE_DIFF)
+                n_mov = torch.count_nonzero(mov)
+                keep[0] |= mov.to(keep.dtype) * MOV
+            self._verify_prev, self._cur_left = prev, x[0]
+            self._prev_left = x[0]
+        else:
+            keep = code & STRICT  # both views strict; the loose bit only in the right window
+            if roi is not None:
+                u0, v0, u1, v1 = roi
+                keep[1, v0:v1, u0:u1] = code[1, v0:v1, u0:u1]
         flat = keep.view(-1)
         n = torch.count_nonzero(flat)
         if self._static:
             idx = torch.nonzero_static(flat, size=self.cap, fill_value=-1).squeeze(1)
         else:  # older torch: a host sync here (short: the work above is queued ahead of it)
             idx = torch.nonzero(flat).squeeze(1)[:self.cap]
-        enc = torch.where(idx >= 0, idx * 4 + flat[idx.clamp_min(0)], -1).to(torch.int32)
+        enc = torch.where(idx >= 0, idx * (1 << self.shift) + flat[idx.clamp_min(0)], -1).to(torch.int32)
+        self._n_mov = n_mov
         return (h, w), roi, n, enc
+
+    def verify(self, blobs, scale: int) -> np.ndarray:
+        """P(ball) per candidate (stereo.Blob, full-res px) of this pair's left view: the learned check
+        (ball_verify.BallVerifier's net) on windows of this pair's and the frame before's decoded left views, batched,
+        on the GPU (one copy back)."""
+        if not blobs:
+            return np.zeros(0)
+        import time
+
+        t0 = time.perf_counter()
+        torch = self.torch
+        ctx = torch.cuda.stream(self.stream) if self.stream is not None else _Null()
+        with ctx:
+            cur = self._cur_left
+            prev = self._verify_prev if self._verify_prev is not None and self._verify_prev.shape == cur.shape else cur
+            uv = np.array([(b.u, b.v) for b in blobs], float)
+            p = self.tv.scores(cur, prev, uv, scale)
+        self.verify_ms.append((time.perf_counter() - t0) * 1e3)
+        return p
 
     def frame(self, left: bytes, right: bytes,
               near_roi_fn: Optional[Callable[[Tuple[int, int]], Optional[Tuple[int, int, int, int]]]] = None) -> ColourPoints:
@@ -201,25 +257,47 @@ class GpuColour:
         with ctx:
             shape, roi, n, enc = self._codes((left, right), near_roi_fn)
             out = self.host
+            o = 2 if self.d2 else 1  # header: the count (+ the moved loose pixels' count)
             out[0:1].copy_(n.view(1).to(torch.int32), non_blocking=True)
-            out[1:1 + len(enc)].copy_(enc, non_blocking=True)
+            if self.d2:
+                out[1:2].copy_((self._n_mov if self._n_mov is not None else torch.zeros((), dtype=torch.int64,
+                                device=self.device) - 1).view(1).to(torch.int32), non_blocking=True)
+            out[o:o + len(enc)].copy_(enc, non_blocking=True)
             if self.done is not None:
                 self.done.record(self.stream)
                 self.done.synchronize()
             cnt = int(out[0])
+            n_mov = int(out[1]) if self.d2 else -1
             if cnt > self.cap:  # more set pixels than the buffer: this pair's whole list (one extra sync)
                 self.overflows += 1
-                _, _, _, enc = self._codes_all(left, right, near_roi_fn)
-                e = enc.cpu().numpy()
+                e = self._all_codes(left, right, near_roi_fn)
             else:
-                e = out[1:1 + cnt].numpy().copy()
+                e = out[o:o + cnt].numpy().copy()
         self.frames += 1
         hw = shape[0] * shape[1]
-        flat, bits = e >> 2, e & 3
+        flat, bits = e >> self.shift, e & ((1 << self.shift) - 1)
         right = flat >= hw
-        return ColourPoints(shape=shape, left=flat[~right].astype(np.int64),
-                            right=(flat[right & (bits & STRICT > 0)] - hw).astype(np.int64),
-                            near=(flat[right & (bits & NEAR > 0)] - hw).astype(np.int64), near_roi=roi)
+        pts = ColourPoints(shape=shape, left=flat[~right & (bits & STRICT > 0)].astype(np.int64),
+                           right=(flat[right & (bits & STRICT > 0)] - hw).astype(np.int64),
+                           near=(flat[right & (bits & NEAR > 0)] - hw).astype(np.int64), near_roi=roi)
+        if self.d2 and n_mov >= 0:
+            pts.n_loose = n_mov
+            pts.loose = flat[~right & (bits & MOV > 0)].astype(np.int64) if n_mov <= S.LOOSE_MAX_PX else np.zeros(0, np.int64)
+        return pts
+
+    def _all_codes(self, left, right, near_roi_fn) -> np.ndarray:
+        """An overflowing pair's whole list. d2: the codes again from the kept frames (the decoded left views must not
+        advance twice)."""
+        if not self.d2:
+            _, _, _, enc = self._codes_all(left, right, near_roi_fn)
+            return enc.cpu().numpy()
+        keep_prev, keep_vp, keep_cur = self._prev_left, self._verify_prev, self._cur_left
+        self._prev_left = keep_vp
+        try:
+            _, _, _, enc = self._codes_all(left, right, near_roi_fn)
+            return enc.cpu().numpy()
+        finally:
+            self._prev_left, self._verify_prev, self._cur_left = keep_prev, keep_vp, keep_cur
 
     def _codes_all(self, left, right, near_roi_fn):
         cap, static = self.cap, self._static
@@ -238,6 +316,54 @@ class GpuColour:
                 "peak": round(t.cuda.max_memory_allocated(self.device) / 2 ** 20, 1)}
 
 
+class TorchVerifier:
+    """ball_verify.BallVerifier's net (its .npz weights, BatchNorm folded) in torch on the device: every candidate's
+    window cut from the decoded frames already on the GPU (no copy of the frame to the host), one batched forward, one
+    copy back. Same windows and maths as BallVerifier.forward (tests/test_rally_stereo_gpu.py checks the two on the
+    CPU device)."""
+
+    def __init__(self, verifier, device):
+        import torch
+
+        from roplay.rally.ball_verify import _conv_names
+
+        self.torch, self.device = torch, torch.device(device)
+        self.size, self.arch, self.thresh = verifier.size, verifier.arch, verifier.thresh
+        t = lambda a: torch.as_tensor(np.asarray(a, np.float32), device=self.device)  # noqa: E731
+        self.convs = [(t(verifier.w[f"{n}.w"]), t(verifier.w[f"{n}.b"]), pool) for n, pool in _conv_names(self.arch)]
+        self.fc = [t(verifier.w[k]) for k in ("head.1.weight", "head.1.bias", "head.3.weight", "head.3.bias")]
+        self.off = torch.arange(self.size, device=self.device) - self.size // 2
+
+    def patches(self, cur, prev, uv_full: np.ndarray, scale: int):
+        """(N, 6, P, P) float in [0, 1]: ball_verify.patches' windows (edge-clamped) from (3, h, w) int16 frames."""
+        torch = self.torch
+        h, w = cur.shape[-2:]
+        c = np.rint((uv_full + 0.5) / scale - 0.5).astype(np.int64)  # (N, 2) decoded px (u, v)
+        cu = torch.as_tensor(c[:, 0], device=self.device)
+        cv = torch.as_tensor(c[:, 1], device=self.device)
+        xs = (cu[:, None] + self.off[None]).clamp_(0, w - 1)  # (N, P)
+        ys = (cv[:, None] + self.off[None]).clamp_(0, h - 1)
+        both = torch.stack([cur, prev])  # (2, 3, h, w)
+        p = both[:, :, ys[:, :, None], xs[:, None, :]]  # (2, 3, N, P, P)
+        return p.permute(2, 0, 1, 3, 4).reshape(len(c), 6, self.size, self.size).float().div_(255.0)
+
+    def forward(self, x):
+        F = self.torch.nn.functional
+        cur, prev = x[:, :3], x[:, 3:]
+        y = self.torch.cat([cur - 0.5, prev - 0.5, (cur - prev) * 2.0], 1)
+        for w, b, pool in self.convs:
+            if pool:
+                y = F.max_pool2d(y, 2)
+            y = F.relu(F.conv2d(y, w, b, padding=1))
+        y = y.mean(dim=(2, 3))
+        y = F.relu(y @ self.fc[0].T + self.fc[1])
+        return (y @ self.fc[2].T + self.fc[3])[:, 0]
+
+    def scores(self, cur, prev, uv_full: np.ndarray, scale: int) -> np.ndarray:
+        with self.torch.no_grad():
+            return self.torch.sigmoid(self.forward(self.patches(cur, prev, uv_full, scale))).cpu().numpy().astype(float)
+
+
 class _Null:
     def __enter__(self):
         return self
@@ -253,29 +379,49 @@ class CpuPoints:
 
     fused, sleep_waits, overflows, errors = False, False, 0, 0
 
-    def __init__(self, scale: int = 2):
+    def __init__(self, scale: int = 2, d2: bool = False, verifier=None):
         self.scale, self.frames = scale, 0
+        self.d2, self.verifier = bool(d2), verifier
+        self._prev = self._cur = self._vprev = None
+        self.verify_ms: list = []
 
     def frame(self, left, right, near_roi_fn=None) -> ColourPoints:
         L, R = S.decode(left, self.scale), S.decode(right, self.scale)
         h, w = L.shape[:2]
         roi = near_roi_fn((h, w)) if near_roi_fn is not None else None
         near = np.zeros(0, np.int64)
+        self.frames += 1
+        if self.d2:  # GpuColour(d2=True)'s lists (ColourPoints doc)
+            L = np.ascontiguousarray(L)
+            prev = self._prev if self._prev is not None and self._prev.shape == L.shape else None
+            strict, mov = S.masks_strict_loose(L, prev, S.LOOSE_DIFF)
+            self._vprev, self._cur, self._prev = self._prev, L, L
+            pts = ColourPoints((h, w), np.flatnonzero(strict), np.flatnonzero(S.orange_mask(R)),
+                               np.flatnonzero(S.orange_mask_near(R)), roi)
+            if prev is not None:
+                fl = np.flatnonzero(mov)
+                pts.n_loose = len(fl)
+                pts.loose = fl if len(fl) <= S.LOOSE_MAX_PX else np.zeros(0, np.int64)
+            return pts
         if roi is not None:
             u0, v0, u1, v1 = roi
             m = np.zeros((h, w), bool)
             m[v0:v1, u0:u1] = S.orange_mask_near(R[v0:v1, u0:u1])
             near = np.flatnonzero(m)
-        self.frames += 1
         return ColourPoints((h, w), np.flatnonzero(S.orange_mask(L)), np.flatnonzero(S.orange_mask(R)), near, roi)
+
+    def verify(self, blobs, scale: int) -> np.ndarray:
+        """GpuColour.verify on the CPU: the BallVerifier on this pair's and the frame before's decoded left views."""
+        return self.verifier.scores(self._cur, self._vprev, blobs, scale)
 
     def memory_mb(self) -> dict:
         return {}
 
 
-def make(scale: int, force=None, warm_size: Optional[Tuple[int, int]] = None):
+def make(scale: int, force=None, warm_size: Optional[Tuple[int, int]] = None, d2: bool = False, verifier=None):
     """The GPU colour pass, or None (CPU path): force True / False, or None = ROPLAY_TRACK_GPU and CUDA decide; an
-    object with GpuColour's frame() is used as it is (CpuPoints). warm_size: the camera's (w, h), warmed up now."""
+    object with GpuColour's frame() is used as it is (CpuPoints). warm_size: the camera's (w, h), warmed up now.
+    d2 / verifier (pp-detect3): the detect2 pass (GpuColour's doc)."""
     if force is not None and not isinstance(force, bool):
         return force
     if force is False or (force is None and not wanted()):
@@ -284,7 +430,7 @@ def make(scale: int, force=None, warm_size: Optional[Tuple[int, int]] = None):
         if force:
             raise RuntimeError("StereoTracker(gpu=True): no CUDA torch / torchvision")
         return None
-    g = GpuColour(scale)
+    g = GpuColour(scale, d2=d2, verifier=verifier)
     if warm_size is not None:
         g.warm(warm_size)
     return g
