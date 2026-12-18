@@ -31,6 +31,8 @@ def main(argv=None) -> int:
     ap.add_argument("--keep", type=float, default=0.98)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--arch", default="v2", help="roplay.rally.ball_verify.ARCHS")
+    ap.add_argument("--patch", type=int, default=24, help="px: the middle of the data's 32 px patches (+- jitter)")
     a = ap.parse_args(argv)
     import torch
     import torch.nn.functional as F
@@ -46,7 +48,9 @@ def main(argv=None) -> int:
     va = run == vi
     tr = ~va
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    net = build().to(dev)
+    net = build(a.arch).to(dev)
+    P0 = X.shape[1]
+    c0 = (P0 - a.patch) // 2
     opt = torch.optim.AdamW(net.parameters(), lr=2e-3, weight_decay=1e-4)
     steps = a.epochs * int(np.ceil(tr.sum() / 256))
     sched = torch.optim.lr_scheduler.OneCycleLR(opt, max_lr=3e-3, total_steps=steps)
@@ -61,8 +65,8 @@ def main(argv=None) -> int:
         B = x.shape[0]
         flip = torch.rand(B, device=x.device) < 0.5
         x = torch.where(flip[:, None, None, None], x.flip(3), x)
-        dx, dy = rng.integers(-2, 3, 2)
-        x = torch.roll(x, shifts=(int(dy), int(dx)), dims=(2, 3))
+        dx, dy = rng.integers(-min(2, c0), min(2, c0) + 1, 2)  # the crop's jitter (a blob centroid is +-1-2 px)
+        x = x[:, :, c0 + dy:c0 + dy + a.patch, c0 + dx:c0 + dx + a.patch]
         g = 0.75 + 0.5 * torch.rand(B, 1, 1, 1, device=x.device)
         o = 0.1 * (torch.rand(B, 1, 1, 1, device=x.device) - 0.5)
         x = (x * g + o).clamp(0, 1)
@@ -75,7 +79,7 @@ def main(argv=None) -> int:
         out = []
         with torch.no_grad():
             for k in range(0, len(Xn), 2048):
-                xb = torch.from_numpy(Xn[k:k + 2048]).to(dev).permute(0, 3, 1, 2).float() / 255.0
+                xb = torch.from_numpy(Xn[k:k + 2048, c0:c0 + a.patch, c0:c0 + a.patch]).to(dev).permute(0, 3, 1, 2).float() / 255.0
                 out.append(torch.sigmoid(net(xb)).cpu().numpy())
         net.train()
         return np.concatenate(out) if out else np.zeros(0)
@@ -92,7 +96,7 @@ def main(argv=None) -> int:
             loss.backward()
             opt.step()
             sched.step()
-            tot += float(loss) * len(idx)
+            tot += loss.item() * len(idx)
         if ep % 5 == 4 or ep == a.epochs - 1:
             msg = f"epoch {ep + 1}: loss {tot / len(yt):.4f}"
             if va.any():
@@ -114,6 +118,7 @@ def main(argv=None) -> int:
                "not_ball_dropped": float(np.mean(s[yv == 0] < thresh))}
     print(json.dumps(res), flush=True)
     torch.save({"model": {k: v.cpu() for k, v in net.state_dict().items()}, "thresh": thresh, "val": res,
+                "arch": a.arch, "patch": a.patch,
                 "trained_on": [n for k, n in enumerate(names) if k != vi]}, a.out)
     return 0
 
