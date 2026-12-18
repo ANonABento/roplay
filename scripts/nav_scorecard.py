@@ -6,6 +6,7 @@ pass bars and a baseline card (the gate: no metric worse beyond noise).
     python scripts/nav_scorecard.py --label baseline_1217                       # everything (~25 min, 3 workers)
     python scripts/nav_scorecard.py --label quick --env ROPLAY_GAZE_QUICK_START=1 --base results/nav_scorecard/baseline_1217.json
     python scripts/nav_scorecard.py --label x --only real --merge results/nav_scorecard/baseline_1217.json   # real only
+    python scripts/nav_scorecard.py --label robot_1218 --only real --day nav_1218   # a robot morning's new recordings
 
 Writes results/nav_scorecard/<label>.json and prints the table. ROPLAY_NAV_GAZE=1 is set for the real replays (the
 robot's follow runs with the gaze head) unless --env says otherwise. Exit 0 / 1: the gate passes / fails (no --base: 0).
@@ -78,6 +79,8 @@ def main(argv=None) -> int:
     ap.add_argument("--replan-seeds", type=int, default=2)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--data", default=None)
+    ap.add_argument("--day", default="", help="another day's recordings (robot/<day>: follow runs paired with their "
+                                             "watch recordings automatically; default the 12-18 set)")
     ap.add_argument("--rows", action="store_true", help="also save the replayed ticks (results/nav_scorecard/<label>_rows/)")
     a = ap.parse_args(argv)
     only = set(s for s in a.only.split(",") if s)
@@ -98,9 +101,10 @@ def main(argv=None) -> int:
     with ProcessPoolExecutor(max_workers=workers) as ex:
         futs = {}
         if "real" in only:
-            root = C.data_root(a.data)
+            root = C.data_root(a.data, a.day or C.DAY)
             names = set(s for s in a.runs.split(",") if s)
-            jobs = [(r, root, env) for r in C.RUNS if not names or r.name in names]
+            runs = C.discover(root, a.day) if a.day else C.RUNS
+            jobs = [(r, root, env) for r in runs if not names or r.name in names]
             futs["real"] = [ex.submit(_real_star, j) for j in jobs]
         if "smooth" in only:
             futs["smooth"] = [ex.submit(C.run_smooth, j) for j in

@@ -37,8 +37,8 @@
      "turn": 3
     },
     "obstacle_holds": 6,
-    "turn_holds": 3,
-    "turn_holds_cable": 0,
+    "turn_holds": 0,
+    "turn_holds_cable": 3,
     "track_jumps": 0,
     "gaze_start_holds": 4,
     "gaze_start_max_s": 0.466,
@@ -49,7 +49,9 @@
      "floor_looks": 16,
      "forced": 8,
      "stale_ticks": 38
-    }
+    },
+    "swivels": 11,
+    "track_off_logged": 0.002
    },
    "offset": 1797558227.9313862,
    "logged": {
@@ -65,7 +67,7 @@
     "obstacle_holds": 0,
     "turn_holds": 0,
     "turn_holds_cable": 0,
-    "track_jumps": 5,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -78,7 +80,7 @@
     "giveway_settle": []
    },
    "state_agreement": 0.338,
-   "wall_s": 112.0
+   "wall_s": 116.8
   },
   {
    "run": "follow1217c",
@@ -113,7 +115,9 @@
      "floor_looks": 5,
      "forced": 3,
      "stale_ticks": 14
-    }
+    },
+    "swivels": 1,
+    "track_off_logged": 0.0
    },
    "offset": 1797562069.101532,
    "logged": {
@@ -142,7 +146,7 @@
     "giveway_settle": []
    },
    "state_agreement": 0.653,
-   "wall_s": 32.7
+   "wall_s": 26.0
   },
   {
    "run": "follow1217gaze",
@@ -167,9 +171,9 @@
      "turn": 16
     },
     "obstacle_holds": 108,
-    "turn_holds": 15,
-    "turn_holds_cable": 1,
-    "track_jumps": 8,
+    "turn_holds": 3,
+    "turn_holds_cable": 13,
+    "track_jumps": 0,
     "gaze_start_holds": 2,
     "gaze_start_max_s": 0.453,
     "gaze_start_total_s": 0.76,
@@ -179,7 +183,9 @@
      "floor_looks": 13,
      "forced": 5,
      "stale_ticks": 32
-    }
+    },
+    "swivels": 7,
+    "track_off_logged": 0.019
    },
    "offset": 1797563733.1145737,
    "logged": {
@@ -195,7 +201,7 @@
     "obstacle_holds": 0,
     "turn_holds": 34,
     "turn_holds_cable": 0,
-    "track_jumps": 9,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -209,7 +215,7 @@
     "giveway_settle": []
    },
    "state_agreement": 0.609,
-   "wall_s": 111.2
+   "wall_s": 115.1
   },
   {
    "run": "follow1217d",
@@ -232,9 +238,9 @@
      "ramp": 7
     },
     "obstacle_holds": 31,
-    "turn_holds": 142,
-    "turn_holds_cable": 38,
-    "track_jumps": 3,
+    "turn_holds": 71,
+    "turn_holds_cable": 109,
+    "track_jumps": 1,
     "gaze_start_holds": 1,
     "gaze_start_max_s": 0.159,
     "gaze_start_total_s": 0.16,
@@ -244,7 +250,9 @@
      "floor_looks": 5,
      "forced": 3,
      "stale_ticks": 20
-    }
+    },
+    "swivels": 1,
+    "track_off_logged": 0.028
    },
    "offset": 1797565561.249661,
    "logged": {
@@ -260,7 +268,7 @@
     "obstacle_holds": 41,
     "turn_holds": 234,
     "turn_holds_cable": 0,
-    "track_jumps": 5,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -276,7 +284,7 @@
     "giveway_settle": []
    },
    "state_agreement": 0.26,
-   "wall_s": 104.5
+   "wall_s": 166.2
   },
   {
    "run": "giveway_r1",
@@ -302,9 +310,9 @@
      "watch": 43
     },
     "obstacle_holds": 61,
-    "turn_holds": 181,
-    "turn_holds_cable": 0,
-    "track_jumps": 8,
+    "turn_holds": 116,
+    "turn_holds_cable": 65,
+    "track_jumps": 0,
     "gaze_start_holds": 2,
     "gaze_start_max_s": 1.1,
     "gaze_start_total_s": 1.24,
@@ -314,7 +322,9 @@
      "floor_looks": 15,
      "forced": 11,
      "stale_ticks": 71
-    }
+    },
+    "swivels": 6,
+    "track_off_logged": 0.126
    },
    "offset": 1797567793.3760862,
    "logged": {
@@ -330,7 +340,7 @@
     "obstacle_holds": 36,
     "turn_holds": 621,
     "turn_holds_cable": 0,
-    "track_jumps": 13,
+    "track_jumps": 1,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -347,7 +357,7 @@
     "giveway_settle": []
    },
    "state_agreement": 0.842,
-   "wall_s": 126.7
+   "wall_s": 380.5
   },
   {
    "run": "giveway_r1b",
@@ -372,9 +382,9 @@
      "detour": 6
     },
     "obstacle_holds": 57,
-    "turn_holds": 45,
-    "turn_holds_cable": 11,
-    "track_jumps": 2,
+    "turn_holds": 0,
+    "turn_holds_cable": 56,
+    "track_jumps": 0,
     "gaze_start_holds": 1,
     "gaze_start_max_s": 0.565,
     "gaze_start_total_s": 0.56,
@@ -384,7 +394,9 @@
      "floor_looks": 22,
      "forced": 12,
      "stale_ticks": 19
-    }
+    },
+    "swivels": 8,
+    "track_off_logged": 0.008
    },
    "offset": 1797568145.777623,
    "logged": {
@@ -400,7 +412,7 @@
     "obstacle_holds": 59,
     "turn_holds": 149,
     "turn_holds_cable": 0,
-    "track_jumps": 7,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -420,7 +432,7 @@
     ]
    },
    "state_agreement": 0.615,
-   "wall_s": 100.8
+   "wall_s": 313.4
   },
   {
    "run": "selfmask_r1c",
@@ -445,9 +457,9 @@
      "gaze": 28
     },
     "obstacle_holds": 270,
-    "turn_holds": 9,
-    "turn_holds_cable": 0,
-    "track_jumps": 4,
+    "turn_holds": 0,
+    "turn_holds_cable": 9,
+    "track_jumps": 0,
     "gaze_start_holds": 2,
     "gaze_start_max_s": 0.579,
     "gaze_start_total_s": 1.14,
@@ -457,7 +469,9 @@
      "floor_looks": 16,
      "forced": 10,
      "stale_ticks": 50
-    }
+    },
+    "swivels": 11,
+    "track_off_logged": 0.439
    },
    "offset": 1797569761.3263063,
    "logged": {
@@ -473,7 +487,7 @@
     "obstacle_holds": 78,
     "turn_holds": 16,
     "turn_holds_cable": 0,
-    "track_jumps": 6,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -492,7 +506,7 @@
     ]
    },
    "state_agreement": 0.299,
-   "wall_s": 101.0
+   "wall_s": 307.6
   },
   {
    "run": "clear_r1b",
@@ -516,8 +530,8 @@
      "backout": 60
     },
     "obstacle_holds": 1,
-    "turn_holds": 58,
-    "turn_holds_cable": 0,
+    "turn_holds": 20,
+    "turn_holds_cable": 38,
     "track_jumps": 0,
     "gaze_start_holds": 3,
     "gaze_start_max_s": 2.313,
@@ -529,7 +543,11 @@
      "floor_looks": 8,
      "forced": 5,
      "stale_ticks": 55
-    }
+    },
+    "swivels": 4,
+    "phantom_ticks": 1,
+    "phantom_floor_only": 1,
+    "track_off_logged": 0.068
    },
    "offset": 1797570053.0340388,
    "logged": {
@@ -545,7 +563,7 @@
     "obstacle_holds": 25,
     "turn_holds": 242,
     "turn_holds_cable": 0,
-    "track_jumps": 17,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -569,7 +587,7 @@
     ]
    },
    "state_agreement": 0.339,
-   "wall_s": 73.6
+   "wall_s": 158.1
   },
   {
    "run": "behind_r1b",
@@ -592,7 +610,7 @@
     "obstacle_holds": 0,
     "turn_holds": 0,
     "turn_holds_cable": 0,
-    "track_jumps": 4,
+    "track_jumps": 0,
     "gaze_start_holds": 2,
     "gaze_start_max_s": 1.6,
     "gaze_start_total_s": 2.14,
@@ -603,7 +621,11 @@
      "floor_looks": 10,
      "forced": 6,
      "stale_ticks": 40
-    }
+    },
+    "swivels": 2,
+    "phantom_ticks": 0,
+    "phantom_floor_only": 0,
+    "track_off_logged": 0.0
    },
    "offset": 1797574188.2395146,
    "logged": {
@@ -619,7 +641,7 @@
     "obstacle_holds": 63,
     "turn_holds": 0,
     "turn_holds_cable": 0,
-    "track_jumps": 5,
+    "track_jumps": 0,
     "gaze_start_holds": 0,
     "gaze_start_max_s": 0.0,
     "gaze_start_total_s": 0,
@@ -636,7 +658,7 @@
     ]
    },
    "state_agreement": 0.731,
-   "wall_s": 59.1
+   "wall_s": 100.8
   }
  ],
  "real": {
@@ -644,13 +666,15 @@
   "following_open": 0.968,
   "cmd_desire_open": 0.773,
   "spin_open": 0.047,
+  "swivels": 51,
   "searching": 0.025,
   "unnamed": 0,
   "phantom_holds_clear": 1,
-  "turn_holds_clear": 58,
-  "turn_holds_clear_cable": 0,
-  "turn_holds_all": 453,
-  "track_jumps": 29,
+  "turn_holds_clear": 20,
+  "turn_holds_clear_cable": 38,
+  "turn_holds_all": 210,
+  "track_jumps": 1,
+  "track_off_logged": 0.085,
   "gaze_start_max_s": 2.313,
   "gaze_start_total_s": 10.3,
   "logged_following_open": 0.707,
@@ -1688,10 +1712,12 @@
     1.173,
     1.172
    ],
-   "door80_passed": "6/6",
+   "door80_passed": "4/4",
    "door76_passed": "2/6",
    "tight_contacts": 0,
-   "unnamed_planned": 33
+   "unnamed_planned": 33,
+   "steer_revs_s": 1.314,
+   "door80_around_passed": "2/2"
   },
   "room1": {
    "t1_done": "24/24",
@@ -2711,5 +2737,5 @@
   "gate_pass": null,
   "worse": []
  },
- "note": "twin.smooth.unnamed recounted without the planner's scenes (33 there, all follow_planned: its loop logs no desire)"
+ "note": "twin.smooth.unnamed recounted without the planner's scenes (33 there, all follow_planned: its loop logs no desire); track_jumps recounted with the walk-reach rule (was 29 with a per-tick 0.35 m step); real section re-measured with the final tools (cable = on the skin or behind; jumps by walk reach; swivels) on the baseline code f79bdb0d"
 }

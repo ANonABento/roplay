@@ -31,8 +31,9 @@ def test_tick_metrics_open_share_unnamed_and_the_gaze_start_hold():
 
 
 def test_tick_metrics_track_jumps_and_cable_turn_holds_apart():
-    ticks = [_tk(0.0), _tk(0.05, person=(2.0, 0.6)), _tk(0.1, person=(2.0, 0.62), held="turn", cable=True),
-             _tk(0.15, held="turn", person=(2.0, 0.62))]
+    ticks = [_tk(0.0, det=[2.0, 0.0]), _tk(0.05, person=(2.0, 0.2), det=[2.0, 0.3]),  # a walker: no jump
+             _tk(0.1, person=(2.0, 0.62), held="turn", cable=True),
+             _tk(0.15, held="turn", person=(3.0, 0.62), det=[3.1, 0.7])]  # 1 m in 0.1 s: someone / something else
     m = C.tick_metrics(ticks, clear=True)
     assert m["track_jumps"] == 1 and m["turn_holds"] == 1 and m["turn_holds_cable"] == 1
 

@@ -18,8 +18,8 @@ robot keeps, a give-way's settle, contacts) -- the twins (smooth_twin, room1_twi
 camera model at the recorded crouch -- the robot's real head followed the policy of that day, so its recorded views
 can't stand in for today's policy's): the start gate and the stale-floor creep are today's.
 
-Per tick extras: `cable` (a turn hold whose swept hits all lie at the robot's back within CABLE_SKIN of the footprint:
-the trailing tether -- the user 12-18: don't chase it, count it apart), `reach_ok` (the straight line to the person is
+Per tick extras: `cable` (a turn hold whose swept hits all lie on the robot's skin -- within SKIN_M of the footprint
+-- or at its back within CABLE_SKIN: the trailing tether / the strap at its left -- the user 12-18: don't chase it, count it apart), `reach_ok` (the straight line to the person is
 clear in the recorded LiDAR: the "reachable" of the scorecard's open-space share), `lidar_ahead` (the LiDAR-only strip
 distance, to tell a floor-watch hold from a LiDAR one).
 """
@@ -36,6 +36,7 @@ import numpy as np
 from roplay.runtime.navigation.follow_replay import Recording, align, load_ticks
 
 CABLE_SKIN = 0.30  # m behind the footprint's back edge where a turn hold's hits count as the trailing cable
+SKIN_M = 0.08  # m outside the footprint's outline: a return there in every sweep rides with the robot (the cable / strap)
 CABLE_SIDE = 0.45  # m |y| at most for a cable hit (it trails off the back, near the middle / the tether box)
 REACH_CLEAR = 0.6  # m short of the person's front where the line to them must be clear to count as reachable
 PERSON_BODY = 0.45  # m round the person's track where LiDAR points are their own body (not in the way)
@@ -222,9 +223,14 @@ def shadow(nav_dir: str, rec_dir: str, offset: Optional[float] = None, gaze: Opt
         if not ok and d._turn_pts is not None:
             hits = turn_guard.sweep_hit_points(d._turn_pts, vx, w)
             if len(hits):
-                extra["cable"] = bool(np.all((hits[:, 0] < -FOOTPRINT[1] + 0.05) &
-                                             (hits[:, 0] > -FOOTPRINT[1] - CABLE_SKIN) &
-                                             (np.abs(hits[:, 1]) < CABLE_SIDE)))
+                f, b, sd = FOOTPRINT
+                behind = (hits[:, 0] < -b + 0.05) & (hits[:, 0] > -b - CABLE_SKIN) & (np.abs(hits[:, 1]) < CABLE_SIDE)
+                # on the skin: within SKIN_M outside the footprint's outline (12-18 R1 / clear_r1b: a return at base
+                # (0.0, 0.34-0.36) riding with the robot -- the hanging cable / strap at its left)
+                dx = np.maximum(np.maximum(hits[:, 0] - f, -b - hits[:, 0]), 0.0)
+                dy = np.maximum(np.abs(hits[:, 1]) - sd, 0.0)
+                skin = np.hypot(dx, dy) <= SKIN_M
+                extra["cable"] = bool(np.all(behind | skin))
         return ok
     d._turn_ok = _turn_ok
 

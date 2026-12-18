@@ -175,6 +175,15 @@ def doorway_scenes() -> Dict[str, Scene]:
                                  [(0.0, 0.0), (3.0, 0.0)], secs=40, smart_side=G, past_x=1.9 + 0.4 + FOOTPRINT[1])
     out["corridor90"] = Scene("path", _walls_y(0.45, 0.6, 2.4), [(0.0, 0.0), (3.0, 0.0)], secs=90, smart_side=G,
                               past_x=2.4 + FOOTPRINT[1])
+    # nav-overnight: follow-me through a normal 0.80 m door (the squeeze in _follow_smart): the person leads it through,
+    # straight on the door's axis and 12 cm off it at 10 deg; "passed" = the base's centre past the door
+    for w_cm in (80,):
+        w = w_cm / 100
+        out[f"follow_door{w_cm}"] = Scene("follow", _door(1.8, w), None, secs=50, lead=1.6, speed=0.4, smart_side=G,
+                                         walk=[(3.7, 0.0)], past_x=1.8 + 0.05 + FOOTPRINT[1])
+        out[f"follow_door{w_cm}_off"] = Scene("follow", _door(1.8, w), None, secs=50, lead=1.6, speed=0.4, smart_side=G,
+                                             start=(0.0, -0.12, math.radians(10)), walk=[(3.7, 0.0)],
+                                             past_x=1.8 + 0.05 + FOOTPRINT[1])
     return out
 
 
@@ -437,6 +446,7 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
         tm = tick_metrics(ticks)
         sg = settle_gaps(ticks)
         m.update(following_open=tm["following_open"], cmd_desire_open=tm["cmd_desire_open"], spin_open=tm["spin_open"],
+                 swivels=tm["swivels"],
                  settle_gap=sg[-1] if sg else None)
     m["contact"] = int(m.get("min_clear") is not None and m["min_clear"] <= 0.0)
     if sc.past_x is not None:  # nav-doorway: through (the base's centre past the door / box / corridor)
@@ -453,7 +463,7 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
 
 
 KEYS = ("passed", "squeezes", "contact", "end_bearing", "reversed_m", "rev_max", "following", "following_open",
-        "cmd_desire_open", "spin_open", "settle_gap", "unnamed", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+        "cmd_desire_open", "spin_open", "swivels", "settle_gap", "unnamed", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
         "jerk_rms", "verdict_s", "min_clear", "t", "progress")
 
 
