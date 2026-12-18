@@ -21,9 +21,13 @@ def test_off_by_default_and_parsed_from_the_env(monkeypatch):
     tr = S.StereoTracker(sim_rig(), _head(), gpu=False)
     assert tr.d2 == {} and tr.max_range == 4.5 and tr._search_cap == 4 * S.MAX_SEARCH_BLOBS
     monkeypatch.setenv("ROPLAY_BALL_DETECT2", "1")
-    assert S.detect2_options() == S.DETECT2_ON == {"verifier": "default", "loose_search": True, "verify_window": True}
-    tr = S.StereoTracker(sim_rig(), _head(), gpu=None)
-    assert tr.verifier is not None and tr.gpu is None and tr._search_cap == 96  # (the verifier: CPU path)
+    assert S.detect2_options() == S.DETECT2_ON == {"verifier": "default", "loose_search": True, "verify_window": True,
+                                                   "gpu": True}
+    tr = S.StereoTracker(sim_rig(), _head(), gpu=False)
+    assert tr.verifier is not None and tr.gpu is None and tr._search_cap == 96
+    monkeypatch.setenv("ROPLAY_BALL_DETECT2", "1,gpu=0")  # (pp-detect2's CPU-only detect2)
+    assert S.detect2_options()["gpu"] is False
+    assert S.StereoTracker(sim_rig(), _head(), gpu=None).gpu is None
     monkeypatch.setenv("ROPLAY_BALL_DETECT2", "size_lo=0.3,sight_line,loose_far")
     assert S.detect2_options() == {"size_lo": 0.3, "sight_line": True, "loose_far": 2.3}
     monkeypatch.setenv("ROPLAY_BALL_DETECT2", "nonsense")
@@ -31,6 +35,64 @@ def test_off_by_default_and_parsed_from_the_env(monkeypatch):
         S.detect2_options()
     tr = S.StereoTracker(sim_rig(), _head(), gpu=False, detect2={"max_range": 6.0})
     assert tr.max_range == 6.0
+
+
+def _flight_jpegs(n=8):
+    """JPEG pairs of a ball-coloured disc moving across a textured scene (left / right offset), and an orange edge."""
+    import cv2
+
+    rng = np.random.default_rng(3)
+    base = rng.integers(30, 90, (1536, 1920, 3)).astype(np.uint8)
+    base[300:320, 200:400] = (60, 120, 200)  # BGR: an orange edge
+    out = []
+    for k in range(n):
+        pair = []
+        for dx in (0, -40):
+            im = base.copy()
+            cv2.circle(im, (700 + 30 * k + dx, 600 + 10 * k), 9, (40, 120, 200), -1)  # BGR: the ball, moving
+            pair.append(cv2.imencode(".jpg", im, [cv2.IMWRITE_JPEG_QUALITY, 92])[1].tobytes())
+        out.append(pair)
+    return out
+
+
+def test_the_gpu_pass_detect2_half_finds_what_the_cpu_path_finds():
+    """(pp-detect3) StereoTracker._locate_points with the detect2 half, fed the CPU path's own pixels
+    (stereo_gpu.CpuPoints(d2=True)): the same sightings as the CPU detect2 path, frame by frame."""
+    from roplay.rally.ball_verify import BallVerifier
+    from roplay.rally.stereo_gpu import CpuPoints
+
+    rig = sim_rig()
+    T = _head() @ np.linalg.inv(rig.left.T_head)
+    v = BallVerifier()
+    d2 = dict(S.DETECT2_ON, verifier=v)
+    a = S.StereoTracker(rig, T, gpu=False, detect2=d2, sync_s=0.0)
+    b = S.StereoTracker(rig, T, gpu=CpuPoints(2, d2=True, verifier=v), detect2=d2, sync_s=0.0)
+    assert b.gpu is not None and a.gpu is None
+    found = 0
+    for k, (l, r) in enumerate(_flight_jpegs()):
+        oa, ob = a.submit(k / 30.0, l, r), b.submit(k / 30.0, l, r)
+        assert (oa is None) == (ob is None)
+        if oa is not None:
+            found += 1
+            assert np.allclose(oa.pos_table_m, ob.pos_table_m)
+    assert found >= 4
+
+
+def test_the_torch_verifier_is_the_numpy_one():
+    torch = pytest.importorskip("torch")
+    from roplay.rally.ball_verify import BallVerifier, patches
+    from roplay.rally.stereo_gpu import TorchVerifier
+
+    v = BallVerifier()
+    rng = np.random.default_rng(0)
+    L = rng.integers(0, 256, (768, 960, 3)).astype(np.uint8)
+    Lp = rng.integers(0, 256, (768, 960, 3)).astype(np.uint8)
+    uv = np.array([[5.0, 7.0], [900.0, 700.0], [1915.0, 1530.0], [1001.3, 333.7]])
+    want = 1 / (1 + np.exp(-v.forward(patches(L, Lp, uv, 2, v.size))))
+    tv = TorchVerifier(v, "cpu")
+    t = lambda a: torch.as_tensor(a.transpose(2, 0, 1).astype(np.int16))  # noqa: E731
+    got = tv.scores(t(L), t(Lp), uv, 2)
+    assert np.allclose(got, want, atol=1e-4)
 
 
 def test_the_one_pass_masks_are_the_two_rules():
