@@ -209,6 +209,11 @@ def shadow(nav_dir: str, rec_dir: str, offset: Optional[float] = None, gaze: Opt
         if d.guard.floor is not None:
             d.guard.floor.replace_seen = True
         d.gaze = gh
+        from roplay.runtime.navigation import seen_sweep
+
+        # nav-lowbox (ROPLAY_NAV_SEEN_SWEEP=1, as nav_gaze.attach on the robot): its evidence comes from the recorded
+        # frames (the head looked where it looked that day: a glance asked for here can't add a frame -- open loop)
+        seen_sweep.attach(d, gh)
         nav_gaze.wire_person(d)
         person.before_enrol = None  # (the robot looked up before enrolling: the recording shows what it saw then)
         clock.on_wait.append(lambda: gh.tick())

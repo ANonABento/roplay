@@ -548,6 +548,7 @@ class GazeScheduler:
         self.sweep_req: Optional[Tuple[float, float, float]] = None  # (t, yaw, pitch)
         self.sweep_look = False
         self.sweep_target: Tuple[float, float] = (0.0, PITCH_FLOOR)
+        self._pitch_hi = self.head.pitch.hi
 
     def request_sweep(self, t: float, yaw: float, pitch: float) -> None:
         """nav-lowbox: the driver needs the floor at head (yaw, pitch) in a frame before a turn (renewed every tick
@@ -674,6 +675,9 @@ class GazeScheduler:
                 st.floor_looks += 1
             st.sweep_looks += 1
             self.mode, self.since, self.dwell_from, self.sweep_look = FLOOR, t, None, True
+            from roplay.runtime.navigation.seen_sweep import SWEEP_PITCH_MAX
+
+            self.head.pitch.hi = max(self._pitch_hi, SWEEP_PITCH_MAX)  # (down to the joint's limit for this look only)
         if self.mode == FLOOR and self.sweep_look:
             if req is not None:
                 self.sweep_target = (req[1], req[2])
@@ -689,6 +693,7 @@ class GazeScheduler:
                 self.last_floor = t
                 self.mode, self.since, self.dwell_from, self.sweep_look = UP, t, None, False
                 self.sweep_req = None
+                self.head.pitch.hi = self._pitch_hi
             why = "sweep"
         elif self.mode == FLOOR:
             if self.deep:
@@ -1084,6 +1089,7 @@ class GazeHead:
         return {"sent": self.sent, "look_sent": self.look_sent, "cam": [round(self.cam.z, 3), round(self.cam.pitch0, 4)],
                 "skipped": self.skipped, "floor_looks": st.floor_looks, "turn_looks": st.turn_looks,
                 "floor_ticks": st.floor_ticks, "deepened": st.deepened, "sweep_looks": st.sweep_looks,
+                "seen_sweep": dict(getattr(getattr(self.d, "seen_sweep", None), "stats", None) or {}) or None,
                 "forced": st.forced, "stale_ticks": st.stale_ticks, "by_mode": st.by_mode,
                 "call_ms_p50": round(c[len(c) // 2], 3) if c else None, "call_ms_max": round(c[-1], 3) if c else None}
 

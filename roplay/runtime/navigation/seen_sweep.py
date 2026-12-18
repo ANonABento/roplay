@@ -83,6 +83,11 @@ NEW_LOOP_S = 1.0  # s without a tick: the next tick begins a new motion loop (it
 LOOK_GIVEUP_S = 3.0  # s a glance may be asked for the same cells from the same pose; then they count as blind (a frame
 #                      edge the camera model puts in view by a hair, a person standing on them) until the base moves
 LOOK_MOVED = (0.05, 0.10)  # m, rad: the base moved / turned this much since the glance began: try again
+SWEEP_PITCH_MAX = 0.4712  # rad: the lowest a sweep glance looks (head_pitch.yaml's limit, 0.9 x 0.5236; configs/robots
+#                           agibot_g2_omnipicker.yaml) -- the view's near edge ~0.37 m ahead, not the 0.49 m of the gaze's own
+#                           lowest (PITCH_FLOOR + 0.05): the floor beside the front corners comes into view
+W_TRY = (0.5, 0.25)  # fractions of a turn tried when the whole one would sweep floor without evidence (the fastest that
+#                      sweeps only seen / driven floor goes: the base turns as far as the floor is known, slower)
 VIEW_MARGIN = (0.08, 0.06)  # rad off the view's side / bottom edge a cell must be to count as seeable (the camera model's
 #                             error: house_twin's camera sits 2.8 cm left, the head lags its command)
 
@@ -226,10 +231,12 @@ class SeenSweep:
         td = self.driven.get(key)
         return td is not None and t - td <= DRIVEN_S
 
-    def check(self, t: float, pose, v: float, w: float) -> SweepCheck:
+    def check(self, t: float, pose, v: float, w: float, count: bool = True) -> SweepCheck:
+        """(count False: a trial of a slower turn -- no stats, no glance bookkeeping)"""
         if abs(w) < W_MIN:
             return SweepCheck(True)
-        self.stats["checks"] += 1
+        if count:
+            self.stats["checks"] += 1
         # (the turn guard's roll-out without its least angle: that one makes a slow trim look seconds ahead for LiDAR
         # points; the floor only needs what the base covers before the next ticks can stop it, SWEEP_S)
         pts = swept_points(v, w, margin=MARGIN, min_angle=0.0)
@@ -261,8 +268,11 @@ class SeenSweep:
                     bad.add((i, j))
                     break
         if not bad:
-            self._look = None
+            if count:
+                self._look = None
             return SweepCheck(True)
+        if not count:
+            return SweepCheck(False, len(bad))
         self.stats["held"] += 1
         # which of them a head pose could see from here (any yaw within the limit, at the lowest pitch)
         from roplay.runtime.navigation.follow import HEAD_YAW_MAX
@@ -272,7 +282,7 @@ class SeenSweep:
         k = np.array(sorted(bad), float)
         cx, cy = (k[:, 0] + 0.5) * self.cell - pose[0], (k[:, 1] + 0.5) * self.cell - pose[1]
         bxy = np.c_[c * cx + sn * cy, -sn * cx + c * cy]
-        lo = PITCH_FLOOR + 0.05  # (the head's lowest: nav_gaze.HeadMotion's pitch limit)
+        lo = SWEEP_PITCH_MAX  # (the head's lowest for a sweep glance)
         z = self.cam.z if self.cam is not None else CAM_Z
         seeable = np.zeros(len(bxy), bool)
         from roplay.runtime.navigation.nav_gaze import CAM_FWD, CAM_HALF_H, CAM_HALF_V, cam_down
