@@ -1310,6 +1310,10 @@ class RealNavDriver:
                 vx = self._cap(min(vx, self.lim.vx))
                 if not self._turn_ok(tick, vx, w):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
+                elif why_held is not None and abs(cmd.head_yaw) <= TURN_GUARD_MIN:
+                    # held short of something: no heading trims on the spot (drive_path's rule; 12-17 run c: held at a
+                    # box 0.3-0.5 m ahead with trims of 0.15-0.19 rad/s, the smart mode slid the base 0.8 m sideways)
+                    w = 0.0
                 ctl.v = vx  # (the controller ramps from what was really sent)
                 if sm:
                     w = wzf(vx, w)
@@ -1319,7 +1323,8 @@ class RealNavDriver:
                     self._note(f"smooth: stalled (commanded {vx:.2f} m/s, moving {spd:.3f}): holding")
                     ctl.vendor_held()  # (follow: the vendor holds for the person -- wait for them to move off)
                 self._tick(t, p, (vx, 0.0, w), held=why_held, ahead=None if hit is None else hit.distance,
-                           state=str(cmd.state), want=round(cmd.v, 4), **self._person_row(p, cmd))
+                           state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
+                           **self._person_row(p, cmd))
                 if self.person.head is not None:
                     self.person.head(cmd.head_yaw)
                 self.v_now = vx

@@ -146,3 +146,29 @@ def test_align_recovers_the_recording_clock_from_lidar_walls(tmp_path):
     rec = F.Recording(str(tmp_path), sources=("lidar_front",))
     got = F.align(ticks, rec, guess=off + 0.8, span=1.5)
     assert got == pytest.approx(off, abs=0.05)
+
+
+def test_lidar_column_confirms_a_person_and_not_a_low_thing():
+    """12-17 run c: a person 2 m out behind a 0.5 m box -- the head never saw them; their torso clump's LiDAR column
+    (top 1.2-1.6 m) confirms them, so LIDAR_ALONE_S doesn't run out; a chair-height clump (top ~0.9 m) doesn't, nor a
+    shelf (returns over 2.1 m), and the ceiling (over COLUMN_CEIL) is ignored."""
+    from roplay.runtime.navigation.person_tracker import lidar_people, lidar_person
+
+    rng = np.random.default_rng(0)
+
+    def column(cx, cy, z0, z1, n=400):
+        return np.c_[cx + rng.uniform(-0.15, 0.15, n), cy + rng.uniform(-0.15, 0.15, n), rng.uniform(z0, z1, n)]
+    ceiling = np.c_[rng.uniform(0.5, 4, 3000), rng.uniform(-2, 2, 3000), np.full(3000, 3.1)]
+    pts = np.vstack([column(2.0, 0.0, 0.3, 1.6), column(2.0, 1.2, 0.3, 0.95), column(2.0, -1.2, 0.3, 2.3), ceiling])
+    got = {round(c[1]): lidar_person(c) for c in lidar_people(pts, 0.0, (0.0, 0.0, 0.0))}
+    assert got == {0: True, 1: False, -1: False}
+
+    tr = PersonTracker(lidar_alone_s=6.0)
+    assert tr.start(0.0, [(2.1, 0.0)], (1.5, 0.0))
+    for k in range(1, 120):  # 12 s, head blind, the person's column every sweep: kept all along
+        out = tr.update(0.1 * k, (0.0, 0.0, 0.0), [], [(2.1, 0.0, 60, 1.4)])
+        assert out.seen and out.source == "lidar"
+    tr = PersonTracker(lidar_alone_s=6.0)
+    assert tr.start(0.0, [(2.1, 0.0)], (1.5, 0.0))
+    seen = [tr.update(0.1 * k, (0.0, 0.0, 0.0), [], [(2.1, 0.0, 60, 0.9)]).seen for k in range(1, 120)]
+    assert all(seen[:55]) and not any(seen[65:])  # a low column: the 6 s limit as before

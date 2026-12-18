@@ -106,6 +106,8 @@ class FollowController:
         self.why: Optional[str] = None
         self._said = False
         self.gap: Optional[float] = None  # the last step's gap to the track
+        self.desire = 0.0  # m/s the last step wanted before the ramp (FollowCmd.v is ramped from the speed really sent:
+        #                    under a cap it reads sent + accel * dt, nav-follow2 12-17 run c: "want 0.025-0.065")
         self.resume_at: Optional[float] = None  # after a vendor hold: drive again only past this gap (vendor_held)
 
     def start(self, t: float, xy: Tuple[float, float]) -> None:
@@ -135,6 +137,7 @@ class FollowController:
              seen: Optional[Tuple[float, float]]) -> FollowCmd:
         if self.track is None:
             raise RuntimeError("follow: start() first")
+        self.desire = 0.0
         if self.state in (STOPPED, LOST):
             return FollowCmd(self._ramp(0.0, dt), 0.0, 0.0, self.state)
         got = self.track.update(t, seen)
@@ -167,5 +170,6 @@ class FollowController:
                        math.sqrt(2 * min(STOP_BRAKE, self.lim.brake) * max(0.0, room)))
             want *= max(0.0, math.cos(bearing))
         self.state = FOLLOWING if self.moving else HOLDING
+        self.desire = max(0.0, want)
         w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
         return FollowCmd(self._ramp(max(0.0, want), dt), w, head, self.state, None, gap)

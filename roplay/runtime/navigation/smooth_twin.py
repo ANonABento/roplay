@@ -165,6 +165,12 @@ def scenes() -> Dict[str, Scene]:
                                  walk=[(3.0, 0.0), (3.0, 2.0), (0.5, 2.2)], speed=0.3),
         "follow_box_side_planned": Scene("follow_planned", [Box(1.75, 0.58, 0.15, 0.15, 0.5)], None, secs=30, lead=1.6,
                                          walk=[(3.0, 0.0), (3.0, 2.0), (0.5, 2.2)], speed=0.3),
+        # 12-17 run c (robot 1): a 0.3 m box 0.4 m ahead of the bumper, a bit off-centre; the person 2 m out behind it
+        # walks away -- a person would step round the box at once
+        "follow_box_front": Scene("follow", [Box(0.4 + 0.4 + 0.15, 0.10, 0.15, 0.15, 0.5)], None, secs=30, lead=2.0,
+                                  walk=[(3.3, 0.2), (3.4, -1.6)], speed=0.5),
+        "follow_box_front_planned": Scene("follow_planned", [Box(0.4 + 0.4 + 0.15, 0.10, 0.15, 0.15, 0.5)], None,
+                                          secs=30, lead=2.0, walk=[(3.3, 0.2), (3.4, -1.6)], speed=0.5),
         "follow_box_ahead": Scene("follow", [Box(1.3, 0.0, 0.15, 0.25, 0.5)], None, secs=30, lead=2.2,
                                   walk=[(2.2, 0.0), (2.2, 1.4), (0.9, 1.7), (-0.6, 1.2)], speed=0.5),
     }
