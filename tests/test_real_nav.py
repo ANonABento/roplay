@@ -474,7 +474,7 @@ def test_the_voice_lane_drives_with_the_floor_watch_too(monkeypatch):
     d, w, _ = fake_driver()
     made = []
     monkeypatch.setattr(real_nav, "robot_driver", lambda *a, **k: made.append(1) or d)
-    monkeypatch.setattr(head_feed, "real_feed", lambda r: types.SimpleNamespace(frames=lambda: None, depth=lambda: None))
+    monkeypatch.setattr(head_feed, "depth_feed", lambda r: (lambda: None))  # 12-17: the depth-only feed
     d.v.map_id = lambda: "3"
     d.v.grid = lambda m: {"map_id": m}
     robot = types.SimpleNamespace(g2=types.SimpleNamespace(g=None, health=lambda r: []), gate=None, profile=w.profile())

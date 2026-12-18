@@ -101,6 +101,93 @@ def test_attach_puts_it_on_the_guard_unless_switched_off(monkeypatch):
         w.close()
 
 
+def test_the_speck_filter_and_the_strided_lift_give_the_old_answers():
+    """12-17 watch cost: the 1-D cell keys keep exactly the points np.unique(axis=0) kept, and DepthReading.points on
+    the strided grid gives the points (and order) of the full-size mask it replaced."""
+    from roplay.perception.camera import DepthReading
+
+    rng = np.random.default_rng(1)
+    xy = np.vstack([rng.uniform([0, -0.6], [1.6, 0.6], (3000, 2)), rng.uniform([-50, -50], [50, 50], (50, 2))])
+    for pts in (xy[:3000], xy, xy * 400):  # bincount and (huge spans) unique paths
+        ij = np.floor(pts / fw.FLOOR_CELL).astype(np.int64)
+        _, inv, counts = np.unique(ij, axis=0, return_inverse=True, return_counts=True)
+        assert np.array_equal(fw.speck_filter(pts), pts[counts[inv.ravel()] >= fw.FLOOR_CELL_MIN])
+    depth = rng.integers(0, 5000, (400, 640)).astype(np.uint16)
+    T = np.eye(4)
+    T[:3, 3] = (0.1, 0.0, 1.2)
+    rd = DepthReading(T, (380.0, 380.0, 320.0, 200.0), (0.01, -0.02, 0.0, 0.0, 0.0), 0.001)
+    for stride, mask in ((4, None), (1, None), (3, rng.random((400, 640)) > 0.3)):
+        full = np.zeros(depth.shape, bool)
+        full[::stride, ::stride] = True if mask is None else mask[::stride, ::stride]
+        full &= (depth > 0) & (depth * 0.001 < 3.6)
+        pc, uv = rd.points_cam(depth, full)
+        p, uv2 = rd.points(depth, mask, stride=stride, max_range=3.6)
+        assert np.array_equal(uv, uv2) and np.allclose(p, rd.to_frame(pc), atol=1e-12)
+
+
+class _Cam:
+    """A GDK Camera with one depth stream: frame k has stamp k (tests advance it)."""
+
+    def __init__(self):
+        self.k, self.reads = 1, 0
+
+    def get_latest_image(self, kind, wait_ms):
+        import types
+
+        self.reads += 1
+        assert kind == "depth"  # never the colour stream
+        raw = np.full((4, 6), 1000 + self.k, np.uint16)
+        return types.SimpleNamespace(data=raw.tobytes(), height=4, width=6, timestamp_ns=self.k)
+
+
+def test_the_depth_feed_decodes_each_new_frame_once_and_hands_back_the_same_one():
+    from roplay.runtime.g2.head_feed import DepthFeed
+
+    cam, joints = _Cam(), []
+    feed = DepthFeed(cam, "depth", lambda: joints.append(1) or {"j": 0.1})
+    a = feed()
+    assert a.color is None and a.depths[0].dtype == np.uint16 and a.depths[0][0, 0] == 1001 and a.joints == {"j": 0.1}
+    assert feed() is a and feed.decoded == 1 and len(joints) == 1  # the same frame: no decode, no joint read
+    once = feed.new_only()
+    assert once() is a and once() is None  # follow's tracker: each frame once (HeadFeed's old semantics)
+    cam.k = 2
+    b = feed()
+    assert b is not a and b.depths[0][0, 0] == 1002 and feed.decoded == 2 and once() is b
+
+
+def test_the_lift_worker_hands_the_newest_lift_and_never_a_stale_one():
+    clock = [0.0]
+    reads = []
+
+    def read():
+        reads.append(clock[0])
+        return (clock[0], _box(1.0), fw.floor_split(_box(1.0)))
+
+    w = fw.LiftWorker(read, clock=lambda: clock[0], period=0.01, idle_s=0.2)
+    try:
+        got = w()  # the first read: inline (nothing lifted yet), as the old path
+        assert got[0] == 0.0 and w.inline == 1
+        W = fw.FloorWatch(w, clock=lambda: clock[0])
+        assert len(W.obstacles()) > 20  # the split the source gave is used
+        clock[0] = 10.0  # the thread's result is now far older than FRAME_MAX_AGE on the driver's clock ...
+        import time
+
+        deadline = time.monotonic() + 2.0
+        while (w._latest is None or w._latest[0] < 10.0) and time.monotonic() < deadline:
+            time.sleep(0.005)  # ... until the thread lifts again
+        assert w._latest[0] == 10.0 and w()[0] == 10.0
+        w._latest = (0.0,) + w._latest[1:]  # a starved thread: the tick lifts inline, never uses the stale one
+        n = w.inline
+        assert w()[0] == 10.0 and w.inline == n + 1
+        time.sleep(0.4)  # no reads for idle_s: the thread stops (no CPU while parked)
+        assert w._thread is None
+        k = len(reads)
+        time.sleep(0.05)
+        assert len(reads) == k
+    finally:
+        w.stop()
+
+
 # --- speed truth -------------------------------------------------------------------------------------------------------
 def test_icp_recovers_a_straight_drive():
     rng = np.random.default_rng(1)
@@ -123,8 +210,9 @@ def test_verdict_tells_the_reading_from_the_base():
 def test_the_twist_gain_holds_the_ceiling_on_an_overshooting_base():
     over = st.fake_drive(twist_gain=1.2)
     assert over["base_gain"] == pytest.approx(1.2, abs=0.03)
-    held = st.fake_drive(twist_gain=1.2, cmd_gain=1.2)
-    assert held["base_gain"] == pytest.approx(1.0, abs=0.03) and held["dist_spread_m"] <= st.AGREE_M
+    held = st.fake_drive(twist_gain=1.2, cmd_gain=1.2)  # (12-17: base_gain is the base's own; vs_command what we meant)
+    assert held["vs_command"] == pytest.approx(1.0, abs=0.03) and held["dist_spread_m"] <= st.AGREE_M
+    assert held["base_gain"] == pytest.approx(1.2, abs=0.04) and held["set_twist_gain"] is None
 
 
 # --- landmark look modes ------------------------------------------------------------------------------------------------

@@ -73,9 +73,7 @@ def head_points(frames, max_range: float = PEOPLE_RANGE, stride: int = PEOPLE_ST
     R = _Robot.get()
     depth = np.asarray(frames.depths[0])
     rd = depth_reading(R.P, R.geo, "head_depth", frames.joints)
-    full = np.zeros(depth.shape, bool)
-    full[::stride, ::stride] = True
-    p, uv = rd.points(depth, full, max_range=max_range)
+    p, uv = rd.points(depth, None, stride=stride, max_range=max_range)  # (the strided grid only)
     return p + [0.0, 0.0, R.base_z], uv
 
 

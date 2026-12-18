@@ -230,18 +230,13 @@ class Rig:
         if getattr(self, "_frames", None) is None:
             from types import SimpleNamespace
 
-            from roplay.perception.eyes.scene import HeadFrames
-            from roplay.runtime.g2.head_feed import real_feed
+            from roplay.runtime.g2.head_feed import depth_feed
 
             g = self.g
-            cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
-            feed = real_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(), head_camera=lambda: cam))
-
-            def frames():
-                if feed.frames() is None or (dp := feed.depth()) is None or dp.raw is None:
-                    return None
-                return HeadFrames(None, [dp.raw], dict(dp.joints or {}))
-            self._frames = frames
+            # 12-17: the depth stream alone (the watches read no colour: no JPEG decode, no colour stream received)
+            cam = g.Camera([g.CameraType.kHeadDepth])
+            self._frames = depth_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(),
+                                                      head_camera=lambda: cam))
         return self._frames
 
     def _attach_floor(self, d: real_nav.RealNavDriver) -> None:
@@ -512,9 +507,10 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
     link = None
     try:
         d.v.chassis_control()
-        link = real_nav.TwistLink(d.v, d.clock, budget=d.budget, wait=d._wait)
+        link = real_nav.TwistLink(d.v, d.clock, budget=d.budget, wait=d._wait, on_send=d.poses.note_cmd)
         t0, ev = rig.clock(), threading.Event()
         d.guard.reset()
+        d.ticks.clear()
         stall = smooth.StallWatch()
         sm = smooth.enabled()
         while rig.clock() - t0 < secs:
@@ -526,28 +522,24 @@ def _vel_drive(rig: Rig, d: real_nav.RealNavDriver, speed: float, secs: float, w
             v = d.guard.check((1.0, 0.0), speed, math.inf)
             p = d.poses.pose()
             spd = d.poses.speed()
-            # nav-smooth: every tick's commanded twist (what was sent after this row's checks; 0 on the stopping tick),
-            # the odometry and the wall clock (time.time: watch_rec's) beside the map pose
-            row = {"t": rig.clock() - t0, "wall": round(time.time(), 3), "pose": p, "dist": v.distance, "stop": v.stop,
-                   "speed": spd, "cmd": [0.0, 0.0, 0.0]}
-            if d.poses.ohist:
-                row["odom"] = list(d.poses.ohist[-1][1])
-            log.append(row)
+            t = rig.clock() - t0
+            log.append({"t": t, "pose": p, "dist": v.distance, "stop": v.stop, "speed": spd})
             if watch and v.stop:
                 got.update(why="our watch", at=p, dist=v.distance, speed=spd)
                 break
-            if watch and sm and smooth.held(v.distance):  # short of the vendor's smart-mode hold (12-18: it held 0.31-
-                #                                            0.39 m short, dithering, while we pushed on for 8 s)
+            # nav-smooth: short of the vendor's smart-mode hold (12-18: it held 0.31-0.39 m short, dithering, while we
+            # pushed on for 8 s); a stall (the vendor holding for something we don't see) ends it too
+            if watch and sm and smooth.held(d.guard.bare_gap()):
                 got.update(why="our watch", hold_gap=True, at=p, dist=v.distance, speed=spd)
                 break
-            if watch and sm and stall.update(rig.clock() - t0, speed, spd):
+            if watch and sm and stall.update(t, speed, spd):
                 got.update(why="the vendor's check held it (stalled)", at=p, dist=v.distance, speed=spd)
                 break
-            row["cmd"] = [speed, 0.0, 0.0]
             if not watch and v.distance is not None and v.distance < stopping_distance(speed):  # backstop (see above)
                 got.update(why="our backstop (the vendor's check let it through)", at=p, dist=v.distance,
                            speed=d.poses.speed(), backstop=True)
                 break
+            d._tick(t, p, (speed, 0.0, 0.0), ahead=v.distance, speed=spd)  # (the twist sent this tick, real_nav.ticks)
             link.send(speed, 0.0, 0.0)
         link.zero()
         got["t_zero"] = rig.clock()
@@ -684,7 +676,7 @@ def _person(rig: Rig, d: real_nav.RealNavDriver):
             a = 2.0 + 0.3 * s
             return [(start[0] + a * math.cos(start[2]), start[1] + a * math.sin(start[2]))], []
         return real_nav.TrackerSource(detect)
-    frames = rig.head_frames()
+    frames = rig.head_frames().new_only()  # (each frame once: the tracker has no age check, 12-17)
     return real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, rig.profile(), d.guard.watch.base_z))
 
 
@@ -950,15 +942,19 @@ def st_speed(rig: Rig, L: Lines, out: Dict) -> None:
     icp = st.icp_shift(a, b, guess=st._rel(o0, o1)) if o0 and o1 else st.icp_shift(a, b)
     dist = {"map": math.dist(p0[:2], p1[:2]) if p1 else None, "odom": math.dist(o0[:2], o1[:2]) if o0 and o1 else None,
             "lidar_icp": None if icp is None else math.hypot(icp[0], icp[1])}
-    v = st.verdict(d.lim.vx, r.speeds, dist)
-    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t}, icp=icp, verdict=v,
-               twist_gain=real_nav.TWIST_GAIN)
+    v = st.verdict(d.lim.vx, r.speeds, dist, gain=real_nav.TWIST_GAIN, overspeed=real_nav.overspeed_stop(r))
+    # 12-17: every poll's raw sample (t, the speed commanded, cruise or not, each estimate, the map / odometry reads with
+    # their stamps): the next robot run can be checked offline
+    out.update(drive={"status": r.status, "why": r.why, "speeds": r.speeds, "t": r.t, "samples": r.samples}, icp=icp,
+               verdict=v, twist_gain=real_nav.TWIST_GAIN)
     L.add("the drive finished", f"{r.status}: {r.why}", "done", r.status == "done")
     L.add("map / odometry / LiDAR distances agree (m)", {k: round(x, 3) for k, x in v["dist_m"].items()},
           f"spread <= {PASS['speed_agree_m']}", v["dist_spread_m"] is not None and v["dist_spread_m"] <= PASS["speed_agree_m"])
-    L.add("base speed / command (odometry, map fit, map)", v["base_gain"], f"1 +- {PASS['speed_gain_tol']}",
-          v["base_gain"] is not None and abs(v["base_gain"] - 1.0) <= PASS["speed_gain_tol"])
-    print(f"  info  per estimate, median / peak x the command: {v['ratio']} / {v['peak']}")
+    L.add("base speed / command in steady cruise (odometry, map fit, map)", v["vs_command"],
+          f"1 +- {PASS['speed_gain_tol']}", v["vs_command"] is not None and v["basis"].startswith("steady")
+          and abs(v["vs_command"] - 1.0) <= PASS["speed_gain_tol"])
+    print(f"  info  per estimate, {v['basis']} / peak x the ceiling: {v['ratio']} / {v['peak']}"
+          f" (the base's own gain: {v['base_gain']}, TWIST_GAIN {real_nav.TWIST_GAIN})")
     print(f"  VERDICT: {v['why']}")
 
 
@@ -1031,7 +1027,7 @@ def st_person_view(rig: Rig, L: Lines, out: Dict) -> None:
     if rig.fake:
         L.add("a head camera (robot only: the twin check is tests/test_nav_person_view.py)", False, True, False)
         return
-    frames, scans, prof = rig.head_frames(), real_nav.gdk_scans(rig.v), rig.profile()
+    frames, scans, prof = rig.head_frames().new_only(), real_nav.gdk_scans(rig.v), rig.profile()
     base_z = real_nav.base_link_z(prof)
     f = frames()
     if f is None:
@@ -1137,7 +1133,7 @@ NEXT = {
     "follow": ("next: the voice session (test 11)", "send summary.json (row 9)"),
     "explore": ("next: reloc --tries 3 on the new map (E2)", "see row E1"),
     "look": ("next: the Places page: accept / reject the suggestions (L2)", "send summary.json (look_ms): see row L1"),
-    "speed": ("next: floor (D1)", "do the VERDICT (ROPLAY_NAV_TWIST_GAIN), then speed again; send summary.json"),
+    "speed": ("next: floor (D1)", "read the VERDICT (a TWIST_GAIN only if it says the base overshoots), then speed again; send summary.json"),
     "floor": ("next: brake --speed 0.3 with a 15 cm box (D2: the floor watch must stop it)", "see row D1"),
     "arrive": ("next: arrive --place <a table spot> --supervised (A2), then the voice session", "see rows A1 / A2"),
     "person-view": ("next: track --secs 120 (N6), then follow", "send summary.json (person_view: view_top, tops)"),
