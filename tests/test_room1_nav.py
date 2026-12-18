@@ -92,10 +92,10 @@ def test_near_face_ignores_underside_and_legs():
 
 def test_fake_planner_goes_round_the_table():
     from roplay.runtime.navigation.fake_vendor import PLAN_CLEAR, FakeWorld
-    from roplay.runtime.navigation.room1_twin import TABLE, room1
+    from roplay.runtime.navigation.room1_twin import OLD_TABLE as TABLE, room1
 
     w = FakeWorld()
-    house = room1()
+    house = room1(old=True)  # (nav-goto2: the assumed room this test was written against; room1() is map 4's now)
     w.scene = types.SimpleNamespace(house=house)
     w.true = (TABLE["x"] - TABLE["depth"] / 2 - 0.70, TABLE["y"], 0.0)  # the table's stand-off, west of it
     goal = (TABLE["x"] + TABLE["depth"] / 2 + 0.70, TABLE["y"], math.pi)  # the far side's

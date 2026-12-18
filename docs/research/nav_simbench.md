@@ -336,3 +336,176 @@ Not wired into the nav lane; `PlaceMap.resolve` stays.
   lang.json.
 - Data, never committed: `data/procthor10k/` (val.jsonl.gz, asset-database.json, the licences),
   `data/robot/nav_1217/map4/` (a copy), `data/nav_simbench_cache/`.
+
+## 8. nav-goto2: making go_to pass the bench (12-18 night)
+
+Branch `nav-goto2` (from g2-runtime 59c6fadf, g2-runtime merged in twice: the floor-watch fixes ab0b2bbb and
+nav-overnight 7f3e5192). Not merged, not pushed. All full runs on the NVIDIA Spark (`--full --proc 8 --procthor 8
+--workers 4`, 16 generated rooms + 3 real-room seeds, ~5 min for the default code, ~20 min with the flags); the
+Mac only for single seeds and the tests.
+
+**Noise first.** The same code (g2-runtime) scored twice on the same seeds: goto 0.312 then 0.271 success, 8 then 3
+contacts, doorway tight 1 then 2 of 5. The bench's rooms are exact by seed, but the runs are thread-timed. So one
+full run moves goto success by about ±0.05 and contacts by a few; differences smaller than that are noise.
+
+### What changed, and behind which flag
+
+| change | flag | default |
+|---|---|---|
+| **Clearance speed law**: `v <= -A·LAT + sqrt((A·LAT)² + 2A(gap - margin))`, A = 0.5 m/s², LAT = 0.15 s, replaces `Limits.v_for_room` (1.0 m/s², no latency) wherever our velocity loops cap the speed by what is ahead (path_follow, the replanning loop) | `ROPLAY_NAV_CLEAR=0` = old | **on** (never faster than before; every row better or equal, below) |
+| **Latency in the watch's stop band**: + v·0.15 s on the default band (at 0.7 m/s: 0.68 → 0.785 m). `watch.stopping_distance` itself, the floor reach, the gaze cap and the floor card are unchanged | same flag | **on** |
+| Squeeze (tight mode): the body hold's strip allows for the LiDAR noise (BODY_SIDE − SENSE_ERR = the elbows' own width): 0.80 m doors held every squeeze | `ROPLAY_NAV_TIGHT=1` (as before) | (tight mode only) |
+| Squeeze: a squeeze the vendor's stall started stays plain until the body is through (STALL_THROUGH_M 1.39 m from where it began); before, it went back to the smart mode 0.5 s later (`doorway proc 1 --variant tight`) | `ROPLAY_NAV_TIGHT=1` | (tight mode only) |
+| go_to **goes round** a block: normal_navi blocked (our watch, a low box in the floor watch, the vendor's collision wait) → back off 0.3 m if the blocker is just ahead → a spot along the station's face away from the blocker → `go_around` (the replanning core, smart velocity mode at 0.3 m/s, the squeeze on for doors, the route keeping the smart envelope's 0.51 m where it can, the speed capped by that envelope's gap so the vendor never holds us) to a **lead-in** (the face HOLD_GAP + 0.10 m ahead of the bumper) → our final approach. Held by the place itself within 0.8 m of its spot: the approach from there | `ROPLAY_NAV_GOTO2=1` | off |
+| The arc watch (the footprint swept along the measured curvature, not the straight strip) | `ROPLAY_NAV_ARC=1` (with GOTO2=1) | off (no gain) |
+| The whole go_to drive by our planner, no normal_navi | `ROPLAY_NAV_GOTO2=planned` | off |
+| Seek a station not seen from home: the landmark memory, then a short exploration with the landmark rig looking, the squeeze on; the bench's goto calls it for `unseen` rows | `ROPLAY_NAV_SEEK=1` | off |
+| place_words in NavTools.go_to; asks "Which table: ...?" on a tie (Receipt refused, `data.ask`) | `ROPLAY_PLACE_WORDS=1` | off |
+| room1_twin rebuilt from map 4 (simbench_room1: walls from the grid the cloud backs, the table from map.pcd, **its 0.87 m top unconfirmed -- it may be the conveyor**; conveyor and shelf placed by the generator); the old 7 × 7 m room behind the flag; tests that need it use `room1(old=True)` | `ROPLAY_ROOM1_OLD=1` = old | map 4 |
+| Bench fix (orchestrator): the follow task's lead walker walks round the robot like the polite one (it waited at 0.75 m and deadlocked with the no-blind-reverse rule) | `ROPLAY_BENCH_LEAD_PASSES=0` = old walker | fixed |
+
+Files: `roplay/runtime/navigation/goto2.py` (new), `seek.py` (new), `real_nav.py` (go-to paths: `arrive_at`,
+`_goto_leg`, `_curvature`; `go_around(prefer=)`; the replanning loop's speed law and envelope cap; `tight_now`),
+`watch.py`, `path_follow.py`, `replan.py` (`RoutePlanner.prefer`), `smooth.py`, `nav_tools.py`, `room1_twin.py`,
+`simbench_room1.py`, `simbench_world.py` (the walker), `scripts/nav_simbench.py` (the seek hook), tests
+`tests/test_nav_goto2.py` (11), `test_room1_nav.py` (old room). Not touched: follow.py, follow_avoid.py,
+person_tracker.py, nav_gaze.py, the safety / gate / rehearsed / tools / skills files, real_g2 / table_live / brain /
+home.py, vendor config, speed caps.
+
+### Before → after (16 generated rooms; the real room below)
+
+before = g2-runtime 7f3e5192 (`goto2_before_7f3e5192.json`); after (defaults) = this branch, flags off
+(`goto2_after_defaults.json`); after (flags) = `ROPLAY_NAV_GOTO2=1 ROPLAY_NAV_SEEK=1` (`goto2_after_flags_round.json`).
+
+| task | run | success | contacts | box run-overs | min_clear | path_ratio | wiggles/m | t (s) | statuses |
+|---|---|---|---|---|---|---|---|---|---|
+| goto (48) | before | 0.271 | 3 | 2 | -0.097 | 0.74 | 0.26 | 15.0 | done 13, blocked 24, unseen 9, failed 1, unresolved 1 |
+| goto | after, defaults | **0.333** | **1** | **0** | -0.026 | 0.79 | 0.29 | 16.1 | done 16, blocked 23, unseen 9 |
+| goto | after, GOTO2+SEEK | 0.312 | 4 | 4 | -0.027 | 0.96 | 1.26 | 51.4 | done 16, blocked 18, failed 5, unseen 8, unresolved 1 |
+| goto | after, GOTO2+SEEK v2 (+ spot shift) | 0.292 | 5 | 5 | -0.106 | 1.01 | 1.67 | 64.3 | done 16, blocked 18, failed 8, unseen 6 |
+| explore_go (9) | before | 0.0 | 0 | 0 | 0.076 | 0.54 | 0.18 | 107 | unseen 5, blocked 4 |
+| explore_go | after, defaults | 0.0 | 0 | 0 | 0.097 | 0.49 | 0.18 | 100 | unseen 5, blocked 4 |
+| explore_go | after, GOTO2+SEEK | 0.0 | 1 | 1 | -0.038 | 0.64 | 3.08 | 135 | unseen 5, blocked 3, done 1 (graded off the face) |
+| explore_go | after, GOTO2+SEEK v2 | **0.111** | 1 | 1 | -0.038 | 1.12 | 1.15 | 129 | unseen 5, done 1, failed 2, blocked 1 |
+| doorway default (5) | before | 0.0 | 0 | 0 | 0.164 | | 1.16 | 11.7 | blocked 5 |
+| doorway default | after, defaults | 0.0 | 0 | 0 | 0.164 | | 0.93 | 11.3 | blocked 5 |
+| doorway tight (5) | before | 0.4 | 0 | 0 | 0.071 | | 0.60 | 36.1 | done 1, blocked 3, failed 1 |
+| doorway tight | after, defaults | **0.8** | 0 | 0 | 0.047 | | 0.99 | 45.9 | done 3, blocked 1, failed 1 |
+| giveway (5) | before | 0.6 | 0 | 0 | 0.041 | | 0.32 | 14.6 | done 5 |
+| giveway | after, defaults | 0.6 | 0 | 0 | 0.049 | | 0.49 | 14.6 | done 5 |
+| look (16) | both | 1.0 | 0 | 0 | 0.268 | | 0 | 47 | done 16 |
+
+Real room (map 4, 3 seeds): goto 8 of 9 in every run (before, defaults, flags), 0 contacts; t 17.2 → 17.3 s
+(defaults), 23.7 s (flags).
+
+Reading it:
+- **The defaults carry the gain.** The latency term makes the watch cancel the 0.7 m/s drive at 0.58-0.74 m instead of
+  0.44-0.60 m: contacts 3 → 1, low-box run-overs 2 → 0, and goto success 0.271 → 0.333 (+6 points: about one noise
+  width, so "up", not "clearly up"). The one contact left: `--one goto procthor 6` (shelf), cancelled at 0.66 m and
+  still rolled 0.53 m into furniture: at the assumed 0.5 m/s² a 0.7 m/s cancel needs 0.6 m plus the latency, and the
+  thing came into the straight strip inside that.
+- **Doorway tight 0.4 → 0.8**: the body-hold noise fix and the stall-started squeeze (proc 1, the brief's seed, now
+  passes). Default doorway stays 0 of 5 by design: the smart mode's envelope (~0.96 m) is wider than the doors.
+- **GOTO2 (go round) does not pay yet**: of ~20 blocked drives it rescued ~4 (v2, with the spot moved along the
+  face away from the blocker: the same; explore_go's first success, 1 of 9, procthor 5), and it added 3-5 low-box
+  run-overs, all
+  while going round a low box that the cancel's roll had left 5-10 cm ahead (`--one goto proc 7`, conveyor;
+  `procthor 1`, table). The way round is usually held again by the same thing near the stand spot and ends with the
+  ask after 30 s. Kept behind the flag, not recommended.
+- **Seek (explore until seen) does not find**: 0 of 8 unseen stations found in 100-420 s, even with the squeeze on
+  for doors. Exploration from home mostly never gets through the doorway (the explorer's own drives). Kept behind
+  the flag.
+- **`planned`** (the whole drive in velocity mode at 0.3 m/s, the brief's speed law end to end): first version 0.333
+  success with 7 contacts and 3.3 wiggles/m (`goto2_planned_v1.json`); the last version (envelope cap, lead-in,
+  squeeze) 0.229 with 5 contacts, 6.9 wiggles/m, 82 s a goto, real room 7 of 9 (`goto2_planned_v3.json`). In this
+  twin the smart mode's envelope holds a velocity drive near furniture over and over (the ladder's replan / back up /
+  ask), and every hold is a stop and a re-steer: not human-like, slower, and no safer than the vendor's own drive.
+  Not recommended; the normal_navi lane with the latency band stays the go_to.
+
+### Language -> place in the lane (step 5)
+
+`ROPLAY_PLACE_WORDS=1`: NavTools.go_to resolves the words with place_words (the landmark memory from landmarks.json
+beside the PlaceMap). Two places of a kind and no qualifier: go_to answers with the question ("Which table: the table
+or the table 2?"), never a guess. `--lang` unchanged: held-in 100 % (baseline 38 %), held-out 93 % (36 %), two tables
+5 / 5. Off by default: the lane resolves as before.
+
+### The second gate: scripts/nav_scorecard.py (recorded robot runs + twins), defaults
+
+`results/nav_scorecard/goto2_default.json` vs `final_1218.json`: every real-run and smooth/replan metric equal to
+the baseline card (the FAILs it shows are the baseline's own: cmd/desire 0.79, turn holds 20, a track jump, give-way
+settle 0.95 m). **room1 is worse -- on purpose: it is a different room now.** On map 4's room T1 is 16 / 24 done,
+T2 6 / 8, T3 3 / 8 (the old 7 × 7 m room: 24 / 24, 8 / 8, 8 / 8). With `ROPLAY_ROOM1_OLD=1` the gate passes
+(`goto2_default_oldroom.json`: 24 / 24, 8 / 8, 8 / 8, 0 contacts). The real room is 4.5 × 3.2 m inside its walls with
+the generator's conveyor and shelf against them: that is the new finding, and the room1 baseline card should be
+re-taken on it.
+
+### Tests
+
+`tests/test_nav_*.py`, `test_real_nav.py`, `test_navigation.py`, `test_room1_nav.py`, serially: 305 passed, 1 skipped
+on the Spark (3d9780d3, `ROPLAY_TWIN_STALE_OK=1`: the worktree's g2.xml is older than g2_model.py); the final
+commit's test_nav_arrive 9 / 9 three times there. On the Mac (final commit, load 9-65): 317 passed, 3 failed -- the
+two `test_the_1215_home_*` (the fake's overspeed check reads 0.90-0.95 m/s) and one test_real_nav fake stage. The
+same two test_nav_arrive tests fail on the Mac on g2-runtime 7f3e5192 itself (a `git archive` copy) and pass on the
+Spark: load / timing, not this branch; the bars are not loosened.
+
+### The follow bench fix (orchestrator 12-18)
+
+The lead walker (follow task) now walks round the robot the way the polite one does (`Walker.LEAD_PASSES`;
+`ROPLAY_BENCH_LEAD_PASSES=0` = the old walker). Before → after, this branch's defaults, same seeds
+(`goto2_follow_giveway_oldwalker.json` vs `goto2_after_defaults.json`):
+
+| task | walker | success | contacts | run-overs | min_clear | path_ratio | t (s) | statuses |
+|---|---|---|---|---|---|---|---|---|
+| follow (12) | old (waits at 0.75 m) | 0.0 | 0 | 0 | 0.060 | 0.19 | 40.5 | stopped 10, failed 2 |
+| follow | goes round | 0.0 | **23** | 2 | -0.039 | 0.02 | 42.1 | stopped 11, failed 1 |
+| giveway (5) | (polite: unchanged) | 0.8 / 0.6 | 0 | 0 | 0.13 / 0.05 | | 17.4 / 14.6 | done 5 (noise) |
+
+The deadlock is gone, and the fixed bench shows a **follow failure that is real or is the walker's -- not settled**:
+21 of the 23 contacts are with the walker itself as it passes the robot (8 of 12 runs), e.g. `--one follow proc 7`
+(contacts from 2.2 s, the robot's pose moving 7 cm while in contact) and `--one follow procthor 1` (seed 0: from
+8.9 s). The walker keeps 0.75 m centre to centre and passes 0.95 m off the robot's centre, so a contact needs the
+robot to move or turn toward the passing person (its corners sweep 0.52 m). In both runs the follow loop was in
+`following` only 1-2 % of the ticks (the old walker: also 1-2 % in most seeds), so the person often isn't held as
+the target while they walk close past. No follow code was changed (nav-overnight owns it); whoever owns follow should
+replay those two seeds with the tick log.
+
+### Remaining failures (with seeds)
+
+1. **Cancel-roll contacts at 0.7 m/s** (1 left in the defaults): `--one goto procthor 6` (shelf). At the assumed
+   0.5 m/s² + 0.15 s a cancelled normal_navi needs ~0.75 m; anything that enters the straight strip nearer than that
+   (a route curving past furniture, a low box the floor watch confirms late: seen 0.58-0.74 m ahead) is touched.
+   Fixable only on the robot side of the unknown: measure the cancel brake (test 1 below). At 1.0 m/s² the same bench
+   had 1 contact in 38 (§4).
+2. **Blocked near the stand spot** (23 of 48 gotos): our watch at 0.54-0.74 m (14), the vendor's collision wait (6),
+   both near the station or a low box by it: `--one goto proc 2` (table), `--one goto proc 4` (table, conveyor),
+   `--one goto procthor 14` (shelf, conveyor), `--one goto proc 7` (both: low boxes). GOTO2's way round rescues few:
+   it is held again by the same thing (`--one goto proc 4` conveyor with GOTO2=1: marked twice, asked, blocked).
+3. **Stations in another room** (9 of 48 unseen; explore_go 0 of 9): `--one goto proc 1` (conveyor, shelf), `--one
+   goto proc 3` (shelf), `--one explore_go procthor 13`. The doors (0.75-0.90 m) are narrower than both the vendor's
+   planning margin (0.62 m a side of the centre) and the smart mode's envelope (0.96 m): normal_navi can't plan
+   through, our velocity drives need the squeeze, and the seek's exploration didn't get through either.
+4. **Doorway tight**: `--one doorway procthor 1 --variant tight` (scenario procthor:4, a 0.764 m door: no passage for
+   our 0.748 m body strip with 2 cm noise; the vendor holds, squeezes 0) and `--one doorway procthor 2 --variant
+   tight` (0.817 m: failed on time). Default doorway 0 of 5 by design (smart-mode envelope).
+5. **room1 on map 4** (nav_scorecard): T1 16 / 24 -- the real enclosure is small; the conveyor and shelf positions are
+   the generator's guesses until someone measures them.
+
+### Robot tests for the morning (supervised, someone at the e-stop; robot 1, room 1)
+
+1. **How hard a cancelled vendor drive brakes** (the decisive unknown): normal_navi across the open middle of the
+   room at its 0.7 m/s, our cancel_task sent at a taped line (scripts/nav_robot.py's drive with a cancel at a set
+   distance, the pose log at 10 Hz + the watch recording). Three runs; also one pause_task. Read the roll distance and
+   fit `d = v·LAT + v²/(2A)`: A and LAT. Bench assumptions: A 0.5 m/s², LAT 0.15 s. If A ≥ 1.0 the latency band can
+   come down again (`watch.CMD_LATENCY`) and contacts fall to the §4 A/B level.
+2. Does a cancelled normal_navi roll **straight on, or along its curve**? (Same runs, one on a curving route past the
+   table at ~0.6 m: watch the pose's yaw after the cancel.) The fake rolls straight.
+3. go_to table / shelf / conveyor with the defaults (the latency band): note where the watch cancels (the band is
+   0.785 m at 0.7 m/s now) and whether that ends `blocked` more often than before near the stand spots.
+4. **The smart mode's side envelope** (VENDOR_SIDE, a guess of 0.15 m): drive_path at 0.2 m/s past a box at 0.45 /
+   0.50 / 0.55 m from the base's centre line; log where the vendor holds or slows.
+5. The tight squeeze through room 1's door or two boxes 0.80 m apart (`ROPLAY_NAV_TIGHT=1`): it should stay plain
+   until through when the vendor's stall started it.
+6. **The 0.87 m flat top** in map 4 at x 0.71-1.36: table or conveyor? Measure it and fix simbench_room1.TABLE /
+   room1_twin.TABLE (`confirmed`).
+7. `ROPLAY_PLACE_WORDS=1`: "take me to the assembly line" goes to the conveyor; with two tables taught, "go to the
+   table" asks which.

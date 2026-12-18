@@ -234,6 +234,11 @@ class Walker:
     LEAD_WAIT = 3.0
     KEEP = 0.75  # m centre to centre (the base's 0.40 m front + a step)
     PASS_SIDE = 0.95  # m off the robot's centre a passing person walks by (its 0.33 half width + ~0.6 m)
+    # nav-goto2 bench fix (orchestrator 12-18): a leading walker whose route turns back through the robot walks round it
+    # as the polite one does. Before, it stopped at KEEP and waited -- and with the robot reversing only over floor it
+    # drove forward (nav-overnight), the two deadlocked: follow 0 of 12 for a reason not in the follow code. False: the
+    # old walker (A/B)
+    LEAD_PASSES = __import__("os").environ.get("ROPLAY_BENCH_LEAD_PASSES", "1") != "0"
 
     def __init__(self, spec: PersonSpec, mode: str = "route"):
         self.spec, self.mode = spec, mode
@@ -267,7 +272,8 @@ class Walker:
         if self.mode == "lead" and math.dist(self.xy, (rx, ry)) > self.LEAD_WAIT:
             return
         tx, ty = self.spec.walk[self.k]
-        if self.mode == "polite":
+        passes = self.mode == "polite" or (self.mode == "lead" and self.LEAD_PASSES)
+        if passes:
             # a person walking at the robot passes it: while it is ahead of them within 2.5 m and nearer their line
             # than PASS_SIDE, they walk for the spot PASS_SIDE to their right of it (re-aimed every step: it moves)
             hx, hy = tx - self.xy[0], ty - self.xy[1]
@@ -285,7 +291,7 @@ class Walker:
         else:
             nxt, done = (self.xy[0] + step * (tx - self.xy[0]) / d, self.xy[1] + step * (ty - self.xy[1]) / d), False
         if math.dist(nxt, (rx, ry)) < self.KEEP and math.dist(nxt, (rx, ry)) < math.dist(self.xy, (rx, ry)):
-            if self.mode != "polite":
+            if not passes:
                 return  # (a person doesn't walk into the robot: they wait)
             # step to their right of the way they walk
             hx, hy = (tx - self.xy[0]) / max(d, 1e-9), (ty - self.xy[1]) / max(d, 1e-9)

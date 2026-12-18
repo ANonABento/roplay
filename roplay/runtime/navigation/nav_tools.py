@@ -37,6 +37,28 @@ BLOCKED_ASK = "Should I wait, or go around?"
 AROUND_TOOL = "go_around"
 NO_AROUND_LINE = "I'm not stuck on anything right now."
 KNOWN_LIST_MAX = 8  # places named back in a refusal: a spoken list longer than this is not heard (ours)
+# nav-goto2: go_to's words through place_words.resolve (synonyms, STT slips, "the table by the shelf", the landmark
+# memory; asks "Which table: ...?" when two match) instead of PlaceMap.resolve. Off by default (the lane as before)
+PLACE_WORDS_ENV = "ROPLAY_PLACE_WORDS"
+
+
+def place_words_on(env=None) -> bool:
+    import os
+
+    return (os.environ if env is None else env).get(PLACE_WORDS_ENV, "") == "1"
+
+
+def _landmarks_of(places: PlaceMap) -> List[dict]:
+    """The landmark memory beside a saved PlaceMap (landmarks.json in the same map folder), else none."""
+    path = getattr(places, "path", None)
+    if path is None:
+        return []
+    try:
+        from roplay.runtime.navigation.landmarks import LandmarkStore
+
+        return list(LandmarkStore(places.map_id, path.parent.parent).items)
+    except Exception:  # noqa: BLE001 -- no memory: the words and the places alone
+        return []
 
 
 def stopped_line(where: str, r, to: str = "to ") -> str:
@@ -129,6 +151,9 @@ class NavTools:
         #   (nav4: drive_posture crouches back here once the base arrived)
         self.blocked: Optional[Dict[str, object]] = None  # nav5: the last trip that ended blocked (go_around's goal)
         self._trip: Optional[Dict[str, object]] = None  # the running trip's goal (label, pose, place)
+        # nav-goto2 ($ROPLAY_PLACE_WORDS=1): () -> the landmark memory's items for place_words (default: landmarks.json
+        # beside the PlaceMap's file)
+        self.landmarks: Callable[[], List[dict]] = lambda: _landmarks_of(self.places)
         if hasattr(driver, "on_say"):  # nav5: the replanning core's mid-drive lines (the ask) are said like an end line
             driver.on_say = lambda line: self.on_done(line)
 
@@ -177,8 +202,31 @@ class NavTools:
             return self.go_around()
         return Receipt(tool=name, args=args, status="refused", say=f"I have no {name} tool.")
 
+    def _resolve_words(self, place: str):
+        """place_words.resolve on what was said (ROPLAY_PLACE_WORDS=1): the Resolution (its place, or its ask)."""
+        from roplay.runtime.navigation import place_words
+
+        xy = None
+        try:
+            q = self.driver.pose()
+            xy = (q[0], q[1]) if q is not None else None
+        except Exception:  # noqa: BLE001 -- not localised: no "nearest"
+            xy = None
+        try:
+            lms = self.landmarks() or []
+        except Exception:  # noqa: BLE001
+            lms = []
+        return place_words.resolve(place, self.places, lms, xy)
+
     def go_to(self, place: str) -> Receipt:
-        p = self.places.resolve(place)
+        if place_words_on():
+            r = self._resolve_words(place)
+            if r.how == "ask" and r.ask:  # two places match: ask, never guess (the answer comes back as a go_to)
+                return Receipt(tool="go_to", args={"place": place}, status="refused", say=r.ask,
+                               data={"ask": True, "alternatives": list(r.alternatives)})
+            p = r.place
+        else:
+            p = self.places.resolve(place)
         if p is None:
             known = self.places.names()
             listed = ", ".join(known[:KNOWN_LIST_MAX]) + (" and more" if len(known) > KNOWN_LIST_MAX else "")

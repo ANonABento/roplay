@@ -139,8 +139,8 @@ def compare_twin(map_dir: Path = MAP_DIR) -> Dict:
     from roplay.runtime.navigation import room1_twin as rt
 
     f = fit_map(map_dir)
-    x0, x1, y0, y1 = rt.ROOM
-    T = rt.TABLE
+    x0, x1, y0, y1 = rt.OLD_ROOM  # (nav-goto2: room1_twin is rebuilt from this map; the comparison is the old room's)
+    T = rt.OLD_TABLE
     tcx, tcy = (f["table_x0"] + f["table_x1"]) / 2, (f["table_y0"] + f["table_y1"]) / 2
     cm = lambda v: round(100 * v, 1)  # noqa: E731
     out = {"map": f, "walls_cm": {"west": cm(x0 - f["west_x"]), "north": cm(y1 - f["north_y"]),
@@ -152,12 +152,12 @@ def compare_twin(map_dir: Path = MAP_DIR) -> Dict:
                         "depth": cm(T["depth"] - (f["table_x1"] - f["table_x0"])),
                         "length": cm(T["length"] - (f["table_y1"] - f["table_y0"])),
                         "top": cm(T["top"] - f["table_top"])},
-           "conveyor": f"twin: along the north wall at y {rt.CONVEYOR['y']:.2f} (x {rt.CONVEYOR['x'] - 1.5:.1f}.."
-                       f"{rt.CONVEYOR['x'] + 1.5:.1f}); the map's north wall is at y {f['north_y']:.2f} -- the twin's "
-                       f"conveyor stands {cm(rt.CONVEYOR['y'] - f['north_y'])} cm outside the room; no 3 m top at "
+           "conveyor": f"twin: along the north wall at y {rt.OLD_CONVEYOR['y']:.2f} (x {rt.OLD_CONVEYOR['x'] - 1.5:.1f}.."
+                       f"{rt.OLD_CONVEYOR['x'] + 1.5:.1f}); the map's north wall is at y {f['north_y']:.2f} -- the twin's "
+                       f"conveyor stands {cm(rt.OLD_CONVEYOR['y'] - f['north_y'])} cm outside the room; no 3 m top at "
                        "0.85 m is in the map",
-           "shelf": f"twin: by the east wall at x {rt.SHELF['x']:.2f}; the map has no wall there (open past x "
-                    f"{f['east_x']:.2f}: {cm(rt.SHELF['x'] - f['east_x'])} cm beyond it); no decked shelf seen"}
+           "shelf": f"twin: by the east wall at x {rt.OLD_SHELF['x']:.2f}; the map has no wall there (open past x "
+                    f"{f['east_x']:.2f}: {cm(rt.OLD_SHELF['x'] - f['east_x'])} cm beyond it); no decked shelf seen"}
     return out
 
 

@@ -203,6 +203,9 @@ class RoutePlanner:
 
     def __init__(self, cm: LiveCostmap, inflate: float = DRIVE_INFLATE):
         self.cm, self.inflate = cm, inflate
+        # nav-goto2: (clearance, extra cost per m) -- cells standable but under that clearance cost this much more (go_to's
+        # planned drive: the smart mode's envelope; a door narrower than it is taken only when there is no other way)
+        self.prefer: Optional[Tuple[float, float]] = None
 
     def field(self, occ: np.ndarray, start_xy, goal_xy) -> Optional[Field]:
         """The field rooted at the standable cell nearest the goal in the start's own connected area; None: the start
@@ -226,6 +229,8 @@ class RoutePlanner:
         k = int(np.argmin((ii - g[0]) ** 2 + (jj - g[1]) ** 2))
         root = (int(ii[k]), int(jj[k]))
         soft = soft_cost(clear, self.inflate)
+        if self.prefer is not None:
+            soft = soft + self.prefer[1] * (clear < self.prefer[0])
         D, pred, idx, nodes = grid_dijkstra(mine, soft, root, res)
         return Field(clear, mine, soft, D, pred, idx, nodes, root, (time.perf_counter() - t0) * 1e3)
 

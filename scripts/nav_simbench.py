@@ -196,6 +196,15 @@ def t_goto(rig, rng, log) -> List[Dict]:
                          "lang_label": r.label, "lang_ok": int(r.label == lab),
                          "baseline_ok": int(base is not None and place_words._label_of_place(base) == lab),
                          "seen": int(lab in g["found"] or any(o["label"] == lab for o in lms))}
+            if r.place is None and r.how == "unseen" and _seek_on():
+                # nav-goto2 ($ROPLAY_NAV_SEEK=1): the robot's own seek (seek.py: the landmark memory, then a short
+                # exploration with the landmark rig looking until it sees one), then the words again
+                sk = _seek(rig, lab, places, log)
+                lms = LandmarkStore(rig.map_id, rig.root).items
+                row.update(sought=sk.status, t_seek=_r(sk.t, 1), seek_how=sk.how)
+                r = place_words.resolve(phrase, places, lms, robot_xy=_map_xy(rig))
+                row.update(lang_how=r.how, lang_label=r.label, lang_ok=int(r.label == lab))
+                start = w.true
             if r.place is None:
                 row.update(status="unseen" if row["seen"] == 0 else "unresolved", success=0, why=r.ask or r.how)
                 rows.append(row)
@@ -223,6 +232,32 @@ def t_goto(rig, rng, log) -> List[Dict]:
         lrig.render.submit(lambda: None).result()
         lrig.render.shutdown()
     return rows
+
+
+def _seek_on() -> bool:
+    from roplay.runtime.navigation.seek import seek_on
+
+    return seek_on()
+
+
+def _seek(rig, lab: str, places, log):
+    """The robot's seek (seek.py) in the bench: its landmark rig looking as explore_go's (SPARSE), the area round the
+    base it knows (no house bounds: the robot has none)."""
+    from roplay.runtime.navigation.fake_vendor import BASE_Z
+    from roplay.runtime.navigation.landmarks import SPARSE
+    from roplay.runtime.navigation.landmarks_twin import rig_factory
+    from roplay.runtime.navigation.object_memory import ObjectMemory
+    from roplay.runtime.navigation.real_nav import gdk_scans
+    from roplay.runtime.navigation.seek import seek
+
+    d, w = rig.d, rig.w
+    lrig = rig_factory(1.5, rig.seed, ObjectMemory(rig.map_id, rig.root), mode=SPARSE)(rig.sim, w, d)
+    try:
+        return seek(d, lrig, lab, rig.map_id, rig.root, places, gdk_scans(d.v), w.profile(), BASE_Z, clock=w.clock,
+                    wait=w.wait, log=log)
+    finally:
+        lrig.render.submit(lambda: None).result()
+        lrig.render.shutdown()
 
 
 def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:

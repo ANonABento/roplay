@@ -16,6 +16,7 @@ import math
 from dataclasses import dataclass
 from typing import List, Optional, Sequence, Tuple
 
+from roplay.runtime.navigation.goto2 import room_speed
 from roplay.runtime.navigation.base_limits import Limits
 from roplay.runtime.navigation.places import Pose, wrap
 
@@ -150,7 +151,7 @@ class PathFollower:
         if self._turning or math.hypot(tx - x, ty - y) < CORNER_TOL / 2:
             return Cmd(0.0, _clip(K_TURN * err, self.lim.wz), False, "turn", err)
         left = self.straight_left(x, y)
-        v = min(self.lim.vx, self.lim.v_for_room(left), self.lim.v_for_room(room - ROOM_MARGIN)) * math.cos(err)
+        v = min(self.lim.vx, self.lim.v_for_room(left), room_speed(self.lim, room - ROOM_MARGIN)) * math.cos(err)
         if left > CORNER_TOL and room > ROOM_MARGIN:
             v = max(v, MIN_DRIVE)
         return Cmd(v, _clip(K_HEAD * err, self.lim.wz), False, "drive")
