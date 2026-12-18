@@ -121,7 +121,7 @@ REAL_NOISE_B_M = 0.0604
 # head where the real tracker found fewer of the truth's in-flight frames than the twin's (real / twin recall by
 # range: TRUTH_DROP_BY_RANGE = 1 - real / twin)
 TRUTH_LAT_PX = 1.7
-TRUTH_DROP_BY_RANGE = ((1.5, 0.13), (2.5, 0.21), (3.5, 0.13), (99.0, 0.34))  # (up to m, drop probability)
+TRUTH_DROP_BY_RANGE = ((1.5, 0.14), (2.5, 0.12), (3.5, 0.33), (99.0, 0.37))  # (up to m, drop probability)
 
 
 def truth_drop(range_m: float) -> float:

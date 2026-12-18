@@ -62,7 +62,7 @@ def test_the_truth_matched_model_is_opt_in_with_its_lateral_and_range_drops(monk
     assert SS.noise_model() == 2
     monkeypatch.setenv("ROPLAY_TWIN_REAL_NOISE", "1")
     assert SS.noise_model() == 1
-    assert SS.truth_drop(1.0) == 0.13 and SS.truth_drop(3.0) == 0.13 and SS.truth_drop(5.0) == 0.34
+    assert SS.truth_drop(1.0) == 0.14 and SS.truth_drop(3.0) == 0.33 and SS.truth_drop(5.0) == 0.37
     fake = SimpleNamespace(tracker=SimpleNamespace(T_cam_table=np.eye(4)), rig=sim_rig(),
                            noise_rng=np.random.default_rng(2), truth_noise=True)
     p = np.array([0.0, 0.0, 2.0])

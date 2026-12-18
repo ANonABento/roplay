@@ -296,6 +296,7 @@ def sim_run(run: str, real_noise: bool = True, seed: int = 0, model: int = 1) ->
         if o is not None and real_noise and model == 2 and rng.random() < SS.truth_drop(
                 float(np.linalg.norm(np.asarray(o.pos_table_m) - T_cam[:3, 3]))):
             o = None  # (the truth-matched model's range drop)
+            row["live"] = False
         if o is not None:
             q = np.asarray(o.pos_table_m, float)
             if real_noise:  # RenderedStereo._noisy, the same draw

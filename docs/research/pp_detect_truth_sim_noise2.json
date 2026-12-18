@@ -1,0 +1,172 @@
+{
+ "truth_visible_frames": 2310,
+ "live_sightings": 1938,
+ "recall": 0.772,
+ "precision": 0.92,
+ "precision_counting_balls_not_in_play": 0.92,
+ "live_on_ball_not_in_play": 0,
+ "live_false": 155,
+ "precision_sam_verified": 0.938,
+ "sam_checked_sightings": 1901,
+ "precision_sam_verified_at_0.4": 0.938,
+ "recall_all_balls_sam_samples": {
+  "balls": 0,
+  "recall": null
+ },
+ "err_3d": {
+  "n": 1783,
+  "p50_cm": 2.7,
+  "p90_cm": 14.9,
+  "depth_p50_cm": 2.6,
+  "depth_signed_p50_cm": 0.0,
+  "lateral_p50_cm": 0.4,
+  "px_p50": 2.3
+ },
+ "by_distance": {
+  "0-1.5": {
+   "n": 1212,
+   "recall": 0.844,
+   "err": {
+    "n": 1023,
+    "p50_cm": 1.3,
+    "p90_cm": 5.2,
+    "depth_p50_cm": 1.3,
+    "depth_signed_p50_cm": 0.1,
+    "lateral_p50_cm": 0.3,
+    "px_p50": 3.1
+   }
+  },
+  "1.5-2.5": {
+   "n": 699,
+   "recall": 0.764,
+   "err": {
+    "n": 534,
+    "p50_cm": 6.4,
+    "p90_cm": 17.2,
+    "depth_p50_cm": 6.3,
+    "depth_signed_p50_cm": 0.1,
+    "lateral_p50_cm": 0.4,
+    "px_p50": 1.8
+   }
+  },
+  "2.5-3.5": {
+   "n": 390,
+   "recall": 0.567,
+   "err": {
+    "n": 221,
+    "p50_cm": 14.3,
+    "p90_cm": 44.1,
+    "depth_p50_cm": 14.3,
+    "depth_signed_p50_cm": -4.8,
+    "lateral_p50_cm": 0.6,
+    "px_p50": 1.5
+   }
+  },
+  "3.5-9": {
+   "n": 9,
+   "recall": 0.556,
+   "err": {
+    "n": 5,
+    "p50_cm": 27.9,
+    "p90_cm": 51.8,
+    "depth_p50_cm": 27.8,
+    "depth_signed_p50_cm": -27.8,
+    "lateral_p50_cm": 0.6,
+    "px_p50": 1.4
+   }
+  }
+ },
+ "by_speed": {
+  "0-2": {
+   "n": 396,
+   "recall": 0.848,
+   "err": {
+    "n": 336,
+    "p50_cm": 1.5,
+    "p90_cm": 6.3,
+    "depth_p50_cm": 1.5,
+    "depth_signed_p50_cm": 0.1,
+    "lateral_p50_cm": 0.3,
+    "px_p50": 2.6
+   }
+  },
+  "2-5": {
+   "n": 1801,
+   "recall": 0.766,
+   "err": {
+    "n": 1380,
+    "p50_cm": 2.9,
+    "p90_cm": 14.4,
+    "depth_p50_cm": 2.9,
+    "depth_signed_p50_cm": 0.1,
+    "lateral_p50_cm": 0.4,
+    "px_p50": 2.2
+   }
+  },
+  "5-40": {
+   "n": 57,
+   "recall": 0.649,
+   "err": {
+    "n": 37,
+    "p50_cm": 19.8,
+    "p90_cm": 59.0,
+    "depth_p50_cm": 19.8,
+    "depth_signed_p50_cm": -0.9,
+    "lateral_p50_cm": 0.8,
+    "px_p50": 1.6
+   }
+  }
+ },
+ "by_background": {
+  "table": {
+   "n": 0,
+   "recall": null,
+   "err": null
+  },
+  "person": {
+   "n": 0,
+   "recall": null,
+   "err": null
+  },
+  "room": {
+   "n": 0,
+   "recall": null,
+   "err": null
+  }
+ },
+ "occluded_frames": 0,
+ "live_on_occluded": 0,
+ "on_table_z_cm": {
+  "n": 0,
+  "truth_p50": null,
+  "live_p50": null,
+  "ball_radius": 2.0
+ },
+ "noise_px": {
+  "n": 1783,
+  "disparity_sigma_px": 1.43,
+  "disparity_bias_px": 0.03,
+  "lateral_px_p50": 2.79,
+  "lateral_sigma_px_per_axis": 2.51
+ },
+ "flights": {
+  "n": 0,
+  "tracked": 0,
+  "found_p50": null,
+  "found_mean": null,
+  "first_live_after_p50": null,
+  "longest_gap_p50": null,
+  "list": []
+ },
+ "latency": {
+  "tracker_ms_mac_p50": 10.8,
+  "tracker_ms_mac_p90": 36.2
+ },
+ "min_conf": 0.0,
+ "runs": [
+  "20261217_050242_returns",
+  "20261217_050409_returns",
+  "20261217_050044_returns"
+ ],
+ "real_noise": 2
+}
