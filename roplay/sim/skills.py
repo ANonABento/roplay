@@ -38,6 +38,10 @@ CARRY_MIN_Z = 1.05  # m (map z) for the TCP: a carried item's bottom clears cups
 CARRY_SPOTS = ((CARRY_XY[0], CARRY_XY[1], 0.0), (0.30, 0.20, 0.0), (0.34, 0.12, 0.0), (0.28, 0.14, 0.05),
                (0.36, 0.20, 0.08))
 CARRY_TURNS = (0.0, 0.4, 0.8, -0.4, 1.2, -0.8, 1.6)
+# Straightening a leaned torso before a drive with the arms riding along (SimSkills._straighten_riding):
+RIDE_LEAN_MIN = 0.02  # rad: a torso this close to upright isn't leaned
+RIDE_SLACK = 0.002  # m an arm part may pass closer than it starts (or than ARM_GAP), the checks' own step size
+RIDE_STEPS = 8  # poses checked along the straightening
 RETREAT_FRACS = (0.5, 0.35, 0.2)  # of the way from the hand toward its shoulder (base x / y), for a retreat
 CARRY_TILT = 0.5  # rad the held item may tip on a planned (not straight-line) carry path (0.3: seed 1 found no path)
 # m the hand may sink below the carry height on a planned (joint-space) carry path, which starts there after a
@@ -352,7 +356,9 @@ class SimSkills:
         from roplay.motion.grab import lean_holding_hands
 
         r, h = self.r, self.held
-        lean_holding_hands(r, self.gp.iks, r._upright_torso(), sync_qpos=r.d.qpos)
+        upright = r._upright_torso()
+        if not self._straighten_riding(upright):
+            lean_holding_hands(r, self.gp.iks, upright, sync_qpos=r.d.qpos)
         ik = self.gp.iks[h.arm]
         ik.sync(r.d.qpos)
         ik.set_joints(dict(zip(ik.joints, r.commanded_positions(ik.joints), strict=True)))
@@ -379,6 +385,44 @@ class SimSkills:
         target = np.array([x + c * bx - s_ * by, y + s_ * bx + c * by, up[2]])
         e2 = move_tcp(r, ik, target, q, frame="world", sync_qpos=r.d.qpos, ignore=(h.item,), classes="transit")
         return max(e1, e2)
+
+    def _straighten_riding(self, upright: Dict[str, float]) -> bool:
+        """Straighten a leaned torso with the arms riding along (their joints held: the hands come back and up with
+        the chest, as a person straightens up holding something), when that sweep keeps every arm part clear: never
+        closer to anything than it starts (less RIDE_SLACK) nor nearer than ARM_GAP where it starts further. True if
+        it did (or there was no lean); False: nothing moved (the caller straightens with the hands kept still).
+
+        Why not hands still first: a pick that needed a lean (a stance planned short of the base's obstacle stop,
+        12-16) ends with the arm reaching far; straightening under a hand held still in the room stretches that arm
+        to its joint limits (demo-2 soda: joint 3 at its limit, the elbow straight, the hand 0.70 m out), from where
+        no carry path brings it in -- and a free hand the lean had brought down onto the table stays on it, so the
+        trip finds no room to fold it."""
+        from roplay.runtime.navigation.posture import joint_path_gap
+        from roplay.runtime.navigation.trip import ARM_GAP
+
+        r = self.r
+        names = [j for j in upright if j in self.P.joints]
+        now = dict(zip(names, r.commanded_positions(names), strict=True))
+        if max((abs(upright[j] - now[j]) for j in names), default=0.0) <= RIDE_LEAN_MIN:
+            return True
+        if not hasattr(r, "planning_state"):
+            return False
+        m, qpos = r.planning_state(r.base_pose())
+        held = (self.held.item,) if self.held else ()
+        g0 = joint_path_gap(m, qpos, now, now, steps=1, skip=held)[0]
+        need = min(ARM_GAP, g0) - RIDE_SLACK
+        for f in np.linspace(0.0, 1.0, RIDE_STEPS + 1)[1:]:
+            q = {j: now[j] + f * (upright[j] - now[j]) for j in names}
+            if joint_path_gap(m, qpos, q, q, steps=1, skip=held)[0] < need:
+                return False
+        if hasattr(r, "end_servo"):
+            r.end_servo()
+        from roplay.motion.grab import LEAN_VEL
+        from roplay.robot.speed_cap import current_cap
+
+        r.move_joints(names, [upright[j] for j in names], min(LEAN_VEL, current_cap(r)))
+        r._record("straighten", how="riding", from_gap=round(g0, 4))
+        return True
 
     def _carry_path(self, ik, arm: str, p_now: np.ndarray, q_now: np.ndarray, z_up: float, ignore=(),
                     spots=None, inside: bool = True, goal_xy=None):
@@ -1705,6 +1749,23 @@ class SimSkills:
             path, dist, ang = found
             servo_path(self.r, ik, path, dist, ang, speed=CARRY_SPEED, classes="transit")
             return 0.0
+        if self.held is None or self.held.arm != arm:
+            # an empty hand needn't keep its rotation: no line in from an arm a far reach left at its joint limits
+            # (12-16, demo-2 soda put on the tray from a lean: joints 3 and 7 at their limits) -> the drive's carry
+            # pose by a planned joint path, clear of everything as every planned arm move is (jointplan's own gap)
+            from roplay.motion.jointplan import plan_joint_path, stream_joint_path
+            from roplay.runtime.navigation.posture import carry_pose
+
+            now = dict(zip(ik.joints, self.r.commanded_positions(ik.joints), strict=True))
+            goal = {j: v for j, v in carry_pose(self.P).q.items() if j in ik.joints}
+            if len(goal) == len(ik.joints):
+                path = plan_joint_path({arm: ik}, now, goal, sync_qpos=self.r.d.qpos, profile=self.P,
+                                       ignore=tuple(ignore))
+                ik.set_joints(now)
+                if path is not None:
+                    self.r._record("retreat_how", how="carry_pose_planned")
+                    stream_joint_path(self.r, path, classes="transit")
+                    return 0.0
         x, y, yaw = self.r.base_pose()
         side = 1.0 if arm.startswith("l") else -1.0
         bx, by = CARRY_XY[0], side * CARRY_XY[1]

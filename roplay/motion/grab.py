@@ -1313,6 +1313,11 @@ def grab(robot: Robot, iks: Mapping[str, ArmIK], stance: Stance, option: GripOpt
     # staged check: the hand must be at the staging point before anything goes near the item. A
     # streamed reach can slide onto another arm shape and end far off (behind a table edge, low)
     # (an approach that ran on into the grasp: where its reach part ended, on the plan's pre-grasp joints)
+    # (the IK's model of the rest of the robot synced first: a joint-space lean -- "joints" -- moves the torso without
+    # it, and the hand read from the torso before the lean: a 0.42 rad lean onto the tray's rim measured 269 mm off a
+    # reach that had arrived 41 mm from staging, as planned; demo-2 tray slide from a lean, 12-17)
+    if sync is not None:
+        ik.sync(sync())
     ik.set_joints(dict(check.q[0]) if done_moves and check.q else last)
     off = float(np.linalg.norm(ik.fk(frame="world")[0] - staging))
     ik.set_joints(last)

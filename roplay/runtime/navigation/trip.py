@@ -326,10 +326,17 @@ def _leave_and_fold(r, rep: TripReport, q_from, fold_to, held_items, ready_q=Non
                 continue
             q0 = first[-1]
         need = None
+        # backing with the arms as they are must keep ARM_GAP -- or, for a hand that starts closer (a free hand a lean
+        # left resting on the table edge, 12-16), at least get no closer with every step back: backing away from what
+        # it touches is how it gets clear
+        prev = _gap(r, here, q0, q0, held_items, steps=1)
         for back in np.arange(0.0, room + 1e-9, BACK_STEP):
             spot = _ahead(here, -back)
-            if back > 0 and _gap(r, spot, q0, q0, held_items, steps=1) < ARM_GAP:
-                break  # backing this far with the arms like this hits something
+            if back > 0:
+                g = _gap(r, spot, q0, q0, held_items, steps=1)
+                if g < min(ARM_GAP, prev):
+                    break  # backing this far with the arms like this hits something (or comes closer to it)
+                prev = g
             if _gap(r, spot, q0, fold_to, held_items) >= ARM_GAP:
                 need = float(back)
                 break
