@@ -22,6 +22,7 @@ Rules, all from the vendor's own guarded navigation unless marked ours (`base_li
 from __future__ import annotations
 
 import math
+import os
 from dataclasses import dataclass
 from typing import Optional, Tuple
 
@@ -44,6 +45,8 @@ COAST_S = 0.5  # s: unseen this long, the track stops moving on its last speed a
 GATE0 = 0.5  # m: a seen person moves this little between two 10 Hz frames plus the head's detection scatter (twin:
 #              people_seen's spread on a still person is ~2-4 cm; a walk at WALK_MAX covers 0.15 m per frame)
 WALK_MAX = 1.5  # m/s: a brisk walk (Winter ch. 4: 1.3-1.5 m/s fast walking); the gate grows this fast while unseen
+APPROACH_ON = os.environ.get("ROPLAY_FOLLOW_APPROACH", "1") != "0"  # =0: the stop room without the person's approach
+#                                                                  and the ramped stop (before nav-follow2; A/B benches)
 VENDOR_RESUME = 0.2  # m further the person must be than at a vendor hold before follow drives again (ours, nav-follow2)
 MIN_DT = 0.05  # s: the speed update's shortest interval (a 20 Hz tick). A detection folded in ~1 ms after the last one
 #                (the enrolment frame read again on the first tick) made residual / 1 ms = a run-away speed (nav-follow2:
@@ -159,17 +162,27 @@ class FollowController:
         elif gap <= PED_STOP + ARRIVE_POS:  # at the gap, within the arrival bar: stop (no creeping at the set point)
             self.moving, self.resume_at = False, None
         want = 0.0
+        # the person's own speed toward the robot (nav-follow2, 12-17 gaze run: someone crossing in at ~1.2 m/s took the
+        # gap 1.68 -> 1.07 m in 0.3 s while the command ramped 0.25 -> 0.10 m/s; the robot was still closing at 1.06 m)
+        ux, uy = (dx / gap, dy / gap) if gap > 1e-6 else (1.0, 0.0)
+        approach = max(0.0, -(self.track.vx * ux + self.track.vy * uy)) if APPROACH_ON else 0.0
+        room = gap - PED_STOP - self.v * STOP_LAG_S - approach * (STOP_LAG_S + self.v / STOP_BRAKE)
         if self.moving:
             ff = max(0.0, self.track.vx * math.cos(pose[2]) + self.track.vy * math.sin(pose[2]))
             # the room to the stop is counted to where they were last SEEN (the track's prediction runs on a few frames
             # after a dead stop: beta 0.2), the base covering STOP_LAG_S more before it hears, braking at STOP_BRAKE (what
             # the base really does in velocity mode, not the 1.0 the vendor's stop controller is set to)
             raw = math.hypot(seen[0] - pose[0], seen[1] - pose[1]) if got and seen is not None else gap
-            room = min(gap, raw) - PED_STOP - self.v * STOP_LAG_S
+            room = min(gap, raw) - PED_STOP - self.v * STOP_LAG_S - approach * (STOP_LAG_S + self.v / STOP_BRAKE)
             want = min(self.lim.vx, K_GAP * (gap - PED_STOP) + ff,
                        math.sqrt(2 * min(STOP_BRAKE, self.lim.brake) * max(0.0, room)))
             want *= max(0.0, math.cos(bearing))
         self.state = FOLLOWING if self.moving else HOLDING
         self.desire = max(0.0, want)
         w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
+        if APPROACH_ON and room <= 0.0 and self.v > 0.0:
+            # no room left to the stand-off (they came in, or stopped dead close): a zero command now -- the base brakes
+            # at what it can (~0.55 m/s^2 measured), not the command's ramp on top of the lag
+            self.v = 0.0
+            return FollowCmd(0.0, w, head, self.state, None, gap)
         return FollowCmd(self._ramp(max(0.0, want), dt), w, head, self.state, None, gap)

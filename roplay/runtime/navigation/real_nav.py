@@ -58,7 +58,7 @@ from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation import drive_posture, smooth
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
-from roplay.runtime.navigation.follow import LOST, LOST_LINE, STOPPED, FollowController
+from roplay.runtime.navigation.follow import FOLLOWING, LOST, LOST_LINE, STOPPED, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, SMART_MODE, VendorNav
@@ -1213,6 +1213,10 @@ class RealNavDriver:
 
                 self.job_kind = "follow"
                 r = self._follow_planned(cancel) if replan.enabled() else self._follow_smart(cancel)
+                if r.status == HANDOVER:  # (blocked on the straight line: the planner's follow, same person, same clock)
+                    ev = list(r.events)
+                    r = self._follow_planned(cancel, handover=self.job_t0)
+                    r.events = ev + r.events
             r.events = list(self.events) + r.events
             return r
         finally:
@@ -1270,6 +1274,9 @@ class RealNavDriver:
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
         self.ticks.clear()
         tick, self._turn_pts = 0, None
+        blocked_since: Optional[float] = None
+        go_around = go_around_on() and self.guard is not None
+        detour: Optional[Tuple[float, float, Pose]] = None  # (odom heading, since, from where): stepping round
         try:
             while True:
                 woke = self._wait(cancel, TWIST_DT)
@@ -1294,6 +1301,22 @@ class RealNavDriver:
                 seen = self.person.update(t, p)
                 cmd = ctl.step(t, TWIST_DT, p, seen)
                 vx, w = cmd.v, cmd.w
+                if detour is not None:  # nav-follow2: stepping round what was in the way (follow_avoid)
+                    from roplay.runtime.navigation import follow_avoid
+
+                    if tick % WATCH_EVERY == 0:
+                        self._turn_pts = self.guard.turn_points()
+                        need = (ctl.gap or 0.0) - PED_STOP
+                        if (cmd.state != FOLLOWING or follow_avoid.line_clear(self._turn_pts, cmd.head_yaw, need)
+                                or now - detour[1] > DETOUR_MAX_S or math.dist(p[:2], detour[2][:2]) > DETOUR_MAX_M):
+                            self._note(f"follow: detour over after {now - detour[1]:.1f} s, "
+                                       f"{math.dist(p[:2], detour[2][:2]):.2f} m")
+                            detour = None
+                    if detour is not None:
+                        err = wrap(detour[0] - p[2])
+                        w = max(-self.lim.wz, min(self.lim.wz, K_TURN_DETOUR * err))
+                        vx = 0.0 if abs(err) > follow_avoid.TURN_FIRST else \
+                            min(self.lim.vx * math.cos(err), self.v_now + self.lim.accel * TWIST_DT)
                 hit = self.guard.check((1.0, 0.0), max(vx, 0.0), math.inf) if vx > 0 else None
                 why_held = None
                 if hit is not None:
@@ -1307,10 +1330,36 @@ class RealNavDriver:
                         vx = min(vx, self.lim.v_for_room(hit.distance - STOP_MARGIN))
                         if sm:
                             vx = min(vx, smooth.cap(self.guard.bare_gap()))
+                # nav-follow2 (12-17 run c): something in the way of the straight line to the person, who is out past
+                # the gap -- held, or crawling at the taper's floor -- for GO_AROUND_S: step round it (follow_avoid: the
+                # heading nearest theirs that clears it), or, when no heading does, the planner's follow takes over
+                stuck = hit is not None and (why_held in ("watch", "hold gap", "stall") or (
+                    sm and smooth.cap(self.guard.bare_gap()) <= smooth.MIN_V + 1e-6))
+                if not (stuck and detour is None and ctl.gap is not None and ctl.gap > PED_RESUME
+                        and cmd.state == FOLLOWING):
+                    blocked_since = None
+                elif blocked_since is None:
+                    blocked_since = now
+                elif go_around and now - blocked_since >= GO_AROUND_S:
+                    from roplay.runtime.navigation import follow_avoid
+
+                    ahead = hit.distance if hit.distance is not None else -1.0
+                    self._turn_pts = self.guard.turn_points()
+                    h = follow_avoid.detour(self._turn_pts, cmd.head_yaw)
+                    if h is None:
+                        link.zero()
+                        self._note(f"follow: blocked {now - blocked_since:.1f} s ({why_held or 'taper'}, {ahead:.2f} m "
+                                   "ahead), no heading clears it: the planner's follow")
+                        res.status, res.why, res.pose, res.t = HANDOVER, "blocked: going round", p, t
+                        return res
+                    detour, blocked_since = (wrap(p[2] + h), now, p), None
+                    self._note(f"follow: stepping round ({math.degrees(h):+.0f} deg, {ahead:.2f} m ahead)")
+                    vx, why_held = 0.0, "detour"
                 vx = self._cap(min(vx, self.lim.vx))
+                self.v_want = ctl.desire  # (nav-gaze reads the controller's wanted speed)
                 if not self._turn_ok(tick, vx, w):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
-                elif why_held is not None and abs(cmd.head_yaw) <= TURN_GUARD_MIN:
+                elif why_held is not None and detour is None and abs(cmd.head_yaw) <= TURN_GUARD_MIN:
                     # held short of something: no heading trims on the spot (drive_path's rule; 12-17 run c: held at a
                     # box 0.3-0.5 m ahead with trims of 0.15-0.19 rad/s, the smart mode slid the base 0.8 m sideways)
                     w = 0.0
@@ -1335,7 +1384,8 @@ class RealNavDriver:
         finally:
             link.close()
             res.events += [f"watchdog stalls {link.stalls}"]
-            self._end_remote()
+            if res.status != HANDOVER:  # (handing over: the same remote-control session goes on)
+                self._end_remote()
 
     def _halt(self, cancel: threading.Event, woke: bool, t_seen: float, link: "TwistLink", res: NavResult, t: float,
               where: Callable[[], Optional[Pose]], p_last: Optional[Pose], doing: str) -> Optional[str]:
@@ -1607,7 +1657,7 @@ class RealNavDriver:
         return cm
 
     def _replan_loop(self, cm, step, cancel: threading.Event, where: Callable[[], Optional[Pose]], doing: str,
-                     limit: float = math.inf) -> NavResult:
+                     limit: float = math.inf, t0: Optional[float] = None) -> NavResult:
         """The velocity loop around a replanning step (`step(t, pose, watch) -> cmd`, cmd as replan.DriveCmd /
         PlannedFollow's FollowCmd): every TWIST_DT the stop word / gate / health (`_halt`), the costmap fed from the
         LiDARs and the floor watch every WATCH_EVERY ticks, our forward watch capping or holding the twist (its
@@ -1615,7 +1665,8 @@ class RealNavDriver:
         replan.ARC_GUARD_W, the ceiling, the TwistLink watchdog. The core gets each tick's verdicts back (its ladder)."""
         from roplay.runtime.navigation.replan import ARC_GUARD_W, BACKUP_M, Watch
 
-        t0 = self.clock()
+        handover = t0 is not None  # (follow's go-around: the clock and the tick log of the follow go on)
+        t0 = self.clock() if t0 is None else t0
         p = where()
         res = NavResult("failed", "", p)
         link = TwistLink(self.v, self.clock, budget=self.budget, wait=self._wait, on_send=self.poses.note_cmd)
@@ -1624,7 +1675,8 @@ class RealNavDriver:
         watch, tick, tb_now = Watch(), 0, False
         self._turn_pts = None
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
-        self.ticks.clear()
+        if not handover:
+            self.ticks.clear()
         try:
             while True:
                 woke = self._wait(cancel, TWIST_DT)
@@ -1758,19 +1810,25 @@ class RealNavDriver:
         fol = getattr(core, "fol", None)
         return fol.straight_left(p[0], p[1]) if fol is not None else math.inf
 
-    def _follow_planned(self, cancel: threading.Event) -> NavResult:
+    def _follow_planned(self, cancel: threading.Event, handover: Optional[float] = None) -> NavResult:
         """Follow by the replanning core (replan.PlannedFollow, $ROPLAY_NAV_REPLAN=1): in follow's frame (odometry
-        with a base, else the map pose: then the static layer too)."""
+        with a base, else the map pose: then the static layer too). `handover`: the direct follow's clock origin when it
+        hands over, blocked (go-around: the person already enrolled, the same clock and tick log)."""
         from roplay.runtime.navigation.replan import PlannedFollow
 
-        self.job_t0 = self.clock()
+        self.job_t0 = self.clock() if handover is None else handover
         p = self._follow_pose()
-        if p is None or not self.person.start(0.0, p):
+        if handover is None and (p is None or not self.person.start(0.0, p)):
             self._end_remote()
             return NavResult("failed", "I can't see you to follow", p)
+        if p is None:
+            self._end_remote()
+            return NavResult("failed", "lost odometry while following", p)
         cm = self._costmap(p[:2], map_frame=self.base is None)
         ctl = PlannedFollow(cm, self.lim)
         ctl.start(self._enrolled_at(), self.person.where())
+        if handover is not None:  # (from _follow_smart: the person's track goes on, and the speed really sent)
+            ctl.v = self.v_now
 
         class _Step:
             core, events = ctl.core, ctl.events
@@ -1780,7 +1838,7 @@ class RealNavDriver:
 
             def set_v(s, v):
                 ctl.v = v
-        r = self._replan_loop(cm, _Step(), cancel, self._follow_pose, "following")
+        r = self._replan_loop(cm, _Step(), cancel, self._follow_pose, "following", t0=handover)
         if r.status == "stopped":
             ctl.stop(r.why)
         r.events.append(f"plan ms p90 {np.quantile(ctl.ms, 0.9):.1f} over {len(ctl.ms)} plans" if ctl.ms else "no plans")
@@ -2173,6 +2231,19 @@ class _DockBase:
 # sat within 0.6 m of the track -- the drive pitch's view cuts a person off at 1.2-2 m (head people in 56 % of frames at
 # 1.2-1.6 m, 33 % at 1.6-2 m); the longest such stretch was 4.3 s, standing 1.9 m out
 from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S as FOLLOW_LIDAR_ALONE_S  # noqa: E402
+GO_AROUND_ENV = "ROPLAY_FOLLOW_GO_AROUND"  # =0: the direct follow holds at what's in the way (before nav-follow2)
+DETOUR_MAX_S = 8.0  # s a step round may take before follow goes back to straight at the person
+DETOUR_MAX_M = 1.5  # m it may cover
+K_TURN_DETOUR = 2.0  # 1/s, turn rate per radian toward the detour heading (the turn ceiling caps it)
+GO_AROUND_S = 0.6  # s the direct follow may be held / crawl short of something on the line to the person before the
+#                    planner's follow takes over (12-17 run c: a box 0.4 m ahead, 10 s at 0-0.04 m/s, person lost)
+HANDOVER = "handover"  # _follow_smart's result status for that (follow() goes on with _follow_planned)
+
+
+def go_around_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(GO_AROUND_ENV, "1") != "0"
+
+
 LIDAR_ALONE_ENV = "ROPLAY_FOLLOW_LIDAR_ALONE_S"  # another value (0: the head alone, as before nav-follow2: A/B benches)
 
 

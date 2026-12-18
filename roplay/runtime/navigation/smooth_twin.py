@@ -171,6 +171,9 @@ def scenes() -> Dict[str, Scene]:
                                   walk=[(3.3, 0.2), (3.4, -1.6)], speed=0.5),
         "follow_box_front_planned": Scene("follow_planned", [Box(0.4 + 0.4 + 0.15, 0.10, 0.15, 0.15, 0.5)], None,
                                           secs=30, lead=2.0, walk=[(3.3, 0.2), (3.4, -1.6)], speed=0.5),
+        # 12-17 gaze run: the person, ahead, turns and crosses back in toward the robot at ~1.2 m/s
+        "follow_cross_in": Scene("follow", [], None, secs=16, lead=2.0, walk=[(2.8, 0.0), (1.2, -0.5), (-1.5, -1.4)],
+                                 speed=1.2),
         "follow_box_ahead": Scene("follow", [Box(1.3, 0.0, 0.15, 0.25, 0.5)], None, secs=30, lead=2.2,
                                   walk=[(2.2, 0.0), (2.2, 1.4), (0.9, 1.7), (-0.6, 1.2)], speed=0.5),
     }

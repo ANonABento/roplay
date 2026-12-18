@@ -172,3 +172,48 @@ def test_lidar_column_confirms_a_person_and_not_a_low_thing():
     assert tr.start(0.0, [(2.1, 0.0)], (1.5, 0.0))
     seen = [tr.update(0.1 * k, (0.0, 0.0, 0.0), [], [(2.1, 0.0, 60, 0.9)]).seen for k in range(1, 120)]
     assert all(seen[:55]) and not any(seen[65:])  # a low column: the 6 s limit as before
+
+
+def test_detour_steps_round_a_box_on_the_line_to_the_person_toward_their_side():
+    """12-17 run c: a 0.3 m box 0.4 m ahead of the bumper, a bit off-centre; the person 2 m out behind it."""
+    from roplay.runtime.navigation import follow_avoid
+
+    box = _box(0.95, -0.08, 0.15, 0.15)  # off to the right a little: round its left side is shorter
+    assert not follow_avoid.line_clear(box, 0.0, 0.8)
+    h = follow_avoid.detour(box, 0.0)
+    assert h is not None and 0.2 < h < 1.2  # left, not a U-turn
+    assert follow_avoid._free(box, h) >= follow_avoid.DETOUR_CLEAR
+    assert follow_avoid.detour(None, 0.3) == pytest.approx(0.3)  # nothing in the way: straight at them
+    wall = np.vstack([np.c_[np.full(200, 0.7), np.linspace(-3, 3, 200)]])
+    assert follow_avoid.detour(wall, 0.0) is None  # a wall: no heading clears it (the planner's follow then)
+
+
+def test_follow_steps_round_a_box_in_front_and_catches_up_in_the_twin():
+    """The robot's own follow loop (fake vendor, smart-mode hold modelled): before, it held / crawled at the box until
+    the person was lost (12-17 run c); now it steps round within a second and stands at the gap, no contact."""
+    from roplay.runtime.navigation import smooth_twin
+
+    m = smooth_twin.run("follow_box_front", 0)
+    assert m["contact"] == 0 and m["min_clear"] > 0.03, m
+    assert m["end_gap_person"] < 1.6 and m["searching"] == 0.0, m
+
+
+def test_follow_stops_at_once_when_the_person_comes_in_fast():
+    """12-17 gaze run: someone crossing back in at ~1.2 m/s; the command must not ramp down over the lag while the
+    robot still closes in (the 1.15 m robot-caused bar)."""
+    ctl = FollowController()
+    ctl.start(0.0, (2.0, 0.0))
+    pose, t = (0.0, 0.0, 0.0), 0.0
+    for k in range(30):  # following one walking away: up to speed
+        t += 0.05
+        ctl.step(t, 0.05, pose, (2.0 + 0.3 * t, 0.0))
+        ctl.v = min(ctl.v, 0.3)
+    assert ctl.v > 0.2
+    x = 2.0 + 0.3 * t
+    out = []
+    for k in range(20):  # they turn and come straight back at 1.2 m/s
+        t += 0.05
+        x -= 0.06
+        cmd = ctl.step(t, 0.05, pose, (x, 0.0))
+        out.append((round(x, 2), cmd.v))
+    assert all(v == 0.0 for x_, v in out if x_ < 1.5), out
