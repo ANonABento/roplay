@@ -2608,6 +2608,12 @@ class RealNavDriver:
                     return t, target, goal
                 if t.status != "done":
                     ho = None  # (our checked turn was held: the vendor would turn there unchecked -- our planner instead)
+                    r = NavResult("blocked", f"pre-turn {t.status}: {t.why}", self.poses.pose(), events=[])
+        elif math.dist(p[:2], target[:2]) <= goto3.HANDOVER_SKIP or ho is None and r is None:
+            # (near already, or no clear straight way in seen from here: today's drive -- normal_navi to the stand-off)
+            r = self._goto_leg(target, cancel)
+            r.events = events + r.events
+            return r, target, goal
         if ho is not None:
             self._note(f"goto3: normal_navi to the handover ({ho[0]:.2f}, {ho[1]:.2f}), "
                        f"{math.dist(ho[:2], target[:2]):.2f} m out")
@@ -2629,7 +2635,7 @@ class RealNavDriver:
         try:
             r2 = None
             q = self.poses.pose()
-            if blocker is None and q is not None and math.dist(q[:2], end[:2]) <= goto3.STRAIGHT_MAX:
+            if r is not None and r.status == "done" and q is not None and math.dist(q[:2], end[:2]) <= goto3.STRAIGHT_MAX:
                 # the way in is straight (the handover faces it): our own straight leg first, the watch and the taper
                 # on it, the squeeze for a narrow spot; held / blocked -> round it below
                 self._note(f"goto3: our straight leg to ({end[0]:.2f}, {end[1]:.2f}) ({why})")
@@ -2650,8 +2656,9 @@ class RealNavDriver:
                 events += r2.events
         finally:
             self.tight_now = False
-        if r2.status == "blocked" and (q := self.poses.pose()) is not None and \
-                math.dist(q[:2], end[:2]) <= goto2.LEAD_REACH and abs(wrap(q[2] - end[2])) <= goto2.LEAD_YAW:
+        if r2.status == "blocked" and (q := self.poses.pose()) is not None and (
+                math.dist(q[:2], end[:2]) <= goto2.LEAD_REACH and abs(wrap(q[2] - end[2])) <= goto2.LEAD_YAW
+                or goto2.held_by_the_place(q, goal, place, r2.blocker)):  # (held by the place's own face: approach on)
             self._note(f"goto3: held {math.dist(q[:2], end[:2]):.2f} m short: the final approach from here")
             events.append(self.events[-1])
             return NavResult("done", "near enough for the final approach", q, events=events), q, goal
