@@ -122,6 +122,39 @@ def _seg_metrics(seg, events: Sequence[str] = ()) -> Dict:
             "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3)}
 
 
+def _gaze_mark(rig) -> Optional[Dict]:
+    """nav-lowbox: the gaze scheduler's counters now (None: no gaze in this bench / not started yet)."""
+    g = getattr(rig, "gaze", None)
+    s = getattr(g, "sched", None) if g is not None else None
+    if s is None:
+        return {"ticks": 0, "floor_ticks": 0, "floor_looks": 0, "stale_ticks": 0} if g is not None else None
+    st = s.stats
+    return {"ticks": st.ticks, "floor_ticks": st.floor_ticks, "floor_looks": st.floor_looks, "stale_ticks": st.stale_ticks}
+
+
+def _gaze_cols(rig, mark: Optional[Dict], ticks: Sequence[Dict] = ()) -> Dict:
+    """The gaze's cost over one task: head_down (share of the gaze's ticks in a floor look: the 12-17 complaint),
+    floor looks, the start gate (nav_card: the longest / total start held still for a look), sweep waits
+    (nav-lowbox's seen-sweep check: ticks a turn / arc waited for its glance)."""
+    out: Dict = {}
+    now = _gaze_mark(rig)
+    if mark is not None and now is not None:
+        n = now["ticks"] - mark["ticks"]
+        out.update(gaze_ticks=n, head_down=_r((now["floor_ticks"] - mark["floor_ticks"]) / n if n else None),
+                   floor_looks=now["floor_looks"] - mark["floor_looks"], stale_ticks=now["stale_ticks"] - mark["stale_ticks"])
+    if ticks:
+        try:
+            from roplay.runtime.navigation import nav_card
+
+            tm = nav_card.tick_metrics(list(ticks))
+            out.update(gaze_start_max_s=tm.get("gaze_start_max_s"), gaze_start_total_s=tm.get("gaze_start_total_s"),
+                       gaze_creep_ticks=tm.get("gaze_creep_ticks"))
+        except Exception:  # noqa: BLE001
+            pass
+        out["sweep_wait_ticks"] = sum(1 for tk in ticks if tk.get("held") == "sweep" or "sweep" in (tk.get("throttle") or ()))
+    return out
+
+
 def _r(v, n=3):
     return None if v is None or not math.isfinite(v) else round(float(v), n)
 
@@ -220,6 +253,7 @@ def t_goto(rig, rng, log) -> List[Dict]:
             L = shortest_path_m(sc.house, start, st.stand)
             rig.mon.target = lab
             rig.mon.segment()
+            gm = _gaze_mark(rig)
             nr = d.go_to(tuple(r.place.pose), threading.Event(), place=r.place)
             seg = rig.mon.segment()
             rig.mon.target = None
@@ -231,7 +265,8 @@ def t_goto(rig, rng, log) -> List[Dict]:
             row.update(status=nr.status, why=nr.why[:200], success=int(ok), truth=truth,
                        shortest_m=_r(L, 2), spl=round(ok * L / max(seg.path_m, L), 3) if math.isfinite(L) else 0.0,
                        path_ratio=_r(seg.path_m / L if math.isfinite(L) and L > 0.1 else None, 2),
-                       pick_ready=int(bool(truth.get("pick_ready"))), events=list(nr.events)[-10:], **m)
+                       pick_ready=int(bool(truth.get("pick_ready"))), events=list(nr.events)[-10:], **m,
+                       **_gaze_cols(rig, gm))
             rows.append(row)
             log(f"[goto] {lab}: {nr.status} ok={ok} face={truth.get('face_m')} sq={truth.get('square_deg')} "
                 f"contacts={seg.contacts} t={seg.t} ({nr.why[:100]})")
@@ -467,6 +502,7 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
         cancel.set()
     tt = threading.Thread(target=timer, daemon=True)
     tt.start()
+    gm = _gaze_mark(rig)
     r = d.follow(cancel)
     cancel.set()
     tt.join(2.0)
@@ -506,7 +542,8 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
              "direct_deg": _r(math.degrees(float(np.mean(bearings))) if bearings else None, 1),
              "direct_p90_deg": _r(math.degrees(float(np.quantile(bearings, 0.9))) if bearings else None, 1),
              "end_gap": _r(end_gap, 2), "walked_m": round(wk.path_m, 2),
-             "path_ratio": _r(seg.path_m / walked if wk.path_m > 0.5 else None, 2), "events": _ev(r.events), **m}]
+             "path_ratio": _r(seg.path_m / walked if wk.path_m > 0.5 else None, 2), "events": _ev(r.events), **m,
+             **_gaze_cols(rig, gm, ticks)}]
 
 
 def t_doorway(rig, rng, log, variant: str = "default") -> List[Dict]:
@@ -594,6 +631,7 @@ def t_giveway(rig, rng, log) -> List[Dict]:
                 held["near_moving"] += v > 0.12
     ts = threading.Thread(target=sample, daemon=True)
     ts.start()
+    gm = _gaze_mark(rig)
     r = d.drive_path([rig.to_map((hx, hy)), rig.to_map(end)], threading.Event())
     stop.set()
     seg = rig.mon.segment()
@@ -604,7 +642,7 @@ def t_giveway(rig, rng, log) -> List[Dict]:
     return [{"task": "giveway", "status": r.status, "why": r.why[:160], "success": int(ok), "line_m": L,
              "person_speed": round(spec.speed, 2),
              "yield_share": _r(1 - held["near_moving"] / held["near"] if held["near"] else None, 2),
-             "events": _ev(r.events), **m}]
+             "events": _ev(r.events), **m, **_gaze_cols(rig, gm, list(d.ticks))}]
 
 
 # --- the clearance sweep's scenes -----------------------------------------------------------------------------------------
@@ -741,7 +779,7 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
     if old_alarm is not None:
         signal.alarm(int(JOB_WALL_S))
     base = {"task": task, "source": src, "seed": seed, "variant": job.get("variant", "default"),
-            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake")}}
+            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake", "gaze")}}
     if job.get("margin_label") is not None or job.get("margin") is not None:
         base["margin"] = job.get("margin_label") or job["margin"]
     try:
@@ -860,11 +898,13 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
                        ("lang_ok", "mean"), ("baseline_ok", "mean"), ("passed", "mean"), ("direct_deg", "mean"),
                        ("following", "mean"), ("following_open", "mean"), ("giving_way", "mean"),
                        ("cmd_desire_open", "mean"), ("end_gap", "mean"), ("yield_share", "mean"), ("seen", "mean"),
-                       ("pick_ready", "mean"), ("found_station", "mean")):
+                       ("pick_ready", "mean"), ("found_station", "mean"), ("head_down", "mean"),
+                       ("floor_looks", "mean"), ("gaze_start_max_s", "max"), ("gaze_start_total_s", "mean"),
+                       ("sweep_wait_ticks", "mean"), ("stale_ticks", "mean")):
             v = [r[k] for r in ran if r.get(k) is not None]
             if not v:
                 continue
-            f = {"mean": np.mean, "median": np.median, "min": np.min, "sum": np.sum}[agg]
+            f = {"mean": np.mean, "median": np.median, "min": np.min, "sum": np.sum, "max": np.max}[agg]
             s[k] = round(float(f(v)), 3)
         st: Dict[str, int] = {}
         for r in rs:
