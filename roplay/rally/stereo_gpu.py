@@ -153,7 +153,7 @@ class GpuColour:
         # high priority: the GPU is shared with voice / Edge-LLM (their kernels yield to ours between blocks)
         self.stream = torch.cuda.Stream(self.device, priority=priority) if cuda else None
         self.done = torch.cuda.Event(blocking=True) if cuda else None  # synchronize() sleeps, doesn't spin
-        self.host = torch.empty(max_points + 1, dtype=torch.int32, pin_memory=cuda)
+        self.host = torch.empty(max_points + 2, dtype=torch.int32, pin_memory=cuda)  # header (1, d2: 2) + the codes
         self._static = hasattr(torch, "nonzero_static")
         self.fused = False
         self._code = _code_torch
