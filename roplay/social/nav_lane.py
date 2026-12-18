@@ -29,7 +29,7 @@ import os
 import time
 from typing import Dict, Optional
 
-from roplay.runtime.navigation import drive_posture, follow_head, nav_link
+from roplay.runtime.navigation import drive_posture, follow_head, nav_gaze, nav_link
 from roplay.runtime.navigation.base_limits import Limits
 from roplay.runtime.navigation.nav_tools import NavTools, TwinDriver, nav_specs, specs_for  # noqa: F401
 from roplay.runtime.navigation.places import PlaceMap
@@ -112,6 +112,17 @@ def robot_driver(session, cfg: Dict):
     except Exception as e:  # noqa: BLE001 -- the console draws no grid, the places still work
         grid = {"map_id": map_id, "error": f"{type(e).__name__}: {e}"}
     return d, real_nav.robot_places(map_id), grid
+
+
+def robot_gaze(driver, robot, say_log=print):
+    """nav_gaze on a RealG2 (ROPLAY_NAV_GAZE=1): the head's yaw + pitch through the vendor head servo stream, the
+    RealG2's gate / contact guard every tick (never its arm guard: head only). None: off."""
+    def send(yaw: float, roll: float, pitch: float, dt: float):
+        return robot.robot.move_head_joint_servo([yaw, roll, pitch], dt)
+
+    def read():
+        return [float(x) for x in robot.joint_positions(list(nav_gaze.HEAD_JOINTS))]
+    return nav_gaze.attach(driver, send, read, robot.gate, getattr(robot, "guard", None), say_log=say_log)
 
 
 def fake_robot_driver(cfg: Dict, venue):
@@ -234,7 +245,11 @@ def attach(session, cfg: Dict, driver=None, places: Optional[PlaceMap] = None, f
     if getattr(driver, "kind", "") == "robot" and session.real:  # arms and wheels take turns (RealG2._need_motion)
         session.robot.base_busy = tools.job
         drive_posture.wire_lane(driver, tools, session.robot)  # (with a posture: its move alone passes the guard)
-        if follow_head.attach(driver, session.robot, tools, say_log=lambda s: log.info("[voice] base    %s", s)):
+        if nav_gaze.enabled():  # nav-gaze: the head looks up / at the person / into turns, glances at the floor
+            if robot_gaze(driver, session.robot, say_log=lambda s: log.info("[voice] base    %s", s)) is not None:
+                log.info("[voice] social  nav: the head is scheduled while driving (%s=1: person / floor / turns, "
+                         "the maker's head speed, the speed follows the floor's freshness)", nav_gaze.FLAG_ENV)
+        elif follow_head.attach(driver, session.robot, tools, say_log=lambda s: log.info("[voice] base    %s", s)):
             log.info("[voice] social  nav: follow turns the head (%s=1: head yaw only, at the maker's head speed "
                      "under the joint cap)", follow_head.FLAG_ENV)
     session.out["nav"]["find"] = finder is not None

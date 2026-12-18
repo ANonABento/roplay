@@ -69,10 +69,9 @@ def test_tracker_source_stamps_the_enrolment_when_the_person_was_really_seen(mon
     from roplay.runtime.navigation import real_nav
 
     clock = {"t": 100.0}
-    monkeypatch.setattr(real_nav.time, "monotonic", lambda: clock["t"])
-    monkeypatch.setattr(real_nav.time, "sleep", lambda s: clock.__setitem__("t", clock["t"] + s))
     looks = iter([[], [], [], [(1.5, 0.0)]])  # nobody in the first three looks (12-17: the first frame was empty)
-    src = real_nav.TrackerSource(lambda pose: (next(looks), []))
+    src = real_nav.TrackerSource(lambda pose: (next(looks), []), clock=lambda: clock["t"],
+                                 sleep=lambda s: clock.__setitem__("t", clock["t"] + s))
     assert src.start(0.0, (0.0, 0.0, 0.0))
     assert src.last_seen() == pytest.approx(0.3, abs=1e-6)  # (before: 0.0 -- "unseen 0.3 s" on the first tick)
 

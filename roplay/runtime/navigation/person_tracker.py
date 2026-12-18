@@ -40,8 +40,11 @@ LIDAR_MIN_WIDE = 0.06  # m: thinner is a pole
 LIDAR_MATCH = 0.45  # m: a torso clump this close to the head's detection is the same person
 LIDAR_RANGE = 5.0  # m: the vendor lidar person detector's +-5 m (vendor_assets_thor_1212 §9; twin_drive.SEE_RANGE)
 ROBOT_KEEP_OUT = 0.45  # m around base_link: the robot itself (table_eyes.ROBOT_KEEP_OUT)
-LIDAR_ALONE_S = 2.0  # s after the head last saw them that a LiDAR torso clump alone (in the gate) still counts as them:
-#                      nav_gaze's floor look (to the floor and back ~1.5 s) hides their top from the head; 0 = off
+LIDAR_ALONE_S = 6.0  # s after the head last saw them that a LiDAR torso clump alone (in the gate) still counts as them;
+#                      0 = off. The one setting for follow (real_nav.TrackerSource) and nav_gaze's floor looks (to the
+#                      floor and back ~1.5 s). 6 s (nav-follow2): 12-17 robot 1 replay -- at the drive pitch the head
+#                      missed a standing person for up to 4.3 s at 1.2-2 m while the torso clump stayed on them;
+#                      replayed, searching 31.7 % -> 0 %, the head's re-sightings within 0.24 m of the LiDAR track
 
 
 def lidar_people(points_base: np.ndarray, base_z: float, robot_pose: Pose) -> List[Tuple[float, float, int]]:
