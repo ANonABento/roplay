@@ -88,11 +88,17 @@ def seek(driver, rig, label: str, map_id: str, root, places, scans: Callable, pr
                 pass
     th = threading.Thread(target=watcher, daemon=True)
     th.start()
+    tight0 = getattr(driver, "tight_now", None)
+    if tight0 is not None:
+        driver.tight_now = True  # (the squeeze on while exploring: the doors to the other rooms are narrower than the
+        #                          smart mode's envelope -- without it the exploration never left the room it began in)
     try:
         res = ex.run(stop)
     finally:
         stop.set()
         th.join(CHECK_S + 1.0)
+        if tight0 is not None:
+            driver.tight_now = tight0
     try:
         rig.wait_idle()
     except Exception:  # noqa: BLE001

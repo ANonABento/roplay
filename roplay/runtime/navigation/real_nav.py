@@ -727,6 +727,9 @@ class RealNavDriver:
         self.job_t0 = 0.0  # the follow loop's t origin (the person track's clock) on self.clock
         self.path_now: Optional[Sequence[Tuple[float, float]]] = None  # drive_path's map-frame path while it drives
         self.gaze = None
+        # nav-goto2: the squeeze on for the drive running now (go_to's way round a block, the seek's exploration under
+        # their flags: the rooms' doors are narrower than the smart mode's envelope), whatever ROPLAY_NAV_TIGHT says
+        self.tight_now = False
         if start:
             self.poses.start()
 
@@ -1730,7 +1733,7 @@ class RealNavDriver:
         held_since: Optional[float] = None
         held_at: Pose = p or (0.0, 0.0, 0.0)
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
-        sq = smooth.Squeeze(smooth.tight_on() and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1): off -> exactly as before
+        sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1) / goto2
         vy = 0.0
         self.ticks.clear()
         tick = 0
@@ -1902,7 +1905,7 @@ class RealNavDriver:
         env_on = bool(getattr(step, "env_cap", False))
         self._turn_pts = None
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
-        sq = smooth.Squeeze(smooth.tight_on() and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1): off -> exactly as before
+        sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1) / goto2
         if not handover:
             self.ticks.clear()
         try:
@@ -2238,7 +2241,11 @@ class RealNavDriver:
             lead = goto2.lead_in(goal, place, target)
             self._note(f"goto2: blocked ({r.why[:80]}): going round to ({lead[0]:.2f}, {lead[1]:.2f})")
             events.append(self.events[-1])
-            r = self.go_around(lead, cancel, blocker=r.blocker, prefer=goto2.PREFER)
+            self.tight_now = True
+            try:
+                r = self.go_around(lead, cancel, blocker=r.blocker, prefer=goto2.PREFER)
+            finally:
+                self.tight_now = False
             events += r.events
             target = lead
         if g2 and r.status == "blocked" and (q := self.poses.pose()) is not None and \
@@ -2313,7 +2320,11 @@ class RealNavDriver:
         drive in the smart velocity mode (goto2.py: the replanning core, the speed limited by clearance, round blockers)."""
         mode = goto2.goto2_mode()
         if mode == "planned":
-            return self.go_around(target, cancel, prefer=goto2.PREFER)
+            self.tight_now = True
+            try:
+                return self.go_around(target, cancel, prefer=goto2.PREFER)
+            finally:
+                self.tight_now = False
         if mode == "1" and self.guard is not None:  # (the arc watch while normal_navi drives)
             w = self.guard.watch
             w.distance_fn = goto2.arc_fn(self._curvature)
