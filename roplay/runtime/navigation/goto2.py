@@ -18,9 +18,9 @@ the replanning loop), and the watch's stop band gets the latency term (watch.sto
 latency: at 0.7 m/s the 0.105 m the base covers before it brakes was missing). Strictly slower / earlier: never faster.
 
 **2. Round blockers, and the arc watch** (`ROPLAY_NAV_GOTO2=1`, off by default: it changes what the robot does).
-- normal_navi still drives (the vendor's planner, its 0.7 m/s), but our watch sweeps the footprint along the ARC the
-  base is measured to drive (`arc_distance`: its curvature from the last ARC_WINDOW_S of map poses) instead of the
-  straight strip: the 12-18 contacts came after cancels for furniture the vendor's route was curving past.
+- normal_navi still drives (the vendor's planner, its 0.7 m/s). With ROPLAY_NAV_ARC=1 too, our watch sweeps the
+  footprint along the ARC the base is measured to drive (`arc_distance`: its curvature from the last ARC_WINDOW_S of
+  map poses) instead of the straight strip (tried for the contacts after cancels; the bench showed no gain: §8).
 - When it ends `blocked` (our LiDAR watch, a low box in the floor watch, the vendor's collision wait) go_to backs off
   ROUND_BACK_M if the blocker is just ahead (room to turn; the thing back in the head camera's view), then goes ROUND
   it by the replanning core (real_nav.go_around: replan.ReplanCore over costmap.LiveCostmap -- the LiDARs, the floor
@@ -65,6 +65,12 @@ def goto2_mode(env=None) -> str:
     our planner in the velocity mode)."""
     v = (os.environ if env is None else env).get(GOTO2_ENV, "").strip().lower()
     return v if v in ("1", "planned") else ""
+
+
+def arc_on(env=None) -> bool:
+    """ROPLAY_NAV_ARC=1: the arc watch under GOTO2=1 (off: the 12-18 bench showed no fewer contacts with it -- the
+    cancel-roll contacts were low boxes the floor watch saw only 0.44-0.62 m ahead, on the arc or not)."""
+    return (os.environ if env is None else env).get("ROPLAY_NAV_ARC", "") == "1"
 
 
 def goto2_on(env=None) -> bool:

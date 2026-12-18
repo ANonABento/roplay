@@ -2333,7 +2333,7 @@ class RealNavDriver:
                 return self.go_around(target, cancel, prefer=goto2.PREFER)
             finally:
                 self.tight_now = False
-        if mode == "1" and self.guard is not None:  # (the arc watch while normal_navi drives)
+        if mode == "1" and self.guard is not None and goto2.arc_on():  # (the arc watch while normal_navi drives)
             w = self.guard.watch
             w.distance_fn = goto2.arc_fn(self._curvature)
             try:
