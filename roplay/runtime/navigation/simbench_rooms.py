@@ -958,7 +958,7 @@ def _code_hash() -> str:
     import hashlib
 
     h = hashlib.sha1()
-    for f in (Path(__file__), Path(__file__).with_name("house_twin.py")):
+    for f in (Path(__file__), Path(__file__).with_name("house_twin.py"), Path(__file__).with_name("simbench_room1.py")):
         h.update(f.read_bytes())
     return h.hexdigest()[:10]
 

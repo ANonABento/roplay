@@ -1,0 +1,955 @@
+{
+ "mode": "full",
+ "wall_s": 49.6,
+ "rows": [
+  {
+   "task": "look",
+   "source": "room1real",
+   "seed": 0,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:0",
+   "status": "done",
+   "why": "",
+   "success": 1,
+   "found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "places": [
+    "conveyor belt",
+    "conveyor belt far side",
+    "conveyor belt left end",
+    "conveyor belt right end",
+    "shelf",
+    "shelf far side",
+    "shelf left end",
+    "shelf right end",
+    "table",
+    "table far side",
+    "table left end",
+    "table right end"
+   ],
+   "suggestions": [
+    [
+     "table",
+     1.03,
+     -0.2
+    ],
+    [
+     "conveyor belt",
+     -2.35,
+     -0.38
+    ],
+    [
+     "shelf",
+     -1.42,
+     -1.6
+    ]
+   ],
+   "t": 41.5,
+   "path_m": 0.0,
+   "min_clear": 0.19,
+   "min_clear_obst": 0.19,
+   "min_clear_low": null,
+   "min_person_gap": 2.824,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 0.0,
+   "landmarks": [
+    [
+     "table",
+     "table",
+     6,
+     0
+    ],
+    [
+     "conveyor belt",
+     "conveyor belt",
+     4,
+     0
+    ],
+    [
+     "shelf",
+     "shelf",
+     5,
+     0
+    ]
+   ],
+   "wall_s": 44.9
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 0,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:0",
+   "station": "table",
+   "said": "go to the desk",
+   "lang_how": "synonym",
+   "lang_label": "table",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 0.7 cm / 0.0 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.464,
+    "front_gap_m": 0.064,
+    "side_off_m": 0.006,
+    "off_middle_m": 0.0,
+    "square_deg": 0.5,
+    "clearance_m": 0.061,
+    "pick_ready": true
+   },
+   "shortest_m": 0.32,
+   "spl": 0.694,
+   "path_ratio": 1.44,
+   "pick_ready": 1,
+   "events": [
+    "normal_navi -> (0.015, -0.200, 0.0 deg)",
+    "done: arrived 1.3 cm / 1.0 deg off, top speed 0.29 m/s, 8.6 s",
+    "aim: face 0.682 m ahead, -0.5 deg (21 bins); the goal moved 2.2 cm / 0.5 deg onto it"
+   ],
+   "t": 13.66,
+   "path_m": 0.46,
+   "min_clear": 0.061,
+   "min_clear_obst": 0.543,
+   "min_clear_low": null,
+   "min_person_gap": 2.778,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 16.0,
+   "wall_s": 44.9
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 0,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:0",
+   "station": "conveyor belt",
+   "said": "could you go to the conveyor please",
+   "lang_how": "name",
+   "lang_label": "conveyor belt",
+   "lang_ok": 1,
+   "baseline_ok": 1,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 0.5 cm / 0.1 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.475,
+    "front_gap_m": 0.075,
+    "side_off_m": 0.006,
+    "off_middle_m": 0.0,
+    "square_deg": 0.4,
+    "clearance_m": 0.073,
+    "pick_ready": true
+   },
+   "shortest_m": 1.89,
+   "spl": 1.0,
+   "path_ratio": 0.99,
+   "pick_ready": 1,
+   "events": [
+    "depart: 0.46 m from the nearest thing: backing 0.25 m out before the drive",
+    "normal_navi -> (-1.315, -0.375, 180.0 deg)",
+    "done: arrived 1.0 cm / 0.7 deg off, top speed 0.71 m/s, 6.9 s",
+    "aim: face 0.742 m ahead, 1.1 deg (24 bins); the goal moved 4.0 cm / 0.4 deg onto it"
+   ],
+   "t": 16.88,
+   "path_m": 1.86,
+   "min_clear": 0.061,
+   "min_clear_obst": 0.061,
+   "min_clear_low": null,
+   "min_person_gap": 2.778,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 5.362,
+   "wall_s": 44.9
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 0,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:0",
+   "station": "shelf",
+   "said": "drive over to the wire rack",
+   "lang_how": "synonym",
+   "lang_label": "shelf",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "blocked",
+   "why": "something stayed in the way (0.46 m ahead, 5 s)",
+   "success": 0,
+   "truth": {
+    "face_m": 0.323,
+    "front_gap_m": -0.077,
+    "side_off_m": 1.325,
+    "off_middle_m": 0.825,
+    "square_deg": 65.4,
+    "clearance_m": 0.126,
+    "pick_ready": false
+   },
+   "shortest_m": 0.59,
+   "spl": 0.0,
+   "path_ratio": 2.84,
+   "pick_ready": 0,
+   "events": [
+    "depart: 0.44 m from the nearest thing: backing 0.25 m out before the drive",
+    "normal_navi -> (-0.215, -1.600, 180.0 deg)",
+    "blocked: our LiDAR watch: something 0.46 m ahead (rolled 26.8 cm)"
+   ],
+   "t": 16.06,
+   "path_m": 1.68,
+   "min_clear": 0.073,
+   "min_clear_obst": 0.073,
+   "min_clear_low": null,
+   "min_person_gap": 3.74,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 1.189,
+   "wall_s": 44.9
+  },
+  {
+   "task": "follow",
+   "source": "room1real",
+   "seed": 0,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:0",
+   "status": "skipped",
+   "why": "no open line from home",
+   "success": null,
+   "wall_s": 0.5
+  },
+  {
+   "task": "giveway",
+   "source": "room1real",
+   "seed": 0,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:0",
+   "status": "skipped",
+   "why": "no open line",
+   "success": null,
+   "wall_s": 0.4
+  },
+  {
+   "task": "follow",
+   "source": "room1real",
+   "seed": 1,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:1",
+   "status": "skipped",
+   "why": "no open line from home",
+   "success": null,
+   "wall_s": 0.3
+  },
+  {
+   "task": "giveway",
+   "source": "room1real",
+   "seed": 1,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:1",
+   "status": "skipped",
+   "why": "no open line",
+   "success": null,
+   "wall_s": 0.4
+  },
+  {
+   "task": "look",
+   "source": "room1real",
+   "seed": 1,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:1",
+   "status": "done",
+   "why": "",
+   "success": 1,
+   "found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "places": [
+    "conveyor belt",
+    "conveyor belt far side",
+    "conveyor belt left end",
+    "conveyor belt right end",
+    "shelf",
+    "shelf far side",
+    "shelf left end",
+    "shelf right end",
+    "table",
+    "table far side",
+    "table left end",
+    "table right end"
+   ],
+   "suggestions": [
+    [
+     "table",
+     1.03,
+     -0.2
+    ],
+    [
+     "shelf",
+     -0.73,
+     0.95
+    ],
+    [
+     "conveyor belt",
+     -2.35,
+     -0.35
+    ]
+   ],
+   "t": 41.7,
+   "path_m": 0.0,
+   "min_clear": 0.19,
+   "min_clear_obst": 0.19,
+   "min_clear_low": null,
+   "min_person_gap": 2.824,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 0.0,
+   "landmarks": [
+    [
+     "table",
+     "table",
+     6,
+     1
+    ],
+    [
+     "shelf",
+     "shelf",
+     5,
+     1
+    ],
+    [
+     "conveyor belt",
+     "conveyor belt",
+     4,
+     1
+    ]
+   ],
+   "wall_s": 46.8
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 1,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:1",
+   "station": "conveyor belt",
+   "said": "drive to the production line",
+   "lang_how": "synonym",
+   "lang_label": "conveyor belt",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 1.1 cm / 0.2 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.477,
+    "front_gap_m": 0.077,
+    "side_off_m": 0.0,
+    "off_middle_m": 0.0,
+    "square_deg": 0.1,
+    "clearance_m": 0.077,
+    "pick_ready": true
+   },
+   "shortest_m": 1.71,
+   "spl": 1.0,
+   "path_ratio": 0.97,
+   "pick_ready": 1,
+   "events": [
+    "normal_navi -> (-1.315, -0.350, 180.0 deg)",
+    "done: arrived 0.4 cm / 1.0 deg off, top speed 0.70 m/s, 7.2 s",
+    "aim: face 0.743 m ahead, -0.6 deg (24 bins); the goal moved 3.6 cm / 0.3 deg onto it"
+   ],
+   "t": 12.64,
+   "path_m": 1.65,
+   "min_clear": 0.077,
+   "min_clear_obst": 0.191,
+   "min_clear_low": null,
+   "min_person_gap": 2.832,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 6.651,
+   "wall_s": 46.8
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 1,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:1",
+   "station": "shelf",
+   "said": "go to the shelve",
+   "lang_how": "synonym",
+   "lang_label": "shelf",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 0.2 cm / 0.1 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.471,
+    "front_gap_m": 0.071,
+    "side_off_m": 0.001,
+    "off_middle_m": 0.0,
+    "square_deg": 1.0,
+    "clearance_m": 0.066,
+    "pick_ready": true
+   },
+   "shortest_m": 1.09,
+   "spl": 0.919,
+   "path_ratio": 1.09,
+   "pick_ready": 1,
+   "events": [
+    "depart: 0.45 m from the nearest thing: backing 0.35 m out before the drive",
+    "normal_navi -> (-0.725, 0.015, 90.0 deg)",
+    "done: arrived 1.8 cm / 1.0 deg off, top speed 0.57 m/s, 8.5 s",
+    "aim: face 0.688 m ahead, 1.9 deg (16 bins); the goal moved 0.5 cm / 0.9 deg onto it"
+   ],
+   "t": 19.5,
+   "path_m": 1.19,
+   "min_clear": 0.066,
+   "min_clear_obst": 0.077,
+   "min_clear_low": null,
+   "min_person_gap": 3.33,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.843,
+   "wheel_revs_per_m": 8.432,
+   "wall_s": 46.8
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 1,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:1",
+   "station": "table",
+   "said": "go to the desk",
+   "lang_how": "synonym",
+   "lang_label": "table",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 0.9 cm / 0.1 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.472,
+    "front_gap_m": 0.072,
+    "side_off_m": 0.007,
+    "off_middle_m": 0.0,
+    "square_deg": 0.5,
+    "clearance_m": 0.069,
+    "pick_ready": true
+   },
+   "shortest_m": 1.09,
+   "spl": 0.878,
+   "path_ratio": 1.14,
+   "pick_ready": 1,
+   "events": [
+    "depart: 0.44 m from the nearest thing: backing 0.25 m out before the drive",
+    "normal_navi -> (0.015, -0.200, 0.0 deg)",
+    "done: arrived 0.9 cm / 1.0 deg off, top speed 0.63 m/s, 7.7 s",
+    "aim: face 0.682 m ahead, 1.4 deg (21 bins); the goal moved 2.1 cm / 0.4 deg onto it"
+   ],
+   "t": 17.54,
+   "path_m": 1.24,
+   "min_clear": 0.066,
+   "min_clear_obst": 0.066,
+   "min_clear_low": null,
+   "min_person_gap": 2.784,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.806,
+   "wheel_revs_per_m": 11.281,
+   "wall_s": 46.8
+  },
+  {
+   "task": "follow",
+   "source": "room1real",
+   "seed": 2,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:2",
+   "status": "skipped",
+   "why": "no open line from home",
+   "success": null,
+   "wall_s": 0.5
+  },
+  {
+   "task": "giveway",
+   "source": "room1real",
+   "seed": 2,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:2",
+   "status": "skipped",
+   "why": "no open line",
+   "success": null,
+   "wall_s": 0.5
+  },
+  {
+   "task": "look",
+   "source": "room1real",
+   "seed": 2,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:2",
+   "status": "done",
+   "why": "",
+   "success": 1,
+   "found": [
+    "table",
+    "conveyor belt",
+    "shelf"
+   ],
+   "false": [],
+   "places": [
+    "conveyor belt",
+    "conveyor belt far side",
+    "conveyor belt left end",
+    "conveyor belt right end",
+    "shelf",
+    "shelf far side",
+    "shelf left end",
+    "shelf right end",
+    "table",
+    "table far side",
+    "table left end",
+    "table right end"
+   ],
+   "suggestions": [
+    [
+     "table",
+     1.03,
+     -0.2
+    ],
+    [
+     "shelf",
+     -0.68,
+     0.95
+    ],
+    [
+     "conveyor belt",
+     -2.35,
+     -0.27
+    ]
+   ],
+   "t": 41.0,
+   "path_m": 0.0,
+   "min_clear": 0.19,
+   "min_clear_obst": 0.19,
+   "min_clear_low": null,
+   "min_person_gap": 2.824,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 0.0,
+   "landmarks": [
+    [
+     "table",
+     "table",
+     7,
+     0
+    ],
+    [
+     "shelf",
+     "shelf",
+     6,
+     0
+    ],
+    [
+     "conveyor belt",
+     "conveyor belt",
+     3,
+     1
+    ]
+   ],
+   "wall_s": 48.8
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 2,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:2",
+   "station": "table",
+   "said": "go to the desk",
+   "lang_how": "synonym",
+   "lang_label": "table",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 0.5 cm / 0.1 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.467,
+    "front_gap_m": 0.067,
+    "side_off_m": 0.0,
+    "off_middle_m": 0.0,
+    "square_deg": 0.2,
+    "clearance_m": 0.065,
+    "pick_ready": true
+   },
+   "shortest_m": 0.32,
+   "spl": 0.593,
+   "path_ratio": 1.68,
+   "pick_ready": 1,
+   "events": [
+    "depart: 0.68 m from the nearest thing: backing 0.05 m out before the drive",
+    "normal_navi -> (0.015, -0.200, 0.0 deg)",
+    "done: arrived 0.7 cm / 1.0 deg off, top speed 0.32 m/s, 8.6 s",
+    "aim: face 0.680 m ahead, -0.7 deg (21 bins); the goal moved 2.6 cm / 0.3 deg onto it"
+   ],
+   "t": 16.4,
+   "path_m": 0.54,
+   "min_clear": 0.065,
+   "min_clear_obst": 0.206,
+   "min_clear_low": null,
+   "min_person_gap": 2.775,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 26.071,
+   "wall_s": 48.8
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 2,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:2",
+   "station": "conveyor belt",
+   "said": "take me to the assembly line",
+   "lang_how": "synonym",
+   "lang_label": "conveyor belt",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 0.9 cm / 0.1 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.479,
+    "front_gap_m": 0.079,
+    "side_off_m": 0.024,
+    "off_middle_m": 0.0,
+    "square_deg": 0.4,
+    "clearance_m": 0.077,
+    "pick_ready": true
+   },
+   "shortest_m": 1.87,
+   "spl": 1.0,
+   "path_ratio": 0.99,
+   "pick_ready": 1,
+   "events": [
+    "depart: 0.47 m from the nearest thing: backing 0.25 m out before the drive",
+    "normal_navi -> (-1.315, -0.275, 180.0 deg)",
+    "done: arrived 0.3 cm / 1.0 deg off, top speed 0.71 m/s, 7.7 s",
+    "aim: face 0.743 m ahead, 1.3 deg (24 bins); the goal moved 3.5 cm / 0.4 deg onto it"
+   ],
+   "t": 18.36,
+   "path_m": 1.85,
+   "min_clear": 0.065,
+   "min_clear_obst": 0.065,
+   "min_clear_low": null,
+   "min_person_gap": 2.775,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.54,
+   "wheel_revs_per_m": 8.644,
+   "wall_s": 48.8
+  },
+  {
+   "task": "goto",
+   "source": "room1real",
+   "seed": 2,
+   "variant": "default",
+   "knobs": {
+    "brake": 0.5,
+    "latency": 0.15,
+    "noise": 1.0,
+    "vendor_check": true,
+    "cancel_brake": null
+   },
+   "scenario": "room1real:2",
+   "station": "shelf",
+   "said": "head to the rack",
+   "lang_how": "synonym",
+   "lang_label": "shelf",
+   "lang_ok": 1,
+   "baseline_ok": 0,
+   "seen": 1,
+   "status": "done",
+   "why": "arrived 1.1 cm / 0.1 deg off",
+   "success": 1,
+   "truth": {
+    "face_m": 0.46,
+    "front_gap_m": 0.06,
+    "side_off_m": 0.014,
+    "off_middle_m": 0.0,
+    "square_deg": 0.4,
+    "clearance_m": 0.058,
+    "pick_ready": true
+   },
+   "shortest_m": 1.09,
+   "spl": 0.883,
+   "path_ratio": 1.13,
+   "pick_ready": 1,
+   "events": [
+    "depart: 0.46 m from the nearest thing: backing 0.25 m out before the drive",
+    "normal_navi -> (-0.675, 0.015, 90.0 deg)",
+    "done: arrived 1.9 cm / 1.0 deg off, top speed 0.61 m/s, 8.6 s",
+    "aim: face 0.689 m ahead, 1.3 deg (16 bins); the goal moved 0.4 cm / 0.4 deg onto it"
+   ],
+   "t": 18.44,
+   "path_m": 1.23,
+   "min_clear": 0.058,
+   "min_clear_obst": 0.077,
+   "min_clear_low": null,
+   "min_person_gap": 3.273,
+   "contacts": 0,
+   "contact_with": [],
+   "box_runovers": 0,
+   "stalls": 0,
+   "replans": 0,
+   "wiggles_per_m": 0.81,
+   "wheel_revs_per_m": 8.104,
+   "wall_s": 48.8
+  }
+ ],
+ "summary": {
+  "follow": {
+   "n": 3,
+   "ran": 0,
+   "errors": 0,
+   "skipped": 3,
+   "statuses": {
+    "skipped": 3
+   }
+  },
+  "giveway": {
+   "n": 3,
+   "ran": 0,
+   "errors": 0,
+   "skipped": 3,
+   "statuses": {
+    "skipped": 3
+   }
+  },
+  "goto": {
+   "n": 9,
+   "ran": 9,
+   "errors": 0,
+   "skipped": 0,
+   "success": 0.889,
+   "spl": 0.774,
+   "path_ratio": 1.13,
+   "min_clear": 0.058,
+   "min_clear_obst": 0.061,
+   "min_person_gap": 2.775,
+   "contacts": 0.0,
+   "box_runovers": 0.0,
+   "stalls": 0.0,
+   "replans": 0.0,
+   "wiggles_per_m": 0.333,
+   "wheel_revs_per_m": 10.193,
+   "t": 16.609,
+   "lang_ok": 1.0,
+   "baseline_ok": 0.111,
+   "seen": 1.0,
+   "pick_ready": 0.889,
+   "statuses": {
+    "done": 8,
+    "blocked": 1
+   }
+  },
+  "look": {
+   "n": 3,
+   "ran": 3,
+   "errors": 0,
+   "skipped": 0,
+   "success": 1.0,
+   "min_clear": 0.19,
+   "min_clear_obst": 0.19,
+   "min_person_gap": 2.824,
+   "contacts": 0.0,
+   "box_runovers": 0.0,
+   "stalls": 0.0,
+   "replans": 0.0,
+   "wiggles_per_m": 0.0,
+   "wheel_revs_per_m": 0.0,
+   "t": 41.4,
+   "statuses": {
+    "done": 3
+   }
+  }
+ }
+}
