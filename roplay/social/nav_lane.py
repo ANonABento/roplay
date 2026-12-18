@@ -164,8 +164,15 @@ def robot_finder(session, driver, places: PlaceMap):
         dp = feed.depth()
         return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
     memory = ObjectMemory(places.map_id, real_nav.maps_root())  # (wall-clock stamps: kept across sessions)
-    rig = LandmarkRig(head_grab(frames, driver.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
-                      clock=time.time)
+    head = None
+    from roplay.runtime.navigation.nav_gaze import find_head_on
+
+    gh = getattr(driver, "gaze", None)
+    if find_head_on() and gh is not None:  # nav-overnight: find's looks across a place turn the head (the gaze owner)
+        def head(yaw, pitch):
+            return gh.look_at(yaw, pitch)
+    rig = LandmarkRig(head_grab(frames, driver.status_pose, head=head), Sam3Detector(), memory,
+                      LANDMARKS + ITEM_WORDS, clock=time.time)
     from roplay.runtime.navigation.find import driver_finder  # (one wiring: nav_robot's find stage, the room-1 twin)
 
     return driver_finder(driver, places, rig, memory, clock=time.time, log=lambda s: log.info("[voice] find    %s", s))
