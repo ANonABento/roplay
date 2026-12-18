@@ -193,12 +193,38 @@ class DepthFeed:
     sending still ages out (floor_watch.FRAME_MAX_AGE) exactly as before."""
 
     def __init__(self, camera, k_depth, joints: Callable[[], Dict[str, float]], wait_ms: float = 0.0,
-                 lock: Optional[Any] = None):
+                 lock: Optional[Any] = None, clock: Callable[[], float] = time.monotonic,
+                 lag_s: Optional[float] = None):
+        from roplay.runtime.navigation.floor_watch import HEAD_LAG_S, JointLog
+
         self.cam, self.k_depth, self.joints, self.wait_ms = camera, k_depth, joints, float(wait_ms)
         self.lock = lock if lock is not None else threading.Lock()
+        self.clock = clock
         self._stamp: Optional[int] = None
         self._out = None
         self.decoded = 0  # new frames decoded (tests, stats)
+        # nav-floor-scorecard: the head's joints at each frame's exposure (floor_watch.JointLog / HEAD_LAG_S): every read
+        # logs the head's joints; a new frame gets `exposure_joints` (the joints LAG_S before it arrived; its arrival
+        # from its camera stamp + the least read-minus-stamp seen lately, the camera's clock being another machine's)
+        # and `head_rate`. The floor watch lifts with those; the frame's own `joints` stay the ones read with it.
+        self.lag_s = HEAD_LAG_S if lag_s is None else float(lag_s)
+        self.jlog = JointLog()
+        self._offs: List[float] = []  # read time - camera stamp (s), the last few frames
+
+    def _exposure(self, f, stamp_ns: int, now: float, joints: Dict[str, float]) -> None:
+        off = now - stamp_ns / NS
+        if self._offs and abs(off - min(self._offs)) > 1.0:  # a clock jump: start over
+            self._offs = []
+        self._offs = (self._offs + [off])[-60:]
+        arrived = stamp_ns / NS + min(self._offs)
+        t = arrived - self.lag_s
+        q = self.jlog.at(t)
+        if q is None:
+            return
+        from roplay.runtime.navigation.floor_watch import HEAD_PITCH_J, HEAD_YAW_J
+
+        f.exposure_joints = dict(joints, **{HEAD_PITCH_J: q[0], HEAD_YAW_J: q[1]})
+        f.head_rate = self.jlog.rate(t)
 
     def __call__(self):
         from roplay.perception.eyes.scene import HeadFrames
@@ -208,6 +234,12 @@ class DepthFeed:
                 im = self.cam.get_latest_image(self.k_depth, self.wait_ms)
             except RuntimeError:  # nothing received yet (as HeadFeed._get)
                 im = None
+            now = self.clock()
+            try:
+                joints = dict(self.joints() or {})  # (every read: the joint log the exposure joints come from)
+                self.jlog.add_joints(now, joints)
+            except Exception:  # noqa: BLE001 -- no joints this read: the frame keeps the last ones, no exposure joints
+                joints = None
             if im is None:
                 return self._out
             stamp = int(im.timestamp_ns)
@@ -216,8 +248,14 @@ class DepthFeed:
             raw = decode_depth(im)
             if raw is None:
                 return self._out
-            joints = dict(self.joints() or {})
-            self._stamp, self._out = stamp, HeadFrames(None, [raw], joints)
+            if joints is None:
+                joints = dict(self.joints() or {})
+            f = HeadFrames(None, [raw], joints)
+            try:
+                self._exposure(f, stamp, now, joints)
+            except Exception:  # noqa: BLE001 -- the frame as read (the floor fit still takes the tilt out)
+                pass
+            self._stamp, self._out = stamp, f
             self.decoded += 1
             return self._out
 
