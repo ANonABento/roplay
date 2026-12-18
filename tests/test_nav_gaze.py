@@ -340,6 +340,47 @@ def test_the_g0_cycle_runs_on_a_fake_head_inside_the_limits():
     assert holds[:2] == ["person", "floor"] and gate.still == 1
 
 
+def test_the_g0_cycle_is_bounded_when_the_vendor_calls_are_slow():
+    io, gate = ng.FakeHeadIO(), _Gate()
+    now = {"t": 0.0}
+
+    def slow_send(*a):  # each head call takes 0.3 s (robot 12-18: G0 ran past its 150 s timeout, nothing written)
+        now["t"] += 0.3
+        return io.send(*a)
+
+    def sleep(s):
+        now["t"] += s
+    rec = {}
+    ng.head_cycle(slow_send, io.read, gate, cycles=2, sleep=sleep, rec=rec, clock=lambda: now["t"])
+    assert rec["ok"] and rec["wall_s"] < 90.0  # the head's path advanced by the wall time: not 7x longer
+    assert rec["send_ms"]["n"] == rec["ticks"]
+    rec2 = {}
+    ng.head_cycle(slow_send, io.read, gate, cycles=5, sleep=sleep, rec=rec2, clock=lambda: now["t"], max_s=10.0)
+    assert not rec2["ok"] and "over 10 s" in rec2["why"] and rec2["ticks"] > 0  # a time bound, said, with the record
+
+
+@pytest.mark.parametrize("stage", ["gaze-live", "gaze-g0"])
+def test_the_gaze_stages_rehearse_on_the_fake_and_write_their_summary(stage, tmp_path):
+    import json
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[1]
+    env = dict(os.environ, ROPLAY_DATA=str(tmp_path))
+    p = subprocess.run([sys.executable, str(root / "scripts" / "nav_robot.py"), stage, "--fake", "--yes-all",
+                        "--secs", "8", "--cycles", "1"], env=env, capture_output=True, text=True, timeout=120)
+    assert p.returncode == 0, p.stdout[-2000:] + p.stderr[-2000:]
+    (summary,) = list(tmp_path.glob("nav/*/summary.json"))
+    d = json.loads(summary.read_text())
+    assert d["passed"]
+    if stage == "gaze-live":
+        log = d["live"]["log"]
+        assert log and {"mode", "target", "room_s", "since_floor", "seen", "src"} <= set(log[-1])
+        assert any(x["mode"] == "floor" for x in log) and any(x["mode"] == "up" for x in log)
+
+
 # --- the twin's bars, one seed ------------------------------------------------------------------------------------------
 def test_the_twin_follow_keeps_the_person_and_misses_no_low_box():
     from roplay.runtime.navigation import nav_gaze_twin as T

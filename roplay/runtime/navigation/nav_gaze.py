@@ -353,6 +353,8 @@ class GazeIn:
     low: Optional[np.ndarray] = None  # base-frame xy of low LiDAR points (LOW_BAND)
     vmax: float = 0.3  # m/s: the ceiling the base may reach (the budget's speed when the cap isn't applied)
     capped: bool = True  # the driver applies speed_cap (velocity mode); False: plan for vmax (normal_navi)
+    floor_pose: Optional[Pose] = None  # the pose the floor's freshness is judged at (None: `pose`; gaze-live: the
+    #                                    pretended cruise's, the base itself standing still)
 
 
 @dataclass
@@ -364,6 +366,9 @@ class GazeOut:
     reach: float
     room_s: float
     why: str = ""
+    since_floor: float = math.inf  # s since the last floor look's dwell (the periodic urgency)
+    near_low: bool = False  # something low flagged near the way (the shorter period)
+    lead_s: float = 0.0  # s a floor look needs from here (the must-look rule's margin)
 
 
 @dataclass
@@ -430,7 +435,7 @@ class GazeScheduler:
         st.ticks += 1
         moving = g.v > MOVING_V or g.v_want > MOVING_V
         self.curv = g.w / max(g.v, 0.15) if moving else 0.0
-        reach = self.floor.corridor(t, g.pose, self.curv)
+        reach = self.floor.corridor(t, g.floor_pose or g.pose, self.curv)
         room = self.room_s(t, g, reach) if moving else math.inf
         up = self._up_target(g)
         ahead = self._ahead(g)
@@ -479,7 +484,8 @@ class GazeScheduler:
             st.stale_ticks += 1
         yaw, pitch = self.head.step(target[0], target[1], dt)
         st.by_mode[self.mode] = st.by_mode.get(self.mode, 0) + 1
-        self.last = GazeOut(yaw, pitch, self.mode, target, reach, room, why)
+        lead = self.head.time_to(*floor_t) + DWELL_S + MARGIN_S
+        self.last = GazeOut(yaw, pitch, self.mode, target, reach, room, why, t - self.last_floor, self._near_low(g), lead)
         return self.last
 
 
@@ -563,6 +569,11 @@ class GazeHead:
         self._th: Optional[threading.Thread] = None
         self.active = False
         self.lock = threading.Lock()
+        self.pretend_v = 0.0  # m/s: gaze-live -- the floor's clock runs as if the base cruised along its heading
+        self.twin_floor = False  # no floor watch (the fake): floor cells from the twin camera model at the head's pose
+        self._virt = 0.0  # m the pretended cruise has gone
+        self._last_now: Optional[float] = None
+        self.extra: Callable[[], Dict] = lambda: {}  # more per-tick log fields (the stage: person seen / source)
 
     # the driver's hook
     def speed_cap(self, vx: float) -> float:
@@ -607,6 +618,8 @@ class GazeHead:
     def _feed_floor(self, now: float, pose: Pose) -> None:
         fl = getattr(getattr(self.d, "guard", None), "floor", None)
         if fl is None:
+            if self.twin_floor and self.sched is not None:
+                self.fresh.mark_view(now, pose, self.sched.head.yaw.p, self.sched.head.pitch.p)
             return
         try:
             got = fl.source()
@@ -658,8 +671,19 @@ class GazeHead:
             return None
         if not self.active:
             self._begin()
-        self._feed_floor(now, pose)
-        out = self.sched.step(now, self.dt, self._inputs(pose))
+        # the head's path advances by the time this tick really took (12-18: a slow vendor call or a starved thread
+        # must not slow the head, which would make a floor look late)
+        step_dt = self.dt if self._last_now is None else min(0.25, max(1e-3, now - self._last_now))
+        fpose = pose
+        if self.pretend_v > 0.0:  # gaze-live: the floor judged where a cruise along the heading would have got to
+            if self._last_now is not None:
+                self._virt += self.pretend_v * max(0.0, now - self._last_now)
+            fpose = (pose[0] + self._virt * math.cos(pose[2]), pose[1] + self._virt * math.sin(pose[2]), pose[2])
+        self._last_now = now
+        self._feed_floor(now, fpose)
+        gin = self._inputs(pose)
+        gin.floor_pose = fpose
+        out = self.sched.step(now, step_dt, gin)
         if not self._checks():
             return out
         head_record(self.gate, "nav gaze")
@@ -670,8 +694,13 @@ class GazeHead:
             self._skip(f"the vendor refused the head step (returned {rc})")
             return out
         self.sent += 1
-        self.log.append({"t": round(now, 3), "mode": out.mode, "yaw": round(out.yaw, 3), "pitch": round(out.pitch, 3),
-                         "reach": round(out.reach, 2), "why": out.why})
+        self.log.append({"t": round(now, 4), "mode": out.mode, "yaw": round(out.yaw, 5), "pitch": round(out.pitch, 5),
+                         "target": [round(out.target[0], 3), round(out.target[1], 3)], "reach": round(out.reach, 2),
+                         "room_s": round(out.room_s, 2) if math.isfinite(out.room_s) else None,
+                         "since_floor": round(out.since_floor, 2) if math.isfinite(out.since_floor) else None,
+                         "lead_s": round(out.lead_s, 2), "near_low": out.near_low, "why": out.why,
+                         "person": None if gin.person is None else [round(gin.person[0], 3), round(gin.person[1], 3)],
+                         **self.extra()})
         del self.log[:-2000]
         return out
 
@@ -804,46 +833,89 @@ G0_TARGETS = (("person", 0.0, person_pitch(2.0)), ("floor", 0.0, PITCH_FLOOR), (
 G0_HOLD_S = 0.6  # s at each
 
 
+G0_TARGET_MAX_S = 6.0  # s at most on one target (move + hold): past it the cycle notes "timeout" and goes on
+G0_MAX_S = 120.0  # s for the whole cycle at most (robot 12-18: a run under `timeout 150` left no summary)
+
+
+def _ms_stats(xs: List[float]) -> Dict:
+    c = sorted(xs)
+    return {"p50": round(c[len(c) // 2], 2), "max": round(c[-1], 2), "n": len(c)} if c else {}
+
+
 def head_cycle(send, read, gate, guard=None, cycles: int = 2, dt: float = 0.05, sleep: Callable[[float], None] = time.sleep,
-               on_hold: Optional[Callable[[str, float, float], None]] = None) -> Dict:
+               on_hold: Optional[Callable[[str, float, float], None]] = None, rec: Optional[Dict] = None,
+               clock: Callable[[], float] = time.monotonic, max_s: float = G0_MAX_S) -> Dict:
     """G0 (base still, nothing else moving): the gaze's moves through G0_TARGETS `cycles` times on the head servo at
-    the drive tick, the commanded vs measured yaw / pitch every tick (trail), the peak commanded speed / acceleration.
-    `on_hold(name, yaw, pitch)` runs once the head holds each target (G1: read the floor watch there)."""
+    the drive tick, the commanded vs measured yaw / pitch (trail), the peak commanded speed / acceleration.
+    `on_hold(name, yaw, pitch)` runs once the head holds each target (G1: read the floor watch there).
+
+    Bounded (robot 12-18: the G0 run moved the head but wrote nothing within 150 s): the head's path advances by the
+    wall time a tick really took (a slow vendor call doesn't stretch the cycle), each target gives up after
+    G0_TARGET_MAX_S, the whole after `max_s`; `rec` (the stage's summary dict) is filled as it goes, with the vendor
+    calls' times, so a killed run still says where it was."""
+    rec = {} if rec is None else rec
     q = [float(x) for x in read()]
     head = HeadMotion(q[0], q[2])
     worst, peak_v, peak_a, n = 0.0, 0.0, 0.0, 0
     prev = (q[0], q[2], 0.0, 0.0)
+    send_ms: List[float] = []
+    read_ms: List[float] = []
+    tick_ms: List[float] = []
+    holds: List[Dict] = []
+    rec.update(ok=False, why="running", ticks=0, holds=holds, start=[round(q[0], 4), round(q[2], 4)])
+    t_start = clock()
+
+    def done(ok: bool, why: str) -> Dict:
+        head_record(gate, None)
+        rec.update(ok=ok, why=why, ticks=n, trail_max_rad=round(worst, 4), peak_vel=round(peak_v, 3),
+                   peak_acc=round(peak_a, 3), send_ms=_ms_stats(send_ms), read_ms=_ms_stats(read_ms),
+                   tick_ms=_ms_stats(tick_ms), wall_s=round(clock() - t_start, 2))
+        return rec
+
     for _ in range(cycles):
         for name, y, p in G0_TARGETS + (("home", q[0], q[2]),):
-            held = None
+            py = max(PITCH_UP, min(PITCH_FLOOR + 0.05, p))
+            held, t_target, last = None, clock(), clock()
             while True:
+                now = clock()
+                if now - t_start > max_s:
+                    return done(False, f"the cycle took over {max_s:.0f} s (at {name}; tick ms {_ms_stats(tick_ms)})")
+                if now - t_target > G0_TARGET_MAX_S:
+                    holds.append({"name": name, "timeout": True, "at": [round(head.yaw.p, 3), round(head.pitch.p, 3)]})
+                    break
                 why = gate_refuses(gate, guard)
                 if why is not None:
-                    head_record(gate, None)
-                    return {"ok": False, "why": why, "ticks": n}
-                cy, cp = head.step(y, p, dt)
+                    return done(False, why)
+                step_dt = min(0.25, max(dt, now - last)) if n else dt  # the time this tick really took
+                last = now
+                cy, cp = head.step(y, p, step_dt)
                 head_record(gate, "nav gaze G0")
+                t0 = time.perf_counter()
                 rc = send(cy, q[1], cp, dt)
+                send_ms.append((time.perf_counter() - t0) * 1e3)
                 if rc not in (0, None):
-                    head_record(gate, None)
-                    return {"ok": False, "why": f"vendor refused the head step ({rc})", "ticks": n}
+                    return done(False, f"vendor refused the head step ({rc})")
                 sleep(dt)
                 n += 1
+                t0 = time.perf_counter()
                 m = [float(x) for x in read()]
+                read_ms.append((time.perf_counter() - t0) * 1e3)
+                tick_ms.append((clock() - now) * 1e3)
                 worst = max(worst, abs(m[0] - cy), abs(m[2] - cp))
-                vy, vp = (cy - prev[0]) / dt, (cp - prev[1]) / dt
+                vy, vp = (cy - prev[0]) / step_dt, (cp - prev[1]) / step_dt
                 peak_v = max(peak_v, abs(vy), abs(vp))
-                peak_a = max(peak_a, abs(vy - prev[2]) / dt, abs(vp - prev[3]) / dt)
+                peak_a = max(peak_a, abs(vy - prev[2]) / step_dt, abs(vp - prev[3]) / step_dt)
                 prev = (cy, cp, vy, vp)
-                if head.yaw.v == 0.0 and head.pitch.v == 0.0 and abs(head.yaw.p - y) < 1e-6 and abs(head.pitch.p - max(PITCH_UP, min(PITCH_FLOOR + 0.05, p))) < 1e-6:
-                    held = held if held is not None else time.monotonic()
-                    if time.monotonic() - held >= G0_HOLD_S:
+                rec["ticks"] = n
+                if head.yaw.v == 0.0 and head.pitch.v == 0.0 and abs(head.yaw.p - y) < 1e-6 and abs(head.pitch.p - py) < 1e-6:
+                    held = held if held is not None else clock()
+                    if clock() - held >= G0_HOLD_S:
+                        holds.append({"name": name, "s": round(clock() - t_target, 2)})
                         if on_hold is not None:
                             on_hold(name, y, p)
                         break
-    head_record(gate, None)
-    return {"ok": True, "trail_max_rad": round(worst, 4), "peak_vel": round(peak_v, 3), "peak_acc": round(peak_a, 3),
-            "ticks": n}
+    timeouts = [h["name"] for h in holds if h.get("timeout")]
+    return done(not timeouts, "ok" if not timeouts else f"targets not reached in {G0_TARGET_MAX_S:.0f} s: {timeouts}")
 
 
 __all__ = ["FLAG_ENV", "FakeHeadIO", "FloorFresh", "GazeHead", "wire_person", "GazeIn", "GazeScheduler", "HeadMotion", "attach", "cap_for", "enabled",

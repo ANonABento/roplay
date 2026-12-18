@@ -23,6 +23,7 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py arrive --place home --supervised  # nav4 A1: stand-off + our final approach near furniture
     python scripts/nav_robot.py person-view --secs 10        # read-only: follow's person at the drive posture (12-16)
     python scripts/nav_robot.py gaze-g0 --cycles 2           # nav-gaze G0: the head's gaze moves, base still (head only)
+    python scripts/nav_robot.py gaze-live --secs 60          # nav-gaze live, base still: the real scheduler on the user
     python scripts/nav_robot.py gaze-g1                      # nav-gaze G1: base still, a low box ahead: each floor look sees it
     ROPLAY_NAV_GAZE=1 python scripts/nav_robot.py follow --secs 60   # nav-gaze G2: follow-me with the gaze
     ROPLAY_NAV_GAZE=1 python scripts/nav_robot.py gaze-g3 --dist 1.5 # nav-gaze G3: drive_path with a left turn (looks in)
@@ -1159,10 +1160,12 @@ def st_gaze_g0(rig: Rig, L: Lines, out: Dict) -> None:
 
     send, read = rig.head_io()
     rig.typed.ask("base still, arms in the carry pose, nobody within 1 m of the head; e-stop in hand. Enter")
-    rec = nav_gaze.head_cycle(send, read, rig.gate, cycles=rig.args.cycles, sleep=rig.sleep)
-    out["g0"] = rec
+    out["g0"] = rec = {}  # (filled as the cycle goes: a killed run's summary still says where it was)
+    nav_gaze.head_cycle(send, read, rig.gate, cycles=rig.args.cycles, sleep=rig.sleep, rec=rec, clock=rig.clock)
     L.add("the gaze cycle ran (gate, dead-man, head free)", rec.get("why", "ok"), "ok", rec["ok"])
-    if rec["ok"]:
+    print(f"  info  vendor head call ms {rec.get('send_ms')}, joint read ms {rec.get('read_ms')}, "
+          f"tick ms {rec.get('tick_ms')}, {rec.get('wall_s')} s")
+    if rec.get("ticks"):
         L.add("commanded speed peak (rad/s)", rec["peak_vel"], f"<= {nav_gaze.HEAD_VEL + 0.01}",
               rec["peak_vel"] <= nav_gaze.HEAD_VEL + 0.01)
         L.add("commanded acceleration peak (rad/s^2)", rec["peak_acc"], f"<= {nav_gaze.HEAD_ACC * 1.05:.2f}",
@@ -1190,6 +1193,7 @@ def st_gaze_g1(rig: Rig, L: Lines, out: Dict) -> None:
     send, read = rig.head_io()
     rig.typed.ask("a low box (10-20 cm tall) on the floor ~0.9 m straight ahead; base still; e-stop in hand. Enter")
     holds: List[Dict] = []
+    out["g1"] = rec = {"floor_reads": holds}
 
     def on_hold(name: str, yaw: float, pitch: float) -> None:
         got = []
@@ -1199,8 +1203,8 @@ def st_gaze_g1(rig: Rig, L: Lines, out: Dict) -> None:
         dist = next((x for x in reversed(got) if x is not None), None)
         holds.append({"name": name, "yaw": round(yaw, 3), "pitch": round(pitch, 3),
                       "dist": None if dist is None else round(dist, 3), "near_x": fl.stats.near_x})
-    rec = nav_gaze.head_cycle(send, read, rig.gate, cycles=rig.args.cycles, sleep=rig.sleep, on_hold=on_hold)
-    out["g1"] = {**rec, "holds": holds}
+    nav_gaze.head_cycle(send, read, rig.gate, cycles=rig.args.cycles, sleep=rig.sleep, on_hold=on_hold, rec=rec,
+                        clock=rig.clock)
     L.add("the gaze cycle ran", rec.get("why", "ok"), "ok", rec["ok"])
     floor = [h for h in holds if h["name"] == "floor"]
     L.add("the box seen at every straight-ahead floor look", f"{sum(h['dist'] is not None for h in floor)}/{len(floor)}",
@@ -1248,6 +1252,113 @@ def st_gaze_g3(rig: Rig, L: Lines, out: Dict) -> None:
     L.add("the head looked left into the turn", len(turned) > 0, True, len(turned) > 0)
 
 
+class _Cruise:
+    """gaze-live's driver for the gaze: the real driver's poses, person, LiDAR / floor watch, but reporting a velocity
+    job cruising at --speed (mode smart, v_now) -- the base itself is never commanded (no twist, no chassis mode)."""
+
+    def __init__(self, d: real_nav.RealNavDriver, v: float, t0: float):
+        self.d, self.v_now, self.mode, self.job_kind, self.job_t0, self.path_now = d, v, "smart", "follow", t0, None
+        self.lim, self.person, self.guard, self.poses, self.clock = d.lim, d.person, d.guard, d.poses, d.clock
+        self.on_close: List[Callable[[], None]] = []
+        self.speed_cap = None
+        self.gaze = None
+
+    def _follow_pose(self):
+        return self.d._follow_pose()
+
+
+GAZE_LIVE_SPEED = 0.3  # m/s the base pretends to cruise at in gaze-live (the ceiling: the floor looks' worst case)
+
+
+def st_gaze_live(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav-gaze, live and base-still (user 12-18: "dynamic head moving instead of a hardcoded sequence"): the gaze
+    scheduler exactly as while driving -- the floor's freshness clock runs as if the base cruised along its heading at
+    GAZE_LIVE_SPEED, the urgencies with it -- on the live person tracker (head + LiDAR) and the LiDAR / floor watch's
+    flags. The base never moves: no chassis mode, no twist. The head looks at the user as they walk round, glances at
+    the floor on schedule and when something low is near. Every tick is logged (head command / target, chosen mode,
+    urgencies, the person seen and by what)."""
+    import numpy as np
+
+    from roplay.runtime.navigation import nav_gaze
+
+    d = rig.driver(_lim(rig))
+    d.person = src = _person(rig, d)
+    send, read = rig.head_io()
+    t0 = rig.clock()
+    cr = _Cruise(d, GAZE_LIVE_SPEED, t0)
+    gh = nav_gaze.GazeHead(cr, send, read, rig.gate, None, clock=rig.clock)
+    gh.pretend_v = GAZE_LIVE_SPEED
+    gh.twin_floor = d.guard is None or d.guard.floor is None  # (the fake: no head camera)
+    if d.guard is not None and d.guard.floor is not None:
+        d.guard.floor.replace_seen = True
+    cr.gaze = gh
+    nav_gaze.wire_person(cr)
+    if hasattr(src.tracker, "lidar_alone_s"):
+        from roplay.runtime.navigation.person_tracker import LIDAR_ALONE_S
+
+        src.tracker.lidar_alone_s = LIDAR_ALONE_S
+    seen_now: Dict[str, Any] = {"seen": None, "src": None}
+    gh.extra = lambda: {"seen": seen_now["seen"], "src": seen_now["src"]}
+    out["live"] = {"speed_pretended": GAZE_LIVE_SPEED}
+    rig.typed.ask("base still (it won't move: no twist is sent); stand ~2 m in front, then walk round the room 1-4 m "
+                  "from the robot for the run; put a low box near its front once. e-stop in hand. Enter")
+    p = d._follow_pose()
+    if p is None or not src.start(0.0, p):
+        L.add("enrolled the person in front (the look up, then up to 8 s)", False, True, False)
+        gh.close()
+        return
+    ev = threading.Event()
+    stale_from = rig.clock() + 2.5  # (after the enrol: the first floor look's own time)
+    stale = 0
+    try:
+        while rig.clock() - t0 < rig.args.secs and not rig.typed.stop.is_set():
+            d._wait(ev, gh.dt)
+            now = rig.clock()
+            t = now - t0
+            pose = d._follow_pose()
+            if pose is None:
+                continue
+            seen = src.update(t, pose)
+            seen_now["seen"] = seen is not None
+            seen_now["src"] = getattr(src.last, "source", None)
+            if d.guard is not None and int(t / gh.dt) % 2 == 0:  # the watch's flags at 10 Hz
+                d.guard.check((1.0, 0.0), GAZE_LIVE_SPEED, math.inf)
+            o = gh.tick()
+            if o is None:
+                continue
+            if now >= stale_from and nav_gaze.cap_for(o.reach, GAZE_LIVE_SPEED) <= nav_gaze.STALE_V + 1e-9:
+                stale += 1
+    finally:
+        gh.close()
+    log = gh.log
+    out["live"].update(summary=gh.summary(), log=log[-2400:], stale_ticks=stale)
+    n = max(1, len(log))
+    kept = sum(1 for x in log if x.get("seen") and x.get("src") in ("head", "head+lidar")) / n
+    tracked = sum(1 for x in log if x.get("seen")) / n
+    L.add("person seen by the head (share of ticks)", round(kept, 3), f">= {PASS['track_kept_frac']}",
+          kept >= PASS["track_kept_frac"])
+    print(f"  info  tracked incl. the LiDAR alone: {tracked:.3f}; floor looks {gh.summary()['floor_looks']}; "
+          f"stale ticks {stale}")
+    L.add("floor looks on time (ticks the pretended cruise would have slowed)", stale, "0", stale == 0)
+    L.add("floor looks made", gh.summary()["floor_looks"], f">= {max(1, int(rig.args.secs / 6))}",
+          gh.summary()["floor_looks"] >= max(1, int(rig.args.secs / 6)))
+    if len(log) > 3:
+        ts = np.array([x["t"] for x in log])
+        dtv = np.maximum(np.diff(ts), 1e-3)
+        peaks = []
+        for k in ("yaw", "pitch"):
+            q = np.array([x[k] for x in log])
+            v = np.diff(q) / dtv  # (the head's path advances by the wall time each tick took)
+            a = np.diff(v) / dtv[1:]
+            peaks.append((float(np.abs(v).max()), float(np.abs(a).max()) if len(a) else 0.0))
+        vmax, amax = max(x[0] for x in peaks), max(x[1] for x in peaks)
+        L.add("head commanded speed peak (rad/s)", round(vmax, 3), f"<= {nav_gaze.HEAD_VEL + 0.01}",
+              vmax <= nav_gaze.HEAD_VEL + 0.01)
+        L.add("head commanded acceleration peak (rad/s^2)", round(amax, 2), f"<= {nav_gaze.HEAD_ACC * 1.05:.2f}",
+              amax <= nav_gaze.HEAD_ACC * 1.05)
+        print(f"  info  tick period ms p50 {float(np.median(dtv)) * 1e3:.1f}, max {float(dtv.max()) * 1e3:.1f}")
+
+
 GAZE_TRAIL_RAD = 0.1  # rad: G0's measured-vs-commanded bar (0.66 rad/s x a ~0.1 s servo lag + a margin; H0 measures it)
 
 
@@ -1275,6 +1386,7 @@ NEXT = {
     "gaze-g0": ("next: gaze-g1 (a low box ahead)", "send summary.json (g0: trail, peaks)"),
     "gaze-g1": ("next: ROPLAY_NAV_GAZE=1 follow --secs 60 (G2)", "send summary.json (g1: holds)"),
     "gaze-g3": ("next: the voice session with ROPLAY_NAV_GAZE=1", "send summary.json (gaze log)"),
+    "gaze-live": ("next: ROPLAY_NAV_GAZE=1 follow --secs 60 (G2)", "send summary.json (live.log)"),
 }
 
 
@@ -1283,7 +1395,7 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "check": st_check, "speed": st_speed, "floor": st_floor,
           "arrive": st_arrive, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
-          "gaze-g3": st_gaze_g3}
+          "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live}
 
 
 def main(argv=None) -> int:
@@ -1321,19 +1433,30 @@ def main(argv=None) -> int:
     L, out = Lines(), {"stage": args.stage, "fake": args.fake, "args": vars(args), "started": time.time()}
     d = out_dir(args.stage + ("_fake" if args.fake else ""))
     print(f"[nav_robot] {args.stage} -> {d}", flush=True)
+    import signal
+
+    def _term(signum, _frame):  # `timeout` / kill: end the stage through the finally below, which writes the summary
+        raise SystemExit(f"signal {signum}")
+    signal.signal(signal.SIGTERM, _term)
+    (d / "summary.json").write_text(json.dumps({**out, "lines": [], "passed": False, "running": True}, default=str))
     try:
         STAGES[args.stage](rig, L, out)
-    except Exception as e:  # noqa: BLE001 -- the summary is written whatever happened
+    except BaseException as e:  # noqa: BLE001 -- the summary is written whatever happened (12-18: a SIGTERM left none)
         L.add("stage ran", f"{type(e).__name__}: {e}", "no exception", False)
     finally:
-        if rig._driver is not None:
-            out["budget"] = rig._driver.budget.summary()
-            out["events"] = rig._driver.events
-            if rig._driver.ticks:  # nav-smooth: the last velocity drive, tick by tick (real_nav.RealNavDriver._tick)
-                out["ticks"] = list(rig._driver.ticks)
-        rig.close()
-    out.update(lines=L.rows, passed=L.ok(), ended=time.time())
-    (d / "summary.json").write_text(json.dumps(out, indent=1, default=str))
+        try:
+            if rig._driver is not None:
+                out["budget"] = rig._driver.budget.summary()
+                out["events"] = rig._driver.events
+                if rig._driver.ticks:  # nav-smooth: the last velocity drive, tick by tick (real_nav.RealNavDriver._tick)
+                    out["ticks"] = list(rig._driver.ticks)
+            if getattr(rig._driver, "gaze", None) is not None:
+                out.setdefault("gaze", {**rig._driver.gaze.summary(), "log": rig._driver.gaze.log[-1200:]})
+        finally:
+            # the summary before rig.close (a close that hangs on the vendor's threads must not cost it)
+            out.update(lines=L.rows, passed=L.ok(), ended=time.time())
+            (d / "summary.json").write_text(json.dumps(out, indent=1, default=str))
+            rig.close()
     print(f"[nav_robot] {'ALL PASSED' if L.ok() else 'NOT PASSED'}: {sum(r['ok'] for r in L.rows)}/{len(L.rows)} "
           f"-> {d / 'summary.json'}", flush=True)
     nxt = NEXT.get(args.stage)
