@@ -71,7 +71,8 @@ STANCE_TOL = 0.10  # m: parked within this of the pick stance (the user: "parks 
 SQUARE_TOL = 10.0  # deg
 START_CLEAR = 0.62  # m truth clearance at a task's start / end (arrive.VENDOR_GOAL_CLEAR: the vendor's own margin)
 AVOID_R = 1.5  # m: the follow walker's waypoints keep this far from the robot's start (Walker.LEAD_SKIP + 0.5)
-FOLLOW_BACK = 1.2  # m: where the follower is along the follow walker's route (follow's ~1.2 m stand-off)
+FOLLOW_BACK = tuple(np.arange(0.8, 3.01, 0.2))  # m back along the follow walker's route the follower may be (follow's
+#                                                1.2 m stand-off; it lags further on a turn or held by clutter)
 PASS_R = 1.0  # m: no leg of the follow walker's route passes nearer the follower than this
 JOB_WALL_S = 900.0  # s: a job still running after this is ended as an error (a hung sim thread must not hang the run)
 
@@ -384,8 +385,8 @@ def _walker_route(occ, rng, start_xy, n: int = 5, need: float = 0.75,
                   avoid: Optional[Tuple[float, float]] = None) -> List[Tuple[float, float]]:
     """A walk of n legs (1.5-4.5 m each, a free line). `avoid` (nav-follow3, the follow task: the robot's start): no
     waypoint within AVOID_R of it -- a leader doesn't lead the robot back to where it stands (before: proc 7's first
-    waypoint was 0.11 m from home) -- and no leg passes within PASS_R of where the follower will be (home for the
-    first leg, else FOLLOW_BACK m back along the walk): a leg back through the follower is a give-way, not a lead (proc
+    waypoint was 0.11 m from home) -- and no leg passes within PASS_R of where the follower may be (home for the
+    first leg, else 0.8-3 m back along the walk: FOLLOW_BACK): a leg back through the follower is a give-way, not a lead (proc
     2's walk crossed its 4 m room through the robot on every leg); a room too small for that allows the pass. A leg no
     draw satisfies is left out."""
     pts, cur = [], start_xy
@@ -404,8 +405,8 @@ def _walker_route(occ, rng, start_xy, n: int = 5, need: float = 0.75,
                 if avoid is not None:
                     if math.dist(q, avoid) < avoid_r:
                         continue
-                    fol = avoid if k == 0 else _behind(walk, FOLLOW_BACK)
-                    if pass_r > 0 and _seg_dist(fol, cur, q) < pass_r:
+                    fols = [avoid] if k == 0 else [_behind(walk, b) for b in FOLLOW_BACK]
+                    if pass_r > 0 and min(_seg_dist(f, cur, q) for f in fols) < pass_r:
                         continue
                 th = math.atan2(q[1] - cur[1], q[0] - cur[0])
                 if _free_line(occ, cur[0], cur[1], th, L, 0.45):
