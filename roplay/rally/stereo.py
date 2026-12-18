@@ -127,11 +127,13 @@ DETECT2_DEFAULTS = {  # each option's value when named without one (ROPLAY_BALL_
 # multi (pp-detect4; the 12-18 in-play misses on all six runs: 4 of 20 while the tracker held a resting ball, 6 after one
 # wrong fix sent the track's velocity to 18-29 m/s and its 1 m gate away from the ball): the tracker keeps up to
 # MULTI_ALTS earlier tracks (their state as they were left, for SYNC_MAX_DT) beside the one it follows. When the followed
-# track finds nothing near its prediction, an earlier track that does is followed again, else a new one starts from
-# the frame's best pair (where a track may start). While the followed track is slow (MULTI_SLOW_V over >=
-# MULTI_SLOW_N sightings: a ball at rest, held, rolling), the whole frame is searched too and a moving candidate
-# elsewhere (its pixels new since the frame before, > MULTI_AWAY_PX from the followed ball) takes over. A new track
-# prefers moving candidates (+MULTI_STILL_COST on a still one's pair cost: the ray gap in tolerances, ~0-1).
+# track finds nothing near its prediction, an earlier track that does is followed again, else a new one starts from a
+# candidate that shows it is a ball in play (_multi_new): its own speed >= MULTI_FAST_V (its image step from the
+# previous search's nearest candidate, at its paired range), or within MULTI_NEAR_PX of the followed ball's last left
+# blob (the same ball, the prediction thrown off by one bad fix). While the followed track is slow (MULTI_SLOW_V, in
+# 3D net and in its median image step, over >= MULTI_SLOW_N sightings: a ball at rest, held, rolling), the whole frame
+# is searched too and such a candidate > MULTI_AWAY_PX away takes over. A track started with no track at all prefers
+# moving candidates (+MULTI_STILL_COST tolerances on a still one's pair cost: the ray gap, ~0-1 tolerances).
 MULTI_ALTS, MULTI_SLOW_V, MULTI_SLOW_N, MULTI_AWAY_PX, MULTI_STILL_COST = 2, 1.0, 3, 40.0, 3.0
 MULTI_FAST_V = 1.5  # m/s: a new track's own speed (its image step from the previous search at its range; in play >= 1.5)
 MULTI_LINK_S = 0.075  # s: that search at most this old (a dropped frame: 67 ms)
@@ -1230,9 +1232,10 @@ class StereoTracker:
         self._moving_ids.update(id(b) for b in bl[:LOOSE_EXTRA])  # (their pixels moved: moving by construction)
         return bl[:LOOSE_EXTRA]
 
-    def _search_colour(self, left: Image, right: Image, R_fut, L=None, R=None):
+    def _search_colour(self, left: Image, right: Image, R_fut, L=None, R=None, challenge: bool = False):
         """Whole-frame search, colour blobs: the left view, scenery skipped; the right only along each candidate's
-        epipolar band (decoded only if there is a candidate, when lazy). -> (bls, brs, L, R)."""
+        epipolar band (decoded only if there is a candidate, when lazy). -> (bls, brs, L, R). challenge (detect2 multi,
+        the followed ball slow): only the moving candidates away from it are checked and paired (_multi_keep)."""
         L = decode(left, self.scale) if L is None else L
         if self.d2:
             L = np.ascontiguousarray(L)  # (one copy here, not one per colour pass: the decode is a BGR->RGB view)
@@ -1248,6 +1251,10 @@ class StereoTracker:
         if self.static is not None:
             self.static.update(mask)
         bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
+        if challenge:
+            bls = self._multi_keep(bls)
+            if bls is None:  # (nothing to compare "moving" against yet: next frame; its candidates kept for the link)
+                return [], [], L, R
         if self.verifier is not None:
             if loose:
                 bls = bls + self._loose_moving(mov, bls)
@@ -1375,7 +1382,7 @@ class StereoTracker:
                             self._multi_push()
                     if best is not None:
                         if self.d2.get("multi") and self._multi_slow():  # (a ball at rest / held: another in play?)
-                            wb, wr, L, R = self._search_colour(left, right, R_fut, L, R)
+                            wb, wr, L, R = self._search_colour(left, right, R_fut, L, R, challenge=True)
                             ch = self._multi_challenger(wb, wr) if wb and wr else None
                             if ch is not None:
                                 return self._accept(stamp, ch, L, R)
@@ -1445,6 +1452,17 @@ class StereoTracker:
                 best = b
         return best
 
+    def _multi_keep(self, bls):
+        """A challenge search's strict candidates: the moving ones away from the followed ball -- the verifier and the
+        right view's bands then run only for them (12-18 Spark: the whole-frame search on every slow frame cost +2.6 ms
+        p90 on the GPU pass with all of them). None if "moving" is not since the frame before (the search stops there;
+        its candidates are kept for the next frame's speed link)."""
+        if not getattr(self, "_moving_fresh", False) or self.last_uv is None:
+            self._search_seen = [self._search_seen[1], (self._stamp, [(b.u, b.v) for b in bls])]
+            return None
+        u0, v0 = self.last_uv
+        return [b for b in bls if id(b) in self._moving_ids and math.hypot(b.u - u0, b.v - v0) > MULTI_AWAY_PX]
+
     def _multi_challenger(self, bls, brs):
         """A ball in play (_multi_new) away from the (slow) followed ball: then followed, the slow one kept as an earlier
         track. -> _pair's tuple or None."""
@@ -1501,7 +1519,7 @@ class StereoTracker:
                             self._multi_push()
                     if best is not None:
                         if self.d2.get("multi") and self._multi_slow():  # (_locate_colour's)
-                            wb, wr = self._search_points(pts, ver)
+                            wb, wr = self._search_points(pts, ver, challenge=True)
                             ch = self._multi_challenger(wb, wr) if wb and wr else None
                             if ch is not None:
                                 return self._accept(stamp, ch, None, None)
@@ -1515,13 +1533,17 @@ class StereoTracker:
         self.last = None if self.last is None or stamp - self.last[0] > 0.12 else self.last
         return None
 
-    def _search_points(self, pts, ver: bool):
+    def _search_points(self, pts, ver: bool, challenge: bool = False):
         """_locate_points' whole-frame search (_search_colour on the GPU pass's pixels) -> (bls, brs)."""
         w = pts.shape[1]
         bls = blobs_in_points(pts.left, w, self.scale, max_blobs=self._search_cap)
         if self.static is not None:
             self.static.update_points(pts.left, pts.shape)
         bls = self._search_order(bls, pts.left, w)
+        if challenge:
+            bls = self._multi_keep(bls)
+            if bls is None:
+                return [], []
         loose = ver and self.d2.get("loose_search")
         if ver:  # (_search_colour's detect2: the looser rule finds, the verifier decides)
             if loose:
