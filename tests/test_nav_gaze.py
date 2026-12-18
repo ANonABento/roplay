@@ -296,6 +296,9 @@ def test_a_frame_looking_aside_forgets_a_box_only_under_the_old_rule(seen_rule):
     frames = {"f": (0.0, np.vstack([_frame_floor(0.6, 1.6, -0.6, 0.6), _box_pts(1.2, -0.4)]))}
     fw = FloorWatch(lambda: frames["f"], odom=lambda: (0.0, 0.0, 0.0), clock=lambda: now["t"])
     fw.replace_seen = seen_rule
+    fw.obstacles()
+    now["t"] = 0.1  # (seen in a second frame too: the memory hands on what two frames saw, floor_watch)
+    frames["f"] = (0.1, frames["f"][1].copy())
     assert len(fw.obstacles()) > 0
     # the head turned left and up: the floor straight ahead is seen from 1.0 m, the right side (the box) not at all
     now["t"] = 0.2
@@ -309,6 +312,9 @@ def test_the_seen_rule_still_forgets_a_box_that_was_taken_away():
     frames = {"f": (0.0, np.vstack([_frame_floor(0.6, 1.6, -0.6, 0.6), _box_pts(1.2, -0.4)]))}
     fw = FloorWatch(lambda: frames["f"], odom=lambda: (0.0, 0.0, 0.0), clock=lambda: now["t"])
     fw.replace_seen = True
+    fw.obstacles()
+    now["t"] = 0.1  # (a second frame: the floor watch hands on what two frames saw)
+    frames["f"] = (0.1, frames["f"][1].copy())
     assert len(fw.obstacles()) > 0
     now["t"] = 0.2
     frames["f"] = (0.2, _frame_floor(0.6, 1.6, -0.6, 0.6))  # the same view, no box now
