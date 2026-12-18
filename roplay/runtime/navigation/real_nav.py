@@ -785,14 +785,18 @@ class RealNavDriver:
                 pass
         if abs(w) < W_MIN:
             return None
-        lead = self._in_flight(now)
-        r = ss.check(now, pose, vx, w, lead=lead)
+        flight = self._in_flight(now)
+
+        def lead(w_new: float):  # the twists in flight count where they turn faster than the one checked (a turn slowed
+            #                    down still turns at the old rate for the latency; turning on as fast, SWEEP_S covers it)
+            return flight if any(abs(fw) > abs(w_new) + W_MIN or fw * w_new < 0 for _, fw, _ in flight) else ()
+        r = ss.check(now, pose, vx, w, lead=lead(w))
         if r.ok:
             return None
         from roplay.runtime.navigation.seen_sweep import W_TRY
 
         for f in W_TRY:  # the fastest part of the turn that sweeps only floor with evidence goes (no glance: no wait)
-            if abs(w * f) >= W_MIN and ss.check(now, pose, vx, w * f, count=False, lead=lead).ok:
+            if abs(w * f) >= W_MIN and ss.check(now, pose, vx, w * f, count=False, lead=lead(w * f)).ok:
                 self._sweep_w = w * f
                 return None
         sched = getattr(self.gaze, "sched", None)
