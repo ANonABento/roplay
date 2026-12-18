@@ -70,6 +70,8 @@ class Knobs:
     vendor_sees_low: float = 0.10
     floor_watch: bool = True
     speedup: float = SPEEDUP
+    watch_front_fix: bool = False  # A/B: the navi watch's `remaining` from the bumper (Rig; not the robot's code)
+    cancel_brake: Optional[float] = None  # m/s^2 a cancelled normal_navi stops at (None: `brake`; unmeasured on the robot)
 
 
 # --- the sensing sim ------------------------------------------------------------------------------------------------------
@@ -207,7 +209,10 @@ class BenchWorld(FakeWorld):
         # normal_navi's own approach to its goal decelerates on its own profile (the robot arrives within 1.4-3.6 cm,
         # 12-15); every other slow-down -- a velocity-mode stop, a cancel, a pause -- is the measured brake
         own = st.type == 1 and st.state in (1, 2, 5)
-        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else (VENDOR_BRAKE if own else self.knobs.brake)
+        stop = self.knobs.brake
+        if st.type == 1 and st.state in (3, 6) and self.knobs.cancel_brake is not None:
+            stop = self.knobs.cancel_brake  # (a cancelled / paused normal_navi: the vendor's stop controller)
+        rate = ACCEL if abs(want) > abs(cur) and want * cur >= 0 else (VENDOR_BRAKE if own else stop)
         return cur + max(-rate * dt, min(rate * dt, want - cur))
 
     def step(self, dt: float) -> None:
@@ -514,6 +519,16 @@ class Rig:
         self.floor = None
         if knobs.floor_watch:
             self.floor = fw.attach(self.d, self._floor_source())
+        if knobs.watch_front_fix and self.d.guard is not None:
+            # A/B only (not the robot's code): in normal_navi the watch's `remaining` is base_link -> goal, but its
+            # strip distance runs from the bumper -- this hands it the bumper's remaining (FOOTPRINT front less)
+            check, d = self.d.guard.check, self.d
+
+            def check_fixed(direction, speed, remaining):
+                if d.mode == "navi" and math.isfinite(remaining):
+                    remaining = max(0.0, remaining - FOOTPRINT[0])
+                return check(direction, speed, remaining)
+            self.d.guard.check = check_fixed
         self.root = Path(tempfile.mkdtemp(prefix="simbench_"))
         self.map_id = map_id
         self.mon = Monitor(self)

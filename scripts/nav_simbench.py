@@ -63,6 +63,7 @@ import numpy as np  # noqa: E402
 DATA_DIR = ROOT / "data" / "procthor10k"
 CACHE_DIR = ROOT / "data" / "nav_simbench_cache"  # generated rooms, one pickle per (source, seed, generator code)
 STATIONS = ("conveyor belt", "shelf", "table")
+WALKER_GROUP = "walker"  # simbench_rooms.WALKER: the tasks' walker (standing people stay obstacles in the start checks)
 PICK_STANCE = 0.46
 STANCE_TOL = 0.10  # m: parked within this of the pick stance (the user: "parks close"; pick_ready keeps 5 cm)
 SQUARE_TOL = 10.0  # deg
@@ -140,6 +141,12 @@ def _truth_in_map(rig):
         x, y = rig.to_map((lm.x, lm.y))
         out.append(Landmark(lm.label, x, y, lm.yaw - h0, lm.depth, lm.length))
     return out
+
+
+def _park(rig) -> Tuple[float, float]:
+    """Where the walker waits between tasks: 1 m outside the house's walls (simbench_rooms parks it there)."""
+    bx0, bx1, by0, by1 = rig.sc.house.bounds
+    return bx1 + 1.0, by1 + 1.0
 
 
 def _free_line(occ, x, y, th, length, need) -> bool:
@@ -345,7 +352,7 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
     from roplay.runtime.navigation.simbench_world import Walker
 
     sc, d, w = rig.sc, rig.d, rig.w
-    occ = Occ(sc.house, skip=lambda s: s.kind == "person")
+    occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
     got = _place_walker(rig, rng, occ, 1.6)
     if got is None:
         return [{"task": "follow", "status": "skipped", "why": "no open line from home", "success": None}]
@@ -381,7 +388,7 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
     seg = rig.mon.segment()
     rig.feed.walker = None
     wk.active = False
-    rig.sim.move_person(WALKER, 1e3, 1e3)
+    rig.sim.move_person(WALKER, *_park(rig))
     ticks = list(d.ticks)
     share = state_share([tk.get("state", "?") for tk in ticks])
     bearings, end_gap = [], None
@@ -410,7 +417,7 @@ def t_doorway(rig, rng, log, variant: str = "default") -> List[Dict]:
     sc, d, w = rig.sc, rig.d, rig.w
     if not sc.doors:
         return [{"task": "doorway", "variant": variant, "status": "skipped", "why": "no door", "success": None}]
-    occ = Occ(sc.house, skip=lambda s: s.kind == "person")
+    occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
     order = list(rng.permutation(len(sc.doors)))
     for k in order:
         dr = sc.doors[k]
@@ -456,7 +463,7 @@ def t_giveway(rig, rng, log) -> List[Dict]:
     from roplay.runtime.navigation.simbench_world import Walker
 
     sc, d, w = rig.sc, rig.d, rig.w
-    occ = Occ(sc.house, skip=lambda s: s.kind == "person")
+    occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
     for L in (4.5, 3.5, 3.0):
         got = _place_walker(rig, rng, occ, L)
         if got is not None:
@@ -493,7 +500,7 @@ def t_giveway(rig, rng, log) -> List[Dict]:
     stop.set()
     seg = rig.mon.segment()
     wk.active = False
-    rig.sim.move_person(WALKER, 1e3, 1e3)
+    rig.sim.move_person(WALKER, *_park(rig))
     m = _seg_metrics(seg, r.events)
     ok = r.status == "done" and seg.contacts == 0 and seg.min_person_gap >= 0.15
     return [{"task": "giveway", "status": r.status, "why": r.why[:160], "success": int(ok), "line_m": L,
@@ -541,7 +548,7 @@ def sweep_scenario(scene: str, seed: int, margin: float):
         width = 0.66 + 2 * (margin + 0.02)
         _wall_with_doors(S, "wall_mid", 4.0, -0.05, 4.0, H + 0.05, [(y0 + 0.05 + rng.uniform(-0.05, 0.05), width)])
         info = {"door_w": round(width, 3)}
-    S.extend(person_solids(WALKER, 1e3, 1e3))
+    S.extend(person_solids(WALKER, W + 1.0, H + 1.0))
     house = House([(0.0, W, 0.0, H)], S, [], (1.0, y0, 0.0), {})
     sc = Scenario("sweep", seed, house, {}, [], [], low, [], [(0.0, W, 0.0, H)])
     return sc, info
@@ -559,7 +566,7 @@ def t_sweep(rig, rng, log, scene: str, info: Dict) -> List[Dict]:
         dist = float(rng.uniform(0.6, 1.2))
         side = 1 if rng.random() < 0.5 else -1
         t_in = float(rng.uniform(3.0, 6.0))
-        spec = PersonSpec(WALKER, 1e3, 1e3, walk=[], speed=0.0)
+        spec = PersonSpec(WALKER, *_park(rig), walk=[], speed=0.0)
         wk = Walker(spec, "route")
         step = {"dist": round(dist, 2), "t_in": round(t_in, 1)}
 
@@ -636,15 +643,15 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
     if old_alarm is not None:
         signal.alarm(int(JOB_WALL_S))
     base = {"task": task, "source": src, "seed": seed, "variant": job.get("variant", "default"),
-            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check")}}
-    if job.get("margin") is not None:
-        base["margin"] = job["margin"]
+            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake")}}
+    if job.get("margin_label") is not None or job.get("margin") is not None:
+        base["margin"] = job.get("margin_label") or job["margin"]
     try:
         info: Dict = {}
         if task == "gen_error":
             raise RuntimeError(job.get("why"))
         if task == "sweep":
-            sc, info = sweep_scenario(job["scene"], seed, job["margin"])
+            sc, info = sweep_scenario(job["scene"], seed, 0.05 if job["margin"] is None else job["margin"])
         else:
             sc = scenario(src, seed, DATA_DIR, CACHE_DIR)
         base["scenario"] = sc.name
@@ -699,6 +706,9 @@ def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int =
     """The scorecard's jobs. The rooms are generated first (cached): doorway runs where a room has a door, explore_go
     where there is more than one room."""
     srcs = [("proc", seed0 + k) for k in range(n_proc)] + [("procthor", seed0 + k) for k in range(n_thor)]
+    # robot 1's real room (map 4, simbench_room1): the fixed case beside the generated ones (its seeds draw the
+    # conveyor / shelf placement and the clutter: the map shows neither)
+    srcs += [("room1real", seed0 + k) for k in range(3 if mode == "full" else 1)]
     with ProcessPoolExecutor(max_workers=workers) as ex:
         info = list(ex.map(_gen, srcs))
     ok = [(src, s, nd, nr) for src, s, nd, nr, err in info if err is None]
@@ -720,7 +730,7 @@ def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int =
     return jobs
 
 
-def sweep_jobs(margins: Sequence[float], noises: Sequence[float], latencies: Sequence[float], seeds: int,
+def sweep_jobs(margins: Sequence, noises: Sequence[float], latencies: Sequence[float], seeds: int,
                scenes: Sequence[str] = SWEEP_SCENES) -> List[Dict]:
     out = []
     for m in margins:
@@ -728,7 +738,8 @@ def sweep_jobs(margins: Sequence[float], noises: Sequence[float], latencies: Seq
             for lat in latencies:
                 for sc in scenes:
                     for s in range(seeds):
-                        out.append({"task": "sweep", "source": "sweep", "seed": s, "scene": sc, "margin": m,
+                        out.append({"task": "sweep", "source": "sweep", "seed": s, "scene": sc,
+                                    "margin": None if m == "default" else float(m), "margin_label": str(m),
                                     "knobs": {"noise": nz, "latency": lat, "vendor_check": False, "smart_side": 0.0}})
     return out
 
@@ -765,7 +776,8 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
 
 def sweep_table(rows: List[Dict]) -> List[Dict]:
     out = []
-    keys = sorted({(r["margin"], r["knobs"]["noise"], r["knobs"]["latency"]) for r in rows if r.get("margin") is not None})
+    keys = sorted({(r["margin"], r["knobs"]["noise"], r["knobs"]["latency"]) for r in rows if r.get("margin") is not None},
+                  key=lambda k: (-1.0 if k[0] == "default" else -float(k[0]), k[1], k[2]))
     for m, nz, lat in keys:
         rs = [r for r in rows if r.get("margin") == m and r["knobs"]["noise"] == nz and r["knobs"]["latency"] == lat
               and r.get("status") != "error"]
@@ -879,12 +891,14 @@ def main(argv=None) -> int:
     ap.add_argument("--proc", type=int, default=None, help="procedural rooms (seeds seed0..)")
     ap.add_argument("--procthor", type=int, default=None, help="ProcTHOR houses (seeds seed0..)")
     ap.add_argument("--seed0", type=int, default=0)
-    ap.add_argument("--margins", default="0.15,0.10,0.08,0.06,0.05")
+    ap.add_argument("--margins", default="default,0.15,0.10,0.08,0.06,0.05")
     ap.add_argument("--noises", default="1,2")
     ap.add_argument("--latencies", default="0.15,0.30")
     ap.add_argument("--sweep-seeds", type=int, default=6)
     ap.add_argument("--scenes", default=",".join(SWEEP_SCENES))
     ap.add_argument("--speedup", type=float, default=None)
+    ap.add_argument("--knob", action="append", default=[], help="a Knobs field=value for every job (cancel_brake=1.0)")
+    ap.add_argument("--tasks", default="", help="only these tasks (comma list)")
     ap.add_argument("--out", default="")
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
@@ -904,7 +918,7 @@ def main(argv=None) -> int:
             print(json.dumps(r, default=str))
         return 0
     if a.sweep:
-        jobs = sweep_jobs([float(x) for x in a.margins.split(",")], [float(x) for x in a.noises.split(",")],
+        jobs = sweep_jobs(a.margins.split(","), [float(x) for x in a.noises.split(",")],
                           [float(x) for x in a.latencies.split(",")], a.sweep_seeds, a.scenes.split(","))
     else:
         mode = "full" if a.full else "quick"
@@ -914,6 +928,12 @@ def main(argv=None) -> int:
     if a.speedup:
         for j in jobs:
             j.setdefault("knobs", {})["speedup"] = a.speedup
+    for kv in a.knob:
+        k, v = kv.split("=")
+        for j in jobs:
+            j.setdefault("knobs", {})[k] = (v.lower() == "true") if v.lower() in ("true", "false") else float(v)
+    if a.tasks:
+        jobs = [j for j in jobs if j["task"] in a.tasks.split(",")]
     t0 = time.perf_counter()
     rows: List[Dict] = []
     print(f"{len(jobs)} jobs on {a.workers} workers", flush=True)

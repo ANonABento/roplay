@@ -599,7 +599,8 @@ def _add_people(rng, house_fn, solids: List[Solid], stations, home, n: int, avoi
 
 
 def _finish(source: str, seed: int, rooms: List[Tuple], room_rects: List[Tuple], S: List[Solid],
-            stations: Dict[str, Station], doors: List[Door], rng, procthor_index=None, notes=None) -> Optional[Scenario]:
+            stations: Dict[str, Station], doors: List[Door], rng, procthor_index=None, notes=None,
+            home: Optional[Pose] = None) -> Optional[Scenario]:
     """Home, clutter, people; the truth landmarks; the checks (every stand spot reachable from home)."""
     S[:] = [s for s in S if s.kind != "keepout"]
     door_avoid = [(d.x, d.y, d.width / 2 + DOOR_KEEP) for d in doors]
@@ -625,10 +626,13 @@ def _finish(source: str, seed: int, rooms: List[Tuple], room_rects: List[Tuple],
         if notes is not None and moved:
             notes.append(f"{moved} pieces moved out of the way")
         occ = Occ(house_fn())
-    xy = _free_spot(rng, house_fn(), occ, HOME_CLEAR, avoid, reach=d0)
-    if xy is None:
+    if home is None:
+        xy = _free_spot(rng, house_fn(), occ, HOME_CLEAR, avoid, reach=d0)
+        if xy is None:
+            return None
+        home = (xy[0], xy[1], float(rng.uniform(-math.pi, math.pi)))
+    elif not np.isfinite(d0[occ.ij(home[0], home[1])]):  # (a fixed home: the real room's taped start)
         return None
-    home = (xy[0], xy[1], float(rng.uniform(-math.pi, math.pi)))
     for st in stations.values():  # the stand pose must hold the footprint clear (it parks there)
         if house_fn().footprint_clearance(st.stand) < 0.02:
             return None
@@ -637,7 +641,9 @@ def _finish(source: str, seed: int, rooms: List[Tuple], room_rects: List[Tuple],
     low, tall = _add_clutter(rng, S, lambda: house_fn(home), stations, home, n_low, n_tall, door_avoid)
     people = _add_people(rng, lambda: house_fn(home), S, stations, home, int(rng.integers(1, 3)), door_avoid)
     bx1, by1 = max(r[1] for r in rooms), max(r[3] for r in rooms)
-    S.extend(person_solids(WALKER, bx1 + 30.0, by1 + 30.0))  # (the tasks' walker, parked far off until a task uses it)
+    # the tasks' walker, parked 1 m outside the house until a task uses it (not far: the model's extent sets the depth
+    # render's near / far planes -- parked 1 km out, every depth pixel came back garbage)
+    S.extend(person_solids(WALKER, bx1 + 1.0, by1 + 1.0))
     lms = []
     surfaces = {}
     for k, st in stations.items():
@@ -982,6 +988,10 @@ def scenario(source: str, seed: int, data_dir: str | Path = "data/procthor10k",
 
 
 def _scenario(source: str, seed: int, data_dir) -> Scenario:
+    if source == "room1real":  # robot 1's real room from map 4 (simbench_room1)
+        from roplay.runtime.navigation.simbench_room1 import room1_real
+
+        return room1_real(seed)
     if source == "proc":
         return procedural(seed)
     key = str(data_dir)
