@@ -600,11 +600,36 @@ def _one_ball(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to=None
     worker = getattr(rally, "plan_worker", None)
     if worker is not None:
         worker.drop()
+    # pp10 (12-18): this ball's planning timeline (robot s from its first sighting) for the point log -- when the track
+    # first allowed a plan, the first plan asked / applied, how far ahead its contact was; read-only diagnostics
+    rally.ball_diag = {"first_obs": None, "plan_gate": None, "first_ask": None, "applied": None, "t_lead": None,
+                       "asks": 0, "kind": None}
+    rally.__dict__.setdefault("ball_diags", []).append(rally.ball_diag)
     try:
         return _one_ball_loop(rally, lim, drive, first, back_to, worker)
     finally:
         if worker is not None:
             worker.drop()
+
+
+def _diag_gate(rally, now: float) -> None:
+    d = getattr(rally, "ball_diag", None)
+    if d is not None and d["plan_gate"] is None:
+        d["plan_gate"] = now
+
+
+def _diag_ask(rally, now: float) -> None:
+    d = getattr(rally, "ball_diag", None)
+    if d is not None:
+        d["asks"] += 1
+        if d["first_ask"] is None:
+            d["first_ask"] = now
+
+
+def _diag_applied(rally, now: float, plan, kind: str = "plan") -> None:
+    d = getattr(rally, "ball_diag", None)
+    if d is not None and d["applied"] is None:
+        d["applied"], d["t_lead"], d["kind"] = now, round(float(plan.t_contact - now), 3), kind
 
 
 def _job_plan(rally: Rally, lim: Limits, drive: Drive, ekf, bounced: bool, q0, glide_t1: float, planner):
@@ -685,6 +710,7 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
                     elif p_new.t_start > getattr(drive, "t_path", -np.inf) + 1e-9:  # its start still ahead of the arm
                         plan, last_why, version = p_new, why, version + 1
                         worker.applied(job)
+                        _diag_applied(rally, now, plan)
                     else:
                         last_why = "plan came back after its start"
                         worker.stats.bump(worker.stats.late, "plan (start passed)")
@@ -721,6 +747,8 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
             ekf.update(obs)
             last_seen, fresh = now, True
             frames.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float)))
+            if rally.ball_diag["first_obs"] is None:
+                rally.ball_diag["first_obs"] = now
         if fresh and frames and frames[0][0] < frames[-1][0] - 1.0:
             frames = [f for f in frames if f[0] >= frames[-1][0] - 1.0]
         # swing reading (roplay.rally.swing_read): a predicted flight from the hitter's body, before the ball
@@ -791,7 +819,9 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
                 last_why = f"ball too fast ({peak:.1f} m/s > {rally.cfg.max_safe_ball_speed_ms})"
             elif plan is None and fresh and ekf.n_updates >= PLAN_AFTER and ekf.vel_sigma() <= PLAN_VSIG \
                     and worker is not None:
+                _diag_gate(rally, now)
                 if not worker.busy:
+                    _diag_ask(rally, now)
                     rally.ball_peak = peak
                     worker.submit("plan", version, now, _job_plan(rally, lim, drive, ekf, robot_bounce, dict(hold),
                                                                    glide.t1 if glide else 0.0, planner))

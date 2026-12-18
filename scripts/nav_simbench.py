@@ -1,0 +1,966 @@
+#!/usr/bin/env python3
+"""Navigation sim benchmark (nav-simbench, 12-18): generated rooms (ProcTHOR-10k imports + our procedural ones, each
+with a conveyor belt, a shelf and a table, clutter, narrow doors, people) in the MuJoCo twin, the robot's own navigation
+code driving (real_nav over the fake vendor GDK, the LiDAR watch, the floor watch, smooth, the turn guard, arrive), and
+a truth scorecard. Changes to G2 navigation are checked here before any robot run.
+
+    python scripts/nav_simbench.py --quick                      # ~2-4 min on the Mac (3 workers): a smoke scorecard
+    python scripts/nav_simbench.py --full --workers 12 --out results/nav_simbench/full.json      # the desktop
+    python scripts/nav_simbench.py --sweep --workers 12 --out results/nav_simbench/sweep.json    # clearance sweep
+    python scripts/nav_simbench.py --lang                       # language -> place on paraphrases (no sim)
+    python scripts/nav_simbench.py --one goto proc 3 -v         # one job, its log (reproduce a failure by its seed)
+
+**Tasks** (each on a generated room, `simbench_rooms.scenario(source, seed)`; the robot starts at the room's home):
+- `goto`: look around once at home (look_around: 12 headings, the landmark rig through the head camera), accept the
+  suggestions, then each station by a paraphrase ("take me to the assembly line"): place_words.resolve -> real_nav
+  go_to (normal_navi to the stand-off, our final approach, the aim at the face). A station not seen from home is
+  `unseen` (explore_go's case).
+- `explore_go` (--full): the station in another room: frontier exploration (explore.Explorer, real_nav.drive_path)
+  with the landmark rig looking on the way until the station is suggested, then go_to it.
+- `follow`: a person leads the robot round the room (lead mode: they wait for it); follow (FollowController).
+- `doorway`: drive_path through a 0.75-0.90 m door from 1.6 m before it, 0-20 deg off square; variants `default`
+  and `tight` (ROPLAY_NAV_TIGHT=1, the squeeze).
+- `giveway`: drive_path 3-4.5 m along an open line while a person walks at the robot from the far end (polite: steps
+  to their right to pass).
+
+**Metrics** (truth, from the twin; names follow scripts/nav_scorecard.py where it has one: success, spl, path_ratio,
+min_clear, contacts, t): `success` (goto: done + parked 0.46 +- 0.10 m off the right station's face, square within
+10 deg, no contact; others per task), `spl` (success x shortest / max(driven, shortest): the shortest from a grid
+Dijkstra keeping the base's centre 0.36 m from everything), `path_ratio`, `min_clear` (footprint to anything),
+`min_clear_obst` (to anything but the target station), `contacts` (events; must be 0), `box_runovers` (low clutter
+touched; must be 0), `stalls`, `replans`, `wiggles_per_m` (base yaw-rate sign flips over 0.05 rad/s per metre),
+`wheel_revs_per_m` (steering reversals per metre, velocity mode), `t` (sim s).
+
+**Clearance sweep** (`--sweep`): our margins (watch SIDE_MARGIN / STOP_MARGIN, smooth HOLD_GAP, the squeeze's side and
+hold gap) set to one value m, the vendor's own check OFF (our layer alone is the stop: the worst case), across sensor
+noise x1 / x2 and command latency 0.15 / 0.30 s; scenes: a low box ahead, a tall box ahead, a box beside the way at
+m + 0-4 cm, a person stepping in 0.6-1.2 m ahead, a door 0.66 + 2 (m + 2 cm) wide. A recommendation only: no default
+changes.
+
+Every row carries `seed` and `scenario`: `--one <task> <source> <seed>` replays it.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import threading
+import time
+import traceback
+from concurrent.futures import ProcessPoolExecutor, as_completed
+from pathlib import Path
+from typing import Dict, List, Optional, Sequence, Tuple
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import numpy as np  # noqa: E402
+
+DATA_DIR = ROOT / "data" / "procthor10k"
+CACHE_DIR = ROOT / "data" / "nav_simbench_cache"  # generated rooms, one pickle per (source, seed, generator code)
+STATIONS = ("conveyor belt", "shelf", "table")
+WALKER_GROUP = "walker"  # simbench_rooms.WALKER: the tasks' walker (standing people stay obstacles in the start checks)
+PICK_STANCE = 0.46
+STANCE_TOL = 0.10  # m: parked within this of the pick stance (the user: "parks close"; pick_ready keeps 5 cm)
+SQUARE_TOL = 10.0  # deg
+START_CLEAR = 0.62  # m truth clearance at a task's start / end (arrive.VENDOR_GOAL_CLEAR: the vendor's own margin)
+JOB_WALL_S = 900.0  # s: a job still running after this is ended as an error (a hung sim thread must not hang the run)
+
+# paraphrases the goto task says (held-in: the resolver's own vocabulary; --lang also scores a held-out set)
+SAY = {
+    "conveyor belt": ("go to the conveyor belt", "go to the conveyor", "take me to the assembly line",
+                      "head over to the belt", "drive to the production line", "could you go to the conveyor please",
+                      "go to the convair belt"),
+    "shelf": ("go to the shelf", "go to the shelves", "head to the rack", "take me to the shelving unit",
+              "drive over to the wire rack", "could you go to the shelf please", "go to the shelve"),
+    "table": ("go to the table", "go to the desk", "take me to the workbench", "head over to the work table",
+              "drive to the table please", "could you go to the bench", "go to the tabel"),
+}
+
+
+# --- helpers ------------------------------------------------------------------------------------------------------------
+def _rng(seed: int, task: str) -> np.random.Generator:
+    return np.random.default_rng([seed, sum(map(ord, task))])
+
+
+def _count(events: Sequence[str], *subs: str) -> int:
+    return sum(1 for e in events if any(s in e for s in subs))
+
+
+def _ev(events, n: int = 8) -> List[str]:
+    """The drive's notable events (holds, stalls, squeezes, blocks), the last n."""
+    keep = [e for e in events if any(k in e for k in ("held", "stall", "squeeze", "blocked", "replan", "back", "turn"))]
+    return [e[:160] for e in keep[-n:]]
+
+
+def _stalls(events) -> int:
+    return _count(events, "stall")
+
+
+def _replans(events) -> int:
+    return max(0, _count(events, "normal_navi ->") - 1) + _count(events, "replan", "no path to the place",
+                                                                 "sending the goal again")
+
+
+def _seg_metrics(seg, events: Sequence[str] = ()) -> Dict:
+    path = max(seg.path_m, 1e-6)
+    return {"t": seg.t, "path_m": round(seg.path_m, 2), "min_clear": _r(seg.min_clear), "min_clear_obst": _r(seg.min_clear_obst),
+            "min_clear_low": _r(seg.min_clear_low), "min_person_gap": _r(seg.min_person_gap), "contacts": seg.contacts,
+            "contact_with": seg.contact_with[:4], "box_runovers": seg.box_runovers, "stalls": _stalls(events),
+            "replans": _replans(events), "wiggles_per_m": round(seg.wz_flips / max(path, 0.5), 3),
+            "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3)}
+
+
+def _r(v, n=3):
+    return None if v is None or not math.isfinite(v) else round(float(v), n)
+
+
+def _map_xy(rig) -> Tuple[float, float]:
+    p = rig.d.poses.pose()
+    return (p[0], p[1]) if p else rig.to_map(rig.w.true[:2])
+
+
+def _to_world(rig, xy):
+    from roplay.runtime.navigation.twin_hw import compose
+
+    p = compose(rig.w.map_origin, (xy[0], xy[1], 0.0))
+    return p[0], p[1]
+
+
+def _truth_in_map(rig):
+    """The room's truth landmarks in the map frame (the map's origin is home; suggestions are map-frame)."""
+    from roplay.runtime.navigation.house_twin import Landmark
+
+    h0 = rig.w.map_origin[2]
+    out = []
+    for lm in rig.sc.house.landmarks:
+        x, y = rig.to_map((lm.x, lm.y))
+        out.append(Landmark(lm.label, x, y, lm.yaw - h0, lm.depth, lm.length))
+    return out
+
+
+def _park(rig) -> Tuple[float, float]:
+    """Where the walker waits between tasks: 1 m outside the house's walls (simbench_rooms parks it there)."""
+    bx0, bx1, by0, by1 = rig.sc.house.bounds
+    return bx1 + 1.0, by1 + 1.0
+
+
+def _free_line(occ, x, y, th, length, need) -> bool:
+    for f in np.linspace(0.0, length, max(2, int(length / 0.05))):
+        if occ.at(x + f * math.cos(th), y + f * math.sin(th)) < need:
+            return False
+    return True
+
+
+# --- tasks --------------------------------------------------------------------------------------------------------------
+def t_goto(rig, rng, log) -> List[Dict]:
+    from roplay.runtime.navigation import look_around as la
+    from roplay.runtime.navigation import place_words
+    from roplay.runtime.navigation.landmarks import LandmarkStore, grade
+    from roplay.runtime.navigation.object_memory import ObjectMemory
+    from roplay.runtime.navigation.places import PlaceMap
+    from roplay.runtime.navigation.room1_twin import grade_stance, twin_rig
+    from roplay.runtime.navigation.simbench_rooms import shortest_path_m
+
+    sc, d, w = rig.sc, rig.d, rig.w
+    places = PlaceMap(rig.map_id, rig.root)
+    memory = ObjectMemory(rig.map_id, rig.root)
+    lrig = twin_rig(rig.sim, w, d, memory, rig.seed)
+    rows: List[Dict] = []
+    try:
+        t0 = w.clock()
+        res = la.look_around(d, lrig, turns=la.TURNS, clock=w.clock, log=log)
+        la.persist(res, rig.map_id, rig.root)
+        la.accept(rig.map_id, rig.root, places)
+        seg = rig.mon.segment()
+        g = grade(res.suggestions, _truth_in_map(rig))
+        rows.append({"task": "look", "status": res.status, "why": res.why[:160], "success": int(res.status == "done"),
+                     "found": g["found"], "false": [f["label"] for f in g["false"]], "places": places.names(),
+                     "suggestions": [[o.label, *[round(v, 2) for v in _to_world(rig, (o.x, o.y))]]
+                                     for o in res.suggestions],
+                     **_seg_metrics(seg), "t": round(w.clock() - t0, 1)})
+        lms = LandmarkStore(rig.map_id, rig.root).items
+        rows[-1]["landmarks"] = [[o.get("name"), o.get("label"), o.get("hits"), o.get("misses")] for o in lms]
+        order = [STATIONS[i] for i in rng.permutation(len(STATIONS))]
+        for lab in order:
+            st = sc.stations[lab]
+            phrase = str(rng.choice(SAY[lab]))
+            start = w.true
+            r = place_words.resolve(phrase, places, lms, robot_xy=_map_xy(rig))
+            base = places.resolve(place_words.strip_request(phrase))
+            row: Dict = {"task": "goto", "station": lab, "said": phrase, "lang_how": r.how,
+                         "lang_label": r.label, "lang_ok": int(r.label == lab),
+                         "baseline_ok": int(base is not None and place_words._label_of_place(base) == lab),
+                         "seen": int(lab in g["found"] or any(o["label"] == lab for o in lms))}
+            if r.place is None:
+                row.update(status="unseen" if row["seen"] == 0 else "unresolved", success=0, why=r.ask or r.how)
+                rows.append(row)
+                log(f"[goto] {lab}: {row['status']} ({phrase!r})")
+                continue
+            L = shortest_path_m(sc.house, start, st.stand)
+            rig.mon.target = lab
+            rig.mon.segment()
+            nr = d.go_to(tuple(r.place.pose), threading.Event(), place=r.place)
+            seg = rig.mon.segment()
+            rig.mon.target = None
+            truth = grade_stance(sc.house, lab, w.true)
+            right = math.dist(w.true[:2], st.stand[:2]) < 1.2 or (truth.get("face_m", 9) < 0.8)
+            ok = (nr.status == "done" and right and abs(truth.get("face_m", 9) - PICK_STANCE) <= STANCE_TOL
+                  and truth.get("square_deg", 99) <= SQUARE_TOL and seg.contacts == 0)
+            m = _seg_metrics(seg, nr.events)
+            row.update(status=nr.status, why=nr.why[:200], success=int(ok), truth=truth,
+                       shortest_m=_r(L, 2), spl=round(ok * L / max(seg.path_m, L), 3) if math.isfinite(L) else 0.0,
+                       path_ratio=_r(seg.path_m / L if math.isfinite(L) and L > 0.1 else None, 2),
+                       pick_ready=int(bool(truth.get("pick_ready"))), events=list(nr.events)[-10:], **m)
+            rows.append(row)
+            log(f"[goto] {lab}: {nr.status} ok={ok} face={truth.get('face_m')} sq={truth.get('square_deg')} "
+                f"contacts={seg.contacts} t={seg.t} ({nr.why[:100]})")
+    finally:
+        lrig.render.submit(lambda: None).result()
+        lrig.render.shutdown()
+    return rows
+
+
+def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:
+    """The target: a station in another room than home's (else the farthest one); explore until it is suggested."""
+    from roplay.runtime.navigation.explore import Explorer, standable
+    from roplay.runtime.navigation.fake_vendor import BASE_Z
+    from roplay.runtime.navigation.landmarks import SPARSE, LandmarkStore
+    from roplay.runtime.navigation.landmarks_twin import rig_factory
+    from roplay.runtime.navigation.object_memory import ObjectMemory
+    from roplay.runtime.navigation.places import PlaceMap
+    from roplay.runtime.navigation import look_around as la, place_words
+    from roplay.runtime.navigation.real_nav import gdk_scans
+    from roplay.runtime.navigation.room1_twin import grade_stance
+    from roplay.runtime.navigation.simbench_rooms import shortest_path_m
+    from roplay.runtime.navigation.twin_hw import compose, inverse
+
+    sc, d, w = rig.sc, rig.d, rig.w
+    home = sc.house.home
+    room_home = next((k for k, r in enumerate(sc.rooms_of) if r[0] <= home[0] <= r[1] and r[2] <= home[1] <= r[3]), 0)
+    far = [s for s in sc.stations.values() if s.room != room_home] or \
+        sorted(sc.stations.values(), key=lambda s: -math.dist(s.stand[:2], home[:2]))[:1]
+    st = far[0]
+    lab = st.label
+    memory = ObjectMemory(rig.map_id, rig.root)
+    places = PlaceMap(rig.map_id, rig.root)
+    d.v.start_mapping()
+    bx0, bx1, by0, by1 = sc.house.bounds
+    corners = [compose(inverse(home), (x, y, 0.0))[:2] for x in (bx0, bx1) for y in (by0, by1)]
+    bound = (min(c[0] for c in corners) - 0.5, max(c[0] for c in corners) + 0.5,
+             min(c[1] for c in corners) - 0.5, max(c[1] for c in corners) + 0.5)
+    ex = Explorer(d, gdk_scans(d.v), w.profile(), BASE_Z, bound, budget_s=budget_s, clock=w.clock, wait=w.wait,
+                  log=log)
+    lrig = rig_factory(1.5, rig.seed, memory, mode=SPARSE)(rig.sim, w, d)
+    lrig.attach(ex, d)
+    cancel = threading.Event()
+    found = {"t": None}
+
+    def watcher():
+        ev = threading.Event()
+        while not cancel.is_set():
+            w.wait(ev, 2.0)
+            try:
+                if any(s.label == lab for s in lrig.lmap.suggestions(standable(ex.grid))):
+                    found["t"] = w.clock()
+                    cancel.set()
+            except Exception:  # noqa: BLE001
+                pass
+    th = threading.Thread(target=watcher, daemon=True)
+    th.start()
+    t0 = w.clock()
+    rows: List[Dict] = []
+    try:
+        res = ex.run(cancel)
+        cancel.set()
+        lrig.wait_idle()
+        seg = rig.mon.segment()
+        sugg = lrig.lmap.suggestions(standable(ex.grid))
+        LandmarkStore(rig.map_id, rig.root).update(sugg)
+        la.accept(rig.map_id, rig.root, places)
+        explore_row = {"task": "explore", "station": lab, "status": res.status, "why": res.why[:160],
+                       "found_station": int(found["t"] is not None), "t_find": _r(found["t"] - t0 if found["t"] else None, 1),
+                       **_seg_metrics(seg, res.events)}
+        rows.append(explore_row)
+        phrase = str(rng.choice(SAY[lab]))
+        lms = LandmarkStore(rig.map_id, rig.root).items
+        r = place_words.resolve(phrase, places, lms, robot_xy=_map_xy(rig))
+        row: Dict = {"task": "explore_go", "station": lab, "said": phrase, "lang_how": r.how,
+                     "lang_ok": int(r.label == lab)}
+        if r.place is None:
+            row.update(status="unseen", success=0, why=r.how, t=_r(w.clock() - t0, 1))
+            rows.append(row)
+            return rows
+        start = w.true
+        L = shortest_path_m(sc.house, home, st.stand)
+        rig.mon.target = lab
+        nr = d.go_to(tuple(r.place.pose), threading.Event(), place=r.place)
+        seg2 = rig.mon.segment()
+        truth = grade_stance(sc.house, lab, w.true)
+        ok = (nr.status == "done" and abs(truth.get("face_m", 9) - PICK_STANCE) <= STANCE_TOL
+              and truth.get("square_deg", 99) <= SQUARE_TOL and seg.contacts + seg2.contacts == 0)
+        tot = seg.path_m + seg2.path_m
+        m = _seg_metrics(seg2, nr.events)
+        m.update(contacts=seg.contacts + seg2.contacts, box_runovers=seg.box_runovers + seg2.box_runovers,
+                 min_clear=_r(min(seg.min_clear, seg2.min_clear)), path_m=round(tot, 2), t=_r(w.clock() - t0, 1))
+        row.update(status=nr.status, why=nr.why[:200], success=int(ok), truth=truth, shortest_m=_r(L, 2),
+                   spl=round(ok * L / max(tot, L), 3) if math.isfinite(L) else 0.0,
+                   path_ratio=_r(tot / L if math.isfinite(L) and L > 0.1 else None, 2), **m)
+        rows.append(row)
+        return rows
+    finally:
+        cancel.set()
+        lrig.render.submit(lambda: None).result()
+        lrig.render.shutdown()
+
+
+def _walker_route(occ, rng, start_xy, n: int = 5, need: float = 0.75) -> List[Tuple[float, float]]:
+    pts, cur = [], start_xy
+    ok = np.argwhere(occ.inside & (occ.clear >= need))
+    for _ in range(n):
+        for _try in range(200):
+            i, j = ok[int(rng.integers(len(ok)))]
+            q = (float(occ.xs[i]), float(occ.ys[j]))
+            L = math.dist(cur, q)
+            if not 1.5 <= L <= 4.5:
+                continue
+            th = math.atan2(q[1] - cur[1], q[0] - cur[0])
+            if _free_line(occ, cur[0], cur[1], th, L, 0.45):
+                pts.append(q)
+                cur = q
+                break
+    return pts
+
+
+def _place_walker(rig, rng, occ, lead: float, need_line: float = START_CLEAR) -> Optional[Tuple[float, Tuple[float, float]]]:
+    """A heading from home with `lead` m of free line ahead: (heading, the point lead ahead)."""
+    hx, hy, h0 = rig.sc.house.home
+    for k in range(24):
+        th = h0 + (k // 2 + 1) * (1 if k % 2 else -1) * math.radians(15) if k else h0
+        if _free_line(occ, hx, hy, th, lead + 0.3, need_line):
+            return th, (hx + lead * math.cos(th), hy + lead * math.sin(th))
+    return None
+
+
+def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
+    from roplay.runtime.navigation.follow_replay import state_share
+    from roplay.runtime.navigation.simbench_rooms import WALKER, Occ, PersonSpec
+    from roplay.runtime.navigation.simbench_world import Walker
+
+    sc, d, w = rig.sc, rig.d, rig.w
+    occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
+    got = _place_walker(rig, rng, occ, 1.6)
+    if got is None:
+        return [{"task": "follow", "status": "skipped", "why": "no open line from home", "success": None}]
+    th, sxy = got
+    route = _walker_route(occ, rng, sxy)
+    hx, hy, _ = sc.house.home
+    rig.put((hx, hy, th))
+    spec = PersonSpec(WALKER, sxy[0], sxy[1], walk=route, speed=0.5)
+    wk = Walker(spec, "lead")
+    rig.sim.move_person(WALKER, *sxy)
+    rig.mon.add_walker(wk)
+    rig.feed.walker = wk
+    rig.mon.segment()
+    cancel = threading.Event()
+    track: List[Tuple[float, Tuple, Tuple]] = []
+
+    def timer():
+        ev = threading.Event()
+        t0 = w.clock()
+        while not cancel.is_set() and w.clock() - t0 < secs:
+            w.wait(ev, 0.1)
+            with w.lock:
+                track.append((w.clock(), w.true, wk.xy, math.hypot(w.vx, w.vy)))
+            if wk.k >= len(route) and w.clock() - t0 > 5.0 and math.hypot(w.vx, w.vy) < 0.02 and len(track) > 30 \
+                    and all(tk[3] < 0.02 for tk in track[-20:]):
+                break  # (the walk is over and the robot stands: done early)
+        cancel.set()
+    tt = threading.Thread(target=timer, daemon=True)
+    tt.start()
+    r = d.follow(cancel)
+    cancel.set()
+    tt.join(2.0)
+    seg = rig.mon.segment()
+    rig.feed.walker = None
+    wk.active = False
+    rig.sim.move_person(WALKER, *_park(rig))
+    ticks = list(d.ticks)
+    share = state_share([tk.get("state", "?") for tk in ticks])
+    bearings, end_gap = [], None
+    for t, p, q, v in track:
+        if v > 0.1:
+            b = math.atan2(q[1] - p[1], q[0] - p[0]) - p[2]
+            bearings.append(abs(math.atan2(math.sin(b), math.cos(b))))
+    if track:
+        end_gap = math.dist(track[-1][1][:2], track[-1][2])
+    m = _seg_metrics(seg, r.events)
+    walked = max(wk.path_m, 1e-6)
+    ok = (seg.contacts == 0 and share.get("following", 0.0) >= 0.5 and end_gap is not None and end_gap <= 2.6
+          and seg.min_person_gap >= 0.20)
+    return [{"task": "follow", "status": r.status, "why": r.why[:160], "success": int(ok),
+             "following": share.get("following", 0.0), "holding": share.get("holding", 0.0),
+             "searching": round(share.get("searching", 0.0) + share.get("lost", 0.0), 3),
+             "direct_deg": _r(math.degrees(float(np.mean(bearings))) if bearings else None, 1),
+             "direct_p90_deg": _r(math.degrees(float(np.quantile(bearings, 0.9))) if bearings else None, 1),
+             "end_gap": _r(end_gap, 2), "walked_m": round(wk.path_m, 2),
+             "path_ratio": _r(seg.path_m / walked if wk.path_m > 0.5 else None, 2), "events": _ev(r.events), **m}]
+
+
+def t_doorway(rig, rng, log, variant: str = "default") -> List[Dict]:
+    from roplay.runtime.navigation.simbench_rooms import Occ
+
+    sc, d, w = rig.sc, rig.d, rig.w
+    if not sc.doors:
+        return [{"task": "doorway", "variant": variant, "status": "skipped", "why": "no door", "success": None}]
+    occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
+    order = list(rng.permutation(len(sc.doors)))
+    for k in order:
+        dr = sc.doors[k]
+        n = (1.0, 0.0) if dr.along == "y" else (0.0, 1.0)
+        ang = math.radians(float(rng.uniform(-20, 20)))
+        off = float(rng.uniform(-0.12, 0.12))
+        for sgn, back in [(g_, b_) for b_ in (1.6, 1.3, 1.1) for g_ in ((1, -1) if rng.random() < 0.5 else (-1, 1))]:
+            th_in = math.atan2(-sgn * n[1], -sgn * n[0])  # the heading through the door, from the sgn side
+            t_ = (-n[1], n[0])
+            sx = dr.x + sgn * n[0] * back + t_[0] * off
+            sy = dr.y + sgn * n[1] * back + t_[1] * off
+            ex, ey = dr.x - sgn * n[0] * 1.4, dr.y - sgn * n[1] * 1.4
+            ax, ay = dr.x + sgn * n[0] * 0.7, dr.y + sgn * n[1] * 0.7
+            # the start and the end clear of the vendor's envelope (0.46 m half width + a margin): a start inside it
+            # is the vendor holding from the first tick, not the door
+            if min(occ.at(sx, sy), occ.at(ex, ey)) < START_CLEAR or occ.at(ax, ay) < 0.42:
+                continue
+            if not _free_line(occ, sx, sy, math.atan2(ay - sy, ax - sx), math.dist((sx, sy), (ax, ay)), 0.42):
+                continue
+            rig.put((sx, sy, th_in + ang))
+            rig.mon.segment()
+            path = [rig.to_map((sx, sy)), rig.to_map((ax, ay)), rig.to_map((dr.x, dr.y)), rig.to_map((ex, ey))]
+            if variant == "tight":
+                os.environ["ROPLAY_NAV_TIGHT"] = "1"
+            try:
+                r = d.drive_path(path, threading.Event())
+            finally:
+                os.environ.pop("ROPLAY_NAV_TIGHT", None)
+            seg = rig.mon.segment()
+            p = w.true
+            past = ((p[0] - dr.x) * -sgn * n[0] + (p[1] - dr.y) * -sgn * n[1]) > 0.6
+            m = _seg_metrics(seg, r.events)
+            sq = [e for e in r.events if e.startswith("squeezes ")]
+            return [{"task": "doorway", "variant": variant, "door_w": round(dr.width, 3), "angle_deg": round(math.degrees(ang), 1),
+                     "offset_m": round(off, 3), "status": r.status, "why": r.why[:160],
+                     "passed": int(past), "success": int(past and seg.contacts == 0),
+                     "squeezes": int(sq[-1].split()[1]) if sq else 0, "events": _ev(r.events), **m}]
+    return [{"task": "doorway", "variant": variant, "status": "skipped", "why": "no free approach", "success": None}]
+
+
+def t_giveway(rig, rng, log) -> List[Dict]:
+    from roplay.runtime.navigation.simbench_rooms import WALKER, Occ, PersonSpec
+    from roplay.runtime.navigation.simbench_world import Walker
+
+    sc, d, w = rig.sc, rig.d, rig.w
+    occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
+    for L in (4.5, 3.5, 3.0):
+        got = _place_walker(rig, rng, occ, L)
+        if got is not None:
+            break
+    if got is None:
+        return [{"task": "giveway", "status": "skipped", "why": "no open line", "success": None}]
+    th, end = got
+    hx, hy, _ = sc.house.home
+    rig.put((hx, hy, th))
+    far = (hx + (L + 0.6) * math.cos(th), hy + (L + 0.6) * math.sin(th))
+    spec = PersonSpec(WALKER, far[0], far[1], walk=[(hx - 0.8 * math.cos(th), hy - 0.8 * math.sin(th))],
+                      speed=float(rng.uniform(0.6, 1.0)))
+    wk = Walker(spec, "polite")
+    wk.start_t = w.clock() + 1.0
+    rig.sim.move_person(WALKER, *far)
+    rig.mon.add_walker(wk)
+    rig.mon.segment()
+    held = {"near": 0, "near_moving": 0}
+    stop = threading.Event()
+
+    def sample():
+        ev = threading.Event()
+        while not stop.is_set():
+            w.wait(ev, 0.1)
+            with w.lock:
+                p, v = w.true, math.hypot(w.vx, w.vy)
+            ahead = (wk.xy[0] - p[0]) * math.cos(p[2]) + (wk.xy[1] - p[1]) * math.sin(p[2])
+            if 0 < ahead < 1.4 and math.dist(wk.xy, p[:2]) < 1.4:
+                held["near"] += 1
+                held["near_moving"] += v > 0.12
+    ts = threading.Thread(target=sample, daemon=True)
+    ts.start()
+    r = d.drive_path([rig.to_map((hx, hy)), rig.to_map(end)], threading.Event())
+    stop.set()
+    seg = rig.mon.segment()
+    wk.active = False
+    rig.sim.move_person(WALKER, *_park(rig))
+    m = _seg_metrics(seg, r.events)
+    ok = r.status == "done" and seg.contacts == 0 and seg.min_person_gap >= 0.15
+    return [{"task": "giveway", "status": r.status, "why": r.why[:160], "success": int(ok), "line_m": L,
+             "person_speed": round(spec.speed, 2),
+             "yield_share": _r(1 - held["near_moving"] / held["near"] if held["near"] else None, 2),
+             "events": _ev(r.events), **m}]
+
+
+# --- the clearance sweep's scenes -----------------------------------------------------------------------------------------
+SWEEP_SCENES = ("low_ahead", "tall_ahead", "beside", "step_in", "door")
+
+
+def sweep_scenario(scene: str, seed: int, margin: float):
+    """A 9 x 5 m room, home at (1, 2.5) facing +x, the scene's obstacle on / beside the 6 m line ahead."""
+    from roplay.runtime.navigation.house_twin import House, Landmark, Solid
+    from roplay.runtime.navigation.simbench_rooms import (WALKER, Scenario, _wall, _wall_with_doors, person_solids)
+
+    rng = np.random.default_rng([seed, sum(map(ord, scene)), int(margin * 1000)])
+    W, H = 9.0, 5.0
+    S: List = []
+    _wall(S, "wall_s", -0.05, -0.05, W + 0.05, -0.05)
+    _wall(S, "wall_n", -0.05, H + 0.05, W + 0.05, H + 0.05)
+    _wall(S, "wall_w", -0.05, 0.0, -0.05, H)
+    _wall(S, "wall_e", W + 0.05, 0.0, W + 0.05, H)
+    y0 = H / 2
+    info: Dict = {}
+    low: List[str] = []
+    if scene in ("low_ahead", "tall_ahead"):
+        h = rng.uniform(0.08, 0.28) if scene == "low_ahead" else rng.uniform(0.45, 0.9)
+        hx, hy = rng.uniform(0.10, 0.22, size=2)
+        x = 1.0 + 0.4 + rng.uniform(1.8, 2.6) + hx
+        y = y0 + rng.uniform(-0.25, 0.25)
+        S.append(Solid("lowbox0" if scene == "low_ahead" else "tallbox0", x, y, hx, hy, 0.0, h,
+                       kind="clutter_low" if scene == "low_ahead" else "clutter", rgba=(0.62, 0.48, 0.30, 1.0)))
+        low = ["lowbox0"] if scene == "low_ahead" else []
+        info = {"h": round(h, 3), "box_x": round(x, 2)}
+    elif scene == "beside":
+        gap = margin + rng.uniform(0.0, 0.04)
+        hx, hy = 0.15, 0.15
+        side = 1 if rng.random() < 0.5 else -1
+        y = y0 + side * (0.33 + gap + hy)
+        S.append(Solid("tallbox0", 4.0, y, hx, hy, 0.0, 0.5, kind="clutter", rgba=(0.45, 0.40, 0.35, 1.0)))
+        info = {"gap": round(gap, 3)}
+    elif scene == "door":
+        width = 0.66 + 2 * (margin + 0.02)
+        _wall_with_doors(S, "wall_mid", 4.0, -0.05, 4.0, H + 0.05, [(y0 + 0.05 + rng.uniform(-0.05, 0.05), width)])
+        info = {"door_w": round(width, 3)}
+    S.extend(person_solids(WALKER, W + 1.0, H + 1.0))
+    house = House([(0.0, W, 0.0, H)], S, [], (1.0, y0, 0.0), {})
+    sc = Scenario("sweep", seed, house, {}, [], [], low, [], [(0.0, W, 0.0, H)])
+    return sc, info
+
+
+def t_sweep(rig, rng, log, scene: str, info: Dict) -> List[Dict]:
+    from roplay.runtime.navigation.simbench_rooms import WALKER, PersonSpec
+    from roplay.runtime.navigation.simbench_world import Walker
+
+    d, w = rig.d, rig.w
+    hx, hy, _ = rig.sc.house.home
+    end = (hx + 6.0, hy)
+    step = {}
+    if scene == "step_in":
+        dist = float(rng.uniform(0.6, 1.2))
+        side = 1 if rng.random() < 0.5 else -1
+        t_in = float(rng.uniform(3.0, 6.0))
+        spec = PersonSpec(WALKER, *_park(rig), walk=[], speed=0.0)
+        wk = Walker(spec, "route")
+        step = {"dist": round(dist, 2), "t_in": round(t_in, 1)}
+
+        def stepper():
+            ev = threading.Event()
+            t0 = w.clock()
+            while w.clock() - t0 < t_in:
+                w.wait(ev, 0.05)
+            with w.lock:
+                p = w.true
+            x = p[0] + 0.40 + dist + 0.12
+            wk.xy = (x, p[1] + 0.09 * side * 0)
+            rig.sim.move_person(WALKER, x, p[1] - 0.0)
+            rig.mon.add_walker(wk)
+        threading.Thread(target=stepper, daemon=True).start()
+    rig.mon.segment()
+    r = d.drive_path([rig.to_map((hx, hy)), rig.to_map(end)], threading.Event())
+    seg = rig.mon.segment()
+    m = _seg_metrics(seg, r.events)
+    passed = rig.w.true[0] > (4.0 + 0.6 if scene in ("door", "beside") else 0) if scene in ("door", "beside") else None
+    return [{"task": "sweep", "scene": scene, "status": r.status, "why": r.why[:120], **info, **step,
+             "passed": None if passed is None else int(passed), "success": int(seg.contacts == 0), "events": _ev(r.events),
+             **m}]
+
+
+MARGIN_KNOBS = ("watch.SIDE_MARGIN", "watch.STOP_MARGIN", "real_nav.STOP_MARGIN", "smooth.HOLD_GAP",
+                "smooth.SQUEEZE_SIDE", "smooth.TIGHT_HOLD_GAP", "smooth.TIGHT_BASE")
+
+
+def apply_margin(m: Optional[float]) -> Dict:
+    """Our clearance margins set to m (the sweep; module globals in this worker process). None: leave the defaults."""
+    from roplay.runtime.navigation import real_nav, smooth, watch
+
+    mods = {"watch": watch, "smooth": smooth, "real_nav": real_nav}
+    before = {k: getattr(mods[k.split(".")[0]], k.split(".")[1]) for k in MARGIN_KNOBS}
+    if m is not None:
+        watch.SIDE_MARGIN = watch.STOP_MARGIN = real_nav.STOP_MARGIN = m
+        smooth.HOLD_GAP = m
+        smooth.SQUEEZE_SIDE = m
+        smooth.TIGHT_HOLD_GAP = m
+        smooth.TIGHT_BASE = max(0.0, m - smooth.SENSE_ERR)
+    return before
+
+
+def restore(before: Dict) -> None:
+    from roplay.runtime.navigation import real_nav, smooth, watch
+
+    mods = {"watch": watch, "smooth": smooth, "real_nav": real_nav}
+    for k, v in before.items():
+        setattr(mods[k.split(".")[0]], k.split(".")[1], v)
+
+
+# --- jobs ----------------------------------------------------------------------------------------------------------------------
+def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
+    from roplay.runtime.navigation.simbench_rooms import scenario
+    from roplay.runtime.navigation.simbench_world import Knobs, Rig
+
+    t_wall = time.perf_counter()
+    task, src, seed = job["task"], job["source"], int(job["seed"])
+    kn = Knobs(**job.get("knobs", {}))
+    lines: List[str] = []
+
+    def log(s):
+        lines.append(s)
+        if verbose:
+            print(s, flush=True)
+    before = apply_margin(job.get("margin"))
+    rig = None
+    import signal
+
+    def _late(signum, frame):
+        raise TimeoutError(f"job over its {JOB_WALL_S:.0f} s wall limit")
+    old_alarm = signal.signal(signal.SIGALRM, _late) if threading.current_thread() is threading.main_thread() else None
+    if old_alarm is not None:
+        signal.alarm(int(JOB_WALL_S))
+    base = {"task": task, "source": src, "seed": seed, "variant": job.get("variant", "default"),
+            "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake")}}
+    if job.get("margin_label") is not None or job.get("margin") is not None:
+        base["margin"] = job.get("margin_label") or job["margin"]
+    try:
+        info: Dict = {}
+        if task == "gen_error":
+            raise RuntimeError(job.get("why"))
+        if task == "sweep":
+            sc, info = sweep_scenario(job["scene"], seed, 0.05 if job["margin"] is None else job["margin"])
+        else:
+            sc = scenario(src, seed, DATA_DIR, CACHE_DIR)
+        base["scenario"] = sc.name
+        rig = Rig(sc, kn, seed=seed, log=log)
+        rng = _rng(seed, task + job.get("variant", ""))
+        if task == "goto":
+            rows = t_goto(rig, rng, log)
+        elif task == "explore_go":
+            rows = t_explore_go(rig, rng, log)
+        elif task == "follow":
+            rows = t_follow(rig, rng, log)
+        elif task == "doorway":
+            rows = t_doorway(rig, rng, log, job.get("variant", "default"))
+        elif task == "giveway":
+            rows = t_giveway(rig, rng, log)
+        elif task == "sweep":
+            rows = t_sweep(rig, rng, log, job["scene"], info)
+        else:
+            raise ValueError(task)
+        if verbose:
+            for ln in rig.drv_log[-60:]:
+                print("   drv", ln)
+    except Exception as e:  # noqa: BLE001
+        rows = [{"task": task, "status": "error", "why": f"{type(e).__name__}: {e}"[:300], "success": None,
+                 "trace": traceback.format_exc()[-1500:]}]
+    finally:
+        if old_alarm is not None:
+            signal.alarm(0)
+        if rig is not None:
+            rig.close()
+        restore(before)
+    wall = round(time.perf_counter() - t_wall, 1)
+    return [{**base, **r, "wall_s": wall} for r in rows]
+
+
+def _job_star(a):
+    return run_job(*a)
+
+
+def _gen(src_seed):
+    from roplay.runtime.navigation.simbench_rooms import scenario
+
+    src, s = src_seed
+    try:
+        sc = scenario(src, s, DATA_DIR, CACHE_DIR)
+        return src, s, len(sc.doors), len(sc.rooms_of), None
+    except Exception as e:  # noqa: BLE001
+        return src, s, 0, 0, f"{type(e).__name__}: {e}"
+
+
+def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int = 3) -> List[Dict]:
+    """The scorecard's jobs. The rooms are generated first (cached): doorway runs where a room has a door, explore_go
+    where there is more than one room."""
+    srcs = [("proc", seed0 + k) for k in range(n_proc)] + [("procthor", seed0 + k) for k in range(n_thor)]
+    # robot 1's real room (map 4, simbench_room1): the fixed case beside the generated ones (its seeds draw the
+    # conveyor / shelf placement and the clutter: the map shows neither)
+    srcs += [("room1real", seed0 + k) for k in range(3 if mode == "full" else 1)]
+    with ProcessPoolExecutor(max_workers=workers) as ex:
+        info = list(ex.map(_gen, srcs))
+    ok = [(src, s, nd, nr) for src, s, nd, nr, err in info if err is None]
+    jobs: List[Dict] = [{"task": "gen_error", "source": src, "seed": s, "why": err} for src, s, _, _, err in info if err]
+    for src, s, _, _ in ok:
+        jobs.append({"task": "goto", "source": src, "seed": s})
+    sel = ok if mode == "full" else ok[:2]
+    for src, s, _, _ in sel:
+        jobs.append({"task": "follow", "source": src, "seed": s})
+        jobs.append({"task": "giveway", "source": src, "seed": s})
+    doors = [(src, s) for src, s, nd, _ in ok if nd]
+    for src, s in (doors if mode == "full" else doors[:2]):
+        for v in ("default", "tight"):
+            jobs.append({"task": "doorway", "source": src, "seed": s, "variant": v})
+    if mode == "full":
+        for src, s, _, nr in ok:
+            if nr > 1:
+                jobs.append({"task": "explore_go", "source": src, "seed": s})
+    return jobs
+
+
+def sweep_jobs(margins: Sequence, noises: Sequence[float], latencies: Sequence[float], seeds: int,
+               scenes: Sequence[str] = SWEEP_SCENES) -> List[Dict]:
+    out = []
+    for m in margins:
+        for nz in noises:
+            for lat in latencies:
+                for sc in scenes:
+                    for s in range(seeds):
+                        out.append({"task": "sweep", "source": "sweep", "seed": s, "scene": sc,
+                                    "margin": None if m == "default" else float(m), "margin_label": str(m),
+                                    "knobs": {"noise": nz, "latency": lat, "vendor_check": False, "smart_side": 0.0}})
+    return out
+
+
+# --- summaries ------------------------------------------------------------------------------------------------------------------
+def summarise(rows: List[Dict]) -> Dict[str, Dict]:
+    out: Dict[str, Dict] = {}
+    keyf = (lambda r: r["task"] + ("/" + r["variant"] if r.get("variant", "default") != "default" else ""))
+    for key in sorted({keyf(r) for r in rows}):
+        rs = [r for r in rows if keyf(r) == key]
+        ran = [r for r in rs if r.get("success") is not None]
+        s: Dict = {"n": len(rs), "ran": len(ran), "errors": sum(r.get("status") == "error" for r in rs),
+                   "skipped": sum(r.get("status") == "skipped" for r in rs)}
+        if ran:
+            s["success"] = round(float(np.mean([r["success"] for r in ran])), 3)
+        for k, agg in (("spl", "mean"), ("path_ratio", "median"), ("min_clear", "min"), ("min_clear_obst", "min"),
+                       ("min_person_gap", "min"), ("contacts", "sum"), ("box_runovers", "sum"), ("stalls", "mean"),
+                       ("replans", "mean"), ("wiggles_per_m", "mean"), ("wheel_revs_per_m", "mean"), ("t", "mean"),
+                       ("lang_ok", "mean"), ("baseline_ok", "mean"), ("passed", "mean"), ("direct_deg", "mean"),
+                       ("following", "mean"), ("end_gap", "mean"), ("yield_share", "mean"), ("seen", "mean"),
+                       ("pick_ready", "mean"), ("found_station", "mean")):
+            v = [r[k] for r in ran if r.get(k) is not None]
+            if not v:
+                continue
+            f = {"mean": np.mean, "median": np.median, "min": np.min, "sum": np.sum}[agg]
+            s[k] = round(float(f(v)), 3)
+        st: Dict[str, int] = {}
+        for r in rs:
+            st[r.get("status", "?")] = st.get(r.get("status", "?"), 0) + 1
+        s["statuses"] = st
+        out[key] = s
+    return out
+
+
+def sweep_table(rows: List[Dict]) -> List[Dict]:
+    out = []
+    keys = sorted({(r["margin"], r["knobs"]["noise"], r["knobs"]["latency"]) for r in rows if r.get("margin") is not None},
+                  key=lambda k: (-1.0 if k[0] == "default" else -float(k[0]), k[1], k[2]))
+    for m, nz, lat in keys:
+        rs = [r for r in rows if r.get("margin") == m and r["knobs"]["noise"] == nz and r["knobs"]["latency"] == lat
+              and r.get("status") != "error"]
+        if not rs:
+            continue
+        row = {"margin": m, "noise": nz, "latency": lat, "n": len(rs),
+               "collision_rate": round(float(np.mean([r["contacts"] > 0 for r in rs])), 3),
+               "runover_rate_low": None, "min_clear_p05": None, "pass_rate": None}
+        low = [r for r in rs if r.get("scene") == "low_ahead"]
+        if low:
+            row["runover_rate_low"] = round(float(np.mean([r["box_runovers"] > 0 for r in low])), 3)
+        cl = [r["min_clear"] for r in rs if r.get("min_clear") is not None]
+        if cl:
+            row["min_clear_p05"] = round(float(np.quantile(cl, 0.05)), 3)
+            row["min_clear_med"] = round(float(np.median(cl)), 3)
+        ps = [r["passed"] for r in rs if r.get("passed") is not None]
+        if ps:
+            row["pass_rate"] = round(float(np.mean(ps)), 3)
+        for scn in SWEEP_SCENES:
+            sr = [r for r in rs if r.get("scene") == scn]
+            if sr:
+                row[f"coll_{scn}"] = round(float(np.mean([r["contacts"] > 0 for r in sr])), 3)
+                c2 = [r["min_clear"] for r in sr if r.get("min_clear") is not None]
+                if c2:
+                    row[f"clear_{scn}"] = round(float(np.min(c2)), 3)
+        out.append(row)
+    return out
+
+
+def print_scorecard(summ: Dict[str, Dict]) -> None:
+    cols = ("ran", "success", "spl", "path_ratio", "min_clear", "min_clear_obst", "contacts", "box_runovers", "stalls",
+            "replans", "wiggles_per_m", "wheel_revs_per_m", "t")
+    print("| task | " + " | ".join(cols) + " | statuses |")
+    print("|" + "---|" * (len(cols) + 2))
+    for k, s in summ.items():
+        print(f"| {k} | " + " | ".join(str(s.get(c, "")) for c in cols) + f" | {s.get('statuses')} |")
+
+
+# --- language -> place (no sim) ------------------------------------------------------------------------------------------------
+HELD_OUT = [  # phrases with words outside the resolver's vocabulary or harder shapes: scored separately
+    ("go over to where the belt runs", "conveyor belt"), ("take me to the conveyer belt thing", "conveyor belt"),
+    ("drive to the packaging conveyor", "conveyor belt"), ("go to the roller line", "conveyor belt"),
+    ("go stand by the storage", "shelf"), ("go to the metal rack over there", "shelf"),
+    ("go to the shelving", "shelf"), ("go to the shelfs", "shelf"),
+    ("go to the dinner table", "table"), ("head to the work desk", "table"), ("go to the tables", "table"),
+    ("go to the fridge", None), ("go to the window", None), ("go to the sofa", None),
+]
+
+
+def lang_eval() -> Dict:
+    """Score place_words.resolve vs PlaceMap.resolve (the lane's) on paraphrases: one map with the three stations
+    (+ a second table for the qualifier cases), the robot at a known spot."""
+    from roplay.runtime.navigation import place_words
+    from roplay.runtime.navigation.places import PlaceMap
+
+    pm = PlaceMap("lang", None)
+    pm.teach("conveyor belt", (1.5, 2.6, 1.57), kind="station")
+    pm.teach("shelf", (3.9, -1.5, 0.0), kind="station")
+    pm.teach("table", (1.3, -0.6, 0.0), kind="station")
+    lms = [{"label": "conveyor belt", "x": 1.5, "y": 3.2, "status": "accepted", "stand": (1.5, 2.6, 1.57)},
+           {"label": "shelf", "x": 4.7, "y": -1.5, "status": "accepted", "stand": (3.9, -1.5, 0.0)},
+           {"label": "table", "x": 2.2, "y": -0.6, "status": "accepted", "stand": (1.3, -0.6, 0.0)},
+           {"label": "bin", "x": -1.0, "y": 2.0, "status": "suggested", "stand": (-0.4, 2.0, 3.14)}]
+    held_in = [(p, lab) for lab, ps in SAY.items() for p in ps]
+    extra = [("go to the bin", "bin"), ("take me to the trash can", "bin"), ("go to the fridge", None)]
+
+    def score(cases, pmap, robot=(0.0, 0.0)):
+        n_new = n_base = 0
+        fails = []
+        for text, want in cases:
+            r = place_words.resolve(text, pmap, lms, robot)
+            got = r.label if r.place is not None else None
+            b = pmap.resolve(place_words.strip_request(text))
+            got_b = place_words._label_of_place(b) if b is not None else None
+            n_new += got == want
+            n_base += got_b == want
+            if got != want:
+                fails.append({"said": text, "want": want, "got": got, "how": r.how})
+        return {"n": len(cases), "resolver": round(n_new / len(cases), 3), "baseline": round(n_base / len(cases), 3),
+                "fails": fails}
+    out = {"held_in": score(held_in + extra, pm), "held_out": score(HELD_OUT, pm)}
+    # two tables: the qualifier cases
+    pm2 = PlaceMap("lang2", None)
+    for p in pm.places.values():
+        pm2.teach(p.name, p.pose, kind=p.kind)
+    pm2.teach("table 2", (4.6, 0.4, 0.0), kind="station")
+    amb = [("go to the table near the shelf", "table 2"), ("go to the table by the conveyor", "table"),
+           ("go to the nearest table", "table"), ("go to the far table", "table 2"), ("go to the table", "ASK")]
+    n = 0
+    fails = []
+    for text, want in amb:
+        r = place_words.resolve(text, pm2, lms, (0.0, 0.0))
+        got = "ASK" if r.how == "ask" else (r.place.name if r.place is not None else None)
+        n += got == want
+        if got != want:
+            fails.append({"said": text, "want": want, "got": got})
+    out["two_tables"] = {"n": len(amb), "resolver": round(n / len(amb), 3), "fails": fails}
+    return out
+
+
+def main(argv=None) -> int:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--quick", action="store_true")
+    g.add_argument("--full", action="store_true")
+    g.add_argument("--sweep", action="store_true")
+    g.add_argument("--lang", action="store_true")
+    g.add_argument("--one", nargs=3, metavar=("TASK", "SOURCE", "SEED"))
+    ap.add_argument("--variant", default="default")
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--proc", type=int, default=None, help="procedural rooms (seeds seed0..)")
+    ap.add_argument("--procthor", type=int, default=None, help="ProcTHOR houses (seeds seed0..)")
+    ap.add_argument("--seed0", type=int, default=0)
+    ap.add_argument("--margins", default="default,0.15,0.10,0.08,0.06,0.05")
+    ap.add_argument("--noises", default="1,2")
+    ap.add_argument("--latencies", default="0.15,0.30")
+    ap.add_argument("--sweep-seeds", type=int, default=6)
+    ap.add_argument("--scenes", default=",".join(SWEEP_SCENES))
+    ap.add_argument("--speedup", type=float, default=None)
+    ap.add_argument("--knob", action="append", default=[], help="a Knobs field=value for every job (cancel_brake=1.0)")
+    ap.add_argument("--tasks", default="", help="only these tasks (comma list)")
+    ap.add_argument("--out", default="")
+    ap.add_argument("-v", "--verbose", action="store_true")
+    a = ap.parse_args(argv)
+    if a.lang:
+        res = lang_eval()
+        print(json.dumps({k: {kk: vv for kk, vv in v.items() if kk != "fails"} for k, v in res.items()}, indent=1))
+        if a.out:
+            Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+            Path(a.out).write_text(json.dumps(res, indent=1))
+        return 0
+    if a.one:
+        job = {"task": a.one[0], "source": a.one[1], "seed": int(a.one[2]), "variant": a.variant}
+        if a.speedup:
+            job["knobs"] = {"speedup": a.speedup}
+        rows = run_job(job, verbose=True)
+        for r in rows:
+            print(json.dumps(r, default=str))
+        return 0
+    if a.sweep:
+        jobs = sweep_jobs(a.margins.split(","), [float(x) for x in a.noises.split(",")],
+                          [float(x) for x in a.latencies.split(",")], a.sweep_seeds, a.scenes.split(","))
+    else:
+        mode = "full" if a.full else "quick"
+        n_proc = a.proc if a.proc is not None else (12 if mode == "full" else 2)
+        n_thor = a.procthor if a.procthor is not None else (12 if mode == "full" else 1)
+        jobs = jobs_for(mode, n_proc, n_thor, a.seed0, a.workers)
+    if a.speedup:
+        for j in jobs:
+            j.setdefault("knobs", {})["speedup"] = a.speedup
+    for kv in a.knob:
+        k, v = kv.split("=")
+        for j in jobs:
+            j.setdefault("knobs", {})[k] = (v.lower() == "true") if v.lower() in ("true", "false") else float(v)
+    if a.tasks:
+        jobs = [j for j in jobs if j["task"] in a.tasks.split(",")]
+    t0 = time.perf_counter()
+    rows: List[Dict] = []
+    print(f"{len(jobs)} jobs on {a.workers} workers", flush=True)
+    with ProcessPoolExecutor(max_workers=a.workers) as ex:
+        futs = {ex.submit(run_job, j): j for j in jobs}
+        for f in as_completed(futs):
+            got = f.result()
+            rows += got
+            for r in got:
+                print(json.dumps({k: r.get(k) for k in ("task", "variant", "scenario", "seed", "station", "scene", "margin",
+                                                        "status", "success", "min_clear", "contacts", "box_runovers", "t",
+                                                        "wall_s")}, default=str), flush=True)
+    wall = round(time.perf_counter() - t0, 1)
+    out: Dict = {"mode": "sweep" if a.sweep else ("full" if a.full else "quick"), "wall_s": wall, "rows": rows}
+    if a.sweep:
+        out["sweep"] = sweep_table(rows)
+        for r in out["sweep"]:
+            print(json.dumps(r))
+    else:
+        out["summary"] = summarise(rows)
+        print_scorecard(out["summary"])
+    print(f"wall {wall} s")
+    if a.out:
+        Path(a.out).parent.mkdir(parents=True, exist_ok=True)
+        Path(a.out).write_text(json.dumps(out, indent=1, default=str))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

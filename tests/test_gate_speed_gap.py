@@ -161,3 +161,43 @@ def test_the_receipt_and_summary_say_which_gap_each_phase_had():
     s = summary({"item": "x", "ok": True, "why": "done", "clearance": clear, "gap": g})
     assert "pick:close 22/20" in s and "gap by phase" in s and "pick:reach 25.6 mm @1.43" in s
     assert gap_receipt(rehearsal_gap(1.5), {"gap_by_stage": None})["sized_by"] == "session cap"
+
+
+@pytest.mark.parametrize("raw, floor", [(None, None), ("", None), ("x", None), ("nan", None), ("12", 0.012),
+                                        ("2", G.GAP_MIN), ("30", REHEARSE_GAP)])
+def test_the_carry_floor_reads_its_env_clipped(raw, floor):
+    env = {} if raw is None else {G.CARRY_GAP_ENV: raw}
+    assert G.carry_gap_floor(env) == (None if floor is None else pytest.approx(floor))
+
+
+def test_a_carry_floor_lowers_only_the_carry_never_under_the_measured_deviation(monkeypatch):
+    """ROPLAY_CARRY_GAP_MM (12-17, robot trials of a candidate): the carry stage's floor in place of 20 mm; every other
+    stage as before; the S9 deviation term of the carry's commanded speed still holds (1.0 rad/s: 7 mrad x 0.8 m / 0.5
+    = 11.2 mm), and a carry over 1.0 rad/s keeps the 1.5 cap's 25.6 mm. Unset: every stage as before."""
+    from roplay.sim.gate_traj import TrajectoryGate
+
+    def run(carry_mm):
+        if carry_mm is None:
+            monkeypatch.delenv(G.CARRY_GAP_ENV, raising=False)
+        else:
+            monkeypatch.setenv(G.CARRY_GAP_ENV, str(carry_mm))
+        r = _robot()
+        gate = _gate(r).attach()
+        tg = TrajectoryGate(gate=gate)
+        q0 = r.joint_positions([J1])[0]
+        t0 = r.now() + 1.0
+
+        def leg(stage, vel, t):
+            return [(t + k * 0.01, {J1: q0 - vel * k * 0.01}, stage) for k in range(20)]
+
+        tg.check_leg(r.d.qpos.copy(), leg("discard:carry:x", 0.9, t0))
+        tg.check_leg(r.d.qpos.copy(), leg("pick:reach:x", 0.9, t0 + 2.0))
+        return gate.report()["gap_by_stage"]
+
+    by = run(None)
+    assert by["discard:carry"]["gap_m"] == by["pick:reach"]["gap_m"] == pytest.approx(REHEARSE_GAP)
+    by = run(14)
+    assert by["discard:carry"]["gap_m"] == pytest.approx(0.014)
+    assert by["pick:reach"]["gap_m"] == pytest.approx(REHEARSE_GAP)
+    by = run(5)  # under the measured deviation's term at 1.0 rad/s: held to it
+    assert by["discard:carry"]["gap_m"] == pytest.approx(rehearsal_gap(1.0, base=0.0)["gap_m"]) == pytest.approx(0.0112)

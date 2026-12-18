@@ -1,0 +1,22 @@
+# Follow me: the base follows the person (NavTools.follow on the session's nav driver: the twin's walker, the fake
+# vendor (ROPLAY_NAV_DRIVER=fake) or real_nav on the robot after N2/N3). One control process holding the base.
+id: follow
+session: social                  # the social session with its nav lane on (one session shared with find / go_to / social)
+kind: social
+nav: true
+display: following you
+words: [follow me, follow, come with me, walk with me]
+context: >-
+  You are following the person now (your base drives behind them). Keep replies short. If they say stop or that you
+  can stay, say so in a few words.
+done_when: processes             # done when its process ended
+on_stop: back                    # "stop" ends the follow (no LLM) and the stashed scenario comes back
+stash: drop                      # nothing worth keeping: a later follow starts fresh
+posture: {name: drive, est_s: 1.5, note: "arms tucked for driving (drive_posture.py), est."}
+models:
+  - {name: person_track, device: cpu, cpu_cores: 0.3, load_s: 0.5, keep_warm: true,
+     note: "the follow's person source (real_nav track), cores est."}
+processes:
+  - {name: follow, how: nav, tool: follow, parts: [base]}
+allow: ["tool:follow", "tool:come_back", "tool:remember_place"]
+switch_to: [demo1_tabletop, find, go_to, ping_pong, social]

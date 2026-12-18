@@ -127,3 +127,11 @@ export function blockers(steps: Step[]): string {
   const bad = steps.filter(s => s.id !== 'start').flatMap(s => s.rows.filter(r => r.level === 'bad').map(r => r.label))
   return bad.length ? `${bad.length} to fix first: ${bad.join(', ')}` : ''
 }
+
+/** Is this session being recorded (roplay.recording, $ROPLAY_RECORD=1)? The voice process reports a `recording` step
+ *  when it starts recording people's voices and faces: shown as ● REC beside REAL / TWIN while the session runs. */
+export function recordingOn(s: { live?: boolean; state?: string; steps?: { id: string; state: string; detail?: string }[] } | null | undefined): string | null {
+  if (!s || !(s.live || s.state === 'starting' || s.state === 'ready')) return null
+  const st = (s.steps || []).find(x => x.id === 'recording' && x.state === 'ok')
+  return st ? (st.detail || 'recording') : null
+}

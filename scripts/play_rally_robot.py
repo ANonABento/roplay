@@ -1917,7 +1917,11 @@ def cmd_play(a) -> int:
                 # 12-17 (pp9): a point ended before READY (a stop word, a person, a refusal) fed nothing: was an IndexError
                 # that ended the whole stage (fake-Thor robot branch, shadow point 1)
                 fed = vb.truth[-1] if vb is not None and len(vb.truth) > fed0 else None
-                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed})
+                diags = [{k: (round(v - d0["first_obs"], 3) if isinstance(v, float) and k in ("plan_gate", "first_ask", "applied")
+                              and d0["first_obs"] is not None else v) for k, v in d0.items()}
+                         for d0 in getattr(rally, "ball_diags", [])]  # pp10: each ball's planning timeline
+                rally.ball_diags = []
+                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed, "ball_diags": diags})
                 row = {"point": k - 1, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
                        "notes": rec.notes[:160], "verdict": verdict, "log": stem.name}
                 rows.append(row)

@@ -756,10 +756,51 @@ def depth_cover(view: SceneView, mask: Optional[np.ndarray], p: np.ndarray) -> f
 def fit_seen(view: SceneView, p: np.ndarray, surface_z: float, mask: Optional[np.ndarray] = None,
              superquadric: bool = False) -> Dict:
     """fit_shape as a look does it: the head camera's eye, its edge give-backs and pixel size, the mask's rays and
-    how much of the mask depth covers."""
-    return fit_shape(p, surface_z, view.T_color[:3, 3], edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX,
-                     superquadric=superquadric, sil=mask_rays(view, mask), cover=depth_cover(view, mask, p),
-                     rim_edge_px=RIM_EDGE_PX)
+    how much of the mask depth covers.
+    On a tilted table (the work plane's tilt the twin builds, table_tilt) a thing standing on it is fitted in the
+    table's frame (z along its normal: things stand along it), so its size is its own -- an upright box around a
+    tilted bottle is ~h sin(tilt) too wide, and the twin, which stands it tilted, would count the tilt twice -- and
+    its pose the centre of what stands there (`frame` says so)."""
+    eye, sil, cover = view.T_color[:3, 3], mask_rays(view, mask), depth_cover(view, mask, p)
+    R, o = _table_frame(view, p, surface_z)
+    if R is not None:  # into the table's frame about the foot under the points (rows: p' = R^T (p - o) + o): the
+        # plane is then level at the foot's height
+        p, eye, surface_z = (p - o) @ R + o, (eye - o) @ R + o, float(o[2])
+        sil = None if sil is None else ((sil[0] - o) @ R + o, sil[1] @ R)
+    f = fit_shape(p, surface_z, eye, edge_px=EDGE_PX, depth_fx=_depth_fx(), box_edge_px=BOX_EDGE_PX,
+                  superquadric=superquadric, sil=sil, cover=cover, rim_edge_px=RIM_EDGE_PX)
+    if R is not None:  # back to the floor frame: the centre (and a points shape's hull); yaw about the normal kept
+        c = (np.asarray(f["pose"][:3], float) - o) @ R.T + o
+        f["pose"] = (float(c[0]), float(c[1]), float(c[2]), *f["pose"][3:])
+        if f.get("hull") is not None:
+            f["hull"] = (f["hull"] - o) @ R.T + o
+        f["frame"] = dict(table_tilt_deg=round(float(np.degrees(np.arccos(min(1.0, R[2, 2])))), 2))
+    return f
+
+
+def _table_frame(view: SceneView, p: np.ndarray, surface_z: float) -> Tuple[Optional[np.ndarray], Optional[np.ndarray]]:
+    """(R, o) for fitting points standing on the work plane in its frame: R turns +z to the plane's normal as the
+    twin builds it (table_tilt: the trusted fit, else level), o the foot under the points' middle. (None, None): a
+    level plane, or the points stand on something else (another surface's height under them)."""
+    s = view.work_surface
+    if s is None or not len(p):
+        return None, None
+    pitch, roll, _ = table_tilt(s)
+    if not (pitch or roll):
+        return None, None
+    cxy = np.median(p[:, :2], axis=0)
+    if abs(float(s.height_at(cxy)) - float(surface_z)) > TABLE_FRAME_Z_M:
+        return None, None
+    from roplay.sim.venue import quat_z_to, tilt_normal
+
+    w, x, y, z = quat_z_to(tilt_normal(pitch, roll))  # (the twin's own turn of its tilted items)
+    R = np.array([[1 - 2 * (y * y + z * z), 2 * (x * y - w * z), 2 * (x * z + w * y)],
+                  [2 * (x * y + w * z), 1 - 2 * (x * x + z * z), 2 * (y * z - w * x)],
+                  [2 * (x * z - w * y), 2 * (y * z + w * x), 1 - 2 * (x * x + y * y)]])
+    return R, np.array([cxy[0], cxy[1], float(s.height_at(cxy))])
+
+
+TABLE_FRAME_Z_M = 0.01  # m: the surface under an item this close to the work plane's height there: it stands on it
 
 
 def shape_tiers(ov: "ObjectView") -> List[str]:
@@ -1727,6 +1768,37 @@ def in_bin_rim(b, x: float, y: float) -> bool:
     return abs(u) < b.size[0] / 2 and abs(v) < b.size[1] / 2
 
 
+TILT_MIN_POINTS = 2000  # the table plane's inliers below this: its tilt isn't trusted, the twin's top goes in level
+TILT_MAX_RESIDUAL_M = 0.006  # m: the plane's robust residual above this (a cloth's folds, a warped top): level
+TILT_MAX_DEG = 8.0  # deg: a fitted tilt past this is a bad fit, not a table things stand on: level (said)
+
+
+def table_tilt(s) -> Tuple[float, float, Dict[str, Any]]:
+    """The work plane's tilt for the twin's table (TableMeas.pitch / roll, rad, robot frame) and how it was got:
+    the fitted plane's normal when the fit is trusted (points, residual, tilt within the limits above), else level
+    (0, 0) with the reason. The twin models what was measured: any table, tilted or not, no scene rule."""
+    from roplay.sim.venue import tilt_from_normal
+
+    n = getattr(s, "normal", None)
+    if n is None:
+        return 0.0, 0.0, {"why": "level: no fitted table plane"}
+    n = np.asarray(n, float)
+    npts, res = int(getattr(s, "n_points", 0) or 0), float(getattr(s, "residual_m", 0.0) or 0.0)
+    tilt = float(np.degrees(np.arccos(min(1.0, abs(float(n[2]) / max(1e-9, float(np.linalg.norm(n))))))))
+    fit = dict(points=npts, residual_mm=round(res * 1e3, 2), fitted_tilt_deg=round(tilt, 2))
+    why = None
+    if npts < TILT_MIN_POINTS:
+        why = f"{npts} plane points (< {TILT_MIN_POINTS})"
+    elif res > TILT_MAX_RESIDUAL_M:
+        why = f"plane residual {res * 1e3:.1f} mm (> {TILT_MAX_RESIDUAL_M * 1e3:.0f} mm)"
+    elif tilt > TILT_MAX_DEG:
+        why = f"fitted tilt {tilt:.1f} deg (> {TILT_MAX_DEG:.0f} deg: a bad fit)"
+    if why is not None:
+        return 0.0, 0.0, {"why": f"level: the plane fit isn't trusted ({why})", **fit}
+    pitch, roll = tilt_from_normal(n)
+    return pitch, roll, {"how": "the eyes' fitted table plane", **fit}
+
+
 def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Sequence[SceneView] = (),
                 timings: Optional[Dict[str, float]] = None):
     """The scene the rehearsal and RealG2's mirror build from (`sim/tabletop.py`): cylinders, boxes and
@@ -1773,6 +1845,9 @@ def to_tabletop(ov: ObjectView, named: Optional[Dict[str, str]] = None, side: Se
     if not twin_has_yaw():
         args.pop("yaw", None)
     table = TableMeas(height=s.height, near_edge_seen=rect["near_edge_seen"], **args)
+    pitch, roll, tilt_fit = table_tilt(s)  # the top tilted as the eyes measured it (12-15), else level and why
+    table = table.model_copy(update=dict(pitch=pitch, roll=roll, tilt_fit=tilt_fit,
+                                         **({"height": s.height_at(table.centre())} if pitch or roll else {})))
     b = ov.bin
     if b is not None:
         bin_ = bin_meas(b, ov.scene.T_color[:3, 3])

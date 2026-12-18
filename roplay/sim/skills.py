@@ -620,8 +620,9 @@ class SimSkills:
         c, s_ = math.cos(table.pose.yaw), math.sin(table.pose.yaw)
         dx, dy = p[0] - table.pose.x, p[1] - table.pose.y
         u, v = c * dx + s_ * dy, -s_ * dx + c * dy
+        top = float(table.top_at(p[0], p[1])) if hasattr(table, "top_at") else table.height  # (a tilted top too)
         return abs(u) <= table.size[0] / 2 + 0.02 and abs(v) <= table.size[1] / 2 + 0.02 and \
-            table.height - 0.01 < p[2] < table.height + 0.4
+            top - 0.01 < p[2] < top + 0.4
 
     def look(self, place: str) -> Tuple[Receipt, List[PerceivedObject]]:
         t0 = self.r.now()
