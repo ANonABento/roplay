@@ -337,7 +337,9 @@ class FakeWorld:
         x, y, th = self.true
         c, s = math.cos(th), math.sin(th)
         dx, dy = P[:, 0] - x, P[:, 1] - y
-        return np.c_[c * dx + s * dy, -s * dx + c * dy, P[:, 2]]
+        out = np.c_[c * dx + s * dy, -s * dx + c * dy, P[:, 2]]
+        att = getattr(self, "attached", None)  # base-frame points riding with the robot (a strap, a cable: nav-follow2)
+        return np.vstack([out, np.asarray(att, float)]) if att is not None and len(att) else out
 
     def vendor_gap(self) -> float:
         """The smart mode's gap ahead with its envelope `smart_side` wider than the footprint a side (nav-doorway: the

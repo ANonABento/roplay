@@ -1821,6 +1821,7 @@ class TableLive:
 
             sk.gp = GrabPlanner(sk.P, self.robot.m, allow_base=gp.allow_base, allow_torso=gp.allow_torso, arms=gp.arms)
             sk.gp.prior = getattr(gp, "prior", None)
+            sk.gp.stop_obstacles = getattr(gp, "stop_obstacles", None)  # (the base's obstacle stop, as before the look)
             for attr in ("lost", "missed"):  # the old ids are gone: the look is the truth now
                 if isinstance(getattr(sk, attr, None), (set, dict)):
                     getattr(sk, attr).clear()

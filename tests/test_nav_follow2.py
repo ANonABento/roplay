@@ -222,23 +222,26 @@ def test_follow_stops_at_once_when_the_person_comes_in_fast():
 
 
 # --- backing (docs/research/nav_backing.md) -------------------------------------------------------------------------
-def test_follow_gives_way_to_a_person_walking_in_and_stops_when_they_stop():
+def test_follow_gives_way_to_a_person_walking_in_back_to_the_stand_off():
+    """They walk in from 1.3 m and stop 0.85 m from it: it backs (<= 0.15 m/s) facing them, on to the ~1.2 m stand-off
+    (12-18 R1b: it stopped at 1.0 m; the user expected the stand-off back), then holds."""
+    from roplay.runtime.navigation.base_limits import PED_STOP
     from roplay.runtime.navigation.follow import GIVING_WAY
 
     ctl = FollowController()
     ctl.start(0.0, (1.3, 0.0))
-    pose, t, x = (0.0, 0.0, 0.0), 0.0, 1.3
-    states = []
-    for _ in range(30):  # they walk in at 0.4 m/s from 1.3 m to 0.7 m
+    rx, t, x = 0.0, 0.0, 1.3
+    states, vmin = [], 0.0
+    for _ in range(200):
         t += 0.05
-        x = max(0.7, x - 0.02)
-        cmd = ctl.step(t, 0.05, pose, (x, 0.0))
+        x = max(0.85 + rx * 0, x - 0.02) if t < 1.0 else x  # walk in at 0.4 m/s for ~1 s, then stand
+        cmd = ctl.step(t, 0.05, (rx, 0.0, 0.0), (x, 0.0))
+        rx += cmd.v * 0.05
         states.append(cmd.state)
-    assert GIVING_WAY in states and cmd.v < -0.05 and cmd.v >= -0.15 - 1e-9
-    for _ in range(40):  # they stop at 1.05 m (the robot backed): it stops backing
-        t += 0.05
-        cmd = ctl.step(t, 0.05, pose, (1.05, 0.0))
+        vmin = min(vmin, cmd.v)
+    assert GIVING_WAY in states and -0.15 - 1e-9 <= vmin < -0.05
     assert cmd.state != GIVING_WAY and cmd.v == 0.0
+    assert abs((x - rx) - PED_STOP) < 0.08, x - rx
 
 
 def test_trail_room_is_the_driven_floor_behind_and_ages_out():
@@ -276,3 +279,40 @@ def test_follow_backs_along_its_trail_and_the_rear_watch_holds_it_in_the_twin(sc
         assert m["reversed_m"] > 1.0 and m["end_gap_person"] > 0.95, m
     else:  # a box put down behind it: the reverse stops short of it
         assert 0.1 < m["reversed_m"] < 1.0 and m["min_clear"] > 0.03, m
+
+
+def test_self_mask_learns_what_rides_with_the_robot_through_a_probe_turn_not_the_world():
+    """12-18 R1: a strap 1-4 cm outside the footprint's left side blocked 79 % of the turns. A blocked turn whose hits
+    all sit on the skin for 3 s may probe 0.12 rad; returns that keep their base-frame spot through it are the robot's
+    own; a world thing there shifts and stays an obstacle."""
+    strap = np.array([[x, y] for x in np.arange(0.04, 0.11, 0.01) for y in (0.345, 0.355)])
+    for attached in (True, False):
+        m = turn_guard.SelfMask()
+        th, t = 0.0, 0.0
+        for k in range(60):  # 3 s still, then the probe turn at 0.4 rad/s
+            t += 0.1
+            c, s = math.cos(th), math.sin(th)
+            pts = strap if attached else np.c_[c * strap[:, 0] + s * strap[:, 1], -s * strap[:, 0] + c * strap[:, 1]]
+            m.update(t, (0.0, 0.0, th), pts)
+            hits = turn_guard.sweep_hit_points(m.filter(pts), 0.0, 0.4)
+            if len(hits) >= turn_guard.MIN_HITS:
+                if m.probe(t, (0.0, 0.0, th), hits):
+                    th += 0.04
+            elif attached:
+                break
+        if attached:
+            assert m.cells and not len(turn_guard.sweep_hit_points(m.filter(strap), 0.0, 0.4)), (th, len(m.cells))
+        else:
+            assert not m.cells and th <= turn_guard.PROBE_MAX + 0.05, th  # the probe stopped; the world point stays
+
+
+def test_self_mask_never_takes_a_wall_alongside_for_the_robot():
+    """Driving along a wall 3 cm off its side: the wall looks the same in the base frame all the way (it slides along
+    itself), but it runs past the skin region: never the robot's own."""
+    m = turn_guard.SelfMask()
+    xs = np.arange(-2.0, 2.0, 0.02)
+    for k in range(80):
+        x0 = 0.03 * k  # forward at 0.3 m/s, 10 Hz
+        wall = np.c_[xs - (x0 % 0.02), np.full(len(xs), 0.36)]
+        m.update(0.1 * k, (x0, 0.0, 0.0), wall)
+    assert not m.cells

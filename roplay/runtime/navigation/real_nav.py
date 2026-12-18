@@ -699,6 +699,9 @@ class RealNavDriver:
         from roplay.runtime.navigation.backing import Trail
 
         self.trail = Trail()  # nav-follow2: the follow frame's recent path (backing.py: floor evidence for reversing)
+        from roplay.runtime.navigation.turn_guard import SelfMask
+
+        self._self_mask = SelfMask()  # nav-follow2: the robot's own LiDAR returns, left out of the turn guard
         # nav-gaze ($ROPLAY_NAV_GAZE=1, nav_gaze.attach): the floor's freshness caps the velocity loops' speed
         # (`speed_cap(vx)` -> vx at most); what the head scheduler reads: the job, its clock origin, the path
         self.speed_cap: Optional[Callable[[float], float]] = None
@@ -1232,17 +1235,32 @@ class RealNavDriver:
             if took:
                 self.gate.release_motion()
 
-    def _turn_ok(self, tick: int, vx: float, w: float) -> bool:
+    def _turn_ok(self, tick: int, vx: float, w: float, pose: Optional[Pose] = None) -> bool:
         """nav-follow2, every follower's turn guard (turn_guard.py): False when the footprint's swept area over the
         next moment of (vx, w) meets an obstacle point -- the caller sends no turn then (on the spot: a hold). The
-        points are re-read at the LiDAR's rate (every WATCH_EVERY ticks), kept between."""
+        points are re-read at the LiDAR's rate (every WATCH_EVERY ticks), kept between; the robot's own returns
+        (turn_guard.SelfMask, learned from the forward watch's points while the base moves) are left out."""
         from roplay.runtime.navigation import turn_guard
 
-        if abs(w) < 1e-6 or self.guard is None or not turn_guard.enabled():
+        if self.guard is None or not turn_guard.enabled():
             return True
-        if tick % WATCH_EVERY == 0 or self._turn_pts is None:
-            self._turn_pts = self.guard.turn_points()
-        return not turn_guard.turn_blocked(self._turn_pts, vx, w)
+        moving = abs(w) > 1e-6 or abs(vx) > 1e-3
+        if moving and (tick % WATCH_EVERY == 0 or self._turn_pts is None):
+            self._turn_pts = self._turn_points(pose)
+        if abs(w) < 1e-6:
+            return True
+        hits = turn_guard.sweep_hit_points(self._turn_pts, vx, w)
+        if len(hits) < turn_guard.MIN_HITS:
+            return True
+        # blocked only by returns that sit on the robot's skin (maybe its own): a short probe turn tells
+        return pose is not None and self._self_mask.probe(self.clock(), pose, hits)
+
+    def _turn_points(self, pose: Optional[Pose] = None) -> np.ndarray:
+        """The turn guard's obstacle points without the robot's own (turn_guard.SelfMask, fed with each read)."""
+        raw = self.guard.turn_points()
+        if pose is not None:
+            self._self_mask.update(self.clock(), pose, raw)
+        return self._self_mask.filter(raw)
 
     def _enrolled_at(self) -> float:
         """When the person was enrolled on the follow's clock (TrackerSource stamps the look that found them; a
@@ -1313,7 +1331,7 @@ class RealNavDriver:
 
                     vx, w = -backing.REV_MAX, 0.0
                     if tick % WATCH_EVERY == 0:
-                        self._turn_pts = self.guard.turn_points()
+                        self._turn_pts = self._turn_points()
                         h = follow_avoid.detour(self._turn_pts, cmd.head_yaw)
                         backed = math.dist(p[:2], backout[1][:2])
                         if h is not None and backed >= BACKOUT_MIN_M:
@@ -1329,7 +1347,7 @@ class RealNavDriver:
                     from roplay.runtime.navigation import follow_avoid
 
                     if tick % WATCH_EVERY == 0:
-                        self._turn_pts = self.guard.turn_points()
+                        self._turn_pts = self._turn_points()
                         need = (ctl.gap or 0.0) - PED_STOP
                         if (cmd.state != FOLLOWING or follow_avoid.line_clear(self._turn_pts, cmd.head_yaw, need)
                                 or now - detour[1] > DETOUR_MAX_S or math.dist(p[:2], detour[2][:2]) > DETOUR_MAX_M):
@@ -1379,7 +1397,7 @@ class RealNavDriver:
                     from roplay.runtime.navigation import follow_avoid
 
                     ahead = hit.distance if hit.distance is not None else -1.0
-                    self._turn_pts = self.guard.turn_points()
+                    self._turn_pts = self._turn_points()
                     h = follow_avoid.detour(self._turn_pts, cmd.head_yaw)
                     if h is None and self.trail.room(now, p) >= BACKOUT_MIN_M:  # boxed in: back out first
                         self._note(f"follow: blocked ({why_held or 'taper'}, {ahead:.2f} m ahead), no heading clears "
@@ -1397,7 +1415,7 @@ class RealNavDriver:
                         vx, why_held = 0.0, "detour"
                 vx = self._cap(min(vx, self.lim.vx))
                 self.v_want = ctl.desire  # (nav-gaze reads the controller's wanted speed)
-                if not self._turn_ok(tick, vx, w):  # (nav-follow2: no turn into what's beside the base -- a hold)
+                if not self._turn_ok(tick, vx, w, p):  # (nav-follow2: no turn into what's beside the base -- a hold)
                     w, why_held = 0.0, why_held or "turn"
                     # boxed in: it must turn to face them (bearing past TURN_FIRST) and can't, for TURN_STUCK_S ->
                     # back out along the trail (12-17 run d: 234 ticks held 'turn' between the wall and the box)
@@ -1913,7 +1931,7 @@ class RealNavDriver:
                     w = 0.0
                 # nav-follow2: the follow's swept turn, every mode ("direct" had no turn guard); go_around keeps the
                 # core's own guard (with it the twin's around_box / doorway passed closer and one doorway seed gave up)
-                swept = doing == "following" and not self._turn_ok(tick, vx, w)
+                swept = doing == "following" and not self._turn_ok(tick, vx, w, p)
                 if swept:
                     w = 0.0
                     if why_held is None:
