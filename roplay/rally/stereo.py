@@ -90,6 +90,52 @@ SYNC_LINK_PX = 200.0  # full-res px: the farthest a right candidate is linked to
 SYNC_MAX_DT = 0.12  # s: the last sighting's right blob, older than this, says nothing about this frame's motion
 LEGACY_1215 = dict(colour="1215", static_sites=False, lazy_right=False, parallel_decode=False)  # StereoTracker as the
 # robot ran it on 12-15 (scripts/ball_replay_eval.py --legacy)
+# 12-18 (pp-detect2): opt-in changes measured against the pp_1215 truth (scripts/pp_detect_score.py, docs/research/
+# pp_detect_truth.md). StereoTracker(detect2=...) or ROPLAY_BALL_DETECT2 ("1": all of DETECT2_ON; or a comma list of
+# keys, "key=value" to set one). Off by default: the robot runs the 12-17 rules until the user reviews these.
+DETECT2_ON = {
+    # the whole-frame search kept the 24 LARGEST colour blobs before ordering moving ones first: a far ball (2-6 decoded
+    # px) lost its place to still scenery (12-16 replay: 25 of 179 missed truth frames). Keep this many, then order
+    "search_cap": 96,
+    # a pair's blob may be this small x the ball's expected radius (12-17: 0.45): a far, dim ball shows only its core
+    # to the colour rule (12-16: 2.3-3.7 px against 7.6-11 expected)
+    "size_lo": 0.25,
+    # "the head can't see under the table top" was a box under the whole top; a ball just past the near edge and below
+    # the top is in plain view. Under the top only where the left camera's sight line crosses the top first
+    "sight_line": True,
+    # camera range (m): the server's end is 4-5 m from the head (12-16: a far serve at 4.6 m dropped by the 4.5 m limit)
+    "max_range": 6.0,
+}
+# fuse_depth (opt-in, not in DETECT2_ON until scored): the real stereo noise the fusion weighs fixes by (12-18 truth
+# scorecard: disparity sigma 1.6 px, lateral ~1 px), the ball's unmodelled acceleration (drag ~2-3 m/s^2 at 5 m/s,
+# spin), the innovation gate (sigma) beyond which a fix restarts the filter (a hit), a new track's velocity sigma
+FUSE_DISP_PX, FUSE_LAT_PX, FUSE_ACC, FUSE_GATE, FUSE_V0 = 1.6, 1.0, 3.0, 4.0, 3.0
+_DETECT2_FLOAT = {"search_cap": int, "size_lo": float, "max_range": float, "sight_line": lambda s: s not in ("0", "false"),
+                  "fuse_depth": lambda s: s not in ("0", "false"), "verifier": str, "verify_min": float,
+                  "loose_search": lambda s: s not in ("0", "false")}
+
+
+def detect2_options(spec=None) -> dict:
+    """The opt-in pp-detect2 options: a dict as given, else from ROPLAY_BALL_DETECT2 ("" / unset: none, "1": DETECT2_ON,
+    "a,b=3": those keys, DETECT2_ON's value unless one is given)."""
+    if isinstance(spec, dict):
+        return dict(spec)
+    import os
+
+    s = os.environ.get("ROPLAY_BALL_DETECT2", "") if spec is None else str(spec)
+    if not s or s == "0":
+        return {}
+    if s == "1":
+        return dict(DETECT2_ON)
+    out = {}
+    for part in s.split(","):
+        k, _, v = part.strip().partition("=")
+        if not k:
+            continue
+        if k not in _DETECT2_FLOAT:
+            raise ValueError(f"ROPLAY_BALL_DETECT2: unknown option {k!r} (known: {sorted(_DETECT2_FLOAT)})")
+        out[k] = _DETECT2_FLOAT[k](v) if v else DETECT2_ON.get(k, True)
+    return out
 
 
 def quat_xyzw_to_R(q) -> np.ndarray:
@@ -651,7 +697,7 @@ class StereoTracker:
                  px_sigma: float = 0.15, max_range: float = 4.5, win_px: int = 160, detector=None,
                  refine: bool = False, net_win: int = 256, head_at: Optional[Callable[[float], np.ndarray]] = None,
                  colour: str = "ball", static_sites: bool = True, lazy_right: bool = True, parallel_decode: bool = True,
-                 gpu=None, sync_s: Optional[float] = None):
+                 gpu=None, sync_s: Optional[float] = None, detect2=None):
         """detector: None = the colour blobs below; else an object with find(L, R, L_prev, R_prev, scale)
         -> (left Blobs, right Blobs) in full-resolution pixels (roplay.rally.ball_net.NetBallDetector:
         the learned eye, whole frame each pair; pairing, gating and covariance are the same).
@@ -685,6 +731,20 @@ class StereoTracker:
         self._prev_flat: Optional[Tuple[np.ndarray, int]] = None  # the last whole-frame search's left mask (_search_order)
         self._frame_dt = 1.0 / 30.0  # the camera's frame interval, measured from the stamps (_streak_ok)
         self.px_sigma, self.max_range, self.win = px_sigma, max_range, win_px
+        # 12-18 (pp-detect2): opt-in (detect2_options / DETECT2_ON); {} = the 12-17 rules exactly
+        self.d2 = detect2_options(detect2)
+        if "max_range" in self.d2:
+            self.max_range = float(self.d2["max_range"])
+        self._search_cap = int(self.d2.get("search_cap", 4 * MAX_SEARCH_BLOBS))
+        self._size_lo = float(self.d2.get("size_lo", SIZE_GATE[0]))
+        self.verifier = None
+        if self.d2.get("verifier"):
+            from roplay.rally.ball_verify import BallVerifier
+
+            v = self.d2["verifier"]
+            self.verifier = v if hasattr(v, "scores") else BallVerifier(None if v in (True, "1", "default") else v)
+            self._verify_min = float(self.d2.get("verify_min", self.verifier.thresh))
+        self._fuse = None  # fuse_depth's state: (stamp, x (6,), P (6, 6)) in the table frame
         self.sync_s = 0.0 if sync_s is None else float(sync_s)
         self._sync_on = sync_s is None or float(sync_s) != 0.0
         # the gap's least squares (decayed): sum x y, sum x^2, sightings (x: right blob's speed across the epipolar line,
@@ -723,6 +783,39 @@ class StereoTracker:
             return False
         # the head can't see under the table top
         return not (abs(p_table[0]) < 1.35 and abs(p_table[1]) < 0.74 and p_table[2] < -0.03)
+
+    def _in_view_volume(self, p_table: np.ndarray) -> bool:
+        """in_play_volume with the under-the-top rule by sight line (detect2 sight_line): a point under the top is out
+        only if the left camera's ray to it crosses the top's rectangle (z = 0) first."""
+        if not (-0.78 < p_table[2] < 2.5 and abs(p_table[0]) < 4.5 and abs(p_table[1]) < 3.0):
+            return False
+        if p_table[2] >= -0.03:
+            return True
+        o = self.T_cam_table[:3, 3]
+        if o[2] <= 0:
+            return True
+        s = o[2] / (o[2] - p_table[2])  # the ray o + s (p - o) at z = 0
+        q = o + s * (np.asarray(p_table) - o)
+        return not (abs(q[0]) < TABLE_X and abs(q[1]) < TABLE_Y)
+
+    def prewarm_static(self, lefts: Sequence[Image], share: float = 0.8) -> int:
+        """Pre-load the StaticMap from frames of the empty scene (setup's capture: nothing moving): the colour pixels
+        present in at least `share` of them are scenery from the first search on (12-16 replay: the counter edge was
+        taken for a ball in each run's first ~13 frames, before the map had learned it). -> blocks marked."""
+        if self.static is None or not lefts:
+            return 0
+        occ = None
+        for im in lefts:
+            m = self.mask_fn(decode(im, self.scale))
+            b = self.static.block
+            h, w = (m.shape[0] // b) * b, (m.shape[1] // b) * b
+            o = ndimage.binary_dilation(m[:h, :w].reshape(h // b, b, w // b, b).any(axis=(1, 3)), np.ones((3, 3), bool))
+            occ = o.astype(np.float32) if occ is None else occ + o
+        keep = occ / len(lefts) >= share
+        if self.static.m is None or self.static.m.shape != keep.shape:
+            self.static.m = np.zeros(keep.shape, np.float32)
+        self.static.m[keep] = 1.0
+        return int(keep.sum())
 
     @staticmethod
     def acquirable(p_table: np.ndarray) -> bool:
@@ -895,14 +988,15 @@ class StereoTracker:
                             soft = (ex, br0)
                     continue
                 pt = self.T_cam_table[:3, :3] @ p + self.T_cam_table[:3, 3]
-                if not self.in_play_volume(pt):  # e.g. two stray pixels paired into a point under the floor
+                if not (self._in_view_volume(pt) if self.d2.get("sight_line") else self.in_play_volume(pt)):
+                    # e.g. two stray pixels paired into a point under the floor
                     continue
                 if pred is None and self.static is not None and not self.acquirable(pt):
                     continue  # a new track: only where a served ball can first be seen
                 if pred is not None and float(np.linalg.norm(p - pred)) > PRED_GATE_M * self.rig.metre_scale:
                     continue  # the ball is hidden (behind the paddle): don't take a stray blob for it
                 r_exp = self.rig.left.fx * BALL_R * self.rig.metre_scale / z
-                if not (SIZE_GATE[0] * r_exp <= max(bl.r_px, br.r_px) <= SIZE_GATE[1] * r_exp + 2 * self.scale):
+                if not (self._size_lo * r_exp <= max(bl.r_px, br.r_px) <= SIZE_GATE[1] * r_exp + 2 * self.scale):
                     continue
                 cost = gap * self.rig.left.fx / z + (float(np.linalg.norm(p - pred)) * 50 if pred is not None else 0.0)
                 if best is None or cost < best[0]:
@@ -930,7 +1024,7 @@ class StereoTracker:
             return False
         return 2.0 * b.half_len <= sp * self._frame_dt + 2.0 * self.scale
 
-    def _search_order(self, bls: List[Blob], flat: np.ndarray, width: int) -> List[Blob]:
+    def _search_order(self, bls: List[Blob], flat: np.ndarray, width: int, keep: int = MAX_SEARCH_BLOBS) -> List[Blob]:
         """The whole-frame search's candidates (largest first): scenery (StaticMap) dropped, then the moving ones first,
         MAX_SEARCH_BLOBS kept. Moved (12-17, pp8): at least MOVING_SHARE of the blob's pixels
         weren't ball-coloured in the previous search frame (`flat`: this frame's set pixels of the left colour mask, sorted
@@ -943,14 +1037,21 @@ class StereoTracker:
             flat = np.asarray(flat)
             new = flat[~np.isin(flat, prev[0], assume_unique=True)]
             nv, nu = np.divmod(new, width)
+            fast = bool(self.d2)  # detect2: the same count on the rows near the blob only (raster order: nv sorted)
             for i, b in enumerate(bls):
                 r = b.r_px / self.scale + 1.0
                 cu, cv = (b.u + 0.5) / self.scale - 0.5, (b.v + 0.5) / self.scale - 0.5
-                inside = int(np.count_nonzero((nu - cu) ** 2 + (nv - cv) ** 2 <= r * r))
+                if fast:
+                    lo, hi = np.searchsorted(nv, cv - r, "left"), np.searchsorted(nv, cv + r, "right")
+                    su, sv = nu[lo:hi], nv[lo:hi]
+                    inside = int(np.count_nonzero((su - cu) ** 2 + (sv - cv) ** 2 <= r * r))
+                else:
+                    inside = int(np.count_nonzero((nu - cu) ** 2 + (nv - cv) ** 2 <= r * r))
                 moving[i] = inside >= MOVING_SHARE * np.pi * (b.r_px / self.scale) ** 2
+        n_keep = keep
         keep = [(not m, i) for i, (b, m) in enumerate(zip(bls, moving))
                 if self.static is None or not self.static.still(b, self.scale)]
-        return [bls[i] for _, i in sorted(keep)][:MAX_SEARCH_BLOBS]
+        return [bls[i] for _, i in sorted(keep)][:n_keep]
 
     def _band(self, bl: Blob, shape) -> Optional[Tuple[int, int, int, int]]:
         """The right view's window (decoded px) where a left blob's ball can be: its ray from 0.2 m to max_range."""
@@ -970,11 +1071,20 @@ class StereoTracker:
         """Whole-frame search, colour blobs: the left view, scenery skipped; the right only along each candidate's
         epipolar band (decoded only if there is a candidate, when lazy). -> (bls, brs, L, R)."""
         L = decode(left, self.scale) if L is None else L
+        self._L_now = L
         mask = self.mask_fn(L)
-        bls = blobs_in_mask(mask, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
+        loose = self.verifier is not None and self.d2.get("loose_search")
+        smask = self.near_fn(L) if loose else mask  # (detect2: the looser rule finds, the verifier decides)
+        bls = blobs_in_mask(smask, self.scale, max_blobs=self._search_cap)
         if self.static is not None:
             self.static.update(mask)
-        bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
+        if self.verifier is not None:
+            bls = self._search_order(bls, np.flatnonzero(smask), smask.shape[1], keep=2 * MAX_SEARCH_BLOBS + 4)
+            if bls:
+                sc = self.verifier.scores(L, self._L_prev, bls, self.scale)
+                bls = [b for b, s in zip(bls, sc) if s >= self._verify_min][:MAX_SEARCH_BLOBS]
+        else:
+            bls = self._search_order(bls, np.flatnonzero(mask), mask.shape[1])
         if not bls:
             return [], [], L, R
         if R is None:
@@ -986,7 +1096,7 @@ class StereoTracker:
             roi = self._band(bl, R.shape)
             if roi is None:
                 continue
-            for b in find_blobs(R, self.scale, roi, mask_fn=self.mask_fn):
+            for b in find_blobs(R, self.scale, roi, mask_fn=self.near_fn if loose else self.mask_fn):
                 if all(abs(b.u - c.u) > 1 or abs(b.v - c.v) > 1 for c in brs):
                     brs.append(b)
         return bls, brs, L, R
@@ -1065,12 +1175,14 @@ class StereoTracker:
         (decoded at once when parallel_decode); without one, or if the windows are empty, _search_colour."""
         R_fut = None
         L = R = None
+        self._L_prev, self._L_now = getattr(self, "_L_now", None), None  # (detect2 verifier: the frame before)
         if self.parallel_decode and not isinstance(right, np.ndarray):
             # the right view decodes beside the left (cv2 releases the GIL). 12-15 serve replay: the left view had a
             # candidate in 79 % of frames, so decoding the right only on demand saved little CPU and cost latency
             R_fut = _decoder().submit(decode, right, self.scale)
         if pred is not None:
             L = decode(left, self.scale)
+            self._L_now = L
             rl = self._roi(self.rig.left, np.eye(4), pred, L.shape)
             if rl is not None:
                 bls = find_blobs(L, self.scale, rl, mask_fn=self.mask_fn)  # strict: the left view leads
@@ -1101,7 +1213,7 @@ class StereoTracker:
                     best = self._pair(bls, brs, pred)
                     if best is not None:
                         return self._accept(stamp, best, None, None)
-        bls = blobs_in_points(pts.left, w, self.scale, max_blobs=4 * MAX_SEARCH_BLOBS)
+        bls = blobs_in_points(pts.left, w, self.scale, max_blobs=self._search_cap)
         if self.static is not None:
             self.static.update_points(pts.left, pts.shape)
         bls = self._search_order(bls, pts.left, w)
@@ -1148,7 +1260,48 @@ class StereoTracker:
         s_z = z * z / (f * B) * sp * np.sqrt(2)
         C_cam = np.diag([s_lat ** 2, s_lat ** 2, s_z ** 2])
         Rt = self.T_cam_table[:3, :3]
+        if self.d2.get("fuse_depth"):
+            return self._fuse_step(stamp, p_t, p, Rt, reset=v is None)
         return (self.T_cam_table @ np.append(p, 1.0))[:3], Rt @ C_cam @ Rt.T
+
+    def _fuse_step(self, stamp: float, p_t: np.ndarray, p_cam: np.ndarray, Rt: np.ndarray, reset: bool):
+        """detect2 fuse_depth: the sighting fused with the track's ballistic prediction (a constant-velocity + gravity
+        Kalman filter in the table frame), each fix weighted by its real stereo noise -- depth sigma = z^2 / (f B) x
+        FUSE_DISP_PX, which at 3-4 m is 0.2-0.4 m, against FUSE_LAT_PX across the ray. Far fixes then move the depth
+        little, the lateral much. Reset on a new track, a gap, a bounce over the table, or a fix > FUSE_GATE sigma off
+        (a hit). The tracker's own prediction / gating keep using the raw fixes."""
+        f, B, z = self.rig.left.fx, self.rig.baseline, max(float(p_cam[2]), 0.2)
+        s_lat, s_z = z / f * FUSE_LAT_PX, z * z / (f * B) * FUSE_DISP_PX
+        Rm = Rt @ np.diag([s_lat ** 2, s_lat ** 2, s_z ** 2]) @ Rt.T
+        st = self._fuse
+        if st is not None and not reset and 0.0 < stamp - st[0] <= 0.12:
+            dt = stamp - st[0]
+            x, P = st[1], st[2]
+            F = np.eye(6)
+            F[:3, 3:] = np.eye(3) * dt
+            xp = F @ x
+            xp[:3] += 0.5 * G_TABLE * dt * dt
+            xp[3:] += G_TABLE * dt
+            bounced = xp[2] < BALL_R <= x[2] and abs(xp[0]) <= TABLE_X and abs(xp[1]) <= TABLE_Y
+            q = FUSE_ACC ** 2
+            Q = np.zeros((6, 6))
+            Q[:3, :3], Q[:3, 3:], Q[3:, :3], Q[3:, 3:] = (np.eye(3) * q * dt ** 4 / 4, np.eye(3) * q * dt ** 3 / 2,
+                                                         np.eye(3) * q * dt ** 3 / 2, np.eye(3) * q * dt * dt)
+            Pp = F @ P @ F.T + Q
+            S_ = Pp[:3, :3] + Rm
+            inn = p_t - xp[:3]
+            if not bounced and float(inn @ np.linalg.solve(S_, inn)) <= FUSE_GATE ** 2:
+                K = Pp[:, :3] @ np.linalg.inv(S_)
+                x = xp + K @ inn
+                P = Pp - K @ Pp[:3, :]
+                self._fuse = (stamp, x, P)
+                return x[:3].copy(), P[:3, :3].copy()
+        v0 = np.zeros(3) if st is None or reset or not 0.0 < stamp - st[0] <= 0.12 else (p_t - st[1][:3]) / (stamp - st[0])
+        P = np.zeros((6, 6))
+        P[:3, :3] = Rm
+        P[3:, 3:] = np.eye(3) * FUSE_V0 ** 2
+        self._fuse = (stamp, np.concatenate([p_t, v0]), P)
+        return p_t.copy(), Rm
 
     def submit(self, stamp: float, left: Image, right: Image) -> Optional[BallObservation]:
         t0 = time.perf_counter()

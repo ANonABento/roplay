@@ -580,9 +580,9 @@ def slow(s: dict) -> bool:
     return s["speed"] < SEG_SPEED[0]
 
 
-def predict(run: Path) -> dict:
+def predict(run: Path, fit_name: str = "fit.json") -> dict:
     """Per plausible segment and frame i in [i0 - EXT, i1 + EXT]: the fitted ball (table m) and its left / right pixels."""
-    fit = json.loads((OUT / run.name / "fit.json").read_text())
+    fit = json.loads((OUT / run.name / fit_name).read_text())
     stamps = np.load(OUT / run.name / "cands.npz")["stamps"]
     rig, T = geometry(run)
     cams = Cams(rig, T)
@@ -629,6 +629,41 @@ def samjobs_run(run: Path) -> str:
     return f"{run.name}: segments {len({f['seg'] for f in pr['frames']})}, crop jobs {len(crops)}, frame jobs {len(frames)}"
 
 
+TRACK_SEED = 4  # pass 2 (scripts/pp_truth_samtrack.py): a front's seed = a piece's last / first this many good blobs
+TRACK_MARGIN = 80  # frames around every plausible piece whose images the SAM tracker may need (the tarball's set)
+
+
+def trackjobs_run(run: Path) -> str:
+    """Pass 2's SAM tracker jobs: per plausible piece, view and end, a front seeded with the piece's colour blobs at
+    that end (blobs on the fit only: residual <= FIT_BAD_PX; the fit's own pixels where there are too few)."""
+    fit = json.loads((OUT / run.name / "fit.json").read_text())
+    z = np.load(OUT / run.name / "cands.npz")
+    L, R = z["l"], z["r"]
+    pr = predict(run)
+    by = {}
+    for f in pr["frames"]:
+        if f["inside"]:
+            by.setdefault(f["seg"], []).append(f)
+    idx = index(run)
+    fronts, frames = [], set()
+    for k, s in enumerate(fit["segments"]):
+        if not plausible(s):
+            continue
+        frames.update(range(max(0, s["i0"] - TRACK_MARGIN), min(len(idx), s["i1"] + TRACK_MARGIN + 1)))
+        for side, D, rows, res, key in (("l", L, s["rows_l"], s["resid_l"], "uvl"), ("r", R, s["rows_r"], s["resid_r"], "uvr")):
+            good = sorted([[int(D[r, 0]), float(D[r, 1]), float(D[r, 2])] for r, e in zip(rows, res) if e <= FIT_BAD_PX])
+            if len(good) < 2:
+                good = sorted([[f["i"], *f[key]] for f in by.get(k, []) if np.isfinite(f[key]).all()])
+            if len(good) < 2:
+                continue
+            fronts.append({"k": k, "side": side, "dir": 1, "seed": good[-TRACK_SEED:]})
+            fronts.append({"k": k, "side": side, "dir": -1, "seed": good[:TRACK_SEED]})
+    (OUT / run.name / "samtrack_jobs.json").write_text(json.dumps({
+        "stereo_dir": str(run / "stereo"), "n": len(idx), "names": [r["n"] for r in idx], "fronts": fronts,
+        "frames": sorted(frames)}))
+    return f"{run.name}: {len(fronts)} fronts, {len(frames)} frames to ship"
+
+
 POSE_BEFORE, POSE_AFTER = 14, 2  # frames around each plausible segment's start the pose runs on (the stroke / toss)
 
 
@@ -665,14 +700,17 @@ SAM_ALONE = 0.6  # a whole-frame SAM ball this sure with no truth flight near it
 #                  at rest / in a hand -- not in play)
 
 
-def label_run(run: Path) -> dict:
+def label_run(run: Path, v2: bool = False) -> dict:
+    """v2 (pass 2): the pieces of fit2.json, and every SAM ball any crop / the SAM tracker found in that frame and view
+    counts as evidence (the pieces moved: pass 1's crops were cut around the old fits)."""
     d = OUT / run.name
     z = np.load(d / "cands.npz")
     stamps, n = z["stamps"], int(z["n"])
     L, R = z["l"], z["r"]
-    fit = json.loads((d / "fit.json").read_text())
-    pr = json.loads((d / "pred.json").read_text())
+    fit = json.loads((d / ("fit2.json" if v2 else "fit.json")).read_text())
+    pr = predict(run, "fit2.json") if v2 else json.loads((d / "pred.json").read_text())
     sam = json.loads((d / "sam.json").read_text()) if (d / "sam.json").exists() else {"crops": {}, "frames": {}}
+    ev_any = sam_evidence(d) if v2 else None
     rig, T = geometry(run)
     cams = Cams(rig, T)
     segs = fit["segments"]
@@ -695,7 +733,9 @@ def label_run(run: Path) -> dict:
             c = col.get((k, i, side))
             c_col = float(np.exp(-(c[1] / 3.0) ** 2)) if c is not None else 0.0
             best = None
-            for sc, u, v, rr in sam["crops"].get(crop_id(i, side, *uv), []) if np.isfinite(uv).all() else []:
+            dets = (ev_any.get((i, side), []) if v2 else sam["crops"].get(crop_id(i, side, *uv), [])) \
+                if np.isfinite(uv).all() else []
+            for sc, u, v, rr in dets:
                 e = float(np.hypot(u - uv[0], v - uv[1]))
                 if e <= SAM_NEAR_PX + rr / 2 and (best is None or sc > best[0]):
                     best = (sc, e, u, v, rr)
@@ -705,9 +745,13 @@ def label_run(run: Path) -> dict:
                         "sam_uv": None if best is None else [best[2], best[3]], "inside": bool(np.isfinite(uv).all() and
                         0 <= uv[0] < IMG_W and 0 <= uv[1] < IMG_H)}
         seen = max(ev["l"]["c"], ev["r"]["c"])
+        # v2: a ball SAM is sure of on the piece's pixel is a sure frame, whatever the piece's rms (longer pieces carry
+        # SAM's centres of blurred balls: a higher rms, the same ball)
+        sam_sure = 0.6 * ev["l"]["sam"][0] * float(np.exp(-(ev["l"]["sam"][1] / 8.0) ** 2)) + 0.4 * q \
+            if v2 and ev["l"]["sam"] else 0.0
         if f["inside"]:
             if ev["l"]["c"] >= 0.35 or (ev["l"]["sam"] and ev["l"]["sam"][0] >= SAM_OK):
-                state, conf = "visible", q * (0.5 + 0.5 * ev["l"]["c"])
+                state, conf = "visible", max(q * (0.5 + 0.5 * ev["l"]["c"]), sam_sure)
             elif not ev["l"]["inside"]:
                 state, conf = "none", q  # out of the left image (the scorecard's frame is the left camera's)
             else:
@@ -763,7 +807,148 @@ def label_run(run: Path) -> dict:
            "segments": [dict(k=k, i0=s["i0"], i1=s["i1"], rms_px=s["rms_px"], speed=s["speed"], n_l=s["n_l"],
                              n_r=s["n_r"], plausible=plausible(s)) for k, s in enumerate(segs)],
            "slow_segments_dropped": dropped_slow, "unexplained_sam": unexplained, "frames": frames}
+    if v2:
+        out["pass"] = 2
     (d / "truth.json").write_text(json.dumps(out, default=_np))
+    return out
+
+
+# ============================================================ pass 2: pieces rebuilt on the SAM tracker's balls
+MERGE_PX = 6.0  # two pieces' observations this close in >= MERGE_COMMON frames: one flight
+MERGE_COMMON = 3
+
+
+def sam_evidence(d: Path) -> Dict[Tuple[int, str], list]:
+    """(frame, view) -> every SAM ball [score, u, v, r] seen there: pass 1's crops (any position) + the SAM tracker."""
+    ev: Dict[Tuple[int, str], list] = {}
+    sp = d / "sam.json"
+    if sp.exists():
+        for jid, dets in json.loads(sp.read_text())["crops"].items():
+            if jid.startswith("live_"):
+                continue  # (crops at the live tracker's pixels: the truth stays independent of it)
+            i, side = jid.split("_")[:2]
+            ev.setdefault((int(i), side), []).extend(dets)
+    tp = d / "samtrack.json"
+    if tp.exists():
+        for f in json.loads(tp.read_text())["fronts"]:
+            for i, u, v, r, sc in f["obs"]:
+                ev.setdefault((int(i), f["side"]), []).append([sc, u, v, r])
+    return ev
+
+
+def _fit_piece(cams, stamps, off, ol, orr):
+    """One pass-2 piece (obs [i, u, v, row]) -> the fit.json segment dict, or None."""
+    rmap = {o[0]: o for o in orr}
+    tri = []
+    for o in ol:
+        q = rmap.get(o[0])
+        if q is not None:
+            t = cams.triangulate(o[1:3], q[1:3])
+            if t is not None and 0.2 < t[1] < 8:
+                tri.append((stamps[o[0]], t[0]))
+    if len(tri) < 2:
+        return None
+    obs_l = [(stamps[o[0]], o[1], o[2]) for o in ol]
+    obs_r = [(stamps[o[0]], o[1], o[2]) for o in orr]
+    t0 = float(np.median([x[0] for x in obs_l + obs_r]))
+    ts = np.array([x[0] for x in tri])
+    P = np.array([x[1] for x in tri])
+    A = np.c_[np.ones(len(ts)), ts - t0]
+    c = np.linalg.lstsq(A, P + 0.5 * np.outer((ts - t0) ** 2, [0, 0, 9.81]), rcond=None)[0]
+    p0, v0, t_ref, rms, dd = fit_segment(cams, obs_l, obs_r, off, c[0], c[1])
+    keep_l, keep_r = np.ones(len(ol), bool), np.ones(len(orr), bool)
+    for _ in range(2):
+        bad = dd > OUTLIER_PX
+        kl, kr = keep_l.copy(), keep_r.copy()
+        kl[np.flatnonzero(keep_l)[bad[:keep_l.sum()]]] = False
+        kr[np.flatnonzero(keep_r)[bad[keep_l.sum():]]] = False
+        if (kl == keep_l).all() and (kr == keep_r).all() or kl.sum() < SEG_MIN - 1 or kr.sum() < 2:
+            break
+        keep_l, keep_r = kl, kr
+        p0, v0, t_ref, rms, dd = fit_segment(cams, [o for o, k in zip(obs_l, keep_l) if k],
+                                             [o for o, k in zip(obs_r, keep_r) if k], off, p0, v0 + 0.0)
+    tl = np.array([o[0] for o in obs_l])
+    tr_ = np.array([o[0] for o in obs_r]) + off
+    rl = np.hypot(*(cams.project(0, fly_signed(p0, v0, tl - t_ref)) - np.array([o[1:3] for o in obs_l])).T)
+    rr = np.hypot(*(cams.project(1, fly_signed(p0, v0, tr_ - t_ref)) - np.array([o[1:3] for o in obs_r])).T)
+    rl, rr = np.nan_to_num(rl, nan=999.0), np.nan_to_num(rr, nan=999.0)
+    return {"i0": int(ol[0][0]), "i1": int(ol[-1][0]), "t_ref": t_ref, "p0": p0.tolist(), "v0": v0.tolist(),
+            "rms_px": round(rms, 2), "n_l": int(keep_l.sum()), "n_r": int(keep_r.sum()),
+            "dropped": int((~keep_l).sum() + (~keep_r).sum()), "n_sam_l": int(sum(o[3] < 0 for o in ol)),
+            "rows_l": [o[3] for o in ol if o[3] >= 0], "resid_l": [round(float(e), 2) for o, e in zip(ol, rl) if o[3] >= 0],
+            "rows_r": [o[3] for o in orr if o[3] >= 0], "resid_r": [round(float(e), 2) for o, e in zip(orr, rr) if o[3] >= 0],
+            "obs_l": [list(o) for o in ol], "obs_r": [list(o) for o in orr], "speed": round(float(np.linalg.norm(v0)), 2)}
+
+
+def fit2_run(run: Path) -> dict:
+    """Pass 2's pieces: each plausible pass-1 piece's colour blobs + the SAM tracker's balls beyond it (both views);
+    pieces whose observations coincide merged into one flight; each flight split at its image-velocity reversals and
+    every piece fitted again (fit_segment, the run's exposure offset, the same outlier rule). Same format as fit.json
+    (+ obs_l / obs_r: [i, u, v, cands row or -1 for a SAM ball])."""
+    d = OUT / run.name
+    z = np.load(d / "cands.npz")
+    stamps = z["stamps"]
+    L, R = z["l"], z["r"]
+    fit = json.loads((d / "fit.json").read_text())
+    st = json.loads((d / "samtrack.json").read_text()) if (d / "samtrack.json").exists() else {"fronts": []}
+    rig, T = geometry(run)
+    cams = Cams(rig, T)
+    off = fit["offset_s"]
+    ext: Dict[Tuple[int, str], list] = {}
+    for f in st["fronts"]:
+        ext.setdefault((f["k"], f["side"]), []).extend(f["obs"])
+    flights = []
+    for k, s in enumerate(fit["segments"]):
+        if not plausible(s):
+            continue
+        obs = {}
+        for side, D, rows, res in (("l", L, s["rows_l"], s["resid_l"]), ("r", R, s["rows_r"], s["resid_r"])):
+            o = {int(D[r, 0]): [int(D[r, 0]), float(D[r, 1]), float(D[r, 2]), int(r)] for r, e in zip(rows, res)
+                 if e <= OUTLIER_PX}
+            for i, u, v, rr, sc in ext.get((k, side), []):
+                o.setdefault(int(i), [int(i), float(u), float(v), -1])
+            obs[side] = o
+        flights.append({"ks": [k], "l": obs["l"], "r": obs["r"]})
+    parent = list(range(len(flights)))
+
+    def root(a):
+        while parent[a] != a:
+            parent[a] = parent[parent[a]]
+            a = parent[a]
+        return a
+
+    for a in range(len(flights)):  # pieces whose fronts ran into each other: one flight
+        for b in range(a + 1, len(flights)):
+            A, B = flights[a]["l"], flights[b]["l"]
+            com = [i for i in A if i in B and math.hypot(A[i][1] - B[i][1], A[i][2] - B[i][2]) <= MERGE_PX]
+            if len(com) >= MERGE_COMMON:
+                parent[root(b)] = root(a)
+    groups: Dict[int, dict] = {}
+    for a, f in enumerate(flights):
+        g = groups.setdefault(root(a), {"ks": [], "l": {}, "r": {}})
+        g["ks"] += f["ks"]
+        for side in ("l", "r"):
+            for i, o in f[side].items():
+                if i not in g[side] or g[side][i][3] < 0 <= o[3]:
+                    g[side][i] = o  # a colour blob over a SAM centre
+    segs = []
+    for g in groups.values():
+        ol_all = [g["l"][i] for i in sorted(g["l"])]
+        if len(ol_all) < SEG_MIN:
+            continue
+        ii = np.array([o[0] for o in ol_all])
+        for a, b in _split(np.array([o[1:3] for o in ol_all]), ii):
+            ol = ol_all[a:b]
+            orr = [g["r"][i] for i in sorted(g["r"]) if ol[0][0] <= i <= ol[-1][0]]
+            if len(ol) < SEG_MIN or len(orr) < 2:
+                continue
+            sg = _fit_piece(cams, stamps, off, ol, orr)
+            if sg is not None:
+                sg["from"] = sorted(g["ks"])
+                segs.append(sg)
+    segs.sort(key=lambda s: s["i0"])
+    out = {"run": run.name, "offset_s": off, "pass": 2, "segments": segs}
+    (d / "fit2.json").write_text(json.dumps(out))
     return out
 
 
@@ -813,7 +998,8 @@ def review(runs: List[Path], k: int = 60) -> str:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
-    ap.add_argument("stage", choices=["cands", "tracks", "fit", "samjobs", "posejobs", "label", "review"])
+    ap.add_argument("stage", choices=["cands", "tracks", "fit", "samjobs", "posejobs", "label", "review",
+                                          "trackjobs", "fit2", "label2"])
     ap.add_argument("runs", nargs="+")
     ap.add_argument("--workers", type=int, default=3)
     a = ap.parse_args(argv)
@@ -836,6 +1022,21 @@ def main(argv=None) -> int:
     elif a.stage == "samjobs":
         for r in runs:
             print(samjobs_run(r), flush=True)
+    elif a.stage == "fit2":
+        for r in runs:
+            f = fit2_run(r)
+            print(f"{r.name}: pieces {len(f['segments'])} (plausible {sum(plausible(s) for s in f['segments'])}), "
+                  f"frames covered {sum(s['i1'] - s['i0'] + 1 for s in f['segments'] if plausible(s))}", flush=True)
+    elif a.stage == "label2":
+        for r in runs:
+            t = label_run(r, v2=True)
+            st = {}
+            for fr in t["frames"]:
+                st[fr["state"]] = st.get(fr["state"], 0) + 1
+            print(f"{r.name}: {st}, flagged {sum(bool(fr['flags']) for fr in t['frames'])}", flush=True)
+    elif a.stage == "trackjobs":
+        for r in runs:
+            print(trackjobs_run(r), flush=True)
     elif a.stage == "posejobs":
         for r in runs:
             print(posejobs_run(r), flush=True)
