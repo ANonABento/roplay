@@ -1484,8 +1484,9 @@ class RealNavDriver:
                         if h is not None and backed >= BACKOUT_MIN_M:
                             self._note(f"follow: backed out {backed:.2f} m; stepping round ({math.degrees(h):+.0f} deg)")
                             detour, backout = (wrap(p[2] + h), now, p), None
-                        elif backed >= BACKOUT_M or now - backout[0] > BACKOUT_S or \
-                                self.trail.room(now, p) <= backing.OFF_TRAIL_M + 1e-6:
+                        elif backed >= BACKOUT_M or now - backout[0] > BACKOUT_S or (
+                                rev_ev.reverse_room(now, p) <= REV_END_M if seen_rev else
+                                self.trail.room(now, p) <= backing.OFF_TRAIL_M + 1e-6):
                             link.zero()
                             self._note(f"follow: backed out {backed:.2f} m, still boxed in: the planner's follow")
                             res.status, res.why, res.pose, res.t = HANDOVER, "boxed in: going round", p, t
@@ -2906,6 +2907,8 @@ PERSON_BODY_R = 0.30  # m round their middle: their own body / legs / feet, left
 BACKOUT_M = 1.0  # m a boxed-in follow backs out along its trail at most before the planner's follow takes over
 BACKOUT_MIN_M = 0.30  # m of trail needed behind to start backing out (and backed before a detour may start)
 BACKOUT_S = 12.0  # s a back-out may take
+REV_END_M = 0.03  # m of evidence room left behind that ends a back-out (nav-giveway2, ROPLAY_GIVEWAY_SEEN=1: the trail's
+#                   end was OFF_TRAIL_M; the reverse there is held anyway, so the planner's follow takes over)
 REV_BRAKE_S = 0.6  # s after our last reverse command the base's backward drift still counts as ours (nav-giveway2's
 #                    measure: LAT_CMD + the 0.15 m/s reverse braked at 0.5 m/s^2; follow_replay's 0.6 s window)
 TURN_STUCK_S = 1.5  # s the turn guard may hold a needed turn (bearing past 0.35 rad) before backing out
