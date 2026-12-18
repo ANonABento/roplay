@@ -369,8 +369,9 @@ class Squeeze:
         if not self.plain:
             self.want_plain = (narrow or stalled) and self.passage(pts, remaining, direction)
             self.why = "narrow ahead, a passage for us" if self.want_plain else ""
-            # (a stall our envelope model doesn't explain: remember where, the exit then waits until through)
-            self.stall_from = tuple(xy) if self.want_plain and stalled and not narrow and xy is not None else None
+            # (the vendor held us here: remember where, the exit then waits until through -- our model of its envelope
+            # may not see what it held us for)
+            self.stall_from = tuple(xy) if self.want_plain and stalled and xy is not None else None
             return self
         if self.stall_from is not None and xy is not None:
             if math.dist(self.stall_from, xy) < STALL_THROUGH_M:

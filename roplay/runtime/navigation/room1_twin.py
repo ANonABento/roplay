@@ -5,7 +5,12 @@ rehearsal on today's code: the fake vendor GDK sensing the MuJoCo room (ray-cast
     python -m roplay.runtime.navigation.room1_twin --out results/nav_twin/room1.json            # default margins
     ROPLAY_NAV_TIGHT=1 python -m roplay.runtime.navigation.room1_twin --out results/nav_twin/room1_tight.json
 
-**The room (assumed; robot data below).** A 7 x 7 m box (the orchestrator's size for map 4's room), home (the taped
+**The room is map 4's now** (nav-goto2, 12-18: `room1()` = `room1_map4()`, built by simbench_room1 from
+data/robot/nav_1217/map4: the walls from the occupancy grid the point cloud backs, the one flat top as the table --
+UNCONFIRMED: its 0.87 m top may be the conveyor --, the conveyor belt and the shelf placed by the generator's rules
+since the map shows neither). The old assumed room below stays behind ROPLAY_ROOM1_OLD=1 / `room1(old=True)`.
+
+**The old room (assumed; robot data below).** A 7 x 7 m box (the orchestrator's size for map 4's room), home (the taped
 mark, the map origin) 2 m from the west wall facing +x (east). A **table** 0.8 m deep x 1.2 m long on legs (top 0.75 m)
 1.8 m ahead of home, a little to the right; a **conveyor belt** 3.0 m long x 0.6 m wide, belt top 0.85 m, on legs,
 5 cm off the north wall; a **wire shelf** 1.0 m wide x 0.45 m deep, decks at 0.30 / 0.75 / 1.20 m, 5 cm off the east

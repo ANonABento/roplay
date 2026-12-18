@@ -110,12 +110,15 @@ def lead_in(goal: Pose, place, target: Pose) -> Pose:
 ENV_HOLD = 0.40  # m: the envelope's gap where the vendor holds (smooth.VENDOR_HOLD)
 ENV_K = 0.8  # 1/s: the vendor's slope (smooth.HOLD_K)
 ENV_MIN_V = 0.04  # m/s (smooth.MIN_V)
+ALONGSIDE_MIN = 3  # points beside the footprint inside the envelope = held (smooth.Squeeze.vendor_narrow's count)
 
 
 def envelope_gap(pts, direction=(1.0, 0.0)) -> float:
     """The smart mode's envelope gap ahead (m, base frame points: the body band), robust (smooth._robust_min); inf: none."""
     from roplay.runtime.navigation import smooth
 
+    if smooth.alongside(pts, smooth.VENDOR_SIDE) >= ALONGSIDE_MIN:
+        return 0.0  # (something beside the base inside the envelope: the vendor holds every forward command)
     return smooth._robust_min(smooth._contact(pts, direction, smooth.VENDOR_SIDE))
 
 
