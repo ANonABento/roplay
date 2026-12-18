@@ -432,6 +432,12 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
         m["unnamed"] = sum(1 for tk in ticks if tk.get("desire", 0.0) - tk["cmd"][0] > 0.02 and not tk.get("held"))
         m.update(following=st.get("following", 0.0), holding=st.get("holding", 0.0),
                  searching=st.get("searching", 0.0) + st.get("lost", 0.0), closest_robot=closest_robot_caused(ticks))
+        from roplay.runtime.navigation.nav_card import settle_gaps, tick_metrics  # (nav-overnight: the scorecard's)
+
+        tm = tick_metrics(ticks)
+        sg = settle_gaps(ticks)
+        m.update(following_open=tm["following_open"], cmd_desire_open=tm["cmd_desire_open"], spin_open=tm["spin_open"],
+                 settle_gap=sg[-1] if sg else None)
     m["contact"] = int(m.get("min_clear") is not None and m["min_clear"] <= 0.0)
     if sc.past_x is not None:  # nav-doorway: through (the base's centre past the door / box / corridor)
         m["passed"] = int(w.true[0] > sc.past_x)
@@ -446,7 +452,8 @@ def run(name: str, seed: int, speedup: float = SPEEDUP) -> Dict:
     return m
 
 
-KEYS = ("passed", "squeezes", "contact", "end_bearing", "reversed_m", "rev_max", "following", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
+KEYS = ("passed", "squeezes", "contact", "end_bearing", "reversed_m", "rev_max", "following", "following_open",
+        "cmd_desire_open", "spin_open", "settle_gap", "unnamed", "holding", "searching", "closest_robot", "min_gap_person", "end_gap_person", "cmd_wz_flips_s", "base_wz_flips_s", "base_vy_flips_s", "steer_revs_s", "steer_rad", "push_held_s", "dither_s",
         "jerk_rms", "verdict_s", "min_clear", "t", "progress")
 
 
