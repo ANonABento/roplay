@@ -333,6 +333,8 @@ class FloorWatch:
         self._prev_keys = np.zeros(0, np.int64)  # the last frame's obstacle cells and their neighbours (odom)
         self._now_ok = np.zeros(0, bool)  # this frame's obstacle points seen at that spot by an earlier frame too
         self.replace_seen = True
+        # nav-lowbox: called once per new trusted frame with (now, odom pose, FloorView) -- seen_sweep's seen-clear cells
+        self.on_view: Optional[Callable[[float, Pose, "FloorView"], None]] = None
 
     def _split(self, pts: np.ndarray) -> FloorView:
         """floor_split, once per frame (12-17: it ran again on every tick that saw the same frame)."""
@@ -389,6 +391,11 @@ class FloorWatch:
                         self._confirm(obs, o)
                         self._remember_view(view, obs, o, now)
                         self._remembered_of = view
+                        if self.on_view is not None and view.trusted:  # nav-lowbox: the seen-clear cells (seen_sweep)
+                            try:
+                                self.on_view(now, o, view)
+                            except Exception:  # noqa: BLE001 -- an observer never takes the watch down
+                                pass
                     if len(obs) and len(self._now_ok) == len(obs):
                         out = obs[self._now_ok]  # (a blob of one frame -- depth noise, a reflection -- isn't handed on)
                 else:

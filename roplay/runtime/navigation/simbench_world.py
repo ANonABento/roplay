@@ -72,6 +72,11 @@ class Knobs:
     speedup: float = SPEEDUP
     watch_front_fix: bool = False  # A/B: the navi watch's `remaining` from the bumper (Rig; not the robot's code)
     cancel_brake: Optional[float] = None  # m/s^2 a cancelled normal_navi stops at (None: `brake`; unmeasured on the robot)
+    # nav-lowbox (12-18): the head as on the robot (ROPLAY_NAV_GAZE=1 there): nav_gaze's own scheduler moves a model
+    # head (the maker's 0.66 rad/s, the pan / pitch limits), the floor watch's frames are rendered where that head
+    # looks (the joints reach the command HEAD_LAG_S late), and the gaze's speed cap / start gate run on the drive.
+    # Before (ROPLAY_BENCH_GAZE=0) the floor camera always looked straight ahead at the drive pitch: the kind case
+    gaze: bool = __import__("os").environ.get("ROPLAY_BENCH_GAZE", "1") != "0"
 
 
 # --- the sensing sim ------------------------------------------------------------------------------------------------------
@@ -118,16 +123,16 @@ class BenchSim(HouseSim):
     def look(self, base: Pose, head_yaw: float = 0.0, pitch: float = -0.1, rgb: bool = False):
         return self._on_gl(super().look, base, head_yaw, pitch, rgb)
 
-    def depth_points(self, base: Pose, pitch: float, stride: int, max_range: float) -> np.ndarray:
-        """One head depth frame at `pitch` as floor-frame points (base_link x, y, height over the floor): depth only
-        (the floor watch needs no segmentation), the same camera model and noise as `look`."""
-        return self._on_gl(self._depth_points, base, pitch, stride, max_range)
+    def depth_points(self, base: Pose, pitch: float, stride: int, max_range: float, yaw: float = 0.0) -> np.ndarray:
+        """One head depth frame at head (`yaw`, `pitch`) as floor-frame points (base_link x, y, height over the
+        floor): depth only (the floor watch needs no segmentation), the same camera model and noise as `look`."""
+        return self._on_gl(self._depth_points, base, pitch, stride, max_range, yaw)
 
-    def _depth_points(self, base, pitch, stride, max_range):
+    def _depth_points(self, base, pitch, stride, max_range, yaw=0.0):
         from roplay.runtime.navigation.house_twin import HEAD_F, HEAD_H, HEAD_W, head_camera
         from roplay.sim import gl
 
-        pos, R = head_camera(base, 0.0, pitch)
+        pos, R = head_camera(base, yaw, pitch)
         q = np.zeros(4)
         self.mj.mju_mat2Quat(q, np.c_[R[:, 0], -R[:, 1], -R[:, 2]].ravel())
         with self.lock:
@@ -146,8 +151,8 @@ class BenchSim(HouseSim):
         z = depth[v, u]
         u, v = u * stride, v * stride
         pc = np.c_[(u - HEAD_W / 2) / HEAD_F * z, (v - HEAD_H / 2) / HEAD_F * z, z]
-        pos_b, R_b = head_camera((0.0, 0.0, 0.0), 0.0, pitch)
-        return pc @ R_b.T + pos_b
+        pos_b, R_b = head_camera((0.0, 0.0, 0.0), yaw, pitch)  # (lifted at the head's pose at exposure: the robot's
+        return pc @ R_b.T + pos_b                                #  JointLog exposure joints, floor_watch.HEAD_LAG_S)
 
     def move_person(self, group: str, x: float, y: float) -> None:
         """Move a person (all its boxes) so their body's centre sits at (x, y) (Walker.WALK2 off: the first box, the
@@ -376,6 +381,18 @@ def fp_clear(pose: Pose, solids: Sequence[Solid]) -> float:
     return best
 
 
+def _contact_point(pose: Pose, solids: Sequence[Solid]) -> Tuple[float, float]:
+    """The footprint edge point (base frame) nearest these solids (nav-lowbox: which corner / side met a box)."""
+    if not solids:
+        return (math.nan, math.nan)
+    c, sn = math.cos(pose[2]), math.sin(pose[2])
+    wx = pose[0] + c * EDGE[:, 0] - sn * EDGE[:, 1]
+    wy = pose[1] + sn * EDGE[:, 0] + c * EDGE[:, 1]
+    d = np.min(np.stack([_rect_dist(wx, wy, s) for s in solids]), axis=0)
+    k = int(np.argmin(d))
+    return float(EDGE[k, 0]), float(EDGE[k, 1])
+
+
 def body_clear(robot: Pose, xy: Tuple[float, float]) -> float:
     """The base's footprint (at `robot`) to a person's body centred at `xy` (simbench_rooms.person_solids)."""
     from roplay.runtime.navigation.simbench_rooms import person_solids
@@ -525,7 +542,14 @@ class Monitor:
                     self.contacts_walker += 1
                 what = "low box" if c_low <= 0 else "person" if c_stand <= 0 else "walker" if c_walk <= 0 else \
                     "furniture/wall"
-                self.contact_with.append(f"{what} [{cause}] t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f}")
+                # nav-lowbox: where on the footprint (base frame) and in what motion (v, w) the contact came
+                cat = self.cats["low"] if c_low <= 0 else self.cats["static"] if c_static <= 0 else \
+                    self.cats["standing"] if c_stand <= 0 else self.cats["walker"]
+                where = _contact_point(pose, cat)
+                with self.w.lock:
+                    v_, w_ = math.hypot(self.w.vx, self.w.vy), self.w.wz
+                self.contact_with.append(f"{what} [{cause}] t={t - self.t0:.1f} at {pose[0]:.2f},{pose[1]:.2f} "
+                                         f"fp({where[0]:+.2f},{where[1]:+.2f}) v={v_:.2f} w={w_:+.2f}")
             elif cause == "robot" and self._cause == "walker":
                 # the walker stepped in, then the base pressed on into them: the robot's (counted once)
                 self._cause = "robot"
@@ -591,6 +615,74 @@ class PersonFeed:
         return ([(q[0], q[1])] if head_ok and self.blocks[k] < head_seen_p(r) else []), clumps
 
 
+class BenchHead:
+    """The head servo in the bench (nav-lowbox): what nav_gaze sends, stamped on the sim clock; the joints reach a
+    command HEAD_LAG_S late (floor_watch.HEAD_LAG_S, the 12-17 recordings' joint lag), so a frame is rendered -- and
+    lifted, as the robot's exposure joints lift it -- where the head really was, not where it was told to be."""
+
+    def __init__(self, clock: Callable[[], float], yaw: float = 0.0, pitch: Optional[float] = None, lag: Optional[float] = None):
+        from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, HEAD_LAG_S
+
+        self.clock = clock
+        self.lag = HEAD_LAG_S if lag is None else lag
+        p0 = DRIVE_HEAD_PITCH if pitch is None else pitch
+        self.hist: List[Tuple[float, float, float]] = [(-math.inf, yaw, p0)]
+        self.lock = threading.Lock()
+        self.sent = 0
+
+    def send(self, yaw: float, roll: float, pitch: float, dt: float) -> int:
+        with self.lock:
+            self.hist.append((self.clock(), float(yaw), float(pitch)))
+            del self.hist[:-400]
+            self.sent += 1
+        return 0
+
+    def at(self, t: float) -> Tuple[float, float]:
+        """(yaw, pitch) the joints were at, sim time t (the command HEAD_LAG_S before, linear between commands)."""
+        te = t - self.lag
+        with self.lock:
+            h = list(self.hist)
+        if te <= h[0][0] or len(h) == 1:
+            return h[0][1], h[0][2]
+        for k in range(len(h) - 1, -1, -1):
+            if h[k][0] <= te:
+                if k == len(h) - 1:
+                    return h[k][1], h[k][2]
+                (t0, y0, p0), (t1, y1, p1) = h[k], h[k + 1]
+                if not math.isfinite(t0):  # (before the first command: where it started)
+                    return y0, p0
+                f = (te - t0) / max(t1 - t0, 1e-9)
+                return y0 + f * (y1 - y0), p0 + f * (p1 - p0)
+        return h[0][1], h[0][2]
+
+    def read(self) -> List[float]:
+        y, p = self.at(self.clock())
+        return [y, 0.0, p]
+
+
+def _bench_gaze_cls():
+    from roplay.runtime.navigation.nav_gaze import GazeHead
+
+    class BenchGaze(GazeHead):
+        """GazeHead stepped on the sim clock (the robot's thread sleeps TWIST_DT of wall; here sim time runs at SPEEDUP)."""
+        world = None
+
+        def _run(self) -> None:
+            ev = threading.Event()
+            while not self._stop.is_set():
+                self.world.wait(ev, self.dt)
+                if self._stop.is_set():
+                    break
+                try:
+                    if getattr(self.d, "mode", None) is None:
+                        self._end()
+                        continue
+                    self.tick()
+                except Exception as e:  # noqa: BLE001 -- the gaze never takes the drive down
+                    self._skip(f"{type(e).__name__}: {e}")
+    return BenchGaze
+
+
 class Rig:
     """One scenario's sim, fake vendor, driver (with the floor watch), the landmark rig's look and the monitor."""
 
@@ -620,6 +712,8 @@ class Rig:
         self.d, _, self.gate = fake_driver(self.w, supervised=True, person=TrackerSource(self.feed.detect),
                                            log=lambda s: self.drv_log.append(f"{self.w.clock():8.1f} {s}"))
         self.floor = None
+        self.head: Optional[BenchHead] = BenchHead(self.w.clock) if knobs.gaze else None
+        self.gaze = None
         if knobs.floor_watch:
             self.floor = fw.attach(self.d, self._floor_source())
             if Walker.WALK2:  # nav-follow3: the first depth render (the GL context, seconds of wall on a loaded EGL
@@ -628,6 +722,8 @@ class Rig:
                 from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, FLOOR_REACH, FLOOR_STRIDE
 
                 self.sim.depth_points(self.w.true, DRIVE_HEAD_PITCH, FLOOR_STRIDE, FLOOR_REACH + 2.0)
+        if self.head is not None:
+            self._attach_gaze()
         if knobs.watch_front_fix and self.d.guard is not None:
             # A/B only (not the robot's code): in normal_navi the watch's `remaining` is base_link -> goal, but its
             # strip distance runs from the bumper -- this hands it the bumper's remaining (FOOTPRINT front less)
@@ -654,10 +750,34 @@ class Rig:
             now = self.w.clock()
             with lock:
                 if now - last["t"] >= FLOOR_PERIOD:
-                    pts = self.sim.depth_points(self.w.true, DRIVE_HEAD_PITCH, FLOOR_STRIDE, FLOOR_REACH + 2.0)
+                    yaw, pitch = (0.0, DRIVE_HEAD_PITCH) if self.head is None else self.head.at(now)
+                    pts = self.sim.depth_points(self.w.true, pitch, FLOOR_STRIDE, FLOOR_REACH + 2.0, yaw=yaw)
                     last["t"], last["out"] = now, (now, pts)
                 return last["out"]
         return read
+
+    def _attach_gaze(self) -> None:
+        """nav_gaze on the bench's driver as nav_gaze.attach puts it on the robot's (the speed cap on the velocity
+        loops, the memory replaced where the floor was seen, the look up before enrol, LiDAR-alone through a glance),
+        its head the BenchHead, its thread on the sim clock."""
+        from roplay.runtime.navigation import nav_gaze as ng
+
+        ev = threading.Event()
+        gh = _bench_gaze_cls()(self.d, self.head.send, self.head.read, self.gate, None,
+                               say_log=lambda s: self.drv_log.append(f"{self.w.clock():8.1f} {s}"), clock=self.w.clock)
+        gh.world = self.w
+        if self.floor is not None:
+            self.d.speed_cap = gh.speed_cap
+            self.floor.replace_seen = True
+        self.d.gaze = gh
+        from roplay.runtime.navigation import seen_sweep
+
+        seen_sweep.attach(self.d, gh)  # (nav-lowbox, ROPLAY_NAV_SEEN_SWEEP=1: as nav_gaze.attach does on the robot)
+        ng.wire_person(self.d)
+        if self.d.person is not None:
+            self.d.person.before_enrol = lambda: gh.look_for_person(sleep=lambda s: self.w.wait(ev, s))
+        self.d.on_close.append(gh.close)
+        self.gaze = gh.start()
 
     def to_map(self, xy: Tuple[float, float]) -> Tuple[float, float]:
         from roplay.runtime.navigation.twin_hw import compose, inverse
