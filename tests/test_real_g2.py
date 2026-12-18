@@ -704,6 +704,51 @@ def test_realg2_clips_at_the_bare_hard_ceiling_even_if_a_marked_profile_gets_in(
     assert ceil == 2.0 and all(abs(b - a) <= ceil / 100.0 + 1e-9 for (_, (a,)), (_, (b,)) in zip(arm.sent, arm.sent[1:]))
 
 
+def test_realg2_rally_top_is_per_robot_operator_only_and_capped(g2, monkeypatch):
+    """12-17 (user: "arm can go higher" for ping pong): use_rally_top lifts THIS robot's operator-only joint rule to
+    at most speed_caps.rally_top_rad_s (2.0); refused outside the operator-only session or above it; the profile file's
+    session_top (every other program) stays 1.5; off again on None."""
+    arm, real_g2, gate = g2
+    from roplay.robot import speed_policy
+    from roplay.robot.safety import SafetyViolation
+    from roplay.robot.speed_cap import current_cap
+
+    W7 = "idx67_arm_r_joint7"  # the wrist roll: a tiny lever, so the link-point limit stays out of the way
+    monkeypatch.delenv("ROPLAY_OPERATOR_ONLY", raising=False)
+    near = _robot(real_g2, arm)
+    with pytest.raises(ValueError, match="operator-only"):
+        near.use_rally_top(2.0)
+    assert current_cap(near) == 0.3
+    near.release()
+    gate.rearm()
+    monkeypatch.setenv("ROPLAY_OPERATOR_ONLY", "1")
+    r = _robot(real_g2, arm)
+    assert current_cap(r) == 1.5 and r.rally_top is None
+    for bad in (2.01, 2.5, 1.0):
+        with pytest.raises(ValueError, match="ping pong top"):
+            r.use_rally_top(bad)
+    assert current_cap(r) == 1.5
+    q0 = r.commanded_positions([W7])[0]
+    for k in range(1, 6):  # 1.4 rad/s: under the session's own top
+        r.servo([W7], [q0 + 0.014 * k])
+    with pytest.raises(SafetyViolation, match="1.5 rad/s rule"):
+        r.servo([W7], [q0 + 0.07 + 0.019])  # 1.9 rad/s at the session's own top: refused
+    r.end_servo()
+    gate.rearm()
+    r.use_rally_top(2.0)
+    assert current_cap(r) == 2.0 and r.rally_top == 2.0
+    assert speed_policy.session_top(real_g2.load_profile("agibot_g2_omnipicker")) == 1.5  # the file: unchanged
+    q0 = r.commanded_positions([W7])[0]
+    for k in range(1, 6):  # 1.9 rad/s: under ping pong's 2.0
+        r.servo([W7], [q0 + 0.019 * k])
+    with pytest.raises(SafetyViolation, match="the 2 rad/s rule"):
+        r.servo([W7], [q0 + 0.095 + 0.025])  # 2.5 rad/s asked
+    r.end_servo()
+    r.use_rally_top(None)
+    assert current_cap(r) == 1.5 and r.rally_top is None
+    r.release()
+
+
 # --- pick_place --real --stop-at pregrasp (the reach check) ----------------------------------------
 def test_pregrasp_cut_stops_where_the_line_into_the_grasp_begins():
     from roplay.runtime.g2.pick_place import pregrasp_cut

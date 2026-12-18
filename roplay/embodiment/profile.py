@@ -152,6 +152,10 @@ class SpeedCapSpec(BaseModel):
     # the link-point limit under the operator-only session flag (ROPLAY_OPERATOR_ONLY=1, roplay.robot.speed_policy):
     # only the operator at the e-stop is near. None = not set: the flag refuses to start until it is
     operator_link_speed_m_s: Optional[float] = Field(default=None, gt=0)
+    # ping pong's real-arm top joint speed in the operator-only session (roplay.robot.speed_policy.rally_top; only the
+    # rally robot path asks for it, per process: RealG2.use_rally_top). Every other program keeps session_top (the
+    # transit class). None = session_top. Never above HARD_CEILING_RAD_S nor the stop-test evidence (rally_top)
+    rally_top_rad_s: Optional[float] = Field(default=None, gt=0, le=HARD_CEILING_RAD_S)
 
 
 class LookaheadSpec(BaseModel):

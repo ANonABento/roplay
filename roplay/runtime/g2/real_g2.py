@@ -1155,6 +1155,40 @@ class RealG2:
             except OSError as e:
                 self.say_log(f"[lead] not saved: {e}")
 
+    rally_top: Optional[float] = None  # use_rally_top's cap while it is in force (None: the session's own top)
+
+    def use_rally_top(self, cap: Optional[float]) -> None:
+        """Ping pong only (user 12-17, roplay.rally.robot_play; scripts/play_rally_robot.py asks it per process): this
+        robot's operator-only top joint speed becomes `cap` rad/s instead of the transit class (speed_policy.session_top)
+        -- the joint rule, the Servo's session ceiling and the step check all follow it (an in-memory profile copy with
+        control.max_joint_vel_clear_rad_s = cap; the class speeds stay as they are). None goes back. Refused
+        (ValueError) outside the operator-only session, with a governor or the vendor's limits on, or above
+        speed_policy.rally_top (speed_caps.rally_top_rad_s under the stop-test evidence and HARD_CEILING_RAD_S). Loud."""
+        from roplay.embodiment.profile import ControlSpec
+
+        base = getattr(self, "_profile_before_rally", None) or self.profile
+        if cap is None:
+            if base is not self.profile:
+                self.end_servo()
+                self.profile, self.rally_top = base, None
+                self.say_log(f"[real] ping pong top OFF: the session's top again ({speed_policy.session_top(base):g} rad/s)")
+            return
+        if not self.operator_only:
+            raise ValueError("ping pong's top speed is for the operator-only session only (ROPLAY_OPERATOR_ONLY=1)")
+        if self.speed_cap is not None or self.vendor_caps is not None:
+            raise ValueError("ping pong's top speed: not with a two-cap governor or the vendor's limits on")
+        top = min(speed_policy.rally_top(base), HARD_CEILING_RAD_S)
+        cap = float(cap)
+        if not speed_policy.session_top(base) - 1e-9 <= cap <= top + 1e-9:
+            raise ValueError(f"ping pong top {cap:g} rad/s outside [{speed_policy.session_top(base):g}, {top:g}] "
+                             f"(speed_caps.rally_top_rad_s under the stop-test evidence and the hard ceiling)")
+        ctl = ControlSpec.model_validate({**base.control.model_dump(), "max_joint_vel_clear_rad_s": cap})
+        self.end_servo()
+        self._profile_before_rally = base
+        self.profile, self.rally_top = base.model_copy(update={"control": ctl}), cap
+        self.say_log(f"[real] PING PONG TOP {cap:g} rad/s (operator-only; the session's own top "
+                     f"{speed_policy.session_top(base):g}; link points <= {base.speed_caps.operator_link_speed_m_s:g} m/s)")
+
     def use_vendor_limits(self, caps: Optional[Dict[str, float]]) -> None:
         """Opt-in (module doc; roplay.runtime.g2.gesture_player after its interlock): stream under the vendor's own
         per-joint limits `caps` ({joint: rad/s}), None to go back to the session's caps. Refused (ValueError) outside
