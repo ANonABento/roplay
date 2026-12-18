@@ -302,6 +302,22 @@ def _leave_and_fold(r, rep: TripReport, q_from, fold_to, held_items, ready_q=Non
     3) first go to the ready pose (made to sit over tables), then fold from there."""
     here = r.base_pose()
     room = _room_back(r, here)
+    free = [a for a, spec in r.profile.arms.items() if all(j in q_from for j in spec.joints)]
+    g_start, what = _gap_what(r, here, q_from, held_items, arms=free) if free else (ARM_GAP, None)
+    if g_start < ARM_GAP:
+        # a hand that starts closer than ARM_GAP to something (a free hand a lean left resting on the table edge,
+        # 12-16): lift it clear first, a few cm straight up, then back off and fold under the usual rule below
+        got = _lift_clear(r, here, q_from)
+        if got is None:
+            raise PathBlocked(f"no room to bring the arms in here: a hand rests {max(g_start, 0.0) * 1e3:.0f} mm from "
+                              f"{_thing(what)} and can't be lifted clear of it")
+        up, rise = got
+        t_up = r.now() if hasattr(r, "now") else None
+        for wp in up:
+            r.move_joints(list(wp), list(wp.values()), _arm_vel(r))
+        q_from = {**q_from, **up[-1]}
+        took = f" ({r.now() - t_up:.1f} s)" if t_up is not None else ""
+        rep.notes.append(f"arms: a hand lifted {rise * 100:.0f} cm clear of {_thing(what)} first{took}")
     ways: List[Tuple[str, Optional[List[Dict[str, float]]]]] = [("direct", None)]
     lifted = _lifted(r, here, q_from, held_items)
     if lifted:
@@ -326,17 +342,10 @@ def _leave_and_fold(r, rep: TripReport, q_from, fold_to, held_items, ready_q=Non
                 continue
             q0 = first[-1]
         need = None
-        # backing with the arms as they are must keep ARM_GAP -- or, for a hand that starts closer (a free hand a lean
-        # left resting on the table edge, 12-16), at least get no closer with every step back: backing away from what
-        # it touches is how it gets clear
-        prev = _gap(r, here, q0, q0, held_items, steps=1)
         for back in np.arange(0.0, room + 1e-9, BACK_STEP):
             spot = _ahead(here, -back)
-            if back > 0:
-                g = _gap(r, spot, q0, q0, held_items, steps=1)
-                if g < min(ARM_GAP, prev):
-                    break  # backing this far with the arms like this hits something (or comes closer to it)
-                prev = g
+            if back > 0 and _gap(r, spot, q0, q0, held_items, steps=1) < ARM_GAP:
+                break  # backing this far with the arms like this hits something
             if _gap(r, spot, q0, fold_to, held_items) >= ARM_GAP:
                 need = float(back)
                 break
@@ -400,6 +409,69 @@ def _lifted(r, pose, q_from, held_items, steps: int = 8) -> Optional[List[Dict[s
             seed = res.q
         moved = True
     return way if moved else None
+
+
+LIFT_CLEAR_STEP = 0.02  # m between the poses checked as a resting hand is lifted clear
+LIFT_CLEAR_MAX = 0.20  # m: lifted no higher than this (a hand resting beside a cup slides up its side, then clears)
+
+
+def _gap_what(r, pose, q, skip=(), arms=None) -> Tuple[float, Optional[str]]:
+    """(gap, 'arm part|thing') of the arms at q (`arms`, default those q moves), held items counting as things
+    unless skipped."""
+    from roplay.runtime.navigation.posture import joint_path_gap
+
+    m, qpos = r.planning_state(pose)
+    return joint_path_gap(m, qpos, q, q, steps=1, skip=tuple(skip), arms=arms or _moving_arms(r, q))
+
+
+def _thing(what: Optional[str]) -> str:
+    """'gripper_r_outer_link4|table_drinks' -> 'table_drinks' (what a hand is near, for the reason)."""
+    return what.split("|", 1)[1] if what and "|" in what else "something"
+
+
+def _lift_clear(r, pose, q_from) -> Optional[Tuple[List[Dict[str, float]], float]]:
+    """A hand that starts closer than ARM_GAP to something: the free arms' hands lifted straight up (same rotation;
+    arm IK on the planning copy, without its collision limits -- from a hand that touches they refuse the first step),
+    checked every LIFT_CLEAR_STEP, until they are ARM_GAP clear of everything, held items included -- coming no closer
+    to anything on the way (every pose at least as clear as the one before, until ARM_GAP), no higher than
+    LIFT_CLEAR_MAX. Returns (joint waypoints, rise m) or None. Nothing moves."""
+    from roplay.motion.ik import ArmIK
+    from roplay.motion.stance import _free_ik
+
+    m, qpos = r.planning_state(pose)
+    arms = [a for a, spec in r.profile.arms.items() if all(j in q_from for j in spec.joints)]
+    if not arms:
+        return None
+    starts = {}
+    for arm in arms:
+        hit = _IKS.get(arm)
+        if hit is None or hit[0] is not m:
+            _IKS[arm] = hit = (m, ArmIK(r.profile, m, arm))
+        ik = hit[1]
+        ik.sync(qpos)
+        ik.set_joints({j: q_from[j] for j in r.profile.arms[arm].joints})
+        starts[arm] = (ik, *ik.fk(frame="world"))
+    way: List[Dict[str, float]] = []
+    prev = _gap_what(r, pose, q_from, arms=arms)[0]
+    for k in range(1, int(round(LIFT_CLEAR_MAX / LIFT_CLEAR_STEP)) + 1):
+        wp = dict(way[-1]) if way else dict(q_from)
+        for arm in arms:
+            ik, p, q = starts[arm]
+            fik = _free_ik(ik)
+            fik.sync(ik.cfg.q)
+            res = fik.solve(np.asarray(p) + np.array([0.0, 0.0, k * LIFT_CLEAR_STEP]), q, frame="world",
+                            seed={j: wp[j] for j in r.profile.arms[arm].joints})
+            if not res.ok:
+                return None
+            wp.update({j: float(res.q[j]) for j in r.profile.arms[arm].joints})
+        g = _gap_what(r, pose, wp, arms=arms)[0]
+        if g < min(ARM_GAP, prev) - 1e-4:
+            return None  # it would come closer to something on the way up
+        way.append({j: v for j, v in wp.items() if j in q_from})
+        prev = g
+        if g >= ARM_GAP:
+            return way, k * LIFT_CLEAR_STEP
+    return None
 
 
 def _arm_vel(r) -> float:
