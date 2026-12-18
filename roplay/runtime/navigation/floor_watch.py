@@ -10,8 +10,13 @@ lone specks (FLOOR_CELL_MIN points in a FLOOR_CELL cell: depth noise and flying 
 **The blind zone.** The camera can't see the floor right in front of the bumper (at DRIVE_HEAD_PITCH its view starts
 `near_x` ahead of base_link). A box seen on the way in drops out of view as the base stops before it; without memory
 the watch would read "clear" and drive on into it. So obstacle points are kept in the odometry frame (`odom()`:
-TF odom, smooth) for FLOOR_MEMORY_S while they sit in the blind zone (nearer than the frame's own near edge, measured
-from the floor points it saw, not from a model of the head), and replaced by what the camera sees wherever it sees.
+TF odom, smooth) for FLOOR_MEMORY_S and forgotten where a later frame shows the floor (FloorWatch doc).
+
+**No phantoms** (nav-floor-scorecard 12-17, docs/research/floor_scorecard.md; scripts/floor_scorecard.py scores every
+change on the robot's recordings and a rendered twin): heights are measured from the floor each frame shows
+(`fit_floor`), not from the head model's z = 0, and the frame is lifted with the head's joints at its exposure
+(`JointLog`, HEAD_LAG_S: the joints read with a frame are ~0.14 s late, which tilted the floor 5 deg while the head
+moved).
 
 **The head pitch while driving** (DRIVE_HEAD_PITCH): the smallest pitch whose view reaches the floor within the
 stopping distance at our 0.3 m/s ceiling ahead of the bumper (so nothing can enter the stopping zone unseen), from the
@@ -30,7 +35,7 @@ from __future__ import annotations
 import math
 import time
 from dataclasses import dataclass, field
-from typing import Callable, Deque, Optional, Sequence, Tuple
+from typing import Callable, Deque, Dict, Optional, Sequence, Tuple
 
 import collections
 
@@ -81,61 +86,191 @@ def speck_filter(xy: np.ndarray, cell: float = FLOOR_CELL, min_pts: int = FLOOR_
     return xy[counts[inv] >= min_pts]
 
 
-TILT_FIX = True  # nav-follow2: heights measured from the floor the frame itself shows (floor_plane), not z = 0
-TILT_BIN = 0.10  # m bins along x for the floor's level
-TILT_Q = 0.20  # each bin's floor level: this low quantile of its heights (a box over part of a bin doesn't lift it)
-TILT_MIN_PTS = 20  # points a bin needs
-TILT_MAX_SLOPE = 0.10  # m per m: the most the floor may seem to tilt (head pitch calibration error ~5 deg at most)
-TILT_MAX_OFF = 0.03  # m: the most the floor's level at the robot may seem off
+TILT_FIX = True  # heights measured from the floor the frame itself shows (fit_floor), not from z = 0 of the head model
+
+# --- the floor each frame shows (nav-floor-scorecard 12-17: docs/research/floor_scorecard.md) -------------------------
+# The head model's floor is off by a camera rotation (the joints' latency during a head move: up to 0.09 m per m in
+# the 12-17 recordings; the static calibration: ~0.7 deg roll, the floor ~1 cm low) and the floor itself may tilt a
+# little. Each frame's floor is fitted as a plane z = a + bx x + by y (base frame): RANSAC over the points a bounded
+# camera error could put on the floor (FIT_MAX_TILT / FIT_MAX_OFF), refined by least squares with a ridge toward the
+# model's own floor (FIT_PRIOR_SD): a frame that sees only a sliver of floor (a person filling the view) can't tilt the
+# plane far, so it can't lift the floor it does see into the band (the 048ae91 line fit did: 12-18 run 140957).
+FIT_REACH = 3.0  # m from base_link: floor candidates out to here (the far floor pins the tilt)
+FIT_SIDE = 2.0  # m each side
+FIT_MAX_TILT = 0.12  # rad (7 deg): a head mount / calibration off by up to 5 deg pitch and 2 deg roll (the sim card's
+#                      extrinsic errors), the joints' residual latency (<= 0.02 m/m, 12-17) and a floor 1 deg off
+FIT_MAX_OFF = 0.04  # m: the camera height's error (+ the floor's ~1 cm reading low)
+FIT_TOL = (0.012, 0.004)  # m: inlier band a + b r^2 (the head depth's noise grows ~ r^2: 2 / 4 / 11 mm at 1 / 1.5 / 2 m)
+FIT_HYP = 32  # RANSAC hypotheses (+ the model's floor itself)
+FIT_SAMPLE = 1200  # candidates at most (an even subsample; 2500 fitted the same within 1 mm at +1 ms a frame)
+FIT_MIN_PTS = 60  # candidates needed to fit at all (fewer: the model's floor)
+FIT_GOOD = 150  # inliers for a fit to be relied on (fewer: a frame looking up -- the sim card's 5 deg head error read
+#                 a 67-inlier fit 4 deg off): then only what stands clear of any floor the error allows counts, and the
+#                 frame doesn't clear the memory
+FIT_PRIOR_SD = (0.02, 0.03)  # m, m/m: the ridge toward the model's floor (offset, slopes)
+FIT_POINT_SD = 0.01  # m: one point's noise in the ridge (scaled by its inlier band)
+MEM_TALL = FLOOR_BAND[1]  # m: a thing whose column rises past the band (a person's legs, a table leg, a wall) is the
+#                          LiDARs' -- seen now, not remembered (12-17 real card: the memory of a person who had walked
+#                          off, kept while the head looked after them, held the robot and was driven over 5 s later)
+FLOOR_CONTRA_MIN = 1  # floor points in a memory cell (and no obstacle point in it or next to it) to forget it there
+#                      (12-17 real card: 3 kept a person who had walked off for the full FLOOR_MEMORY_S -- a 5 cm cell
+#                      1.4 m out holds 1-2 points at stride 4; a box's own cells are protected by its points)
 
 
-def floor_plane(p: np.ndarray) -> np.ndarray:
-    """The floor's apparent height under each point (base frame x, y, z) as the frame shows it: a line along x through
-    each TILT_BIN's TILT_Q height quantile, robustly (Theil-Sen: the median of pairwise slopes, so a curb -- a step --
-    doesn't tilt it), the slope and offset bounded (TILT_MAX_SLOPE, TILT_MAX_OFF). nav-follow2, 12-18 run 140957: with the
-    head pitched to look at the person the floor read 0.02-0.09 m high at 1.0-1.6 m out (0.06-0.09 m per m: the head
-    camera's pitch calibration), over the 0.05 m band -> remembered into the blind zone as low obstacles: a phantom
-    0.4-0.7 m 'ahead' on 150 ticks in an empty room, the taper / hold / a detour while the person stood straight ahead.
-    A real thing still has to stand FLOOR_BAND over the floor the frame shows next to it."""
+@dataclass
+class FloorFit:
+    """The floor's height under base_link x, y as one frame shows it."""
+    a: float = 0.0
+    bx: float = 0.0
+    by: float = 0.0
+    n: int = 0  # inliers
+    ok: bool = False  # fitted (False: the model's floor, z = 0)
+    why: str = ""
+
+    def at(self, x, y) -> np.ndarray:
+        return self.a + self.bx * np.asarray(x) + self.by * np.asarray(y)
+
+
+def fit_floor(p: np.ndarray, seed: int = 0) -> FloorFit:
+    """The floor plane of one frame's floor-frame points (module notes above)."""
+    p = np.asarray(p, float)
     if not len(p):
-        return np.zeros(0)
-    x, z = p[:, 0], p[:, 2]
-    near = z < 0.20  # floor candidates (the band's top is higher; a person / box is mostly above this)
-    xs, zs = [], []
-    for a in np.arange(0.0, float(x.max()) + TILT_BIN, TILT_BIN):
-        m = near & (x >= a) & (x < a + TILT_BIN)
-        if np.count_nonzero(m) >= TILT_MIN_PTS:
-            xs.append(a + TILT_BIN / 2)
-            zs.append(float(np.quantile(z[m], TILT_Q)))
-    if len(xs) < 3:
-        return np.zeros(len(p))
-    xs_, zs_ = np.array(xs), np.array(zs)
-    i, j = np.triu_indices(len(xs_), 1)
-    b = float(np.clip(np.median((zs_[j] - zs_[i]) / (xs_[j] - xs_[i])), -TILT_MAX_SLOPE, TILT_MAX_SLOPE))
-    a0 = float(np.clip(np.median(zs_ - b * xs_), -TILT_MAX_OFF, TILT_MAX_OFF))
-    return a0 + b * x
+        return FloorFit(why="no points")
+    x, y, z = p[:, 0], p[:, 1], p[:, 2]
+    r = np.hypot(x, y)
+    tmax = math.tan(FIT_MAX_TILT)
+    cand = (x > 0.2) & (r < FIT_REACH) & (np.abs(y) < FIT_SIDE) & (np.abs(z) < FIT_MAX_OFF + tmax * r + 0.02)
+    c = p[cand]
+    if len(c) < FIT_MIN_PTS:
+        return FloorFit(n=len(c), why="little floor in view")
+    if len(c) > FIT_SAMPLE:
+        c = c[np.linspace(0, len(c) - 1, FIT_SAMPLE).astype(np.int64)]
+    rc = np.hypot(c[:, 0], c[:, 1])
+    tol = FIT_TOL[0] + FIT_TOL[1] * rc * rc
+    rng = np.random.default_rng(seed + len(c))
+    P = c[rng.integers(0, len(c), (FIT_HYP, 3))]
+    A = np.concatenate([np.ones((FIT_HYP, 3, 1)), P[:, :, :2]], -1)
+    good = np.abs(np.linalg.det(A)) > 1e-4
+    hyp = np.zeros((1, 3))  # the model's own floor is a hypothesis too
+    if good.any():
+        hyp = np.vstack([hyp, np.linalg.solve(A[good], P[good][:, :, 2:3])[:, :, 0]])
+    off_max = FIT_MAX_OFF + 0.2 * tmax  # (a is at base_link; the camera's foot is ~0.2 m ahead)
+    hyp = hyp[(np.abs(hyp[:, 0]) <= off_max) & (np.hypot(hyp[:, 1], hyp[:, 2]) <= tmax)]
+    res = c[None, :, 2] - (hyp[:, 0:1] + hyp[:, 1:2] * c[None, :, 0] + hyp[:, 2:3] * c[None, :, 1])
+    coef = hyp[int(np.argmax((np.abs(res) < tol).sum(1)))]
+    inl = np.abs(c[:, 2] - (coef[0] + coef[1] * c[:, 0] + coef[2] * c[:, 1])) < tol
+    lam = np.array([1 / FIT_PRIOR_SD[0] ** 2, 1 / FIT_PRIOR_SD[1] ** 2, 1 / FIT_PRIOR_SD[1] ** 2])
+    for _ in range(2):
+        if inl.sum() < 3:
+            break
+        q, w = c[inl], (FIT_POINT_SD * tol[inl] / FIT_TOL[0]) ** -2
+        Aq = np.c_[np.ones(len(q)), q[:, 0], q[:, 1]]
+        coef = np.linalg.solve(Aq.T @ (Aq * w[:, None]) + np.diag(lam), Aq.T @ (q[:, 2] * w))
+        inl = np.abs(c[:, 2] - (coef[0] + coef[1] * c[:, 0] + coef[2] * c[:, 1])) < tol
+    a, bx, by = (float(v) for v in coef)
+    s = math.hypot(bx, by)
+    why = ""
+    if s > tmax:
+        bx, by, why = bx * tmax / s, by * tmax / s, "tilt capped"
+    if abs(a) > off_max:
+        a, why = math.copysign(off_max, a), "offset capped"
+    return FloorFit(a, bx, by, int(inl.sum()), True, why)
+
+
+class FloorView:
+    """One frame's floor watch reading: the obstacle xy in the band ahead (speck-filtered), where the floor view starts
+    ahead (`near`, inf: no floor straight ahead), the floor points' xy (what this frame shows is free, for the memory),
+    the floor fit, and whether the frame may clear the memory (`trusted`). Unpacks as (obs, near), floor_split's old
+    tuple."""
+
+    __slots__ = ("obs", "near", "floor_xy", "fit", "trusted", "tall")
+
+    def __init__(self, obs: np.ndarray, near: float, floor_xy: Optional[np.ndarray] = None,
+                 fit: Optional[FloorFit] = None, trusted: bool = True, tall: Optional[np.ndarray] = None):
+        self.obs, self.near, self.floor_xy, self.fit, self.trusted = obs, near, floor_xy, fit, trusted
+        self.tall = np.zeros(len(obs), bool) if tall is None else tall  # obs points of a thing taller than MEM_TALL
+
+    def __iter__(self):
+        return iter((self.obs, self.near))
+
+    def __len__(self) -> int:
+        return 2
+
+    def __getitem__(self, i):
+        return (self.obs, self.near)[i]
+
+
+CAM_PIVOT = (0.2, 0.0, 1.55)  # m, base x / y / over the floor: the head camera, crouched (1.45) .. upright (1.75), for
+#                               a source that doesn't give its camera (the levelling's pivot: 0.3 m off moves a point
+#                               ~2 cm at a 5 deg error)
+
+
+def level(p: np.ndarray, fit: "FloorFit", cam: Optional[Sequence[float]] = None) -> Tuple[np.ndarray, np.ndarray]:
+    """(xy, height over the floor) of points read with the head model off by the small rotation the floor fit shows:
+    rotated about the camera so the fitted floor is level (a 5 deg pitch error also puts a box 1.6 m out ~15 cm too
+    far / near: the plane alone fixes only the heights), the height the distance from the fitted floor."""
+    c = np.asarray(cam if cam is not None else CAM_PIVOT, float)
+    n = np.array([-fit.bx, -fit.by, 1.0])
+    n /= np.linalg.norm(n)
+    h = (p[:, 2] - fit.at(p[:, 0], p[:, 1])) * n[2]
+    k = np.cross(n, [0.0, 0.0, 1.0])  # the rotation taking n to z (Rodrigues)
+    s_, c_ = float(np.linalg.norm(k)), float(n[2])
+    if s_ < 1e-9:
+        return p[:, :2], h
+    k /= s_
+    K = np.array([[0, -k[2], k[1]], [k[2], 0, -k[0]], [-k[1], k[0], 0]])
+    R = np.eye(3) + s_ * K + (1 - c_) * K @ K
+    q = (p - c) @ R.T + c
+    return q[:, :2], h
 
 
 def floor_split(points: np.ndarray, band: Tuple[float, float] = FLOOR_BAND, reach: float = FLOOR_REACH,
-                side: float = FLOOR_SIDE) -> Tuple[np.ndarray, float]:
-    """(obstacle xy in the band ahead, speck-filtered; where the camera's view of the floor starts ahead (m, inf: no
-    floor seen straight ahead)) from one frame's floor-frame points."""
+                side: float = FLOOR_SIDE, trusted: bool = True, cam: Optional[Sequence[float]] = None) -> FloorView:
+    """One frame's floor-frame points -> FloorView: heights over the floor this frame shows (fit_floor), the points in
+    the band ahead (speck-filtered), the near edge of the floor view straight ahead, the floor's xy."""
     p = np.asarray(points, float)
     if not len(p):
-        return np.zeros((0, 2)), math.inf
+        return FloorView(np.zeros((0, 2)), math.inf, np.zeros((0, 2)), None, trusted)
+    fit = fit_floor(p) if TILT_FIX else None
+    if fit is not None and fit.ok:
+        xy, h = level(p, fit, cam)
+        p = np.c_[xy, h]
     ahead = (p[:, 0] > 0.0) & (p[:, 0] < reach) & (np.abs(p[:, 1]) < side)
     p = p[ahead]
-    h = p[:, 2] - floor_plane(p) if TILT_FIX else p[:, 2]
-    obs = speck_filter(p[(h > band[0]) & (h < band[1]), :2])
-    floor = p[(h <= FLOOR_LEVEL) & (np.abs(p[:, 1]) < FOOTPRINT[2])]
+    h = p[:, 2] if fit is None or fit.ok else p[:, 2] - fit.at(p[:, 0], p[:, 1])
+    lo = band[0]
+    if fit is not None and (not fit.ok or fit.n < FIT_GOOD):  # too little floor to know where it is: only what stands
+        c = np.asarray(cam if cam is not None else CAM_PIVOT, float)  # clear of any floor the head's error allows
+        lo = band[0] + FIT_MAX_OFF + math.tan(FIT_MAX_TILT) * np.hypot(p[:, 0] - c[0], p[:, 1] - c[1])
+        trusted = False
+    obs = speck_filter(p[(h > lo) & (h < band[1]), :2])
+    flat = (h <= FLOOR_LEVEL) & (h > -FLOOR_LEVEL)
+    floor = p[flat & (np.abs(p[:, 1]) < FOOTPRINT[2])]
     near = float(np.quantile(floor[:, 0], NEAR_Q)) if len(floor) else math.inf
-    return obs, near
+    tall = np.zeros(len(obs), bool)
+    hi = p[(h > MEM_TALL) & (h < 2.2), :2]  # columns that rise past the band: a person, a table, a wall
+    if len(obs) and len(hi):
+        k_hi = np.unique(_cell_keys(hi))
+        k_hi = k_hi[np.unique(_cell_keys(hi), return_counts=True)[1] >= FLOOR_CELL_MIN]
+        if len(k_hi):
+            tall = np.isin(_cell_keys(obs), _near_keys_of(_near_keys_of(k_hi)))  # (2 cells: a shoe ahead of its leg)
+    return FloorView(obs, near, p[flat, :2], fit, trusted, tall)
 
 
 def _cell_keys(xy: np.ndarray, cell: float = FLOOR_CELL) -> np.ndarray:
-    """One int64 per FLOOR_CELL cell of odom-frame xy (nav-gaze's replace rule)."""
+    """One int64 per FLOOR_CELL cell of odom-frame xy."""
     ij = np.floor(np.asarray(xy, float).reshape(-1, 2) / cell).astype(np.int64) + (1 << 20)
     return (ij[:, 0] << 21) | ij[:, 1]
+
+
+def _near_keys_of(k: np.ndarray) -> np.ndarray:
+    """Cell keys and their 8 neighbours."""
+    return np.unique((k[:, None] + (np.array([-1, 0, 1])[:, None] * (1 << 21) + np.array([-1, 0, 1])).ravel()).ravel())
+
+
+def _near_keys(xy: np.ndarray, cell: float = FLOOR_CELL) -> np.ndarray:
+    """The cells of `xy` and their 8 neighbours (keys)."""
+    return _near_keys_of(np.unique(_cell_keys(xy, cell)))
 
 
 def _to_odom(xy: np.ndarray, o: Pose) -> np.ndarray:
@@ -148,6 +283,9 @@ def _from_odom(xy: np.ndarray, o: Pose) -> np.ndarray:
     return (xy - (o[0], o[1])) @ np.array([[c, -s], [s, c]])
 
 
+MEM_CELL_CAP = 8  # remembered points kept per FLOOR_CELL cell (the newest)
+
+
 @dataclass
 class FloorStats:
     frames: int = 0
@@ -155,11 +293,31 @@ class FloorStats:
     seen: int = 0  # ticks with obstacle points (now or remembered)
     near_x: float = math.inf  # the last frame's near edge (m ahead of base_link)
     ms: Deque[float] = field(default_factory=lambda: collections.deque(maxlen=500))
+    fits: int = 0  # frames whose floor was fitted (else the model's floor)
+    untrusted: int = 0  # frames that didn't clear the memory (the head moving with no exposure joints)
+    fit_log: Deque[Tuple[float, float, float]] = field(default_factory=lambda: collections.deque(maxlen=300))
+
+    def calib(self) -> Optional[Dict[str, float]]:
+        """The floor's self-calibration over the last fitted frames: median offset (m) and slopes (m/m) vs the model's
+        floor (logged in the summaries: a steady offset / roll here is the head model's own error)."""
+        if not self.fit_log:
+            return None
+        a = np.array(self.fit_log)
+        return {"n": len(a), "offset_m": round(float(np.median(a[:, 0])), 4), "slope_x": round(float(np.median(a[:, 1])), 4),
+                "slope_y": round(float(np.median(a[:, 2])), 4), "fits": self.fits, "untrusted": self.untrusted}
 
 
 class FloorWatch:
     """The head depth's low-obstacle points for the LiDAR watch. `source()` -> FloorFrame or None (no frame yet);
-    `odom()` -> the odometry pose (None: no memory across the blind zone, said in `why_not()`); `clock` the driver's."""
+    `odom()` -> the odometry pose (None: no memory across the blind zone, said in `why_not()`); `clock` the driver's.
+
+    The memory (`replace_seen`, default since nav-floor-scorecard): every low obstacle point seen is kept in the odometry
+    frame (MEM_CELL_CAP newest per cell) for FLOOR_MEMORY_S -- handed on once a second frame saw something at that spot
+    (a depth-noise blob of one frame never outlives its frame), not for a thing taller than the band (MEM_TALL: the
+    LiDARs') -- and forgotten where a later frame shows the floor (at least
+    FLOOR_CONTRA_MIN floor points in its cell, no obstacle point in it or next to it): a box under the view's near edge or
+    beside a turned head stays; a phantom of one frame, a box taken away, a person who walked on go as soon as the floor
+    there is seen again. replace_seen False: the old rule (remembered only nearer than the frame's near edge)."""
 
     def __init__(self, source: Callable[[], Optional[FloorFrame]], odom: Optional[Callable[[], Optional[Pose]]] = None,
                  clock: Callable[[], float] = time.monotonic, max_age: float = FRAME_MAX_AGE):
@@ -167,17 +325,16 @@ class FloorWatch:
         self.stats = FloorStats()
         self._mem = np.zeros((0, 2))  # odom-frame xy
         self._mem_t = np.zeros(0)
+        self._mem_ok = np.zeros(0, bool)  # confirmed: seen in two frames (or more) at that spot
         self._last_stamp = -math.inf
         self._split_of = None  # the points array the cached split is of (a source hands the same one until a new frame)
-        self._split_val: Tuple[np.ndarray, float] = (np.zeros((0, 2)), math.inf)
-        # nav-gaze (nav_gaze.attach sets it): what a frame sees replaces the memory cell by cell where the frame really
-        # saw the floor, not "everything nearer than its near edge" -- with the head turned or looking up, the near edge
-        # straight ahead says nothing about the floor to the side, and the old rule forgot boxes there (twin 12-17)
-        self.replace_seen = False
-        self._seen_of = None
-        self._seen_keys = np.zeros(0, np.int64)
+        self._split_val: FloorView = FloorView(np.zeros((0, 2)), math.inf)
+        self._remembered_of = None  # the view last put into the memory (once per frame)
+        self._prev_keys = np.zeros(0, np.int64)  # the last frame's obstacle cells and their neighbours (odom)
+        self._now_ok = np.zeros(0, bool)  # this frame's obstacle points seen at that spot by an earlier frame too
+        self.replace_seen = True
 
-    def _split(self, pts: np.ndarray) -> Tuple[np.ndarray, float]:
+    def _split(self, pts: np.ndarray) -> FloorView:
         """floor_split, once per frame (12-17: it ran again on every tick that saw the same frame)."""
         if pts is not self._split_of:
             self._split_val, self._split_of = floor_split(pts), pts
@@ -191,7 +348,7 @@ class FloorWatch:
 
     def obstacles(self, direction: Sequence[float] = (1.0, 0.0), speed: float = 0.0) -> np.ndarray:
         """Base-frame obstacle xy now: the newest frame's (shifted by what the base drove since it was taken) and the
-        remembered ones in the blind zone."""
+        remembered ones."""
         t0 = time.perf_counter()
         now = self.clock()
         o = self.odom() if self.odom is not None else None
@@ -206,58 +363,177 @@ class FloorWatch:
         out = np.zeros((0, 2))
         if fresh:
             stamp, pts = got[0], got[1]
-            obs, near = got[2] if len(got) > 2 else self._split(pts)
+            view = got[2] if len(got) > 2 else self._split(pts)
+            if not isinstance(view, FloorView):  # (a source's own (obs, near))
+                view = FloorView(np.asarray(view[0], float).reshape(-1, 2), float(view[1]))
+            obs, near = view.obs, view.near
             age = max(0.0, now - stamp)
             d = np.asarray(direction, float)
             n = float(np.hypot(*d))
             if n > 0 and len(obs):
                 obs = obs - d / n * speed * age  # the base drove on since the frame
-            if stamp > self._last_stamp:
+            new = stamp > self._last_stamp
+            if new:
                 self.stats.frames += 1
                 self._last_stamp = stamp
+                if view.fit is not None and view.fit.ok:
+                    self.stats.fits += 1
+                    self.stats.fit_log.append((view.fit.a, view.fit.bx, view.fit.by))
+                if not view.trusted:
+                    self.stats.untrusted += 1
             self.stats.near_x = near
             out = obs
-            seen = self._seen(pts, o) if self.replace_seen and o is not None else None
             if o is not None:
-                self._remember(obs, o, now, near, seen)
-        else:
-            seen = None
+                if self.replace_seen:
+                    if new or view is not self._remembered_of:  # (once per frame: a source may hand the same points again)
+                        self._confirm(obs, o)
+                        self._remember_view(view, obs, o, now)
+                        self._remembered_of = view
+                    if len(obs) and len(self._now_ok) == len(obs):
+                        out = obs[self._now_ok]  # (a blob of one frame -- depth noise, a reflection -- isn't handed on)
+                else:
+                    self._remember(obs, o, now, near)
         if o is not None and len(self._mem):
             keep = now - self._mem_t <= FLOOR_MEMORY_S
-            self._mem, self._mem_t = self._mem[keep], self._mem_t[keep]
+            self._mem, self._mem_t, self._mem_ok = self._mem[keep], self._mem_t[keep], self._mem_ok[keep]
             if len(self._mem):
                 mem = _from_odom(self._mem, o)
-                if fresh and seen is not None:  # (nav-gaze) the memory goes where this frame saw the floor
-                    mem = mem[~np.isin(_cell_keys(self._mem), seen)]
-                elif fresh:  # what the camera sees now replaces the memory there
+                if not self.replace_seen and fresh:  # (old rule) what the camera sees now replaces the memory there
                     mem = mem[mem[:, 0] < self.stats.near_x]
-                out = np.vstack([out, mem]) if len(out) else mem
+                if self.replace_seen:  # this frame's points + the confirmed memory (seen in two frames at least)
+                    mem = mem[self._mem_ok]
+                    out = np.vstack([out, mem]) if len(out) else mem
+                else:
+                    out = np.vstack([out, mem]) if len(out) else mem
         if len(out):
             self.stats.seen += 1
         self.stats.ms.append((time.perf_counter() - t0) * 1e3)
         return out
 
-    def _seen(self, pts: np.ndarray, o: Pose) -> np.ndarray:
-        """The odom cells (keys) this frame saw the floor or something low in, within the floor region (once a frame)."""
-        if pts is not self._seen_of:
-            p = np.asarray(pts, float)
-            keep = (p[:, 0] > 0.0) & (p[:, 0] < FLOOR_REACH) & (np.abs(p[:, 1]) < FLOOR_SIDE) & (p[:, 2] < FLOOR_BAND[1]) \
-                if len(p) else np.zeros(0, bool)
-            self._seen_keys = np.unique(_cell_keys(_to_odom(p[keep, :2], o))) if keep.any() else np.zeros(0, np.int64)
-            self._seen_of = pts
-        return self._seen_keys
+    def _confirm(self, obs: np.ndarray, o: Pose) -> None:
+        """Which of this frame's obstacle points an earlier frame saw at that spot too (its cell or the next: the last
+        frame's points, the memory's); the floor watch hands on only those (12-17 sim card: single-frame blobs of a
+        glossy floor's short returns). Costs one frame's delay on a new thing (~0.1 s at the lift's 10 Hz: 3 cm at
+        0.3 m/s; the stop's STOP_MARGIN is 5 cm)."""
+        if not len(obs):
+            self._now_ok, self._prev_keys = np.zeros(0, bool), np.zeros(0, np.int64)
+            return
+        k = _cell_keys(_to_odom(obs, o))
+        known = self._prev_keys
+        if len(self._mem):
+            known = np.union1d(known, _near_keys_of(np.unique(_cell_keys(self._mem))))
+        self._now_ok = np.isin(k, known)
+        self._prev_keys = _near_keys_of(np.unique(k))
 
-    def _remember(self, obs: np.ndarray, o: Pose, now: float, near: float, seen: Optional[np.ndarray] = None) -> None:
-        if len(self._mem):  # forget what's now in view (seen again below if still there)
-            if seen is not None:
-                keep = ~np.isin(_cell_keys(self._mem), seen)
-            else:
-                mem = _from_odom(self._mem, o)
-                keep = mem[:, 0] < near
+    def _remember_view(self, view: FloorView, obs: np.ndarray, o: Pose, now: float) -> None:
+        """Forget the remembered points this frame contradicts (floor seen in their cell, nothing low in or next to it),
+        then remember this frame's obstacle points (MEM_CELL_CAP newest per cell)."""
+        if len(self._mem) and view.trusted and view.floor_xy is not None and len(view.floor_xy):
+            fk, cnt = np.unique(_cell_keys(_to_odom(view.floor_xy, o)), return_counts=True)
+            fk = fk[cnt >= FLOOR_CONTRA_MIN]
+            if len(obs):
+                fk = fk[~np.isin(fk, _near_keys(_to_odom(obs, o)))]
+            keep = ~np.isin(_cell_keys(self._mem), fk)
+            self._mem, self._mem_t, self._mem_ok = self._mem[keep], self._mem_t[keep], self._mem_ok[keep]
+        if len(obs) and view.tall is not None and view.tall.any():
+            obs = obs[~view.tall]  # (a tall thing is the LiDARs': seen now, not remembered)
+        if len(obs):
+            new = _to_odom(obs, o)
+            ok_new = np.zeros(len(new), bool)
+            if len(self._mem):  # a spot seen again (this cell or the next) is confirmed, both the old and the new points
+                k_old, k_new = _cell_keys(self._mem), _cell_keys(new)
+                ok_new = np.isin(k_new, _near_keys_of(np.unique(k_old)))
+                self._mem_ok = self._mem_ok | np.isin(k_old, _near_keys_of(np.unique(k_new)))
+            mem = np.vstack([self._mem, new])
+            mt = np.r_[self._mem_t, np.full(len(obs), now)]
+            mok = np.r_[self._mem_ok, ok_new]
+            k = _cell_keys(mem)
+            order = np.lexsort((-mt, k))  # by cell, the newest first
+            ks = k[order]
+            first = np.r_[True, ks[1:] != ks[:-1]]
+            idx = np.arange(len(ks))
+            rank = idx - np.maximum.accumulate(np.where(first, idx, 0))
+            sel = np.sort(order[rank < MEM_CELL_CAP])
+            self._mem, self._mem_t, self._mem_ok = mem[sel][-MEMORY_MAX:], mt[sel][-MEMORY_MAX:], mok[sel][-MEMORY_MAX:]
+
+    def _remember(self, obs: np.ndarray, o: Pose, now: float, near: float) -> None:
+        """(replace_seen False) forget what's now in view (nearer than the near edge is kept), remember this frame's."""
+        if len(self._mem):
+            keep = _from_odom(self._mem, o)[:, 0] < near
             self._mem, self._mem_t = self._mem[keep], self._mem_t[keep]
         if len(obs):
             self._mem = np.vstack([self._mem, _to_odom(obs, o)])[-MEMORY_MAX:]
             self._mem_t = np.r_[self._mem_t, np.full(len(obs), now)][-MEMORY_MAX:]
+        self._mem_ok = np.ones(len(self._mem), bool)  # (the old rule: no confirmation)
+
+
+# --- the head's joints at the frame's exposure (nav-floor-scorecard) --------------------------------------------------
+# 12-17 recordings: the floor's tilt in a frame follows the head's pitch rate (-0.95 correlation): the joints read with
+# a frame are ~0.14 s newer than its exposure (best fit 0.12-0.14 s on two runs; floor_card / floor_scorecard.md). At
+# nav-gaze's 0.6 rad/s that is a 5 deg pitch error (the floor 2-9 cm "high" at 1-1.6 m) and a yaw error that puts an
+# obstacle 10-15 cm to the side. A source that logs the head's joints (JointLog: head_feed.DepthFeed samples it at every
+# read) hands each frame the joints at its exposure (`exposure_joints` on the HeadFrames); the lift uses those.
+HEAD_LAG_S = 0.14  # s
+HEAD_PITCH_J, HEAD_YAW_J = "idx13_head_joint3", "idx11_head_joint1"
+HEAD_MOVING = 0.5  # rad/s: a head faster than this with no exposure joints -> the frame doesn't clear the memory
+
+
+class JointLog:
+    """The head's (pitch, yaw) over the last ~2 s, sampled at each read; `at(t)` interpolates (None outside the log)."""
+
+    def __init__(self, keep: int = 256):
+        self.t: Deque[float] = collections.deque(maxlen=keep)
+        self.q: Deque[Tuple[float, float]] = collections.deque(maxlen=keep)
+
+    def add(self, t: float, pitch: float, yaw: float) -> None:
+        if self.t and t <= self.t[-1]:
+            if t == self.t[-1]:
+                self.q[-1] = (float(pitch), float(yaw))
+            return
+        self.t.append(float(t))
+        self.q.append((float(pitch), float(yaw)))
+
+    def add_joints(self, t: float, joints: Dict[str, float]) -> None:
+        if joints and HEAD_PITCH_J in joints and HEAD_YAW_J in joints:
+            self.add(t, joints[HEAD_PITCH_J], joints[HEAD_YAW_J])
+
+    def at(self, t: float, slack: float = 0.05) -> Optional[Tuple[float, float]]:
+        if not self.t or t < self.t[0] - slack or t > self.t[-1] + slack:
+            return None
+        ts = np.fromiter(self.t, float)
+        q = np.array(self.q)
+        return float(np.interp(t, ts, q[:, 0])), float(np.interp(t, ts, q[:, 1]))
+
+    def rate(self, t: float, half: float = 0.1) -> Optional[float]:
+        """rad/s of the head (the larger of pitch and yaw) round t."""
+        a, b = self.at(t - half, slack=half), self.at(t + half, slack=half)
+        if a is None or b is None:
+            return None
+        return max(abs(b[0] - a[0]), abs(b[1] - a[1])) / (2 * half)
+
+
+def camera_xyz(f) -> Optional[np.ndarray]:
+    """The head depth camera's position (base x / y, height over the floor) at a HeadFrames' joints (the floor
+    levelling's pivot), or None."""
+    try:
+        from roplay.perception.camera import depth_reading
+        from roplay.perception.eyes.scene import _Robot
+
+        R = _Robot.get()
+        return depth_reading(R.P, R.geo, "head_depth", f.joints).T[:3, 3] + [0.0, 0.0, R.base_z]
+    except Exception:  # noqa: BLE001 -- the default pivot (CAM_PIVOT)
+        return None
+
+
+def exposure_frames(f):
+    """`f` (a HeadFrames) with the joints at its exposure when its source logged them (`exposure_joints`), else as is;
+    and whether they were."""
+    ej = getattr(f, "exposure_joints", None)
+    if not ej:
+        return f, False
+    from roplay.perception.eyes.scene import HeadFrames
+
+    return HeadFrames(f.color, f.depths, ej, getattr(f, "name", ""), getattr(f, "twin", False)), True
 
 
 # --- sources ------------------------------------------------------------------------------------------------------------
@@ -288,8 +564,11 @@ def _lifter(frames: Callable[[], object], clock: Callable[[], float], stride: in
         depth = f.depths[0]
         if depth is not last["depth"]:  # (the array itself, not its id: a freed frame's id can come back)
             stamp = clock()
-            pts, _ = head_points(f, max_range=FLOOR_REACH + 2.0, stride=stride)
-            last["depth"], last["out"] = depth, (stamp, pts, floor_split(pts))
+            fe, fixed = exposure_frames(f)
+            rate = getattr(f, "head_rate", None)
+            pts, _ = head_points(fe, max_range=FLOOR_REACH + 2.0, stride=stride)
+            trusted = fixed or rate is None or rate < HEAD_MOVING
+            last["depth"], last["out"] = depth, (stamp, pts, floor_split(pts, trusted=trusted, cam=camera_xyz(fe)))
         return last["out"]
     return read
 
@@ -397,5 +676,6 @@ def attach(driver, source: Callable[[], Optional[FloorFrame]]) -> Optional["Floo
     return driver.guard.floor
 
 
-__all__ = ["DRIVE_HEAD_PITCH", "FLOOR_BAND", "FLOOR_ENV", "FLOOR_REACH", "FloorWatch", "attach", "floor_on", "floor_split",
-           "robot_source", "speck_filter", "twin_source"]
+__all__ = ["DRIVE_HEAD_PITCH", "FLOOR_BAND", "FLOOR_ENV", "FLOOR_REACH", "HEAD_LAG_S", "FloorFit", "FloorView",
+           "FloorWatch", "JointLog", "attach", "exposure_frames", "fit_floor", "floor_on", "floor_split", "robot_source",
+           "speck_filter", "twin_source"]
