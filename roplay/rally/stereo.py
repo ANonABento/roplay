@@ -109,10 +109,10 @@ DETECT2_ON = {
 # fuse_depth (opt-in, not in DETECT2_ON until scored): the real stereo noise the fusion weighs fixes by (12-18 truth
 # scorecard: disparity sigma 1.6 px, lateral ~1 px), the ball's unmodelled acceleration (drag ~2-3 m/s^2 at 5 m/s,
 # spin), the innovation gate (sigma) beyond which a fix restarts the filter (a hit), a new track's velocity sigma
-FUSE_DISP_PX, FUSE_LAT_PX, FUSE_ACC, FUSE_GATE, FUSE_V0 = 1.6, 1.0, 3.0, 4.0, 3.0
+FUSE_DISP_PX, FUSE_LAT_PX, FUSE_ACC, FUSE_GATE, FUSE_V0 = 1.6, 1.0, 3.0, 6.0, 15.0  # (V0: uninformative)
 _DETECT2_FLOAT = {"search_cap": int, "size_lo": float, "max_range": float, "sight_line": lambda s: s not in ("0", "false"),
                   "fuse_depth": lambda s: s not in ("0", "false"), "verifier": str, "verify_min": float,
-                  "loose_search": lambda s: s not in ("0", "false")}
+                  "loose_search": lambda s: s not in ("0", "false"), "loose_far": float}
 
 
 def detect2_options(spec=None) -> dict:
@@ -134,7 +134,7 @@ def detect2_options(spec=None) -> dict:
             continue
         if k not in _DETECT2_FLOAT:
             raise ValueError(f"ROPLAY_BALL_DETECT2: unknown option {k!r} (known: {sorted(_DETECT2_FLOAT)})")
-        out[k] = _DETECT2_FLOAT[k](v) if v else DETECT2_ON.get(k, True)
+        out[k] = _DETECT2_FLOAT[k](v) if v else {**DETECT2_ON, "loose_far": 2.3, "verifier": "default"}.get(k, True)
     return out
 
 
@@ -1185,7 +1185,10 @@ class StereoTracker:
             self._L_now = L
             rl = self._roi(self.rig.left, np.eye(4), pred, L.shape)
             if rl is not None:
-                bls = find_blobs(L, self.scale, rl, mask_fn=self.mask_fn)  # strict: the left view leads
+                # strict: the left view leads (detect2 loose_far: the looser rule for a ball predicted this far -- a
+                # far ball's few pixels are mixed with the room: 12-16 hue ~0.3, saturation ~0.25 at 3-4 m)
+                far = self.d2.get("loose_far") and float(np.linalg.norm(pred)) > float(self.d2["loose_far"])
+                bls = find_blobs(L, self.scale, rl, mask_fn=self.near_fn if far else self.mask_fn)
                 if bls:
                     R = R_fut.result() if R_fut is not None else decode(right, self.scale)
                     rr = self._roi(self.rig.right, self.rig.T_lr, pred, R.shape)
@@ -1272,7 +1275,8 @@ class StereoTracker:
         (a hit). The tracker's own prediction / gating keep using the raw fixes."""
         f, B, z = self.rig.left.fx, self.rig.baseline, max(float(p_cam[2]), 0.2)
         s_lat, s_z = z / f * FUSE_LAT_PX, z * z / (f * B) * FUSE_DISP_PX
-        Rm = Rt @ np.diag([s_lat ** 2, s_lat ** 2, s_z ** 2]) @ Rt.T
+        d = Rt @ (np.asarray(p_cam, float) / max(float(np.linalg.norm(p_cam)), 1e-6))  # the ray, table frame: depth
+        Rm = s_lat ** 2 * np.eye(3) + (s_z ** 2 - s_lat ** 2) * np.outer(d, d)  # noise lies along it, not the axis
         st = self._fuse
         if st is not None and not reset and 0.0 < stamp - st[0] <= 0.12:
             dt = stamp - st[0]
