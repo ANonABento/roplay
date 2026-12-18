@@ -1,0 +1,26 @@
+{
+ "held_in": {
+  "n": 24,
+  "resolver": 1.0,
+  "baseline": 0.375,
+  "fails": []
+ },
+ "held_out": {
+  "n": 14,
+  "resolver": 0.929,
+  "baseline": 0.357,
+  "fails": [
+   {
+    "said": "go stand by the storage",
+    "want": "shelf",
+    "got": null,
+    "how": "unknown"
+   }
+  ]
+ },
+ "two_tables": {
+  "n": 5,
+  "resolver": 1.0,
+  "fails": []
+ }
+}
