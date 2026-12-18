@@ -1025,19 +1025,55 @@ def calib_validity(profile: str, src: str) -> Optional[Dict]:
         return None
 
 
+FLOOR_CHECK_MIN_POINTS = 20000  # floor points the floor-height check needs in the image's central part ...
+FLOOR_CHECK_EDGE = 0.15  # ... the image's outer 15 % on every side left out (12-15: the check read image-edge
+#                          patches of ~5k points, left -49 mm and right +13 mm, flipping with which had more points;
+#                          the registered depth's rim reads low, obstacles.BORDER_PX)
+
+
+def floor_check(view) -> Dict[str, Any]:
+    """The floor's height (and tilt) from a large central patch of it: the floor surfaces' points away from the image
+    edges, when there are at least FLOOR_CHECK_MIN_POINTS of them; else `floor_check_skipped` and why (the floor
+    shows only at the image's edges, or not at all). Floor frame: a right calibration reads ~0 mm."""
+    fl = [x for x in view.surfaces if x.label == "floor"]
+    if not fl:
+        return {"floor_check_skipped": "no floor seen"}
+    px = getattr(view, "pixels", None)
+    shape = getattr(getattr(view, "robot_mask", None), "shape", None)
+    if px is None or shape is None or any(x.inliers is None for x in fl):
+        return {"floor_check_skipped": "the floor's pixels aren't known"}
+    H, W = shape[:2]
+    idx = np.concatenate([np.asarray(x.inliers) for x in fl])
+    p = px[idx]
+    mu, mv = max(FLOOR_CHECK_EDGE * W, 40), max(FLOOR_CHECK_EDGE * H, 40)
+    central = (p[:, 0] >= mu) & (p[:, 0] < W - mu) & (p[:, 1] >= mv) & (p[:, 1] < H - mv)
+    n = int(central.sum())
+    if n < FLOOR_CHECK_MIN_POINTS:
+        return {"floor_check_skipped": f"{n} floor points in the image's central part (< {FLOOR_CHECK_MIN_POINTS}; "
+                                       f"{len(idx)} in all): the floor shows only at the edges", "floor_central_n": n}
+    P = view.cloud[idx[central]]
+    A = np.c_[P[:, 0], P[:, 1], np.ones(len(P))]
+    coef = np.linalg.lstsq(A, P[:, 2], rcond=None)[0]
+    tilt = float(np.degrees(np.arctan(np.hypot(coef[0], coef[1]))))
+    return {"floor_height_mm": round(float(np.median(P[:, 2])) * 1e3, 1), "floor_tilt_deg": round(tilt, 3),
+            "floor_central_n": n}
+
+
 def look_health(view: SceneView, calib_valid: Optional[Dict] = None) -> Dict:
     """The per-look calibration monitor (RT-61 / EYE-62 / SIM-56): the head pose against the joint ranges the head
-    calibration was fitted on (with its tolerance), the work plane's tilt, the floor's height and tilt, and the
-    work plane's noise. checks.py turns these into warnings; the numbers go in the look's record either way."""
+    calibration was fitted on (with its tolerance), the work plane's tilt (the table's own: scene info, the twin builds
+    it), the floor's height and tilt from a large central patch (floor_check), and the work plane's noise. checks.py
+    turns these into warnings / info; the numbers go in the look's record either way."""
     out: Dict[str, Any] = {}
     s = view.work_surface
     if s is not None:
         out.update(table_tilt_deg=round(s.tilt_deg, 3), table_residual_mm=round(s.residual_m * 1e3, 2),
                    table_sigma_1m_mm=round(float(s.sigma_at(1.0)) * 1e3, 2))
-    fl = [x for x in view.surfaces if x.label == "floor"]
-    if fl:
-        f = max(fl, key=lambda x: x.n_points)
-        out.update(floor_height_mm=round(f.height * 1e3, 1), floor_tilt_deg=round(f.tilt_deg, 3))
+    if s is not None:
+        n = np.asarray(s.normal, float)
+        out.update(table_pitch_deg=round(float(np.degrees(np.arctan2(n[0], n[2]))), 3),
+                   table_roll_deg=round(float(np.degrees(np.arctan2(n[1], n[2]))), 3))
+    out.update(floor_check(view))
     if calib_valid:
         tol = float(calib_valid.get("tol_rad", 0.0))
         outside = []

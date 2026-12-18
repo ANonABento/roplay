@@ -258,7 +258,8 @@ def _solid(meas, C: np.ndarray) -> np.ndarray:
     """Cell centres inside the twin's table or bin (solid there anyway; a tub's outline narrows to its
     bottom: the space beside its sloping walls is not)."""
     t = meas.table
-    hit = _over_table(t, C[:, 0], C[:, 1]) & (C[:, 2] <= t.height)
+    top = t.top_at(C[:, 0], C[:, 1]) if hasattr(t, "top_at") else t.height  # (its measured tilt too)
+    hit = _over_table(t, C[:, 0], C[:, 1]) & (C[:, 2] <= top)
     b = meas.bin
     ca, sa = np.cos(b.yaw), np.sin(b.yaw)
     dx, dy = C[:, 0] - b.x, C[:, 1] - b.y
