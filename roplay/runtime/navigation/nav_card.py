@@ -150,7 +150,8 @@ def tick_metrics(ticks, clear: bool = False) -> Dict[str, Any]:
     sum_d = sum(tk["desire"] for tk in D)
     sum_v = sum(min(tk["cmd"][0], tk["desire"]) for tk in D)
     near = [(tk["cmd"][0] >= tk["desire"] - 0.05) or tk.get("held") == "ramp" for tk in D]
-    unnamed = [tk for tk in ticks if tk.get("desire", 0.0) - tk["cmd"][0] > THROTTLE_TOL and not tk.get("held")]
+    # (the tick log rounds to 4 decimals: the loop names a throttle over THROTTLE_TOL on the unrounded numbers)
+    unnamed = [tk for tk in ticks if tk.get("desire", 0.0) - tk["cmd"][0] > THROTTLE_TOL + 2e-4 and not tk.get("held")]
     srch = sum(tk.get("state") in ("searching", "lost") for tk in ticks)
     held = {}
     for tk in ticks:
