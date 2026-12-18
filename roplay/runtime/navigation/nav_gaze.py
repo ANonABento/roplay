@@ -132,6 +132,13 @@ INTENT, PERIODIC = "intent", "periodic"
 START_V = 0.15  # m/s: the speed a start is checked for (a follow's first second; need_reach 0.56 m)
 START_WAIT_MAX = 2.5  # s a start waits for its floor look at most; then the base creeps at STALE_V (the user's
 #                       "slow down, not stop": a look that can't land -- a person standing on the strip -- never parks it)
+# nav-overnight 12-18, option (b) for the user to pick in the morning (default off): a start's floor look is a quick
+# glance -- the base waits for it QUICK_WAIT_MAX at most (the head's min-jerk travel from the person pitch down to the
+# drive pitch is ~0.6-0.7 s at the maker's 0.66 rad/s; the cap opens to the full speed the moment the strip from BLIND
+# out is fresh), then creeps at STALE_V until the look lands (the floor watch and the LiDAR watch still stop it). Run
+# 140957: the full gate held starts up to 2.5 s (103 ticks).
+QUICK_ENV = "ROPLAY_GAZE_QUICK_START"
+QUICK_WAIT_MAX = 0.8  # s a start waits for its glance at most under QUICK_ENV (user's bar: <= 0.8 s)
 ANTICIPATE_V = 0.4  # m/s: the person walking away this fast (robot 12-18: at 0.25 a user milling about at 1.3-1.5 m
 #                     set it off and the head looked down 5 times with the base standing)...
 ANTICIPATE_GAP = 0.15  # m: ... within this of the follow's resume gap ...
@@ -147,6 +154,10 @@ EARLY_S = 0.0  # s before the checked floor runs out the next look starts (so it
 def policy(env=None) -> str:
     e = os.environ if env is None else env
     return PERIODIC if e.get(POLICY_ENV, "").strip().lower() == PERIODIC else INTENT
+
+
+def quick_start(env=None) -> bool:
+    return (os.environ if env is None else env).get(QUICK_ENV, "") == "1"
 
 
 def enabled(env=None) -> bool:
@@ -466,6 +477,7 @@ class GazeScheduler:
     def __init__(self, floor: Optional[FloorFresh] = None, yaw: float = 0.0, pitch: float = PITCH_FLOOR,
                  cam_z: float = CAM_Z, period_s: float = PERIOD_S, policy: str = INTENT):
         self.policy = policy
+        self.quick = quick_start()  # (ROPLAY_GAZE_QUICK_START=1: option (b), the quick start glance)
         self.cam = UPRIGHT  # GazeHead sets the robot's real one (cam_from_joints)
         self.flags: List[Tuple[float, float, float]] = []  # (t, odom x, y) of low flags already glanced at
         self._away_since: Optional[float] = None
@@ -542,7 +554,7 @@ class GazeScheduler:
             self._hold_t = None
             return cap
         self._hold_t = t if self._hold_t is None else self._hold_t
-        return 0.0 if t - self._hold_t < START_WAIT_MAX else cap
+        return 0.0 if t - self._hold_t < (QUICK_WAIT_MAX if self.quick else START_WAIT_MAX) else cap
 
     def _near_low(self, g: GazeIn) -> bool:
         if g.low is None or not len(g.low):
@@ -686,6 +698,13 @@ class GazeScheduler:
 HEAD_JOINTS = ("idx11_head_joint1", "idx12_head_joint2", "idx13_head_joint3")  # yaw, roll, pitch: the servo's order
 HEAD_HOLD_S = 1.0  # s the gate's head record says the head is ours past the last tick
 ENROL_LOOK_S = 2.0  # s at most for the look up before follow enrols
+LOOK_MAX_S = 3.0  # s at most for find's head look (look_at)
+LOOK_SETTLE_S = 0.2  # s held still after it for a frame from the still head (15 Hz depth: 3 frames)
+FIND_HEAD_ENV = "ROPLAY_FIND_HEAD"  # "1": find turns the head through the gaze head owner (more than one look a place)
+
+
+def find_head_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(FIND_HEAD_ENV, "") == "1"
 
 
 def gate_refuses(gate, guard=None) -> Optional[str]:
@@ -933,6 +952,31 @@ class GazeHead:
             if self.sched.head.yaw.v == 0.0 and self.sched.head.pitch.v == 0.0 and \
                     abs(self.sched.head.pitch.p - target[1]) < 1e-3:
                 sleep(0.15)  # a frame from the still head
+                return True
+        return True
+
+    def look_at(self, yaw: float, pitch: float, sleep: Callable[[float], None] = time.sleep,
+                settle_s: float = LOOK_SETTLE_S) -> bool:
+        """nav-overnight (find's second look, ROPLAY_FIND_HEAD=1): the base still and no nav job, the head to (yaw,
+        pitch) on the same min-jerk path at the maker's envelope, then held settle_s for a still frame. False: refused
+        (gate / trip) -- the look is skipped, never faked."""
+        if getattr(self.d, "mode", None) is not None:
+            return False  # (a nav job owns the head through the scheduler)
+        if not self.active:
+            self._begin()
+        target = (max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), max(PITCH_UP, min(PITCH_FLOOR + 0.1, pitch)))
+        t_end = self.clock() + LOOK_MAX_S
+        while self.clock() < t_end:
+            if not self._checks():
+                return False
+            y, p = self.sched.head.step(*target, self.dt)
+            head_record(self.gate, "nav gaze")
+            self.send(y, self.roll, p, self.dt)
+            self.look_sent += 1
+            sleep(self.dt)
+            if self.sched.head.at(*target, tol=0.01) and abs(self.sched.head.yaw.v) < 1e-3 and \
+                    abs(self.sched.head.pitch.v) < 1e-3:
+                sleep(settle_s)
                 return True
         return True
 

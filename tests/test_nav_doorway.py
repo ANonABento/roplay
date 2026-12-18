@@ -199,3 +199,14 @@ def test_a_stall_in_the_smart_mode_starts_a_squeeze_where_we_fit():
     wide = _door_pts(FOOTPRINT[0] + 0.5, 0.98)  # wider than VENDOR_SIDE says the vendor needs
     assert not smooth.Squeeze(True).update(0.0, wide, 3.0).want_plain
     assert smooth.Squeeze(True).update(0.0, wide, 3.0, stalled=True).want_plain
+
+
+def test_follow_me_squeezes_through_a_door_behind_the_flag(monkeypatch):
+    """nav-overnight: the doorway squeeze in _follow_smart -- the person leads it through a 0.80 m door the smart mode
+    holds it at; off (today), it stays held short of the door."""
+    from roplay.runtime.navigation.smooth_twin import run
+
+    monkeypatch.setenv("ROPLAY_NAV_TIGHT", "1")
+    m = run("follow_door80", 0)
+    assert m["passed"] == 1 and m.get("squeezes", 0) >= 1 and m["contact"] == 0 and m["min_clear"] > 0.03, m
+    assert m["closest_robot"] is None or m["closest_robot"] >= 1.15
