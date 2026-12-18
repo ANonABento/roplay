@@ -22,6 +22,7 @@ as far as the rally is concerned (a bag on the table is too: conservative -- the
 from __future__ import annotations
 
 import math
+import os
 import threading
 import time
 from dataclasses import dataclass
@@ -31,6 +32,9 @@ import numpy as np
 from scipy import ndimage
 
 from roplay.rally.ballistics import NET_H, TABLE_X, TABLE_Y
+
+HONEST_COV = os.environ.get("ROPLAY_BALL_HONEST_COV", "") not in ("", "0", "false")  # ROPLAY_BALL_HONEST_COV (pp-detect4): the ball's 1-sigma here is capped at BALL_SIG_CAP_M
+BALL_SIG_CAP_M = 0.12  # ~ the 12-17 formula's depth sigma at 4 m
 from roplay.rally.geometry import TableFrame
 from roplay.rally.schemas import PersonPoint
 
@@ -583,6 +587,8 @@ class PersonWatch:
                 break
             if obs is not None:
                 sig = float(np.sqrt(max(0.0, np.max(np.linalg.eigvalsh(np.asarray(obs.cov_m2, float))))))
+                if HONEST_COV:  # (pp-detect4) the honest covariance's depth sigma reaches 0.6 m at 4 m: don't let
+                    sig = min(sig, BALL_SIG_CAP_M)  # a far ball's depth spread explain a person's points away
                 out.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float), 3.0 * sig))
         return sorted(out, key=lambda b: b[0])
 

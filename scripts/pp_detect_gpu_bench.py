@@ -3,7 +3,8 @@ bar (docs/research/ping_pong_robot_day.md track_ms_p90) on a GPU host, plus how 
 the CPU path's on the same pairs (the decode differs: nvJPEG full size + 2x2 box vs libjpeg's scaled IDCT).
 
     python scripts/pp_detect_gpu_bench.py <stereo dir (index.jsonl + jpgs)> --head T_head_table.npy [--loops 3]
-        [--variants cpu_base,gpu_base,cpu_d2,gpu_d2] [--out bench.json]
+        [--variants cpu_base,gpu_base,cpu_d2,gpu_d2,cpu_d4,gpu_d4] [--out bench.json]
+(d4: pp-detect4's detect2 + multi-ball rules, D4)
 
 --head: the run's head pose in the table frame (4x4 .npy; roplay.rally.robot_rig.head_pose_table needs the robot
 model, which a GPU host may not have: compute it where the model is). Each variant replays the pairs `loops` times in
@@ -26,12 +27,15 @@ sys.path.insert(0, str(ROOT))
 CALIB = ROOT / "docs" / "research" / "pp_detect_truth_calib.json"
 
 
+D4 = "1,multi,still_span,bounce_slack"  # (pp-detect4) detect2 + the multi-ball rules (ROPLAY_BALL_DETECT2 string)
+
+
 def make(variant: str, T: np.ndarray):
-    from roplay.rally.stereo import DETECT2_ON, StereoRig, StereoTracker
+    from roplay.rally.stereo import DETECT2_ON, StereoRig, StereoTracker, detect2_options
 
     rig = StereoRig.from_calib(json.loads(CALIB.read_text()))
     path, rules = variant.split("_")
-    d2 = dict(DETECT2_ON) if rules == "d2" else {}
+    d2 = dict(DETECT2_ON) if rules == "d2" else detect2_options(D4) if rules == "d4" else {}
     return StereoTracker(rig, T, transport_s=0.0, gpu=(path == "gpu"), detect2=d2)
 
 
@@ -89,7 +93,7 @@ def main(argv=None) -> int:
                   "gpu_overflows": getattr(g, "overflows", None), "gpu_fused": getattr(g, "fused", None)}
         seen[v] = obs
         print(v, res[v], flush=True)
-    for x, y in (("cpu_base", "gpu_base"), ("cpu_d2", "gpu_d2")):
+    for x, y in (("cpu_base", "gpu_base"), ("cpu_d2", "gpu_d2"), ("cpu_d4", "gpu_d4"), ("gpu_d2", "gpu_d4")):
         if x in seen and y in seen:
             A, B = seen[x], seen[y]
             both = [(p, q) for p, q in zip(A, B) if p is not None and q is not None]

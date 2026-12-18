@@ -447,6 +447,11 @@ def filter_run(run: Path, live: dict, res: dict, cov: str = "live", kind: str = 
             P, C = ffo[0], ffo[2]
         elif disp is not None:
             C = obs_cov(cams, P, disp, lat)
+        elif cov == "honest":  # (pp-detect4) what the tracker hands out with ROPLAY_BALL_HONEST_COV=1
+            from roplay.rally.stereo import honest_cov_cam
+
+            Rc = cams.T_cam[0][:3, :3]
+            C = Rc @ honest_cov_cam(cams.T_inv[0][:3, :3] @ P + cams.T_inv[0][:3, 3], F_PX, B_M) @ Rc.T
         elif lv.get("C") is not None:
             C = np.asarray(lv["C"], float)
         else:  # the tracker's own formula (px_sigma 0.15 x scale 2, round blob)
