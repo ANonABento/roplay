@@ -493,8 +493,10 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
         end_gap = math.dist(track[-1][1][:2], track[-1][2])
     m = _seg_metrics(seg, r.events)
     walked = max(wk.path_m, 1e-6)
+    # (nav-follow3: a follow that ended "failed" -- lost them, a robot error -- is no success; before, a run lost on
+    # its second tick had following 1 of 2 ticks = 0.5 and passed)
     ok = (seg.contacts_robot == 0 and share.get("following", 0.0) >= 0.5 and end_gap is not None and end_gap <= 2.6
-          and seg.min_person_gap >= 0.20)
+          and seg.min_person_gap >= 0.20 and r.status != "failed")
     return [{"task": "follow", "status": r.status, "why": r.why[:160], "success": int(ok),
              "following": share.get("following", 0.0), "holding": share.get("holding", 0.0),
              "giving_way": share.get("giving way", 0.0), "following_open": tm.get("following_open"),

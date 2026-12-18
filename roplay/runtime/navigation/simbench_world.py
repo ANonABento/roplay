@@ -622,6 +622,12 @@ class Rig:
         self.floor = None
         if knobs.floor_watch:
             self.floor = fw.attach(self.d, self._floor_source())
+            if Walker.WALK2:  # nav-follow3: the first depth render (the GL context, seconds of wall on a loaded EGL
+                # host = 4x that in sim) before the drive, not in its first tick (Spark, 3 replays at once: the follow's
+                # second tick came 5 sim s after its first -> "I lost you" at once)
+                from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, FLOOR_REACH, FLOOR_STRIDE
+
+                self.sim.depth_points(self.w.true, DRIVE_HEAD_PITCH, FLOOR_STRIDE, FLOOR_REACH + 2.0)
         if knobs.watch_front_fix and self.d.guard is not None:
             # A/B only (not the robot's code): in normal_navi the watch's `remaining` is base_link -> goal, but its
             # strip distance runs from the bumper -- this hands it the bumper's remaining (FOOTPRINT front less)
