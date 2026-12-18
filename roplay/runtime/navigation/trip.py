@@ -459,8 +459,10 @@ def _lift_clear(r, pose, q_from) -> Optional[Tuple[List[Dict[str, float]], float
             ik, p, q = starts[arm]
             fik = _free_ik(ik)
             fik.sync(ik.cfg.q)
-            res = fik.solve(np.asarray(p) + np.array([0.0, 0.0, k * LIFT_CLEAR_STEP]), q, frame="world",
-                            seed={j: wp[j] for j in r.profile.arms[arm].joints})
+            # (the hand's position only, from the last pose, no elbow pull: an empty free hand lifted off what it rests
+            # on with the least arm motion -- holding its rotation swung a joint 2.2 rad over a 14 cm lift, 7 s)
+            res = fik.solve(np.asarray(p) + np.array([0.0, 0.0, k * LIFT_CLEAR_STEP]), None, frame="world",
+                            seed={j: wp[j] for j in r.profile.arms[arm].joints}, natural=False)
             if not res.ok:
                 return None
             wp.update({j: float(res.q[j]) for j in r.profile.arms[arm].joints})
@@ -470,8 +472,24 @@ def _lift_clear(r, pose, q_from) -> Optional[Tuple[List[Dict[str, float]], float
         way.append({j: v for j, v in wp.items() if j in q_from})
         prev = g
         if g >= ARM_GAP:
-            return way, k * LIFT_CLEAR_STEP
+            return _one_move(r, pose, q_from, way, arms), k * LIFT_CLEAR_STEP
     return None
+
+
+def _one_move(r, pose, q_from, way, arms) -> List[Dict[str, float]]:
+    """The lift as one joint move to its end when that straight joint line passes the same check (never closer to
+    anything, ARM_GAP at the end; poses every half LIFT_CLEAR_STEP): each separate small move costs its own start and
+    stop (7 of them took 8 s in the twin). Else the checked waypoints."""
+    end = way[-1]
+    prev = _gap_what(r, pose, q_from, arms=arms)[0]
+    n = 2 * len(way)
+    for k in range(1, n + 1):
+        q = {j: q_from[j] + (k / n) * (end[j] - q_from[j]) for j in end}
+        g = _gap_what(r, pose, q, arms=arms)[0]
+        if g < min(ARM_GAP, prev) - 1e-4:
+            return way
+        prev = g
+    return [end]
 
 
 def _arm_vel(r) -> float:
