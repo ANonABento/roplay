@@ -1187,4 +1187,9 @@ def main(argv=None) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    # 12-17 robot: the vendor GDK's threads abort at interpreter teardown ("terminate called without an active
+    # exception", core dump) after the summary is written, which turned every exit code into 134. Leave without
+    # the teardown: the summary and the stage's result code are already final.
+    _code = main()
+    sys.stdout.flush(); sys.stderr.flush()
+    os._exit(int(_code or 0))
