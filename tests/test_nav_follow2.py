@@ -276,7 +276,9 @@ def test_follow_backs_along_its_trail_and_the_rear_watch_holds_it_in_the_twin(sc
     m = smooth_twin.run(scene, 0)
     assert m["contact"] == 0 and m["rev_max"] <= 0.15 + 0.02, m
     if scene == "follow_walk_in":
-        assert m["reversed_m"] > 1.0 and m["end_gap_person"] > 0.95, m
+        # (nav-overnight: the person walks back past the robot's own start; it backs to its trail's end + the 10 cm
+        # step and holds there -- ~0.95 m -- instead of on blind past it, as the unbounded trail let it before)
+        assert m["reversed_m"] > 1.0 and m["end_gap_person"] > 0.9, m
     else:  # a box put down behind it: the reverse stops short of it
         assert 0.1 < m["reversed_m"] < 1.0 and m["min_clear"] > 0.03, m
 
