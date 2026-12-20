@@ -58,6 +58,10 @@ edge.
   path of its centre, every 5 cm, stamped). The reverse line's rear-edge point must stay within 0.12 m of trail points
   younger than 60 s; the footprint's 0.66 m swath swept wider than that. Off the trail only 0.10 m is allowed (one small
   step), so a fresh start allows a 0.1 m step back and no more.
+- *nav-giveway2, `ROPLAY_GIVEWAY_SEEN=1` (default off):* instead of the trail + its off-trail step, a reverse goes
+  over floor with seen_sweep's evidence only (seen clear 20 s, under the footprint 60 s, the start circle; not "seen
+  lately"), with the command latency counted, and holds `rear blind` with a spoken line when there is none
+  (docs/research/nav_simbench.md §11).
 - *Standing things:* the rear watch (`LidarGuard.check((−1, 0), …)`, the same `ObstacleWatch` with its MIN_POINTS and
   2-sweep confirm) stops the reverse in its stopping distance.
 - *Speed:* the reverse is capped at **0.15 m/s** (half the 0.3 forward ceiling). It also stays below what stops in the
