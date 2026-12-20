@@ -40,6 +40,9 @@ CELLS = {
     "corr": "correct_min=0.03",   # re-aims until 30 ms before contact (was 60)
     "cmdt": "cmdtime=1",          # re-plans / re-aims branch at the command's path time (a fix, rally_play.UPDATE_AT_CMD)
     "all": "link=none,watch_lag=0.08,ball_speed=12,fast_margin=0.03",
+    "fast": "watch_near=0.06",           # fast mode's thresholds (with _a22: its plan acceleration)
+    "fastc": "watch_near=0.06,cmdtime=1",
+    "fastb": "watch_near=0.06,ball_speed=10",  # + the fast-ball rule at 10 m/s (a profile number: the user's call)
 }
 
 

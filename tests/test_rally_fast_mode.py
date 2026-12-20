@@ -43,6 +43,9 @@ def test_profile_numbers_refused_on_robot():
 def test_fast_values_are_rally_constants_only():
     for k in FM.FAST:
         tgt = FM.RELAX_KEYS[k]
+        if tgt is None:  # handled by the caller (acc: <= robot_play.MAX_PLAY_ACC_RAD_S2 on the robot)
+            assert k == "acc" and FM.FAST[k] <= 22.0
+            continue
         targets = tgt if isinstance(tgt[0], tuple) else (tgt,)
         assert all(t[0] != "cfg" for t in targets), k
 

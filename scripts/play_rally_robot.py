@@ -1859,6 +1859,8 @@ def cmd_play(a) -> int:
                pool_start_s=round(pool.start_s, 1) if pool else None)
     timer = P.PlanTimer(rally)  # wall time of every plan / re-plan call (in the worker)
     acc = float(relax["acc"]) if relax.get("acc") is not None else a.acc
+    if FM.fast_on() and relax.get("acc") is None and abs(a.acc - P.ACC_RAD_S2) < 1e-9 and "acc" in FM.FAST:
+        acc = float(FM.FAST["acc"])  # fast mode's plan acceleration (an explicit --acc wins); <= MAX_PLAY_ACC_RAD_S2
     if relax.get("acc") is not None and acc > P.MAX_PLAY_ACC_RAD_S2:  # twin what-if above the robot's plan ceiling
         from roplay.rally.swing import Limits
 

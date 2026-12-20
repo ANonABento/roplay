@@ -24,13 +24,21 @@ RELAX_ENV = "ROPLAY_PP_RELAX"
 
 # ROPLAY_RALLY_FAST=1: the values the 12-18 sweep supports (docs/research/pp_speed_1218.md, proposal). Each is a rally
 # module constant (rally_play / lowcap / robot_play), not a profile number. Filled from the sweep's results.
-FAST: Dict[str, float] = {}
+FAST: Dict[str, float] = {
+    # plans at the vendor gestures' arm acceleration (robot_play.MAX_PLAY_ACC_RAD_S2 22, already allowed by --acc 22):
+    # cap 2.0, twin real-noise eye, 10 seeds at 17.4 vs 3+7 seeds at 22: returns 15.4 -> 27.0 % (sweep table)
+    "acc": 22.0,
+    # the in-swing lag rule only within 6 cm of the clearance limit (rally_play.WATCH_LAG_NEAR_M): all 16 in-swing stops
+    # of the sweep were this rule 19.7-47 cm over the table; the floor rule is unchanged
+    "watch_near": 0.06,
+}
 
 # what each key sets (module, attribute); "cfg." = the rally's RallyConfig field (the gate shares it)
 RELAX_KEYS = {
     "watch_m": ("roplay.rally.rally_play", "WATCH_M"),          # in-swing table / net watch: floor above the limit (m)
     "watch_lag": ("roplay.rally.rally_play", "WATCH_LAG_M"),    # ... and the paddle's lag under its plan window (m)
     "window": ("roplay.rally.rally_play", "WINDOW_S"),          # ... the plan window it is judged against (s)
+    "watch_near": ("roplay.rally.rally_play", "WATCH_LAG_NEAR_M"),  # ... the lag rule only within this of the limit (m)
     "correct_min": ("roplay.rally.rally_play", "CORRECT_MIN_S"),  # no re-aim closer to contact than this (s)
     "lead": ("roplay.rally.rally_play", "LAG_S"),               # the command leads its plan by this (s)
     "cmdtime": ("roplay.rally.rally_play", "UPDATE_AT_CMD"),    # 1: re-plans / re-aims branch at the command's time
