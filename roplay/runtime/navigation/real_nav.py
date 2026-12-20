@@ -1567,6 +1567,10 @@ class RealNavDriver:
                         vx, why_held = 0.0, "rear"
                     else:
                         vx = -min(-vx, backing.reverse_speed(room_b, rh.distance), self.lim.vx)
+                        if seen_rev:  # (the base answers LAT_CMD + a tick late: stop inside the evidence even so)
+                            from roplay.runtime.navigation.smooth import LAT_CMD
+
+                            vx = -min(-vx, backing.reverse_speed_lat(room_b, rh.distance, LAT_CMD + TWIST_DT))
                         if vx > -1e-3:
                             vx, why_held = 0.0, "trail"
                             if seen_rev and cmd.state == GIVING_WAY:

@@ -94,4 +94,15 @@ def reverse_speed(room: float, rear_gap: Optional[float], cap: float = REV_MAX) 
     return min(cap, math.sqrt(2 * 0.5 * left) - 0.05)
 
 
-__all__ = ["REV_MAX", "TRAIL_AGE_S", "Trail", "reverse_speed"]
+def reverse_speed_lat(room: float, rear_gap: Optional[float], lat: float, brake: float = 0.5,
+                      cap: float = REV_MAX) -> float:
+    """nav-giveway2 (ROPLAY_GIVEWAY_SEEN=1): the fastest reverse that still stops in what's left when the base answers
+    a command `lat` s late and brakes at `brake`: v * lat + v^2 / (2 brake) <= left. reverse_speed's sqrt(2 a left) -
+    0.05 m/s assumes an instant answer; at the evidence's end the bench (0.15 s latency) overran it by 1-2 cm."""
+    left = room if rear_gap is None else min(room, rear_gap - 0.05)
+    if left <= 0.0:
+        return 0.0
+    return min(cap, brake * (-lat + math.sqrt(lat * lat + 2.0 * left / brake)))
+
+
+__all__ = ["REV_MAX", "TRAIL_AGE_S", "Trail", "reverse_speed", "reverse_speed_lat", "seen_on"]
