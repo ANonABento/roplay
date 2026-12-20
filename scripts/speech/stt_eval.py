@@ -70,15 +70,19 @@ def load_audio(p, chan=None):
     return x
 
 
-def backend(name):
+def backend(name, model=""):
     from roplay.voice.types import Audio
     if name.startswith("nemotron"):
-        from roplay.voice.backends.stt_nemotron import NemotronStreamingSTT
+        from roplay.voice.backends.stt_nemotron import MODEL, NemotronStreamingSTT
         boost = []
         if name.endswith("+boost"):
             from roplay.voice.vocab import load_list
             boost = load_list("core") + load_list("fast_food")
-        s = NemotronStreamingSTT(boost=boost)
+        if model:  # a fine-tuned .nemo: same class, same streaming path, only the weights differ
+            import nemo.collections.asr as nemo_asr
+            nemo_asr.models.ASRModel.from_pretrained = classmethod(
+                lambda cls, model_name, **k: nemo_asr.models.ASRModel.restore_from(model_name, map_location="cpu"))
+        s = NemotronStreamingSTT(model=model or MODEL, boost=boost)
 
         def f(x):
             sess = s.session()
@@ -112,6 +116,13 @@ def rows_for(root: Path, which: str, all_robot: bool):
         for r in rows:
             r.update(scenario="aug_" + r["tags"]["scene"], beam=r["path"])
         return rows
+    if which.startswith("manifest:"):  # any NeMo manifest (e.g. the LibriSpeech / Common Voice forgetting checks)
+        p = Path(which.split(":", 1)[1])
+        rows = [json.loads(l) for l in open(p)]
+        for i, r in enumerate(rows):
+            r.setdefault("id", Path(r["audio_filepath"]).stem)
+            r.update(scenario=r.get("tag") or p.stem, beam=r["audio_filepath"])
+        return rows
     raise SystemExit(which)
 
 
@@ -123,12 +134,14 @@ def main() -> int:
     ap.add_argument("--backend", default="nemotron")
     ap.add_argument("--all-robot", action="store_true")
     ap.add_argument("--limit", type=int, default=0)
+    ap.add_argument("--model", default="", help="a .nemo path (fine-tuned Nemotron); '' = the released one")
+    ap.add_argument("--out", default="", help="result path; default results/stt_<set>_<backend>_<audio>.json")
     a = ap.parse_args()
     root = Path(a.root)
     rows = rows_for(root, a.set, a.all_robot)
     if a.limit:
         rows = rows[:a.limit]
-    f = backend(a.backend)
+    f = backend(a.backend, a.model)
     out = []
     t0 = time.time()
     for i, r in enumerate(rows):
@@ -158,7 +171,8 @@ def main() -> int:
     res = dict(set=a.set, backend=a.backend, audio=a.audio, by_tag={k: summ(v) for k, v in sorted(groups.items())},
                by_cat={k: summ(v) for k, v in sorted(by_cat.items())}, rows=out)
     (root / "results").mkdir(exist_ok=True)
-    p = root / "results" / f"stt_{a.set}{'_all' if a.all_robot else ''}_{a.backend}_{a.audio}.json"
+    p = Path(a.out) if a.out else root / "results" / f"stt_{a.set}{'_all' if a.all_robot else ''}_{a.backend}_{a.audio}.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
     json.dump(res, open(p, "w"), indent=1)
     for k, v in res["by_tag"].items():
         print(f"{k:28s} n={v['n']:4d} WER {v['wer']:5.1f}%  items {v['item_acc']}% of {v['items']}")
