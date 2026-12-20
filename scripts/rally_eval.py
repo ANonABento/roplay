@@ -596,6 +596,31 @@ def one_seed_lowcap(args):
             grip.tick(now)
 
         r.on_tick = tick_grip
+    opp_twin = ant = None
+    if a.get("opponent") == "pose":  # 12-18 (pp-anticipate, twin): the opponent with a body (roplay.rally.opponent);
+        # with ROPLAY_RALLY_ANTICIPATE=1 the robot reads it and drifts its ready pose (roplay.rally.anticipate)
+        from roplay.rally import anticipate as _ant
+        from roplay.rally.opponent import CueParams, IntentReader, TwinOpponent
+
+        prm_o = CueParams()
+        if a.get("opp_disguise") is not None:
+            prm_o.p_disguise = float(a["opp_disguise"])
+        if a.get("opp_wide") is not None:
+            prm_o.y_wide = float(a["opp_wide"])
+        if a.get("opp_earlier"):
+            prm_o = prm_o.earlier(float(a["opp_earlier"]))
+        if a.get("opp_speeds") is not None:
+            prm_o.p_speed = tuple(float(x) for x in a["opp_speeds"])
+        ant = _ant.Anticipator(IntentReader(prm_o), prm_o.y_wide) if _ant.enabled() else None
+        opp_twin = TwinOpponent(tw, np.random.default_rng(seed + 500), prm_o, ant)
+        r.anticipator = ant
+        tick4 = r.on_tick
+
+        def tick_opp(now):
+            tick4(now)
+            opp_twin.tick(now)
+
+        r.on_tick = tick_opp
     if a.get("_setup_only"):  # 12-14 (stroke learning, roplay.rally.stroke_rebuild): this run's twin + planner, unplayed
         return {"tw": tw, "lc": lc, "lim": lim}
     rallies = []
@@ -609,6 +634,8 @@ def one_seed_lowcap(args):
     balls = ball_rows(tw.truths, float(r.zones["middle"][1]))[: a["balls"]]
     if a.get("diag"):
         balls = diagnose(tw, r, balls, ends, cap)
+    if a.get("shot_class") or opp_twin is not None:  # 12-18 (pp-anticipate): each ball's difficulty class
+        balls = classify_balls(tw, r, balls, cap, a)
     if a.get("grip_trace") and grip is not None and hasattr(grip, "save_trace"):  # run 8: offline friction sweeps
         Path(a["grip_trace"]).mkdir(parents=True, exist_ok=True)
         grip.save_trace(Path(a["grip_trace"]) / f"{a['shots']}_c{cap}_s{seed}.npz")
@@ -643,7 +670,43 @@ def one_seed_lowcap(args):
             "view": hv["fov"].summary() if hv else None,
             "contact_pred": _pred_rows(hv["probe"].errors(), balls) if hv else None,
             "head_track": hv["tracker"].summary() if hv and hv["tracker"] is not None else None,
-            "real_eye": real_eye.stats.summary() if real_eye is not None else None}
+            "real_eye": real_eye.stats.summary() if real_eye is not None else None,
+            "anticipate": ({"stats": ant.stats, "decisions": len(ant.decisions)} if ant is not None else None),
+            "opponent": (_opp_summary(opp_twin) if opp_twin is not None else None)}
+
+
+def _opp_summary(opp_twin):
+    from roplay.rally.opponent import summarize_strokes
+
+    return {"strokes": summarize_strokes(opp_twin.strokes), "params": dict(opp_twin.opp.params.__dict__)}
+
+
+def classify_balls(tw, r, balls, cap, a):
+    """12-18 (pp-anticipate): each ball's difficulty class (roplay.rally.shot_class) from its true shot, the stroke's
+    legibility (the pose opponent's; 0 = only the ball's flight told it) and the robot's limits; plus whether the read
+    of the body (anticipation) took the right side."""
+    from roplay.rally.shot_class import ShotClassifier
+
+    clf = ShotClassifier(r, r.swing_lib, rp_ready(r), cap=float(cap), acc=float(a["acc"]), prm=r.ball_prm or tw.scene.air)
+    out, k = [], 0
+    for tr in tw.truths:
+        s = tr.shot
+        if s is None or s.kind in ("net", "long"):
+            continue
+        if k >= len(balls):
+            break
+        b = dict(balls[k])
+        k += 1
+        it = getattr(s, "intent", None) or {}
+        v = clf.classify(s, legible_s=float(it.get("legible_s", 0.0)))
+        b.update({"class": v.cls, "class_reason": v.reason, "need_stance": v.row()["need_stance"],
+                  "need_best": v.row()["need_best"], "ratio_stance": v.row()["ratio_stance"],
+                  "placement_y": round(v.placement_y, 3), "legible_s": v.legible_s,
+                  "landed_far": bool(b.get("returned"))})
+        if it:
+            b["stroke"] = {kk: it[kk] for kk in ("dir", "long", "speed", "disguised", "shown_dir")}
+        out.append(b)
+    return out
 
 
 def _ms_summary(d):
@@ -759,6 +822,13 @@ def main_lowcap(a):
                "residual_ms_per_seed": [s.get("residual_ms") for s in res if s.get("residual_ms")],
                "dm_unaimable": dict(Counter(k for s in res for k in s["dm_unaimable"])), "wall_s": round(time.time() - t0, 1),
                "per_ball": breakdown(balls)}
+    if any("class" in b for b in balls):  # 12-18 (pp-anticipate): returns by difficulty class + the fair rate
+        from roplay.rally.shot_class import by_class
+
+        summary["by_class"] = by_class(balls)
+        summary["per_seed_fair"] = {s["seed"]: by_class(s["balls"])["fair"]["rate"] for s in res}
+        if any(s.get("anticipate") for s in res):
+            summary["anticipate"] = dict(sum((Counter(s["anticipate"]["stats"]) for s in res if s.get("anticipate")), Counter()))
     if a.get("diag"):
         from roplay.rally.arm_dyn import ArmDynLog
 
@@ -1049,6 +1119,18 @@ def main():
                     "a random direction per seed")
     ap.add_argument("--belief-err", type=float, nargs=2, default=None, metavar=("M", "DEG"), help="lowcap (12-16, "
                     "twin): the table the robot believes in is off the true one by this (12-15 table fits: 0.012 1.0)")
+    ap.add_argument("--opponent", choices=["pose"], default=None, help="lowcap (12-18, twin): the opponent with a body "
+                    "(roplay.rally.opponent): direction / depth / speed intents its pose shows before the hit, sometimes "
+                    "disguised; with ROPLAY_RALLY_ANTICIPATE=1 the robot reads it (roplay.rally.anticipate). Implies "
+                    "--shot-class")
+    ap.add_argument("--opp-disguise", type=float, default=None, help="--opponent pose: share of disguised strokes (0.15)")
+    ap.add_argument("--opp-earlier", type=float, default=None, help="--opponent pose: every body cue legible this much "
+                    "earlier (s; CueParams.earlier)")
+    ap.add_argument("--opp-wide", type=float, default=None, help="--opponent pose: a sided stroke's target y off the middle (m; 0.35)")
+    ap.add_argument("--opp-speeds", type=float, nargs=3, default=None, metavar=("PUSH", "DRIVE", "SMASH"),
+                    help="--opponent pose: the speed mix (0.45 0.40 0.15)")
+    ap.add_argument("--shot-class", action="store_true", help="lowcap (12-18): each ball's difficulty class "
+                    "(roplay.rally.shot_class) in the rows and the summary's by_class")
     ap.add_argument("--workers", type=int, default=3, help="processes (the Mac is shared: <= 3)")
     ap.add_argument("--out", default="out/ping_pong/rally_eval.json")
     a = vars(ap.parse_args())

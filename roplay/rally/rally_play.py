@@ -740,6 +740,30 @@ def _one_ball_loop(rally: Rally, lim: Limits, drive: Drive, first: bool, back_to
                     glide = _Chain(glide, seg) if glide is not None and now < glide.t1 else seg
                     hold = dict(q_s)
                     version += 1
+        # 12-18 (pp-anticipate, ROPLAY_RALLY_ANTICIPATE=1 + a reader of the person's body: roplay.rally.anticipate):
+        # the ready pose drifts toward the read (sideways, and back for a long / fast read) while no ball is in play,
+        # at most a commit + one correction a stroke, each rest to rest like the intent drift and at rest by the
+        # anticipator's deadline (just after the hit: a later drift would delay the stroke's first plan, which starts
+        # where the drift ends); the ball flying freezes it
+        ant = getattr(rally, "anticipator", None)
+        if ant is not None and plan is None and not ekf.live:
+            d_ant = ant.decide(now)
+            if d_ant is not None:
+                from roplay.rally.anticipate import fit_glide
+
+                t0s = max(now, glide.t1 if glide is not None else now)
+                fit = fit_glide(rally, lim, hold, d_ant[0], d_ant[1], t0s, ant.deadline())
+                if fit is not None and rally.gate.path(hold, fit[0], extra=FAST_MARGIN).ok:
+                    q_s, dur = fit[0], fit[1]
+                    seg = Segment(t0s, t0s + dur, [dict(hold), dict(q_s)])
+                    glide = _Chain(glide, seg) if glide is not None and now < glide.t1 else seg
+                    hold = dict(q_s)
+                    version += 1
+                    ant.applied(now, fit[2], fit[3])
+                else:
+                    ant._bump("no drift (no time / no pose / gate)")
+        elif ant is not None and ekf.live and not ant.frozen:
+            ant.ball_flies(now)
         fresh = False
         for obs in rally.tracker.poll(now):
             if obs.stamp_s < t0:
