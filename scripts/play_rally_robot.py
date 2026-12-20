@@ -1726,11 +1726,19 @@ def cmd_play(a) -> int:
     import roplay.rally.rally_play as rp
     from roplay.robot import speed_policy
 
+    from roplay.rally import fast_mode as FM
+
     mode = a.cmd
     prof = load_profile("agibot_g2_omnipicker")
     op = True if a.twin else P.operator_only_env()  # the twin stands in for an operator-only session
-    pre = {"speed": line(f"{a.cap:g} rad/s (evidence {P.evidence_text(prof)})", "covered by a passing stop test; "
-                         "ROPLAY_OPERATOR_ONLY=1 above the NEAR cap", P.speed_refusal(prof, a.cap, op) is None)}
+    # pp-speed (12-18): the twin's what-ifs (ROPLAY_PP_RELAX, twin only) and the rally's fast mode (ROPLAY_RALLY_FAST)
+    relax = FM.relax_from_env()
+    if relax and not a.twin:
+        raise SystemExit(f"{FM.RELAX_ENV} is a twin-only what-if: unset it on the robot")
+    whatif = bool(a.twin and relax.get("cap_whatif"))  # twin: a cap above the stop-test evidence, as a what-if
+    pre = {"speed": line(f"{a.cap:g} rad/s (evidence {P.evidence_text(prof)})" + (" TWIN WHAT-IF" if whatif else ""),
+                         "covered by a passing stop test; ROPLAY_OPERATOR_ONLY=1 above the NEAR cap",
+                         whatif or P.speed_refusal(prof, a.cap, op) is None)}
     if not pre["speed"]["ok"]:
         print(f"REFUSED: {P.speed_refusal(prof, a.cap, op)}")
         d = out_dir(mode)
@@ -1773,8 +1781,11 @@ def cmd_play(a) -> int:
             return report(d, lines, {})
     lv = P.link_limit(prof, op)
     if rig.twin_mode:
-        P.use_robot_link_limit(rig.arm, a.twin_link if a.twin_link is not None else lv)
-        lv = a.twin_link if a.twin_link is not None else lv
+        tl = a.twin_link
+        if relax.get("link") is not None:  # pp-speed what-if: another link limit, or none (1e3 m/s: never binds)
+            tl = 1e3 if relax["link"] in ("none", "inf", "off") else float(relax["link"])
+        P.use_robot_link_limit(rig.arm, tl if tl is not None else lv)
+        lv = tl if tl is not None else lv
     else:
         from roplay.runtime.g2 import vendor_safety as VS
 
@@ -1797,6 +1808,13 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    if FM.fast_on():  # pp-speed: the rally's own thresholds at the sweep's values (fast_mode.FAST; never a cap / profile)
+        cfg["rally_fast"] = {k: list(v) for k, v in FM.apply(rally, FM.FAST, rig.twin_mode).items()}
+        print(f"  RALLY FAST ({FM.FAST_ENV}=1): {cfg['rally_fast']}", flush=True)
+    if relax:  # twin only (refused above on the robot)
+        cfg["pp_relax"] = {k: list(v) for k, v in FM.apply(rally, relax, True).items()}
+        cfg["pp_relax_env"] = os.environ.get(FM.RELAX_ENV)
+        print(f"  TWIN WHAT-IF ({FM.RELAX_ENV}): {cfg['pp_relax_env']}", flush=True)
     if hasattr(rally.tracker, "attach"):  # the bounce learner writes the predictor's table_e0 (spin predictor's prm)
         rally.tracker.attach(getattr(rally, "ball_prm", None))
     if getattr(a, "build_only", False):  # 12-17 (pp9): the swing library only (built or loaded above); nothing moves
@@ -1840,8 +1858,17 @@ def cmd_play(a) -> int:
     cfg.update(plan_budget_s=a.plan_budget, plan_budget_update_s=a.plan_budget_update, plan_worker_mode=wmode, plan_procs=pool.procs if pool else 0,
                pool_start_s=round(pool.start_s, 1) if pool else None)
     timer = P.PlanTimer(rally)  # wall time of every plan / re-plan call (in the worker)
-    lim = P.limits(a.cap, a.acc)
-    cfg["acc"] = a.acc
+    acc = float(relax["acc"]) if relax.get("acc") is not None else a.acc
+    if FM.fast_on() and relax.get("acc") is None and abs(a.acc - P.ACC_RAD_S2) < 1e-9 and "acc" in FM.FAST:
+        acc = float(FM.FAST["acc"])  # fast mode's plan acceleration (an explicit --acc wins); <= MAX_PLAY_ACC_RAD_S2
+    if relax.get("acc") is not None and acc > P.MAX_PLAY_ACC_RAD_S2:  # twin what-if above the robot's plan ceiling
+        from roplay.rally.swing import Limits
+
+        lim = Limits(a.cap * P.PLAN_FRAC, acc, P.JERK_RAD_S3)
+    else:
+        lim = P.limits(a.cap, acc)
+    cfg["acc"] = acc
+    cfg["plan_vel"] = lim.vel
     vb = None
     if mode == "shadow":
         vb = shadow_feeds(a, rally)
@@ -1854,7 +1881,8 @@ def cmd_play(a) -> int:
             cfg["twin_feed"] = twin_hand_feeds(a, rig.tw, rally)
     else:
         stdin().rally = rally  # a typed `stop` holds the arm
-    plog = PointLog(rally, rig.arm, rally.tracker, d)
+    plog = PointLog(rally, rig.arm, rally.tracker, d,
+                    effort_fn=rig.arm.joint_efforts if rig.twin_mode else None)  # pp-speed: the twin's torques
     tick0, tick_ms = rally.on_tick, []
 
     stop_watch: dict = {}  # twin, the stop-word point: say the word once the arm really moves (12-17 pp9)
@@ -1907,6 +1935,9 @@ def cmd_play(a) -> int:
                     unhook = _arm_on_ready(rally, vb, rig, arm_watch)  # the twin's operator: the word once the arm swings
                 if not rig.twin_mode:
                     stdin().stop_t = None
+                st0 = dict(lc.stats)  # pp-speed: this point's planner / re-aim notes (deltas into its point log)
+                cs0 = dict(getattr(rally, "correct_stats", {}) or {})
+                nt0 = len(rig.tw.truths) if rig.twin_mode else 0
                 try:
                     rec = rp.play_rally(rally, lim, max_hits=1 if mode != "rally" else a.max_hits)
                 finally:
@@ -1921,7 +1952,16 @@ def cmd_play(a) -> int:
                               and d0["first_obs"] is not None else v) for k, v in d0.items()}
                          for d0 in getattr(rally, "ball_diags", [])]  # pp10: each ball's planning timeline
                 rally.ball_diags = []
-                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed, "ball_diags": diags})
+                pdiag = {"planner_notes": {k: v - st0.get(k, 0) for k, v in lc.stats.items() if v != st0.get(k, 0)},
+                         "correct_notes": {k: v - cs0.get(k, 0) for k, v in (getattr(rally, "correct_stats", {}) or {}).items()
+                                           if v != cs0.get(k, 0)}}
+                if rig.twin_mode:  # pp-speed: the twin's truth for this point's balls (metrics.ball_rows: the clean rule)
+                    from roplay.rally.metrics import ball_rows as _ball_rows
+
+                    pdiag["twin_truth"] = [{k: b.get(k) for k in ("returned", "touched", "kind", "speed", "paddle_peak")}
+                                           for b in _ball_rows(rig.tw.truths[nt0:], float(rally.zones["middle"][1]))]
+                stem = plog.end(rec, verdict, {"mode": mode, "cap": a.cap, "virtual_ball": fed, "ball_diags": diags,
+                                               **pdiag})
                 row = {"point": k - 1, "outcome": rec.outcome, "abort": rec.abort_reason, "hits": rec.rally_hits,
                        "notes": rec.notes[:160], "verdict": verdict, "log": stem.name}
                 rows.append(row)
