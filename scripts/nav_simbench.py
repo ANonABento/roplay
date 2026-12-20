@@ -816,7 +816,7 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
     os.environ.update({k: str(v) for k, v in job.get("env", {}).items()})
     if kn.plain:
         os.environ[vendor_pad.PLAIN_ENV] = "1"
-    if kn.navi_vx:
+    if kn.navi_vx and "ROPLAY_NAV_NAVI_VX" not in job.get("env", {}):  # (a job's env may keep our watch at 0.7: A/B)
         os.environ["ROPLAY_NAV_NAVI_VX"] = str(kn.navi_vx)
     pad_before = vendor_pad.apply(kn.vendor_infl) if abs(kn.vendor_infl - vendor_pad.TODAY) > 1e-9 else None
     before = apply_margin(job.get("margin"), smart_floor=not kn.plain and job.get("task") != "sweep")
