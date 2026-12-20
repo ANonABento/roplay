@@ -5,7 +5,38 @@ touched the robot. Anticipation is off by default (`ROPLAY_RALLY_ANTICIPATE=1` t
 
 ## TL;DR
 
-__TLDR__
+- **Benchmark** (section 1): every incoming ball gets a class: easy / medium / hard / outplayed / over_rule. The
+  class comes from the arm cap a return needs and the time the robot has. It includes base motion within its caps
+  and the moment the person's body made the shot legible. The fair rate leaves out outplayed and over_rule balls.
+  The old overall rate stays. On the pose opponent in the twin at cap 1.5: easy 50 %, medium 32 %, hard 1 %,
+  overall 18.3 %, fair 19.4 %. Only 1 of 300 balls was outplayed; 51 were over the 6.5 m/s rule.
+- **Intent from pose on real data** (section 2): 16 server strokes; the server was found in nearly every frame and
+  the hit was found for all 16. Nothing beats the class share on held-out strokes at any time before the hit (0 to
+  600 ms). **Too few strokes, and the wrong ones**: guided serves at 1.3-4.4 m/s, 2 to the robot's left, no fast
+  shot. Roughly 300 deliberately varied strokes are needed, and the protocol is in section 2.
+- **Twin opponent with a body** (section 3): direction, depth and speed cues ramp up before the hit, and 15 % of
+  strokes are disguised. The timing is an assumption from racket-sport studies, not a fit: the real data are too
+  few. The parameters are swappable.
+- **Anticipation** (section 4; `ROPLAY_RALLY_ANTICIPATE=1`, default off). The arm drifts its ready pose toward the
+  read and must be at rest 0.1 s after the hit; the base takes half the shift with minimum-jerk moves under its caps.
+  - **Physics twin, cap 1.5, 10 seeds x 30 balls, paired**:
+    - assumed timing (direction legible 0.15 s before the hit): **-3.3 +- 2.3 points** (18.3 -> 15.0 %). Most
+      drifts don't fit before the ball is planned: 234 of 362 reads gave no drift;
+    - cues 0.3 s earlier: **+0.7 +- 3.3** (18.3 -> 19.0 %). It is a trade: sided balls 3.6 -> 8.3 %, long
+      20 -> 27 %, but middle 53 -> 44 % and short 19 -> 14 %. Aborts went 5 -> 11 (all too_close_to_table; the
+      paddle never under 15.4 cm against the 12 cm limit; 0 faults).
+  - **Fast reach / timing bound** (300 strokes; same bound for every robot):
+    - assumed timing: +1.7 points fair with the arm (7 gained, 3 lost to wrong reads), base adds 0;
+    - 0.3 s earlier cues: arm +7.3, **arm+base +9.3** points (fair 66 -> 75 -> 77 %); gains are on hard balls
+      (27 -> 48 -> 57 %). Wrong reads cost 7 (arm) / 11 (arm+base) of 300 balls. At cap 3.0: +3.6 / +6.0.
+  - **The base is slow for this.** At 0.3 m/s, 0.5 m/s^2 and 0.15 s latency it travels 4.5 / 7.4 cm (p50 / p90)
+    in a stroke's read window, with 0 reversals.
+- **Recommendation**: keep it off. Anticipation pays only if the body is readable ~0.3 s before the hit. Even then
+  the physics twin shows a trade, not a gain, until the planner can start a stroke from a moving arm (today it starts
+  from rest where the drift ends). Next steps:
+  - record ~300 varied strokes to measure the real cue timing;
+  - let the first plan start from the drift's moving state;
+  - raise the commit threshold and drop the back-step for reads that aren't sure (short balls lost most).
 
 ## 1. The benchmark: classes of incoming shot (`roplay/rally/shot_class.py`)
 
@@ -52,7 +83,25 @@ Choices you may want to move:
   has to come from the pose read, so real-robot classes use the ball's flight only (legible_s = 0) until a reader is
   validated.
 
-__BENCH_RESULTS__
+### What the classes show on today's stack (physics twin, pose opponent, cap 1.5, 300 balls, anticipation off)
+
+| class | balls | returned | why the rest were missed (diagnose) |
+|---|---|---|---|
+| easy | 26 | 50.0 % | no_swing 7, missed 4 |
+| medium | 106 | 32.1 % | no_swing 46, missed 15, net_or_wide 8 |
+| hard | 116 (read needed 65, base needed 30, edge of the cap 21) | 0.9 % | cap_bound 74, no_swing 21, out_of_reach 11 |
+| outplayed | 1 | 0 % | |
+| over_rule | 51 | 13.7 % | (the rule reads the tracked speed after drag, so some > 6.5 m/s launches are still swung at) |
+| all / fair | 300 / 248 | 18.3 % / 19.4 % | |
+
+- The bound is optimistic against the real planner: half the medium balls and nearly all hard balls are missed.
+  The classes say *where* the robot fails. Easy balls missed by no_swing and missed are the robot's to fix.
+- The pose opponent (placements +-0.45 m, 15 % smashes) is much harder than the scorecard's 0.15 m feed: the
+  scorecard base returns ~45-60 % there.
+- Almost nothing is outplayed at cap 1.5. "Read needed" (65) and "base needed" (30) are hard balls that the bound
+  says a robot reading the body or sliding its base could reach. They count against the robot, by design. If you
+  would rather count "read needed" as outplayed for a robot without a reader, that is a one-line change
+  (`ShotClassifier.classify`).
 
 ## 2. Intent from pose on the real recordings (`scripts/pp_intent_pose.py`)
 
@@ -91,7 +140,13 @@ body). The rule's sign accuracy is scored on sided strokes only.
 
 | frames before hit | ms | n | direction LOSO | direction LORO | direction class share | direction rule, sign on sided | depth LOSO | depth LORO | depth class share |
 |---|---|---|---|---|---|---|---|---|---|
-__INTENT_TABLE__
+| 0 | 0 | 14 | 0.07 | 0.21 | 0.50 | 0.67 | 0.50 | 0.57 | 0.50 |
+| 3 | 100 | 16 | 0.25 | 0.31 | 0.50 | 0.20 | 0.60 | 0.53 | 0.53 |
+| 6 | 200 | 15 | 0.07 | 0.20 | 0.53 | 0.50 | 0.57 | 0.43 | 0.57 |
+| 9 | 300 | 14 | 0.50 | 0.29 | 0.50 | 0.67 | 0.54 | 0.62 | 0.54 |
+| 12 | 400 | 15 | 0.47 | 0.27 | 0.47 | 0.78 | 0.57 | 0.50 | 0.50 |
+| 15 | 500 | 15 | 0.80 | 0.33 | 0.47 | 0.78 | 0.50 | 0.36 | 0.50 |
+| 18 | 600 | 14 | 0.36 | 0.36 | 0.50 | 0.56 | 0.39 | 0.39 | 0.54 |
 
 Labels: direction right / middle / left 8 / 6 / 2; long / short 8 / 7; fast 0 of 16. All strokes were 1.3-4.4 m/s
 guided serves.
@@ -174,7 +229,85 @@ stated assumption, with every number in `CueParams`. `OpponentModel.from_json` r
 
 ## 5. Anticipation before / after, by class
 
-__RESULTS__
+### Physics twin (MuJoCo, the scorecard base's robot + the pose opponent, cap 1.5, seeds 2 7 11 13 17 19 23 29 31 37 x 30 balls; the same strokes in base and candidate)
+
+Assumed timing (direction legible 0.15 s before the hit):
+
+| class | balls | off | on |
+|---|---|---|---|
+| easy | 26 | 50.0 % | 57.7 % |
+| medium | 106 | 32.1 % | 23.6 % |
+| hard | 116 | 0.9 % | 0.0 % |
+| over_rule | 51 | 13.7 % | 9.8 % |
+| **all** | 300 | 18.3 % | 15.0 % (paired -3.3 +- 2.3) |
+| **fair** | 248 | 19.4 % | 16.1 % (paired -3.2 +- 2.2) |
+
+Every cue legible 0.3 s earlier (`--opp-earlier 0.3`):
+
+| class | balls | off | on |
+|---|---|---|---|
+| easy | 26 | 50.0 % | 42.3 % |
+| medium | 106 | 32.1 % | 32.1 % |
+| hard | 116 | 0.9 % | 3.4 % |
+| over_rule | 51 | 13.7 % | 15.7 % |
+| **all** | 300 | 18.3 % | 19.0 % (paired +0.7 +- 3.3) |
+| **fair** | 248 | 19.4 % | 19.8 % (paired +0.5 +- 3.6) |
+
+By the stroke's truth (fair balls, off -> on):
+
+| | n | timing as assumed | 0.3 s earlier |
+|---|---|---|---|
+| sided | 169 | 3.6 -> 1.8 % | 3.6 -> 8.3 % |
+| middle | 79 | 53.2 -> 46.8 % | 53.2 -> 44.3 % |
+| honest | 210 | 19.5 -> 17.1 % | 19.5 -> 21.0 % |
+| disguised | 38 | 18.4 -> 10.5 % | 18.4 -> 13.2 % |
+| long | 113 | 20.4 -> 21.2 % | 20.4 -> 26.5 % |
+| short | 135 | 18.5 -> 11.9 % | 18.5 -> 14.1 % |
+
+Other rows:
+- Drifts: with the assumed timing, 128 drifts applied and 234 reads gave none (no time before the deadline); with
+  0.3 s earlier cues, 237 applied and 234 gave none.
+- 0 faults in every run.
+- Aborts (too_close_to_table): 5 off, 2 on with the assumed timing, 11 on with earlier cues. The paddle's lowest
+  point was 16.7 / 16.7 / 15.4 cm against the 12 cm limit. That aborts row got worse.
+- Arm motion: at most a commit plus one correction per stroke; 0 side reversals in the fast bound. Each drift is a
+  rest-to-rest bell-shaped glide.
+
+Reading: with the assumed timing the read comes too late. A drift has to finish before the first plan, and a 10 cm
+drift takes ~0.3 s at this cap. The partial leans that do fit move the arm off its tuned ready pose for nothing, so
+middle and short balls lose. With earlier cues the sided and long balls gain what the middle and short balls lose.
+Losses on disguised strokes are the out-juking working as designed.
+
+### Fast reach / timing bound (`scripts/pp_anticipate_sim.py`, 300 strokes a row)
+
+Robots compared:
+- **react**: today's robot;
+- **arm**: the arm drifts;
+- **arm+base**: the arm drifts and the base slides.
+
+Each is judged on the same cap-study bound, from where it is when the ball is read (0.27 s after the hit).
+
+| cap, cue timing, disguise | fair: react / arm / arm+base | hard: react / arm / arm+base | gained / lost to wrong reads (arm+base) | read side right / wrong (sided) | base travel p50 / p90 |
+|---|---|---|---|---|---|
+| 1.5, assumed, 15 % | 69.4 / 71.1 / 71.1 % | 37 / 40 / 40 % | 7 / 3 | 36 / 5 % | 0 / 0 cm |
+| 1.5, 0.3 s earlier, 15 % | 65.6 / 74.5 / 76.9 % | 27 / 48 / 57 % | 39 / 11 | 65 / 9 % | 4.5 / 7.4 cm |
+| 1.5, 0.3 s earlier, 0 % | 68.1 / 70.4 / 77.8 % | 33 / 43 / 64 % | 41 / 16 | 77 / 6 % | 6.2 / 7.4 cm |
+| 1.5, 0.3 s earlier, 40 % | 68.1 / 72.7 / 74.2 % | 27 / 43 / 49 % | 30 / 14 (11 disguised) | 56 / 18 % | 3.6 / 6.6 cm |
+| 3.0, assumed, 15 % | 87.2 / 86.8 / 86.8 % | 28 / 26 / 26 % | 1 / 2 | 36 / 5 % | 0 / 0 cm |
+| 3.0, 0.3 s earlier, 15 % | 83.1 / 87.5 / 90.3 % | 16 / 54 / 76 % | 30 / 12 | 68 / 10 % | 5.9 / 9.3 cm |
+
+- Easy and medium balls lose a few points with anticipation (1.5 / 0.3 s: medium 100 -> 98 / 95 %). These are
+  wrong reads, the cost a person pays too.
+- The more the opponent disguises, the less anticipation buys. At 40 % disguise, disguised strokes go 66 -> 60 / 57 %.
+  The person out-jukes the robot.
+- Base smoothness (minimum-jerk moves):
+  - 0 speed reversals in every row;
+  - peak 0.11-0.15 m/s, under the 0.3 m/s cap;
+  - RMS jerk ~1.9 m/s^3, path ~6 cm a stroke.
+- The bound is optimistic: the physics twin's planner misses most of what the bound calls returnable. The bound's
+  gains did not carry over to the physics twin.
+
+Numbers: `docs/research/pp_anticipate_results.json` (fast-bound summaries; twin summaries: late_a0 / a1 = assumed timing off / on, early_a0 / a1 = 0.3 s earlier off / on). `scripts/analysis/pp_anticipate_compare.py BASE.json CAND.json` prints the tables from full rally_eval outputs.
 
 ## Reproduce
 
