@@ -95,6 +95,12 @@ W_TRY = (0.5, 0.25)  # fractions of a turn tried when the whole one would sweep 
 #                      sweeps only seen / driven floor goes: the base turns as far as the floor is known, slower)
 VIEW_MARGIN = (0.08, 0.06)  # rad off the view's side / bottom edge a cell must be to count as seeable (the camera model's
 #                             error: house_twin's camera sits 2.8 cm left, the head lags its command)
+REV_SIDE = 0.0  # m beyond the footprint's sides a straight reverse is checked over (nav-giveway2: a straight line sweeps
+#                exactly the footprint's width -- MARGIN is the odometry's error over a *turn*; the reverse is sent with
+#                w = 0, and a heading off the driven poses' shows in the exact test as floor outside them. With MARGIN
+#                at the sides the base's own trail had no evidence 2 cm outside its width, and it could never back up)
+REV_LOOK_M = 0.6  # m behind the rear edge the reverse check looks (nav-giveway2: the room is recomputed every tick and the
+#                   0.15 m/s reverse stops in 0.07 m; DRIVEN_NEAR's kept poses cover a point this far behind)
 
 
 def enabled(env=None) -> bool:
@@ -108,6 +114,33 @@ class SweepCheck:
     blind: int = 0  # ... of them no head pose can see from here
     look: Optional[Tuple[float, float]] = None  # (head yaw, pitch) to see the seeable ones
     why: str = ""
+
+
+def seeable_mask(bxy: np.ndarray, z: float, cell: float) -> np.ndarray:
+    """Which base-frame floor points some head pose sees (any yaw within the limit, at the sweep glance's lowest pitch,
+    VIEW_MARGIN off the view's edges) and the floor watch keeps (ahead of base_link, FLOOR_SIDE a side)."""
+    from roplay.runtime.navigation.floor_watch import FLOOR_SIDE
+    from roplay.runtime.navigation.follow import HEAD_YAW_MAX
+    from roplay.runtime.navigation.nav_gaze import CAM_FWD, CAM_HALF_H, CAM_HALF_V, cam_down
+
+    seeable = np.zeros(len(bxy), bool)
+    for yaw in np.linspace(-HEAD_YAW_MAX, HEAD_YAW_MAX, 13):  # (view_floor_mask with VIEW_MARGIN off the edges)
+        cy_, sy_ = math.cos(yaw), math.sin(yaw)
+        dx, dy = bxy[:, 0] - CAM_FWD * cy_, bxy[:, 1] - CAM_FWD * sy_
+        fw, sd = dx * cy_ + dy * sy_, -dx * sy_ + dy * cy_
+        el = np.arctan2(z, np.hypot(fw, sd))
+        seeable |= (fw > 0.05) & (np.abs(np.arctan2(sd, fw)) <= CAM_HALF_H - VIEW_MARGIN[0]) & \
+            (el <= cam_down(SWEEP_PITCH_MAX) + CAM_HALF_V - VIEW_MARGIN[1])
+    # (and in the floor watch's region: it keeps only what lies ahead of base_link, FLOOR_SIDE a side)
+    return seeable & (bxy[:, 0] > cell / 2) & (np.abs(bxy[:, 1]) < FLOOR_SIDE - cell)
+
+
+def _rev_lat(half: float) -> np.ndarray:
+    """The reverse strip's lateral samples, GRID apart or less, 2 x DRIVEN_SHRINK inside its edges (the driven test
+    shrinks the footprint by DRIVEN_SHRINK: the bare width's own edge is never "under" it; 1 cm is far below the 2 x 2
+    block a thing must fill)."""
+    h = half - 2 * DRIVEN_SHRINK
+    return np.linspace(-h, h, int(math.ceil(2 * h / GRID)) + 1)
 
 
 def _footprint_cells_inside(pose, cell: float, fp=FOOTPRINT) -> np.ndarray:
@@ -224,9 +257,13 @@ class SeenSweep:
             self.driven = {k: v for k, v in self.driven.items() if t - v <= DRIVEN_S}
             self._pruned = t
 
-    def _under_kept(self, wxy: np.ndarray, pose) -> np.ndarray:
-        """Which odom points lay under the footprint (shrunk DRIVEN_SHRINK) at one of the kept poses near the base."""
+    def _under_kept(self, wxy: np.ndarray, pose, t: Optional[float] = None) -> np.ndarray:
+        """Which odom points lay under the footprint (shrunk DRIVEN_SHRINK) at one of the kept poses near the base, at
+        most DRIVEN_S before `t` (nav-giveway2: the poses are pruned only when a new one is kept, so a base that stood
+        still kept older ones as evidence)."""
         P = self.poses[np.hypot(self.poses[:, 1] - pose[0], self.poses[:, 2] - pose[1]) <= DRIVEN_NEAR]
+        if t is not None:
+            P = P[P[:, 0] >= t - DRIVEN_S]
         out = np.zeros(len(wxy), bool)
         if not len(P) or not len(wxy):
             return out
@@ -240,9 +277,12 @@ class SeenSweep:
             out |= ((bx < f) & (bx > -b) & (np.abs(by) < s)).any(axis=1)
         return out
 
-    def evidence(self, t: float, key: Tuple[int, int]) -> bool:
+    def evidence(self, t: float, key: Tuple[int, int], lately: bool = True) -> bool:
+        """(lately False: seen clear and driven only -- nav-giveway2's reverse: seen lately is evidence because the
+        floor watch's memory has what was there and the turn guard reads it, but that memory keeps only what lies ahead
+        of base_link and a straight reverse isn't the turn guard's, so behind the base it is no evidence)"""
         fr = self.fresh
-        ts = fr.fw_seen.get(key)
+        ts = fr.fw_seen.get(key) if lately else None
         if ts is not None and t - ts[1] <= fr.fresh_s:  # (in two frames the floor watch folded in: confirmed there)
             return True
         tc = fr.clear.get(key)
@@ -252,6 +292,95 @@ class SeenSweep:
                 return True
         td = self.driven.get(key)
         return td is not None and t - td <= DRIVEN_S
+
+    def _unseen(self, t: float, pose, wx: np.ndarray, wy: np.ndarray, lately: bool = True):
+        """(keys, bad): each odom point's cell, and the cells without evidence that are part of a 2 x 2 block without
+        evidence (module doc) among them."""
+        keys = np.floor(np.c_[wx, wy] / self.cell).astype(np.int64)
+        memo: Dict[Tuple[int, int], bool] = {}
+
+        def ev(k):
+            if k not in memo:
+                memo[k] = self.evidence(t, k, lately)
+            return memo[k]
+        # a swept point has evidence when its cell has, or it lay under the footprint at a kept pose (exact: the cells
+        # on the edge of an earlier sweep are never wholly under the footprint, so a cell test alone would hold every
+        # second turn on the same spot)
+        need = np.array([not ev((int(i), int(j))) for i, j in keys.tolist()], bool)
+        if need.any() and len(self.poses):
+            idx = np.nonzero(need)[0]
+            # (the reverse only: kept poses at most DRIVEN_S old -- the turn's check as before, a finding: docs §11)
+            need[idx[self._under_kept(np.c_[wx[idx], wy[idx]], pose, None if lately else t)]] = False
+        cells = {tuple(k) for k in keys[need].tolist()}
+        bad = set()
+        for (i, j) in cells:
+            for di, dj in ((0, 0), (-1, 0), (0, -1), (-1, -1)):  # every 2 x 2 block this cell is in
+                blk = ((i + di, j + dj), (i + di + 1, j + dj), (i + di, j + dj + 1), (i + di + 1, j + dj + 1))
+                if all(k in cells or not ev(k) for k in blk):
+                    bad.add((i, j))
+                    break
+        return keys, bad
+
+    def reverse_room(self, t: float, pose, max_m: float = REV_LOOK_M, margin: float = MARGIN,
+                     side: float = REV_SIDE) -> float:
+        """nav-giveway2: how far (m) the base can reverse straight back with everything its footprint sweeps (`margin`
+        behind the rear edge, `side` beyond each side) on floor with evidence -- the turn's rule (module doc: seen
+        lately, seen clear, driven, the start circle; the 2 x 2 block rule), on the strip behind the rear edge. `max_m`
+        when all of it has."""
+        _, b, s = FOOTPRINT
+        xs = np.arange(-(b + margin + GRID / 2), -(b + margin + max_m) - 1e-9, -GRID)
+        ys = _rev_lat(s + side)
+        X, Y = np.meshgrid(xs, ys, indexing="ij")
+        bx, by = X.ravel(), Y.ravel()
+        c, sn = math.cos(pose[2]), math.sin(pose[2])
+        wx, wy = pose[0] + c * bx - sn * by, pose[1] + sn * bx + c * by
+        _, bad = self._unseen(t, pose, wx, wy, lately=False)
+        if not bad:
+            return max_m
+        # the rear edge (+ margin) reaches base-frame x at depth -x - b - margin: the room is up to the nearest part of
+        # a cell without evidence inside the strip (each such cell's square, sampled every cell / 5 with its edges)
+        u = np.linspace(0.0, 1.0, 6)
+        U, V = np.meshgrid(u, u, indexing="ij")
+        k = np.array(sorted(bad), float)
+        qx = ((k[:, 0:1] + U.ravel()[None, :]) * self.cell).ravel() - pose[0]
+        qy = ((k[:, 1:2] + V.ravel()[None, :]) * self.cell).ravel() - pose[1]
+        qbx, qby = c * qx + sn * qy, -sn * qx + c * qy
+        inside = (np.abs(qby) <= float(ys[-1]) + GRID / 2) & (qbx <= -b)
+        if not inside.any():
+            return max_m
+        return max(0.0, min(max_m, float(np.min(-qbx[inside] - b - margin)) - self.cell / 5))
+
+    def rear_look(self, t: float, pose, depth: float = REV_LOOK_M) -> Tuple[Optional[Tuple[float, float]], int, int]:
+        """nav-giveway2: the strip `depth` m behind the rear edge without evidence -- (the head pose that sees all of
+        it, or None), cells without evidence, of them no head pose can see (seeable_mask: the head's yaw limit, its
+        lowest pitch, and the floor watch's region, which keeps only what lies ahead of base_link)."""
+        from roplay.runtime.navigation.nav_gaze import CAM_Z, PITCH_UP, pitch_for_near
+
+        _, b, s = FOOTPRINT
+        xs = np.arange(-(b + MARGIN + GRID / 2), -(b + MARGIN + depth) - 1e-9, -GRID)
+        ys = _rev_lat(s + REV_SIDE)
+        X, Y = np.meshgrid(xs, ys, indexing="ij")
+        c, sn = math.cos(pose[2]), math.sin(pose[2])
+        wx = pose[0] + c * X.ravel() - sn * Y.ravel()
+        wy = pose[1] + sn * X.ravel() + c * Y.ravel()
+        _, bad = self._unseen(t, pose, wx, wy, lately=False)
+        if not bad:
+            return None, 0, 0
+        k = np.array(sorted(bad), float)
+        cx, cy = (k[:, 0] + 0.5) * self.cell - pose[0], (k[:, 1] + 0.5) * self.cell - pose[1]
+        bxy = np.c_[c * cx + sn * cy, -sn * cx + c * cy]
+        z = self.cam.z if self.cam is not None else CAM_Z
+        see = seeable_mask(bxy, z, self.cell)
+        n_blind = int(np.count_nonzero(~see))
+        if n_blind:
+            return None, len(bad), n_blind
+        from roplay.runtime.navigation.follow import HEAD_YAW_MAX
+
+        a = np.arctan2(bxy[:, 1], bxy[:, 0])
+        yaw = max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, math.atan2(float(np.mean(np.sin(a))), float(np.mean(np.cos(a))))))
+        kw = {} if self.cam is None else {"cam": self.cam}
+        near = float(np.min(np.hypot(bxy[:, 0], bxy[:, 1])))
+        return (yaw, max(PITCH_UP, min(SWEEP_PITCH_MAX, pitch_for_near(near - 0.05, z, **kw)))), len(bad), 0
 
     def check(self, t: float, pose, v: float, w: float, count: bool = True,
               lead: Sequence[Tuple[float, float, float]] = ()) -> SweepCheck:
@@ -268,28 +397,7 @@ class SeenSweep:
         c, sn = math.cos(pose[2]), math.sin(pose[2])
         wx = pose[0] + c * pts[:, 0] - sn * pts[:, 1]
         wy = pose[1] + sn * pts[:, 0] + c * pts[:, 1]
-        keys = np.floor(np.c_[wx, wy] / self.cell).astype(np.int64)
-        memo: Dict[Tuple[int, int], bool] = {}
-
-        def ev(k):
-            if k not in memo:
-                memo[k] = self.evidence(t, k)
-            return memo[k]
-        # a swept point has evidence when its cell has, or it lay under the footprint at a kept pose (exact: the cells
-        # on the edge of an earlier sweep are never wholly under the footprint, so a cell test alone would hold every
-        # second turn on the same spot)
-        need = np.array([not ev((int(i), int(j))) for i, j in keys.tolist()], bool)
-        if need.any() and len(self.poses):
-            idx = np.nonzero(need)[0]
-            need[idx[self._under_kept(np.c_[wx[idx], wy[idx]], pose)]] = False
-        cells = {tuple(k) for k in keys[need].tolist()}
-        bad = set()
-        for (i, j) in cells:
-            for di, dj in ((0, 0), (-1, 0), (0, -1), (-1, -1)):  # every 2 x 2 block this cell is in
-                blk = ((i + di, j + dj), (i + di + 1, j + dj), (i + di, j + dj + 1), (i + di + 1, j + dj + 1))
-                if all(k in cells or not ev(k) for k in blk):
-                    bad.add((i, j))
-                    break
+        _, bad = self._unseen(t, pose, wx, wy)
         if not bad:
             if count:
                 self._look = None
@@ -299,26 +407,14 @@ class SeenSweep:
         self.stats["held"] += 1
         # which of them a head pose could see from here (any yaw within the limit, at the lowest pitch)
         from roplay.runtime.navigation.follow import HEAD_YAW_MAX
-        from roplay.runtime.navigation.floor_watch import FLOOR_SIDE
-        from roplay.runtime.navigation.nav_gaze import CAM_Z, PITCH_FLOOR, PITCH_UP, pitch_for_near, view_floor_mask
+        from roplay.runtime.navigation.nav_gaze import CAM_Z, PITCH_UP, pitch_for_near
 
         k = np.array(sorted(bad), float)
         cx, cy = (k[:, 0] + 0.5) * self.cell - pose[0], (k[:, 1] + 0.5) * self.cell - pose[1]
         bxy = np.c_[c * cx + sn * cy, -sn * cx + c * cy]
         lo = SWEEP_PITCH_MAX  # (the head's lowest for a sweep glance)
         z = self.cam.z if self.cam is not None else CAM_Z
-        seeable = np.zeros(len(bxy), bool)
-        from roplay.runtime.navigation.nav_gaze import CAM_FWD, CAM_HALF_H, CAM_HALF_V, cam_down
-
-        for yaw in np.linspace(-HEAD_YAW_MAX, HEAD_YAW_MAX, 13):  # (view_floor_mask with VIEW_MARGIN off the edges)
-            cy_, sy_ = math.cos(yaw), math.sin(yaw)
-            dx, dy = bxy[:, 0] - CAM_FWD * cy_, bxy[:, 1] - CAM_FWD * sy_
-            fw, sd = dx * cy_ + dy * sy_, -dx * sy_ + dy * cy_
-            el = np.arctan2(z, np.hypot(fw, sd))
-            seeable |= (fw > 0.05) & (np.abs(np.arctan2(sd, fw)) <= CAM_HALF_H - VIEW_MARGIN[0]) & \
-                (el <= cam_down(lo) + CAM_HALF_V - VIEW_MARGIN[1])
-        # (and in the floor watch's region: it keeps only what lies ahead of base_link, FLOOR_SIDE a side)
-        seeable &= (bxy[:, 0] > self.cell / 2) & (np.abs(bxy[:, 1]) < FLOOR_SIDE - self.cell)
+        seeable = seeable_mask(bxy, z, self.cell)
         # a glance asked for LOOK_GIVEUP_S from (about) this pose that hasn't given these cells evidence: blind too
         if self._look is None or math.dist(self._look[1][:2], pose[:2]) > LOOK_MOVED[0] or \
                 abs(math.remainder(pose[2] - self._look[1][2], 2 * math.pi)) > LOOK_MOVED[1]:
@@ -341,6 +437,14 @@ class SeenSweep:
         if n_blind:
             self.stats["blind"] += 1
         return SweepCheck(False, len(bad), n_blind, look, "sweep" if look is not None else "sweep blind")
+
+
+def driven_only() -> SeenSweep:
+    """The check with no floor watch behind it (a driver without a gaze head: the twins): only the driven evidence --
+    the footprint's kept poses and the motion loop's start circle -- ever counts."""
+    from roplay.runtime.navigation.nav_gaze import FloorFresh
+
+    return SeenSweep(FloorFresh())
 
 
 def attach(driver, gaze) -> Optional[SeenSweep]:

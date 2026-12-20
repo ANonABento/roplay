@@ -1271,3 +1271,221 @@ This is lost on a vendor update. Tell AgiBot (nav_doorway §3 b).
   - `goto3_grid.json` (the padding grid);
   - `goto3_base.json`, `goto3_a_v1.json`, `goto3_a.json`, `goto3_b.json`, `goto3_c.json`;
   - `goto3_speed05.json`, `goto3_speed07b.json`, `goto3_explore_*.json`.
+
+## 12. nav-giveway2: back off to the stand-off over floor with evidence (12-18 → 12-20)
+
+The user asked that when the person walks at the robot during follow-me, it back off to 1.1-1.3 m again, and that it
+never reverse onto a box. Work is on branch `nav-giveway2` (from g2-runtime 116afdba, seen-sweep on by default). It is
+not merged and not pushed. Everything ran on the Mac with 2 workers: the Spark was unreachable on 12-18, and by the
+time it answered on 12-20 the runs were done.
+
+**Short answer.** Behind `ROPLAY_GIVEWAY_SEEN=1` (default **off**), a reverse goes over any floor with seen_sweep's
+evidence (seen clear by the floor watch, under the base's own footprint, the start circle) and over nothing else. The
+trail's extra 10 cm off-trail step is gone. With no evidence behind, the robot holds and says *"I can't back up any
+further: I haven't seen the floor behind me."* No head pose can see that floor, so there is never a glance back.
+
+- **Honest bench (8 + 8 rooms, 11 follow runs each):**
+  - Reversed beyond evidence: 0.10 / 0.44 m a run before, **0 in all four final runs**.
+  - Give-way settles: unchanged, mean 1.40-1.45 m.
+  - No run-overs and no robot-caused contacts, either way.
+- **The scorecard twin's give-way settle gets worse: 0.948 → 0.896 m.** In `follow_walk_in` the person walks the
+  robot back past where it started. The twin has no floor evidence behind that start: it has no gaze head and no
+  floor watch, and the robot never faced that way. The old 0.948 m used 2.8 cm of floor without evidence plus the
+  trail's centre-line tolerance. To settle at 1.1-1.3 m there, the robot would have to back ~0.3 m onto floor nobody
+  has seen, and that is exactly what the user ruled out.
+- So not every row is equal or better, and **the flag stays off**.
+
+### 12.1 The rule
+
+Code: `seen_sweep.SeenSweep.reverse_room` and `rear_look`; `real_nav._follow_smart`.
+
+Each reverse tick of follow (giving way, or backing out when boxed in) works out how far straight back the footprint
+can go with every swept point on floor with evidence.
+
+- **The strip.** It runs from the rear edge (+ MARGIN 2 cm) back 0.6 m (`REV_LOOK_M`), at the footprint's own width
+  (`REV_SIDE` 0).
+  - MARGIN is the odometry's error over a *turn*. A reverse is sent with w = 0, and a heading off from the poses it
+    drove shows up in the exact footprint test as floor outside them.
+  - With MARGIN at the sides as well, the robot's own trail had no evidence 2 cm outside its width, and it could
+    never back up.
+- **The evidence is seen_sweep's rule for turns, less one kind:**
+  - **seen clear**: within 20 s, with nothing seen in the band there since;
+  - **driven**: under the footprint at a kept pose at most 60 s old, or the cell wholly under it;
+  - **the start circle**: §10.3's GUESS;
+  - the 2 x 2 block rule.
+- **Seen lately does not count here.** For a turn it counts because the floor watch's memory holds what is there and
+  the turn guard reads that memory. But the memory keeps only what lies ahead of base_link, and a straight reverse is
+  not the turn guard's to check.
+- **The room** runs up to the nearest part of a cell without evidence, measured on the cell's square.
+- **The speed** stops inside that room even though the base answers late. The room is cut by what the reverse in
+  flight still covers (LAT_CMD + a tick), and `backing.reverse_speed_lat` caps the speed so that
+  v·0.2 s + v²/(2·0.5) ≤ room. Without these, the bench overran the evidence by 1-2 cm in 2 of 4 runs (§12.3).
+- **Things standing up behind** are the rear LiDAR watch's job, as before.
+- **No evidence, and the person keeps coming** (`giving way` at speed 0): `rear_look` asks whether any head pose sees
+  those cells. It checks the yaw limit ±70°, the lowest pitch 0.4712, the view-edge margins and the floor watch's
+  region.
+  - Behind the base the answer is always no. Even the camera alone, without the region rule, sees 0 % of the strip
+    (`test_the_strip_behind_is_out_of_every_head_pose`).
+  - So the hold is `rear blind`, and the line is said once per give-way, at most every 20 s.
+  - The glance path (`rear look` → `GazeScheduler.request_sweep`) is wired up but never fires with today's head.
+- **Backing out when boxed in** ends where the evidence ends (`REV_END_M` 3 cm), not at the trail's end + 10 cm. The
+  planner's follow then takes over, as it did at the trail's end before.
+
+**Why these windows.** The floor right behind a give-way is floor the robot just drove over toward the person.
+
+- At 0.3 m/s, floor 0.4-1.0 m ahead of the centre (what the floor watch sees) is behind the rear edge after 2.7-4.7 s.
+  So floor seen clear and then driven past is well inside 20 s, and the footprint keeps it for 60 s.
+- Seen clear adds what the footprint never covered: floor beside the path, or behind the robot once it has turned to
+  face the person. That is where the trail's centre line ±12 cm was a guess.
+- The residual risk is the same as for turns and the trail: a low box put down behind a robot whose person stands in
+  front of it, within 20 s of the head seeing that floor (60 s of the base covering it), and the robot then backs onto
+  it at ≤ 0.15 m/s.
+- These are seen_sweep's own constants (`SEEN_CLEAR_S`, `DRIVEN_S` = `TRAIL_AGE_S`), not loosened.
+
+### 12.2 The measure: reverse beyond evidence
+
+`RealNavDriver.rev_beyond_m` is also written to each follow's events as `reversed beyond evidence X m`.
+
+- **When it counts:** on each tick where our reverse is on, or the base is braking from one (0.6 s).
+- **What it counts:** how far the bare footprint went back since the last tick, minus `reverse_room` at the last pose.
+  That room uses margin 0 and the evidence as it was before this tick marks anything.
+- **Which evidence:** the same object in both modes. In the twins, which have no gaze, that is a driven-only
+  `seen_sweep.driven_only()`.
+
+The bench rows carry:
+- `rev_beyond_m`;
+- `giveway_settle` (`nav_card.settle_gaps`: the gap 2 s after each give-way ended) and its least;
+- `giveway_rev_ticks`;
+- `giveway_held_evidence` (ticks held `trail` / `rear blind` / `rear look`);
+- `giveway_held_rear`.
+
+### 12.3 Before → after: the honest bench
+
+Settings: gaze head on, 11 follow and 5 give-way rooms (`--full --proc 8 --procthor 8 --tasks follow,giveway`), Mac,
+2 workers. Off is the branch with the flag off, which is behaviour-identical to g2-runtime.
+
+| follow | success | robot contacts | low-box run-overs | least person gap | give-way settles (n, mean, least) | reversed beyond evidence (m) | held for evidence (ticks) | following | head down |
+|---|---|---|---|---|---|---|---|---|---|
+| off a / b | 0.636 / 0.455 | 0 / 0 | 0 / 0 | 0.228 / 0.250 | 12, 1.451, 1.158 / 13, 1.446, 1.213 | **0.103 / 0.441** | 36 / 36 (`trail`) | 0.545 / 0.544 | 0.202 / 0.222 |
+| **on, final (af48e918) e / f** | 0.545 / 0.545 | 0 / 0 | 0 / 0 | 0.232 / 0.250 | 15, 1.435, 1.155 / 15, 1.400, 1.163 | **0 / 0** | 34 / 61 (`rear blind`) | 0.578 / 0.587 | 0.235 / 0.206 |
+| **on, final g / h** | 0.545 / 0.455 | 0 / 0 | 0 / 0 | 0.250 / 0.250 | 13, 1.410, 1.190 / 17, 1.419, 0.893 | **0 / 0** | 86 / 48 | 0.566 / 0.540 | 0.231 / 0.199 |
+| on, without the latency terms a / b | 0.545 / 0.545 | 0 / 0 | 0 / 0 | 0.250 / 0.239 | 14, 1.445, 1.145 / 14, 1.453, 1.236 | 0 / 0 | 259 / 72 | 0.558 / 0.584 | 0.218 / 0.220 |
+| on, without the latency terms c / d | 0.636 / 0.455 | 0 / 0 | 0 / 0 | 0.250 / 0.250 | 14, 1.431, 1.164 / 16, 1.425, 1.218 | 0.020 / 0.013 | 79 / 65 | 0.640 / 0.569 | 0.228 / 0.211 |
+
+**give-way task** (drive_path with a polite walker, 5 rooms; it doesn't reverse): 1.000 success, 0 contacts, least
+person gap 0.249-0.251 in every run, on and off.
+
+Reading it:
+- **Reversed beyond evidence: 0.10-0.44 m a run → 0.**
+  - Before, the worst room was proc 2 at 0.35 m. That came from the trail rule: its off-trail step, and the rear
+    edge's centre point counting as driven within 12 cm of the trail while the corners lay outside it.
+  - Proc 3, proc 7, procthor 1 and procthor 6 had 1-6 cm each.
+- **Give-way settle is unchanged**: mean 1.40-1.45 vs 1.45, least 1.155-1.19 vs 1.158-1.213.
+  - One settle under 1.1 m, in on h: proc 3, 0.893, held `rear blind`. There the person walked it back onto floor
+    nothing had seen.
+  - The off code has the same kind. An earlier proc-only pair of runs (before ProcTHOR data was linked in) had
+    0.832 and 0.975 settles in proc 2 and proc 3 with the flag off.
+  - In these rooms the person mostly comes back along the robot's own way, and the floor there has evidence.
+- **The cost.** More ticks are held for evidence in some runs (34-259 vs 36), each a give-way stopping where the
+  evidence ends. Success, following and head down move within the bench's ±0.1 noise.
+- **Run-overs and robot contacts: 0 in every run.**
+
+### 12.4 The scorecard (`scripts/nav_scorecard.py`) and the floor card
+
+Base: `giveway2_off_full` (the branch, flag off, all sections). New: `giveway2_on_full` (real section) and
+`giveway2_on_final` (smooth and replan at af48e918). The real section needs `ROPLAY_TWIN_STALE_OK=1` and the built
+`data/twin` model in a worktree.
+
+| metric | off | on | note |
+|---|---|---|---|
+| real (10 recorded runs, the shadow) | following_open 0.968, cmd/desire 0.799, searching 0.025, turn holds 10, track jumps 1, closest 1.055 | **identical in every row** | the replay is open loop and its give-ways barely reverse |
+| twin.smooth.giveway_settle | 0.948, 0.949 | **0.896, 0.896** | **WORSE**: the walk-in scene backs past its start (above) |
+| twin.smooth.closest_robot | 1.217 | 1.206 | |
+| twin.smooth.swivels / steer_revs_s | 48 / 0.997 | 47 / 1.168 (another run: 55 / 1.008) | off rerun against off: 53 / 1.063, also marked WORSE. Noise from the drive_path scenes, as in §9.5 |
+| twin.smooth.unnamed | 0 | 55 (another run: 0) | `follow_dead_end` seed 1, see below |
+| twin.smooth.contacts | 0 | 0 | |
+| room1 / replan | 24/24, 8/8, 8/8 / 29/52, 0 contacts | the same | |
+| gate | | **FAIL: giveway_settle**; unnamed and steer_revs as explained | |
+
+**`follow_dead_end`.** The robot is boxed in and has to back out past where it started. With the flag on, seed 0
+backs out, turns and follows. Seed 1 backs to the end of the evidence and hands over to the planner's follow (end gap
+2.2-3.2 m, `boxed in: going round`). Before, it backed 8 cm beyond the evidence and got out by itself. The 28-29
+"unnamed" ticks per run are the planner's own 0.3 m back-up after the handover: the replanning loop logs no
+controller desire, so the card reads its reverse as a throttle. That back-up is the replanning core's (trail-based,
+not under this flag, and shared with go_to: nav-goto3's lane). A finding, not changed.
+
+`scripts/floor_scorecard.py compare`, real and sim (`results/nav_floor/{real,sim}_giveway2.json` vs `*_lowbox.json`):
+**nothing worse**, with identical numbers. The floor watch is untouched.
+
+### 12.5 The gate, and what's left
+
+- **The flag stays off.** `ROPLAY_GIVEWAY_SEEN=1` turns it on (`backing.SEEN_DEFAULT`). The scorecard twin's give-way
+  settle is worse beyond its 0.03 noise.
+- **Why the twin can't be brought back honestly.** `follow_walk_in` asks the robot to back ~0.3 m behind its start, on
+  floor nothing ever saw: the twin has no gaze, and on the robot the head faces forward throughout. Under "never
+  reverse onto floor without evidence", the settle there is ~0.90 m. Ways forward, for the user to choose:
+  - (a) Turn the flag on and accept that in this case it holds at ~0.9 m and says so. The bench says the generated
+    rooms lose nothing, and the 0.1-0.4 m a run of blind reversing goes.
+  - (b) Get evidence for the start, e.g. the enrol look-around glancing behind. That would be a new GUESS.
+  - Changing the scene would loosen a test bar, so I didn't.
+- **Finding, not changed: seen_sweep's turn check can use stale poses.** The kept poses are pruned only when a new pose
+  is kept. So a base that stands still keeps older poses as driven evidence for a turn beyond `DRIVEN_S`. The reverse
+  check applies the age limit; the turn check is as on g2-runtime (that one is for the seen-sweep owner).
+- **Finding: the planner's follow and go_to's back-up** (the replanning core's 0.3 m) still use the trail, not the
+  evidence.
+
+### 12.6 Files and tests
+
+- `roplay/runtime/navigation/seen_sweep.py`:
+  - `reverse_room`, `rear_look`;
+  - `seeable_mask` (lifted out of `check`, the same computation);
+  - `_unseen` (shared with `check`);
+  - `evidence(..., lately=)`, `driven_only()`;
+  - `REV_LOOK_M`, `REV_SIDE`.
+- `roplay/runtime/navigation/backing.py`: `SEEN_ENV` / `seen_on()` (default off), `reverse_speed_lat`, the rear-blind
+  line.
+- `roplay/runtime/navigation/real_nav.py`, follow only (`_follow_smart`, `_rev_evidence`, `_rev_beyond`, `REV_END_M`,
+  `REV_BRAKE_S`):
+  - the reverse room and speed under the flag;
+  - the `rear blind` hold and its line;
+  - the back-out's end;
+  - the measure, in both modes.
+  - Nothing on go_to / goto2's paths.
+- `scripts/nav_simbench.py`: the give-way columns on follow rows and in the summary.
+- `tests/test_nav_giveway2.py`, 9 tests:
+  - the room along the driven footprint, not past its start, not after 60 s;
+  - off the swath sideways;
+  - seen clear behind, and a box seen there;
+  - seen lately alone is no evidence;
+  - the start circle;
+  - the strip behind is out of every head pose;
+  - the flag;
+  - the twin's give-way never reverses beyond evidence.
+
+  These pass together with test_nav_lowbox, test_nav_follow2 and test_nav_follow3.
+- Results:
+  - `results/nav_simbench/giveway2_{off_a,off_b,on_a..on_h}.json`;
+  - `results/nav_scorecard/giveway2_*.json`;
+  - `results/nav_floor/{real,sim}_giveway2.json`.
+- Not touched: safety.py, motion_gate.py, rehearsed.py, orchestrator/tools.py, sim/skills.py, real_g2.py,
+  table_live.py, brain.py, home.py, goto2.py, the speed caps, any safety or test bar.
+
+### 12.7 Robot test, 3 minutes
+
+Supervised, with someone at the e-stop, on robot 1. Run it only if the user turns the flag on.
+
+    ROPLAY_NAV_GAZE=1 ROPLAY_GIVEWAY_SEEN=1 python scripts/nav_robot.py follow --secs 90
+
+1. **Back along its own way (1 min).** Lead it 2 m straight, turn and walk slowly at it, and stop 0.8 m from the
+   bumper.
+   - *Expected:* it backs at ≤ 0.15 m/s facing you and settles at 1.1-1.3 m. The events show `reversed beyond
+     evidence 0.000 m`, and `held` is never `trail`.
+2. **Past its start (1 min).** Before step 1, put a low box (6-10 cm) 0.3 m behind its start. Now keep walking at it
+   until it is back where it started, then take one more step.
+   - *Expected:* it stops no more than ~0.1 m behind its start (the start circle) and holds `rear blind`. It says
+     "I can't back up any further: I haven't seen the floor behind me." once, and never touches the box.
+3. **After a turn (1 min).** Lead it 1.5 m, walk round to its left so it turns ~60° to face you, then walk at it.
+   - *Expected:* it backs over floor it saw clear while turning, or holds `rear blind` if it never saw that floor.
+
+Send `summary.json`. The events carry `reversed beyond evidence`, and the tick log `held` counts `rear blind` and
+`trail`.

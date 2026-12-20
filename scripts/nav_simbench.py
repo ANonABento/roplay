@@ -577,7 +577,22 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
              "direct_p90_deg": _r(math.degrees(float(np.quantile(bearings, 0.9))) if bearings else None, 1),
              "end_gap": _r(end_gap, 2), "walked_m": round(wk.path_m, 2),
              "path_ratio": _r(seg.path_m / walked if wk.path_m > 0.5 else None, 2), "events": _ev(r.events), **m,
-             **_gaze_cols(rig, gm, ticks)}]
+             **_gaze_cols(rig, gm, ticks), **_giveway_cols(d, ticks)}]
+
+
+def _giveway_cols(d, ticks: Sequence[Dict]) -> Dict:
+    """nav-giveway2: follow's give-way -- the gap 2 s after each give-way ended (nav_card.settle_gaps, the scorecard's),
+    its least, the metres reversed on our command over floor without seen_sweep's evidence (must be 0), the ticks a
+    give-way held for want of floor evidence behind (`trail` / `rear blind` / `rear look`) and for the rear watch."""
+    from roplay.runtime.navigation.nav_card import settle_gaps
+
+    sg = settle_gaps(list(ticks))
+    gw = [tk for tk in ticks if tk.get("state") == "giving way"]
+    rev = sum(1 for tk in gw if (tk.get("cmd") or (0.0,))[0] < 0.0)
+    return {"giveway_settle": sg or None, "giveway_settle_min": min(sg) if sg else None,
+            "rev_beyond_m": _r(getattr(d, "rev_beyond_m", None), 3), "giveway_rev_ticks": rev,
+            "giveway_held_evidence": sum(1 for tk in gw if tk.get("held") in ("trail", "rear blind", "rear look")),
+            "giveway_held_rear": sum(1 for tk in gw if tk.get("held") == "rear")}
 
 
 def t_doorway(rig, rng, log, variant: str = "default") -> List[Dict]:
@@ -985,12 +1000,17 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
                        ("pick_ready", "mean"), ("found_station", "mean"), ("head_down", "mean"),
                        ("floor_looks", "mean"), ("gaze_start_max_s", "max"), ("gaze_start_total_s", "mean"),
                        ("sweep_wait_ticks", "mean"), ("stale_ticks", "mean"), ("false_hold", "sum"),
-                       ("vendor_spin_s", "mean")):
+                       ("vendor_spin_s", "mean"), ("giveway_settle_min", "min"),
+                       ("rev_beyond_m", "sum"), ("giveway_rev_ticks", "sum"), ("giveway_held_evidence", "sum"),
+                       ("giveway_held_rear", "sum")):
             v = [r[k] for r in ran if r.get(k) is not None]
             if not v:
                 continue
             f = {"mean": np.mean, "median": np.median, "min": np.min, "sum": np.sum, "max": np.max}[agg]
             s[k] = round(float(f(v)), 3)
+        sg = [g for r in ran for g in (r.get("giveway_settle") or [])]  # (nav-giveway2: every settle, not per run)
+        if sg:
+            s["giveway_settle_mean"], s["giveway_settles"] = round(float(np.mean(sg)), 3), len(sg)
         st: Dict[str, int] = {}
         for r in rs:
             st[r.get("status", "?")] = st.get(r.get("status", "?"), 0) + 1

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import collections
 import math
+import os
 from typing import Deque, Optional, Tuple
 
 import numpy as np
@@ -72,6 +73,18 @@ class Trail:
         return d + OFF_TRAIL_M if d > 0.0 else max(0.0, OFF_TRAIL_M - off)
 
 
+SEEN_ENV = "ROPLAY_GIVEWAY_SEEN"  # nav-giveway2: =1 a reverse may go over any floor with seen_sweep's evidence (seen
+#                                  lately, seen clear, under the footprint, the start circle), not only the driven trail
+#                                  + OFF_TRAIL_M; with none behind it holds (a glance back where a head pose sees it)
+SEEN_DEFAULT = "0"
+REAR_BLIND_LINE = "I can't back up any further: I haven't seen the floor behind me."
+REAR_SAY_GAP_S = 20.0  # s between two of those lines (one per give-way, at most this often)
+
+
+def seen_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(SEEN_ENV, SEEN_DEFAULT) == "1"
+
+
 def reverse_speed(room: float, rear_gap: Optional[float], cap: float = REV_MAX) -> float:
     """The fastest reverse (m/s, >= 0) with `room` m of trail and `rear_gap` m free behind (the rear watch's strip
     distance; None: nothing seen): stops in what's left at 0.5 m/s^2 with the 0.1 s sweep + 5 cm."""
@@ -81,4 +94,15 @@ def reverse_speed(room: float, rear_gap: Optional[float], cap: float = REV_MAX) 
     return min(cap, math.sqrt(2 * 0.5 * left) - 0.05)
 
 
-__all__ = ["REV_MAX", "TRAIL_AGE_S", "Trail", "reverse_speed"]
+def reverse_speed_lat(room: float, rear_gap: Optional[float], lat: float, brake: float = 0.5,
+                      cap: float = REV_MAX) -> float:
+    """nav-giveway2 (ROPLAY_GIVEWAY_SEEN=1): the fastest reverse that still stops in what's left when the base answers
+    a command `lat` s late and brakes at `brake`: v * lat + v^2 / (2 brake) <= left. reverse_speed's sqrt(2 a left) -
+    0.05 m/s assumes an instant answer; at the evidence's end the bench (0.15 s latency) overran it by 1-2 cm."""
+    left = room if rear_gap is None else min(room, rear_gap - 0.05)
+    if left <= 0.0:
+        return 0.0
+    return min(cap, brake * (-lat + math.sqrt(lat * lat + 2.0 * left / brake)))
+
+
+__all__ = ["REV_MAX", "TRAIL_AGE_S", "Trail", "reverse_speed", "reverse_speed_lat", "seen_on"]

@@ -1,0 +1,2292 @@
+{
+ "label": "giveway2_on",
+ "git": "a2c2dc89",
+ "env": {
+  "ROPLAY_GIVEWAY_SEEN": "1",
+  "ROPLAY_NAV_GAZE": "1"
+ },
+ "when": "2026-12-18 13:59",
+ "real_runs": [
+  {
+   "run": "follow1217",
+   "scene": "enrol failed (no ticks)",
+   "clear": false,
+   "status": "failed",
+   "why": "I can't see you to follow",
+   "skipped": "no ticks",
+   "wall_s": 0.0
+  },
+  {
+   "run": "follow1217b",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 39.1
+  },
+  {
+   "run": "follow1217c",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 12.6
+  },
+  {
+   "run": "follow1217gaze",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 37.9
+  },
+  {
+   "run": "follow1217d",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 36.7
+  },
+  {
+   "run": "giveway_r1",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 34.0
+  },
+  {
+   "run": "giveway_r1b",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 38.2
+  },
+  {
+   "run": "selfmask_r1c",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 41.5
+  },
+  {
+   "run": "clear_r1b",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 40.6
+  },
+  {
+   "run": "behind_r1b",
+   "error": "RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "trace": "n/nav_card.py\", line 293, in run_real\n    sh = shadow(nav, recd, ticks=ticks, rec=rec)\n         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/follow_shadow.py\", line 125, in shadow\n    base_z = base_link_z(profile)\n             ^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/runtime/navigation/real_nav.py\", line 3082, in base_link_z\n    return base_link_height(load_model().compile(), profile)\n                            ^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 730, in load_model\n    xml = ensure_built(out_dir)\n          ^^^^^^^^^^^^^^^^^^^^^\n  File \"/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/roplay/sim/g2_model.py\", line 543, in ensure_built\n    raise RuntimeError(\nRuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.\n",
+   "wall_s": 26.3
+  }
+ ],
+ "real": {
+  "runs": 0,
+  "following_open": null,
+  "cmd_desire_open": null,
+  "spin_open": null,
+  "swivels": 0,
+  "searching": null,
+  "unnamed": 0,
+  "phantom_holds_clear": 0,
+  "turn_holds_clear": 0,
+  "turn_holds_clear_cable": 0,
+  "turn_holds_all": 0,
+  "track_jumps": 0,
+  "track_off_logged": null,
+  "gaze_start_max_s": 0.0,
+  "gaze_start_total_s": 0,
+  "logged_following_open": null,
+  "logged_cmd_desire_open": null,
+  "logged_closest_robot_caused": null,
+  "logged_giveway_settle": [],
+  "errors": [
+   "follow1217b: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "follow1217c: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "follow1217gaze: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "follow1217d: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "giveway_r1: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "giveway_r1b: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "selfmask_r1c: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "clear_r1b: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1.",
+   "behind_r1b: RuntimeError: /Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/data/twin/g2/mj4.0.1/g2.xml is out of date with roplay/sim/g2_model.py or configs/robots and the rebuild failed (/Users/bentomac/roplay/.claude/worktrees/agent-ac4d62720a39e2cc6/third_party/genie_sim_robot_model/robots/genie/g2 missing -- git clone --depth 1 https://github.com/AgibotTech/genie_sim_robot_model third_party/genie_sim_robot_model). Rebuild on this host (python -m roplay.sim.g2_model), copy a fresh g2.xml + g2.xml.source from a checkout at the same commit, or set ROPLAY_TWIN_STALE_OK=1."
+  ]
+ },
+ "twin": {
+  "smooth_scenes": {
+   "box_ahead": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.66,
+    "verdict_s": 5.55,
+    "min_clear": 0.447,
+    "t": 12.38,
+    "progress": 0.093
+   },
+   "table_end": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.103,
+    "base_wz_flips_s": 0.103,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.686,
+    "steer_rad": 4.605,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.565,
+    "verdict_s": 5.58,
+    "min_clear": 0.446,
+    "t": 14.56,
+    "progress": 0.124
+   },
+   "person_in": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.367,
+    "base_wz_flips_s": 0.367,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.617,
+    "steer_rad": 2.985,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.845,
+    "min_clear": 0.476,
+    "t": 13.61,
+    "progress": 0.22
+   },
+   "around_box": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.33,
+    "rev_max": 0.1,
+    "cmd_wz_flips_s": 0.09,
+    "base_wz_flips_s": 0.106,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.448,
+    "steer_rad": 45.17,
+    "push_held_s": 0.26,
+    "dither_s": 0.04,
+    "jerk_rms": 1.11,
+    "verdict_s": 63.19,
+    "min_clear": 0.141,
+    "t": 73.24,
+    "progress": 0.03
+   },
+   "doorway": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "contact": 0.0,
+    "reversed_m": 0.509,
+    "rev_max": 0.1,
+    "cmd_wz_flips_s": 0.188,
+    "base_wz_flips_s": 0.188,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 3.085,
+    "steer_rad": 58.25,
+    "push_held_s": 0.27,
+    "dither_s": 0.0,
+    "jerk_rms": 1.45,
+    "verdict_s": 44.67,
+    "min_clear": 0.032,
+    "t": 56.7,
+    "progress": 0.057
+   },
+   "follow_room": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.558,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.877,
+    "spin_open": 0.02,
+    "swivels": 4.0,
+    "settle_gap": 1.671,
+    "unnamed": 0.0,
+    "holding": 0.389,
+    "searching": 0.0,
+    "closest_robot": 1.252,
+    "min_gap_person": 0.805,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.066,
+    "base_wz_flips_s": 0.066,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.667,
+    "steer_rad": 36.0,
+    "push_held_s": 0.14,
+    "dither_s": 0.0,
+    "jerk_rms": 1.085,
+    "verdict_s": 22.16,
+    "min_clear": 0.162,
+    "t": 45.61,
+    "progress": 0.065
+   },
+   "follow_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.334,
+    "rev_max": 0.15,
+    "following": 0.603,
+    "following_open": 1.0,
+    "spin_open": 0.0,
+    "swivels": 2.0,
+    "settle_gap": 1.627,
+    "unnamed": 19.0,
+    "holding": 0.34,
+    "searching": 0.0,
+    "closest_robot": 1.247,
+    "min_gap_person": 0.781,
+    "end_gap_person": 1.24,
+    "cmd_wz_flips_s": 0.088,
+    "base_wz_flips_s": 0.088,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.885,
+    "steer_rad": 49.865,
+    "push_held_s": 0.22,
+    "dither_s": 0.0,
+    "jerk_rms": 1.455,
+    "min_clear": 0.3,
+    "t": 45.61,
+    "progress": 0.066
+   },
+   "follow_stop": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.607,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.948,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.393,
+    "searching": 0.0,
+    "closest_robot": 1.253,
+    "min_gap_person": 1.246,
+    "end_gap_person": 1.246,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.02,
+    "dither_s": 0.0,
+    "jerk_rms": 1.22,
+    "min_clear": Infinity,
+    "t": 24.6,
+    "progress": 0.185
+   },
+   "follow_stop_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.655,
+    "following_open": 1.0,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.346,
+    "searching": 0.0,
+    "closest_robot": 1.241,
+    "min_gap_person": 1.229,
+    "end_gap_person": 1.232,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.63,
+    "min_clear": Infinity,
+    "t": 24.67,
+    "progress": 0.185
+   },
+   "follow_room_dropout": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.004,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.539,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.883,
+    "spin_open": 0.016,
+    "swivels": 4.5,
+    "settle_gap": 1.645,
+    "unnamed": 0.0,
+    "holding": 0.411,
+    "searching": 0.0,
+    "closest_robot": 1.209,
+    "min_gap_person": 0.803,
+    "end_gap_person": 1.219,
+    "cmd_wz_flips_s": 0.252,
+    "base_wz_flips_s": 0.252,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 3.292,
+    "steer_rad": 45.475,
+    "push_held_s": 0.08,
+    "dither_s": 0.0,
+    "jerk_rms": 1.22,
+    "verdict_s": 22.22,
+    "min_clear": 0.109,
+    "t": 45.57,
+    "progress": 0.065
+   },
+   "follow_stop_dropout": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.003,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.363,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.961,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.637,
+    "searching": 0.0,
+    "closest_robot": 1.238,
+    "min_gap_person": 1.263,
+    "end_gap_person": 1.266,
+    "cmd_wz_flips_s": 0.487,
+    "base_wz_flips_s": 0.487,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.974,
+    "steer_rad": 5.825,
+    "push_held_s": 0.01,
+    "dither_s": 0.0,
+    "jerk_rms": 1.145,
+    "min_clear": Infinity,
+    "t": 24.65,
+    "progress": 0.103
+   },
+   "follow_box_side": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.016,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.536,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.921,
+    "spin_open": 0.0,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.464,
+    "searching": 0.0,
+    "closest_robot": 1.232,
+    "min_gap_person": 1.211,
+    "end_gap_person": 1.246,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.481,
+    "steer_rad": 20.0,
+    "push_held_s": 0.06,
+    "dither_s": 0.0,
+    "jerk_rms": 1.42,
+    "min_clear": 0.06,
+    "t": 30.64,
+    "progress": 0.076
+   },
+   "follow_box_side_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.013,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.922,
+    "following_open": 0.962,
+    "spin_open": 0.0,
+    "swivels": 5.0,
+    "unnamed": 0.0,
+    "holding": 0.045,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 1.241,
+    "end_gap_person": 1.242,
+    "cmd_wz_flips_s": 0.066,
+    "base_wz_flips_s": 0.066,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.825,
+    "steer_rad": 49.345,
+    "push_held_s": 0.3,
+    "dither_s": 0.0,
+    "jerk_rms": 1.52,
+    "verdict_s": 11.58,
+    "min_clear": 0.069,
+    "t": 30.68,
+    "progress": 0.057
+   },
+   "follow_box_front": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.013,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.34,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.779,
+    "spin_open": 0.108,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.66,
+    "searching": 0.0,
+    "closest_robot": 1.252,
+    "min_gap_person": 1.244,
+    "end_gap_person": 1.246,
+    "cmd_wz_flips_s": 0.065,
+    "base_wz_flips_s": 0.065,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.49,
+    "steer_rad": 14.445,
+    "push_held_s": 0.12,
+    "dither_s": 0.0,
+    "jerk_rms": 0.895,
+    "verdict_s": 29.58,
+    "min_clear": 0.127,
+    "t": 30.64,
+    "progress": 0.082
+   },
+   "follow_box_front_planned": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.667,
+    "following_open": 0.988,
+    "spin_open": 0.0,
+    "swivels": 2.0,
+    "unnamed": 0.0,
+    "holding": 0.326,
+    "searching": 0.0,
+    "closest_robot": 1.25,
+    "min_gap_person": 1.242,
+    "end_gap_person": 1.243,
+    "cmd_wz_flips_s": 0.13,
+    "base_wz_flips_s": 0.13,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.498,
+    "steer_rad": 33.145,
+    "push_held_s": 0.19,
+    "dither_s": 0.0,
+    "jerk_rms": 1.06,
+    "verdict_s": 29.67,
+    "min_clear": 0.288,
+    "t": 30.7,
+    "progress": 0.082
+   },
+   "follow_cross_in": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.01,
+    "reversed_m": 0.101,
+    "rev_max": 0.15,
+    "following": 0.564,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.916,
+    "spin_open": 0.0,
+    "swivels": 3.0,
+    "settle_gap": 2.244,
+    "unnamed": 0.0,
+    "holding": 0.343,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 0.708,
+    "end_gap_person": 1.247,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.167,
+    "steer_rad": 25.385,
+    "push_held_s": 0.41,
+    "dither_s": 0.0,
+    "jerk_rms": 1.24,
+    "min_clear": Infinity,
+    "t": 16.61,
+    "progress": 0.054
+   },
+   "follow_walk_in": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 1.783,
+    "rev_max": 0.15,
+    "following": 0.265,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.917,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.015,
+    "searching": 0.0,
+    "closest_robot": 1.337,
+    "min_gap_person": 0.7,
+    "end_gap_person": 0.897,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.085,
+    "min_clear": Infinity,
+    "t": 26.67,
+    "progress": 0.004
+   },
+   "follow_walk_in_box": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.661,
+    "rev_max": 0.15,
+    "following": 0.259,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.934,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.018,
+    "searching": 0.0,
+    "closest_robot": 1.362,
+    "min_gap_person": 0.7,
+    "end_gap_person": 0.706,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.765,
+    "min_clear": 0.083,
+    "t": 26.62,
+    "progress": 0.038
+   },
+   "follow_guided_back": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 2.641,
+    "rev_max": 0.15,
+    "following": 0.229,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.948,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "settle_gap": 1.173,
+    "unnamed": 0.0,
+    "holding": 0.359,
+    "searching": 0.0,
+    "closest_robot": 1.318,
+    "min_gap_person": 0.7,
+    "end_gap_person": 1.173,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.81,
+    "min_clear": Infinity,
+    "t": 40.6,
+    "progress": 0.001
+   },
+   "follow_dead_end": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 2.727,
+    "reversed_m": 1.242,
+    "rev_max": 0.15,
+    "following": 0.733,
+    "following_open": 0.683,
+    "cmd_desire_open": 0.602,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 12.0,
+    "holding": 0.0,
+    "searching": 0.0,
+    "closest_robot": 1.275,
+    "min_gap_person": 1.307,
+    "end_gap_person": 2.997,
+    "cmd_wz_flips_s": 0.01,
+    "base_wz_flips_s": 0.01,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.197,
+    "steer_rad": 4.2,
+    "push_held_s": 0.05,
+    "dither_s": 0.0,
+    "jerk_rms": 1.565,
+    "verdict_s": 26.43,
+    "min_clear": 0.123,
+    "t": 50.73,
+    "progress": 0.039
+   },
+   "follow_strap": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.368,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.927,
+    "spin_open": 0.0,
+    "swivels": 1.0,
+    "unnamed": 0.0,
+    "holding": 0.631,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 1.244,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.882,
+    "steer_rad": 12.91,
+    "push_held_s": 0.05,
+    "dither_s": 0.0,
+    "jerk_rms": 0.695,
+    "min_clear": Infinity,
+    "t": 30.63,
+    "progress": 0.065
+   },
+   "follow_box_ahead": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.386,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.191,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.462,
+    "spin_open": 0.14,
+    "swivels": 2.0,
+    "unnamed": 0.5,
+    "holding": 0.81,
+    "searching": 0.0,
+    "closest_robot": 1.265,
+    "min_gap_person": 1.105,
+    "end_gap_person": 1.426,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.946,
+    "steer_rad": 18.935,
+    "push_held_s": 0.15,
+    "dither_s": 0.0,
+    "jerk_rms": 0.845,
+    "verdict_s": 27.78,
+    "min_clear": 0.071,
+    "t": 30.65,
+    "progress": 0.024
+   },
+   "door80_straight": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.107,
+    "base_wz_flips_s": 0.107,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.425,
+    "steer_rad": 2.575,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.59,
+    "min_clear": 0.07,
+    "t": 23.43,
+    "progress": 0.128
+   },
+   "door80_30deg": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.165,
+    "base_wz_flips_s": 0.165,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.16,
+    "steer_rad": 32.89,
+    "push_held_s": 0.08,
+    "dither_s": 0.0,
+    "jerk_rms": 1.585,
+    "verdict_s": 22.52,
+    "min_clear": 0.053,
+    "t": 27.31,
+    "progress": 0.11
+   },
+   "door80_around": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.347,
+    "base_wz_flips_s": 0.347,
+    "base_vy_flips_s": 0.038,
+    "steer_revs_s": 4.036,
+    "steer_rad": 65.61,
+    "push_held_s": 0.31,
+    "dither_s": 0.0,
+    "jerk_rms": 1.8,
+    "verdict_s": 31.72,
+    "min_clear": 0.037,
+    "t": 38.91,
+    "progress": 0.082
+   },
+   "door76_straight": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.107,
+    "base_wz_flips_s": 0.107,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.557,
+    "steer_rad": 1.815,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.5,
+    "min_clear": 0.05,
+    "t": 23.34,
+    "progress": 0.128
+   },
+   "door76_30deg": {
+    "status": [
+     "blocked",
+     "stopped"
+    ],
+    "passed": 0.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.633,
+    "base_wz_flips_s": 0.633,
+    "base_vy_flips_s": 0.021,
+    "steer_revs_s": 3.484,
+    "steer_rad": 111.29,
+    "push_held_s": 0.56,
+    "dither_s": 0.0,
+    "jerk_rms": 2.36,
+    "verdict_s": 49.43,
+    "min_clear": 0.041,
+    "t": 53.92,
+    "progress": 0.028
+   },
+   "door76_around": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "passed": 0.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.124,
+    "rev_max": 0.1,
+    "cmd_wz_flips_s": 0.038,
+    "base_wz_flips_s": 0.038,
+    "base_vy_flips_s": 0.011,
+    "steer_revs_s": 0.601,
+    "steer_rad": 40.1,
+    "push_held_s": 1.04,
+    "dither_s": 0.0,
+    "jerk_rms": 1.895,
+    "verdict_s": 84.98,
+    "min_clear": 0.06,
+    "t": 90.73,
+    "progress": 0.013
+   },
+   "box_pass15": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.103,
+    "base_wz_flips_s": 0.103,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.489,
+    "steer_rad": 2.435,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.5,
+    "min_clear": 0.15,
+    "t": 24.5,
+    "progress": 0.122
+   },
+   "box_pass20": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 0.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.349,
+    "base_wz_flips_s": 0.349,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 2.093,
+    "steer_rad": 3.4,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.965,
+    "min_clear": 0.2,
+    "t": 11.47,
+    "progress": 0.261
+   },
+   "table_across": {
+    "status": [
+     "blocked",
+     "blocked"
+    ],
+    "passed": 0.0,
+    "squeezes": 0.0,
+    "contact": 0.0,
+    "reversed_m": 0.019,
+    "rev_max": 0.016,
+    "cmd_wz_flips_s": 0.087,
+    "base_wz_flips_s": 0.418,
+    "base_vy_flips_s": 0.418,
+    "steer_revs_s": 1.648,
+    "steer_rad": 31.735,
+    "push_held_s": 3.12,
+    "dither_s": 5.38,
+    "jerk_rms": 0.765,
+    "verdict_s": 7.99,
+    "min_clear": 0.374,
+    "t": 12.14,
+    "progress": 0.056
+   },
+   "table_over_side": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.42,
+    "steer_rad": 15.7,
+    "push_held_s": 0.07,
+    "dither_s": 0.0,
+    "jerk_rms": 1.625,
+    "verdict_s": 25.08,
+    "min_clear": 0.054,
+    "t": 28.17,
+    "progress": 0.106
+   },
+   "shelf_over_side": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.5,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.96,
+    "steer_rad": 24.96,
+    "push_held_s": 0.23,
+    "dither_s": 0.01,
+    "jerk_rms": 1.54,
+    "verdict_s": 28.54,
+    "min_clear": 0.054,
+    "t": 31.26,
+    "progress": 0.096
+   },
+   "table_beside7": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.054,
+    "base_wz_flips_s": 0.054,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.902,
+    "steer_rad": 3.39,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 1.225,
+    "min_clear": 0.07,
+    "t": 27.72,
+    "progress": 0.108
+   },
+   "corridor90": {
+    "status": [
+     "done",
+     "done"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "cmd_wz_flips_s": 0.096,
+    "base_wz_flips_s": 0.096,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.576,
+    "steer_rad": 3.825,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.985,
+    "min_clear": 0.12,
+    "t": 31.25,
+    "progress": 0.096
+   },
+   "follow_door80": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "end_bearing": 0.0,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.201,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.496,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.8,
+    "searching": 0.0,
+    "closest_robot": 1.246,
+    "min_gap_person": 1.244,
+    "end_gap_person": 1.244,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.0,
+    "steer_rad": 0.0,
+    "push_held_s": 0.05,
+    "dither_s": 0.0,
+    "jerk_rms": 1.13,
+    "min_clear": 0.07,
+    "t": 50.61,
+    "progress": 0.049
+   },
+   "follow_door80_off": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "passed": 2.0,
+    "squeezes": 1.0,
+    "contact": 0.0,
+    "end_bearing": 0.009,
+    "reversed_m": 0.0,
+    "rev_max": 0.0,
+    "following": 0.263,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.444,
+    "spin_open": 0.0,
+    "swivels": 0.0,
+    "unnamed": 0.0,
+    "holding": 0.738,
+    "searching": 0.0,
+    "closest_robot": 1.25,
+    "min_gap_person": 1.241,
+    "end_gap_person": 1.241,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 0.355,
+    "steer_rad": 3.84,
+    "push_held_s": 0.04,
+    "dither_s": 0.0,
+    "jerk_rms": 1.17,
+    "min_clear": 0.057,
+    "t": 50.63,
+    "progress": 0.049
+   },
+   "follow_empty": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.01,
+    "reversed_m": 0.649,
+    "rev_max": 0.15,
+    "following": 0.591,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.946,
+    "spin_open": 0.0,
+    "swivels": 1.0,
+    "settle_gap": 1.503,
+    "unnamed": 0.0,
+    "holding": 0.303,
+    "searching": 0.0,
+    "closest_robot": 1.251,
+    "min_gap_person": 0.7,
+    "end_gap_person": 1.245,
+    "cmd_wz_flips_s": 0.0,
+    "base_wz_flips_s": 0.0,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.502,
+    "steer_rad": 18.71,
+    "push_held_s": 0.02,
+    "dither_s": 0.0,
+    "jerk_rms": 0.955,
+    "min_clear": Infinity,
+    "t": 40.62,
+    "progress": 0.019
+   },
+   "person_behind_close": {
+    "status": [
+     "stopped",
+     "stopped"
+    ],
+    "contact": 0.0,
+    "end_bearing": 0.007,
+    "reversed_m": 0.114,
+    "rev_max": 0.145,
+    "following": 0.038,
+    "following_open": 1.0,
+    "cmd_desire_open": 0.56,
+    "spin_open": 0.0,
+    "swivels": 1.5,
+    "settle_gap": 1.223,
+    "unnamed": 0.0,
+    "holding": 0.837,
+    "searching": 0.0,
+    "closest_robot": 1.209,
+    "min_gap_person": 0.984,
+    "end_gap_person": 1.204,
+    "cmd_wz_flips_s": 0.212,
+    "base_wz_flips_s": 0.212,
+    "base_vy_flips_s": 0.0,
+    "steer_revs_s": 1.827,
+    "steer_rad": 23.75,
+    "push_held_s": 0.0,
+    "dither_s": 0.0,
+    "jerk_rms": 0.955,
+    "min_clear": Infinity,
+    "t": 30.65,
+    "progress": 0.005
+   }
+  },
+  "smooth": {
+   "contacts": 0,
+   "min_clear": 0.032,
+   "closest_robot": 1.209,
+   "unnamed": 25,
+   "unnamed_planned": 38,
+   "following_open": 1.0,
+   "cmd_desire_open": 0.888,
+   "spin_open": 0.004,
+   "swivels": 56,
+   "steer_revs_s": 1.073,
+   "searching": 0.0,
+   "giveway_settle": [
+    0.897,
+    0.896
+   ],
+   "giveway_settle_mid": [
+    null,
+    null
+   ],
+   "door80_passed": "4/4",
+   "door80_around_passed": "2/2",
+   "door76_passed": "2/6",
+   "follow_door80_passed": "4/4",
+   "tight_contacts": 0
+  },
+  "room1": {
+   "t1_done": "24/24",
+   "t2_found": "8/8",
+   "t3_found": "8/8",
+   "t3_s": [
+    17.3,
+    1.8,
+    17.4,
+    1.8,
+    42.7,
+    17.2,
+    17.3,
+    1.7
+   ],
+   "contacts": 0,
+   "min_clearance_m": 0.064
+  },
+  "replan_scenes": {
+   "door_0/base": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.11,
+    "finish_s": 4.1,
+    "gap_mean": 2.57,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_0/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.107,
+    "finish_s": 4.1,
+    "gap_mean": 2.57,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.05,
+    "plan_ms_p50": 28.4,
+    "plan_ms_p90": 59.8,
+    "cpu_share": 0.1653,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_30/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.045,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 79.5,
+    "hesitations": 1.0,
+    "weave": 0.16,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_30/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.086,
+    "finish_s": 4.6,
+    "gap_mean": 2.63,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.38,
+    "plan_ms_p50": 23.4,
+    "plan_ms_p90": 37.6,
+    "cpu_share": 0.1286,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_45/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.154,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 81.1,
+    "hesitations": 1.0,
+    "weave": 0.31,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_45/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.082,
+    "finish_s": 5.1,
+    "gap_mean": 2.71,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.73,
+    "plan_ms_p50": 20.6,
+    "plan_ms_p90": 26.5,
+    "cpu_share": 0.0968,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_60/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.108,
+    "finish_s": null,
+    "gap_mean": 2.99,
+    "stopped_s": 82.0,
+    "hesitations": 1.0,
+    "weave": 0.23,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_60/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.092,
+    "finish_s": 7.6,
+    "gap_mean": 2.84,
+    "stopped_s": 15.2,
+    "hesitations": 2.5,
+    "weave": 0.92,
+    "plan_ms_p50": 22.0,
+    "plan_ms_p90": 34.5,
+    "cpu_share": 0.1149,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_stop/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.06,
+    "finish_s": null,
+    "gap_mean": 2.91,
+    "stopped_s": 79.1,
+    "hesitations": 1.0,
+    "weave": 0.12,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_stop/planner": {
+    "success": "1/2",
+    "contacts": 0,
+    "min_clear": 0.079,
+    "finish_s": 4.5,
+    "gap_mean": 2.58,
+    "stopped_s": 17.9,
+    "hesitations": 0.5,
+    "weave": 0.54,
+    "plan_ms_p50": 21.0,
+    "plan_ms_p90": 26.0,
+    "cpu_share": 0.0981,
+    "ends": [
+     "arrived",
+     "blocked"
+    ]
+   },
+   "table/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.195,
+    "finish_s": null,
+    "gap_mean": 2.96,
+    "stopped_s": 81.7,
+    "hesitations": 1.5,
+    "weave": 1.45,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "table/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.363,
+    "finish_s": 4.0,
+    "gap_mean": 2.71,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 1.07,
+    "plan_ms_p50": 20.6,
+    "plan_ms_p90": 27.5,
+    "cpu_share": 0.1091,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "corner/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.123,
+    "finish_s": null,
+    "gap_mean": 2.73,
+    "stopped_s": 3.3,
+    "hesitations": 1.0,
+    "weave": 0.4,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "lost"
+    ]
+   },
+   "corner/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.147,
+    "finish_s": 4.1,
+    "gap_mean": 2.72,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.26,
+    "plan_ms_p50": 15.9,
+    "plan_ms_p90": 20.1,
+    "cpu_share": 0.0491,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "low_box/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.175,
+    "finish_s": null,
+    "gap_mean": 2.98,
+    "stopped_s": 82.6,
+    "hesitations": 1.0,
+    "weave": 0.39,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "low_box/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.305,
+    "finish_s": 4.1,
+    "gap_mean": 2.62,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.4,
+    "plan_ms_p50": 20.1,
+    "plan_ms_p90": 23.2,
+    "cpu_share": 0.1011,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "crossing/base": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": Infinity,
+    "finish_s": 4.0,
+    "gap_mean": 2.59,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "crossing/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": Infinity,
+    "finish_s": 4.0,
+    "gap_mean": 2.62,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.14,
+    "plan_ms_p50": 20.2,
+    "plan_ms_p90": 23.1,
+    "cpu_share": 0.1021,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "unmapped/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.154,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 81.1,
+    "hesitations": 1.0,
+    "weave": 0.31,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "unmapped/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.091,
+    "finish_s": 5.1,
+    "gap_mean": 2.69,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.81,
+    "plan_ms_p50": 18.8,
+    "plan_ms_p90": 22.5,
+    "cpu_share": 0.0881,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "corner_lost/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.149,
+    "finish_s": null,
+    "gap_mean": 3.11,
+    "stopped_s": 3.5,
+    "hesitations": 1.0,
+    "weave": 0.42,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "lost"
+    ]
+   },
+   "corner_lost/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.15,
+    "finish_s": 12.6,
+    "gap_mean": 2.58,
+    "stopped_s": 0.0,
+    "hesitations": 0.0,
+    "weave": 0.42,
+    "plan_ms_p50": 15.6,
+    "plan_ms_p90": 18.9,
+    "cpu_share": 0.05,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_narrow/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.133,
+    "finish_s": null,
+    "gap_mean": 2.98,
+    "stopped_s": 81.0,
+    "hesitations": 1.0,
+    "weave": 0.31,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "timeout"
+    ]
+   },
+   "door_narrow/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.046,
+    "finish_s": 5.0,
+    "gap_mean": 2.71,
+    "stopped_s": 0.4,
+    "hesitations": 1.5,
+    "weave": 0.69,
+    "plan_ms_p50": 21.9,
+    "plan_ms_p90": 32.5,
+    "cpu_share": 0.105,
+    "ends": [
+     "arrived"
+    ]
+   },
+   "door_shut/base": {
+    "success": "0/2",
+    "contacts": 0,
+    "min_clear": 0.035,
+    "finish_s": null,
+    "gap_mean": 3.0,
+    "stopped_s": 79.6,
+    "hesitations": 1.0,
+    "weave": 0.04,
+    "plan_ms_p50": null,
+    "plan_ms_p90": null,
+    "cpu_share": 0.0,
+    "ends": [
+     "silent"
+    ]
+   },
+   "door_shut/planner": {
+    "success": "2/2",
+    "contacts": 0,
+    "min_clear": 0.613,
+    "finish_s": null,
+    "gap_mean": 2.99,
+    "stopped_s": 9.8,
+    "hesitations": 2.0,
+    "weave": 0.2,
+    "plan_ms_p50": 15.0,
+    "plan_ms_p90": 30.0,
+    "cpu_share": 0.1044,
+    "ends": [
+     "asked"
+    ]
+   }
+  },
+  "replan": {
+   "success": "29/52",
+   "success_base": "4/26",
+   "success_planner": "25/26",
+   "contacts": 0,
+   "min_clear": 0.035
+  }
+ },
+ "twin_errors": [],
+ "twin_room1_runs": [
+  {
+   "seed": 0,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.1,
+     "face_m": 0.471,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 23.6,
+     "face_m": 0.484,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.6,
+     "face_m": 0.479,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.4,
+    "looks": 1,
+    "err_m": 0.023
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 17.3,
+    "looks": 7,
+    "err_m": 0.04,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.071
+  },
+  {
+   "seed": 1,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.0,
+     "face_m": 0.475,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 26.0,
+     "face_m": 0.482,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.5,
+     "face_m": 0.487,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.5,
+    "looks": 1,
+    "err_m": 0.023
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 1.8,
+    "looks": 1,
+    "err_m": 0.025,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.072
+  },
+  {
+   "seed": 2,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.1,
+     "face_m": 0.471,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.1,
+     "face_m": 0.482,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.0,
+     "face_m": 0.48,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.3,
+    "looks": 1,
+    "err_m": 0.027
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 17.4,
+    "looks": 7,
+    "err_m": 0.031,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.069
+  },
+  {
+   "seed": 3,
+   "tight": false,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.1,
+     "face_m": 0.468,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 26.5,
+     "face_m": 0.48,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.1,
+     "face_m": 0.48,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.4,
+    "looks": 1,
+    "err_m": 0.029
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 1.8,
+    "looks": 1,
+    "err_m": 0.022,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.067
+  },
+  {
+   "seed": 0,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.4,
+     "face_m": 0.473,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.8,
+     "face_m": 0.473,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 23.0,
+     "face_m": 0.482,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.2,
+    "looks": 1,
+    "err_m": 0.022
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 42.7,
+    "looks": 13,
+    "err_m": 0.024,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.067
+  },
+  {
+   "seed": 1,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 10.9,
+     "face_m": 0.475,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.4,
+     "face_m": 0.47,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.1,
+     "face_m": 0.483,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.2,
+    "looks": 1,
+    "err_m": 0.024
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 17.2,
+    "looks": 7,
+    "err_m": 0.038,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.064
+  },
+  {
+   "seed": 2,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.0,
+     "face_m": 0.473,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 22.0,
+     "face_m": 0.471,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.1,
+     "face_m": 0.482,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.5,
+    "looks": 1,
+    "err_m": 0.029
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 17.3,
+    "looks": 7,
+    "err_m": 0.032,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.067
+  },
+  {
+   "seed": 3,
+   "tight": true,
+   "t1": [
+    {
+     "to": "table",
+     "status": "done",
+     "s": 11.1,
+     "face_m": 0.475,
+     "pick_ready": true
+    },
+    {
+     "to": "shelf",
+     "status": "done",
+     "s": 21.6,
+     "face_m": 0.475,
+     "pick_ready": true
+    },
+    {
+     "to": "conveyor",
+     "status": "done",
+     "s": 22.3,
+     "face_m": 0.474,
+     "pick_ready": true
+    }
+   ],
+   "t2": {
+    "status": "found",
+    "found": true,
+    "sim_s": 18.4,
+    "looks": 1,
+    "err_m": 0.025
+   },
+   "t3": {
+    "status": "found",
+    "found": true,
+    "sim_s": 1.7,
+    "looks": 1,
+    "err_m": 0.027,
+    "say": "The soda can is at the shelf."
+   },
+   "contacts": 0,
+   "min_clearance_m": 0.07
+  }
+ ],
+ "wall_s": 784.1,
+ "compare": {
+  "base": "results/nav_scorecard/giveway2_off.json",
+  "rows": [
+   {
+    "key": "real.following_open",
+    "bar": ">= 0.90",
+    "base": null,
+    "new": null,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.cmd_desire_open",
+    "bar": ">= 0.90",
+    "base": null,
+    "new": null,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.spin_open",
+    "bar": "info (turn on the spot while it wants to drive)",
+    "base": null,
+    "new": null,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.swivels",
+    "bar": "fewer (turn on the spot -> drive)",
+    "base": 0,
+    "new": 0,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.searching",
+    "bar": "<= 0.03",
+    "base": null,
+    "new": null,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "real.unnamed",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.phantom_holds_clear",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.turn_holds_clear",
+    "bar": "~ 0 (<= 5 ticks; cable apart)",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.turn_holds_clear_cable",
+    "bar": "info (the trailing cable)",
+    "base": 0,
+    "new": 0,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.track_jumps",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.track_off_logged",
+    "bar": "~ 0 (share off the day's own track)",
+    "base": null,
+    "new": null,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "real.gaze_start_max_s",
+    "bar": "info (quick start: <= 0.8 s)",
+    "base": 0.0,
+    "new": 0.0,
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "real.logged_closest_robot_caused",
+    "bar": ">= 1.15 (as run)",
+    "base": null,
+    "new": null,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.following_open",
+    "bar": ">= 0.90",
+    "base": 1.0,
+    "new": 1.0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.cmd_desire_open",
+    "bar": ">= 0.90",
+    "base": 0.892,
+    "new": 0.888,
+    "pass": false,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.swivels",
+    "bar": "fewer",
+    "base": 48,
+    "new": 56,
+    "pass": null,
+    "worse": true
+   },
+   {
+    "key": "twin.smooth.steer_revs_s",
+    "bar": "fewer",
+    "base": 0.997,
+    "new": 1.073,
+    "pass": null,
+    "worse": true
+   },
+   {
+    "key": "twin.smooth.searching",
+    "bar": "<= 0.03",
+    "base": 0.0,
+    "new": 0.0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.unnamed",
+    "bar": "= 0",
+    "base": 0,
+    "new": 25,
+    "pass": false,
+    "worse": true
+   },
+   {
+    "key": "twin.smooth.closest_robot",
+    "bar": ">= 1.15",
+    "base": 1.217,
+    "new": 1.209,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.giveway_settle",
+    "bar": "1.1-1.3 m",
+    "base": [
+     0.948,
+     0.949
+    ],
+    "new": [
+     0.897,
+     0.896
+    ],
+    "pass": false,
+    "worse": true
+   },
+   {
+    "key": "twin.smooth.door80_passed",
+    "bar": "all (drive_path straight + 30 deg)",
+    "base": "4/4",
+    "new": "4/4",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.follow_door80_passed",
+    "bar": "all (follow-me through a 0.80 m door, tight)",
+    "base": "4/4",
+    "new": "4/4",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.door80_around_passed",
+    "bar": "info (load-sensitive)",
+    "base": "2/2",
+    "new": "2/2",
+    "pass": null,
+    "worse": false
+   },
+   {
+    "key": "twin.smooth.tight_contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.t1_done",
+    "bar": "24/24",
+    "base": "24/24",
+    "new": "24/24",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.t2_found",
+    "bar": "100 %",
+    "base": "8/8",
+    "new": "8/8",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.t3_found",
+    "bar": ">= 90 %",
+    "base": "8/8",
+    "new": "8/8",
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.room1.contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.replan.contacts",
+    "bar": "= 0",
+    "base": 0,
+    "new": 0,
+    "pass": true,
+    "worse": false
+   },
+   {
+    "key": "twin.replan.success",
+    "bar": "no worse",
+    "base": "29/52",
+    "new": "29/52",
+    "pass": null,
+    "worse": false
+   }
+  ],
+  "gate_pass": false,
+  "worse": [
+   "twin.smooth.swivels",
+   "twin.smooth.steer_revs_s",
+   "twin.smooth.unnamed",
+   "twin.smooth.giveway_settle"
+  ]
+ }
+}
