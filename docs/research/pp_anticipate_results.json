@@ -1,0 +1,1230 @@
+{
+ "fast_bound": {
+  "c1.5_e0": {
+   "n": 300,
+   "cap": 1.5,
+   "react": {
+    "all": 0.56,
+    "fair": 0.694,
+    "easy": [
+     1.0,
+     23
+    ],
+    "medium": [
+     1.0,
+     102
+    ],
+    "hard": [
+     0.368,
+     117
+    ],
+    "outplayed": [
+     0.0,
+     1
+    ],
+    "over_rule": [
+     0.0,
+     57
+    ]
+   },
+   "arm": {
+    "all": 0.573,
+    "fair": 0.711,
+    "easy": [
+     1.0,
+     23
+    ],
+    "medium": [
+     1.0,
+     102
+    ],
+    "hard": [
+     0.402,
+     117
+    ],
+    "outplayed": [
+     0.0,
+     1
+    ],
+    "over_rule": [
+     0.0,
+     57
+    ]
+   },
+   "base": {
+    "all": 0.573,
+    "fair": 0.711,
+    "easy": [
+     1.0,
+     23
+    ],
+    "medium": [
+     1.0,
+     102
+    ],
+    "hard": [
+     0.402,
+     117
+    ],
+    "outplayed": [
+     0.0,
+     1
+    ],
+    "over_rule": [
+     0.0,
+     57
+    ]
+   },
+   "classes": {
+    "hard": 117,
+    "medium": 102,
+    "easy": 23,
+    "over_rule": 57,
+    "outplayed": 1
+   },
+   "arm_vs_react": {
+    "gained": 7,
+    "lost_to_wrong_read": 3,
+    "lost_disguised": 0,
+    "lost_read_wrong_side": 3
+   },
+   "base_vs_react": {
+    "gained": 7,
+    "lost_to_wrong_read": 3,
+    "lost_disguised": 0,
+    "lost_read_wrong_side": 3
+   },
+   "disguised": {
+    "react": 0.524,
+    "arm": 0.548,
+    "base": 0.548,
+    "n": 42
+   },
+   "honest": {
+    "react": 0.566,
+    "arm": 0.578,
+    "base": 0.578,
+    "n": 258
+   },
+   "read_side_correct_on_sided": 0.364,
+   "read_side_wrong_on_sided": 0.05,
+   "base_smooth_mean": {
+    "path_m": 0.0,
+    "peak_ms": 0.0,
+    "rms_jerk": 0.0,
+    "reversals": 0.0
+   },
+   "base_reversal_strokes": 0.0,
+   "base_travel_at_rest_m_p50_p90": [
+    0.0,
+    0.0
+   ],
+   "arm_glides_mean": 0.77,
+   "arm_reversal_strokes": 0.0,
+   "opponent": {
+    "dir_start": 0.3,
+    "dir_full": 0.05,
+    "dir_sigma": 0.45,
+    "depth_start": 0.3,
+    "depth_full": 0.08,
+    "depth_sigma": 0.55,
+    "speed_start": 0.5,
+    "speed_full": 0.15,
+    "speed_sigma": 0.4,
+    "p_disguise": 0.15,
+    "disguise_switch": 0.06,
+    "p_dir": [
+     0.35,
+     0.3,
+     0.35
+    ],
+    "p_long": 0.5,
+    "p_speed": [
+     0.45,
+     0.4,
+     0.15
+    ],
+    "y_wide": 0.45,
+    "y_sigma": 0.1,
+    "x_long": 0.02,
+    "x_short": 0.22
+   },
+   "wall_s": 296.3
+  },
+  "c1.5_e0.3": {
+   "n": 300,
+   "cap": 1.5,
+   "react": {
+    "all": 0.54,
+    "fair": 0.656,
+    "easy": [
+     1.0,
+     25
+    ],
+    "medium": [
+     1.0,
+     105
+    ],
+    "hard": [
+     0.274,
+     117
+    ],
+    "outplayed": [
+     0.0,
+     2
+    ],
+    "over_rule": [
+     0.0,
+     51
+    ]
+   },
+   "arm": {
+    "all": 0.613,
+    "fair": 0.745,
+    "easy": [
+     1.0,
+     25
+    ],
+    "medium": [
+     0.981,
+     105
+    ],
+    "hard": [
+     0.479,
+     117
+    ],
+    "outplayed": [
+     0.0,
+     2
+    ],
+    "over_rule": [
+     0.0,
+     51
+    ]
+   },
+   "base": {
+    "all": 0.633,
+    "fair": 0.769,
+    "easy": [
+     0.92,
+     25
+    ],
+    "medium": [
+     0.952,
+     105
+    ],
+    "hard": [
+     0.573,
+     117
+    ],
+    "outplayed": [
+     0.0,
+     2
+    ],
+    "over_rule": [
+     0.0,
+     51
+    ]
+   },
+   "classes": {
+    "hard": 117,
+    "medium": 105,
+    "over_rule": 51,
+    "easy": 25,
+    "outplayed": 2
+   },
+   "arm_vs_react": {
+    "gained": 29,
+    "lost_to_wrong_read": 7,
+    "lost_disguised": 2,
+    "lost_read_wrong_side": 6
+   },
+   "base_vs_react": {
+    "gained": 39,
+    "lost_to_wrong_read": 11,
+    "lost_disguised": 3,
+    "lost_read_wrong_side": 10
+   },
+   "disguised": {
+    "react": 0.585,
+    "arm": 0.537,
+    "base": 0.537,
+    "n": 41
+   },
+   "honest": {
+    "react": 0.533,
+    "arm": 0.625,
+    "base": 0.649,
+    "n": 259
+   },
+   "read_side_correct_on_sided": 0.646,
+   "read_side_wrong_on_sided": 0.091,
+   "base_smooth_mean": {
+    "path_m": 0.061,
+    "peak_ms": 0.139,
+    "rms_jerk": 1.921,
+    "reversals": 0.0
+   },
+   "base_reversal_strokes": 0.0,
+   "base_travel_at_rest_m_p50_p90": [
+    0.045,
+    0.074
+   ],
+   "arm_glides_mean": 0.84,
+   "arm_reversal_strokes": 0.0,
+   "opponent": {
+    "dir_start": 0.6,
+    "dir_full": 0.35,
+    "dir_sigma": 0.45,
+    "depth_start": 0.6,
+    "depth_full": 0.38,
+    "depth_sigma": 0.55,
+    "speed_start": 0.8,
+    "speed_full": 0.44999999999999996,
+    "speed_sigma": 0.4,
+    "p_disguise": 0.15,
+    "disguise_switch": 0.06,
+    "p_dir": [
+     0.35,
+     0.3,
+     0.35
+    ],
+    "p_long": 0.5,
+    "p_speed": [
+     0.45,
+     0.4,
+     0.15
+    ],
+    "y_wide": 0.45,
+    "y_sigma": 0.1,
+    "x_long": 0.02,
+    "x_short": 0.22
+   },
+   "wall_s": 264.5
+  },
+  "c3.0_e0": {
+   "n": 300,
+   "cap": 3.0,
+   "react": {
+    "all": 0.707,
+    "fair": 0.872,
+    "easy": [
+     1.0,
+     168
+    ],
+    "medium": [
+     1.0,
+     32
+    ],
+    "hard": [
+     0.279,
+     43
+    ],
+    "over_rule": [
+     0.0,
+     57
+    ]
+   },
+   "arm": {
+    "all": 0.703,
+    "fair": 0.868,
+    "easy": [
+     1.0,
+     168
+    ],
+    "medium": [
+     1.0,
+     32
+    ],
+    "hard": [
+     0.256,
+     43
+    ],
+    "over_rule": [
+     0.0,
+     57
+    ]
+   },
+   "base": {
+    "all": 0.703,
+    "fair": 0.868,
+    "easy": [
+     1.0,
+     168
+    ],
+    "medium": [
+     1.0,
+     32
+    ],
+    "hard": [
+     0.256,
+     43
+    ],
+    "over_rule": [
+     0.0,
+     57
+    ]
+   },
+   "classes": {
+    "hard": 43,
+    "easy": 168,
+    "over_rule": 57,
+    "medium": 32
+   },
+   "arm_vs_react": {
+    "gained": 1,
+    "lost_to_wrong_read": 2,
+    "lost_disguised": 2,
+    "lost_read_wrong_side": 2
+   },
+   "base_vs_react": {
+    "gained": 1,
+    "lost_to_wrong_read": 2,
+    "lost_disguised": 2,
+    "lost_read_wrong_side": 2
+   },
+   "disguised": {
+    "react": 0.762,
+    "arm": 0.714,
+    "base": 0.714,
+    "n": 42
+   },
+   "honest": {
+    "react": 0.698,
+    "arm": 0.702,
+    "base": 0.702,
+    "n": 258
+   },
+   "read_side_correct_on_sided": 0.364,
+   "read_side_wrong_on_sided": 0.05,
+   "base_smooth_mean": {
+    "path_m": 0.001,
+    "peak_ms": 0.004,
+    "rms_jerk": 0.256,
+    "reversals": 0.0
+   },
+   "base_reversal_strokes": 0.0,
+   "base_travel_at_rest_m_p50_p90": [
+    0.0,
+    0.0
+   ],
+   "arm_glides_mean": 0.77,
+   "arm_reversal_strokes": 0.0,
+   "opponent": {
+    "dir_start": 0.3,
+    "dir_full": 0.05,
+    "dir_sigma": 0.45,
+    "depth_start": 0.3,
+    "depth_full": 0.08,
+    "depth_sigma": 0.55,
+    "speed_start": 0.5,
+    "speed_full": 0.15,
+    "speed_sigma": 0.4,
+    "p_disguise": 0.15,
+    "disguise_switch": 0.06,
+    "p_dir": [
+     0.35,
+     0.3,
+     0.35
+    ],
+    "p_long": 0.5,
+    "p_speed": [
+     0.45,
+     0.4,
+     0.15
+    ],
+    "y_wide": 0.45,
+    "y_sigma": 0.1,
+    "x_long": 0.02,
+    "x_short": 0.22
+   },
+   "wall_s": 276.5
+  },
+  "c3.0_e0.3": {
+   "n": 300,
+   "cap": 3.0,
+   "react": {
+    "all": 0.687,
+    "fair": 0.831,
+    "easy": [
+     1.0,
+     162
+    ],
+    "medium": [
+     1.0,
+     36
+    ],
+    "hard": [
+     0.16,
+     50
+    ],
+    "outplayed": [
+     0.0,
+     1
+    ],
+    "over_rule": [
+     0.0,
+     51
+    ]
+   },
+   "arm": {
+    "all": 0.723,
+    "fair": 0.875,
+    "easy": [
+     0.975,
+     162
+    ],
+    "medium": [
+     0.889,
+     36
+    ],
+    "hard": [
+     0.54,
+     50
+    ],
+    "outplayed": [
+     0.0,
+     1
+    ],
+    "over_rule": [
+     0.0,
+     51
+    ]
+   },
+   "base": {
+    "all": 0.747,
+    "fair": 0.903,
+    "easy": [
+     0.957,
+     162
+    ],
+    "medium": [
+     0.861,
+     36
+    ],
+    "hard": [
+     0.76,
+     50
+    ],
+    "outplayed": [
+     0.0,
+     1
+    ],
+    "over_rule": [
+     0.0,
+     51
+    ]
+   },
+   "classes": {
+    "hard": 50,
+    "easy": 162,
+    "medium": 36,
+    "over_rule": 51,
+    "outplayed": 1
+   },
+   "arm_vs_react": {
+    "gained": 19,
+    "lost_to_wrong_read": 8,
+    "lost_disguised": 3,
+    "lost_read_wrong_side": 8
+   },
+   "base_vs_react": {
+    "gained": 30,
+    "lost_to_wrong_read": 12,
+    "lost_disguised": 5,
+    "lost_read_wrong_side": 12
+   },
+   "disguised": {
+    "react": 0.707,
+    "arm": 0.634,
+    "base": 0.585,
+    "n": 41
+   },
+   "honest": {
+    "react": 0.683,
+    "arm": 0.737,
+    "base": 0.772,
+    "n": 259
+   },
+   "read_side_correct_on_sided": 0.684,
+   "read_side_wrong_on_sided": 0.096,
+   "base_smooth_mean": {
+    "path_m": 0.064,
+    "peak_ms": 0.144,
+    "rms_jerk": 1.946,
+    "reversals": 0.0
+   },
+   "base_reversal_strokes": 0.0,
+   "base_travel_at_rest_m_p50_p90": [
+    0.059,
+    0.093
+   ],
+   "arm_glides_mean": 0.983,
+   "arm_reversal_strokes": 0.0,
+   "opponent": {
+    "dir_start": 0.6,
+    "dir_full": 0.35,
+    "dir_sigma": 0.45,
+    "depth_start": 0.6,
+    "depth_full": 0.38,
+    "depth_sigma": 0.55,
+    "speed_start": 0.8,
+    "speed_full": 0.44999999999999996,
+    "speed_sigma": 0.4,
+    "p_disguise": 0.15,
+    "disguise_switch": 0.06,
+    "p_dir": [
+     0.35,
+     0.3,
+     0.35
+    ],
+    "p_long": 0.5,
+    "p_speed": [
+     0.45,
+     0.4,
+     0.15
+    ],
+    "y_wide": 0.45,
+    "y_sigma": 0.1,
+    "x_long": 0.02,
+    "x_short": 0.22
+   },
+   "wall_s": 245.8
+  },
+  "c1.5_e0.3_d0": {
+   "n": 300,
+   "cap": 1.5,
+   "react": {
+    "all": 0.583,
+    "fair": 0.681,
+    "easy": [
+     1.0,
+     26
+    ],
+    "medium": [
+     1.0,
+     109
+    ],
+    "hard": [
+     0.328,
+     122
+    ],
+    "over_rule": [
+     0.0,
+     43
+    ]
+   },
+   "arm": {
+    "all": 0.603,
+    "fair": 0.704,
+    "easy": [
+     0.962,
+     26
+    ],
+    "medium": [
+     0.954,
+     109
+    ],
+    "hard": [
+     0.426,
+     122
+    ],
+    "over_rule": [
+     0.0,
+     43
+    ]
+   },
+   "base": {
+    "all": 0.667,
+    "fair": 0.778,
+    "easy": [
+     0.846,
+     26
+    ],
+    "medium": [
+     0.917,
+     109
+    ],
+    "hard": [
+     0.639,
+     122
+    ],
+    "over_rule": [
+     0.0,
+     43
+    ]
+   },
+   "classes": {
+    "hard": 122,
+    "medium": 109,
+    "easy": 26,
+    "over_rule": 43
+   },
+   "arm_vs_react": {
+    "gained": 18,
+    "lost_to_wrong_read": 12,
+    "lost_disguised": 0,
+    "lost_read_wrong_side": 11
+   },
+   "base_vs_react": {
+    "gained": 41,
+    "lost_to_wrong_read": 16,
+    "lost_disguised": 0,
+    "lost_read_wrong_side": 15
+   },
+   "honest": {
+    "react": 0.583,
+    "arm": 0.603,
+    "base": 0.667,
+    "n": 300
+   },
+   "read_side_correct_on_sided": 0.768,
+   "read_side_wrong_on_sided": 0.057,
+   "base_smooth_mean": {
+    "path_m": 0.067,
+    "peak_ms": 0.146,
+    "rms_jerk": 1.896,
+    "reversals": 0.0
+   },
+   "base_reversal_strokes": 0.0,
+   "base_travel_at_rest_m_p50_p90": [
+    0.062,
+    0.074
+   ],
+   "arm_glides_mean": 0.87,
+   "arm_reversal_strokes": 0.0,
+   "opponent": {
+    "dir_start": 0.6,
+    "dir_full": 0.35,
+    "dir_sigma": 0.45,
+    "depth_start": 0.6,
+    "depth_full": 0.38,
+    "depth_sigma": 0.55,
+    "speed_start": 0.8,
+    "speed_full": 0.44999999999999996,
+    "speed_sigma": 0.4,
+    "p_disguise": 0.0,
+    "disguise_switch": 0.06,
+    "p_dir": [
+     0.35,
+     0.3,
+     0.35
+    ],
+    "p_long": 0.5,
+    "p_speed": [
+     0.45,
+     0.4,
+     0.15
+    ],
+    "y_wide": 0.45,
+    "y_sigma": 0.1,
+    "x_long": 0.02,
+    "x_short": 0.22
+   },
+   "wall_s": 222.5
+  },
+  "c1.5_e0.3_d0.4": {
+   "n": 300,
+   "cap": 1.5,
+   "react": {
+    "all": 0.59,
+    "fair": 0.681,
+    "easy": [
+     1.0,
+     33
+    ],
+    "medium": [
+     1.0,
+     114
+    ],
+    "hard": [
+     0.265,
+     113
+    ],
+    "outplayed": [
+     0.0,
+     2
+    ],
+    "over_rule": [
+     0.0,
+     38
+    ]
+   },
+   "arm": {
+    "all": 0.63,
+    "fair": 0.727,
+    "easy": [
+     1.0,
+     33
+    ],
+    "medium": [
+     0.947,
+     114
+    ],
+    "hard": [
+     0.425,
+     113
+    ],
+    "outplayed": [
+     0.0,
+     2
+    ],
+    "over_rule": [
+     0.0,
+     38
+    ]
+   },
+   "base": {
+    "all": 0.643,
+    "fair": 0.742,
+    "easy": [
+     1.0,
+     33
+    ],
+    "medium": [
+     0.921,
+     114
+    ],
+    "hard": [
+     0.487,
+     113
+    ],
+    "outplayed": [
+     0.0,
+     2
+    ],
+    "over_rule": [
+     0.0,
+     38
+    ]
+   },
+   "classes": {
+    "hard": 113,
+    "over_rule": 38,
+    "medium": 114,
+    "easy": 33,
+    "outplayed": 2
+   },
+   "arm_vs_react": {
+    "gained": 23,
+    "lost_to_wrong_read": 11,
+    "lost_disguised": 8,
+    "lost_read_wrong_side": 10
+   },
+   "base_vs_react": {
+    "gained": 30,
+    "lost_to_wrong_read": 14,
+    "lost_disguised": 11,
+    "lost_read_wrong_side": 14
+   },
+   "disguised": {
+    "react": 0.661,
+    "arm": 0.598,
+    "base": 0.571,
+    "n": 112
+   },
+   "honest": {
+    "react": 0.548,
+    "arm": 0.649,
+    "base": 0.686,
+    "n": 188
+   },
+   "read_side_correct_on_sided": 0.557,
+   "read_side_wrong_on_sided": 0.184,
+   "base_smooth_mean": {
+    "path_m": 0.044,
+    "peak_ms": 0.112,
+    "rms_jerk": 1.877,
+    "reversals": 0.0
+   },
+   "base_reversal_strokes": 0.0,
+   "base_travel_at_rest_m_p50_p90": [
+    0.036,
+    0.066
+   ],
+   "arm_glides_mean": 0.913,
+   "arm_reversal_strokes": 0.0,
+   "opponent": {
+    "dir_start": 0.6,
+    "dir_full": 0.35,
+    "dir_sigma": 0.45,
+    "depth_start": 0.6,
+    "depth_full": 0.38,
+    "depth_sigma": 0.55,
+    "speed_start": 0.8,
+    "speed_full": 0.44999999999999996,
+    "speed_sigma": 0.4,
+    "p_disguise": 0.4,
+    "disguise_switch": 0.06,
+    "p_dir": [
+     0.35,
+     0.3,
+     0.35
+    ],
+    "p_long": 0.5,
+    "p_speed": [
+     0.45,
+     0.4,
+     0.15
+    ],
+    "y_wide": 0.45,
+    "y_sigma": 0.1,
+    "x_long": 0.02,
+    "x_short": 0.22
+   },
+   "wall_s": 229.3
+  }
+ },
+ "twin": {
+  "late_a0": {
+   "return_rate": 0.183,
+   "by_class": {
+    "easy": {
+     "n": 26,
+     "returned": 13,
+     "rate": 0.5,
+     "touched": 0.538
+    },
+    "medium": {
+     "n": 106,
+     "returned": 34,
+     "rate": 0.321,
+     "touched": 0.387
+    },
+    "hard": {
+     "n": 116,
+     "returned": 1,
+     "rate": 0.009,
+     "touched": 0.034
+    },
+    "outplayed": {
+     "n": 1,
+     "returned": 0,
+     "rate": 0.0,
+     "touched": 0.0
+    },
+    "over_rule": {
+     "n": 51,
+     "returned": 7,
+     "rate": 0.137,
+     "touched": 0.157
+    },
+    "all": {
+     "n": 300,
+     "returned": 55,
+     "rate": 0.183
+    },
+    "fair": {
+     "n": 248,
+     "returned": 48,
+     "rate": 0.194,
+     "excluded_outplayed": 1,
+     "excluded_over_rule": 51
+    }
+   },
+   "per_seed": {
+    "2": 0.067,
+    "7": 0.2,
+    "11": 0.167,
+    "13": 0.2,
+    "17": 0.267,
+    "19": 0.167,
+    "23": 0.033,
+    "29": 0.267,
+    "31": 0.133,
+    "37": 0.333
+   },
+   "per_seed_fair": {
+    "2": 0.1,
+    "7": 0.25,
+    "11": 0.136,
+    "13": 0.25,
+    "17": 0.269,
+    "19": 0.125,
+    "23": 0.034,
+    "29": 0.267,
+    "31": 0.125,
+    "37": 0.36
+   },
+   "anticipate": null,
+   "aborts": {
+    "too_close_to_table": 5
+   },
+   "faults": [],
+   "min_table_clear_m": 0.167,
+   "why_not_returned": {
+    "cap_bound": 99,
+    "no_swing": 82,
+    "missed": 29,
+    "out_of_reach": 16,
+    "net_or_wide": 12,
+    "too_fast": 5,
+    "aborted": 2
+   }
+  },
+  "late_a1": {
+   "return_rate": 0.15,
+   "by_class": {
+    "easy": {
+     "n": 26,
+     "returned": 15,
+     "rate": 0.577,
+     "touched": 0.654
+    },
+    "medium": {
+     "n": 106,
+     "returned": 25,
+     "rate": 0.236,
+     "touched": 0.321
+    },
+    "hard": {
+     "n": 116,
+     "returned": 0,
+     "rate": 0.0,
+     "touched": 0.017
+    },
+    "outplayed": {
+     "n": 1,
+     "returned": 0,
+     "rate": 0.0,
+     "touched": 0.0
+    },
+    "over_rule": {
+     "n": 51,
+     "returned": 5,
+     "rate": 0.098,
+     "touched": 0.176
+    },
+    "all": {
+     "n": 300,
+     "returned": 45,
+     "rate": 0.15
+    },
+    "fair": {
+     "n": 248,
+     "returned": 40,
+     "rate": 0.161,
+     "excluded_outplayed": 1,
+     "excluded_over_rule": 51
+    }
+   },
+   "per_seed": {
+    "2": 0.067,
+    "7": 0.2,
+    "11": 0.133,
+    "13": 0.133,
+    "17": 0.133,
+    "19": 0.0,
+    "23": 0.067,
+    "29": 0.233,
+    "31": 0.133,
+    "37": 0.4
+   },
+   "per_seed_fair": {
+    "2": 0.1,
+    "7": 0.208,
+    "11": 0.136,
+    "13": 0.167,
+    "17": 0.115,
+    "19": 0.0,
+    "23": 0.069,
+    "29": 0.233,
+    "31": 0.167,
+    "37": 0.4
+   },
+   "anticipate": {
+    "no drift (no time / no pose / gate)": 234,
+    "arm target": 128
+   },
+   "aborts": {
+    "too_close_to_table": 2
+   },
+   "faults": [],
+   "min_table_clear_m": 0.167,
+   "why_not_returned": {
+    "no_swing": 101,
+    "cap_bound": 95,
+    "missed": 19,
+    "out_of_reach": 17,
+    "net_or_wide": 15,
+    "too_fast": 7,
+    "aborted": 1
+   }
+  },
+  "early_a0": {
+   "return_rate": 0.183,
+   "by_class": {
+    "easy": {
+     "n": 26,
+     "returned": 13,
+     "rate": 0.5,
+     "touched": 0.538
+    },
+    "medium": {
+     "n": 106,
+     "returned": 34,
+     "rate": 0.321,
+     "touched": 0.387
+    },
+    "hard": {
+     "n": 116,
+     "returned": 1,
+     "rate": 0.009,
+     "touched": 0.034
+    },
+    "outplayed": {
+     "n": 1,
+     "returned": 0,
+     "rate": 0.0,
+     "touched": 0.0
+    },
+    "over_rule": {
+     "n": 51,
+     "returned": 7,
+     "rate": 0.137,
+     "touched": 0.157
+    },
+    "all": {
+     "n": 300,
+     "returned": 55,
+     "rate": 0.183
+    },
+    "fair": {
+     "n": 248,
+     "returned": 48,
+     "rate": 0.194,
+     "excluded_outplayed": 1,
+     "excluded_over_rule": 51
+    }
+   },
+   "per_seed": {
+    "2": 0.067,
+    "7": 0.2,
+    "11": 0.167,
+    "13": 0.2,
+    "17": 0.267,
+    "19": 0.167,
+    "23": 0.033,
+    "29": 0.267,
+    "31": 0.133,
+    "37": 0.333
+   },
+   "per_seed_fair": {
+    "2": 0.1,
+    "7": 0.25,
+    "11": 0.136,
+    "13": 0.25,
+    "17": 0.269,
+    "19": 0.125,
+    "23": 0.034,
+    "29": 0.267,
+    "31": 0.125,
+    "37": 0.36
+   },
+   "anticipate": null,
+   "aborts": {
+    "too_close_to_table": 5
+   },
+   "faults": [],
+   "min_table_clear_m": 0.167,
+   "why_not_returned": {
+    "cap_bound": 99,
+    "no_swing": 82,
+    "missed": 29,
+    "out_of_reach": 16,
+    "net_or_wide": 12,
+    "too_fast": 5,
+    "aborted": 2
+   }
+  },
+  "early_a1": {
+   "return_rate": 0.19,
+   "by_class": {
+    "easy": {
+     "n": 26,
+     "returned": 11,
+     "rate": 0.423,
+     "touched": 0.577
+    },
+    "medium": {
+     "n": 106,
+     "returned": 34,
+     "rate": 0.321,
+     "touched": 0.377
+    },
+    "hard": {
+     "n": 116,
+     "returned": 4,
+     "rate": 0.034,
+     "touched": 0.034
+    },
+    "outplayed": {
+     "n": 1,
+     "returned": 0,
+     "rate": 0.0,
+     "touched": 0.0
+    },
+    "over_rule": {
+     "n": 51,
+     "returned": 8,
+     "rate": 0.157,
+     "touched": 0.235
+    },
+    "all": {
+     "n": 300,
+     "returned": 57,
+     "rate": 0.19
+    },
+    "fair": {
+     "n": 248,
+     "returned": 49,
+     "rate": 0.198,
+     "excluded_outplayed": 1,
+     "excluded_over_rule": 51
+    }
+   },
+   "per_seed": {
+    "2": 0.267,
+    "7": 0.233,
+    "11": 0.133,
+    "13": 0.067,
+    "17": 0.133,
+    "19": 0.1,
+    "23": 0.133,
+    "29": 0.3,
+    "31": 0.133,
+    "37": 0.4
+   },
+   "per_seed_fair": {
+    "2": 0.3,
+    "7": 0.25,
+    "11": 0.091,
+    "13": 0.083,
+    "17": 0.115,
+    "19": 0.083,
+    "23": 0.138,
+    "29": 0.3,
+    "31": 0.167,
+    "37": 0.44
+   },
+   "anticipate": {
+    "arm target": 237,
+    "no drift (no time / no pose / gate)": 234
+   },
+   "aborts": {
+    "too_close_to_table": 11
+   },
+   "faults": [],
+   "min_table_clear_m": 0.154,
+   "why_not_returned": {
+    "cap_bound": 96,
+    "no_swing": 80,
+    "missed": 30,
+    "out_of_reach": 17,
+    "net_or_wide": 12,
+    "too_fast": 4,
+    "aborted": 4
+   }
+  }
+ }
+}

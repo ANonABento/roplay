@@ -38,7 +38,7 @@ def cell(path: Path) -> dict:
             "rally3": sum(r["returns"] >= 3 for r in rallies) / max(len(rallies), 1),
             "longest": s.get("longest_rally", 0), "faults": len(s.get("faults") or []),
             "aborts": sum((s.get("aborts") or {}).values()), "lost": lost,
-            "why": s.get("why_not_returned") or {}, "per_seed": per_seed}
+            "why": s.get("why_not_returned") or {}, "per_seed": per_seed, "by_class": s.get("by_class")}
 
 
 def paired(cur: dict, base: dict):
@@ -106,6 +106,10 @@ def main() -> None:
     rates = [c["rate"] for c in cur.values()]
     if rates:
         print(f"\nMean clean returns: {100 * sum(rates) / len(rates):.1f} % over {len(rates)} cells")
+    classed = {k: c for k, c in cur.items() if c.get("by_class")}
+    if classed:  # 12-18 (pp-anticipate): returns by difficulty class (roplay.rally.shot_class; the old rate stays above)
+        print("\nReturns by difficulty class (fair = without outplayed / over_rule balls):\n")
+        print(class_table(classed, base))
     if deltas:
         mean_d = sum(deltas) / len(deltas)
         if a.gate == "cell":
@@ -127,6 +131,26 @@ def main() -> None:
               f"{(pm / pse if pse else 0.0):+.1f} SE) -> merge rule (paired, 2 SE): "
               f"{'PASS' if ok else 'FAIL (' + '; '.join(why) + ')'}"
               + (f" [only {len(pc)} of the base's {len(base)} cells]" if len(pc) < len(base) else ""))
+
+
+def class_table(classed: dict, base: dict) -> str:
+    cols = ["easy", "medium", "hard", "outplayed", "over_rule", "fair", "all"]  # = roplay.rally.shot_class.CLASSES
+    lines = ["| shots | cap | " + " | ".join(cols) + " |", "|---|---|" + "---|" * len(cols)]
+    for k in sorted(classed, key=lambda k: (k[0], float(k[1]))):
+        bc = classed[k]["by_class"]
+        cells = []
+        for c in cols:
+            s = bc.get(c)
+            if not s:
+                cells.append("-")
+                continue
+            txt = f"{100 * s['rate']:.0f} % ({s['n']})"
+            bb = (base.get(k) or {}).get("by_class") or {}
+            if c in bb and bb[c]["n"]:
+                txt += f" {100 * (s['rate'] - bb[c]['rate']):+.0f}"
+            cells.append(txt)
+        lines.append(f"| {k[0]} | {k[1]} | " + " | ".join(cells) + " |")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":
