@@ -31,6 +31,9 @@ FAST: Dict[str, float] = {
     # the in-swing lag rule only within 6 cm of the clearance limit (rally_play.WATCH_LAG_NEAR_M): all 16 in-swing stops
     # of the sweep were this rule 19.7-47 cm over the table; the floor rule is unchanged
     "watch_near": 0.06,
+    # re-plans / re-aims branch at the command's path time (rally_play.UPDATE_AT_CMD): commanded acceleration p99 at
+    # cap 2.0 / acc 22 77 -> 36 rad/s^2 (the vendor servo bound 21-24), returns 21.8 -> 20.1 % (10 seeds, within noise)
+    "cmdtime": 1.0,
 }
 
 # what each key sets (module, attribute); "cfg." = the rally's RallyConfig field (the gate shares it)
