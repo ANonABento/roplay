@@ -985,3 +985,289 @@ Setup: a low box (6-10 cm tall, a shoebox lid on a book will do). Stand 2 m ahea
 
 Send `summary.json`. Its `gaze.seen_sweep` holds `{checks, held, blind, looks}`, `gaze.sweep_looks` the glances, and
 the tick log `held` counts `sweep` / `sweep blind`.
+
+## 11. nav-goto3: the vendor's padding off, in sim, and a hybrid go_to (12-18 / 12-20)
+
+Branch `nav-goto3` (from g2-runtime 116afdba). Not merged, not pushed. The user approved turning the vendor's
+collision padding off ("theirs seems really high and we need that accuracy; run our own tests for that in sim").
+Every bench run here was on the Mac (1 worker per run, at most 2 at once). The Spark was unreachable on 12-18 and was
+used on 12-20 only for the twin scorecards.
+
+**Short answer.**
+- **Padding.** One vendor number sets all of it: `link_to_inflation_radius.base_link` (0.16 m). Lowering it to 0.04 m
+  (variant c) made go_to *worse* in the bench: 4-8 contacts per 48 gotos, against 0-2 today. Most were the vendor's own
+  turns on the spot (normal_navi at ±1.0 rad/s), which now plan and stop closer to furniture.
+- **Our velocity loops in the plain mode** (variant b: no smart check, our layer only, `ROPLAY_NAV_PLAIN=1`) were as
+  safe as today: 0-1 contacts, 0 low-box run-overs in go_to, and 1 run-over in 33 follow runs (at margin 0.05).
+  Success was the same within noise.
+- **Doors** open only at our margin 0.05, and only 1 of 5 straight drive_paths got through in b or c. Without the
+  squeeze's squaring up, the 0-20° approach holds at the jamb.
+- **Hybrid go_to (GOTO3).** Success equals today's (0.333 / 0.354 / 0.271 for a / b / c, against 0.333), with more
+  contacts (6 / 6 / 9, against 1). **It fails the gate and stays behind `ROPLAY_NAV_GOTO3=1` (off). Not recommended.**
+- **Speed:** normal_navi at 0.7 m/s had one contact in each of two runs. At 0.5 m/s, with our watch's band kept at
+  0.7, it had none, at the same success. **Recommend 0.5 for go_to** (11.5); the user decides.
+
+### 11.1 What the padding is, and how the bench models it
+
+From the read-only vendor params (nav_doorway §2), the sphere model's base inflation `i` feeds every vendor check:
+
+| what | today (i = 0.16) | as a function of i | where in our code |
+|---|---|---|---|
+| the smart mode's side envelope past our footprint | 0.15 m | 0.15 − (0.16 − i) | `smooth.VENDOR_SIDE`, `fake_vendor.smart_side` |
+| the smart mode's hold ahead | 0.40 m (measured) | 0.40 − (0.16 − i) (GUESS: the front sphere's reach) | `smooth.VENDOR_HOLD` / `HOLD_GAP` (+5 cm), `goto2.ENV_HOLD` |
+| normal_navi's goal margin | 0.62 m | 0.46 + i | `arrive.VENDOR_GOAL_CLEAR`, `STANDOFF_CLEAR` (+7 cm) |
+| normal_navi's path margin (the fake's circle) | 0.62 m | 0.62 − (0.16 − i) | `fake_vendor.plan_clear` |
+| normal_navi's side need in a door | 0.498 m a side | 0.318 + i + 0.02 | `fake_vendor.door_side` (new: no 0.75-0.90 m door passes at 0.16; at 0.04 doors from 0.76 m do) |
+| normal_navi's own stop ahead | 0.25 m (GUESS) | 0.25 − (0.16 − i) | `fake_vendor.navi_stop` |
+
+The costmaps' `inflation_layer` (0.85 m, cost scaling 10) only shapes costs (MPPI slow-down, navfn's middle-seeking).
+It is no hard limit and is not modelled.
+
+Code:
+- `roplay/runtime/navigation/vendor_pad.py` holds all of the table above.
+- `ROPLAY_VENDOR_BASE_INFLATION` (unset = 0.16 = today, bit for bit; test_nav_goto3) makes arrive, smooth and goto2
+  follow a changed robot_node.yaml.
+- `ROPLAY_NAV_PLAIN=1` is variant b. drive_path, go_around, back_off and follow request mode 0. Our watch then looks
+  at the whole body height (`ObstacleWatch.band` = `smooth.BODY_BAND` 0.05-1.8 m), because the vendor's 3-D check is
+  off. The squeeze and goto2's envelope cap are off, and our hold gap is `smooth.PLAIN_HOLD_GAP` 0.15 m.
+- Bench: `Knobs.vendor_infl`, `Knobs.plain`, `Knobs.navi_vx`.
+- `scripts/nav_simbench.py --grid --pads a,b,c --margins 0.15,0.10,0.05` adds new per-row metrics:
+  - `false_hold`: a `blocked` end with ≥ 0.30 m of truly free floor straight ahead;
+  - `free_ahead`;
+  - `vendor_spin_s`: the seconds normal_navi turned on the spot, unchecked by us.
+
+  `--env K=V` and `--no-real` were added too.
+- Bench fix: `Rig.put` now waits 1.5 s, not 1.0. At 1.0 s, a drive starting at once read the teleport as 2.3 m/s and
+  stopped for "overspeed".
+
+Our margin m sets `watch.SIDE_MARGIN`, `watch.STOP_MARGIN`, `real_nav.STOP_MARGIN`, the squeeze's margins and the
+plain hold gap. In the smart mode the hold gap stays at least the vendor's hold + 5 cm (below it we would push into the
+vendor's dither).
+
+### 11.2 Padding variants × our margin (8 + 8 generated rooms; `results/nav_simbench/goto3_grid.json`)
+
+a = today. b = our velocity loops in the plain mode. c = vendor inflation 0.16 → 0.04. Today's default margin is 0.05
+side / stop with HOLD_GAP 0.45 (smart).
+
+Columns:
+- contacts = contact events (follow: robot-caused);
+- min gap = the least footprint-to-anything over the driven rows (10th percentile in brackets);
+- false holds = blocked ends with ≥ 0.30 m truly free ahead.
+
+Noise: goto ±0.05, follow ±0.1 (one room = 0.09).
+
+| task | pad | margin | success | contacts | low-box run-overs | min gap (p10), m | false holds | mean t, s |
+|---|---|---|---|---|---|---|---|---|
+| goto (48) | a | 0.15 | 0.250 | 0 | 0 | 0.020 (0.063) | 11 | 14.0 |
+| | a | 0.10 | 0.271 | 2 | 1 | −0.054 (0.044) | 6 | 14.7 |
+| | a | 0.05 | 0.292 | 1 | 0 | −0.054 (0.052) | 8 | 15.2 |
+| | b | 0.15 | 0.250 | 0 | 0 | 0.015 (0.064) | 14 | 14.3 |
+| | b | 0.10 | 0.250 | 0 | 0 | 0.002 (0.049) | 11 | 14.6 |
+| | b | 0.05 | 0.312 | 1 | 0 | −0.004 (0.040) | 7 | 15.7 |
+| | c | 0.15 | 0.188 | **8** | 1 | −0.080 (−0.010) | 16 | 12.9 |
+| | c | 0.10 | 0.208 | **4** | 1 | −0.047 (−0.001) | 11 | 12.9 |
+| | c | 0.05 | 0.250 | **4** | 1 | −0.112 (0.001) | 9 | 14.0 |
+| doorway (5) | a | any | 0.0 | 0 | 0 | 0.164 | 5 | 11-12 |
+| | a, tight (squeeze) | 0.15 / 0.10 / 0.05 | 0.0 / 0.0 / 0.2 | 0 | 0 | 0.075-0.078 | 5 / 5 / 4 | 23-32 |
+| | b | 0.15 / 0.10 / 0.05 | 0.0 / 0.0 / **0.2** | 0 | 0 | 0.164 / 0.108 / 0.063 | 4 | 9-10 |
+| | c | 0.15 / 0.10 / 0.05 | 0.0 / 0.0 / **0.2** | 0 | 0 | 0.164 / 0.154 / 0.093 | 5 / 5 / 4 | 9-10 |
+| follow (11) | a | 0.15 / 0.10 / 0.05 | 0.364 / 0.545 / 0.636 | 0 | 0 | 0.065 / 0.100 / 0.073 | – | 30-32 |
+| | b | 0.15 / 0.10 / 0.05 | 0.455 / 0.455 / 0.545 | 0 / 0 / **1** | 0 / 0 / **1** | 0.042 / 0.036 / −0.046 | – | 29-32 |
+| | c | 0.15 / 0.10 / 0.05 | 0.455 / 0.455 / 0.545 | 0 | 0 | 0.103 / 0.064 / 0.047 | – | 28-32 |
+
+Reading it:
+
+**c (vendor inflation lowered) is the one that hurts.**
+- Its goto contacts are the vendor's own motions: mostly normal_navi turning on the spot at ±1.0 rad/s (its start, a
+  replan, its goal), and two of its 0.36-0.44 m/s drives brushing a corner.
+- The cause is that its paths and goals sit 12 cm nearer furniture, and nothing of ours checks those turns. On
+  procthor 6 the same corner is met at every margin.
+
+**b (plain mode, our layer only) is as safe as today.**
+- goto: 0-1 contact (one vendor spin at b/0.05, procthor 13), 0 run-overs.
+- doorway: 0 contacts, closest 0.063 m at margin 0.05.
+- follow at 0.05: 1 low-box run-over, a front corner at w 0.5 (procthor 1).
+
+**Our margin.** 0.05 passes most and stays safest overall, and 0.15 holds most (false holds 11-16 in goto). The
+§5 sweep said the same at ≤ 0.3 m/s.
+
+**Doors don't open by the padding alone.**
+- b / c at 0.05: 1 of 5.
+- The other four are false holds at the jamb. Our side margin plus the 0-20° approach leaves no straight passage, and
+  only the squeeze squares up and centres (a, tight: same 1 of 5 at 0.05).
+- Opening doors needs the squeeze's line-up in the plain mode too. Not built here.
+
+**Recommendation for padding:**
+- In sim, (b) is the safe way to take the vendor's padding out of *our* drives;
+- (c), lowering the vendor's own number, is not, as long as normal_navi turns on the spot unchecked.
+
+### 11.3 The hybrid go_to (ROPLAY_NAV_GOTO3=1, off)
+
+`roplay/runtime/navigation/goto3.py` + `real_nav._goto3_leg`:
+1. **Way in.** Over the place's spot and shifts of ±0.35 / ±0.70 m along a seen table's face, it picks a handover
+   1.0-1.8 m back (±0.35 / 0.7 rad fans). The handover must keep `STANDOFF_CLEAR` from the LiDAR, floor-watch and
+   place-box points, and its straight line to the lead-in must keep 0.43 m (+ the smart envelope in the smart mode)
+   from them. If none qualifies, or the place is within 2 m, it falls back to today's drive.
+2. **Our pre-turn.** It turns to the first heading of our own route (the replanning core's planner on what the sensors
+   see now) by drive_path on the spot, with the turn guard and seen_sweep on it. A held pre-turn means no vendor leg.
+3. **normal_navi to the handover**, facing the way in. It slows to its own goal, with no cancel roll. While it drives,
+   the footprint marks seen_sweep's driven cells, so the next loop gets no free start circle.
+4. **Our straight leg** (drive_path) to the lead-in (smart mode) or to the stand-off (plain). If the place's own face
+   holds it (goto2.held_by_the_place), the final approach goes on from there.
+5. normal_navi refused, blocked or no path: our planner (go_around) from where it stopped.
+
+Before → after, goto, 8 + 8 rooms + robot 1's real room (3 seeds). before = the branch with the flag off
+(`goto3_base.json`).
+
+| run | success (48) | real room | contacts / run-overs | false holds | vendor spin s / goto | mean t, s | statuses |
+|---|---|---|---|---|---|---|---|
+| before (flag off) | 0.333 | 8/9 | 1 / 1 | 3 | 2.85 | 16.3 | done 24, blocked 22, unseen 9, failed 1, unresolved 1 |
+| GOTO3 v1, pad a (a straight leg from anywhere) | 0.208 | 5/9 | 5 / 5 | 15 | 0.46 | 37.4 | failed 12 (legs through furniture) |
+| **GOTO3, pad a** | 0.333 | 8/9 | 6 / 6 | 7 | 2.41 | 31.7 | done 25, blocked 19, failed 3 |
+| **GOTO3, pad b** (plain) | 0.354 | 8/9 | 6 / 6 | 7 | 2.33 | 32.5 | done 27, blocked 19, failed 1 |
+| **GOTO3, pad c** (0.04) | 0.271 | 8/9 | 9 / 3 | 11 | 2.06 | 30.6 | done 22, blocked 24, failed 1 |
+
+What it shows:
+- **The way in is the problem, not the speed.**
+  - A clear straight corridor to the stand spot was found in only 15-19 of the 38 driven gotos. The 12-18 bench's low
+    boxes sit on the line from home to a station by construction.
+  - Where GOTO3 drove its legs, success was 8 / 15 (a) and 10 / 19 (b), about today's rate. The rest took today's
+    path.
+- **The pre-turn did its job** where it ran. The vendor's spin time fell from 2.85 s to 0.46 s a goto in v1. But
+  normal_navi still turns at its own replans and at its goal, and those turns carried most of the contacts (w ±1.0 at
+  v 0). The spin time is back to ~2.4 s once today's path is taken for half the gotos.
+- **Going round in the last metre is where contacts come from.**
+  - First version: our planner's ladder (mark, replan, back up) turned on the spot beside 21 cm boxes the base LiDARs
+    barely see that close (robot 12-15: a 21 cm box gave 7 points at 0.75 m) and no head pose sees beside the base.
+  - The seen-sweep start circle (§10, a GUESS) let those turns go. This is §10.7's open point.
+  - The final version only goes round when the vendor's leg failed. Run-overs fell, but not to today's 1.
+- **Gate: not passed.** Success is up 0.00 / +0.02 / −0.06 (noise ±0.05), and contacts went up. It stays behind the
+  flag, off, and is not recommended for the robot.
+
+**explore_go** (9 rooms with the station in another room; `goto3_explore_base.json`, `goto3_explore_b.json`):
+
+| run | success | explore found the station | go_to after it | contacts | mean t, s |
+|---|---|---|---|---|---|
+| flag off (today) | 0 / 9 | 5 / 9 (18-67 s) | blocked 5 (low boxes 0.45-0.67 m ahead, the vendor's wait) | 0 | 123 |
+| GOTO3 + plain (b) | 0 / 9 | **2 / 9** | blocked 2 | 0 | 258 |
+
+In the plain mode the explorer ended "no frontier left" in 5 rooms without seeing the station. The whole-body band
+(0.05-1.8 m) puts table tops and shelf edges into its obstacle points too, which is likely why. So b is no help to
+exploration as it stands. Neither variant opens the doors to other rooms (11.2): that is the plain-mode line-up's job.
+
+### 11.4 What would move go_to (not built; for the owner of the next round)
+
+1. **Check the vendor's turns, or take them away.** Every contact in c and most in a / b are normal_navi turning on
+   the spot. Two ways:
+   - goals whose final yaw equals the arrival heading (no goal turn), with our own turn after, checked;
+   - asking AgiBot whether the `spin_to_*` behaviour-tree steps (`common/spin_to_goal*.yaml`) can be turned off.
+2. **The squeeze's line-up in the plain mode** for doors (11.2): square up and centre, then pass at our 0.05 margin.
+3. **Low boxes beside the base** need evidence before any turn there. The start-circle GUESS is the hole the GOTO3
+   run-overs went through.
+
+### 11.5 Speed: normal_navi's 0.7 m/s
+
+The bench brakes every stop, a cancelled normal_navi included, at the measured-unknown 0.5 m/s² after 0.15 s
+(Knobs defaults, cancel_brake = brake). Our cancel now comes earlier (§8: the latency band). go_to (flag off), the same
+19 rooms:
+
+| normal_navi top speed (our watch assumes) | success (48) | real room | contacts / run-overs | what was touched | false holds | mean t, s |
+|---|---|---|---|---|---|---|
+| 0.7 (0.7), run 1 (`goto3_base.json`) | 0.333 | 8/9 | 1 / 1 | a low box, v 0.36 m/s after our cancel (procthor 4) | 3 | 16.3 |
+| 0.7 (0.7), run 2 (`goto3_speed07b.json`) | 0.271 | 8/9 | 1 / 0 | a shelf corner at a vendor spin, v 0 (procthor 6) | 9 | 15.2 |
+| **0.5 (0.7)** (`goto3_speed05.json`) | 0.312 | 8/9 | **0 / 0** | – | 19 | 16.3 |
+| 0.5 (0.5) (`goto3_speed05_watch05.json`) | 0.312 | 8/9 | **5 / 5** | low boxes driven over at 0.19-0.50 m/s: no cancel at all | 6 | 18.5 |
+
+**Recommendation: go_to at 0.5 m/s, and keep our watch's band at the 0.7 assumption.**
+- At 0.7, each of two runs had one contact. The rule "0.7 only with zero contacts" is not met.
+- At 0.5 with the watch kept at 0.7: 0 contacts, success the same within noise, about the same time.
+- What it costs: more false holds (19), because the band at 0.7 is longer than a 0.5 m/s drive needs.
+- **Don't** shrink our band to the slower speed (`ROPLAY_NAV_NAVI_VX=0.5`). With the shorter band the floor watch's
+  late low-box confirmations (0.5-0.7 m ahead) fell inside it, and 5 boxes were driven over.
+
+The robot change, if the user agrees (speed caps are the user's call; nothing changed):
+- `common/mppi_controller_omni.yaml` `vx_max: 0.7 → 0.5`, in the same params directory as 11.6, with the same
+  backup, restart and restore steps;
+- leave `ROPLAY_NAV_NAVI_VX` unset.
+
+`ROPLAY_NAV_NAVI_VX` (new, unset = 0.7) is the vendor top speed our watch assumes. It is never above 0.7, and per the
+row above it should stay at 0.7.
+
+### 11.6 The robot change for the morning (with the user present; nothing was done on the robot)
+
+**First: variant b, our code only (the bench's pick).**
+- Set `ROPLAY_NAV_PLAIN=1` in the nav lane's environment on the Thor (roplay_src, the update recipe).
+- No vendor file changes, and no restart beyond our own process.
+- Undo: unset it.
+- Test, supervised, e-stop in hand, arms in the carry pose:
+  - drive_path past a box 0.15 m beside the way: it should pass, where the smart mode held;
+  - drive_path at a box ahead: it should stop ~0.15 m short (`PLAIN_HOLD_GAP`), not 0.45;
+  - someone steps in at 1 m: it should stop. Our watch is the only stop now;
+  - a table top over the way: it should hold (the body band 0.05-1.8 m).
+
+**Only if the user wants the vendor's own padding lower anyway (variant c; the bench says no while normal_navi turns
+unchecked).**
+- File, on the Thor: `~/app/bin/navigation/share/bringup/params/g02/robot_node.yaml`. Robot 1 runs config `g02`;
+  `bin/g02/robot.yaml` overrides only the urdf / end model / whole-body provider, not the inflation.
+- Key: `sphere_decomposition.link_to_inflation_radius.base_link`, **0.16 → 0.04**. It is the only `base_link: 0.16`
+  line. `link_to_max_radius.base_link: 0.4` and `deduction_link_to_inflation_radius.base_link: 0.0` are left alone.
+
+1. Back up:
+
+       cd ~/app/bin/navigation/share/bringup/params/g02
+       cp -p robot_node.yaml robot_node.yaml.bak_1220 && sha256sum robot_node.yaml robot_node.yaml.bak_1220
+
+2. Change exactly that line, and check it:
+
+       sed -i 's/^    base_link: 0.16$/    base_link: 0.04/' robot_node.yaml
+       diff robot_node.yaml.bak_1220 robot_node.yaml
+
+   The diff must show exactly one line, 0.16 → 0.04.
+3. Restart: the nav params are read when the navigation stack starts, so **a restart is needed**. We have never
+   restarted `quark_navigation` alone (agibot_self_answers_1208 §A3: no known launcher command), so the verified way
+   is a full robot power cycle. Wait for localisation (`loc_state` 0, confidence ≥ 50) before any drive.
+4. Our side: `export ROPLAY_VENDOR_BASE_INFLATION=0.04`. arrive's stand-offs move to 0.57 m, the smart envelope to
+   0.03 m and the hold to ~0.28 m (GUESS).
+5. Check, supervised, at a box:
+   - drive_path (smart mode) at 0.2 m/s toward a box: the hold should come at ~0.28 m, not ~0.40. If it doesn't, the
+     hold isn't the sphere model and the env value is wrong: restore;
+   - normal_navi past a table corner, watching its turns on the spot;
+   - a goal 0.55 m from the table, which was "No valid path" before.
+6. Restore:
+
+       cp -p robot_node.yaml.bak_1220 robot_node.yaml
+
+   Then power-cycle and unset `ROPLAY_VENDOR_BASE_INFLATION`.
+
+This is lost on a vendor update. Tell AgiBot (nav_doorway §3 b).
+
+### 11.7 The gates
+
+| gate | result |
+|---|---|
+| go-to success clearly up (±0.05) | **no**: 0.333 → 0.333 / 0.354 / 0.271 (GOTO3 with a / b / c) |
+| contacts and low-box run-overs 0 | **no** with GOTO3 (6 / 6 / 9). The defaults are unchanged (1, as in §8) |
+| `nav_scorecard.py` twins (smooth, room1, replan), Spark, branch vs 116afdba | **PASS**, defaults (`results/nav_scorecard/g3_default.json` vs `g3_base.json`) and with `ROPLAY_NAV_GOTO3=1` (`g3_flag.json`, room1 rerun). Every metric is equal or within noise: steer_revs 1.054 → 1.018, closest_robot 1.199 → 1.209, room1 16/24, 8/8, 5/8 (flag: 6/8), replan 29/52, 0 contacts. The FAILs are the baseline's own (cmd/desire 0.895, give-way settle, room1 on map 4) |
+| `nav_scorecard.py` real | not run: the recordings aren't on the Spark and the Mac was busy. The follow loop's defaults are bit-identical (test_nav_goto3: `_vel_mode` smart, band None, hold gap 0.45) |
+| `floor_scorecard.py` sim compare vs `sim_lowbox.json` | **nothing worse**: identical numbers (`results/nav_floor/sim_goto3.json`; the floor watch is untouched) |
+| behind a flag | GOTO3 (`ROPLAY_NAV_GOTO3=1`), plain (`ROPLAY_NAV_PLAIN=1`), inflation (`ROPLAY_VENDOR_BASE_INFLATION`): all off / today by default |
+
+### 11.8 Files
+
+- New:
+  - `roplay/runtime/navigation/vendor_pad.py`;
+  - `roplay/runtime/navigation/goto3.py`;
+  - `tests/test_nav_goto3.py` (12 tests: today's numbers unchanged, apply / restore, plain mode and the body band, the
+    fake planner's doors by inflation, the handover, the first heading).
+- Changed:
+  - `real_nav.py`: `_vel_mode`, the plain band reset in `_end_remote`, `navi_vx`, `_goto3_leg` / `_route_heading` /
+    `_goto3_obstacles` / `_on_face`, and seen_sweep driven marks during normal_navi under GOTO3;
+  - `smooth.py` (`hold_gap()`, `PLAIN_HOLD_GAP`, the env), `watch.py` (`band`), `arrive.py` / `goto2.py` (the env);
+  - `fake_vendor.py`: padding attributes, doors, `navi_spin_s`;
+  - `simbench_world.py` (Knobs, `Rig.put` 1.5 s) and `scripts/nav_simbench.py`.
+- Not touched: safety.py, motion_gate.py, rehearsed.py, orchestrator/tools.py, sim/skills.py, follow.py,
+  follow_avoid.py, real_g2.py, table_live.py, brain.py, home.py, vendor files, speed caps.
+- Results in `results/nav_simbench/`:
+  - `goto3_grid.json` (the padding grid);
+  - `goto3_base.json`, `goto3_a_v1.json`, `goto3_a.json`, `goto3_b.json`, `goto3_c.json`;
+  - `goto3_speed05.json`, `goto3_speed07b.json`, `goto3_explore_*.json`.

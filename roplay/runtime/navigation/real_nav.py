@@ -55,7 +55,7 @@ from typing import Any, Callable, Deque, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.g2 import g2base
-from roplay.runtime.navigation import backing, drive_posture, goto2, smooth
+from roplay.runtime.navigation import backing, drive_posture, goto2, goto3, smooth, vendor_pad
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
 from roplay.runtime.navigation.follow import FOLLOWING, GIVING_WAY, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
@@ -529,6 +529,19 @@ class NavResult:
 
 def _off(pose: Pose, goal: Pose) -> Tuple[float, float]:
     return math.hypot(goal[0] - pose[0], goal[1] - pose[1]), abs(wrap(goal[2] - pose[2]))
+
+
+NAVI_VX_ENV = "ROPLAY_NAV_NAVI_VX"
+
+
+def navi_vx(env=None) -> float:
+    """nav-goto3: normal_navi's top speed as the vendor is configured (ROPLAY_NAV_NAVI_VX, m/s: set it when the
+    vendor's MPPI vx_max is changed; unset = VENDOR_VX 0.7): the speed our watch's stop band assumes while it drives."""
+    v = (os.environ if env is None else env).get(NAVI_VX_ENV, "").strip()
+    try:
+        return min(VENDOR_VX, max(0.05, float(v))) if v else VENDOR_VX
+    except ValueError:
+        return VENDOR_VX
 
 
 def supervised_env(env=None) -> bool:
@@ -1087,10 +1100,14 @@ class RealNavDriver:
                         return stop_now(f"lost localisation while driving: {why_lost}", "failed", t_seen, tid)
                 else:
                     lost_since = None
+                if self.seen_sweep is not None and goto3.goto3_on() and (fp := self._follow_pose()) is not None:
+                    # nav-goto3: the vendor's drive covers floor too (seen_sweep's driven cells): the drive that follows
+                    # starts with no free start circle (the vendor stopped there seconds ago, not a placed base)
+                    self.seen_sweep.mark_driven(self.clock(), fp)
                 if self.guard is not None and tick % WATCH_EVERY == 0 and seen_running:
                     # normal_navi may speed up to the vendor's top speed between two sweeps, and the measured speed
                     # lags (SPEED_WINDOW_S): the watch's stopping distance assumes that top speed while moving
-                    hit = self._watch(goal, VENDOR_VX if speed > WATCH_DIR_SPEED else speed)
+                    hit = self._watch(goal, navi_vx() if speed > WATCH_DIR_SPEED else speed)
                     if hit is not None:
                         stop_now(f"our LiDAR watch: something {hit:.2f} m ahead", "blocked", t_seen, tid)
                         if resends >= WATCH_RESENDS or not self._wait_clear(goal, cancel):
@@ -1292,7 +1309,7 @@ class RealNavDriver:
         r = None
         try:
             try:
-                self.v.chassis_control(SMART_MODE)
+                self.v.chassis_control(self._vel_mode())
                 self.mode = "smart"
             except Exception as e:  # noqa: BLE001 -- no velocity mode: goals re-sent instead (plan §5)
                 self._note(f"smart velocity mode refused ({e}): following by re-sent goals")
@@ -1365,9 +1382,21 @@ class RealNavDriver:
         t = ls() if callable(ls) else 0.0
         return t if math.isfinite(t) else 0.0
 
+    def _vel_mode(self) -> int:
+        """nav-goto3: the vendor mode our velocity loops run in: smart (2, its collision check on), or under
+        ROPLAY_NAV_PLAIN=1 plain (0, no vendor check) -- then our watch looks at the whole body's height
+        (smooth.BODY_BAND) until the loop ends (_end_remote), as the vendor's 3-D check did."""
+        if vendor_pad.plain_on():
+            if self.guard is not None:
+                self.guard.watch.band = smooth.BODY_BAND
+            return PLAIN_MODE
+        return SMART_MODE
+
     def _end_remote(self) -> None:
         """After velocity mode: end the vendor's remote-control task so the next navigation is accepted (GUESS: the
         mode runs as task type 3 until cancelled)."""
+        if self.guard is not None:
+            self.guard.watch.band = None  # (nav-goto3: the plain mode's whole-body band ends with the loop)
         try:
             tid, st, _ = self._task()
             if st not in g2base.TERMINAL:
@@ -1392,7 +1421,7 @@ class RealNavDriver:
         # nav-doorway in follow (nav-overnight): the squeeze through a narrow passage on the way to the person, behind
         # ROPLAY_NAV_TIGHT=1 (off -> exactly as before); the full-height check is the squeeze's own (_squeeze_points: the
         # LiDAR body band 0.05-1.8 m + the floor watch, the carry-pose width)
-        sq = smooth.Squeeze(smooth.tight_on() and sm and self.guard is not None)
+        sq = smooth.Squeeze(smooth.tight_on() and sm and self.guard is not None and not vendor_pad.plain_on())
         vy, stall_pending = 0.0, False
         self.ticks.clear()
         tick, self._turn_pts = 0, None
@@ -1684,7 +1713,7 @@ class RealNavDriver:
         r = None
         try:
             try:
-                self.v.chassis_control(SMART_MODE)
+                self.v.chassis_control(self._vel_mode())
             except Exception as e:  # noqa: BLE001
                 self._note(f"smart velocity mode refused ({e})")
                 return NavResult("refused", f"no velocity mode: {e}", self.poses.pose())
@@ -1724,7 +1753,7 @@ class RealNavDriver:
         self.poses.begin_drive()
         try:
             try:
-                self.v.chassis_control(SMART_MODE)
+                self.v.chassis_control(self._vel_mode())
             except Exception as e:  # noqa: BLE001
                 return NavResult("refused", f"no velocity mode: {e}", p0)
             self.mode = "smart"
@@ -1862,7 +1891,8 @@ class RealNavDriver:
         held_since: Optional[float] = None
         held_at: Pose = p or (0.0, 0.0, 0.0)
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
-        sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1) / goto2
+        sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm and not vendor_pad.plain_on())  # nav-doorway
+        #   (ROPLAY_NAV_TIGHT=1) / goto2; nav-goto3: none in the plain mode (no vendor envelope to squeeze past)
         vy = 0.0
         self.ticks.clear()
         tick = 0
@@ -2035,10 +2065,11 @@ class RealNavDriver:
         self.guard.reset()
         watch, tick, tb_now = Watch(), 0, False
         env_pts = None  # nav-goto2: the body band's obstacle points (the costmap's), for the smart mode's envelope cap
-        env_on = bool(getattr(step, "env_cap", False))
+        env_on = bool(getattr(step, "env_cap", False)) and not vendor_pad.plain_on()  # (nav-goto3: plain: no envelope)
         self._turn_pts = None
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
-        sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm)  # nav-doorway (ROPLAY_NAV_TIGHT=1) / goto2
+        sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm and not vendor_pad.plain_on())  # nav-doorway
+        #   (ROPLAY_NAV_TIGHT=1) / goto2; nav-goto3: none in the plain mode (no vendor envelope to squeeze past)
         if not handover:
             self.ticks.clear()
         try:
@@ -2264,7 +2295,7 @@ class RealNavDriver:
         r = None
         try:
             try:
-                self.v.chassis_control(SMART_MODE)
+                self.v.chassis_control(self._vel_mode())
             except Exception as e:  # noqa: BLE001
                 self._note(f"smart velocity mode refused ({e})")
                 return NavResult("refused", f"no velocity mode: {e}", self.poses.pose())
@@ -2371,7 +2402,11 @@ class RealNavDriver:
         g2 = goto2.goto2_mode()
         if g2 == "planned":  # nav-goto2: our planned drive ends at the lead-in (the smart mode can't reach the stand-off)
             target = goto2.lead_in(goal, place, target)
-        r = self._goto_leg(target, cancel)
+        if goto3.goto3_on():  # nav-goto3: the vendor drives the open middle, we drive the ends (goto3.py)
+            g2 = ""
+            r, target, goal = self._goto3_leg(goal, target, place, cancel)
+        else:
+            r = self._goto_leg(target, cancel)
         events += r.events
         q0 = self.poses.pose()
         if g2 == "1" and r.status == "blocked" and q0 is not None and goto2.held_by_the_place(q0, goal, place, r.blocker):
@@ -2470,6 +2505,178 @@ class RealNavDriver:
                    f"stopped {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off the place (bar "
                    f"{ar.ARRIVE_FINE_POS * 100:.0f} cm / {math.degrees(ar.ARRIVE_FINE_YAW):.0f} deg)")
         return self._arrive_end(res, events, t0)
+
+    def _goto3_obstacles(self, p: Pose, place=None) -> np.ndarray:
+        """nav-goto3: what a handover pose keeps clear of (map xy): the LiDARs (every height the base and arms could
+        touch), the floor watch's low points, the place's box."""
+        from roplay.runtime.navigation import arrive as ar
+
+        sets = [self._standoff_obstacles(p)]
+        fl = getattr(self.guard, "floor", None)
+        if fl is not None:
+            try:
+                low = fl.obstacles((1.0, 0.0), 0.0)
+                if low is not None and len(low):
+                    sets.append(ar.base_to_map(np.asarray(low, float).reshape(-1, 2)[:, :2], p))
+            except Exception:  # noqa: BLE001 -- no floor frame: the LiDAR's alone
+                pass
+        if place is not None and getattr(place, "anchor", None):
+            sets.append(ar.box_outline(place.table()))
+        return ar.obstacles_near(sets)
+
+    def _route_heading(self, p: Pose, to: Pose) -> Optional[float]:
+        """nav-goto3: the first heading of our own route from `p` to `to` (the replanning core's planner on the LiDARs'
+        and the floor watch's points now). None: no route (then the straight line's heading)."""
+        from roplay.runtime.navigation.replan import RoutePlanner, rdp
+
+        t0 = time.perf_counter()
+        try:
+            cm = self._costmap(p[:2], map_frame=True)
+            ev = threading.Event()
+            for k in range(goto3.ROUTE_SWEEPS):
+                if k:
+                    self._wait(ev, 0.1)
+                obst, free = self.guard.costmap_points()
+                cm.add_lidar(0.1 * k, p, obst, free)
+                fl = self.guard.last_floor
+                if self.guard.floor is not None and fl is not None and len(fl):
+                    from roplay.runtime.navigation.floor_watch import FLOOR_REACH, FLOOR_SIDE
+                    from roplay.runtime.navigation.watch import FOOTPRINT
+
+                    cm.add_floor(0.1 * k, p, np.asarray(fl, float).reshape(-1, 2), (FOOTPRINT[0], FLOOR_REACH, FLOOR_SIDE))
+            gxy = cm.fit(p[:2], to[:2])
+            pl = RoutePlanner(cm)
+            f = pl.field(cm.occupied(0.1 * goto3.ROUTE_SWEEPS), p, gxy)
+            cells = pl.cells_from(f, p) if f is not None else None
+            if not cells:
+                return None
+            return goto3.first_heading(rdp([tuple(p[:2])] + list(cells[1:])), p)
+        except Exception as e:  # noqa: BLE001 -- no route: the straight line's heading
+            self._note(f"goto3: no route for the pre-turn ({e})")
+            return None
+        finally:
+            self.budget.add("goto3_route_ms", (time.perf_counter() - t0) * 1e3)
+
+    def _goto3_leg(self, goal: Pose, target: Pose, place, cancel: threading.Event) -> Tuple[NavResult, Pose, Pose]:
+        """nav-goto3 (goto3.py): our pre-turn, normal_navi to a handover pose ~1.5 m out, then our own drive (go_around)
+        for the last metres to the lead-in (smart mode) or the stand-off (plain mode). (the result, the pose it drove
+        to: arrive_at's final approach goes on from there, and the goal: the place's spot, or one moved along its
+        face when only that one has a clear straight way in)."""
+        from roplay.runtime.navigation import arrive as ar
+
+        events: List[str] = []
+        p = self.poses.pose()
+        if p is None or self.guard is None:
+            return self._goto_leg(target, cancel), target, goal
+        plain = vendor_pad.plain_on()
+        end = target if plain else goto2.lead_in(goal, place, target)
+        ho = None
+        if math.dist(p[:2], target[:2]) > goto3.HANDOVER_SKIP:
+            obs = self._goto3_obstacles(p, place)
+            spots = [(0.0, goal, end, target)]
+            if place is not None and getattr(place, "anchor", None):
+                box = ar.box_outline(place.table())
+                for sh in goto3.SPOT_SHIFTS[1:]:
+                    tx, ty = -math.sin(goal[2]), math.cos(goal[2])
+                    g = (goal[0] + sh * tx, goal[1] + sh * ty, goal[2])
+                    if not self._on_face(g, place):
+                        continue
+                    so = ar.standoff_pose(g, ar.obstacles_near([box]))
+                    if so is None:
+                        continue
+                    spots.append((sh, g, so if plain else goto2.lead_in(g, place, so), so))
+            got = goto3.way_in(spots, obs, ar.STANDOFF_CLEAR,
+                               goto3.CORRIDOR_SIDE + (0.0 if plain else smooth.VENDOR_SIDE))  # (smart: its envelope too)
+            if got is not None:
+                g_new, end, ho = got
+                if g_new != goal:
+                    self._note(f"goto3: the spot moved {math.dist(g_new[:2], goal[:2]):.2f} m along the face: a clear "
+                               f"straight way in there")
+                    events.append(self.events[-1])
+                    goal = g_new
+        r: Optional[NavResult] = None
+        if ho is not None:
+            hd = self._route_heading(p, ho)
+            if hd is None:
+                hd = math.atan2(ho[1] - p[1], ho[0] - p[0])
+            if goto3.needs_preturn(hd, p):
+                t = self.drive_path([tuple(p[:2])], cancel, goal_yaw=hd)  # (one point: a turn on the spot, checked)
+                self._note(f"goto3: pre-turn {math.degrees(wrap(hd - p[2])):.0f} deg: {t.status} ({t.why[:60]})")
+                events.append(self.events[-1])
+                if t.status == "stopped" or cancel.is_set() or self._gate_closed():
+                    t.events = events + t.events
+                    return t, target, goal
+                if t.status != "done":
+                    ho = None  # (our checked turn was held: the vendor would turn there unchecked -- our planner instead)
+                    r = NavResult("blocked", f"pre-turn {t.status}: {t.why}", self.poses.pose(), events=[])
+        elif math.dist(p[:2], target[:2]) <= goto3.HANDOVER_SKIP or ho is None and r is None:
+            # (near already, or no clear straight way in seen from here: today's drive -- normal_navi to the stand-off)
+            r = self._goto_leg(target, cancel)
+            r.events = events + r.events
+            return r, target, goal
+        if ho is not None:
+            self._note(f"goto3: normal_navi to the handover ({ho[0]:.2f}, {ho[1]:.2f}), "
+                       f"{math.dist(ho[:2], target[:2]):.2f} m out")
+            events.append(self.events[-1])
+            r = self.navigate_to(ho, cancel)
+            events += r.events
+            if r.status == "stopped" or cancel.is_set() or self._gate_closed():
+                r.events = events
+                return r, target, goal
+        q = self.poses.pose()
+        if q is not None and math.dist(q[:2], end[:2]) <= ar.SAME_POSE and abs(wrap(q[2] - end[2])) <= goto3.PRETURN_MIN:
+            return NavResult("done", "at the lead-in", q, events=events), end, goal
+        blocker = r.blocker if r is not None else None
+        if q is not None and blocker is not None and \
+                math.dist(q[:2], blocker) - FOOTPRINT_FRONT < goto2.ROUND_BACK_NEAR:
+            b = self.back_off(goto2.ROUND_BACK_M, cancel)  # (held just short of it: room to turn, back in view)
+            events.append(f"goto3: backed off first: {b.status} ({b.why})")
+        why = "no vendor leg" if r is None else f"normal_navi {r.status}"
+        try:
+            r2 = None
+            q = self.poses.pose()
+            if r is not None and r.status == "done" and q is not None and math.dist(q[:2], end[:2]) <= goto3.STRAIGHT_MAX:
+                # the way in is straight (the handover faces it): our own straight leg first, the watch and the taper
+                # on it, the squeeze for a narrow spot; held / blocked -> round it below
+                self._note(f"goto3: our straight leg to ({end[0]:.2f}, {end[1]:.2f}) ({why})")
+                events.append(self.events[-1])
+                r2 = self.drive_path([tuple(q[:2]), tuple(end[:2])], cancel, goal_yaw=end[2])
+                events += [e for e in r2.events if not e.startswith("drive_path speeds")][-4:]
+                blocker = r2.blocker if r2.status == "blocked" else None
+                if r2.status == "stopped" or cancel.is_set() or self._gate_closed():
+                    r2.events = events
+                    return r2, end, goal
+            if r2 is None:  # (no straight way in from here: the vendor's leg didn't reach a handover -- a door, no path)
+                # our planner round to it; a straight leg held near the place ends there (below): going round in the
+                # last metre meant turns on the spot beside low boxes no LiDAR sees (12-18 bench, proc 2: 2-4 run-overs)
+                self._note(f"goto3: round to ({end[0]:.2f}, {end[1]:.2f}) by our planner ({why})")
+                events.append(self.events[-1])
+                self.tight_now = not plain  # (the squeeze for a narrow spot on the way round; the straight leg has none)
+                r2 = self.go_around(end, cancel, blocker=blocker, place=place, prefer=None if plain else goto2.PREFER)
+                events += r2.events
+        finally:
+            self.tight_now = False
+        if r2.status == "blocked" and (q := self.poses.pose()) is not None and (
+                math.dist(q[:2], end[:2]) <= goto2.LEAD_REACH and abs(wrap(q[2] - end[2])) <= goto2.LEAD_YAW
+                or goto2.held_by_the_place(q, goal, place, r2.blocker)):  # (held by the place's own face: approach on)
+            self._note(f"goto3: held {math.dist(q[:2], end[:2]):.2f} m short: the final approach from here")
+            events.append(self.events[-1])
+            return NavResult("done", "near enough for the final approach", q, events=events), q, goal
+        r2.events = events
+        return r2, end, goal
+
+    @staticmethod
+    def _on_face(g: Pose, place) -> bool:
+        """A spot moved along a seen table's face stays goto2.SPOT_END_KEEP inside its ends."""
+        from roplay.runtime.navigation.places import EDGE, FAR_SIDE
+
+        t = place.table()
+        spot = place.anchor.get("spot", EDGE)
+        length = t.length if spot in (EDGE, FAR_SIDE) else t.depth
+        c, s_ = math.cos(t.yaw), math.sin(t.yaw)
+        dx, dy = g[0] - t.x, g[1] - t.y
+        along = abs(-s_ * dx + c * dy) if spot in (EDGE, FAR_SIDE) else abs(c * dx + s_ * dy)
+        return along <= max(0.0, length / 2 - goto2.SPOT_END_KEEP) + 1e-9
 
     def _goto_leg(self, target: Pose, cancel: threading.Event) -> NavResult:
         """go_to's drive to the stand-off: the vendor's normal_navi (default), or with $ROPLAY_NAV_GOTO2=1 our own planned

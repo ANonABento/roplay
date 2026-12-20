@@ -131,6 +131,10 @@ def lead_in(goal: Pose, place, target: Pose) -> Pose:
 # planned drive caps the speed by the envelope's gap with the vendor's own slope, and holds (the ladder: plan round) where
 # the envelope would hold.
 ENV_HOLD = 0.40  # m: the envelope's gap where the vendor holds (smooth.VENDOR_HOLD)
+if abs(__import__("roplay.runtime.navigation.vendor_pad", fromlist=["x"]).base_inflation() - 0.16) > 1e-9:
+    from roplay.runtime.navigation import vendor_pad as _vp  # nav-goto3: the vendor's padding as configured
+
+    ENV_HOLD = _vp.vendor_hold(_vp.base_inflation())
 ENV_K = 0.8  # 1/s: the vendor's slope (smooth.HOLD_K)
 ENV_MIN_V = 0.04  # m/s (smooth.MIN_V)
 ALONGSIDE_MIN = 3  # points beside the footprint inside the envelope = held (smooth.Squeeze.vendor_narrow's count)

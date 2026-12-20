@@ -124,6 +124,8 @@ PLAN_CLEAR = 0.62  # m from any footprint for the base's centre along the way: t
 PLAN_SOFT_R = 0.9  # m: nearer than this costs extra (keeps to the middle)
 PLAN_ESCAPE = 0.40  # m round the start where cells under PLAN_CLEAR are still passable (a start beside furniture)
 WAYPOINT_TOL = 0.20  # m: an intermediate waypoint this near is passed (the route's next one is steered at)
+DOOR_WALL = 0.05  # m: a door's wall half thickness (simbench_rooms WALL_T / 2). nav-goto3: a door's opening counts out to
+#                   where the circle margin no longer meets its jambs (DOOR_WALL + sqrt(plan_clear^2 - (width/2)^2))
 
 
 def NS(**kw):
@@ -212,6 +214,18 @@ class FakeWorld:
         # inflated 0.16 m: SMART_SIDE_GUESS); 0 = the bare footprint as before (the default: older benches unchanged)
         self.smart_side = 0.0
         self.plan_paths = False  # normal_navi plans round the scene's furniture (above; needs `scene`)
+        # nav-goto3: the vendor's padding as numbers (vendor_pad: one sphere inflation sets them all on the robot; these
+        # defaults are today's): the planner's margin along the way, the smart mode's hold, normal_navi's own stop ahead,
+        # its top speed, and doors -- a passage cell (inside a door's opening) needs only `door_side` a side (its body
+        # drives straight through), not the circle; None: no doors (as before)
+        self.plan_clear = PLAN_CLEAR
+        self.smart_hold_d = SMART_HOLD_D
+        self.navi_stop = VENDOR_STOP
+        self.navi_vx = VENDOR_VX
+        self.doors: List = []  # simbench_rooms.Door-like (x, y, width, along)
+        self.door_side: Optional[float] = None
+        self.navi_spin_s = 0.0  # s normal_navi spent turning on the spot (its start / replans, and at its goal): turns
+        #                        no check of ours saw (nav-goto3's metric)
         self.route: List[Tuple[float, float]] = []  # world xy waypoints left (the last: the route's end)
         self.route_nopath = False  # the route ends short of a goal inside the planner's margin ("No valid path" there)
         self.wheel = [0.0] * len(WHEELS)  # rad, each wheel's steering angle (0: rolling along x)
@@ -353,7 +367,16 @@ class FakeWorld:
         def cell(x, y):
             return (min(nx - 1, max(0, int((x - bx0) / PLAN_RES))), min(ny - 1, max(0, int((y - by0) / PLAN_RES))))
         s, g = cell(*self.true[:2]), cell(goal[0], goal[1])
-        ok = clear >= PLAN_CLEAR
+        ok = clear >= self.plan_clear
+        if self.door_side is not None and self.doors:  # nav-goto3: a door's opening needs only its side margin
+            for dr in self.doors:
+                nx_, ny_ = (1.0, 0.0) if dr.along == "y" else (0.0, 1.0)
+                along = (gx - dr.x) * nx_ + (gy - dr.y) * ny_
+                across = (gx - dr.x) * -ny_ + (gy - dr.y) * nx_
+                reach = DOOR_WALL + math.sqrt(max(0.0, self.plan_clear ** 2 - (dr.width / 2) ** 2)) + PLAN_RES
+                zone = (np.abs(along) <= reach) & (np.abs(across) <= dr.width / 2)
+                ok = ok | (zone & (clear >= self.door_side - PLAN_RES / 2))  # (half a cell: the centre line falls
+                #   between two cells of the 5 cm grid)
         near_start = np.hypot(gx - self.true[0], gy - self.true[1]) <= PLAN_ESCAPE
         ok = ok | (near_start & ~occ & (clear > 0.30))
         goal_ok = bool(clear[g] >= self._goal_clear() or self._goal_clear() <= 0)
@@ -492,16 +515,16 @@ class FakeWorld:
         """The smart mode on a forward command `vx` > 0 with `gap` m free ahead: slowed in the gap; inside the hold its
         MPPI dithers (a sideways try one way, then the other) instead of standing still (robot 12-18)."""
         if self.force_collision:
-            gap = min(gap, SMART_HOLD_D)
-        if gap >= SMART_HOLD_D + DITHER_BAND:
-            return min(vx, max(0.0, SMART_SLOW_K * (gap - SMART_HOLD_D))), vy, wz
+            gap = min(gap, self.smart_hold_d)
+        if gap >= self.smart_hold_d + DITHER_BAND:
+            return min(vx, max(0.0, SMART_SLOW_K * (gap - self.smart_hold_d))), vy, wz
         if self.t >= self._dither_next:
             self._dither_side = -self._dither_side if self.rng.random() < 0.7 else self._dither_side
             self._dither_next = self.t + self.rng.uniform(*DITHER_PERIOD)
             self._dither_vx = self.rng.uniform(-DITHER_VX, DITHER_VX)
         self.dither_s += dt
         s = self._dither_side
-        fx = self._dither_vx if gap > SMART_HOLD_D - 0.03 else -DITHER_VX
+        fx = self._dither_vx if gap > self.smart_hold_d - 0.03 else -DITHER_VX
         return fx, s * DITHER_VY, s * DITHER_WZ
 
     def _steer(self, dt: float, vx: float, vy: float, wz: float) -> Tuple[float, float, float]:
@@ -623,7 +646,7 @@ class FakeWorld:
                 return
         hd_err = wrap(math.atan2(goal[1] - y, goal[0] - x) - th)
         turning_first = abs(hd_err) > TURN_FIRST and abs(self.vx) < 1e-2  # (on the spot: nothing ahead is driven at)
-        if (self.force_collision or (not turning_first and self.ahead((1.0, 0.0)) < VENDOR_STOP)) and d > GOAL_TOL \
+        if (self.force_collision or (not turning_first and self.ahead((1.0, 0.0)) < self.navi_stop)) and d > GOAL_TOL \
                 and self.phase != "turn":
             self._move(dt, 0.0, 0.0, 0.0)
             self.blocked_since = self.t if self.blocked_since is None else self.blocked_since
@@ -638,8 +661,9 @@ class FakeWorld:
             err = wrap(hd - th)
             if abs(err) > TURN_FIRST and abs(self.vx) < 1e-2:
                 self._move(dt, 0.0, 0.0, K_HEAD * err)
+                self.navi_spin_s += dt
                 return
-            v = min(VENDOR_VX, math.sqrt(2 * VENDOR_BRAKE * max(0.0, dv - GOAL_TOL))) * max(0.0, math.cos(err))
+            v = min(self.navi_vx, math.sqrt(2 * VENDOR_BRAKE * max(0.0, dv - GOAL_TOL))) * max(0.0, math.cos(err))
             if dv < 0.05:
                 v = min(v, dv / 0.2)
             self._move(dt, v, 0.0, K_HEAD * err)
@@ -648,6 +672,8 @@ class FakeWorld:
         err = wrap(goal[2] - th)
         if abs(err) > YAW_TOL or not self._still():
             self._move(dt, 0.0, 0.0, K_HEAD * err if abs(err) > YAW_TOL else 0.0)
+            if abs(K_HEAD * err) > 0.1:
+                self.navi_spin_s += dt
             return
         self.phase, self.phase_t = "roll", 0.0
 
