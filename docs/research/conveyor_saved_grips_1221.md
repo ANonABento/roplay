@@ -1,0 +1,170 @@
+# Saved grips + dreaming -> picking off a moving conveyor (design, 12-21)
+
+Design only. Nothing here is built, and nothing touches the robot. The longer-term demo the user wants: the G2 picks
+items off a **moving** belt. That shows speed and quick decisions. It is built on **saved grips from practice** and
+**dreaming** (practising in the twin while the robot is idle). This doc covers what exists in the code today, what
+each new piece should be, the milestones, and the compute each one needs. Today's cycle-time numbers are in
+`cycle_time_1221.md`.
+
+## 0. The short version
+
+- Today every pick is a fresh plan: a look, then a 4-16 s rehearsal of that exact scene, then motion. The only thing
+  that survives a pick is **family-level outcome statistics**: a grip family's held rate, shrunk and clamped to
+  x0.5-1.5. It changes only the order in which candidates are checked. Nothing stores a *grip* (its geometry, its arm
+  shape, its timing) that a later pick could reuse, and nothing learns from twin practice at runtime.
+- A conveyor pick can't afford a per-pick rehearsal. At 0.05 m/s an item moves 0.2-0.8 m during a 4-16 s rehearsal,
+  and it moves 12 cm during today's 2.4 s stepwise gripper close. Three things must change: the decision must take
+  < 1 s and come from a **saved grip** checked quickly against the live scene; the hand must **match the belt's
+  speed** while it closes; and the close must be one short squeeze, not a 2 mm stepwise walk.
+- Milestones, honest about distance: **M1** (saved-grip library filled by twin practice, used to rank) is a few days.
+  **M2** (pick from a saved grip with a fast check instead of a full rehearsal, still static) is about 1-2 weeks and
+  needs user sign-off on the validity rule. **M3** (a conveyor in the twin and intercept planning) is about 1-2 weeks
+  of twin-only work. **M4** (a real belt at 2-5 cm/s) is weeks away and needs real-robot measurements we don't have:
+  the head-camera's tracking latency, and how the real gripper closes in one shot. **10+ cm/s is far off.**
+
+## 1. What exists today (from the code)
+
+| piece | file | what it stores / does | effect on a pick |
+|---|---|---|---|
+| grip outcome log | `roplay/motion/grip_log.py` `GripLog` | one JSONL line per real attempt (`$ROPLAY_DATA/a3/grips.jsonl`): item, kind, shape, grip name, family key, result (held / missed / slipped / no_reach / stopped). The twin's log is in memory only | `bad(kind)`: a family with >= 3 tries and 0 held is **excluded** (`avoid`); so are families that missed this item |
+| real-grip prior | `roplay/learn/real_grips.py` `RealGripPrior`, `ItemGripPrior`, `Priors` | per grip *geometry family* (`geo_family`: tilt 0/25/50, turn, 10 mm height band, depth), pooled by item shape; held rate shrunk toward the pool (2 pseudo-tries), clamped x0.5-1.5 | multiplies stage-1 grasp-search scores (`grasp_search.first_score`, `W_PRIOR log w`): **ordering only**, "never off: reach, clearance and the rehearsal still decide" |
+| item memory | `roplay/storage/item_memory.py` `ItemMemory` | per physical item (name words + visual signature): grasp family + result, weighings, widths, sizes, poses (`$ROPLAY_DATA/items/memory.jsonl`). Real picks only | `ItemGripPrior` (same ordering hook); measured mass into physics |
+| human-data prior | `roplay/learn/grip_prior.py` `GripPrior` | gripper tilt density per kind from AgiBot World G2 teleop (`grip_prior_g2.json`) | ordering hook, opt-in only |
+| learned scorer | `roplay/learn/grip_scorer.py` `GripScorer` | logistic regression on 12 geometric features; trained offline (`scripts/learn/train_grip_scorer.py`) from a bulk twin sweep (`scripts/learn/twin_grip_data.py`) + AgiBot + robot log | ordering hook, opt-in only |
+| the grip a pick runs | `roplay/motion/grasp_search.py` `RehearsedGrip` | name, arm, 3 waypoints relative to the item centre, approach, finger fit (open / stall / back / side, width spread), the arm's joints at the pre-grasp (`seed`) | the real arm runs exactly this geometry (`only_grip`). **Per pick, never saved** |
+| rehearsal caches | `roplay/sim/rehearse.py` `memo=` | finger fits, unseen space, IK solves, batched-IK rows, per look | exact-answer caches; nothing learned |
+| ready plans | `roplay/runtime/g2/ready_plans.py` `ReadyPlanner` (default **off**) | while idle: a look, then the real rehearsal of every named item from the joints now, in a niced worker; plans held in memory, used once | used only if `mismatch()` finds nothing different (code/profile/settings/grip-memory fingerprint, joints <= 0.01 rad, same runs / cap / end pose / pose spread, nothing near the path moved > 4 mm). It **re-plans the current scene**; it saves nothing for later |
+| bulk twin practice | `roplay/factory/episodes/teacher.py` `record_teacher_episodes` | one planner pick-place per (seed, item) through `rehearse`, failures labelled, written as a LeRobot-style dataset | training data for students (RLDX); doesn't feed the grip priors |
+| "dream" | `roplay/recording/dream.py` | exports brain turns for distilling the LLM. Grasp dreaming is roadmap-only (`docs/roadmap.md` Track B) | none |
+| conveyor | `roplay/runtime/navigation/room1_twin.py` | a **static** 2.41 x 0.6 m solid at 0.85 m: a landmark for navigation | none: no moving surface, no item velocity anywhere |
+
+The weak link: the knowledge a pick produces is reduced to `(family, held?)`. A rehearsal's real product is a grip
+pose relative to the item, an arm shape that reaches it cleanly, a finger fit and a timed trajectory. All of that is
+thrown away after one use.
+
+## 2. What a "saved grip" should be
+
+A saved grip is **a grasp that worked in practice for a kind of object, stored relative to the object**, so the same
+object (or one like it) in a new place can reuse it without searching again. Grasping still comes from data: the
+library holds only what the twin and the robot actually did. Nobody types in a grasp.
+
+**Key:** the object's *shape class*, not its name. That is shape (box / cylinder / superquadric), sorted extents
+binned at 5 mm, and mass band. Item memory's identity is the per-item layer on top (the same can seen again). New
+objects fall back to the nearest shape class by extents, and failing that, to a fresh search.
+
+**Record** (one per grip; extends `RehearsedGrip`, which already has most of the fields):
+- the grip in the object's frame: the 3 waypoints (pre-grasp, grasp, lift) and the approach axis, *in the object's
+  frame* (today `rel` is in base_link: that breaks once the object turns or the robot stands elsewhere); the symmetry
+  it holds under (a cylinder: any yaw; a box: 4 or 2 yaws);
+- the finger fit: opening, expected stall, squeeze, width spread it was fitted for;
+- the arm side, and the arm shape at the pre-grasp (`seed`), stored as a function of the object's position: a small
+  table of reach cells (x, y, table height), each with a seed that worked from the standard start / ready pose;
+- outcomes, split by source: twin trials (held / slipped / no-reach / gate refusal, with the gap margin), real trials
+  (held / missed / slipped, weight); a Beta posterior on "held"; the twin-vs-robot agreement for this shape class
+  (the scorecard's `agree` level is exactly this measurement);
+- validity: the code fingerprint parts that change grips (grip contact model, finger model, profile), so a code change
+  marks the library stale for re-dreaming instead of silently using it.
+
+Where: `$ROPLAY_DATA/grips/library.jsonl` (append-only, as item memory), loaded into an in-memory index by shape class
+and reach cell. Size is small: about 20 shape classes x 30 reach cells x 5 grips is about 3000 records.
+
+## 3. Dreaming: how idle twin practice fills and scores it
+
+A **dream** is a twin pick of a sampled scene, run with the real rehearsal code and the real gate. Nothing is new in
+the physics. What is new: the result is *kept*.
+
+1. **Sample a task.** A shape class (weighted toward ones seen recently, ones that failed recently, and ones with few
+   trials), a reach cell, a yaw, neighbours drawn from the session's recent looks (the "what's usually on this
+   table" distribution), the table height and tilt as measured. Domain randomisation on what's uncertain: pose
+   noise at the eyes' measured spread (4 mm p90), friction and mass within the item's band, the arm's tracking-lag
+   fit.
+2. **Rehearse** with `rehearse_grips` (all families, as a pick does), then **re-run the top 1-3 grips** under N
+   randomised draws (5-10) to score robustness. That is a hold rate, not one pass.
+3. **Store** each grip that passed with its outcomes. Store failures too, as negative evidence for that cell.
+4. **Real outcomes** update the same records (`GripLog` and `ItemMemory` already log them; join on shape class + grip
+   geometry). A grip that holds in the twin and slips on the robot is down-weighted for that class; the disagreement
+   also flags the twin's grip contact for calibration (Track C).
+5. **When:** the ready-plans loop's yielding rules already exist (no work during turns, speech, motion, a held item,
+   PAUSE; called off at once). Dreaming is that loop with a different job queue. The scene is sampled, not the
+   current look, and the output is persistent. On the robot, dreams run in a niced worker, which needs the
+   `ROPLAY_REHEARSAL_PAR` fork from the voice process verified on the Thor first (`rehearse_speed_1215.md` section 5).
+   Better still, they run **off the robot**: the Spark or the 5090 desktop dreams overnight from the day's looks, and
+   the library syncs to the Thor.
+
+Throughput: one rehearsal is about 5 s on this Mac (2-3 workers: about 30 grips/min), about 15 s on the Thor (3 shared
+cores, and they are needed for the session: dream there only when nobody is around), and about 2-4 s per core on the
+Spark or desktop. With 8 cores on the Spark share that is about 150 grips/min, so the 3000-record library with 10
+robustness draws each is one night.
+
+## 4. Using it at pick time: decide in < 1 s
+
+`pick(item)` on a fresh look:
+1. Shape class + reach cell -> the library's grips for it, ranked by posterior hold rate x (twin-robot agreement)
+   (~1 ms).
+2. **Fast check** of the top candidate on the live scene: IK from the stored seed (warm start: 1-3 solves, not the
+   search's thousands); the finger fit against the measured width and spread; and the gate's clearance check on the
+   stored trajectory shape, re-timed and re-solved for this pose, with neighbours from the look. That is stage 2 of
+   the grasp search for **one** grip, which the real pick already runs today (`only=RehearsedGrip`, the "gap" of
+   about 1-2 s in `cycle_time_1221.md` is mostly it), plus the gate over one trajectory. Target **< 1 s on the Thor**:
+   today's single-grip stage 2 plus physics is about 2-4 s, so this needs the gate's sweep on the GPU or a coarser
+   first pass. Measure before promising.
+3. Pass: run it. Fail: next candidate (at most 3), then fall back to today's full rehearsal.
+
+What this changes, and so needs the **user's decision**: today's rule is "every pick rehearsed in a twin of this
+exact scene, with physics". A library grip plus a fast check replaces the physics rehearsal with a kinematic
+clearance check, plus *statistical* evidence that the grip holds (N dreams + real outcomes). That is the same kind of
+evidence a ready plan relies on, but weaker per scene and stronger over scenes. Propose: library grips allowed only
+when (a) the posterior hold rate is >= 0.9 with >= 20 twin trials **and** >= 3 real holds for the class, and (b) the
+fast check passes with the session's full gap. Otherwise, today's path.
+
+## 5. Picking off a moving belt: what it needs
+
+| need | why | how | status |
+|---|---|---|---|
+| a belt in the twin | everything is tested in the twin first | a MuJoCo box with a kinematic top: items on it carried by a velocity-controlled slide joint per item, or a moving mocap plate with friction. Belt speed and height in the scene YAML. The navigation twin's static conveyor gives the size (2.41 x 0.6 m, top 0.85 m) | not built |
+| the item's velocity | intercept planning | the head camera tracks the item between frames (centroid of the mask over 3-5 frames + a constant-velocity Kalman filter); the belt's speed is a single measured scalar (calibrate once, then refine per item). Latency from the frame to the estimate must be measured on the Thor; SAM 3 at 8-24 s per look is **far** too slow, so this needs a light tracker (colour / depth blob on the belt's known plane, or the eyes' masks propagated) at >= 10 Hz | not built: no item velocity anywhere today |
+| intercept planning | the hand must meet the item where it will be | choose the meeting time T: the item at p(T) = p0 + v T, reachable with the hand arriving at the pre-grasp at T - t_approach. Solve with the saved grip's seed at p(T) (one IK), time the reach by TOPP-RA (already `roplay/motion/timing.py`), iterate T (2-3 rounds). Reach window: the belt's strip inside the arm's reach map | not built |
+| match the belt at close | a static close on a moving item knocks it over | the last approach and the close run in the **belt's frame**: the planned TCP path is the static grasp path plus v*t. The lift starts while still tracking, then leaves the belt. The arm's lookahead (`roplay/runtime/g2/arm_lookahead`, 78 ms lag) already models the tracking lag | not built |
+| a fast close | today's close is a stepwise stall walk: about 2.4 s (twin budget), 2 mm steps with 0.3 s settles | at 2 cm/s the item moves 5 cm in 2.4 s. Needs a single squeeze to a planned width / effort (the vendor teleop's full close holds rigid items: `teleop-squeeze` 12-14), about 0.5 s, with the stall read *after*. A contact-rule change: the user decides, robot-measured first | proposal |
+| dynamic safety | a moving target, faster arm | NEAR / operator rules unchanged; the gate checks the moving item's swept volume and the belt's edges; a missed item is let go (never chased off the belt's end) | design |
+| the decision in < 1 s | the item can't wait for a rehearsal | section 4 (saved grip + fast check) | M2 |
+
+**Belt-speed tiers to aim for** (the arm's operator-mode link limit of 1.5 m/s and 2 rad/s² transit are not the
+limit; the decision, the tracking latency and the close are):
+
+| tier | belt | what it needs | when |
+|---|---|---|---|
+| T0 | stopped belt, items arrive and stop (index belt) | saved grip + fast check (M2); no tracking | first conveyor demo; no new safety rule beyond M2 |
+| T1 | 2 cm/s | tracker at >= 5 Hz, intercept, a close of <= 1 s (2 cm of slip relative to the hand if not tracked) | after M3 in twin + M4 measurements |
+| T2 | 5 cm/s (slow industrial) | belt-frame tracking through the close, a one-shot close of ~0.5 s, tracker latency < 150 ms | weeks |
+| T3 | 10-20 cm/s (real conveyor lines) | all of the above + vision at >= 15 Hz and a GPU gate check | far off |
+
+## 6. Milestones
+
+1. **M1: the library + dreaming in the twin (Mac / Spark, about 3-5 days).** Persist `RehearsedGrip` in the object
+   frame with outcomes; a dream job runner (factory job: sample, rehearse, robustness draws, store); join the real
+   grip log onto it. Use: **ranking only** (feed the stage-1 prior hook with the library's per-geometry hold rate).
+   This is within today's rules. Score: scorecard L2 rehearse rate and `rehearse_s` (fewer tries per pick when the
+   first candidate is right; the 12-15 profile shows multi-try rehearsals at 25-49 s on the Thor).
+2. **M2: decide from the library, static table (about 1-2 weeks, user sign-off on the rule).** Fast check (section 4),
+   timed on the Thor; fall back to the full rehearsal. Bench: words -> first motion and the scorecard with library
+   picks on vs off (no kind worse). Target: rehearse_s median from about 4-15 s to < 1 s for known shape classes.
+3. **M3: the conveyor in the twin (about 1-2 weeks, twin only).** Moving belt scene, a twin tracker on rendered head
+   frames, intercept and belt-frame close; a `conveyor_twin.py` bench like `three_twin` (items per minute, misses,
+   knocked over, at T0-T2).
+4. **M4: robot measurements (one robot day, joint test day).** Head-camera tracking latency on the Thor; a one-shot
+   close on the demo items (holds? crushes?); a stationary index belt (T0) end to end.
+5. **M5: T1 on the robot, then T2.** Only after M3's twin shows < 5 % knocked over at that tier.
+
+## 7. Compute
+
+| job | Mac (M-series, shared, 3 workers) | Spark GB10 (aarch64, 8 cores / 55 GB share) | 5090 desktop (rlwrld-8) | Thor (robot) |
+|---|---|---|---|---|
+| dreaming (CPU MuJoCo rehearsals) | ~30 grips/min, contended with every other agent | **best fit**: aarch64 like the Thor (same wheels as the robot's code path), ~150 grips/min on 8 cores, overnight | many x86 cores: as fast or faster; the GPU is idle for this (MuJoCo CPU; Warp was slower at this contact count, `mujoco_warp_5090.md`) | only when idle and nobody is near; 3 cores |
+| fast check < 1 s | dev only | dev only | GPU gate sweep prototype (batched collision of the swept arm) | **where it must run**: measure there |
+| tracker | dev | dev | dev | runs here, >= 10 Hz (light, not SAM 3) |
+| learned scorer / RLDX student | - | fine | **training** | inference only |
+
+**Sweeps for this work:** the Mac is the bottleneck. The 12-21 cycle sweeps (150 three-item runs, 3 workers) took about
+2.5 h. On the Spark's 8-core share they would be about 2.5x faster (about 1 h). The 5090 desktop is about the same
+or a bit faster on CPU. Neither changes the conclusions; both free the Mac for the demo-1 agents.
