@@ -84,6 +84,12 @@ class SimGDK:
         self._last_w: Optional[float] = None
         self.armed: Optional[str] = None
         self.first: Dict[str, tuple] = {}
+        # the phase budget's raw record (phase_budget): per servo tick its robot time, per wait (robot time, s),
+        # per gripper command its robot time; `word()` names the item being fetched (the bench sets it)
+        self.tick_rt: List[tuple] = []  # (robot_t, word)
+        self.waits: List[tuple] = []  # (robot_t at start, s, word)
+        self.grips: List[tuple] = []  # (robot_t, word)
+        self.word = lambda: None
 
     def robot_t(self, w: Optional[float] = None) -> float:
         """The robot's time (s since t0) at wall time `w` (now): wall, with the arm's streams at the twin's time."""
@@ -103,6 +109,7 @@ class SimGDK:
     def sleep(self, dt):
         if dt > 0:
             self.slept += dt
+            self.waits.append((self.robot_t(), float(dt), self.word()))
             s0 = self.sim.now()
             if self.sim._last_servo_t is not None:
                 self.sim.end_servo()
@@ -138,6 +145,7 @@ class SimGDK:
         if self.ticks is not None:
             names = tuple(req.joint_names)
             self.ticks.append((self.sim.now(), names, list(req.joint_positions), self.sim.joint_positions(names)))
+            self.tick_rt.append((self.robot_t(), self.word()))
         return 0
 
     def get_motion_control_status(self):
@@ -148,6 +156,7 @@ class SimGDK:
 
     def move_end_effector_joint(self, pos, vel, group):
         self.sim.command_end_effector(group, list(pos))
+        self.grips.append((self.robot_t(), self.word()))
         self._motion(0.0, True)
 
     def get_end_state(self):
@@ -268,26 +277,42 @@ def _modules(tmp: str):
 _TWIN_CAP0: Dict = {}
 
 
-def twin_cap(cap: Optional[float]) -> None:
+KEEP = "keep"  # twin_cap's link: leave NEAR's link-point limit as the cap rule has it
+
+
+def twin_cap(cap: Optional[float], accel: Optional[float] = None, link=KEEP) -> None:
     """TWIN-ONLY what-if: every profile this process loads from now on gets `cap` (rad/s) as its joint-speed
     cap, and the g2common.Servo this process imported clamps to it; None puts the files' cap back. The
     rehearsal, the RealG2 mirror and the hardware twin of this bench then all run at it (the robot profile
     files are not touched, and the robot's own processes never call this). Timing's accel/jerk limits,
     the gates and the tube stay as configured. A cap above the file's also drops NEAR's link-point limit
-    (speed_caps.near_link_speed_m_s): the what-if is a faster arm, as RallyTwin's vel_override."""
+    (speed_caps.near_link_speed_m_s): the what-if is a faster arm, as RallyTwin's vel_override.
+    `accel` (rad/s^2, twin-only, cycle-time what-if 12-21): NEAR's acceleration (speed_classes.near_accel_rad_s2)
+    and every class's at least that, so the NEAR timing runs at it. `link`: NEAR's link-point limit (m/s; None:
+    off) in place of the cap rule's. Both None / KEEP: as before."""
     from roplay.embodiment import profile as P
 
     orig = _TWIN_CAP0.setdefault("load", P.load_profile)
     now = P.load_profile
 
-    def load_capped(name_or_path, _cap=float(cap or 0.0)):
+    def load_capped(name_or_path, _cap=cap, _acc=accel, _link=link):
         p = orig(name_or_path)
-        up = {"control": p.control.model_copy(update={"max_joint_vel_rad_s": _cap})}
-        if _cap > p.control.max_joint_vel_rad_s:  # a faster-arm what-if: without NEAR's link-point limit
-            up["speed_caps"] = p.speed_caps.model_copy(update={"near_link_speed_m_s": None})  # (as vel_override)
+        up = {}
+        if _cap is not None:
+            _cap = float(_cap)
+            up["control"] = p.control.model_copy(update={"max_joint_vel_rad_s": _cap})
+            if _cap > p.control.max_joint_vel_rad_s:  # a faster-arm what-if: without NEAR's link-point limit
+                up["speed_caps"] = p.speed_caps.model_copy(update={"near_link_speed_m_s": None})  # (as vel_override)
+        if _link != KEEP:
+            up["speed_caps"] = up.get("speed_caps", p.speed_caps).model_copy(update={"near_link_speed_m_s": _link})
+        if _acc is not None and p.speed_classes is not None:
+            sc = p.speed_classes
+            cls = {n: sc.get(n).model_copy(update={"accel_rad_s2": max(sc.get(n).accel_rad_s2, float(_acc))})
+                   for n in ("transit", "approach", "contact")}
+            up["speed_classes"] = sc.model_copy(update={"near_accel_rad_s2": float(_acc), **cls})
         return p.model_copy(update=up)
 
-    new = orig if cap is None else load_capped
+    new = orig if (cap is None and accel is None and link == KEEP) else load_capped
     for m in list(sys.modules.values()):
         try:
             if getattr(m, "load_profile", None) in (orig, now):
@@ -298,6 +323,94 @@ def twin_cap(cap: Optional[float]) -> None:
         if name.split(".")[-1] == "g2common" and hasattr(m, "Servo"):
             v0 = _TWIN_CAP0.setdefault(("maxvel", name), m.Servo.MAX_VEL)
             m.Servo.MAX_VEL = v0 if cap is None else float(cap)
+
+
+# the phase budget (cycle time 12-21): an activity name's phase (SimSkills._doing: "<tool>:<phase>:<item>")
+PHASES = ("reach", "pre", "grasp", "close", "lift", "carry", "lower", "release", "rise", "retreat", "home")
+
+
+def _phase_of(what: Optional[str]) -> str:
+    if not what:
+        return "other"
+    parts = str(what).split(":")
+    if parts[0] == "go_to":
+        return "home"
+    p = parts[1] if len(parts) > 1 else parts[0]
+    return p if p in PHASES else ("home" if "home" in p else p)
+
+
+def phase_budget(gdk, acts, spans, timeline, limits, rate: float) -> Dict:
+    """Where each item's seconds went, from the request's words to the item in the bin (the robot's time,
+    SimGDK.robot_t). Per item word:
+    - `motion` per phase (reach, pre, grasp, close, lift, carry, lower, release, rise, retreat, home): servo-tick
+      seconds split by what bound the lead joint (`cls`: cap = within 6 % of a class's planned top speed;
+      accel = |a| >= 0.25 x the lowest class acceleration; slow = moving below every cap without ramping: the
+      callers' TCP / link-point caps; still = a hold inside a stream);
+    - `waits` per phase: RealG2's waits with no stream (gripper close / open, settles, holds), s;
+    - `compute`: look / rehearse / check spans on the request's critical path (wall s on this Mac), and `gap`:
+      the rest of the robot's time not moving or waiting (brain, read-back, hand-offs);
+    `acts` = [(robot_t, activity, word)], `spans` = [(kind, word, t0, t1, thread)], `limits` = {class: (vel, acc)}."""
+    dt = 1.0 / rate
+    tops = [0.95 * v for v, _ in limits.values()]  # (timing.vel_margin: the plans run each class at 0.95 x)
+    a_min = min(a for _, a in limits.values())
+    # per tick: lead-joint speed and acceleration, the activity in force, the word
+    out: Dict[str, Dict] = {}
+
+    def rec(word):
+        return out.setdefault(word or "?", {"motion": {}, "waits": {}, "compute": {}, "gripper_cmds": 0})
+
+    ai = 0
+    act_now = None
+    prev = None
+    v_prev = None
+    for (t_sim, names, cmd, _meas), (rt, word) in zip(gdk.ticks, gdk.tick_rt):
+        while ai < len(acts) and acts[ai][0] <= rt:
+            act_now = acts[ai][1]
+            ai += 1
+        c = np.asarray(cmd, float)
+        if prev is not None and prev[0] == names and abs(t_sim - prev[1] - dt) < 0.5 * dt:
+            v = np.abs(c - prev[2]) / dt
+            a = 0.0 if v_prev is None else float(np.max(np.abs(v - v_prev)) / dt)
+        else:
+            v, a = np.zeros_like(c), 0.0
+        lv = float(v.max()) if v.size else 0.0
+        k = "still" if lv < 0.01 else "cap" if any(abs(lv - tp) <= 0.06 * tp for tp in tops) else \
+            "accel" if a >= 0.25 * a_min else "slow"
+        m = rec(word)["motion"].setdefault(_phase_of(act_now), {"s": 0.0, "cap": 0.0, "accel": 0.0, "slow": 0.0, "still": 0.0})
+        m["s"] += dt
+        m[k] += dt
+        v_prev = v if (prev is not None and prev[0] == names) else None
+        prev = (names, t_sim, c)
+    ai, act_now = 0, None
+    for rt, s, word in gdk.waits:
+        while ai < len(acts) and acts[ai][0] <= rt:
+            act_now = acts[ai][1]
+            ai += 1
+        w = rec(word)["waits"]
+        w[_phase_of(act_now)] = w.get(_phase_of(act_now), 0.0) + s
+    for _, word in gdk.grips:
+        rec(word)["gripper_cmds"] += 1
+    for kind, word, t0, t1, thread in spans:
+        c = rec(word)["compute"]
+        key = kind if thread in ("MainThread", None) else f"{kind}_bg"
+        c[key] = c.get(key, 0.0) + (t1 - t0)
+    for word, r in out.items():
+        tl = timeline.get(word) or {}
+        r["motion_s"] = sum(m["s"] for m in r["motion"].values())
+        r["waits_s"] = sum(r["waits"].values())
+        r["compute_s"] = sum(v for k, v in r["compute"].items() if not k.endswith("_bg"))
+        for k in ("words_to_first_motion_s", "words_to_in_bin_s", "fetch_to_first_motion_s", "yes_to_first_motion_s"):
+            if tl.get(k) is not None:
+                r[k] = tl[k]
+        if tl.get("in_bin_t") is not None and tl.get("fetch_t") is not None:
+            r["fetch_to_in_bin_s"] = round(tl["in_bin_t"] - tl["fetch_t"], 2)
+        # round
+        r["motion"] = {p: {k: round(v, 2) for k, v in m.items()} for p, m in r["motion"].items()}
+        r["waits"] = {p: round(v, 2) for p, v in r["waits"].items()}
+        r["compute"] = {p: round(v, 2) for p, v in r["compute"].items()}
+        for k in ("motion_s", "waits_s", "compute_s"):
+            r[k] = round(r[k], 2)
+    return out
 
 
 def speed_stats(ticks, rate: float, vel_lim: float, acc_lim: float) -> Dict:
@@ -359,7 +472,8 @@ def sim_clocks(hw, gdk):
 def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log=print,
         cap: Optional[float] = None, legacy_clock: bool = False, fetches: int = 1, realism=None,
         torso: bool = False, readback: bool = False, ready: bool = False, requests: str = "order",
-        ready_wait_s: float = 300.0, prelook: bool = False, answer_s: float = 0.0, look_extra_s: float = 0.0) -> Dict:
+        ready_wait_s: float = 300.0, prelook: bool = False, answer_s: float = 0.0, look_extra_s: float = 0.0,
+        accel: Optional[float] = None, link=KEEP) -> Dict:
     """One request of three items on one scene. Returns the per-item stage times and the outcome. `cap`: a
     TWIN-ONLY joint-speed cap (rad/s, `twin_cap`); None = the profile file's. `legacy_clock`: the pre-fix
     clock (`sim_clocks`), to reproduce older results. `fetches`: tries per item (`decide`); 0 = the pre-12-06
@@ -413,7 +527,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
         g2_model._grip = FIRM
     g2common, motion_gate, real_g2 = _modules(tmp)
-    twin_cap(cap)  # (before any profile below is loaded; None restores the file's cap)
+    twin_cap(cap, accel=accel, link=link)  # (before any profile below is loaded; None restores the file's cap)
     from roplay.orchestrator.decider import Decision, ScriptedDecider
     from roplay.orchestrator.reflex import Ears
     from roplay.orchestrator.table_job import table_brain
@@ -445,6 +559,22 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
     stats: Dict[str, Dict] = {}
     cur: Dict = {}
+    gdk.word = lambda: cur.get("word")
+    acts: List[tuple] = []  # (robot_t, activity, word): SimSkills._doing's records (the phase budget)
+    spans: List[tuple] = []  # (kind, word, robot_t0, robot_t1, thread): look / rehearse / check
+    _rec0 = robot._record
+
+    def _rec(kind, **data):
+        if kind == "activity":
+            acts.append((gdk.robot_t(), str(data.get("what")), cur.get("word")))
+        return _rec0(kind, **data)
+
+    robot._record = _rec
+
+    def _span(kind, word, t0):
+        import threading as _th
+
+        spans.append((kind, word, t0, gdk.robot_t(), _th.current_thread().name))
 
     def item_rec():
         return stats.setdefault(cur.get("word", "?"), {"look_s": 0.0, "rehearse_s": 0.0, "motion_s": 0.0, "check_s": 0.0,
@@ -454,11 +584,13 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
     def rehearse_pick(item, avoid=()):
         t0 = time.time()
+        r0, w0 = gdk.robot_t(), cur.get("word")
         got = None
         try:
             got = reh0(item, avoid)
             return got
         finally:
+            _span("rehearse", w0, r0)
             rr = item_rec()
             rr["rehearse_s"] += time.time() - t0
             rr["rehearsals"] += 1
@@ -489,6 +621,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
 
     def look(phrase, **kw):  # (kw: a closer look's aim / frames / bound, roplay.runtime.g2.closer_look)
         t0 = time.time()
+        r0, w0 = gdk.robot_t(), cur.get("word")
         try:
             if look_extra_s > 0:
                 time.sleep(look_extra_s)
@@ -496,6 +629,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
         finally:
             import threading as _th
 
+            _span("look", w0, r0)
             if _th.current_thread().name != "ready-plans":  # (the background's own: in the ready summary)
                 rr = item_rec()
                 rr["look_s"] += time.time() - t0
@@ -572,6 +706,16 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
                 hw.cameras.close()  # (in this thread: see TableLive.twin_frame)
 
         t.capture = frame
+        _chk0 = t._checked
+
+        def _checked(*a, **k):
+            r0, w0 = gdk.robot_t(), cur.get("word")
+            try:
+                return _chk0(*a, **k)
+            finally:
+                _span("check", w0, r0)
+
+        t._checked = _checked
         t.wrap_drop_check()
     t.queue = after
     t._use_eyes(eyes)
@@ -700,6 +844,11 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
     lim = limits(robot.profile)
     speed = speed_stats(gdk.ticks, hw.profile.control.joint_servo_rate_hz, lim.vel, lim.acc)
     speed["slept_s"] = round(gdk.slept, 2)
+    from roplay.robot import speed_cap as _sc
+    from roplay.robot import speed_policy as _sp
+
+    cls_lim = _sp.class_limits(robot.profile, _sc.current_cap(robot))
+    budget = phase_budget(gdk, acts, spans, timeline, cls_lim, hw.profile.control.joint_servo_rate_hz)
     for d in getattr(t, "drops", []):
         rr = stats.get(d.get("word"), None)
         if rr is not None:
@@ -715,7 +864,10 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "readback_log": list(getattr(brain.tb.readback, "log", None) or []),
            **({} if realism is None else {"realism": realism.describe(), "words": list(words),
                                           "names": {it.name: it.kind for it in meas.items}}),
-           "cap_used_rad_s": robot.profile.control.max_joint_vel_rad_s, "speed": speed, "items": [it.kind for it in meas.items],
+           "cap_used_rad_s": robot.profile.control.max_joint_vel_rad_s, "speed": speed,
+           "twin_accel_rad_s2": accel, "twin_link_m_s": None if link == KEEP else link,
+           "speed_mode": _sp.mode(robot), "class_limits": {k: list(v) for k, v in cls_lim.items()},
+           "link_limit_m_s": _sc.current_link_limit(robot), "budget": budget, "items": [it.kind for it in meas.items],
            "positions": [[round(it.x, 3), round(it.y, 3)] for it in meas.items],
            "in_bin": sorted(in_bin), "final": {it.name: [round(float(v), 3) for v in hw.d.body(it.name).xpos]
                                                for it in meas.items}, "three": len(in_bin) == 3, "wall_s": round(wall, 1), "motion_total_s": round(sim, 1),
@@ -729,7 +881,7 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "prelook": prelook, "answer_s": answer_s, "look_extra_s": look_extra_s,
            "early_rehearsals": closing.get("early_rehearsals") or [], "early_looks": closing.get("early_looks") or []}
     out_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{'_prelook' if prelook else ''}{f'_ans{answer_s:g}' if answer_s else ''}{f'_lookx{look_extra_s:g}' if look_extra_s else ''}{'' if table_live.early_rehearse_on() else '_noearly'}{'_ready' if ready else ''}{'_single' if requests == 'single' else ''}{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
+    tag = f"{'_prelook' if prelook else ''}{f'_ans{answer_s:g}' if answer_s else ''}{f'_lookx{look_extra_s:g}' if look_extra_s else ''}{'' if table_live.early_rehearse_on() else '_noearly'}{'_ready' if ready else ''}{'_single' if requests == 'single' else ''}{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{f'_acc{accel:g}' if accel else ''}{'' if link == KEEP else f'_link{link or 0:g}'}{'_op' if _sp.mode(robot) == 'operator' else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))
     log(f"{table} seed {seed} {mode}: {len(in_bin)}/3 in the bin, wall {wall:.0f} s, motion {sim:.0f} s; said {said}; "
         f"reply {out['reply']}")
@@ -790,6 +942,10 @@ def main(argv: Optional[List[str]] = None) -> int:
                     help="every eyes look takes this much longer (a stand-in for the Thor's slower looks)")
     ap.add_argument("--twin-cap", type=float, default=None,
                     help="TWIN-ONLY joint-speed cap, rad/s (a what-if; the robot profile keeps its 0.3)")
+    ap.add_argument("--twin-accel", type=float, default=None,
+                    help="TWIN-ONLY NEAR acceleration, rad/s^2 (a what-if; every class at least this; the profile keeps its own)")
+    ap.add_argument("--twin-link", default=None,
+                    help="TWIN-ONLY NEAR link-point limit, m/s, or 'off' (a what-if; default: the cap rule's)")
     ap.add_argument("--scenes", default=str(KEPT_SCENES),
                     help="kept scene files copied into <out>/scenes where it has none for a (table, seed); 'none': draw "
                          "fresh ones. Default: the 12-06 set every optimistic result since then is on")
@@ -803,7 +959,8 @@ def main(argv: Optional[List[str]] = None) -> int:
     modes = ("before", "after") if a.mode == "both" else (a.mode,)
     res = [run(a.table, s, m, Path(a.out), firm=a.firm, cap=a.twin_cap, legacy_clock=a.legacy_clock,
                fetches=a.fetches, torso=a.torso, readback=a.readback, ready=a.ready, requests=a.requests,
-               prelook=a.prelook, answer_s=a.answer_s, look_extra_s=a.look_extra_s)
+               prelook=a.prelook, answer_s=a.answer_s, look_extra_s=a.look_extra_s, accel=a.twin_accel,
+               link=KEEP if a.twin_link is None else (None if a.twin_link == "off" else float(a.twin_link)))
            for s in a.seeds for m in modes]
     print(json.dumps([{k: r[k] for k in ("seed", "mode", "in_bin", "three", "wall_s", "motion_total_s")} for r in res]))
     return 0
