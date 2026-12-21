@@ -289,6 +289,7 @@ def run_job(d: Path, workers: int = 3, limit: Optional[int] = None, until: Optio
                     nxt = next(it, None)
                     if nxt is not None:
                         live[ex.submit(run_task, spec, d.name, nxt)] = nxt
+    gl.write_index(lib)  # (a pick reads the buckets, not every record)
     _log(d, "run_end", **tot, secs=round(time.time() - t0, 1))
     return tot
 

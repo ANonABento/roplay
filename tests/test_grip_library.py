@@ -107,6 +107,16 @@ def test_load_is_cached_and_the_lookup_is_fast(tmp_path, monkeypatch):
     t0 = time.perf_counter()
     lib = gl.GripLibrary.load(p)
     t_load = time.perf_counter() - t0
+    assert (tmp_path / ("lib.jsonl" + gl.INDEX_SUFFIX)).is_file()  # the index, written on the first load
+    gl._CACHE.clear()
+    t0 = time.perf_counter()
+    from_index = gl.GripLibrary.load(p)
+    t_index = time.perf_counter() - t0
+    full = gl.GripLibrary(gl.read(p))
+    a, b = from_index.prior_for(CAN), full.prior_for(CAN)
+    assert a.N == pytest.approx(b.N) and a.S == pytest.approx(b.S)  # the index gives the very same evidence
+    assert t_index < 0.2, t_index
+    lib = from_index
     t0 = time.perf_counter()
     assert gl.GripLibrary.load(p) is lib  # cached
     pr = lib.prior_for(CAN)

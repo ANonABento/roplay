@@ -303,58 +303,120 @@ def real_records(path: Optional[Path] = None) -> List[Dict]:
     return out
 
 
+INDEX_SUFFIX = ".index.json"  # the library's buckets, worked out once (a pick reads this, not every record)
+
+
+def _aggregate(records: Iterable[Mapping], code_hash: str, any_version: bool = False, exclude_kinds: Sequence[str] = ()):
+    """(buckets {key: [score sum, weight, real tries]}, counts) of records (GripLibrary's doc)."""
+    ex = {k.strip() for k in exclude_kinds if k and k.strip()}
+    buckets: Dict[tuple, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])
+    cnt = {"records": 0, "stale": 0, "real": 0}
+    seen = set()
+    for r in records:
+        if r.get("v") != RECORD_VERSION or r.get("kind") in ex:
+            continue
+        rid = r.get("rid")
+        if rid is not None:  # (a dream task a kill cut short ran again: its tries count once)
+            if rid in seen:
+                continue
+            seen.add(rid)
+        real = r.get("source") == "robot"
+        if not real and not any_version and (r.get("version") or {}).get("grip_code") != code_hash:
+            cnt["stale"] += 1
+            continue
+        s = score_of(r)
+        if s is None or not r.get("ext"):
+            continue
+        at = r.get("at")
+        cell = (None, None) if not at else (round(at[0] / CELL_M), round(at[1] / CELL_M))
+        mass = r.get("mass")
+        fam = r.get("family") if r.get("fam_v") == FAMILY_VERSION and r.get("family") else \
+            family(r.get("grip", ""), r.get("shape"), r.get("dims") or ())
+        key = (shape_family(r.get("shape")), tuple(round(float(v), 3) for v in r["ext"]),
+               None if not mass else round(float(mass), 3), cell, fam)
+        w = REAL_W if real else 1.0
+        b = buckets[key]
+        b[0] += w * s
+        b[1] += w
+        b[2] += 1.0 if real else 0.0
+        cnt["records"] += 1
+        cnt["real"] += int(real)
+    return buckets, cnt
+
+
+def _index_key(p: Path, code_hash: str) -> Dict[str, Any]:
+    return {"source": str(p), "stamp": list(_stamp(p) or ()), "grip_code": code_hash, "v": RECORD_VERSION,
+            "fam_v": FAMILY_VERSION, "cell_m": CELL_M, "real_w": REAL_W}
+
+
+def _read_index(p: Path, code_hash: str):
+    """(buckets, counts) from <library>.index.json when it is of this library file as it is now and this code; else
+    None."""
+    ip = Path(str(p) + INDEX_SUFFIX)
+    try:
+        doc = json.loads(ip.read_text())
+    except (OSError, json.JSONDecodeError):
+        return None
+    if doc.get("key") != _index_key(p, code_hash):
+        return None
+    return ({(k[0], tuple(k[1]), k[2], tuple(k[3]), k[4]): list(v) for k, v in doc["buckets"]}, doc.get("counts") or {})
+
+
+def write_index(p: Path, code_hash: Optional[str] = None) -> Optional[Path]:
+    """The library's buckets next to it (<library>.index.json) for the default view (this code, every kind; the
+    robot's log is joined at load). None when it can't be written."""
+    p = Path(p)
+    code_hash = code_hash or grip_code_hash()
+    buckets, cnt = _aggregate(read(p), code_hash)
+    ip = Path(str(p) + INDEX_SUFFIX)
+    try:
+        tmp = Path(str(ip) + ".tmp")
+        tmp.write_text(json.dumps({"key": _index_key(p, code_hash), "counts": cnt,
+                                   "buckets": [[[k[0], list(k[1]), k[2], list(k[3]), k[4]], v] for k, v in buckets.items()]},
+                                  separators=(",", ":")))
+        tmp.replace(ip)
+        return ip
+    except OSError:
+        return None
+
+
 class GripLibrary:
     """The library's evidence, aggregated into buckets (shape family, extents, mass, spot cell, grip family) ->
     (weighted score sum, weight). Real records count REAL_W each and are never stale."""
 
-    def __init__(self, records: Iterable[Mapping], code_hash: Optional[str] = None, any_version: bool = False,
-                 exclude_kinds: Sequence[str] = ()):
+    def __init__(self, records: Iterable[Mapping] = (), code_hash: Optional[str] = None, any_version: bool = False,
+                 exclude_kinds: Sequence[str] = (), buckets: Optional[Mapping[tuple, List[float]]] = None,
+                 counts: Optional[Mapping[str, int]] = None):
         self.code_hash = code_hash or grip_code_hash()
-        ex = {k.strip() for k in exclude_kinds if k and k.strip()}
-        buckets: Dict[tuple, List[float]] = defaultdict(lambda: [0.0, 0.0, 0.0])  # score sum, n, real n
-        self.n_records = self.n_stale = self.n_real = 0
-        self.classes: Dict[str, int] = defaultdict(int)
-        seen = set()
-        for r in records:
-            if r.get("v") != RECORD_VERSION or r.get("kind") in ex:
-                continue
-            rid = r.get("rid")
-            if rid is not None:  # (a dream task a kill cut short ran again: its tries count once)
-                if rid in seen:
-                    continue
-                seen.add(rid)
-            real = r.get("source") == "robot"
-            if not real and not any_version and (r.get("version") or {}).get("grip_code") != self.code_hash:
-                self.n_stale += 1
-                continue
-            s = score_of(r)
-            if s is None or not r.get("ext"):
-                continue
-            at = r.get("at")
-            cell = (None, None) if not at else (round(at[0] / CELL_M), round(at[1] / CELL_M))
-            mass = r.get("mass")
-            fam = r.get("family") if r.get("fam_v") == FAMILY_VERSION and r.get("family") else \
-                family(r.get("grip", ""), r.get("shape"), r.get("dims") or ())
-            key = (shape_family(r.get("shape")), tuple(round(float(v), 3) for v in r["ext"]),
-                   None if not mass else round(float(mass), 3), cell, fam)
-            w = REAL_W if real else 1.0
-            b = buckets[key]
-            b[0] += w * s
-            b[1] += w
-            b[2] += 1.0 if real else 0.0
-            self.n_records += 1
-            self.n_real += int(real)
-            self.classes[class_key(r.get("shape"), r.get("dims") or [], mass)] += 1
-        self._build(buckets)
+        got, cnt = _aggregate(records, self.code_hash, any_version, exclude_kinds)
+        if buckets:  # (an index's buckets, the records given added on top: the robot's log)
+            for k, v in buckets.items():
+                b = got[k]
+                for j in range(3):
+                    b[j] += v[j]
+            for k, v in (counts or {}).items():
+                cnt[k] = cnt.get(k, 0) + int(v)
+        self.n_records, self.n_stale, self.n_real = cnt["records"], cnt["stale"], cnt["real"]
+        self._build(got)
 
     def _build(self, buckets: Mapping[tuple, List[float]]) -> None:
         keys = list(buckets)
+        n = len(keys)
         self.fam_of_shape = np.array([k[0] for k in keys], dtype=object)
-        self.ext = [np.log(np.maximum(1e-4, np.asarray(k[1], float))) for k in keys]
+        self.ext = np.full((n, 3), np.nan)
+        self.ext_len = np.zeros(n, int)
+        for i, k in enumerate(keys):
+            e = np.log(np.maximum(1e-4, np.asarray(k[1][:3], float)))
+            self.ext[i, :len(e)] = e
+            self.ext_len[i] = len(e)
         self.mass = np.array([np.nan if k[2] is None else math.log(k[2]) for k in keys], float)
         self.cell = np.array([[np.nan, np.nan] if k[3][0] is None else [k[3][0] * CELL_M, k[3][1] * CELL_M]
                               for k in keys], float).reshape(-1, 2)
         self.family = [k[4] for k in keys]
+        if n:
+            self.fam_names, self.fam_idx = np.unique(np.array(self.family, dtype=str), return_inverse=True)
+        else:
+            self.fam_names, self.fam_idx = np.array([], dtype=str), np.zeros(0, int)
         self.sum = np.array([buckets[k][0] for k in keys], float)
         self.n = np.array([buckets[k][1] for k in keys], float)
 
@@ -381,8 +443,17 @@ class GripLibrary:
             hit = _CACHE.get(key)
             if hit is not None:
                 return hit
-        recs = read(p) + (real_records(rp) if use_real else [])
-        lib = cls(recs, any_version=any_version, exclude_kinds=exclude_kinds)
+        real = real_records(rp) if use_real else []
+        lib = None
+        if not any_version and not exclude_kinds and p.is_file():  # the default view: from the index
+            code = grip_code_hash()
+            got = _read_index(p, code)
+            if got is None and write_index(p, code) is not None:
+                got = _read_index(p, code)
+            if got is not None:
+                lib = cls(real, code_hash=code, buckets=got[0], counts=got[1])
+        if lib is None:
+            lib = cls(read(p) + real, any_version=any_version, exclude_kinds=exclude_kinds)
         with _CACHE_LOCK:
             _CACHE.clear()
             _CACHE[key] = lib
@@ -393,21 +464,17 @@ class GripLibrary:
         d = item_desc(item)
         if not d["dims"] or not len(self):
             return None
-        fam = shape_family(d["shape"])
-        e = np.log(np.maximum(1e-4, np.asarray(extents(d["shape"], d["dims"]), float)))
-        same = np.flatnonzero(self.fam_of_shape == fam)
-        if not len(same):
+        e = np.log(np.maximum(1e-4, np.asarray(extents(d["shape"], d["dims"]), float)))[:3]
+        same = (self.fam_of_shape == shape_family(d["shape"])) & (self.ext_len == len(e))
+        if not same.any():
             return None
-        w = np.zeros(len(self))
-        for i in same:
-            if len(self.ext[i]) != len(e):
-                continue
-            w[i] = float(np.sum((self.ext[i] - e) ** 2)) / SIGMA_EXT ** 2
+        de = self.ext[:, :len(e)] - e
+        w = np.where(same, np.nansum(de ** 2, axis=1), 0.0) / SIGMA_EXT ** 2
         mass = d["mass"]
         if mass:
             dm = (self.mass - math.log(float(mass))) ** 2 / SIGMA_MASS ** 2
             w = w + np.where(np.isnan(dm), 0.0, dm)
-        k = np.where(np.isin(np.arange(len(self)), same), np.exp(-0.5 * w), 0.0)
+        k = np.where(same, np.exp(-0.5 * w), 0.0)
         pos = d["pos"]
         if pos is not None:
             bx, by, byaw = (float(v) for v in base_pose)
@@ -420,11 +487,13 @@ class GripLibrary:
         k[k < W_CUT] = 0.0
         if not k.any():
             return None
-        S, N = defaultdict(float), defaultdict(float)
-        for i in np.flatnonzero(k):
-            S[self.family[i]] += k[i] * self.sum[i]
-            N[self.family[i]] += k[i] * self.n[i]
-        return LibraryPrior(dict(S), dict(N), d)
+        nf = len(self.fam_names)
+        S = np.bincount(self.fam_idx, weights=k * self.sum, minlength=nf)
+        N = np.bincount(self.fam_idx, weights=k * self.n, minlength=nf)
+        live = np.flatnonzero(k > 0)
+        fams = np.unique(self.fam_idx[live])
+        return LibraryPrior({str(self.fam_names[i]): float(S[i]) for i in fams},
+                            {str(self.fam_names[i]): float(N[i]) for i in fams}, d)
 
 
 _CACHE: Dict[tuple, GripLibrary] = {}
