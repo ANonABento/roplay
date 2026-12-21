@@ -12,7 +12,7 @@ are the old single-width version; the STLs come from `scripts/cad/pp_grip_cad.py
 | part | what it is for | material | infill / walls | orientation | time (est.) |
 |---|---|---|---|---|---|
 | `clamshell_narrow.stl` (1) | the half the **narrow finger** presses: a 26.4 mm slot (the tip is 26.1 mm wide behind its 21 mm raised pad) with a closed end; the walls stop 40 mm down so they clear the finger's lower link | PETG | 100 % (or 6 walls) | the bore face down (split plane on the bed, slot walls up), supports off | ~45 min |
-| `clamshell_wide.stl` (1) | the half the **wide (60 mm) finger** presses: a flat face; the end stop spans the whole fingertip and curves down with its end (60 mm wide wings, grounded on the bed) | PETG | 100 % (or 6 walls) | same | ~40 min |
+| `clamshell_wide.stl` (1) | the half the **wide (60 mm) finger** presses: a flat face; the end stop curves down with the fingertip's end across the sleeve's width | PETG | 100 % (or 6 walls) | same | ~40 min |
 | `fit_gauge.stl` (optional) | row 2 (25.6-26.8 mm) checks both the narrow fingertip's body and the handle; row 1 is now unused | PETG | 20 %, 3 walls | flat | ~15 min |
 
 **Why PETG, not TPU 95A, for all three.** The 12-15 TPU sleeve crept under the constant squeeze. After about an hour

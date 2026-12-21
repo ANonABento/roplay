@@ -136,8 +136,8 @@ def clamshell_half(p, wide=False):
     ze = zt - 2  # the slot's closed end (handle L = 30 mm: the 12-15 sleeve's pocket end)
     wall = lambda x0, x1, za: prism_y(x0, x1, [(za, hh + t0 - 0.01, hh + t0 + p["slot_h"]), (zt, hh + t0 - 0.01, hh + t0 + p["slot_h"]),  # noqa: E731
                                                (zp, hh + tp - 0.01, hh + tp + p["slot_h"]), (Ls, hh + tp - 0.01, hh + tp + p["slot_h"])])
-    if wide:  # the stop spans the wide fingertip (60.4 mm) and curves down with its end
-        body = body + curved_stop(TIP_DROP_WIDE, 30.2, g, hh + t0 + p["slot_h"], ze, p["slot_wall"] + 0.5)
+    if wide:  # the stop curves down with the wide fingertip's end, within the sleeve's width (user 12-21: no wings)
+        body = body + curved_stop(TIP_DROP_WIDE, xo, hh + 0.01, hh + t0 + p["slot_h"], ze, p["slot_wall"] + 0.5)
     else:
         keep = box(-xo - 1, xo + 1, -1, hh + tp + p["slot_h"] + 1, ze - p["slot_wall"] - 1, ze + p["slot_len"])
         body = body + ((wall(sx0, sx1, ze - p["slot_wall"]) + wall(-sx1, -sx0, ze - p["slot_wall"])) ^ keep)
