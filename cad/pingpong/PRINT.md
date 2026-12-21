@@ -6,13 +6,13 @@ These parts are not printed yet. Each `.scad` is parametric; the `.stl` files ar
 
 **12-21: the two fingertips are different sizes** (vendor model, `gripper_r_{inner,outer}_link4` at a 25 mm opening):
 one pad is **22.1 mm** wide, the other **59.1 mm**; pads 26-29 mm long, faces 1.1-1.4 deg off parallel. The fingertip
-caps assumed two equal 22 mm fingertips and are withdrawn. The sleeve is now two different halves. (The `.scad` files
+caps assumed two equal 22 mm fingertips and are withdrawn. Both end stops follow their fingertip's end contour from the model (`TIP_DROP_*`), 0.2 mm off at the sides. No printed pins any more: cut **four 5 mm pieces of 1.75 mm filament** and push them into the hole pairs to key the halves. The sleeve is now two different halves. (The `.scad` files
 are the old single-width version; the STLs come from `scripts/cad/pp_grip_cad.py`.)
 
 | part | what it is for | material | infill / walls | orientation | time (est.) |
 |---|---|---|---|---|---|
 | `clamshell_narrow.stl` (1) | the half the **narrow finger** presses: a 26.4 mm slot (the tip is 26.1 mm wide behind its 21 mm raised pad) with a closed end; the walls stop 40 mm down so they clear the finger's lower link | PETG | 100 % (or 6 walls) | the bore face down (split plane on the bed, slot walls up), supports off | ~45 min |
-| `clamshell_wide.stl` (1) | the half the **wide (59 mm) finger** presses: a flat face with only the end stop (the finger overhangs the sleeve) | PETG | 100 % (or 6 walls) | same | ~40 min |
+| `clamshell_wide.stl` (1) | the half the **wide (60 mm) finger** presses: a flat face; the end stop spans the whole fingertip and curves down with its end (60 mm wide wings, grounded on the bed) | PETG | 100 % (or 6 walls) | same | ~40 min |
 | `fit_gauge.stl` (optional) | row 2 (25.6-26.8 mm) checks both the narrow fingertip's body and the handle; row 1 is now unused | PETG | 20 %, 3 walls | flat | ~15 min |
 
 **Why PETG, not TPU 95A, for all three.** The 12-15 TPU sleeve crept under the constant squeeze. After about an hour

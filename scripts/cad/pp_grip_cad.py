@@ -41,13 +41,22 @@ P = dict(
     tie_w=4.0, tie_d=1.0,
     # clamshell sleeve
     sl_start=20.0, sl_bore_c=0.15, sl_gap=1.0, sl_wall=3.0, sl_face_t0=2.0, sl_pad_l=25.0, tip_l=32.0,
-    slot_c=0.15, slot_wall=2.5, slot_h=6.0, butt_t=1.5, band_w=4.0, band_d=1.2, pin_d=2.0, pin_hole_d=2.4, pin_l=2.5,
+    slot_c=0.15, slot_wall=2.5, slot_h=6.0, butt_t=1.5, band_w=4.0, band_d=1.2, pin_d=2.0, pin_hole_d=2.4, pin_l=2.5, dowel_d=2.0,
     handle_l=97.5,
     # 12-21, vendor model: the narrow fingertip's raised pad is 21 mm wide but only ~1.5 mm proud; behind it the tip is
     # 26.1 mm wide, so the slot fits that body. The slot walls run 40 mm from the closed end: further down they would
     # hit the finger's lower link (inner_link2, 3 mm off the sleeve face at 50-55 mm from the tip).
     narrow_slot_w=26.1, slot_len=40.0,
 )
+
+
+# 12-21: each fingertip's end contour across its width (vendor model, gripper_r_{inner,outer}_link4 at the sleeve's
+# opening, within slot_h of the pad face): (x mm, how far the tip end drops toward the palm from its peak, mm). The
+# closed-end stops follow it (user 12-21: "curve down so it snugs to the gripper"). Averaged left/right.
+TIP_DROP_WIDE = [(0, 0.0), (2, 0.13), (4, 0.78), (6, 1.63), (8, 2.37), (10, 3.11), (12, 4.13), (14, 4.9), (16, 5.71),
+                 (18, 6.41), (20, 7.16), (22, 8.1), (24, 9.2), (26, 10.7), (28, 12.7), (30, 15.97)]
+TIP_DROP_NARROW = [(0, 0.0), (2, 0.12), (4, 0.74), (6, 1.55), (8, 2.55), (10, 4.48)]  # the 21 mm raised pad; past
+#                                                                                       it the tip is 44 mm lower
 
 
 def box(x0, x1, y0, y1, z0, z1):
@@ -66,6 +75,27 @@ def prism_y(x0, x1, z_y):
     out = parts[0]
     for p in parts[1:]:
         out = out + p
+    return out
+
+
+def curved_stop(prof, x_out, y0, y1, ze, wall, clear=0.2):
+    """A closed-end stop whose underside (palm side, +z) follows the fingertip's end: prof = [(x >= 0, drop)], mirrored;
+    flat at the last drop out to x_out. The peak touches at z = ze; the sides sit `clear` off the contour."""
+    pr = sorted(prof)
+    if x_out > pr[-1][0]:
+        pr = pr + [(x_out, pr[-1][1])]
+    pr = [(x, d) for x, d in pr if x <= x_out + 1e-9]
+    full = [(-x, d) for x, d in reversed(pr) if x > 0] + pr
+    parts = []
+    for (xa, da), (xb, db) in zip(full[:-1], full[1:]):
+        pts = []
+        for x, dd in ((xa, da), (xb, db)):
+            zu = ze + max(0.0, dd - clear)
+            pts += [(x, y, z) for y in (y0, y1) for z in (zu - wall, zu)]
+        parts.append(hull(pts))
+    out = parts[0]
+    for q in parts[1:]:
+        out = out + q
     return out
 
 
@@ -106,20 +136,22 @@ def clamshell_half(p, wide=False):
     ze = zt - 2  # the slot's closed end (handle L = 30 mm: the 12-15 sleeve's pocket end)
     wall = lambda x0, x1, za: prism_y(x0, x1, [(za, hh + t0 - 0.01, hh + t0 + p["slot_h"]), (zt, hh + t0 - 0.01, hh + t0 + p["slot_h"]),  # noqa: E731
                                                (zp, hh + tp - 0.01, hh + tp + p["slot_h"]), (Ls, hh + tp - 0.01, hh + tp + p["slot_h"])])
-    if wide:
-        body = body + box(-xo, xo, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
+    if wide:  # the stop spans the wide fingertip (60.4 mm) and curves down with its end
+        body = body + curved_stop(TIP_DROP_WIDE, 30.2, g, hh + t0 + p["slot_h"], ze, p["slot_wall"] + 0.5)
     else:
         keep = box(-xo - 1, xo + 1, -1, hh + tp + p["slot_h"] + 1, ze - p["slot_wall"] - 1, ze + p["slot_len"])
         body = body + ((wall(sx0, sx1, ze - p["slot_wall"]) + wall(-sx1, -sx0, ze - p["slot_wall"])) ^ keep)
-        body = body + box(-sx1, sx1, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
+        body = body + curved_stop(TIP_DROP_NARROW, sx1, hh + 0.01, hh + t0 + p["slot_h"], ze, p["slot_wall"])
     for za in (2.0, Ls - 2.0 - p["band_w"]):  # rubber-band grooves round both halves
         yt = hh + (t0 if za < zt else tp)
         body = body - (box(-xo - 1, xo + 1, g, yt + p["slot_h"] + 1, za, za + p["band_w"])
                        - box(-xo + p["band_d"], xo - p["band_d"], g - 1, yt - p["band_d"], za - 1, za + p["band_w"] + 1))
     xp = bx + p["sl_wall"] / 2
-    for zc in (zt + 6.0, Ls - 12.0):  # a pin at +x, a hole at -x: two identical halves key together
-        body = body + m3.Manifold.cylinder(p["pin_l"] + 0.01, p["pin_d"] / 2, p["pin_d"] / 2, 24).rotate([90, 0, 0]).translate([xp, g + 0.01, zc])
-        body = body - m3.Manifold.cylinder(p["pin_l"] + 0.5, p["pin_hole_d"] / 2, p["pin_hole_d"] / 2, 24).rotate([-90, 0, 0]).translate([-xp, g - 0.01, zc])
+    # 12-21: holes at both sides of both halves (no printed pins: they stuck out of the face that goes on the bed);
+    # a 5 mm piece of 1.75 mm filament in each hole pair keys the halves. 2.0 mm prints ~1.8-1.9: a push fit.
+    for zc in (zt + 6.0, Ls - 12.0):
+        for x in (xp, -xp):
+            body = body - m3.Manifold.cylinder(p["pin_l"] + 0.5, p["dowel_d"] / 2, p["dowel_d"] / 2, 24).rotate([-90, 0, 0]).translate([x, g - 0.01, zc])
     return body
 
 
