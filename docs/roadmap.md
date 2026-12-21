@@ -1,4 +1,4 @@
-# RoPlay roadmap (2026-12-01, status 2026-12-17)
+# RoPlay roadmap (2026-12-01, status 2026-12-21)
 
 This is the one list of what comes next. Each milestone ends with a test that proves it; nothing
 moves on until its test passes. `docs/plan.md` keeps the design, the research and the history.
@@ -55,32 +55,45 @@ never inputs. Every demo milestone ends with a new-place, new-items run.
 Everything the robot needs runs on the Thor. Only the console (laptop viewing) and voice (which
 has its own board) push work off it.
 
-## Status 12-17, late (the Thor runs g2-runtime with the nav session's follow-me work, which includes 62803b5)
+## Status 12-21 (the Thor's checkout is at the nav session's 52d9ff19: includes table tilt + item pose + link2 and the session recorder)
 
 | # | Checkpoint | Where it stands |
 |---|---|---|
-| 1 | Cleanup pick-and-place | 2 of 3 on the robot (can, cube). Deployed since: per-phase rehearsal gap (ball 0/6 -> 6/6 in the twin), speed pass (~44-53 s/item est.), ASR item names (17/18), early rehearsal during the read-back (~7 s/item). Next robot session: third item + ball, watch the early-rehearsal log lines. |
+| 1 | Cleanup pick-and-place | 2 of 3 on the robot (can, cube). Since then merged and on the Thor's checkout: table tilt + item pose + finger link2 (tilt-link2-1217, scorecard passes), carry gap opt-in `ROPLAY_CARRY_GAP_MM` (default 20; 20 -> 5 mm changed no verdict, measured floor ~16 mm near items). **Focus now: cycle time** (below). Next robot session: third item + ball, early-rehearsal log lines, M0 CPU numbers, `thor_measure.py` (no motion). |
 | 1.5 | Social | Gestures, chat, sight, GLAGIOS persona (6 + 1) in. |
-| 2 | Navigation | Owned by the nav session: nav4 (arrive, floor watch, drive posture), nav5 replanning core, nav-words, follow-me (person view, follow2 backing), nav-smooth, nav-doorway merged. Follow-me on the robot 12-17. |
+| 2 | Navigation | Owned by the nav session (nav-goto3, nav-giveway2, follow-me, gaze; robot sessions 12-21). |
 | 3 | Close the box | Not started (RLDX 1.1 from teleop). |
-| D2 | Two-item menu | Base re-dock vs obstacle stop merged (62803b5): re-docks planned 2 cm short of the stop, grab checks where the base ended; demo-2 lean fixes (riding straighten, lift-clear before the unchanged 3 cm back-off, empty-hand retreat, IK re-sync); `test_demo_scene_burger_then_soda` 3/3. Robot gap: no LiDAR in the planner's stop view on RealG2, vendor relative move overshoots 4-6 cm. |
-| side | Ping pong | pp6-pp9 merged (GPU tracker/watch, stereo calibration, handover, nudge, stance, plan); robot sessions by the ping pong agents. |
+| D2 | Two-item menu | Base re-dock vs obstacle stop merged (62803b5). Robot gap: no LiDAR in the planner's stop view on RealG2, vendor relative move overshoots 4-6 cm. |
+| side | Ping pong | Owned by the ping pong agents (pp-speed, grip sleeve). |
+
+**Cycle time (12-21, twin; `docs/research/cycle_time_1221.md`, merged 9c7c1a2c, runtime unchanged):**
+- Per item, voice request -> in bin: **32 s operator mode, 49 s NEAR**; 3-item run 107 / 153 s. 28/30 in, 8/10 three in
+  a row. Compute before motion ~13 s/item on the Mac (look 2.6, rehearse 8.0, arm plan 2.5); on the Thor ~60 % of an
+  item is compute (look 8-24 s, rehearse 11-16 s), all serial with motion.
+- What-if: acceleration is the lever, not the cap (NEAR 0.5 -> 2 rad/s² saves ~6 s/item; cap 0.3 -> 1.0 at 0.5 rad/s²
+  ~2 s; the 0.25 m/s near-person link limit costs <= ~1.5 s).
+- Tried and reverted: next item rehearsed on the last look (0/18 usable: `ready_plans.mismatch` compares re-derived
+  item mass / friction and item ids exactly; positions repeat to 0.06 mm).
+- **Proposals awaiting the user:** P1 NEAR accel 0.5 -> 2 rad/s² (~-6 s/item); P2 operator approach accel 1 -> 2;
+  P3 ready-plan validity with tolerances + identity by position (8-15 s per later item on the Thor); P4 one-squeeze
+  close (contact rule, robot-measure first; also the conveyor's first blocker); P5 shorter fixed waits; P6 next look
+  once the arm leaves the view.
+- Direction (user 12-21): toward **saved grips from practice + dreaming -> picking off a moving conveyor**
+  (`docs/research/conveyor_saved_grips_1221.md`: saved-grip record, twin practice on the Spark / 5090, < 1 s decision,
+  belt tiers T0-T3, milestones M1-M5). Sim batches move to the Spark (~2.5x the shared Mac) when needed.
 
 Platform and data:
-- Processes M0 (observe-only manager, `roplay/processes`, `docs/research/processes_design_1216.md`) on the Thor;
-  M1 (state lines into the brain) after M0's CPU numbers from a robot session and the user's go.
-- Fewer-models research merged (`docs/research/fewer_models_1216.md`): first merge to try = a learned pick;
-  do now = a synchronized session recorder.
-- **Session recorder (in progress, agent, branch session-recorder):** one clock for mic + TTS audio, STT, every
-  brain turn (replayable), cameras, joints, gate verdicts, operator actions, outcome labels; LeRobot v3 + JSONL
-  sidecar under `~/roplay_data/sessions`; off by default (`ROPLAY_RECORD=1`) until measured on the Thor. Feeds
-  dreaming (brain-turn replay set), our own speech model (robot-heard audio + echo reference), a learned pick and
-  an audio-in brain in shadow.
-- Next robot-free night: our own speech model recording (see Later).
+- Processes M0 (observe-only, `roplay/processes`) merged; M1 after M0's CPU numbers and the user's go.
+- Session recorder merged (0e8859bf, `docs/research/session_recorder.md`): off unless `ROPLAY_RECORD=1`; 14 days /
+  50 GB retention, raw 6-ch mic, console REC badge. Default-on and the x264 fallback after `thor_measure.py`.
+- Target combined model design (`docs/research/target_model_1218.md`): separate models first, built to merge.
+- Our own speech model: **parked 12-21** (`docs/research/speech_data_1218.md` §9). Fine-tune on the Spark: clean
+  4.9 -> 2.1 % WER but babble 45.9 -> 52.5 % (deletions: training's simulated distant crowd vs the same-speaker robot
+  test). Not deployed. Cheapest candidate: raw mic 0 into the released model (25.4 -> 19.9 % on this test).
+- Spark (shared GB10, `~/roplay-cb`, claim file `~/claims/roplay-cb.txt`): idle, data + checkpoints kept.
 
-Next robot session (demo 1): third item + ball for the done bar; check the early-rehearsal log lines; collect M0's
-per-process CPU numbers. Open for the user: carry gap 25.6 vs 20 mm, speed caps, table-tilt branches, link2,
-4 vendor fault lines, bin ~2 cm closer.
+Open for the user: P1-P6 above; demo-1 operating cap (cap matters less than accel); bin ~2 cm closer (recommended
+yes); read the 4 vendor fault lines at session start; processes M1; recorder default-on; carry gap 16 mm on the robot.
 
 ## Plan 12-11: checkpoints to demo 2 (user, 12-11; read this first)
 
@@ -933,7 +946,7 @@ comes from the robot's own logged grasps (A3 grip statistics).
   own models on our own data.
   Data + gate + baseline done 12-18 (`docs/research/speech_data_1218.md`: 13 h clean synthetic speech from 180
   designed speakers, 37 h software scenes, 1 h recorded through the G2; baseline WER 4.9 % clean / 45.9 % in babble);
-  the fine-tune is next.
+  Fine-tune 12-20: clean better, babble worse, no overall win; parked 12-21 (§9 of that doc).
 - **Reacting to what it sees, without the LLM** (idea 12-09, not started): a small body-pose watcher on the head
   camera turns what a person does into events (bowed, waved, walked up, left); the body-language lane
   (`docs/research/brain_skills_design.md`) answers with a registered gesture (a bow or nod back, looking at whoever
