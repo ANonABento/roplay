@@ -1411,6 +1411,31 @@ def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
     print(f"  info  stand-off {p.standoff}; events: {r.events[-6:]}")
 
 
+def st_back(rig: Rig, L: Lines, out: Dict) -> None:
+    """12-21 robot: back straight off `--dist` m (capped at arrive.APPROACH_MAX), heading kept, by our own approach leg
+    (plain mode at arrive.APPROACH_SPEED, our watch along the motion, the gate, the dead-man, the stop word). The way
+    out when the vendor's controller won't move inside its own padding ("No valid control sequence found", e.g.
+    stopped 0.43 m off the conveyor after a goto)."""
+    from roplay.runtime.navigation import arrive as ar
+
+    d = rig.driver(_lim(rig))
+    p = d.poses.pose()
+    if p is None:
+        L.add("localised", None, "a map pose", False)
+        return
+    x, y, yaw = p
+    dist = min(abs(rig.args.dist), ar.APPROACH_MAX)
+    goal = (x - dist * math.cos(yaw), y - dist * math.sin(yaw), yaw)
+    rig.typed.ask(f"the base backs straight off {dist:.2f} m at {ar.APPROACH_SPEED} m/s (clear behind it); e-stop in "
+                  "hand. Enter")
+    cancel = threading.Event()
+    threading.Thread(target=lambda: (rig.typed.stop.wait(), cancel.set()), daemon=True).start()
+    res = d.approach(goal, cancel)
+    out["back"] = {"from": list(p), "goal": list(goal), "status": res.status, "why": res.why,
+                   "pose": None if res.pose is None else list(res.pose)}
+    L.add(f"backed off {dist:.2f} m", f"{res.status}: {res.why}", "done", res.status == "done")
+
+
 def st_gaze_g0(rig: Rig, L: Lines, out: Dict) -> None:
     """nav-gaze G0 (base still, nothing else moving; head only): the gaze's moves -- up at a person 2 m out, down at
     the floor, left / right, back -- at the maker's head speed on the head servo stream; commanded vs measured."""
@@ -1707,7 +1732,7 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "map-stop": lambda r, L, o: st_map(r, L, o, False), "reloc": st_reloc, "repeat": st_repeat, "goto": st_goto,
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "find": st_find, "check": st_check, "speed": st_speed, "floor": st_floor,
-          "arrive": st_arrive, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
+          "arrive": st_arrive, "back": st_back, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
           "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live, "doorway": st_doorway}
 
 
