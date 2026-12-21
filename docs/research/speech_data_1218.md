@@ -231,7 +231,7 @@ is bound by its own Python thread at ~85 % GPU). The default `max_new_tokens` (2
 runaway sample hold a whole batch: capped per batch from the text length. Augmentation is CPU only (~0.7 h of scenes
 per minute on 5 workers).
 
-## 8. Fine-tune plan (next job)
+## 8. Fine-tune plan (as planned 12-18; result in section 9)
 
 1. **Model:** Nemotron speech streaming 0.6B (the live model), NeMo `speech_to_text_rnnt_bpe` fine-tune from the
    released checkpoint, same tokenizer, the cache-aware streaming config kept (560 ms lookahead, the live setting),
@@ -252,11 +252,38 @@ per minute on 5 workers).
 6. **Then:** re-record a played-through-the-robot held-out set at the far levels (Mac volume 60 / 45) and with the
    robot talking: the current gate has those only on training-split speakers.
 
-## 9. Needs the user
+## 9. Fine-tune result (12-20, Spark): no overall win, parked
 
-- **Datasets (not downloaded, asking):** for the fine-tune, real speech against forgetting and real noise:
-  LibriSpeech (CC-BY-4.0), Common Voice English (CC0, many accents), MUSAN (CC-BY-4.0 / mixed: noise + babble),
-  DEMAND (CC-BY-SA-3.0: real cafe / street noise), the RIR set of Ko et al. (OpenSLR 28, Apache-2.0). Each is
-  commercial-use friendly; a yes per dataset lets the fine-tune job pull it on the Spark.
-- The robot recordings stay in `~/speech_rec_1218/rec/` on the Thor (707 MB of its 13 GB free); delete them when
-  convenient (copies on the Mac and the Spark).
+Run: `scripts/speech/finetune/run.sh` on the Spark (venv, numba-cuda + numpy patch for the RNNT loss, loader limited to
+1 CPU thread), 5000 steps, lr 3e-5, att_context [70, 6], ~1.55 s/step, 24.6 GB. Mix per cut: 57 % synthetic, 8 % robot,
+23 % Common Voice (HF copy `fixie-ai/common_voice_17_0`, CC0; the official copy needs a Mozilla account; user OK'd
+12-21), 12 % LibriSpeech train-clean-100 (Granary's HF repo holds transcripts only). Noise: MUSAN + the robot's fan
+stretches at 0-20 dB, p 0.4; reverb: OpenSLR 28. Results on the Spark: `~/roplay-cb/speech/finetune/RESULTS.md`,
+per-row `finetune/evals/<model>/<set>.json`.
+
+WER % / item-name accuracy %, streaming as live, greedy:
+
+| model | robot clean | robot babble | robot all | raw mic0 all | TTS clean | LibriSpeech | Common Voice |
+|---|---|---|---|---|---|---|---|
+| released | 4.9 / 90.5 | 45.9 / 45.2 | 25.4 / 67.9 | **19.9 / 70.8** | 3.5 | 2.8 | 15.4 |
+| step 1000 (best by robot all) | 3.0 / 91.7 | 50.6 / 44.0 | 26.8 / 67.9 | 26.9 / 67.3 | 2.0 | 2.9 | 14.3 |
+| final (5000) | 2.1 / 92.9 | 52.5 / 42.9 | 27.3 / 67.9 | 27.2 / 64.9 | 1.3 | 3.0 | 13.9 |
+
+**Why babble got worse (12-21 analysis):** the babble errors are almost all deletions, not background words written
+down. Babble, speech >= 5 dB SNR: released 29 % deleted / 7.6 % substituted / 1.0 % inserted; final 42 % / 2.4 % / 0.0 %.
+Below 5 dB the fine-tuned model writes ~a quarter of the words (released ~40 %). The software scenes (57 % of the mix)
+put 3-20 crowd voices 2-6 m away in a simulated room with the target near, so the model learned "distant reverberant
+voice = background". The robot test plays target and babble from the same loudspeaker, so the target sounds as
+distant as the crowd and is dropped. The test is itself unrealistic for real use (a near person, a crowd elsewhere),
+which may also be why the beamformer loses to raw mic 0 there.
+
+**If resumed (parked 12-21 by the user's focus on cycle time):** (1) re-test with babble from a second loudspeaker
+elsewhere in the room; (2) record babble-only through the robot and mix it in software with the robot-recorded clean
+utterances (real room + mic transfer); (3) feed raw mic 0 if it still wins. The cheapest candidate win today is raw
+mic 0 into the released model (25.4 -> 19.9 % on this test), pending (1). Nothing deployed.
+
+## 10. Needs the user (resolved)
+
+- Datasets: approved 12-18 (OpenSLR 28, MUSAN noise, ~100 h Common Voice, a LibriSpeech/Granary slice; not DEMAND);
+  Common Voice HF copy OK'd 12-21.
+- Thor copy of the recordings deleted 12-20 (all files on the Mac and the Spark). The Spark's @reboot line removed 12-21.
