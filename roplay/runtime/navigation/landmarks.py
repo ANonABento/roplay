@@ -379,6 +379,11 @@ def save_look(root: Path, i: int, view, dets, pose) -> None:
         root = Path(root)
         root.mkdir(parents=True, exist_ok=True)
         img = np.ascontiguousarray(np.asarray(rgb)[..., :3][..., ::-1]).copy()  # RGB -> BGR for cv2
+        cv2.imwrite(str(root / f"look_{i:02d}_raw.png"), img)  # the raw frame (benchmarks re-run detectors on it)
+        dep = getattr(view, "depth", None)
+        if dep is not None:  # metres + the head joints + K: FrameView can be rebuilt (FrameView(rgb, depth_m, ...))
+            np.savez_compressed(root / f"look_{i:02d}_depth.npz", depth_m=np.asarray(dep, np.float32),
+                                K=np.asarray(getattr(view, "K", ()), np.float64))
         meta = []
         for k, d in enumerate(dets):
             m = np.asarray(d.mask, bool)
@@ -393,7 +398,9 @@ def save_look(root: Path, i: int, view, dets, pose) -> None:
                         (255, 255, 255), 2)
             meta.append({"label": d.label, "score": round(float(d.score), 3), "kind": d.kind, "box": [x0, y0, x1, y1]})
         cv2.imwrite(str(root / f"look_{i:02d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
-        (root / f"look_{i:02d}.json").write_text(json.dumps({"pose": [float(v) for v in pose], "detections": meta}))
+        (root / f"look_{i:02d}.json").write_text(json.dumps({"pose": [float(v) for v in pose], "detections": meta,
+                                                             "joints": {k: float(v) for k, v in dict(getattr(view, "joints", {}) or {}).items()},
+                                                             "base_z": float(getattr(view, "base_z", 0.0) or 0.0)}))
     except Exception:  # noqa: BLE001 -- a picture is for review only
         pass
 
