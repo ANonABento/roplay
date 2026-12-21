@@ -34,8 +34,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
-LOCK = Path("~/roplay_data/factory/sweep.lock").expanduser()
-PY = Path("/Users/bentomac/roplay/.venv/bin/python")
+# (the Spark: $CYCLE_BENCH_LOCK / $CYCLE_BENCH_PY / $CYCLE_BENCH_MAX_WORKERS -- its own lock, venv and core share)
+LOCK = Path(os.environ.get("CYCLE_BENCH_LOCK") or "~/roplay_data/factory/sweep.lock").expanduser()
+PY = Path(os.environ.get("CYCLE_BENCH_PY") or "/Users/bentomac/roplay/.venv/bin/python")
+MAX_WORKERS = int(os.environ.get("CYCLE_BENCH_MAX_WORKERS") or 3)  # the shared Mac: 3
+# the cycle-time cuts of 12-21 as config suffixes (each a default-off flag; docs/research/cycle_time_1221.md "Cuts")
+CUTS = {"p1": {"ROPLAY_NEAR_ACCEL": "2.0"}, "p2": {"ROPLAY_APPROACH_ACCEL": "2.0"}, "p3": {"ROPLAY_NEXT_AHEAD": "1"},
+        "p5": {"ROPLAY_FAST_WAITS": "1"}, "p6": {"ROPLAY_EARLY_LOOK": "1"}}
+CUTS["all"] = {k: v for c in ("p1", "p3", "p5", "p6") for k, v in CUTS[c].items()}
 PHASES = ("reach", "pre", "grasp", "close", "lift", "carry", "lower", "release", "rise", "retreat", "home")
 
 
@@ -61,7 +67,13 @@ class SweepLock:
 
 
 def config_args(name: str):
-    """(three_twin args, env) of a config name."""
+    """(three_twin args, env) of a config name; "<op|near>_<cut>[_<cut>...]" adds the cuts' flags (CUTS)."""
+    base, *cuts = name.split("_")
+    if cuts and base in ("op", "near") and all(c in CUTS for c in cuts):
+        args, env = config_args(base)
+        for c in cuts:
+            env = dict(env, **CUTS[c])
+        return args, env
     if name == "op":
         return [], {"ROPLAY_OPERATOR_ONLY": "1"}
     if name.startswith("op_lx"):  # op with every look this much longer (a stand-in for the Thor's 8-24 s looks)
@@ -156,6 +168,23 @@ def summarize(dirs):
                       *[f"m_{p}" for p in PHASES], *[f"w_{p}" for p in PHASES], "b_cap", "b_accel", "b_slow", "b_still"):
                 row[k] = _mean([o[k] for o in per])
             row["items_counted"] = len(per)
+            # the cuts' own receipts: later picks that used the next-ahead rehearsal, the early look's watch
+            na = [x for r in runs for x in (r.get("next_ahead") or [])]
+            row["ahead_started"] = len(na)
+            row["ahead_handed"] = sum(1 for x in na if x.get("handed"))
+            row["ahead_used"] = sum(1 for r in runs for x in (r.get("rehearsals") or []) if x.get("ready_plan"))
+            row["ahead_not_used"] = [w for r in runs for x in (r.get("rehearsals") or [])
+                                     for w in (x.get("ready_plan_not_used") or [])][:8]
+            ew = [x for r in runs for x in (r.get("early_look_watch") or [])]
+            row["early_watch"] = {"drops": len(ew), "clear_ticks": sum(x.get("clear_ticks", 0) for x in ew),
+                                  "fired": sum(1 for x in ew if x.get("fired_tick") is not None)} if ew else None
+            # safety refusals: RealG2's violations + stops; a false "in the bin": a drop said done in the bin for more
+            # items than the hardware twin has in it
+            row["safety_refused"] = sum(len((r.get("safety") or {}).get("violations") or [])
+                                        + len((r.get("safety") or {}).get("stops") or []) for r in runs)
+            row["false_in_bin"] = sum(max(0, sum(1 for rc in (r.get("receipts") or []) if rc.get("tool") == "discard"
+                                                 and rc.get("status") == "done" and "in the bin" in (rc.get("say") or ""))
+                                          - len(r.get("in_bin") or [])) for r in runs)
             rows.append(row)
     return rows
 
@@ -189,7 +218,7 @@ def main(argv=None) -> int:
     for c in cfgs:
         for t in a.tables:
             three_twin.seed_kept(out / c, t, a.seeds, three_twin.KEPT_SCENES)
-    with SweepLock(), ThreadPoolExecutor(max_workers=min(3, a.workers)) as ex:
+    with SweepLock(), ThreadPoolExecutor(max_workers=min(MAX_WORKERS, a.workers)) as ex:
         list(ex.map(lambda j: run_one(*j, out, extra, Path(a.code)), jobs))
     print(json.dumps(summarize([out]), indent=1))
     return 0

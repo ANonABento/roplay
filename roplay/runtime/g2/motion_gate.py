@@ -390,6 +390,8 @@ def active(name: str, force: bool = False, until: Optional[float] = None) -> Non
     the console can show MOVING (with the script's name) vs IDLE. `until`: a one-shot command that
     keeps moving after it is sent (a gripper closing) says until when."""
     global _active_t
+    if _vc is not None and (force or _vc[2] != "open"):  # (a gripper / one-shot command, or motion after the window)
+        view_clear_drop()
     t = time.time()
     if force or t - _active_t >= ACTIVE_EVERY_S:
         _active_t = t
@@ -416,6 +418,96 @@ def last_motion_time() -> Optional[float]:
         return float(t) + ACTIVE_EVERY_S
     except (OSError, ValueError):
         return None
+
+
+# -- the "view clear" window (cycle-time cut P6, 12-21: roplay.runtime.g2.early_look; default off) ---------------------
+# While a drop's retreat runs with the whole arm out of the head camera's view, its stream keeps a window here:
+# (since, until, "open" | "closed"). Written only by the process that streams (RealG2's ViewWatch); any motion record
+# that isn't one of its watched ticks drops it (above), as does a tick back in view. Readers (freshlook,
+# RealG2.check_scene) ask `moved_since`. $ROPLAY_EARLY_LOOK unset: no window is ever kept and moved_since is
+# exactly "the last motion record is at or after t".
+EARLY_LOOK_ENV = "ROPLAY_EARLY_LOOK"
+VC_WRITE_EVERY_S = 0.05  # the open window's end is written at most this often (a reader may see it a little early:
+#                          the safe side -- a look then reads as moved after)
+_vc: Optional[list] = None  # [since, until, state] in this (the streaming) process
+_vc_written = 0.0
+
+
+def _early_look_on() -> bool:
+    return os.environ.get(EARLY_LOOK_ENV, "0").strip().lower() in ("1", "on", "true", "yes")
+
+
+def _vc_file() -> str:
+    return _path("roplay_view_clear")
+
+
+def _vc_write(force: bool = False) -> None:
+    global _vc_written
+    t = time.time()
+    if _vc is not None and (force or t - _vc_written >= VC_WRITE_EVERY_S):
+        _vc_written = t
+        _write(_vc_file(), f"{_vc[0]:.4f}\t{_vc[1]:.4f}\t{_vc[2]}\n")
+
+
+def view_clear_open() -> None:
+    """The arm is out of the camera's view from now on (this tick's pose included)."""
+    global _vc
+    if not _early_look_on():
+        return
+    t = time.time()
+    _vc = [t, t, "open"]
+    _vc_write(force=True)
+
+
+def view_clear_extend() -> None:
+    """Another tick of the open window's stream, still out of view."""
+    if _vc is not None and _vc[2] == "open":
+        _vc[1] = time.time()
+        _vc_write()
+
+
+def view_clear_close() -> None:
+    """The watched phase is over (the stream stopped out of view): the window keeps its end; the next motion drops it."""
+    if _vc is not None and _vc[2] == "open":
+        _vc[1], _vc[2] = time.time(), "closed"
+        _vc_write(force=True)
+
+
+def view_clear_drop() -> None:
+    global _vc
+    _vc = None
+    try:
+        os.remove(_vc_file())
+    except OSError:
+        pass
+
+
+def view_clear_state() -> Optional[str]:
+    """This process's window: "open", "closed" or None."""
+    return None if _vc is None else _vc[2]
+
+
+def view_clear() -> Optional[Tuple[float, float, str]]:
+    """The window as written (any process): (since, until, state), or None."""
+    try:
+        with open(_vc_file()) as f:
+            a, b, st = f.read().split("\t")[:3]
+        return float(a), float(b), st.strip()
+    except (OSError, ValueError):
+        return None
+
+
+def moved_since(t: float, lm: Optional[float] = None) -> bool:
+    """Did the robot move (as far as the motion records say) at or after time `t`? `lm`: last_motion_time() if not
+    given. With $ROPLAY_EARLY_LOOK on, motion after `t` doesn't count when a view-clear window covers it: opened at or
+    before `t`, and the last motion record no later than the window's end (+ the record's own ACTIVE_EVERY_S margin)."""
+    lm = last_motion_time() if lm is None else lm
+    if lm is None or lm < t:
+        return False
+    if not _early_look_on():
+        return True
+    vc = view_clear()
+    return not (vc is not None and vc[0] <= t and lm <= vc[1] + ACTIVE_EVERY_S + 1e-6)
 
 
 def _saved_pause_time() -> Optional[float]:

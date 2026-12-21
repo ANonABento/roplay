@@ -229,6 +229,9 @@ class RealG2:
         self._off_plan = False  # the last tick held on the gate: rejoin the plan before going on
         self.rejoins: List[Dict[str, Any]] = []  # every RESUME: from how far, how many samples replayed
         self.on_slack: Optional[Any] = None  # called with the slack (s) after each servo command went out
+        # $ROPLAY_EARLY_LOOK (cycle-time cut P6, default off; roplay.runtime.g2.early_look.ViewWatch): called with each
+        # tick's (names, positions) after it went out; never raises. None: nothing called (as before)
+        self.view_watch: Optional[Any] = None
         # command lookahead (arm_lookahead.setting(): None = off, the default): timing.stream / a rehearsed replay
         # send a planned stream ahead of its plan; servo(..., plan=) tube-checks the plan pose too
         self.lookahead: Optional[str] = lookahead
@@ -511,7 +514,8 @@ class RealG2:
                 lm = self.gate.last_motion_time()
             except Exception:  # noqa: BLE001 -- no record: nothing to compare
                 lm = None
-            if lm is not None and float(taken_at) < lm:
+            moved = getattr(self.gate, "moved_since", None)  # ($ROPLAY_EARLY_LOOK's view-clear window: early_look.py)
+            if lm is not None and float(taken_at) < lm and (moved is None or moved(float(taken_at), lm)):
                 problems.append("the look is older than the arm's last motion (the table may have changed)")
         st = scene.robot_start
         if self.drive is None and max(abs(st.x), abs(st.y), abs(st.yaw)) > 1e-6:
@@ -895,6 +899,8 @@ class RealG2:
                 self._rejoin(sv, q)
             sv.send(q)
             self._after_send(sv, q)
+            if self.view_watch is not None:
+                self.view_watch.tick(sv.names, sv.cmd)
             self._off_plan = sv.held is not None  # this tick held: the command is off the plan now
             self._trip_tick()  # (inside a pick span: the vendor's motion control, every tick)
         except self.gate.MotionStopped as e:

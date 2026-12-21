@@ -874,12 +874,17 @@ def run(table: str, seed: int, mode: str, out_dir: Path, firm: bool = False, log
            "stats": {k: {kk: (round(vv, 2) if isinstance(vv, float) else vv) for kk, vv in v.items()} for k, v in stats.items()},
            "drops": getattr(t, "drops", []), "said": said, "reply": turn.said if turn else None, "error": err,
            "receipts": receipts, "home_ok": closing.get("home_ok"), "closer_looks": t.out.get("closer_looks", []),
-           "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans", "swing") if k in r} for r in sk.rehearsals],
+           "ready": [r.get("ends") for r in sk.rehearsals], "rehearsals": [{k: r.get(k) for k in ("item", "ok", "summary", "violations", "ends", "grip", "arms", "plans", "swing", "ready_plan", "ready_plan_not_used") if k in r} for r in sk.rehearsals],
            "safety": {k: v for k, v in robot.receipt().items() if k != "entries"},
            "ready_plans": ready, "requests": requests, "timeline": timeline, "idle_waits": idle_waits,
            "ready_summary": (closing.get("ready_plans") or {}),
            "prelook": prelook, "answer_s": answer_s, "look_extra_s": look_extra_s,
-           "early_rehearsals": closing.get("early_rehearsals") or [], "early_looks": closing.get("early_looks") or []}
+           "early_rehearsals": closing.get("early_rehearsals") or [], "early_looks": closing.get("early_looks") or [],
+           # the cycle-time cuts of 12-21 (each default off; docs/research/cycle_time_1221.md "Cuts, 12-21")
+           "cuts": {k: os.environ.get(k) for k in ("ROPLAY_NEAR_ACCEL", "ROPLAY_APPROACH_ACCEL", "ROPLAY_NEXT_AHEAD",
+                                                   "ROPLAY_FAST_WAITS", "ROPLAY_EARLY_LOOK") if os.environ.get(k)},
+           "next_ahead": t.out.get("next_ahead") or [], "early_look_watch": t.out.get("early_look_watch") or [],
+           "early_look_p6": t.out.get("early_look_p6") or []}
     out_dir.mkdir(parents=True, exist_ok=True)
     tag = f"{'_prelook' if prelook else ''}{f'_ans{answer_s:g}' if answer_s else ''}{f'_lookx{look_extra_s:g}' if look_extra_s else ''}{'' if table_live.early_rehearse_on() else '_noearly'}{'_ready' if ready else ''}{'_single' if requests == 'single' else ''}{'_readback' if readback else ''}{'_torso' if torso else ''}{'_firm' if firm else ''}{f'_twincap{cap:g}' if cap else ''}{f'_acc{accel:g}' if accel else ''}{'' if link == KEEP else f'_link{link or 0:g}'}{'_op' if _sp.mode(robot) == 'operator' else ''}{'_legacyclock' if legacy_clock else ''}{'_realistic' if realism is not None else ''}"
     (out_dir / f"{table}_{seed}_{mode}{tag}.json").write_text(json.dumps(out, indent=1, default=str))

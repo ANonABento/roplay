@@ -8,7 +8,9 @@ The arm may only reach into a table the eyes saw recently, and after the last ti
   (data/robot/a4/demo_table.yaml) is not;
 - was captured less than LOOK_MAX_AGE_S ago ($ROPLAY_LOOK_MAX_AGE_S, default 300 s);
 - was captured after the last real motion (motion_gate.last_motion_time(): every motion loop's
-  MOVING record, the gripper's included), and after the last operator pause.
+  MOVING record, the gripper's included), and after the last operator pause. ($ROPLAY_EARLY_LOOK=1, default
+  off: motion after the capture that a view-clear window covers -- the arm out of the head camera's view the
+  whole time, roplay.runtime.g2.early_look -- doesn't count: motion_gate.moved_since.)
 
 The capture time is the raw frame's (raw/<label>.json "t", written by capture_view.py when
 eyes_scene.py grabs a frame). A scene made from a saved frame (eyes_scene.py <saved look> ...) has
@@ -131,9 +133,11 @@ def check_look(scene_path: str, max_age_s: Optional[float] = None, now: Optional
     if now - t < -FUTURE_TOL_S:  # the wall clock stepped back since: its age can't be told, so it isn't fresh
         return {**out, "ok": False, "why": f"the look is stamped {t - now:.0f} s in the future (the clock "
                                            f"changed since): look again"}
-    if lm is not None and lm >= t:
-        return {**out, "ok": False, "why": f"the robot moved {lm - t:.0f} s after this look: look again"}
     from roplay.runtime.g2 import motion_gate
+
+    # (motion_gate.moved_since: lm >= t, unless $ROPLAY_EARLY_LOOK's view-clear window covers it -- early_look.py)
+    if lm is not None and motion_gate.moved_since(t, lm):
+        return {**out, "ok": False, "why": f"the robot moved {lm - t:.0f} s after this look: look again"}
 
     try:
         paused = motion_gate.last_pause_time()

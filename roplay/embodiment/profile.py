@@ -396,4 +396,46 @@ def load_profile(name_or_path: str | Path) -> EmbodimentProfile:
     raw = yaml.safe_load(p.read_text())
     if "twin_vel_override" in ((raw or {}).get("control") or {}):
         raise ValueError(f"{p}: {TWIN_MARKER} is twin-only (an in-memory RallyTwin copy), never in a profile file")
-    return EmbodimentProfile.model_validate(raw)
+    return accel_overrides(EmbodimentProfile.model_validate(raw))
+
+
+# Cycle-time cuts 12-21 (docs/research/cycle_time_1221.md "Cuts, 12-21"): acceleration settings, each DEFAULT OFF (unset =
+# the profile file's numbers, byte for byte). P1: $ROPLAY_NEAR_ACCEL (rad/s^2) = speed_classes.near_accel_rad_s2 (file:
+# 0.5); NEAR still runs every class at min(its own accel, this). Not on the robot before the in-air check with the user
+# on the e-stop (the doc's protocol). P2 (bench only, nothing decided): $ROPLAY_APPROACH_ACCEL = the approach class's
+# accel (file: 1.0). Both are bounded by the transit class's accel (2.0: what the arm already runs every day); a value
+# that isn't a number in (0, that] stops the load (loud, never a silent default). Speeds, caps, link limits untouched.
+NEAR_ACCEL_ENV = "ROPLAY_NEAR_ACCEL"
+APPROACH_ACCEL_ENV = "ROPLAY_APPROACH_ACCEL"
+
+
+def _accel_env(name: str, top: float) -> Optional[float]:
+    import os
+
+    v = (os.environ.get(name) or "").strip()
+    if not v:
+        return None
+    try:
+        x = float(v)
+    except ValueError:
+        raise ValueError(f"${name}={v!r} is not a number (rad/s^2)") from None
+    if not 0.0 < x <= top:
+        raise ValueError(f"${name}={x:g} rad/s^2 is outside (0, {top:g}] (the transit class's accel)")
+    return x
+
+
+def accel_overrides(prof: EmbodimentProfile) -> EmbodimentProfile:
+    """The profile with $ROPLAY_NEAR_ACCEL / $ROPLAY_APPROACH_ACCEL applied (both unset: `prof` itself, unchanged)."""
+    sc = prof.speed_classes
+    if sc is None:
+        return prof
+    near = _accel_env(NEAR_ACCEL_ENV, sc.transit.accel_rad_s2)
+    appr = _accel_env(APPROACH_ACCEL_ENV, sc.transit.accel_rad_s2)
+    if near is None and appr is None:
+        return prof
+    up: Dict = {}
+    if near is not None:
+        up["near_accel_rad_s2"] = near
+    if appr is not None:
+        up["approach"] = sc.approach.model_copy(update={"accel_rad_s2": appr})
+    return prof.model_copy(update={"speed_classes": sc.model_copy(update=up)})

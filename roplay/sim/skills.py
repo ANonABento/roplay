@@ -9,6 +9,7 @@ stack: navigation + LiDAR docking, the skill library, the grab planner, the stag
 from __future__ import annotations
 
 import math
+import os
 import re
 from dataclasses import dataclass
 from typing import Dict, List, Optional, Sequence, Tuple
@@ -57,6 +58,23 @@ from roplay.motion.shared import GRASP_TOL_M as GRASP_TOL  # noqa: E402
 # the A2 twin's value, kept (was four literals here).
 RELEASE_OPEN_MARGIN_M = 0.03
 RELEASE_OPEN_MAX_M = 0.12
+# The fixed waits of a drop (cycle-time cut P5, 12-21; docs/research/cycle_time_1221.md "Cuts, 12-21"). Default: as
+# before (0.6 s for the fingers to open, 0.5 s after the retreat). $ROPLAY_FAST_WAITS=1 (default off): the release wait
+# is the measured finger open time -- the slowest settle of the robot's opens on 12-02 (thor_logs/calib
+# bench_20261202_*_open_x.json: +27 mm in 0.24-0.28 s, +35 mm in 0.37 s; a release opens the held width + 30 mm),
+# rounded up to 0.4 s -- and the wait after the retreat 0.2 s (no measured basis for 0.5; arm lag 78 ms).
+FAST_WAITS_ENV = "ROPLAY_FAST_WAITS"
+RELEASE_WAIT_S, RELEASE_WAIT_FAST_S = 0.6, 0.4
+AFTER_RETREAT_S, AFTER_RETREAT_FAST_S = 0.5, 0.2
+
+
+def fast_waits_on() -> bool:
+    return os.environ.get(FAST_WAITS_ENV, "0").strip().lower() in ("1", "on", "true", "yes")
+
+
+def drop_waits() -> Tuple[float, float]:
+    """(release wait, after-retreat wait) in s: $ROPLAY_FAST_WAITS's, else as before."""
+    return (RELEASE_WAIT_FAST_S, AFTER_RETREAT_FAST_S) if fast_waits_on() else (RELEASE_WAIT_S, AFTER_RETREAT_S)
 # an item (no skill for its kind) wider than the gripper's real widest opening (motion/shared.max_opening: the command's
 # 0.1178 m, not the profile's 0.120) less this is refused as too wide: 5 mm a side for the fingers to close round it
 WIDE_MARGIN_M = 0.01
@@ -1238,7 +1256,8 @@ class SimSkills:
         # the pick refused (twin 12-06: the second item of a request, back at the start pose)
         r.end_servo()
         grip.open_to(min(RELEASE_OPEN_MAX_M, h.width + RELEASE_OPEN_MARGIN_M))
-        r.advance(0.6)
+        w_release, w_after = drop_waits()
+        r.advance(w_release)
         item = h.item
         self.held = None
         self.gp.iks[h.arm].held = ()
@@ -1256,7 +1275,7 @@ class SimSkills:
             r.settle_time()
         self.activity = ""
         r.end_servo()  # (a retreat that ended mid-stream: the wait below would trip the twin's servo watchdog)
-        r.advance(0.5)
+        r.advance(w_after)
         self.held = None
         self.gp.iks[h.arm].held = ()
         if not getattr(r, "sees_truth", True):  # the robot's model of the scene: it's where we let go
