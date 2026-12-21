@@ -43,6 +43,10 @@ P = dict(
     sl_start=20.0, sl_bore_c=0.15, sl_gap=1.0, sl_wall=3.0, sl_face_t0=2.0, sl_pad_l=25.0, tip_l=32.0,
     slot_c=0.15, slot_wall=2.5, slot_h=6.0, butt_t=1.5, band_w=4.0, band_d=1.2, pin_d=2.0, pin_hole_d=2.4, pin_l=2.5,
     handle_l=97.5,
+    # 12-21, vendor model: the narrow fingertip's raised pad is 21 mm wide but only ~1.5 mm proud; behind it the tip is
+    # 26.1 mm wide, so the slot fits that body. The slot walls run 40 mm from the closed end: further down they would
+    # hit the finger's lower link (inner_link2, 3 mm off the sleeve face at 50-55 mm from the tip).
+    narrow_slot_w=26.1, slot_len=40.0,
 )
 
 
@@ -97,7 +101,7 @@ def clamshell_half(p, wide=False):
     prof = [(0, g, hh + t0), (zt, g, hh + t0), (zp, g, hh + tp), (Ls + p["butt_t"], g, hh + tp)]
     body = prism_y(-xo, xo, prof)
     body = body - box(-bx, bx, g - 1, hh, -1, Ls)  # the bore (the handle's half); the butt cap stays closed
-    sx0 = p["finger_w"] / 2 + p["slot_c"]
+    sx0 = p["narrow_slot_w"] / 2 + p["slot_c"]
     sx1 = sx0 + p["slot_wall"]
     ze = zt - 2  # the slot's closed end (handle L = 30 mm: the 12-15 sleeve's pocket end)
     wall = lambda x0, x1, za: prism_y(x0, x1, [(za, hh + t0 - 0.01, hh + t0 + p["slot_h"]), (zt, hh + t0 - 0.01, hh + t0 + p["slot_h"]),  # noqa: E731
@@ -105,7 +109,8 @@ def clamshell_half(p, wide=False):
     if wide:
         body = body + box(-xo, xo, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
     else:
-        body = body + wall(sx0, sx1, ze - p["slot_wall"]) + wall(-sx1, -sx0, ze - p["slot_wall"])
+        keep = box(-xo - 1, xo + 1, -1, hh + tp + p["slot_h"] + 1, ze - p["slot_wall"] - 1, ze + p["slot_len"])
+        body = body + ((wall(sx0, sx1, ze - p["slot_wall"]) + wall(-sx1, -sx0, ze - p["slot_wall"])) ^ keep)
         body = body + box(-sx1, sx1, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
     for za in (2.0, Ls - 2.0 - p["band_w"]):  # rubber-band grooves round both halves
         yt = hh + (t0 if za < zt else tp)
