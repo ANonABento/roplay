@@ -84,6 +84,11 @@ has its own board) push work off it.
   item in op on the Mac/Spark, Thor saving unmeasured), `ROPLAY_FAST_WAITS=1` (P5, -0.5 s/item), `ROPLAY_EARLY_LOOK=1`
   (P6: never fires, the bin and start pose are in the head camera's view). All on: NEAR -19.5 s/run, op -3.4 s/run,
   success unchanged, scorecard no kind worse. P4 (one-squeeze close) still needs robot measurements.
+- **M1 grip library + dreaming merged 12-21 (`ROPLAY_GRIP_LIBRARY=1`, default OFF, ranking only;
+  `conveyor_saved_grips_1221.md` §8):** 7163 dream grips / 136 shape classes (Spark, 1 h 17). Held-out tables: first try
+  98 -> 105 of 205, tries 1.40 -> 1.36; no transfer to unpractised shape classes; scorecard no kind worse, none better
+  (the scorecard's eyes-fitted shapes differ from the dream tables). Next: dream from the day's own looks; M2 (skip
+  rehearsal for known classes) needs the user's sign-off on the validity rule and >= 3 real holds per class.
 - Direction (user 12-21): toward **saved grips from practice + dreaming -> picking off a moving conveyor**
   (`docs/research/conveyor_saved_grips_1221.md`: saved-grip record, twin practice on the Spark / 5090, < 1 s decision,
   belt tiers T0-T3, milestones M1-M5). Sim batches move to the Spark (~2.5x the shared Mac) when needed.
