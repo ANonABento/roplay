@@ -343,7 +343,13 @@ class Rig:
         from roplay.runtime.navigation.landmarks import LandmarkRig
         from roplay.runtime.navigation.robot_eyes import head_grab
 
-        feed = real_feed(self.v.robot)
+        from types import SimpleNamespace
+
+        # 12-21 robot: real_feed wants a RealG2-like object (g2, robot, profile, head_camera), as head_frames builds
+        # for depth_feed; the bare GDK Robot failed ("no attribute 'g2'"). Colour + depth: the detector reads colour.
+        g = self.g
+        cam = g.Camera([g.CameraType.kHeadColor, g.CameraType.kHeadDepth])
+        feed = real_feed(SimpleNamespace(g2=self.g2, robot=self.v.robot, profile=self.profile(), head_camera=lambda: cam))
 
         def frames():
             got = feed.frames()
