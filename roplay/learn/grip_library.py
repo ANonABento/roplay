@@ -53,6 +53,7 @@ import numpy as np
 from roplay.learn.real_grips import W_MAX, W_MIN, geo_family
 
 RECORD_VERSION = 1
+FAMILY_VERSION = 1  # bump when `family` changes: stored families are worked out again at load
 FLAG = "ROPLAY_GRIP_LIBRARY"
 PATH_ENV = "ROPLAY_GRIP_LIBRARY_PATH"
 ANY_VERSION_ENV = "ROPLAY_GRIP_LIBRARY_ANY_VERSION"  # 1: stale records count too (a bench comparing code states)
@@ -204,7 +205,7 @@ def make_record(*, item, grip: str, result: str, why: Optional[str] = None, geom
            "mass": None if d["mass"] is None else round(float(d["mass"]), 4),
            "class": class_key(d["shape"], d["dims"], d["mass"]),
            "ext": [round(v, 5) for v in extents(d["shape"], d["dims"])],
-           "at": rel, "yaw": round(yaw_b, 4), "grip": grip, "family": family(grip, d["shape"], d["dims"]),
+           "at": rel, "yaw": round(yaw_b, 4), "grip": grip, "family": family(grip, d["shape"], d["dims"]), "fam_v": FAMILY_VERSION,
            "result": result, "why": None if why is None else str(why)[:300],
            "draws": dict(draws) if draws else None,
            "grip_obj": to_item_frame(geom, yaw_b, rnd, _symmetry(d["shape"], d["dims"])) if geom else None,
@@ -297,7 +298,7 @@ def real_records(path: Optional[Path] = None) -> List[Dict]:
         dims = [ex[0] / 2.0, ex[2]] if shape_family(shape) == "round" else list(ex[:3])
         out.append({"v": RECORD_VERSION, "source": "robot", "origin": "real", "kind": r.get("kind"), "shape": shape,
                     "dims": dims, "mass": None, "ext": list(extents(shape, dims)), "at": None,
-                    "grip": r["grip"], "family": family(r["grip"], shape, dims), "result": r["result"],
+                    "grip": r["grip"], "family": family(r["grip"], shape, dims), "fam_v": FAMILY_VERSION, "result": r["result"],
                     "t": r.get("t"), "version": {"grip_code": "real"}})
     return out
 
@@ -332,9 +333,10 @@ class GripLibrary:
             at = r.get("at")
             cell = (None, None) if not at else (round(at[0] / CELL_M), round(at[1] / CELL_M))
             mass = r.get("mass")
+            fam = r.get("family") if r.get("fam_v") == FAMILY_VERSION and r.get("family") else \
+                family(r.get("grip", ""), r.get("shape"), r.get("dims") or ())
             key = (shape_family(r.get("shape")), tuple(round(float(v), 3) for v in r["ext"]),
-                   None if not mass else round(float(mass), 3), cell, r.get("family") or family(r.get("grip", ""),
-                                                                                              r.get("shape"), r.get("dims") or ()))
+                   None if not mass else round(float(mass), 3), cell, fam)
             w = REAL_W if real else 1.0
             b = buckets[key]
             b[0] += w * s
