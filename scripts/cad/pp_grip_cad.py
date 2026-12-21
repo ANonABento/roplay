@@ -14,6 +14,12 @@ Parts (mm; print notes: cad/pingpong/PRINT.md):
                        12-15 sleeve's pocket end, so the blade stays 11.6 cm past the TCP); a butt cap locates it on
                        the handle. PETG, not TPU (no creep under the squeeze).
     fit_gauge          two rows of slots: the fingertip's width (21.0-23.5) and the handle channel (25.6-26.8).
+
+12-21: the two OmniPicker fingertips are NOT the same (vendor model, data/twin/g2/g2.xml, gripper_r_{inner,outer}_link4
+posed at a 25 mm opening): the inner pad is 22.1 mm wide, the outer 59.1 mm (tip 26.1 vs 60.4 mm), pads 26-29 mm long,
+faces 1.1-1.4 deg off parallel. So the sleeve is now two different halves: clamshell_narrow (the 22 mm finger's slot,
+finger_w) and clamshell_wide (a flat face with only the closed-end stop: the 59 mm finger overhangs the 32 mm sleeve).
+The fingertip cap assumed two equal 22 x 10 mm fingertips and is no longer written (fingertip_cap() kept for reference).
 """
 
 from __future__ import annotations
@@ -29,7 +35,7 @@ import trimesh
 P = dict(
     # the fingertip and the handle (measure first: PRINT.md)
     finger_w=22.0, finger_t=10.0, handle_w=26.0, handle_t=25.0,
-    v_deg=5.0,  # the fingers' V half-angle (run 8 estimate, 3-8 plausible): the faces are wedged to match
+    v_deg=1.25,  # the fingers' V half-angle: vendor model 1.1-1.4 deg at a 25 mm opening (12-21; run 8 guessed 3-8)
     # fingertip cap
     channel_w=26.4, lip_t=2.5, lip_h=7.0, cap_l=26.0, face_t0=1.6, boot_wall=1.6, boot_depth=22.0,
     tie_w=4.0, tie_d=1.0,
@@ -76,7 +82,10 @@ def fingertip_cap(p):
     return face + lips[0] + lips[1] + boot - ring
 
 
-def clamshell_half(p):
+def clamshell_half(p, wide=False):
+    """wide=False: the half for the narrow (22 mm) fingertip, a slot with side walls and a closed end.
+    wide=True: the half for the wide (59 mm) fingertip: no side walls (the finger is wider than the sleeve), only the
+    closed-end stop across the face, so both fingertips stop at the same handle line."""
     tv = math.tan(math.radians(p["v_deg"]))
     Ls = p["handle_l"] - p["sl_start"]  # from the sleeve's blade end to the handle's butt
     zt = p["tip_l"] - p["sl_start"]  # the fingertip line
@@ -93,8 +102,11 @@ def clamshell_half(p):
     ze = zt - 2  # the slot's closed end (handle L = 30 mm: the 12-15 sleeve's pocket end)
     wall = lambda x0, x1, za: prism_y(x0, x1, [(za, hh + t0 - 0.01, hh + t0 + p["slot_h"]), (zt, hh + t0 - 0.01, hh + t0 + p["slot_h"]),  # noqa: E731
                                                (zp, hh + tp - 0.01, hh + tp + p["slot_h"]), (Ls, hh + tp - 0.01, hh + tp + p["slot_h"])])
-    body = body + wall(sx0, sx1, ze - p["slot_wall"]) + wall(-sx1, -sx0, ze - p["slot_wall"])
-    body = body + box(-sx1, sx1, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
+    if wide:
+        body = body + box(-xo, xo, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
+    else:
+        body = body + wall(sx0, sx1, ze - p["slot_wall"]) + wall(-sx1, -sx0, ze - p["slot_wall"])
+        body = body + box(-sx1, sx1, hh + t0 - 0.01, hh + t0 + p["slot_h"], ze - p["slot_wall"], ze)
     for za in (2.0, Ls - 2.0 - p["band_w"]):  # rubber-band grooves round both halves
         yt = hh + (t0 if za < zt else tp)
         body = body - (box(-xo - 1, xo + 1, g, yt + p["slot_h"] + 1, za, za + p["band_w"])
@@ -150,7 +162,8 @@ def main():
     p = {k: a[k] for k in P}
     out = Path(a["out"])
     out.mkdir(parents=True, exist_ok=True)
-    for name, fn, dens in (("fingertip_cap", fingertip_cap, 1.27), ("clamshell_half", clamshell_half, 1.27), ("fit_gauge", fit_gauge, 1.27)):
+    for name, fn, dens in (("clamshell_narrow", clamshell_half, 1.27), ("clamshell_wide", lambda q: clamshell_half(q, wide=True), 1.27),
+                           ("fit_gauge", fit_gauge, 1.27)):
         tm = write_stl(fn(p), out / f"{name}.stl")
         ext = tm.bounds[1] - tm.bounds[0]
         print(f"{name}: {ext[0]:.1f} x {ext[1]:.1f} x {ext[2]:.1f} mm, {tm.volume / 1000:.1f} cm^3 = {tm.volume / 1000 * dens:.1f} g PETG solid")

@@ -4,11 +4,16 @@ These parts are not printed yet. Each `.scad` is parametric; the `.stl` files ar
 `scripts/cad/pp_grip_cad.py` (same geometry and parameter names). To re-render after changing a measurement:
 `PYTHONPATH=. python scripts/cad/pp_grip_cad.py --finger-w 22.5 --channel-w 26.0`.
 
+**12-21: the two fingertips are different sizes** (vendor model, `gripper_r_{inner,outer}_link4` at a 25 mm opening):
+one pad is **22.1 mm** wide, the other **59.1 mm**; pads 26-29 mm long, faces 1.1-1.4 deg off parallel. The fingertip
+caps assumed two equal 22 mm fingertips and are withdrawn. The sleeve is now two different halves. (The `.scad` files
+are the old single-width version; the STLs come from `scripts/cad/pp_grip_cad.py`.)
+
 | part | what it is for | material | infill / walls | orientation | time (est.) |
 |---|---|---|---|---|---|
-| `fit_gauge.stl` (1) | **Print first.** Picks the fingertip width and the handle channel | PETG | 20 %, 3 walls | flat, as modelled | ~15 min |
-| `fingertip_cap.stl` (2, identical) | **Route A+ (recommended):** caps stay on the fingers; the paddle goes in bare | PETG | 100 % (or 6 walls) | on its side (an x face down): the lips then print as vertical walls, with layers along their bending | ~25 min each |
-| `clamshell_half.stl` (2, identical) | Route B (backup): a quick-release sleeve on the paddle | PETG | 100 % (or 6 walls) | the bore face down (the split plane on the bed, slot walls up), supports off | ~45 min each |
+| `clamshell_narrow.stl` (1) | the half the **narrow (22 mm) finger** presses: a slot with side walls and a closed end | PETG | 100 % (or 6 walls) | the bore face down (split plane on the bed, slot walls up), supports off | ~45 min |
+| `clamshell_wide.stl` (1) | the half the **wide (59 mm) finger** presses: a flat face with only the end stop (the finger overhangs the sleeve) | PETG | 100 % (or 6 walls) | same | ~40 min |
+| `fit_gauge.stl` (optional) | row 1 checks the narrow fingertip (21-23.5 mm), row 2 the handle channel | PETG | 20 %, 3 walls | flat | ~15 min |
 
 **Why PETG, not TPU 95A, for all three.** The 12-15 TPU sleeve crept under the constant squeeze. After about an hour
 the fingers had closed to their -0.07 target, and at the target the squeeze drops to effort ~7 of ~22. Rigid PETG
@@ -41,6 +46,6 @@ Keep it thin, so it can't creep far.
     in the hand they meet first, which is harmless at low force).
   - Open, slide the paddle in until its butt meets the palm, then close.
 - **Clamshell:**
-  - Put the two halves round the handle with the butt cap on the butt, and slip two rubber bands into the grooves.
+  - The narrow half goes on the narrow finger's side. Put the two halves round the handle with the butt cap on the butt, and slip two rubber bands into the grooves.
   - Push the paddle into the hand until the fingertips meet the slots' closed ends, then close.
   - To take it off, roll the bands off and the halves come apart.
