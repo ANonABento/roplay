@@ -127,9 +127,27 @@ def look_around(driver, rig, cancel: Optional[threading.Event] = None, turns: in
             break
     res.points = np.vstack(pts) if pts else np.zeros((0, 2))
     res.suggestions = rig.lmap.suggestions(standable_from(res.points))
+    cfg = getattr(rig, "naming", None)
+    if cfg is not None and cfg.vlm and getattr(rig, "namer", None) is not None and res.suggestions:
+        res.suggestions = name_landmarks(rig, res.suggestions, log)
     res.items = sorted(set(seen))
     res.t = clock() - t0
     return res
+
+
+def name_landmarks(rig, sugg: Sequence, log: Callable[[str], None] = lambda s: None) -> List:
+    """naming.py's second opinion (ROPLAY_LOOK_NAMING with vlm): once per look-around, each suggestion's best crop to
+    the on-board VLM; its class checked, its natural name kept (`Suggestion.name`)."""
+    import time as _time
+
+    from roplay.runtime.navigation.detect import LANDMARKS
+    from roplay.runtime.navigation.naming import name_suggestions
+
+    t0 = _time.perf_counter()
+    out = name_suggestions(sugg, {e.eid: e for e in rig.lmap.entries}, rig.namer, LANDMARKS, rig.naming, log=log)
+    log(f"[naming] {len(sugg)} suggestions -> {len(out)} in {_time.perf_counter() - t0:.1f} s: "
+        f"{[(s.label, s.name) for s in out]}")
+    return out
 
 
 def persist(res: LookAround, map_id: str, root) -> List[dict]:
@@ -158,4 +176,4 @@ def accept(map_id: str, root, places, which: Sequence[str] = (), names: Optional
     return out
 
 
-__all__ = ["LookAround", "TURNS", "accept", "look_around", "persist", "scan_points_map", "standable_from"]
+__all__ = ["LookAround", "TURNS", "accept", "look_around", "name_landmarks", "persist", "scan_points_map", "standable_from"]

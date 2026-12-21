@@ -82,6 +82,14 @@ class Sighting:
     look_xy: Tuple[float, float]
     kind: str = "landmark"
     centre: Tuple[float, float, float] = (0.0, 0.0, 0.0)  # map x, y and the median height (items)
+    # 12-21 naming (naming.py; measured always, used only with ROPLAY_LOOK_NAMING on): the flat top's level and the
+    # fraction of points at it, whether the mask's top was clear of the image's top edge (zmax is its real top), the
+    # crop of the colour image the VLM may see and that crop's quality
+    top_z: float = 0.0
+    flat: float = 0.0
+    top_seen: bool = False
+    crop: Optional[np.ndarray] = field(default=None, repr=False)
+    crop_q: float = 0.0
 
 
 def lift(view, det: Detection, pose: Pose, t: float = 0.0) -> Optional[Sighting]:
@@ -105,8 +113,13 @@ def lift(view, det: Detection, pose: Pose, t: float = 0.0) -> Optional[Sighting]
     if det.kind == "landmark" and int((n >= CELL_MIN_PTS).sum()) >= 3:
         cells = cells[n >= CELL_MIN_PTS]  # depth noise's thin tails out (module doc: the room-1 twin's sizes)
     med = np.median(xy, axis=0)
+    from roplay.runtime.navigation.naming import top_level
+
+    lvl, flat = top_level(pb[:, 2]) if det.kind == "landmark" else (0.0, 0.0)
+    rows = np.flatnonzero(det.mask.any(axis=1))
     return Sighting(det.label, cells, float(np.quantile(pb[:, 2], 0.98)), det.score, t, (pose[0], pose[1]), det.kind,
-                    (float(med[0]), float(med[1]), float(np.median(pb[:, 2]))))
+                    (float(med[0]), float(med[1]), float(np.median(pb[:, 2]))), lvl, flat,
+                    bool(len(rows) and rows[0] > 2))
 
 
 @dataclass
@@ -122,6 +135,18 @@ class Entry:
     looks_from: List[Tuple[float, float]] = field(default_factory=list)
     first_t: float = 0.0
     last_t: float = 0.0
+    tops: List[Tuple[float, float]] = field(default_factory=list)  # (top level, flat fraction) per hit (naming.py)
+    top_seen: bool = False  # a look saw its top (zmax is its real height)
+    crop: Optional[np.ndarray] = field(default=None, repr=False)  # the best crop of it (naming's second opinion)
+    crop_q: float = 0.0
+
+    @property
+    def top_z(self) -> float:
+        return float(np.median([t for t, _ in self.tops])) if self.tops else 0.0
+
+    @property
+    def flat(self) -> float:
+        return float(np.median([f for _, f in self.tops])) if self.tops else 0.0
 
     def cells(self) -> np.ndarray:
         if not self.counts:
@@ -195,6 +220,8 @@ class Suggestion:
     hits: int
     misses: int
     zmax: float
+    name: str = ""  # naming.py (ROPLAY_LOOK_NAMING): the natural name a person would use ("black wire shelf")
+    vlm: Optional[Dict] = None  # naming.py: the VLM's answer for it
 
     def table(self) -> TableBox:
         return TableBox(self.x, self.y, self.yaw, self.depth, self.length)
@@ -203,11 +230,13 @@ class Suggestion:
 class LandmarkMap:
     """Entries built from the looks; `suggestions()` the ones with enough evidence."""
 
-    def __init__(self, words: Sequence[str] = LANDMARKS):
+    def __init__(self, words: Sequence[str] = LANDMARKS, naming=None):
         self.words = tuple(words)
         self.entries: List[Entry] = []
         self.looks = 0
         self.lock = threading.Lock()
+        self.naming = naming  # naming.Naming (ROPLAY_LOOK_NAMING) or None: the old naming
+        self.dropped: List[Dict] = []  # naming: what the last suggestions() left out and why
 
     def add_look(self, view, sightings: Sequence[Sighting], pose: Pose) -> None:
         with self.lock:
@@ -233,6 +262,10 @@ class LandmarkMap:
                 e.score = max(e.score, s.score)
                 e.looks_from.append(s.look_xy)
                 e.last_t = s.t
+                e.tops.append((s.top_z, s.flat))
+                e.top_seen = e.top_seen or s.top_seen
+                if s.crop is not None and s.crop_q > e.crop_q:
+                    e.crop, e.crop_q = s.crop, s.crop_q
             for e in self.entries:
                 if e.eid not in matched and e.label in self.words and _expected(view, e, pose):
                     e.misses += 1
@@ -240,14 +273,42 @@ class LandmarkMap:
     def suggestions(self, standable: Optional[Callable[[Pose], bool]] = None) -> List[Suggestion]:
         with self.lock:
             out = []
-            for e in self.entries:
+            entries = self.entries
+            if self.naming is not None:
+                entries = self._named_entries()
+            for e in entries:
                 if e.hits < MIN_HITS or e.hits / (e.hits + e.misses) < MIN_RATIO:
                     continue
                 cx, cy, yaw, dep, ln = e.rect()
+                if self.naming is not None and self.naming.geometry:
+                    from roplay.runtime.navigation.naming import geometry_ok, seen_range
+
+                    ok, why = geometry_ok(e.label, dep, ln, e.zmax, e.top_z, e.flat, e.top_seen,
+                                          seen_range(e, (cx, cy)))
+                    if not ok:
+                        self.dropped.append({"eid": e.eid, "label": e.label, "x": round(cx, 2), "y": round(cy, 2),
+                                             "why": why})
+                        continue
                 out.append(Suggestion(e.eid, e.label, cx, cy, yaw, dep, ln,
                                       stand_spot(e.label, (cx, cy, yaw, dep, ln), e.looks_from, standable),
                                       e.hits, e.misses, e.zmax))
             return out
+
+    def _named_entries(self) -> List[Entry]:
+        """naming (layer 1): entries of different labels on one footprint merged to the better-supported label."""
+        from roplay.runtime.navigation.naming import merge_labels
+
+        self.dropped = []
+        if not self.naming.vocab:
+            return list(self.entries)
+        kept = merge_labels([e for e in self.entries if e.hits >= 1])
+        ids = {e.eid for e in kept}
+        for e in self.entries:
+            if e.eid not in ids and e.hits >= MIN_HITS:
+                cx, cy = e.centre()
+                self.dropped.append({"eid": e.eid, "label": e.label, "x": round(cx, 2), "y": round(cy, 2),
+                                     "why": "the same footprint as a better-supported landmark of another label"})
+        return kept
 
 
 def _expected(view, e: Entry, pose: Pose) -> bool:
@@ -413,10 +474,16 @@ class LandmarkRig:
     def __init__(self, grab: Callable[..., Optional[Tuple[object, Pose]]], detector, memory=None,
                  words: Sequence[str] = LANDMARKS + ITEM_WORDS, every_m: float = LOOK_EVERY_M,
                  clock: Callable[[], float] = time.monotonic, place_of: Optional[Callable] = None,
-                 mode: Optional[str] = None):
+                 mode: Optional[str] = None, naming="env"):
+        from roplay.runtime.navigation import naming as nm
+
+        self.naming = nm.config() if naming == "env" else naming  # 12-21 naming.py (ROPLAY_LOOK_NAMING) or None
+        if self.naming is not None:
+            words = self.naming.words(words)
         self.grab, self.detector, self.memory, self.words, self.clock = grab, detector, memory, tuple(words), clock
         self.place_of = place_of
-        self.lmap = LandmarkMap(tuple(w for w in words if w in LANDMARKS))
+        self.lmap = LandmarkMap(tuple(w for w in words if w in LANDMARKS), naming=self.naming)
+        self.namer = None  # naming's second opinion (naming.ChatNamer on the robot); look_around asks it at the end
         self.mode = looks_mode() if mode is None else mode
         self.sched = LookScheduler(every_m, mode=self.mode, gap_s=sparse_gap_s(len(self.words)))
         self.busy = threading.Event()
@@ -460,6 +527,8 @@ class LandmarkRig:
             dets = self.detector.detect(view, self.words)
             if self.save_dir is not None:
                 save_look(self.save_dir, self.looks, view, dets, pose)
+            if self.naming is not None:
+                return self._named_look(view, pose, t, dets)
             sights = [s for s in (lift(view, d, pose, t) for d in dets) if s is not None]
             self.lmap.add_look(view, sights, pose)
             if self.memory is not None:
@@ -471,6 +540,29 @@ class LandmarkRig:
             self.ms.append((time.perf_counter() - t0) * 1e3)
             if not sync:
                 self.busy.clear()
+        return sights
+
+    def _named_look(self, view, pose, t, dets) -> List[Sighting]:
+        """The look with naming on (naming.py): the words compete for each region, the distractors' regions are
+        dropped, each landmark sighting carries its crop for the second opinion."""
+        from roplay.runtime.navigation.naming import compete, crop_of
+
+        if self.naming.vocab:
+            dets = compete(dets, LANDMARKS, self.naming.distractors)
+        sights = []
+        rgb = getattr(view, "rgb", None) if self.naming.vlm else None
+        for d in dets:
+            s = lift(view, d, pose, t)
+            if s is None:
+                continue
+            if rgb is not None and d.kind == "landmark":
+                s.crop, s.crop_q = crop_of(rgb, d.mask)
+                s.crop_q *= float(d.score)
+            sights.append(s)
+        self.lmap.add_look(view, sights, pose)
+        if self.memory is not None:
+            self.memory.add_look(sights, view, pose, t, self.place_of)
+        self.looks += 1
         return sights
 
     def wait_idle(self, timeout: float = 5.0) -> None:
@@ -525,6 +617,10 @@ class LandmarkStore:
             if old is None:
                 n = sum(1 for o in self.items if o["label"] == s.label)
                 d.update(id=f"lm{len(self.items) + 1}", status=SUGGESTED, name=s.label if not n else f"{s.label} {n + 1}")
+                if getattr(s, "name", ""):  # naming.py: the natural name ("black wire shelf"), numbered if taken
+                    k = sum(1 for o in self.items if o["name"] == s.name or o["name"].startswith(s.name + " "))
+                    d["name"] = s.name if not k else f"{s.name} {k + 1}"
+                    d["vlm"] = s.vlm
                 self.items.append(d)
             elif old["status"] == SUGGESTED:
                 old.update(d)
