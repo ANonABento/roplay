@@ -13,7 +13,8 @@ look (landmarks.LOOK_EVERY_M) and how many words a look asks (`budget_words`).
 `TwinDetector` is not a model: masks are exact (the segmentation render), so what it tests is the plumbing, the
 lifting and the merging. A detector's errors are put in on purpose (each a TWIN GUESS until the robot's looks are
 graded): a miss rate that grows with range and with a small image footprint, distractors mislabelled as a landmark
-(a cabinet called a counter), and stray false items.
+(a cabinet called a counter), and stray false items. When a distractor's own word is asked too (naming.py's
+ROPLAY_LOOK_NAMING), it is found as itself as well and the two words' scores compete (P_OWN_WORD, P_WRONG_WINS).
 """
 
 from __future__ import annotations
@@ -36,6 +37,10 @@ FAR_M = {"landmark": 7.0, "item": 3.5}  # ... falling to 0 at this range (SAM 3 
 MIN_PX = {"landmark": 300, "item": 25}  # px of mask below which nothing is found
 MISLABEL = {"cabinet": ("counter", 0.25), "sofa": ("table", 0.10), "armchair": ("bin", 0.05)}  # distractor ->
 #   (the landmark word a detector may call it, per look in view): consistent confusions, the hard kind of false one
+P_OWN_WORD = 0.8  # a distractor asked by its own word (naming.py's layer 1) is found as itself this x a landmark's rate
+P_WRONG_WINS = 0.25  # ... and when its MISLABEL word is said on it too, that one scores higher this often (12-21 real
+#                      looks: the cabinet's own word won 2 of 2 over "door", 0.91 vs 0.83; on the conveyor "table" won 1
+#                      of 4 looks over "conveyor belt"; a TWIN GUESS between those)
 P_STRAY_ITEM = 0.03  # per look: an item word on a random patch of furniture (a stray, inconsistent false item)
 SCORE_RANGE = (0.55, 0.95)
 
@@ -62,6 +67,8 @@ class TwinDetector:
     def __init__(self, labels: Sequence[str], seed: int = 0, perfect: bool = False):
         self.labels = list(labels)
         self.rng = np.random.default_rng(seed)
+        self.rng_own = np.random.default_rng([seed, 1])  # (a distractor's own word: its own stream, so asking it
+        #                                                 leaves every other draw as it was -- paired benches)
         self.perfect = perfect
         self.calls = 0
 
@@ -84,7 +91,9 @@ class TwinDetector:
                 continue
             r = float(np.median(view.depth[mask]))
             word = name[5:] if name.startswith("item:") else name
-            if word in want:
+            if word in want and name in MISLABEL and not self.perfect:
+                out += self._distractor(name, mask, r, px, want)  # (only when its own word is asked: naming.py)
+            elif word in want:
                 kind = kind_of(word)
                 if self.rng.random() < self._p(kind, r, px):
                     out.append(Detection(word, mask, float(self.rng.uniform(*SCORE_RANGE)), kind))
@@ -103,6 +112,29 @@ class TwinDetector:
                 mask[max(0, ys[i] - 3):ys[i] + 3, max(0, xs[i] - 3):xs[i] + 3] = True
                 mask &= view.seg == k
                 out.append(Detection(str(self.rng.choice(items)), mask, float(self.rng.uniform(0.5, 0.65)), "item"))
+        return out
+
+
+    def _distractor(self, name: str, mask: np.ndarray, r: float, px: int, want) -> List[Detection]:
+        """A distractor whose own word is asked: itself (P_OWN_WORD), its consistent confusion as before; when both
+        are said the confusion out-scores it P_WRONG_WINS of the time."""
+        out: List[Detection] = []
+        said, p = MISLABEL[name]
+        p_lm = self._p("landmark", r, px)
+        mis = said in want and self.rng.random() < p * p_lm / P_DETECT_NEAR  # (the confusion: drawn as when not asked)
+        s_mis = float(self.rng.uniform(SCORE_RANGE[0], 0.75)) if mis else 0.0
+        own = self.rng_own.random() < P_OWN_WORD * p_lm
+        s_own = float(self.rng_own.uniform(0.6, SCORE_RANGE[1]))
+        if own and mis:
+            wrong_wins = self.rng_own.random() < P_WRONG_WINS
+            lo, hi = sorted((s_own, s_mis))
+            if lo == hi:
+                hi = min(1.0, lo + 0.01)
+            s_own, s_mis = (lo, hi) if wrong_wins else (hi, lo)
+        if own:
+            out.append(Detection(name, mask, s_own, "landmark"))
+        if mis:
+            out.append(Detection(said, mask, s_mis, "landmark"))
         return out
 
 

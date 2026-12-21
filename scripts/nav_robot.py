@@ -355,8 +355,13 @@ class Rig:
             got = feed.frames()
             dp = feed.depth()
             return None if got is None or dp is None or dp.raw is None else (got[1], dp.raw, dict(dp.joints or {}))
-        return LandmarkRig(head_grab(frames, d.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
+        lrig = LandmarkRig(head_grab(frames, d.status_pose), Sam3Detector(), memory, LANDMARKS + ITEM_WORDS,
                            clock=time.time)
+        if lrig.naming is not None and lrig.naming.vlm:  # 12-21 ROPLAY_LOOK_NAMING: the on-board VLM's second opinion
+            from roplay.runtime.navigation.naming import ChatNamer
+
+            lrig.namer = ChatNamer()
+        return lrig
 
     def sleep(self, s: float) -> None:
         self.wait(threading.Event(), s)
@@ -998,6 +1003,9 @@ def st_look(rig: Rig, L: Lines, out: Dict) -> None:
         p95 = ms[int(0.95 * (len(ms) - 1))] / 1e3 if ms else None
         out.update(looks=res.looks, look_ms=ms, errors=lrig.errors[:10], turns=res.turns, t=res.t,
                    items_seen=res.items, suggestions=items, memory=memory.layer(rig.memory_clock()))
+        if getattr(lrig, "naming", None) is not None:  # 12-21 naming.py: what it dropped and why, the VLM's answers
+            out.update(naming={"words": list(lrig.words), "dropped": lrig.lmap.dropped,
+                               "vlm": getattr(lrig.namer, "log", [])})
         L.add("turned round, a look at every heading", f"{res.status}: {res.looks} looks", f"done, {rig.args.turns} looks",
               res.status == "done" and res.looks == rig.args.turns)
         L.add("look s p95", None if p95 is None else round(p95, 3), PASS["look_s_p95"],
