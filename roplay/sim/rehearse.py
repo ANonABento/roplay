@@ -482,7 +482,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
              split=None, planner=None,
              rest: Optional[Mapping[str, float]] = None, ready: bool = False, memo: Optional[Dict] = None,
              on_plan: Optional[Callable[[str], None]] = None, cap_rad_s: Optional[float] = None,
-             bin_low: bool = True) -> Dict:
+             bin_low: bool = True, draws_score: bool = False) -> Dict:
     """Run the pick-and-place in a fresh twin of the scene, robot at `start_joints`. Returns the
     receipts plus `hits` (robot part | thing it touched) and `ok`. avoid: grip families not to use
     (they missed this item on the robot, or keep failing on its kind); the grip it used is in
@@ -519,7 +519,9 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
     tracking error, gate.rehearsal_gap); None: session_cap_rad_s (the NEAR cap unless the operator-only flag is set).
     A cap faster than anything measured refuses (out["refused"] = "speed_gap"). out["gap"] says which gap and why.
     bin_low: the drop tries spots just above the bin's floor first (SimSkills.discard, 12-12); False: at the opening
-    only (rehearse_grips' second go at a grip whose low drop the gate stopped). out["drop_spot"]: the drop it planned."""
+    only (rehearse_grips' second go at a grip whose low drop the gate stopped). out["drop_spot"]: the drop it planned.
+    draws_score: the draws only score the grip (the grip library's dreaming, roplay.learn.dream): every draw is run and
+    out["grip_draws"] says how many held; a loss doesn't fail the rehearsal. Default False: as above."""
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import TabletopMeas, pose_stds, to_scene
@@ -578,6 +580,15 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
             from roplay.learn.real_grips import Priors
 
             prior = Priors(prior, mine)
+        from roplay.learn import grip_library
+
+        if grip_library.enabled():  # ... and the grip library's evidence for this item's shape class (ranking only;
+            # $ROPLAY_GRIP_LIBRARY=1, default off: off, nothing here runs)
+            lib = grip_library.prior_for_scene(scene, item)
+            if lib is not None:
+                from roplay.learn.real_grips import Priors
+
+                prior = Priors(prior, lib)
     sk.gp.prior = prior or None  # optional grip ranking from data (grasp_bench --prior); False: none
     if pose_std is None and isinstance(meas_or_scene, TabletopMeas):
         pose_std = pose_stds(meas_or_scene)
@@ -653,7 +664,7 @@ def rehearse(meas_or_scene, item: str, start_joints: Optional[Dict[str, float]] 
         out["ok"] = False
         out["why"] = gate.why() + ("" if out.get("why") in (None, "done") else f"; {out['why']}")
     if seg_rec is not None and out.get("ok"):
-        _check_draws(out, seg_rec, draws)
+        _check_draws(out, seg_rec, draws, score_only=draws_score)
     wall = _time.perf_counter() - t_wall
     out["timing"] = {"wall_s": round(wall, 3), "plan_s": round(plan_t["s"], 3), "plan_n": plan_t["n"],
                      "rehearse_s": round(max(0.0, wall - plan_t["s"]), 3)}
@@ -734,8 +745,9 @@ def default_draw(seg=None):
     return ContactDraw(None, DEFAULT_GRIP.grip_torque_nm * SQUEEZE_N_PER_NM, DEFAULT_GRIP.pad_torsion, label="default")
 
 
-def _check_draws(out: Dict, rec, draws) -> None:
-    """Re-run the held grip's close -> lift -> carry under each draw; a loss fails the rehearsal."""
+def _check_draws(out: Dict, rec, draws, score_only: bool = False) -> None:
+    """Re-run the held grip's close -> lift -> carry under each draw; a loss fails the rehearsal (score_only: every
+    draw runs, the count goes in out["grip_draws"], nothing fails)."""
     import time as _time
 
     from roplay.sim.grip_draws import run_draw
@@ -747,11 +759,14 @@ def _check_draws(out: Dict, rec, draws) -> None:
     res = []
     for dr in draws:
         res.append(run_draw(seg, dr))
-        if not res[-1].held:
+        if not res[-1].held and not score_only:
             break  # the verdict is in
     lost = [x for x in res if not x.held]
     out["grip_draws"] = {"ok": not lost, "segment_s": round(seg.secs, 1), "wall_s": round(_time.perf_counter() - t0, 2),
                          "draws": [x.to_dict() for x in res]}
+    if score_only:
+        out["grip_draws"].update(n=len(res), held=len(res) - len(lost))
+        return
     if lost:
         x = lost[0]
         out["ok"] = False
