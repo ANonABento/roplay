@@ -177,3 +177,122 @@ $P scripts/analysis/cycle_time_bench.py --configs op near --out results/cycle_12
 $P scripts/analysis/cycle_time_bench.py --configs --grid --tables demo_table --out results/cycle_1221/whatif
 $P scripts/analysis/cycle_time_bench.py --summarize results/cycle_1221/base
 ```
+
+## Cuts, 12-21 (branch `cycle-cuts-1221`, twin only)
+
+The user said go on P1, P3, P5 and P6 (twin first) and asked for P2 to be benched only. Every cut is behind its own
+flag. **Every flag is OFF by default.** Other sessions deploy g2-runtime without asking, so nothing changes on the
+robot until a flag is set. With all flags off, a twin run (op, demo_table 0) matched g2-runtime `2988742` exactly:
+items in the bin, final item positions, receipts, what was said, rehearsals, and motion per item. Only wall-clock
+servo-gap stats differed (Mac load).
+
+### Flags (all default off)
+
+| flag | cut | what it does when set |
+|---|---|---|
+| `ROPLAY_NEAR_ACCEL=2.0` | P1 | `speed_classes.near_accel_rad_s2` 0.5 -> 2.0 (`profile.accel_overrides`). NEAR still runs each class at min(its own accel, this): transit 2.0, approach 1.0, contact 1.0. Bounded to (0, transit accel = 2.0]; a bad value stops the profile load. Speeds, caps, the 0.25 m/s link limit and the stop model are untouched. **Not on the robot before the in-air check below.** |
+| `ROPLAY_APPROACH_ACCEL=2.0` | P2 (bench only) | approach class accel 1.0 -> 2.0. Nothing decided. |
+| `ROPLAY_NEXT_AHEAD=1` | P3 | The next item of an order is rehearsed on the last adopted look while its own fresh look runs (`TableLive._next_ahead_start`, the reverted e5a83828 idea). The item is found by naming the words on the last look's own frame (`eyes.find_kept`; eyes without it fall back to the look's kinds), and it gets the physics the eyes give a named item (`physics.named_as`). The pick uses the plan only through `ready_plans.mismatch`, which gets bookkeeping tolerances: derived mass within min(1 %, 1 g), friction within 1 %; identity by position within `MOVED_TOL_M` (4 mm) instead of the eyes' renumbered id; the table's `tilt_fit` report is skipped (pitch and roll are still compared). Every real check stays: the fresh look still runs; the scene near the path within 4 mm; joints within START_TOL; the same settings, code and grip memory; kind, source tier, memory id and position spread exact. |
+| `ROPLAY_FAST_WAITS=1` | P5 | After-retreat wait 0.5 -> 0.2 s. Release wait 0.6 -> 0.4 s, which is the **measured finger open time**. The robot's 12-02 opens (`data/robot/thor_logs/calib/bench_20261202_*_open_x.json`) settled in 0.24-0.28 s for +27 mm and 0.37 s for +35 mm. A release opens the held width + 30 mm, so the slowest measured open, rounded up, gives 0.4 s. |
+| `ROPLAY_EARLY_LOOK=1` | P6 | `early_look.ViewWatch` runs on each servo tick of the drop's rise and retreat. It does FK of the commanded pose and tests every geom bounding sphere of the moving arm against the head camera's frustum, using the last look's own `views` (T, intrinsics). It waits 2 x tracking lag of consecutive out-of-view ticks, then opens a "view clear" window in the motion gate and starts the next item's look as a prelook. `motion_gate.moved_since` (used by freshlook and RealG2.check_scene) accepts a frame taken after the last motion record only when that window covers it. The window is dropped by a tick back in view, any gripper / one-shot command, or any motion after it closed. |
+
+Bench configs (`scripts/analysis/cycle_time_bench.py`): `<op|near>_<p1|p2|p3|p5|p6|all>`, where `all` = P1+P3+P5+P6.
+Paired diffs: `scripts/analysis/cycle_cuts_pairs.py`.
+
+### Result: the 10 kept scenes (demo_table 0-4, cube_right 0-4), operator and NEAR
+
+The 120 runs ran on the Spark (8 cores of the roplay-cb share, CPU rendering via llvmpipe, about 25 min). The data is
+in `results/cycle_1221_cuts/` (summary + per-run JSON). The Spark's absolute seconds are not the Mac's (its looks and
+rehearsals are faster), so compare rows within this table only. Δ = paired median against the base config on the same
+scene.
+
+| config | in bin | 3 in a row | s / item (mean) | Δ s / item | Δ s / later item | 3-item run (median) | Δ s / run | safety refusals | false "in the bin" |
+|---|---|---|---|---|---|---|---|---|---|
+| **op** (base) | 29/30 | 9/10 | 37.9 | | | 107.0 | | 0 | 0 |
+| op + P2 | 29/30 | 9 | 35.8 | -1.7 | -1.8 | 99.9 | -6.2 | 0 | 0 |
+| op + P3 | 28/30 | 8 | 38.3 | -2.4 | -2.4 | 102.2 | -6.0 | 0 | 0 |
+| op + P5 | 29/30 | 9 | 37.5 | -0.6 | -0.6 | 102.8 | -1.8 | 0 | 0 |
+| op + P6 | 29/30 | 9 | 37.3 | -0.2 (noise: never fired) | -0.5 | 103.9 | -1.7 | 0 | 0 |
+| **op all (P1+P3+P5+P6)** | 29/30 | 9 | 37.9 | **-2.6** | **-2.6** | 100.7 | **-3.4** | 0 | 0 |
+| **near** (base) | 29/30 | 9/10 | 47.9 | | | 139.7 | | 0 | 0 |
+| near + P1 | 29/30 | 9 | 42.8 | **-4.9** | -5.4 | 124.9 | **-14.4** | 0 | 0 |
+| near + P1 + P2 | 29/30 | 9 | 42.0 | -5.2 | -6.1 | 123.0 | -17.6 | 0 | 0 |
+| near + P3 | 29/30 | 9 | 48.2 | -1.2 | -0.2 | 136.2 | -3.5 | 0 | 0 |
+| near + P5 | 29/30 | 9 | 48.8 | -0.4 | -0.4 | 140.7 | -0.9 | 0 | 0 |
+| **near all** | 29/30 | 9 | 42.1 | **-6.1** | **-5.9** | 118.3 | **-19.5** | 0 | 0 |
+
+**Per cut:**
+
+- **P1 (NEAR accel 2.0):** motion per item went from 28.8 to 24.1 s (reach 7.6 -> 6.7, retreat 8.2 -> 6.5, carry
+  5.3 -> 4.6). That is about -5 s per item and -14 s per 3-item run at NEAR, and nothing changes in operator mode. The
+  12-21 what-if raised approach and contact to 2 as well and got -6 s. P1 alone leaves them at 1.0.
+- **P2 (approach accel 2.0), benched only, nothing decided:**
+  - operator: motion per item 15.8 -> 14.6 s (lift 1.9 -> 1.6, lower 1.55 -> 1.41), about -1.7 s per item and -6 s per
+    run;
+  - on top of P1 at NEAR: another -0.3 to -0.7 s per item.
+  - Success was unchanged.
+- **P3 (next item rehearsed ahead):**
+  - It started for 19 of the 20 later picks in each mode. It was handed to the pick 16-17 times and **used by the pick
+    14 (op) / 16 (near) times out of 20 later picks**. On 12-21, 0 of 18 could use it.
+  - Remaining refusals are real scene differences on the fresh look: "thing near the path is gone", "something new near
+    the path", "a new obstacle near the path" (the item just dropped, seen sticking out of the bin).
+  - Saved here: -2.4 s per later item in operator mode, and only -0.2 s at NEAR. The pick waits for the ahead rehearsal
+    to finish, and the gap grows ~3 s. On the Spark the look is only ~4 s and the rehearsal ~9 s, so the saving is at
+    most the look time.
+  - On the Thor the look takes 8-24 s, so the expected saving is min(look, rehearse) ≈ 8-15 s per later item. The
+    Thor's 3 cores then run the look and the rehearsal at once: measure there before counting on it.
+  - op+P3's one extra miss (demo_table 2, sock roll: "grasp point 132 mm off") came from a pick that **did not** use an
+    ahead plan. It is the same scene's known flake (the Mac base had demo_table 2 at 2/3 on 12-21), not P3.
+- **P5 (waits):** waits per item 3.99 -> 3.49 s (-0.5 s: 0.3 after the retreat + 0.2 at the release). That is -0.4 to
+  -0.6 s per item, with no landing or check change in 60 runs.
+- **P6 (early look): it never fired, 0 s.** In 39 watched drops (op_p6, op_all, near_all) there were 0 out-of-view
+  ticks during the rise and retreat. The reason is general, not a tuning issue:
+  - the bin has to be in the head camera's view (the eyes must see it and the drop check looks into it);
+  - the session's start / ready pose has the hand over the table front, also in view (test
+    `test_start_pose_arm_is_in_the_head_view`);
+  - so the arm is in view for the whole rise and retreat.
+  - The code is kept (default off) for a layout where it can fire: a bin off to the side seen by a turned head, or a
+    rest pose out of view. It would need a rest pose outside the view to pay off here. That is a motion/pose decision for
+    the user, not taken.
+- **All together:** -2.6 s per item and -3.4 s per run in operator mode (P3 + P5); -6 s per item and **-19.5 s per run
+  at NEAR**. Success is the same everywhere: 29/30, 9/10 three in a row, 0 safety refusals, 0 false "in the bin".
+
+### Scorecard
+
+Quick scorecard, l2 + agree, operator. Base: a fresh run of g2-runtime `2988742`. Head: `04d3f98` with **every flag
+on** (`ROPLAY_NEAR_ACCEL=2.0 ROPLAY_NEXT_AHEAD=1 ROPLAY_FAST_WAITS=1 ROPLAY_EARLY_LOOK=1`, `--fresh`). The diff is in
+`results/scorecard/diff_cuts_base_2988742_op_vs_head_04d3f98_op_flagson.md`.
+**Worse beyond noise: none. Better: none. The merge rule passes.** l1 (the eyes) was not run, because no flag touches
+the eyes.
+
+### P1 in-air check on the robot (the user on the e-stop; nothing here was run)
+
+Ramp rules as in runbook section M: console driving (dead-man), the hardware E-stop in hand, console STOP in reach,
+nobody but the operator in the arm's reach, the table clear of people. Put this branch's `roplay/` on the Thor's
+checkout first (no deploy of g2-runtime defaults: the flag stays unset everywhere else).
+
+1. **A (today):** a fresh eyes look of the demo table with one item. Then
+   `python3 -m roplay.runtime.g2.pick_place <fresh scene.yaml> <item> --real --stop-at pregrasp` with
+   `ROPLAY_NEAR_ACCEL` unset and NEAR (no `ROPLAY_OPERATOR_ONLY`). The arm reaches to the pre-grasp in the air, the
+   fingers never close, it holds, then goes home the rehearsed way.
+2. **B (P1):** a new fresh look, then the same command with `ROPLAY_NEAR_ACCEL=2.0` set for that one process.
+3. Repeat A/B once more, with the item on the other side of the reach.
+4. **Read from each run's log** (`thor_logs/a1/<stamp>_<item>.json` + `.traj.json`, the RealG2 receipt):
+   - `tube_max_mrad` and the tracking max against the plan;
+   - contact-watch `would_stop_ticks` and any vendor contact trip;
+   - `stops` / violations;
+   - the reach and home durations (B should be about 1-1.5 s shorter each way).
+5. **Pass:**
+   - B's tube and tracking max within the same rules as A (tube limit unchanged), and no larger than A by more than
+     ~10 mrad;
+   - 0 would-stop ticks, 0 trips, 0 refusals;
+   - the operator sees no jerk at the starts and stops (natural, no stop-and-go).
+   - **Fail / stop:** any trip, a tube refusal, or a visible jolt. Leave the flag unset and report.
+6. Only after a pass: the user decides whether the voice session sets `ROPLAY_NEAR_ACCEL=2.0` (console Setup or the
+   service env). Then a full demo-1 run at NEAR with the flag on, the user on the e-stop.
+
+### Compute
+
+- The bench: the Spark (`~/roplay-cb/cyc`, venv with mujoco 4.0.1, CPU llvmpipe rendering, 8 workers, ~25 min for 120
+  runs).
+- The flags-off A/B and the scorecard: this Mac (sweep lock, 3 workers).

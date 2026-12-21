@@ -1,0 +1,733 @@
+{"cfg": "op", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 41.7}
+{"cfg": "op", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 44.4}
+{"cfg": "op", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 48.4}
+{"cfg": "op", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 51.5}
+{"cfg": "op", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 53.7}
+{"cfg": "op", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 57.0}
+{"cfg": "op", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 71.7}
+{"cfg": "op", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 43.5}
+{"cfg": "op", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 93.4}
+{"cfg": "near", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 46.1}
+{"cfg": "near", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 41.5}
+{"cfg": "near", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 46.0}
+{"cfg": "near", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 47.3}
+{"cfg": "near", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 81.9}
+{"cfg": "op", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 93.3}
+{"cfg": "near", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 46.1}
+{"cfg": "near", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 45.5}
+{"cfg": "near", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 85.4}
+{"cfg": "near", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 57.0}
+{"cfg": "near", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 52.0}
+{"cfg": "near_p1", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 44.1}
+{"cfg": "near_p1", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 47.8}
+{"cfg": "near_p1", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 46.5}
+{"cfg": "near_p1", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 46.1}
+{"cfg": "near_p1", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 46.1}
+{"cfg": "near_p1", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 80.0}
+{"cfg": "near_p1", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 44.4}
+{"cfg": "near_p1", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 42.4}
+{"cfg": "near_p1", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 84.9}
+{"cfg": "near_p1", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 50.0}
+{"cfg": "op_p2", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 39.6}
+{"cfg": "op_p2", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 49.8}
+{"cfg": "op_p2", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 63.4}
+{"cfg": "op_p2", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 43.6}
+{"cfg": "op_p2", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 44.8}
+{"cfg": "op_p2", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 39.9}
+{"cfg": "op_p2", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 53.4}
+{"cfg": "op_p2", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 49.1}
+{"cfg": "near_p1_p2", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 44.9}
+{"cfg": "op_p2", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 90.5}
+{"cfg": "near_p1_p2", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 41.7}
+{"cfg": "near_p1_p2", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 45.6}
+{"cfg": "op_p2", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 94.1}
+{"cfg": "near_p1_p2", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 47.6}
+{"cfg": "near_p1_p2", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 79.6}
+{"cfg": "near_p1_p2", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 46.6}
+{"cfg": "near_p1_p2", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 40.6}
+{"cfg": "near_p1_p2", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 43.9}
+{"cfg": "near_p1_p2", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 85.5}
+{"cfg": "near_p1_p2", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 48.7}
+{"cfg": "op_p3", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 43.4}
+{"cfg": "op_p3", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 37.7}
+{"cfg": "op_p3", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 51.0}
+{"cfg": "op_p3", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 48.7}
+{"cfg": "op_p3", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 36.8}
+{"cfg": "op_p3", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 43.1}
+{"cfg": "op_p3", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 103.7}
+{"cfg": "near_p3", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 40.0}
+{"cfg": "op_p3", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 103.2}
+{"cfg": "near_p3", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 40.0}
+{"cfg": "op_p3", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 89.1}
+{"cfg": "op_p3", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 136.1}
+{"cfg": "near_p3", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 40.8}
+{"cfg": "near_p3", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 40.5}
+{"cfg": "near_p3", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 57.6}
+{"cfg": "near_p3", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 52.4}
+{"cfg": "near_p3", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 95.6}
+{"cfg": "near_p3", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 41.9}
+{"cfg": "near_p3", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 109.9}
+{"cfg": "near_p3", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 49.7}
+{"cfg": "op_p5", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 50.8}
+{"cfg": "op_p5", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 44.0}
+{"cfg": "op_p5", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 42.6}
+{"cfg": "op_p5", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 45.4}
+{"cfg": "op_p5", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 42.4}
+{"cfg": "op_p5", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 78.9}
+{"cfg": "op_p5", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 50.6}
+{"cfg": "op_p5", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 55.1}
+{"cfg": "op_p5", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 89.4}
+{"cfg": "near_p5", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 48.2}
+{"cfg": "near_p5", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 46.8}
+{"cfg": "near_p5", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 54.5}
+{"cfg": "near_p5", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 49.6}
+{"cfg": "op_p5", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 93.5}
+{"cfg": "near_p5", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 82.1}
+{"cfg": "near_p5", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 56.5}
+{"cfg": "near_p5", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 45.4}
+{"cfg": "near_p5", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 86.1}
+{"cfg": "near_p5", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 46.1}
+{"cfg": "op_p6", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 49.8}
+{"cfg": "near_p5", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 52.2}
+{"cfg": "op_p6", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 38.2}
+{"cfg": "op_p6", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 43.2}
+{"cfg": "op_p6", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 66.2}
+{"cfg": "op_p6", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 44.8}
+{"cfg": "op_p6", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 42.9}
+{"cfg": "op_p6", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 54.9}
+{"cfg": "op_p6", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 50.2}
+{"cfg": "op_p6", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 89.8}
+{"cfg": "op_all", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 43.9}
+{"cfg": "op_all", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 38.6}
+{"cfg": "op_all", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 42.8}
+{"cfg": "op_all", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 50.3}
+{"cfg": "op_p6", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 94.4}
+{"cfg": "op_all", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 37.7}
+{"cfg": "op_all", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 44.6}
+{"cfg": "op_all", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 49.4}
+{"cfg": "op_all", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 102.4}
+{"cfg": "near_all", "table": "demo_table", "seed": 0, "rc": 0, "wall_s": 38.8}
+{"cfg": "near_all", "table": "demo_table", "seed": 2, "rc": 0, "wall_s": 37.6}
+{"cfg": "op_all", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 104.0}
+{"cfg": "near_all", "table": "demo_table", "seed": 4, "rc": 0, "wall_s": 40.7}
+{"cfg": "near_all", "table": "cube_right", "seed": 2, "rc": 0, "wall_s": 39.1}
+{"cfg": "near_all", "table": "cube_right", "seed": 1, "rc": 0, "wall_s": 41.4}
+{"cfg": "op_all", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 92.4}
+{"cfg": "near_all", "table": "cube_right", "seed": 0, "rc": 0, "wall_s": 54.6}
+{"cfg": "near_all", "table": "cube_right", "seed": 3, "rc": 0, "wall_s": 37.1}
+{"cfg": "near_all", "table": "cube_right", "seed": 4, "rc": 0, "wall_s": 46.6}
+{"cfg": "near_all", "table": "demo_table", "seed": 3, "rc": 0, "wall_s": 93.0}
+{"cfg": "near_all", "table": "demo_table", "seed": 1, "rc": 0, "wall_s": 105.7}
+[
+ {
+  "cfg": "near",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 60.51,
+  "three_item_run_s": 139.69,
+  "fetch_to_in_bin_s": 47.88,
+  "motion_s": 28.78,
+  "waits_s": 3.97,
+  "look": 3.57,
+  "rehearse": 8.92,
+  "check": 0.31,
+  "gap": 2.34,
+  "m_reach": 7.6,
+  "m_pre": 1.1,
+  "m_grasp": 1.24,
+  "m_close": 0.0,
+  "m_lift": 2.41,
+  "m_carry": 5.32,
+  "m_lower": 1.66,
+  "m_release": 0.0,
+  "m_rise": 1.29,
+  "m_retreat": 8.16,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.47,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 14.95,
+  "b_accel": 10.54,
+  "b_slow": 1.62,
+  "b_still": 1.67,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "near_all",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 53.05,
+  "three_item_run_s": 118.33,
+  "fetch_to_in_bin_s": 42.09,
+  "motion_s": 24.1,
+  "waits_s": 3.48,
+  "look": 4.21,
+  "rehearse": 4.56,
+  "check": 0.31,
+  "gap": 5.43,
+  "m_reach": 6.76,
+  "m_pre": 0.68,
+  "m_grasp": 1.08,
+  "m_close": 0.0,
+  "m_lift": 2.08,
+  "m_carry": 4.64,
+  "m_lower": 1.23,
+  "m_release": 0.0,
+  "m_rise": 1.1,
+  "m_retreat": 6.53,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.48,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.4,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.2,
+  "w_home": 0.0,
+  "b_cap": 17.57,
+  "b_accel": 4.09,
+  "b_slow": 1.11,
+  "b_still": 1.34,
+  "items_counted": 29,
+  "ahead_started": 19,
+  "ahead_handed": 17,
+  "ahead_used": 16,
+  "ahead_not_used": [
+   "the table changed: thing (obj_2) near the path is gone"
+  ],
+  "early_watch": {
+   "drops": 20,
+   "clear_ticks": 0,
+   "fired": 0
+  },
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "near_p1",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 56.22,
+  "three_item_run_s": 124.86,
+  "fetch_to_in_bin_s": 42.84,
+  "motion_s": 24.08,
+  "waits_s": 3.97,
+  "look": 3.56,
+  "rehearse": 8.52,
+  "check": 0.3,
+  "gap": 2.4,
+  "m_reach": 6.68,
+  "m_pre": 0.68,
+  "m_grasp": 1.08,
+  "m_close": 0.0,
+  "m_lift": 2.08,
+  "m_carry": 4.63,
+  "m_lower": 1.29,
+  "m_release": 0.0,
+  "m_rise": 1.12,
+  "m_retreat": 6.52,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.47,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 17.55,
+  "b_accel": 4.07,
+  "b_slow": 1.14,
+  "b_still": 1.33,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "near_p1_p2",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 56.59,
+  "three_item_run_s": 123.04,
+  "fetch_to_in_bin_s": 41.98,
+  "motion_s": 23.46,
+  "waits_s": 3.98,
+  "look": 3.67,
+  "rehearse": 8.14,
+  "check": 0.31,
+  "gap": 2.42,
+  "m_reach": 6.68,
+  "m_pre": 0.61,
+  "m_grasp": 1.0,
+  "m_close": 0.0,
+  "m_lift": 1.95,
+  "m_carry": 4.54,
+  "m_lower": 1.15,
+  "m_release": 0.0,
+  "m_rise": 1.06,
+  "m_retreat": 6.45,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.48,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 18.38,
+  "b_accel": 3.02,
+  "b_slow": 0.87,
+  "b_still": 1.2,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "near_p3",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 58.66,
+  "three_item_run_s": 136.15,
+  "fetch_to_in_bin_s": 48.15,
+  "motion_s": 28.77,
+  "waits_s": 3.97,
+  "look": 4.18,
+  "rehearse": 4.74,
+  "check": 0.31,
+  "gap": 6.18,
+  "m_reach": 7.6,
+  "m_pre": 1.1,
+  "m_grasp": 1.24,
+  "m_close": 0.0,
+  "m_lift": 2.41,
+  "m_carry": 5.32,
+  "m_lower": 1.66,
+  "m_release": 0.0,
+  "m_rise": 1.29,
+  "m_retreat": 8.15,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.47,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 14.95,
+  "b_accel": 10.54,
+  "b_slow": 1.61,
+  "b_still": 1.67,
+  "items_counted": 29,
+  "ahead_started": 19,
+  "ahead_handed": 17,
+  "ahead_used": 16,
+  "ahead_not_used": [
+   "the table changed: thing (obj_2) near the path is gone"
+  ],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "near_p5",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 60.76,
+  "three_item_run_s": 140.69,
+  "fetch_to_in_bin_s": 48.75,
+  "motion_s": 29.39,
+  "waits_s": 3.61,
+  "look": 3.82,
+  "rehearse": 9.11,
+  "check": 0.31,
+  "gap": 2.51,
+  "m_reach": 7.77,
+  "m_pre": 1.16,
+  "m_grasp": 1.33,
+  "m_close": 0.0,
+  "m_lift": 2.47,
+  "m_carry": 5.35,
+  "m_lower": 1.64,
+  "m_release": 0.0,
+  "m_rise": 1.29,
+  "m_retreat": 8.38,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.41,
+  "w_close": 2.6,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.4,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.2,
+  "w_home": 0.0,
+  "b_cap": 15.25,
+  "b_accel": 10.76,
+  "b_slow": 1.68,
+  "b_still": 1.7,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "op",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 40.2,
+  "three_item_run_s": 106.96,
+  "fetch_to_in_bin_s": 37.85,
+  "motion_s": 15.8,
+  "waits_s": 3.99,
+  "look": 4.43,
+  "rehearse": 10.38,
+  "check": 0.31,
+  "gap": 2.94,
+  "m_reach": 3.56,
+  "m_pre": 0.64,
+  "m_grasp": 0.96,
+  "m_close": 0.0,
+  "m_lift": 1.88,
+  "m_carry": 2.83,
+  "m_lower": 1.55,
+  "m_release": 0.0,
+  "m_rise": 1.03,
+  "m_retreat": 3.36,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.49,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 5.33,
+  "b_accel": 8.73,
+  "b_slow": 0.28,
+  "b_still": 1.46,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "op_all",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 37.22,
+  "three_item_run_s": 100.73,
+  "fetch_to_in_bin_s": 37.9,
+  "motion_s": 15.83,
+  "waits_s": 3.49,
+  "look": 4.74,
+  "rehearse": 7.79,
+  "check": 0.31,
+  "gap": 5.73,
+  "m_reach": 3.64,
+  "m_pre": 0.62,
+  "m_grasp": 0.94,
+  "m_close": 0.0,
+  "m_lift": 1.88,
+  "m_carry": 2.85,
+  "m_lower": 1.55,
+  "m_release": 0.0,
+  "m_rise": 1.03,
+  "m_retreat": 3.31,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.49,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.4,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.2,
+  "w_home": 0.0,
+  "b_cap": 5.31,
+  "b_accel": 8.79,
+  "b_slow": 0.3,
+  "b_still": 1.44,
+  "items_counted": 29,
+  "ahead_started": 19,
+  "ahead_handed": 17,
+  "ahead_used": 14,
+  "ahead_not_used": [
+   "the table changed: thing (obj_2) near the path is gone",
+   "the table changed: something new near the path (thing, obj_3)",
+   "the table changed: a new obstacle near the path (seen_0)"
+  ],
+  "early_watch": {
+   "drops": 19,
+   "clear_ticks": 0,
+   "fired": 0
+  },
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "op_p2",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 42.77,
+  "three_item_run_s": 99.86,
+  "fetch_to_in_bin_s": 35.83,
+  "motion_s": 14.58,
+  "waits_s": 3.99,
+  "look": 4.03,
+  "rehearse": 10.12,
+  "check": 0.31,
+  "gap": 2.81,
+  "m_reach": 3.39,
+  "m_pre": 0.48,
+  "m_grasp": 0.84,
+  "m_close": 0.0,
+  "m_lift": 1.64,
+  "m_carry": 2.69,
+  "m_lower": 1.41,
+  "m_release": 0.0,
+  "m_rise": 0.95,
+  "m_retreat": 3.18,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.49,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 6.0,
+  "b_accel": 7.07,
+  "b_slow": 0.21,
+  "b_still": 1.31,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "op_p3",
+  "runs": 10,
+  "three": 8,
+  "in_bin": "28/30",
+  "words_to_first_motion_s": 37.69,
+  "three_item_run_s": 102.16,
+  "fetch_to_in_bin_s": 38.26,
+  "motion_s": 15.88,
+  "waits_s": 3.99,
+  "look": 4.68,
+  "rehearse": 7.77,
+  "check": 0.32,
+  "gap": 5.61,
+  "m_reach": 3.63,
+  "m_pre": 0.63,
+  "m_grasp": 0.9,
+  "m_close": 0.0,
+  "m_lift": 1.84,
+  "m_carry": 2.96,
+  "m_lower": 1.46,
+  "m_release": 0.0,
+  "m_rise": 1.02,
+  "m_retreat": 3.44,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.49,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 5.24,
+  "b_accel": 8.91,
+  "b_slow": 0.28,
+  "b_still": 1.45,
+  "items_counted": 28,
+  "ahead_started": 19,
+  "ahead_handed": 16,
+  "ahead_used": 14,
+  "ahead_not_used": [
+   "the table changed: thing (obj_2) near the path is gone",
+   "the table changed: something new near the path (thing, obj_3)"
+  ],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "op_p5",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 42.78,
+  "three_item_run_s": 102.79,
+  "fetch_to_in_bin_s": 37.48,
+  "motion_s": 15.86,
+  "waits_s": 3.5,
+  "look": 4.04,
+  "rehearse": 10.96,
+  "check": 0.31,
+  "gap": 2.82,
+  "m_reach": 3.65,
+  "m_pre": 0.63,
+  "m_grasp": 0.94,
+  "m_close": 0.0,
+  "m_lift": 1.88,
+  "m_carry": 2.96,
+  "m_lower": 1.46,
+  "m_release": 0.0,
+  "m_rise": 1.02,
+  "m_retreat": 3.33,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.5,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.4,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.2,
+  "w_home": 0.0,
+  "b_cap": 5.3,
+  "b_accel": 8.83,
+  "b_slow": 0.29,
+  "b_still": 1.44,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": null,
+  "safety_refused": 0,
+  "false_in_bin": 0
+ },
+ {
+  "cfg": "op_p6",
+  "runs": 10,
+  "three": 9,
+  "in_bin": "29/30",
+  "words_to_first_motion_s": 42.8,
+  "three_item_run_s": 103.85,
+  "fetch_to_in_bin_s": 37.27,
+  "motion_s": 15.8,
+  "waits_s": 3.99,
+  "look": 3.98,
+  "rehearse": 10.43,
+  "check": 0.31,
+  "gap": 2.76,
+  "m_reach": 3.56,
+  "m_pre": 0.64,
+  "m_grasp": 0.96,
+  "m_close": 0.0,
+  "m_lift": 1.88,
+  "m_carry": 2.83,
+  "m_lower": 1.55,
+  "m_release": 0.0,
+  "m_rise": 1.03,
+  "m_retreat": 3.36,
+  "m_home": 0.0,
+  "w_reach": 0.0,
+  "w_pre": 0.0,
+  "w_grasp": 0.4,
+  "w_close": 2.49,
+  "w_lift": 0.0,
+  "w_carry": 0.0,
+  "w_lower": 0.6,
+  "w_release": 0.0,
+  "w_rise": 0.0,
+  "w_retreat": 0.5,
+  "w_home": 0.0,
+  "b_cap": 5.33,
+  "b_accel": 8.73,
+  "b_slow": 0.28,
+  "b_still": 1.46,
+  "items_counted": 29,
+  "ahead_started": 0,
+  "ahead_handed": 0,
+  "ahead_used": 0,
+  "ahead_not_used": [],
+  "early_watch": {
+   "drops": 19,
+   "clear_ticks": 0,
+   "fired": 0
+  },
+  "safety_refused": 0,
+  "false_in_bin": 0
+ }
+]

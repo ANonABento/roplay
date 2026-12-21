@@ -1,0 +1,1350 @@
+{
+ "table": "demo_table",
+ "seed": 1,
+ "mode": "after",
+ "firm": false,
+ "torso": false,
+ "twin_cap_rad_s": null,
+ "legacy_clock": false,
+ "fetches": 1,
+ "fetch_order": [
+  "cube"
+ ],
+ "readback": false,
+ "dialogue": [],
+ "ordered": [
+  "cube",
+  "can",
+  "sock roll"
+ ],
+ "readback_log": [],
+ "cap_used_rad_s": 0.3,
+ "speed": {
+  "streams": 11,
+  "ticks": 4572,
+  "secs": {
+   "still": 4.37,
+   "cruise": 33.55,
+   "ramp": 7.8,
+   "slow": 0.0
+  },
+  "peak_cmd_speed_rad_s": 1.395,
+  "peak_meas_speed_rad_s": 1.369,
+  "peak_cmd_acc_rad_s2": 2.01,
+  "p99_cmd_acc_rad_s2": 2.0,
+  "vel_limit_rad_s": 0.285,
+  "acc_limit_rad_s2": 0.5,
+  "slept_s": 11.82,
+  "with_closing_home": {
+   "peak_cmd_speed_rad_s": 1.395,
+   "peak_meas_speed_rad_s": 1.369,
+   "peak_cmd_acc_rad_s2": 2.01,
+   "p99_cmd_acc_rad_s2": 2.0
+  }
+ },
+ "twin_accel_rad_s2": null,
+ "twin_link_m_s": null,
+ "speed_mode": "operator",
+ "class_limits": {
+  "transit": [
+   1.5,
+   2.0
+  ],
+  "approach": [
+   0.4,
+   2.0
+  ],
+  "contact": [
+   0.2,
+   1.0
+  ]
+ },
+ "link_limit_m_s": 1.5,
+ "budget": {
+  "cube": {
+   "motion": {
+    "reach": {
+     "s": 1.91,
+     "cap": 0.42,
+     "accel": 1.29,
+     "slow": 0.0,
+     "still": 0.2
+    },
+    "pre": {
+     "s": 0.44,
+     "cap": 0.37,
+     "accel": 0.07,
+     "slow": 0.0,
+     "still": 0.0
+    },
+    "grasp": {
+     "s": 0.74,
+     "cap": 0.3,
+     "accel": 0.3,
+     "slow": 0.0,
+     "still": 0.14
+    },
+    "lift": {
+     "s": 1.89,
+     "cap": 1.12,
+     "accel": 0.61,
+     "slow": 0.0,
+     "still": 0.16
+    },
+    "carry": {
+     "s": 3.18,
+     "cap": 1.37,
+     "accel": 1.46,
+     "slow": 0.0,
+     "still": 0.35
+    },
+    "lower": {
+     "s": 3.26,
+     "cap": 2.31,
+     "accel": 0.61,
+     "slow": 0.0,
+     "still": 0.34
+    },
+    "rise": {
+     "s": 0.91,
+     "cap": 0.4,
+     "accel": 0.3,
+     "slow": 0.0,
+     "still": 0.21
+    },
+    "retreat": {
+     "s": 1.85,
+     "cap": 0.31,
+     "accel": 1.4,
+     "slow": 0.0,
+     "still": 0.14
+    }
+   },
+   "waits": {
+    "grasp": 0.4,
+    "close": 2.32,
+    "lower": 0.6,
+    "retreat": 0.5
+   },
+   "compute": {
+    "look": 4.64,
+    "rehearse": 5.35,
+    "check": 0.37
+   },
+   "gripper_cmds": 24,
+   "motion_s": 14.18,
+   "waits_s": 3.82,
+   "compute_s": 10.36,
+   "words_to_first_motion_s": 12.48,
+   "words_to_in_bin_s": 31.11,
+   "fetch_to_first_motion_s": 12.48,
+   "fetch_to_in_bin_s": 31.11
+  },
+  "can": {
+   "motion": {
+    "reach": {
+     "s": 3.0,
+     "cap": 1.31,
+     "accel": 1.41,
+     "slow": 0.0,
+     "still": 0.28
+    },
+    "pre": {
+     "s": 0.52,
+     "cap": 0.03,
+     "accel": 0.49,
+     "slow": 0.0,
+     "still": 0.0
+    },
+    "grasp": {
+     "s": 0.8,
+     "cap": 0.38,
+     "accel": 0.3,
+     "slow": 0.0,
+     "still": 0.12
+    },
+    "lift": {
+     "s": 1.53,
+     "cap": 0.77,
+     "accel": 0.6,
+     "slow": 0.0,
+     "still": 0.16
+    },
+    "carry": {
+     "s": 2.76,
+     "cap": 1.29,
+     "accel": 1.21,
+     "slow": 0.0,
+     "still": 0.26
+    },
+    "lower": {
+     "s": 0.56,
+     "cap": 0.09,
+     "accel": 0.36,
+     "slow": 0.0,
+     "still": 0.11
+    },
+    "rise": {
+     "s": 0.9,
+     "cap": 0.02,
+     "accel": 0.59,
+     "slow": 0.05,
+     "still": 0.24
+    },
+    "retreat": {
+     "s": 1.7,
+     "cap": 0.07,
+     "accel": 1.48,
+     "slow": 0.04,
+     "still": 0.11
+    }
+   },
+   "waits": {
+    "grasp": 0.4,
+    "close": 2.48,
+    "lower": 0.6,
+    "retreat": 0.5
+   },
+   "compute": {
+    "look": 3.05,
+    "rehearse": 4.54,
+    "check": 0.31
+   },
+   "gripper_cmds": 28,
+   "motion_s": 11.77,
+   "waits_s": 3.98,
+   "compute_s": 7.9,
+   "words_to_first_motion_s": 40.93,
+   "words_to_in_bin_s": 57.22,
+   "fetch_to_first_motion_s": 9.82,
+   "fetch_to_in_bin_s": 26.11
+  },
+  "sock roll": {
+   "motion": {
+    "retreat": {
+     "s": 9.26,
+     "cap": 4.28,
+     "accel": 4.32,
+     "slow": 0.28,
+     "still": 0.38
+    },
+    "reach": {
+     "s": 3.17,
+     "cap": 1.49,
+     "accel": 1.38,
+     "slow": 0.0,
+     "still": 0.3
+    },
+    "pre": {
+     "s": 0.51,
+     "cap": 0.37,
+     "accel": 0.14,
+     "slow": 0.0,
+     "still": 0.0
+    },
+    "grasp": {
+     "s": 1.22,
+     "cap": 0.8,
+     "accel": 0.31,
+     "slow": 0.0,
+     "still": 0.11
+    },
+    "lift": {
+     "s": 1.5,
+     "cap": 0.74,
+     "accel": 0.61,
+     "slow": 0.0,
+     "still": 0.15
+    },
+    "carry": {
+     "s": 2.7,
+     "cap": 1.28,
+     "accel": 1.16,
+     "slow": 0.0,
+     "still": 0.26
+    },
+    "lower": {
+     "s": 0.57,
+     "cap": 0.07,
+     "accel": 0.38,
+     "slow": 0.01,
+     "still": 0.11
+    },
+    "rise": {
+     "s": 0.84,
+     "cap": 0.02,
+     "accel": 0.58,
+     "slow": 0.0,
+     "still": 0.24
+    }
+   },
+   "waits": {
+    "grasp": 0.4,
+    "close": 2.52,
+    "lower": 0.6,
+    "retreat": 0.5
+   },
+   "compute": {
+    "look": 5.94,
+    "rehearse": 25.5,
+    "check": 0.29
+   },
+   "gripper_cmds": 29,
+   "motion_s": 19.77,
+   "waits_s": 4.02,
+   "compute_s": 31.73,
+   "words_to_first_motion_s": 80.25,
+   "words_to_in_bin_s": 116.55,
+   "fetch_to_first_motion_s": 23.03,
+   "fetch_to_in_bin_s": 59.33
+  }
+ },
+ "items": [
+  "cube",
+  "can",
+  "sock roll"
+ ],
+ "positions": [
+  [
+   0.596,
+   -0.104
+  ],
+  [
+   0.625,
+   0.087
+  ],
+  [
+   0.792,
+   0.044
+  ]
+ ],
+ "in_bin": [
+  "can_0",
+  "cube_0",
+  "sock_roll_0"
+ ],
+ "final": {
+  "cube_0": [
+   0.989,
+   -0.278,
+   0.811
+  ],
+  "can_0": [
+   0.924,
+   -0.177,
+   0.845
+  ],
+  "sock_roll_0": [
+   0.93,
+   -0.382,
+   0.824
+  ]
+ },
+ "three": true,
+ "wall_s": 62.1,
+ "motion_total_s": 45.7,
+ "stats": {
+  "cube": {
+   "look_s": 4.64,
+   "rehearse_s": 5.35,
+   "motion_s": 14.18,
+   "check_s": 0.36,
+   "looks": 1,
+   "rehearsals": 1,
+   "picks": 1,
+   "drops": 1
+  },
+  "can": {
+   "look_s": 3.05,
+   "rehearse_s": 4.54,
+   "motion_s": 11.77,
+   "check_s": 0.3,
+   "looks": 1,
+   "rehearsals": 1,
+   "picks": 1,
+   "drops": 1
+  },
+  "sock roll": {
+   "look_s": 5.94,
+   "rehearse_s": 25.5,
+   "motion_s": 19.77,
+   "check_s": 0.28,
+   "looks": 2,
+   "rehearsals": 2,
+   "picks": 2,
+   "drops": 1
+  }
+ },
+ "drops": [
+  {
+   "t": 14.1,
+   "item": "obj_3",
+   "word": "cube",
+   "where": "bin",
+   "why": "85 new pixels in the bin",
+   "new_bin": 85,
+   "new_table": 0,
+   "new_perched": 0,
+   "robot_px": 15844,
+   "bin_x_mm": 998,
+   "bin_y_mm": -263,
+   "align_px": 90500,
+   "align_mm": 0,
+   "under_hand": 0,
+   "spot_px": 732,
+   "spot_still": 0,
+   "secs": 0.36,
+   "frames": "/home/rlwrld-us-spark01/roplay-cb/cyc/tmp/three_twin_5gavl_o3/a4/drops/20261221_131708_obj_3.npz"
+  },
+  {
+   "t": 25.3,
+   "item": "obj_1",
+   "word": "can",
+   "where": "bin",
+   "why": "487 new pixels in the bin",
+   "new_bin": 487,
+   "new_table": 0,
+   "new_perched": 0,
+   "robot_px": 20402,
+   "bin_x_mm": 905,
+   "bin_y_mm": -171,
+   "align_px": 87637,
+   "align_mm": 0,
+   "under_hand": 0,
+   "spot_px": 1178,
+   "spot_still": 0,
+   "secs": 0.3,
+   "frames": "/home/rlwrld-us-spark01/roplay-cb/cyc/tmp/three_twin_5gavl_o3/a4/drops/20261221_131719_obj_1.npz"
+  },
+  {
+   "t": 62.0,
+   "item": "obj_1",
+   "word": "sock roll",
+   "where": "bin",
+   "why": "292 new pixels in the bin",
+   "new_bin": 292,
+   "new_table": 0,
+   "new_perched": 0,
+   "robot_px": 16834,
+   "bin_x_mm": 921,
+   "bin_y_mm": -377,
+   "align_px": 93135,
+   "align_mm": 0,
+   "under_hand": 0,
+   "spot_px": 731,
+   "spot_still": 0,
+   "secs": 0.28,
+   "frames": "/home/rlwrld-us-spark01/roplay-cb/cyc/tmp/three_twin_5gavl_o3/a4/drops/20261221_131756_obj_1.npz"
+  }
+ ],
+ "said": [
+  "Let me take a look.",
+  "Practising it first.",
+  "Here goes.",
+  "The cube is in.",
+  "The can is in."
+ ],
+ "reply": [
+  "Sure.",
+  "Done."
+ ],
+ "error": null,
+ "receipts": [
+  {
+   "tool": "order",
+   "status": "done",
+   "say": "Job: cube, can, sock roll."
+  },
+  {
+   "tool": "look",
+   "status": "done",
+   "say": "Seen at table: obj_1 (thing), obj_2 (thing), obj_3 (cube)."
+  },
+  {
+   "tool": "pick",
+   "status": "done",
+   "say": "Holding obj_3."
+  },
+  {
+   "tool": "discard",
+   "status": "done",
+   "say": "obj_3 in the bin (checked: I saw it land in the bin)."
+  },
+  {
+   "tool": "fetch",
+   "status": "done",
+   "say": "obj_3 in the bin (checked: seen there)."
+  },
+  {
+   "tool": "look",
+   "status": "done",
+   "say": "Seen at table: obj_1 (can), obj_2 (thing)."
+  },
+  {
+   "tool": "pick",
+   "status": "done",
+   "say": "Holding obj_1."
+  },
+  {
+   "tool": "discard",
+   "status": "done",
+   "say": "obj_1 in the bin (checked: I saw it land in the bin)."
+  },
+  {
+   "tool": "fetch",
+   "status": "done",
+   "say": "obj_1 in the bin (checked: seen there)."
+  },
+  {
+   "tool": "look",
+   "status": "done",
+   "say": "Seen at table: obj_1 (sock roll)."
+  },
+  {
+   "tool": "pick",
+   "status": "failed",
+   "say": "Couldn't reach obj_1 from where the arm waited; it's back at its start pose now, to look again and try from there."
+  },
+  {
+   "tool": "look",
+   "status": "done",
+   "say": "Seen at table: obj_1 (sock roll)."
+  },
+  {
+   "tool": "pick",
+   "status": "done",
+   "say": "Holding obj_1."
+  },
+  {
+   "tool": "discard",
+   "status": "done",
+   "say": "obj_1 in the bin (checked: I saw it land in the bin)."
+  },
+  {
+   "tool": "fetch",
+   "status": "done",
+   "say": "obj_1 in the bin (checked: seen there)."
+  }
+ ],
+ "home_ok": true,
+ "closer_looks": [],
+ "ready": [
+  "ready",
+  "ready",
+  "start",
+  "start"
+ ],
+ "rehearsals": [
+  {
+   "item": "obj_3",
+   "ok": true,
+   "summary": "PASS obj_3: done | pick: done (Holding obj_3.) | drop: done (obj_3 in the bin.) | min clearance/gap mm (gap by commanded speed, up to 25.6 at the 1.5 rad/s cap): start 74/20, pick:reach 66/20, pick:pre 58/20, pick:grasp 24/20, pick:close 22/20, pick:lift 22/20, discard:carry 74/20, discard:lower 56/20, discard:release 57/20, discard:rise 59/20, discard:retreat 38/26, home 74/20 | gap by phase (widest mm @ commanded rad/s): start 20.0 mm @0.00, pick:reach 25.6 mm @1.36, pick:pre 20.0 mm @0.87, pick:grasp 20.0 mm @0.38, pick:close 20.0 mm @0.22, pick:lift 20.0 mm @0.38, discard:carry 20.0 mm @0.83, discard:lower 20.0 mm @0.38, discard:release 20.0 mm @0.38, discard:rise 20.0 mm @0.38, discard:retreat 25.6 mm @1.40, home 20.0 mm @0.72 | torso: no lean",
+   "violations": [],
+   "ends": "ready",
+   "grip": "r:side30@f0^3~",
+   "arms": [
+    "right"
+   ],
+   "swing": {
+    "idx61_arm_r_joint1": {
+     "run": 1.786,
+     "pick": 0.664,
+     "discard": 1.007
+    }
+   }
+  },
+  {
+   "item": "obj_1",
+   "ok": true,
+   "summary": "PASS obj_1: done | pick: done (Holding obj_1.) | drop: done (obj_1 in the bin.) | min clearance/gap mm (gap by commanded speed, up to 25.6 at the 1.5 rad/s cap): start 74/20, pick:reach 74/20, pick:pre 74/20, pick:grasp 72/20, pick:close 68/20, pick:lift 68/20, discard:retreat 52/26 | gap by phase (widest mm @ commanded rad/s): start 20.0 mm @0.00, pick:reach 25.6 mm @1.01, pick:pre 20.0 mm @0.38, pick:grasp 20.0 mm @0.38, pick:close 20.0 mm @0.21, pick:lift 20.0 mm @0.38, discard:carry 20.0 mm @0.80, discard:lower 20.0 mm @0.38, discard:release 20.0 mm @0.22, discard:rise 20.0 mm @0.29, discard:retreat 25.6 mm @1.05, home 20.0 mm @0.73 | torso: no lean",
+   "violations": [],
+   "ends": "ready",
+   "grip": "r:side25@+65^36~",
+   "arms": [
+    "right"
+   ],
+   "swing": {
+    "idx61_arm_r_joint1": {
+     "run": 1.107,
+     "pick": 0.291,
+     "discard": 0.77
+    }
+   }
+  },
+  {
+   "item": "obj_1",
+   "ok": false,
+   "summary": "FAIL obj_1: pick failed: Can't reach obj_1 cleanly (too far: the bin is out of reach with the item held; move the robot ~6 cm closer (or the bin ~6 cm toward the robot)). Nothing moved. | pick: failed (Can't reach obj_1 cleanly (too far: the bin is out of reach with the item held; move the robot ~6 cm closer (or the bin ~6 cm toward the robot)). Nothing moved.) | min clearance/gap mm (gap by commanded speed, up to 25.6 at the 1.5 rad/s cap): start 79/20 | gap by phase (widest mm @ commanded rad/s): start 20.0 mm @0.38 | torso: no lean",
+   "violations": [],
+   "ends": "start",
+   "grip": null,
+   "arms": [
+    "left"
+   ],
+   "plans": [
+    {
+     "arms": [
+      "right"
+     ],
+     "torso": false,
+     "avoided": [],
+     "ok": false,
+     "why": "too close: gripper_r_outer_link4|table_work 24 mm (needs 26) at pick:reach",
+     "tries": [
+      {
+       "grip": "r:side25@+50^15~",
+       "ok": false,
+       "why": "drop failed: Can't reach the bin with obj_1 (r:spot5t10: waypoint 0: out of the arm's reach by 30 mm or more (the wrist point 645 mm from the shoulder, the arm stretches 602 mm)). Still holding it."
+      },
+      {
+       "grip": "r:side30@+50~",
+       "ok": false,
+       "why": "drop failed: Can't reach the bin with obj_1 (r:spot0t10: waypoint 0: out of the arm's reach by 32 mm or more (the wrist point 647 mm from the shoulder, the arm stretches 602 mm)). Still holding it."
+      },
+      {
+       "grip": "r:side10@+35^10~",
+       "ok": false,
+       "why": "too close: gripper_r_outer_link4|table_work 24 mm (needs 26) at pick:reach"
+      }
+     ]
+    },
+    {
+     "arms": [
+      "left"
+     ],
+     "torso": false,
+     "avoided": [],
+     "ok": false,
+     "why": "pick failed: Can't reach obj_1 cleanly (too far: the bin is out of reach with the item held; move the robot ~6 cm closer (or the bin ~6 cm toward the robot)). Nothing moved.",
+     "tries": [
+      {
+       "grip": null,
+       "ok": false,
+       "why": "pick failed: Can't reach obj_1 cleanly (too far: the bin is out of reach with the item held; move the robot ~6 cm closer (or the bin ~6 cm toward the robot)). Nothing moved."
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "item": "obj_1",
+   "ok": true,
+   "summary": "PASS obj_1: done | pick: done (Holding obj_1.) | drop: done (obj_1 in the bin.) | min clearance/gap mm (gap by commanded speed, up to 25.6 at the 1.5 rad/s cap): start 79/20, pick:reach 34/26, pick:pre 47/20, pick:grasp 24/20, pick:close 21/20, pick:lift 21/20, discard:carry 53/20, discard:lower 73/20, discard:release 72/20, discard:rise 73/20, discard:retreat 64/20, home 65/20 | gap by phase (widest mm @ commanded rad/s): start 20.0 mm @0.00, pick:reach 25.6 mm @1.09, pick:pre 20.0 mm @0.38, pick:grasp 20.0 mm @0.38, pick:close 20.0 mm @0.21, pick:lift 20.0 mm @0.38, discard:carry 20.0 mm @0.48, discard:lower 20.0 mm @0.38, discard:release 20.0 mm @0.24, discard:rise 20.0 mm @0.34, discard:retreat 25.6 mm @1.08, home 20.0 mm @0.42 | torso: no lean",
+   "violations": [],
+   "ends": "start",
+   "grip": "r:side20@+35^10~",
+   "arms": [
+    "right"
+   ],
+   "swing": {
+    "idx61_arm_r_joint1": {
+     "run": 1.12,
+     "pick": 0.214,
+     "discard": 1.111
+    }
+   }
+  }
+ ],
+ "safety": {
+  "commands_checked": 4572,
+  "violations": [],
+  "requested_top_speed_rad_s": 1.395,
+  "top_speed_rad_s": 1.395,
+  "speed_cap_rad_s": 1.5,
+  "clipped_ticks": 0,
+  "plan_gap_max_mrad": 0.0,
+  "rejoins": [],
+  "tube_max_mrad": 26.8,
+  "ticks": 4572,
+  "ticks_near_watchdog": 0,
+  "tick_late_max_ms": 0.0,
+  "stops": [],
+  "link_speed_m_s": 1.5,
+  "speed_mode": "operator",
+  "link_check_ms_mean": 0.023,
+  "link_check_ms_max": 0.144,
+  "tube_rad": null,
+  "tick_late_p99_ms": 0.0,
+  "health_before": [],
+  "health_after": [],
+  "servo_gaps": {
+   "moves": 15,
+   "ticks": 4572,
+   "gap_p99_ms_worst": 0.76,
+   "gap_max_ms": 1.31,
+   "gaps_over_11ms": 0,
+   "gaps_over_15ms": 0
+  },
+  "moves": [
+   {
+    "ticks": 309,
+    "gap_p50_ms": 0.49,
+    "gap_p99_ms": 0.59,
+    "gap_max_ms": 1.27,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 0.0,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 23.87,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 189,
+    "gap_p50_ms": 0.56,
+    "gap_p99_ms": 0.69,
+    "gap_max_ms": 0.98,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 5.81,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 7.58,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 318,
+    "gap_p50_ms": 0.55,
+    "gap_p99_ms": 0.76,
+    "gap_max_ms": 0.93,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 7.7,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 15.16,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 326,
+    "gap_p50_ms": 0.54,
+    "gap_p99_ms": 0.7,
+    "gap_max_ms": 0.89,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 10.88,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 7.17,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 276,
+    "gap_p50_ms": 0.51,
+    "gap_p99_ms": 0.66,
+    "gap_max_ms": 0.78,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 14.74,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 23.79,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 432,
+    "gap_p50_ms": 0.49,
+    "gap_p99_ms": 0.52,
+    "gap_max_ms": 1.31,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 18.0,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 14.36,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 153,
+    "gap_p50_ms": 0.52,
+    "gap_p99_ms": 0.7,
+    "gap_max_ms": 0.87,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 25.2,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 8.47,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 332,
+    "gap_p50_ms": 0.52,
+    "gap_p99_ms": 0.61,
+    "gap_max_ms": 0.69,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 26.73,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 14.65,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 260,
+    "gap_p50_ms": 0.5,
+    "gap_p99_ms": 0.54,
+    "gap_max_ms": 0.68,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 30.65,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 16.64,
+     "track_joint": "idx61_arm_r_joint1",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 102,
+    "gap_p50_ms": 0.46,
+    "gap_p99_ms": 0.53,
+    "gap_max_ms": 1.04,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 33.75,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 4.05,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 434,
+    "gap_p50_ms": 0.48,
+    "gap_p99_ms": 0.55,
+    "gap_max_ms": 0.65,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 34.77,
+    "what": "left+right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 6.35,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 490,
+    "gap_p50_ms": 0.5,
+    "gap_p99_ms": 0.53,
+    "gap_max_ms": 1.24,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 39.11,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 18.84,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 150,
+    "gap_p50_ms": 0.54,
+    "gap_p99_ms": 0.65,
+    "gap_max_ms": 0.85,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 46.93,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 7.02,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 327,
+    "gap_p50_ms": 0.54,
+    "gap_p99_ms": 0.59,
+    "gap_max_ms": 0.7,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 48.43,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 7.9,
+     "track_joint": "idx63_arm_r_joint3",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   },
+   {
+    "ticks": 474,
+    "gap_p50_ms": 0.5,
+    "gap_p99_ms": 0.53,
+    "gap_max_ms": 0.81,
+    "gaps_over_11ms": 0,
+    "gaps_over_15ms": 0,
+    "late_max_ms": 0.0,
+    "t": 52.3,
+    "what": "right",
+    "rt": {
+     "policy": "auto",
+     "thread": "MainThread",
+     "nice": 0,
+     "gc_frozen": true,
+     "fifo": false
+    },
+    "contact": {
+     "track_max_mrad": 19.59,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0
+    }
+   }
+  ],
+  "servo_rt": {
+   "policy": "auto"
+  },
+  "contact": {
+   "logging_only": true,
+   "thresholds": {
+    "track_mrad": 100.0,
+    "torque_nm": 6.0,
+    "n_ticks": 3,
+    "lag_tau_s": 0.078,
+    "torque_skip": [
+     "body_joint"
+    ],
+    "source": "profile",
+    "provenance": "12-15 fit on 12-12..12-15 real moves (normal arm max 4.0 N*m / 72 mrad; vendor contact trips 7.6-12.4 N*m); torso joints report no effort (skipped); logging only"
+   },
+   "moves": 15,
+   "track_max_mrad": 23.87,
+   "torque_max_nm": null,
+   "would_stop_ticks": 0,
+   "moves_that_would_stop": 0,
+   "skipped_reads": 0,
+   "errors": 0,
+   "skipped_frac": 0.0,
+   "moves_mostly_skipped": 0,
+   "per_move": [
+    {
+     "what": "right",
+     "ticks": 309,
+     "measured": 308,
+     "track_max_mrad": 23.87,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.042
+    },
+    {
+     "what": "right",
+     "ticks": 189,
+     "measured": 188,
+     "track_max_mrad": 7.58,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.047
+    },
+    {
+     "what": "right",
+     "ticks": 318,
+     "measured": 317,
+     "track_max_mrad": 15.16,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.06
+    },
+    {
+     "what": "right",
+     "ticks": 326,
+     "measured": 325,
+     "track_max_mrad": 7.17,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.07
+    },
+    {
+     "what": "right",
+     "ticks": 276,
+     "measured": 275,
+     "track_max_mrad": 23.79,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.041
+    },
+    {
+     "what": "right",
+     "ticks": 432,
+     "measured": 431,
+     "track_max_mrad": 14.36,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.035
+    },
+    {
+     "what": "right",
+     "ticks": 153,
+     "measured": 152,
+     "track_max_mrad": 8.47,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.032
+    },
+    {
+     "what": "right",
+     "ticks": 332,
+     "measured": 331,
+     "track_max_mrad": 14.65,
+     "track_joint": "idx64_arm_r_joint4",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.036
+    },
+    {
+     "what": "right",
+     "ticks": 260,
+     "measured": 259,
+     "track_max_mrad": 16.64,
+     "track_joint": "idx61_arm_r_joint1",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.032
+    },
+    {
+     "what": "right",
+     "ticks": 102,
+     "measured": 101,
+     "track_max_mrad": 4.05,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.036
+    },
+    {
+     "what": "left+right",
+     "ticks": 434,
+     "measured": 433,
+     "track_max_mrad": 6.35,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.039
+    },
+    {
+     "what": "right",
+     "ticks": 490,
+     "measured": 489,
+     "track_max_mrad": 18.84,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.036
+    },
+    {
+     "what": "right",
+     "ticks": 150,
+     "measured": 149,
+     "track_max_mrad": 7.02,
+     "track_joint": "idx67_arm_r_joint7",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.034
+    },
+    {
+     "what": "right",
+     "ticks": 327,
+     "measured": 326,
+     "track_max_mrad": 7.9,
+     "track_joint": "idx63_arm_r_joint3",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.034
+    },
+    {
+     "what": "right",
+     "ticks": 474,
+     "measured": 473,
+     "track_max_mrad": 19.59,
+     "track_joint": "idx65_arm_r_joint5",
+     "torque_max_nm": null,
+     "torque_joint": null,
+     "would_stop_ticks": 0,
+     "first_would_stop": null,
+     "cost_max_ms": 0.032
+    }
+   ]
+  },
+  "lookahead": {
+   "mode": "uniform",
+   "ticks": 4470,
+   "lead_max_mrad": 128.7,
+   "lead": {
+    "frozen": false,
+    "source": "profile",
+    "base_ms": {
+     "idx61_arm_r_joint1": 63.0,
+     "idx62_arm_r_joint2": 63.7,
+     "idx63_arm_r_joint3": 54.2,
+     "idx64_arm_r_joint4": 61.0,
+     "idx65_arm_r_joint5": 58.1,
+     "idx66_arm_r_joint6": 63.9,
+     "idx67_arm_r_joint7": 58.3
+    },
+    "samples": {
+     "idx61_arm_r_joint1": 1438,
+     "idx62_arm_r_joint2": 404,
+     "idx63_arm_r_joint3": 596,
+     "idx64_arm_r_joint4": 1853,
+     "idx65_arm_r_joint5": 1638,
+     "idx66_arm_r_joint6": 816,
+     "idx67_arm_r_joint7": 1987
+    }
+   }
+  },
+  "contact_trip": null,
+  "pick_guard": {
+   "watch": true,
+   "payload": false,
+   "trips": 0,
+   "payload_kg": {
+    "left": 0.0,
+    "right": 0.0
+   },
+   "payload_log": []
+  },
+  "ok": true
+ },
+ "ready_plans": false,
+ "requests": "order",
+ "timeline": {
+  "cube": {
+   "request_t": 0.0,
+   "fetch_t": 0.0,
+   "first_motion_t": 12.48,
+   "words_to_first_motion_s": 12.48,
+   "fetch_to_first_motion_s": 12.48,
+   "in_bin_t": 31.11,
+   "words_to_in_bin_s": 31.11,
+   "ready_used": false
+  },
+  "can": {
+   "request_t": 0.0,
+   "fetch_t": 31.11,
+   "first_motion_t": 40.93,
+   "words_to_first_motion_s": 40.93,
+   "fetch_to_first_motion_s": 9.82,
+   "in_bin_t": 57.22,
+   "words_to_in_bin_s": 57.22,
+   "ready_used": false
+  },
+  "sock roll": {
+   "request_t": 0.0,
+   "fetch_t": 57.22,
+   "first_motion_t": 80.25,
+   "words_to_first_motion_s": 80.25,
+   "fetch_to_first_motion_s": 23.03,
+   "in_bin_t": 116.55,
+   "words_to_in_bin_s": 116.55,
+   "ready_used": false
+  }
+ },
+ "idle_waits": [],
+ "ready_summary": {},
+ "prelook": false,
+ "answer_s": 0.0,
+ "look_extra_s": 0.0,
+ "early_rehearsals": [],
+ "early_looks": [],
+ "cuts": {
+  "ROPLAY_APPROACH_ACCEL": "2.0"
+ },
+ "next_ahead": [],
+ "early_look_watch": [],
+ "early_look_p6": []
+}
