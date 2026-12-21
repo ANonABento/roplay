@@ -138,6 +138,17 @@ SEEN_WAIT_MIN_S = 3.0  # the read-back's yes waits at least this for its look of
 # the pick rehearsed while the read-back is said and answered (`_rehearse_early`; module doc): 12-15 a pick's rehearsal
 # cost 14-16 s per item after the yes. $ROPLAY_EARLY_REHEARSE=0: off (read at each start)
 EARLY_ENV = "ROPLAY_EARLY_REHEARSE"
+# the next item of an order rehearsed while its own fresh look runs (`_next_ahead_start`; cycle time 12-21): on the
+# last adopted look (the item just binned left out, the bin as the session has it now), from the arm at rest. Used
+# only through the ready-plan rule (ready_plans.mismatch against the fresh look's inputs), else the pick rehearses as
+# before. Default off ($ROPLAY_NEXT_AHEAD=1: on): docs/research/cycle_time_1221.md
+NEXT_AHEAD_ENV = "ROPLAY_NEXT_AHEAD"
+
+
+def next_ahead_on() -> bool:
+    return os.environ.get(NEXT_AHEAD_ENV, "0").strip().lower() in ("1", "on", "true", "yes")
+
+
 EARLY_WAIT_S = 120.0  # the look step waits at most this long for an early rehearsal still running for its very look
 
 
@@ -328,6 +339,7 @@ class TableLive:
         self._pre_lock = threading.Lock()
         self._early: Optional[Dict[str, Any]] = None  # the pick rehearsed on the early look during the read-back
         self._early_lock = threading.Lock()
+        self._ahead_prev: Optional[Tuple[str, Any]] = None  # (chosen oid, its look) of the last adopted look
         self._claimed_pre: Optional[Dict[str, Any]] = None  # the early look the current look step claimed
         self._eyes_lock = threading.Lock()  # one look at a time (the eyes' worker serves one)
         # the drop check: capture() -> drop_check.Frame (the head depth now) or None; set by open() / the harness
@@ -1324,7 +1336,9 @@ class TableLive:
             early.update(early_p)
             if res is not None:
                 pre_used = self._claimed_pre
+        ahead = None
         if res is None:
+            ahead = self._next_ahead_start(word)  # (default off) the pick rehearsed on the last look while this one runs
             res = self._eyes_look_now(phrase)
         rec = {"t": round(time.time() - self.t0, 1), "word": word, **res.to_dict(), **early}
         self.looks.append(rec)
@@ -1340,6 +1354,11 @@ class TableLive:
                 rec["adopted"] = True
                 if plan is None and pre_used is not None:  # the pick rehearsed on this very look during the read-back
                     plan = self._claim_early(pre_used, word, res, rec)
+                if plan is None and ahead is not None:  # rehearsed on the last look while this one ran
+                    plan = self._next_ahead_claim(ahead, word, res, rec)
+                elif ahead is not None:
+                    ahead["stop"][0] = True
+                self._ahead_prev = (res.chosen, getattr(self.skills, "look_meas", None))
                 if plan is not None:  # the pick checks every input against the plan before it uses it
                     self.skills.ready_plan = plan
                 log.info("[voice] eyes    %r is %s (%s): the session's table now%s", word, res.chosen, res.scene,
@@ -1636,6 +1655,99 @@ class TableLive:
         log.info("[voice] eyes    using the early look for %r (began %.1f s before the look step, waited %.1f s)",
                  pre["word"], age, rec["early"]["waited_s"])
         return pre["res"], rec
+
+    # -- the next item rehearsed while its own look runs (NEXT_AHEAD_ENV; cycle time 12-21) ------------------------
+    def _next_ahead_start(self, word: str) -> Optional[Dict[str, Any]]:
+        """Start the twin rehearsal of `word`'s pick on the last adopted look, in the background, while the fresh look
+        for it runs: that look's item named by `word` (exactly one, by its kind; the item that look was taken for --
+        picked since -- left out), from the robot's joints now, the bin as the session has it now. Twin only: nothing
+        moves or is said. The look step claims it (`_next_ahead_claim`) and the pick uses it only through
+        ready_plans.mismatch against the fresh look; otherwise the pick rehearses as before. None: not started."""
+        prev = self._ahead_prev
+        sk = self.skills
+        if not next_ahead_on() or prev is None or not hasattr(sk, "plan_ahead") or getattr(self, "ready", None) is not None \
+                or word == CLEAR_WORD or self.down or self.brain.tb.world.holding is not None or getattr(sk, "activity", ""):
+            return None
+        prev_oid, look = prev
+        if look is None or not hasattr(look, "items"):
+            return None
+        cands = [it for it in look.items if it.name != prev_oid
+                 and self._same_item(word, str(it.kind).replace("_", " "))]
+        if len(cands) != 1:
+            log.info("[voice] arm     no next-ahead rehearsal for %r: %d items of that kind on the last look",
+                     word, len(cands))
+            return None
+        oid = cands[0].name
+        meas = look.model_copy(update={"items": [it for it in look.items if it.name != prev_oid]})
+        ap = {"word": word, "oid": oid, "meas": meas, "moves": self._moves, "t0": time.time(), "done": threading.Event(),
+              "plan": None, "error": None, "secs": None, "stop": [False]}
+
+        def run():
+            from roplay.runtime.g2.ready_plans import ReadyCancelled, ReadyPlan, fingerprint, run_cancellable
+            from roplay.sim.rehearse import memo_on
+
+            t0 = time.perf_counter()
+            try:
+                if hasattr(sk, "head_settled"):
+                    sk.head_settled()
+                names = list(sk.P.joints)
+                joints = dict(zip(names, self.robot.joint_positions(names), strict=True))
+                tb = self.brain.tb
+                w = tb._menu_word(word) or word
+                rest = list(tb._missing()) if tb.world.order.items else []
+                if w in rest:
+                    rest.remove(w)
+                fp = fingerprint(sk)
+                inp, result = run_cancellable(
+                    lambda: sk.plan_ahead(meas, oid, joints, memo={} if memo_on() else None, ready=bool(rest)), ap["stop"])
+                ap["plan"] = ReadyPlan(word=word, phrase=self._phrase(word), oid=oid, look_id="next_ahead",
+                                       look_t=ap["t0"], scene_path="", meas=meas, inputs=inp, result=result, fp=fp,
+                                       rehearse_s=time.perf_counter() - t0)
+            except ReadyCancelled:
+                ap["error"] = "called off"
+            except Exception as e:  # noqa: BLE001 -- ahead work is a bonus: the pick rehearses as before
+                log.exception("[voice] arm     next-ahead rehearsal failed")
+                ap["error"] = f"{type(e).__name__}: {e}"[:200]
+            finally:
+                ap["secs"] = round(time.perf_counter() - t0, 2)
+                ap["done"].set()
+
+        log.info("[voice] arm     next-ahead rehearsal of %r (%s) on the last look, while its look runs", word, oid)
+        threading.Thread(target=run, daemon=True, name="next-ahead").start()
+        return ap
+
+    def _next_ahead_claim(self, ap: Dict[str, Any], word: str, res, rec: Dict[str, Any]):
+        """The look step, the fresh look just adopted: the next-ahead rehearsal as plans for the pick ([ReadyPlan]) when
+        it was for the item this look chose and nothing moved since it began (still running: waited for, as an early
+        rehearsal is), else None and it is called off. The pick then holds it to ready_plans.mismatch."""
+        why = ("it was for another item" if not self._same_item(ap["word"], word) else
+               f"it was for {ap['oid']}, this look chose {res.chosen}" if res.chosen != ap["oid"] else
+               "something moved since it began" if ap["moves"] != self._moves else None)
+        t_w = time.time()
+        if why is None and not ap["done"].is_set():
+            t_end = t_w + EARLY_WAIT_S
+            while not ap["done"].wait(0.05) and time.time() < t_end:
+                if self._closed or self.brain.cancel.is_set():
+                    break
+            why = ("the session is ending" if self._closed else "the person spoke" if self.brain.cancel.is_set() else
+                   "it did not finish" if not ap["done"].is_set() else None)
+        plan = ap["plan"]
+        if why is None and plan is None:
+            why = f"it failed ({ap['error'] or 'no result'})"
+        if why is None and not plan.ok:
+            why = "its rehearsal didn't pass (rehearsing it again)"
+        if why is not None:
+            ap["stop"][0] = True  # (called off if still running: the pick's own rehearsal needs the CPU)
+        out = {"t": round(time.time() - self.t0, 1), "word": word, "item": ap["oid"], "handed": why is None,
+               "began_s_before": round(t_w - ap["t0"], 2), "waited_s": round(time.time() - t_w, 2),
+               "rehearse_s": round(plan.rehearse_s, 2) if plan is not None else None}
+        if why is not None:
+            out["why_not"] = why
+        rec["next_ahead"] = out
+        self.out.setdefault("next_ahead", []).append(out)
+        log.info("[voice] arm     next-ahead rehearsal of %r %s", word,
+                 "handed to the pick: it checks every input" if why is None else f"not used: {why}")
+        return [plan] if why is None else None
 
     # -- the pick rehearsed while the read-back is said and answered (module doc) -----------------------------------
     def early_running(self) -> bool:

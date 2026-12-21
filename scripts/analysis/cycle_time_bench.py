@@ -13,6 +13,7 @@ phase split by what bound it, waits per phase, look / rehearse / check spans). `
 Configs (none changes a robot setting; the what-ifs are three_twin's twin-only --twin-cap / --twin-accel / --twin-link):
     op      ROPLAY_OPERATOR_ONLY=1: the class speeds (transit 1.5 rad/s, 2.0 rad/s^2; approach 0.4 / 1.0; contact
             0.2 / 1.0), link points <= 1.5 m/s -- what the voice session runs on the robot
+    op_lx<s> op with every eyes look <s> s longer (three_twin --look-extra-s: a stand-in for the Thor's 8-24 s looks)
     near    NEAR as the profile has it: every class <= 0.3 rad/s and 0.5 rad/s^2, link points <= 0.25 m/s
     c<cap>_a<acc>_l<on|off>   NEAR at a twin-only cap / accel, NEAR's 0.25 m/s link limit on or off (--grid: caps
             0.3 / 0.75 / 1.0 x accels 0.5 / 2 / 5 x link on / off)
@@ -63,6 +64,8 @@ def config_args(name: str):
     """(three_twin args, env) of a config name."""
     if name == "op":
         return [], {"ROPLAY_OPERATOR_ONLY": "1"}
+    if name.startswith("op_lx"):  # op with every look this much longer (a stand-in for the Thor's 8-24 s looks)
+        return ["--look-extra-s", name[len("op_lx"):]], {"ROPLAY_OPERATOR_ONLY": "1"}
     if name == "near":
         return [], {"ROPLAY_OPERATOR_ONLY": ""}
     if name.startswith("c"):
