@@ -490,3 +490,23 @@ def width_std(shape: str, xy: float) -> float:
     stall gate's safe side)."""
     k = _shape_key(shape)
     return WIDTH_STD[k] + max(0.0, float(xy) - POS_STD[k])
+
+
+def named_as(it, phrase: str):
+    """`it` (a TabletopMeas item from a look that named something else) as a look named for `phrase` hands it over:
+    the same names the eyes give the item the person named (objects.to_tabletop: its label, the person's words, the
+    VLM's name) through the same tiers and item memory. Its VLM description isn't kept in a look, so a tier that reads
+    it (a VLM guess) can come out otherwise -- then a plan made on it is "weighed differently" and not used. For the
+    next-ahead rehearsal (cycle-time cut P3, 12-21: roplay.voice.table_live `_next_ahead_start`)."""
+    from roplay.storage.item_memory import ItemMemory, signature
+
+    label = "" if it.kind == "thing" else it.kind
+    others = [a for a in (it.aka or []) if a not in (label, phrase)]
+    names = [label, phrase, others[0] if others else ""]
+    shape = "cylinder" if it.shape == "cylinder" else "box"
+    ph = item_physics(names, {}, shape, list(it.dims), memory=ItemMemory.default(),
+                      sig=signature(shape, list(it.dims), it.rgba))
+    return it.model_copy(update=dict(mass=ph.mass, friction=ph.friction, mass_std=ph.mass_std,
+                                     friction_std=ph.friction_std, physics_source=ph.source, physics_note=ph.note,
+                                     aka=[n for n in dict.fromkeys(names) if n and n != "thing"] or None,
+                                     memory_id=ph.memory_id))

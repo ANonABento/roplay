@@ -300,6 +300,7 @@ class RehearsedSkills(SimSkills):
         cands.sort(key=lambda p: bool(p.inputs.get("ready")) != bool(inp["ready"]))
         used: Optional[Dict] = None
         plan = None
+        not_used: List[str] = []  # why each plan rehearsed ahead wasn't this rehearsal (the run log)
         for cand in cands:  # rehearsed ahead on this table, if nothing it was rehearsed from has changed since
             from roplay.runtime.g2 import ready_plans
 
@@ -314,6 +315,7 @@ class RehearsedSkills(SimSkills):
             import logging
 
             logging.getLogger("roplay.voice").info("[voice] arm     ready plan for %s not used (%s)", item, why)
+            not_used.append(str(why)[:200])
         if used is None:
             if self.on_stage is not None:
                 self.on_stage("rehearsing")
@@ -335,6 +337,8 @@ class RehearsedSkills(SimSkills):
                **({"plans": plans} if len(plans) > 1 else {}),
                "ends": "ready" if self.then_ready and out.get("rest") and self.home_pose and any(
                    abs(v - self.home_pose.get(j, v)) > 0.01 for j, v in out["rest"].items()) else "start"}
+        if not_used:
+            rec["ready_plan_not_used"] = not_used
         if used is not None:  # rehearsed ahead: what this pick waited for is the check, not the rehearsal
             rec["ready_plan"] = used
             rec["timing"] = _timing_line(item, rec["ok"], {"plan_s": 0.0, "tries": 0}, time.perf_counter() - t_wall)

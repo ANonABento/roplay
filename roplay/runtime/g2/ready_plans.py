@@ -225,6 +225,48 @@ def _item_sig(it) -> str:
     return json.dumps(d, sort_keys=True, default=str)
 
 
+# -- bookkeeping tolerances (cycle-time cut P3, 12-21; docs/research/cycle_time_1221.md "Cuts, 12-21") -----------------
+# $ROPLAY_NEXT_AHEAD=1 (default off): the next item of an order is rehearsed on the last look while its own fresh look
+# runs (roplay.voice.table_live `_next_ahead_start`), and the validity rule tells bookkeeping from the world:
+# - derived physics: mass and its spread within PHYS_REL_TOL of each other and at most PHYS_ABS_KG apart (both: the
+#   stricter), friction and its spread within PHYS_REL_TOL. Two looks of one untouched item re-derive its mass from
+#   its fitted volume: 0.0766 vs 0.0767 kg on the 12-21 probe (0.13 %). The source tier, kind, shape, memory id and
+#   position spread stay exact (the rehearsed item is named with the person's word first, as the eyes name it);
+# - identity: the plan's item and the fresh look's are the same thing when they stand within MOVED_TOL_M (the eyes'
+#   repeat; positions repeat to 0.06 mm) -- the eyes renumber the things in every look;
+# - the table's `tilt_fit` (the eyes' report of how they fitted the tilt: points used, the fitted degrees) is not
+#   compared; the tilt the twin gets (pitch, roll) is, as before.
+# Every other check is as before. Off: exact equality and the same id, byte for byte.
+NEXT_AHEAD_ENV = "ROPLAY_NEXT_AHEAD"
+PHYS_REL_TOL = 0.01
+PHYS_ABS_KG = 0.001
+_PHYS = ("mass", "mass_std", "friction", "friction_std")
+
+
+def next_ahead_on() -> bool:
+    return os.environ.get(NEXT_AHEAD_ENV, "0").strip().lower() in ("1", "on", "true", "yes")
+
+
+def _phys_close(k: str, a, b) -> bool:
+    if a is None or b is None:
+        return a is None and b is None
+    a, b = float(a), float(b)
+    tol = PHYS_REL_TOL * max(abs(a), abs(b))
+    if k.startswith("mass"):
+        tol = min(tol, PHYS_ABS_KG)
+    return abs(a - b) <= tol + 1e-12
+
+
+def _same_sig(a, b, tolerant: Optional[bool] = None) -> bool:
+    """Two items' physics signatures (`_item_sig`) are the same: exactly, or ($ROPLAY_NEXT_AHEAD) with the derived
+    mass / friction within the bookkeeping tolerances above."""
+    if not (next_ahead_on() if tolerant is None else tolerant):
+        return _item_sig(a) == _item_sig(b)
+    da, db = json.loads(_item_sig(a)), json.loads(_item_sig(b))
+    pa, pb = {k: da.pop(k, None) for k in _PHYS}, {k: db.pop(k, None) for k in _PHYS}
+    return da == db and all(_phys_close(k, pa[k], pb[k]) for k in _PHYS)
+
+
 def _item_xyz(it, table_h: float) -> np.ndarray:
     h = it.dims[1] if it.shape == "cylinder" else it.dims[2]
     return np.array([it.x, it.y, table_h + h / 2.0], float)
@@ -314,11 +356,15 @@ def _cams(meas) -> List[np.ndarray]:
 
 
 def scene_diff(a, b, path: Optional[np.ndarray] = None, near_m: float = 0.0, item: Optional[str] = None,
-               tol: float = MOVED_TOL_M) -> Optional[str]:
+               tol: float = MOVED_TOL_M, item_b: Optional[str] = None) -> Optional[str]:
     """Why the table in `b` (TabletopMeas) is not the one in `a` for a plan rehearsed on `a` (None: the same, within
     `tol`). The table, the bin and the camera views always; items and obstacles near `path` (`_near_mask`; no path:
-    all of them); `item` (the plan's own) always, by name. Items match by their physics signature and nearest centre."""
-    w = _close(a.table.model_dump(), b.table.model_dump(), tol, lever={"yaw": 0.5 * max(a.table.length, 0.1)})
+    all of them); `item` (the plan's own) always, by name -- `item_b`: its name in `b` when the eyes named it otherwise
+    there ($ROPLAY_NEXT_AHEAD: identity by position, `_item_moved` holds it within `tol`). Items match by their physics
+    signature (`_same_sig`) and nearest centre."""
+    item_b = item if item_b is None else item_b
+    w = _close(a.table.model_dump(), b.table.model_dump(), tol, lever={"yaw": 0.5 * max(a.table.length, 0.1)},
+               skip=("tilt_fit",) if next_ahead_on() else ())  # ($ROPLAY_NEXT_AHEAD: tilt_fit is the eyes' report)
     if w:
         return f"the table: {w}"
     ab, bb = a.bin.model_dump(), b.bin.model_dump()
@@ -345,16 +391,16 @@ def scene_diff(a, b, path: Optional[np.ndarray] = None, near_m: float = 0.0, ite
     # items: the plan's own by name, then the rest by signature and nearest centre
     if item is not None:
         ia = next((i for i in a.items if i.name == item), None)
-        ib = next((i for i in b.items if i.name == item), None)
+        ib = next((i for i in b.items if i.name == item_b), None)
         if ia is None or ib is None:
-            return f"{item} isn't in {'the plan' if ia is None else 'this look'}"
-        if _item_sig(ia) != _item_sig(ib):
+            return f"{item if ia is None else item_b} isn't in {'the plan' if ia is None else 'this look'}"
+        if not _same_sig(ia, ib):
             return f"{item} is named / weighed differently now"
         w = _item_moved(ia, ib, tol)
         if w:
             return f"{item} {w}"
     rest_a = [i for i in a.items if i.name != item]
-    rest_b = [i for i in b.items if i.name != item]
+    rest_b = [i for i in b.items if i.name != item_b]
     near_a = _near_mask(np.array([_item_xyz(i, h) for i in rest_a]).reshape(-1, 3), np.array([_item_half(i) for i in rest_a]),
                         path, near_m, cams)
     near_b = _near_mask(np.array([_item_xyz(i, h) for i in rest_b]).reshape(-1, 3), np.array([_item_half(i) for i in rest_b]),
@@ -362,7 +408,7 @@ def scene_diff(a, b, path: Optional[np.ndarray] = None, near_m: float = 0.0, ite
     used_b: set = set()
     for k, ia in enumerate(rest_a):
         cands = [(math.hypot(ia.x - ib.x, ia.y - ib.y), j) for j, ib in enumerate(rest_b)
-                 if j not in used_b and _item_sig(ib) == _item_sig(ia)]
+                 if j not in used_b and _same_sig(ib, ia)]
         j = min(cands)[1] if cands else None
         w = None if j is not None else "is gone"
         if j is not None:
@@ -492,7 +538,7 @@ def mismatch(plan: ReadyPlan, inp: Dict, skills) -> Optional[str]:
     if fp != plan.fp:
         return "the code, the robot profile, the settings or the grip memory changed since it was rehearsed"
     pi = plan.inputs
-    if inp["item"] != pi["item"]:
+    if inp["item"] != pi["item"] and not next_ahead_on():  # (on: the same thing by position, scene_diff below)
         return f"it was rehearsed for {pi['item']}"
     miss = [j for j in pi["joints"] if j not in inp["joints"]]
     if miss:
@@ -515,7 +561,7 @@ def mismatch(plan: ReadyPlan, inp: Dict, skills) -> Optional[str]:
     sa, sb = (pi["pose_std"] or {}).get(pi["item"]), (inp["pose_std"] or {}).get(inp["item"])
     if _close(sa, sb, 1e-9):
         return "the item's position spread changed"
-    w = scene_diff(pi["scene"], inp["scene"], path=plan.path, near_m=plan.near_m, item=pi["item"])
+    w = scene_diff(pi["scene"], inp["scene"], path=plan.path, near_m=plan.near_m, item=pi["item"], item_b=inp["item"])
     if w:
         return f"the table changed: {w}"
     return None
