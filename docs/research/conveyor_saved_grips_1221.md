@@ -168,3 +168,101 @@ limit; the decision, the tracking latency and the close are):
 **Sweeps for this work:** the Mac is the bottleneck. The 12-21 cycle sweeps (150 three-item runs, 3 workers) took about
 2.5 h. On the Spark's 8-core share they would be about 2.5x faster (about 1 h). The 5090 desktop is about the same
 or a bit faster on CPU. Neither changes the conclusions; both free the Mac for the demo-1 agents.
+
+## 8. M1 result (12-21, branch `grip-library-m1`, twin only)
+
+Built: the grip library, grip dreaming and the ranking hook. **Ranking only, behind `ROPLAY_GRIP_LIBRARY=1`, default
+OFF.** Nothing skips a check: the rehearsal still runs on every pick and decides. Nothing touched the robot or the Thor.
+
+**What changed from the plan above, and why:**
+- The library's grip *family* is `real_grips.geo_family` of the planner's rounded name (tilt 0/25/50, turn off the
+  shoulder bearing, 10 mm height band, depth), plus the finger span on a long box (`:S` / `:L`). That is the key the
+  stage-1 hook (`grasp_search.first_score`, `W_PRIOR log w`) already asks with, so the library plugs into the existing
+  prior with no change to the search. The full grip geometry (`RehearsedGrip`) is still stored per record, in the
+  item's frame, for M2.
+- No hard shape-class key or "nearest class" fallback: every bucket of the same shape family counts by how alike it is
+  (log size ratios, sigma 12 %; mass, sigma x1.6; the item's spot from the robot, sigma 15 cm with a 0.35 floor).
+  A 5 mm bin would split one can into several classes on the eyes' fit noise. The readable class key
+  (`round:65x120:m8`) is kept for reports.
+- The dream job is factory-style (job folder, `spec.json`, append-only `log.jsonl`, resumable runner) but **not one of
+  the skill factory's seven stage slots**: dreaming fills a shared library, it doesn't make a skill.
+- The live pick does **not** write to the library (the dream does). Writing at pick time would put the scorecard's own
+  scenes into the library and break the held-out check; it can come later with a scene tag.
+
+**Pieces:**
+- `roplay/learn/grip_library.py`: record schema v1 (one JSON line per rehearsal try: shape, dims, extents, mass, class
+  key, kind (reports / held-out only, never a key), the item's spot in base_link, grip name + family, `grip_obj` = the
+  RehearsedGrip turned into the item's frame with its symmetry, result held / slipped / missed / no_reach / refused and
+  why, `draws` {n, held}, `version` {grip_code: sha of g2_model / squeeze / grab / grip_draws, settings}, a record id).
+  The store is append-only JSONL at `$ROPLAY_GRIP_LIBRARY_PATH`, else `$ROPLAY_DATA/grip_library/library.jsonl`, else
+  `/data/roplay/...`, else `~/roplay_data/grip_library/library.jsonl`; `<library>.index.json` holds the buckets.
+  Stale records (another grip_code) are left out. The robot's grip log (`grip_log`, source robot) is joined at load
+  onto the same class + family, **each real try counting as 4 twin tries**. Weight = the family's kernel-weighted pass
+  rate (a held try counts its draw robustness held/N), shrunk toward the item's pooled rate (2 pseudo-tries), over that
+  rate, clamped to [0.5, 1.5]: the band `real_grips` uses.
+- `roplay/sim/rehearse.py`: with the flag on and `prior=None`, `Priors(real, item memory, library)`. `draws_score=True`
+  (dream only) runs every contact draw and counts the holds instead of failing at the first loss. Default unchanged.
+- `roplay/factory/grip_dream.py`: tasks are drawn by turns from `stationary` tables (the twin's kinds + the catalogue's
+  mesh items `soda_can_355` and `ycb_mug`), `demo` tables, and the 12-06 kept scenes with items moved up to 3 cm and
+  turned. The scorecard's scenes are never sampled. Items get a 2-6 mm pose spread. Each task picks 2 items, both arms,
+  up to 3 tries with no prior (so the dream explores), then 6 randomised contact draws (mu x0.88-1.08, 18-32 N,
+  2-5 mm torsion, mass x0.85-1.3) on a grip that passed, then one more try without that family (the runner-up). Safe to
+  kill: records are appended per task, and a restart skips tasks with a `task_end` and drops repeated record ids.
+- `scripts/learn/grip_library_bench.py` (held-out bench), `scripts/learn/grip_library_score.py` (scorecard tries per
+  pick), `tests/test_grip_library.py` (12 quick tests).
+
+**Dreaming (Spark, 8 cores of the roplay-cb share, 1 h 17 min):** 2000 tasks, 8224 tries, **7163 grips kept** (4392
+held, 4287 of them through all 6 draws; 2445 refused, 208 slipped, 111 missed, 7 no-reach). 136 shape classes from 7
+kinds (sock roll 1851, can 1826, cube 1425, bottle 1205, paper cup 452, ycb_mug 210, soda_can_355 194), 90 families,
+3869 buckets. About 93 grips per minute. Library: `~/roplay_data/grip_library/library_1221.jsonl` on this Mac (not
+committed); the Spark copy is in `~/roplay-cb/grip/data_out/grip_library/`.
+
+**Flag off = base:** the held-out bench with the flag off, on g2-runtime `9b88e22` and on this branch, gave the same
+result on 44 picks out of 44 (12 tables at seeds 910000+): pass, tries, every grip tried and every why, case for case.
+`tests/test_grip_library.py`, `test_grip_ranking`, `test_grip_draws` and `test_item_memory` all pass.
+
+**Held-out (`results/grip_library_1221/heldout`):** 60 tables the dreams never saw (stationary and demo at seeds
+900000+), 205 picks, rehearsed as a pick does:
+
+| config | passed | first try passed | tries / pick | tries / passed pick | rehearse s (Spark, mean) |
+|---|---|---|---|---|---|
+| library off | 110 | 98 | 1.40 | 1.13 | 3.07 |
+| library on | 111 | **105** | **1.36** | **1.07** | 3.02 |
+| on, the pick's own kind left out | 108 | 97 | 1.40 | 1.12 | 3.15 |
+
+- On vs off: 44 first grips changed, 11 picks took fewer tries and 3 more. Pass flips 4 won / 3 lost (McNemar p 1.0):
+  no change in success. Cans 1.20 -> 1.09 tries; cubes and bottles a little better; paper cups (1/38, reach) and sock
+  rolls unchanged.
+- **With the pick's own kind left out there is no carry-over** (2 can losses, otherwise as off). The kernel treats a
+  bottle, a sock roll or a paper cup as too unlike a can, so the library says nothing about a new shape class and the
+  ranking stays as it was. That is safe but it isn't generalisation across shape classes. What does generalise is the
+  step to new scenes, new spots and new sizes within a class (the on row).
+
+**Scorecard (quick, l2 + agree, operator; this Mac, 3 workers):** base = a fresh run of g2-runtime `9b88e22`
+(export), head = `21d4e43` with the flag on and the 7163-grip library (`--fresh`).
+`results/scorecard/diff_gl_base_9b88e22_op_vs_head_21d4e43_op_flagon.md`. **Worse beyond noise: none. Better: none.
+The merge rule passes.**
+- L2 rehearse: 33/69 both (coke can: 1 won, 1 lost). Grid: can 2/6 -> 1/6 (one flip, p 1.0); cube unchanged.
+  agree as_run unchanged.
+- Tries per pick 1.36 -> 1.44; first try passed 30 -> 27 of 69 (7 first grips changed: 4 picks took more tries, 0
+  fewer; sign test p 0.125, not beyond noise). rehearse_s median 8.7 -> 7.4 s and mean 9.8 -> 8.6 s, but that is wall
+  time on a shared Mac and isn't flagged.
+- **Honest read:** on the real-look scorecard scenes the library did **not** help, and it leans slightly the wrong way
+  on tries. On held-out dream-like tables it helps a little. The scorecard's looks differ from the dream tables: the
+  eyes' fitted shapes and sizes (the 12-11 mat, a 57 mm cube, eyes-fitted cans), the start joints of each look, and
+  bins and mats the generator doesn't draw. I didn't tune on the scorecard, because that would fit the test set. The
+  next step for M1 is to dream from **the day's own looks** (§3's "neighbours from the session's recent looks"), held
+  out by day.
+
+**Added time at pick time (flag on):** the library loads once per process from its index (16 ms here; 0.26 s the very
+first time if there is no index yet, and the dream writes one). Each rehearsal then pays the per-item bind, 0.2-3 ms,
+plus a dict lookup per candidate name (~15-25 us the first time each name is seen, then cached). Well under 10 ms per
+pick. Flag off: one environment read.
+
+**What M2 needs from the user:** the validity rule of §4. A library grip may replace the full physics rehearsal only
+when (a) the posterior hold rate is >= 0.9 with >= 20 twin trials **and** >= 3 real holds for the class, and (b) the
+fast check (warm-start IK from the stored seed, finger fit against the measured width, the gate's clearance on the
+re-timed trajectory with the look's neighbours) passes with the session's full gap. Otherwise the pick falls back to
+today's path. Also needed: real outcomes per class. Today's robot grip log has 2 usable tries, so condition (a) can't
+be met for any class until robot-day picks are logged with extents. And a decision on whether dreaming runs from the
+day's looks off-robot (Spark, overnight, synced to the Thor), which is the next M1 step whatever M2 decides.
