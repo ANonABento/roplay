@@ -78,6 +78,12 @@ has its own board) push work off it.
   P3 ready-plan validity with tolerances + identity by position (8-15 s per later item on the Thor); P4 one-squeeze
   close (contact rule, robot-measure first; also the conveyor's first blocker); P5 shorter fixed waits; P6 next look
   once the arm leaves the view.
+- **Cuts built 12-21 (merged 8ed1a8c8, all default OFF; `cycle_time_1221.md` "Cuts, 12-21"):** `ROPLAY_NEAR_ACCEL=2.0`
+  (P1: NEAR -4.9 s/item, -14 s/run; needs the in-air robot check in the doc before use), `ROPLAY_APPROACH_ACCEL=2.0`
+  (P2, bench: op -1.7 s/item), `ROPLAY_NEXT_AHEAD=1` (P3: 14-16 of 20 later picks use the ahead plan; -2.4 s per later
+  item in op on the Mac/Spark, Thor saving unmeasured), `ROPLAY_FAST_WAITS=1` (P5, -0.5 s/item), `ROPLAY_EARLY_LOOK=1`
+  (P6: never fires, the bin and start pose are in the head camera's view). All on: NEAR -19.5 s/run, op -3.4 s/run,
+  success unchanged, scorecard no kind worse. P4 (one-squeeze close) still needs robot measurements.
 - Direction (user 12-21): toward **saved grips from practice + dreaming -> picking off a moving conveyor**
   (`docs/research/conveyor_saved_grips_1221.md`: saved-grip record, twin practice on the Spark / 5090, < 1 s decision,
   belt tiers T0-T3, milestones M1-M5). Sim batches move to the Spark (~2.5x the shared Mac) when needed.
@@ -92,7 +98,7 @@ Platform and data:
   test). Not deployed. Cheapest candidate: raw mic 0 into the released model (25.4 -> 19.9 % on this test).
 - Spark (shared GB10, `~/roplay-cb`, claim file `~/claims/roplay-cb.txt`): idle, data + checkpoints kept.
 
-Open for the user: P1-P6 above; demo-1 operating cap (cap matters less than accel); bin ~2 cm closer (recommended
+Open for the user: run the P1 in-air check and choose which cut flags the voice session sets; P4; P6 rest pose; demo-1 operating cap (cap matters less than accel); bin ~2 cm closer (recommended
 yes); read the 4 vendor fault lines at session start; processes M1; recorder default-on; carry gap 16 mm on the robot.
 
 ## Plan 12-11: checkpoints to demo 2 (user, 12-11; read this first)
