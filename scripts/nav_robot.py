@@ -984,6 +984,8 @@ def st_look(rig: Rig, L: Lines, out: Dict) -> None:
     mid, root = rig.v.map_id(), DATA.joinpath(*real_nav.MAPS_DIR)
     memory = rig.memory()
     lrig = rig.landmark_rig(d, memory)
+    if getattr(rig, "dir", None) is not None:  # 12-21: each look's picture + detections for the operator
+        lrig.save_dir = rig.dir / "looks"
     out.update(map_id=mid, maps_root=str(root))
     if rig.args.turns > 0:
         rig.typed.ask(f"the look-around: the base turns on the spot ({rig.args.turns} looks, 30 deg apart); 0.7 m clear "
@@ -1748,6 +1750,7 @@ def main(argv=None) -> int:
     L, out = Lines(), {"stage": args.stage, "fake": args.fake, "args": vars(args), "started": time.time()}
     d = out_dir(args.stage + ("_fake" if args.fake else ""))
     print(f"[nav_robot] {args.stage} -> {d}", flush=True)
+    rig.dir = d
     import signal
 
     def _term(signum, _frame):  # `timeout` / kill: end the stage through the finally below, which writes the summary

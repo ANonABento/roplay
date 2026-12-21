@@ -363,6 +363,41 @@ class LookScheduler:
         self.last_t = time.monotonic() if t is None else t
 
 
+_LOOK_COLOURS = ((230, 25, 75), (60, 180, 75), (255, 225, 25), (0, 130, 200), (245, 130, 48), (145, 30, 180),
+                 (70, 240, 240), (240, 50, 230))
+
+
+def save_look(root: Path, i: int, view, dets, pose) -> None:
+    """One look for the operator to review (12-21: "u got pics?"): look_NN.jpg (the colour image, each detection's mask
+    tinted and labelled) + look_NN.json (pose, labels, scores, mask boxes). Never raises into the look."""
+    try:
+        import cv2
+
+        rgb = getattr(view, "rgb", None)
+        if rgb is None:
+            return
+        root = Path(root)
+        root.mkdir(parents=True, exist_ok=True)
+        img = np.ascontiguousarray(np.asarray(rgb)[..., :3][..., ::-1]).copy()  # RGB -> BGR for cv2
+        meta = []
+        for k, d in enumerate(dets):
+            m = np.asarray(d.mask, bool)
+            if m.shape != img.shape[:2] or not m.any():
+                continue
+            c = np.array(_LOOK_COLOURS[k % len(_LOOK_COLOURS)][::-1], np.float32)
+            img[m] = (0.55 * img[m] + 0.45 * c).astype(np.uint8)
+            ys, xs = np.nonzero(m)
+            x0, y0, x1, y1 = int(xs.min()), int(ys.min()), int(xs.max()), int(ys.max())
+            cv2.rectangle(img, (x0, y0), (x1, y1), tuple(int(v) for v in c), 2)
+            cv2.putText(img, f"{d.label} {d.score:.2f}", (x0 + 3, max(18, y0 + 18)), cv2.FONT_HERSHEY_SIMPLEX, 0.6,
+                        (255, 255, 255), 2)
+            meta.append({"label": d.label, "score": round(float(d.score), 3), "kind": d.kind, "box": [x0, y0, x1, y1]})
+        cv2.imwrite(str(root / f"look_{i:02d}.jpg"), img, [cv2.IMWRITE_JPEG_QUALITY, 85])
+        (root / f"look_{i:02d}.json").write_text(json.dumps({"pose": [float(v) for v in pose], "detections": meta}))
+    except Exception:  # noqa: BLE001 -- a picture is for review only
+        pass
+
+
 class LandmarkRig:
     """Schedules looks from a pose feed, runs them on its own thread (one in flight), feeds the landmark map and the
     object memory. `grab(head_yaw, pitch)` -> (view, map pose at the grab) or None (the head looks ahead at LOOK_PITCH
@@ -383,6 +418,7 @@ class LandmarkRig:
         self.skipped = 0
         self.errors: List[str] = []
         self._threads: List[threading.Thread] = []
+        self.save_dir: Optional[Path] = None  # 12-21: set -> each look's colour image + its detections saved there
 
     def attach(self, explorer, driver=None) -> None:
         explorer.builder.on_pose.append(self.on_pose)
@@ -415,6 +451,8 @@ class LandmarkRig:
             view, pose = got
             t = self.clock()
             dets = self.detector.detect(view, self.words)
+            if self.save_dir is not None:
+                save_look(self.save_dir, self.looks, view, dets, pose)
             sights = [s for s in (lift(view, d, pose, t) for d in dets) if s is not None]
             self.lmap.add_look(view, sights, pose)
             if self.memory is not None:
