@@ -39,6 +39,8 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 import numpy as np
 
 from roplay.runtime.navigation import floor_watch as fw
+from roplay.runtime.navigation.sim_sensors import (FLYING_P, LAG_S, NOISE_BOWL, NOISE_CORR, NOISE_HOLES, NOISE_OUTLIER,
+                                                   NOISE_RANGE, NOISE_SD)
 from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS, SIDE_MARGIN, stopping_distance, strip_distance
 
 STRIP_HALF = FOOTPRINT[2] + SIDE_MARGIN  # m: the path strip's half width (the watch's own)
@@ -447,19 +449,9 @@ CARRY_ARMS = {"idx21_arm_l_joint1": 1.7624, "idx22_arm_l_joint2": -1.5507, "idx2
               "idx63_arm_r_joint3": 1.2768, "idx64_arm_r_joint4": -0.7835, "idx65_arm_r_joint5": 1.1161,
               "idx66_arm_r_joint6": 0.2347, "idx67_arm_r_joint7": -0.0612}
 
-# The real head depth's noise (measured 12-17 on data/robot/pp_1215/20261216_151856_watchrec_empty, 40 still frames):
-# temporal sd 0.9 / 2.0 / 4.0 / 11 / 17 / 25 / 62 mm at 0.6 / 1.0 / 1.5 / 2.0 / 2.5 / 3.0 / 4.0 m (~2 mm * z^2.3),
-# neighbour correlation 0.57 at 1 px, 0.24 at 4 px; holes 14 % of the image (15 % flicker); the floor's time-averaged
-# residual to a plane -9 mm at 0.8 m .. +10 mm at 2.5 m (a depth-scale bowl).
-NOISE_SD = (0.002, 2.3)  # m at 1 m, exponent
-NOISE_CORR = 0.25  # share of the noise correlated over neighbouring strided pixels (4 px apart: 0.24)
-NOISE_OUTLIER = 0.005  # share of pixels with a 5 %-of-range error
-NOISE_HOLES = 0.10  # random dropout
-NOISE_BOWL = 0.010  # depth * (1 + bowl * rho^2), rho^2 the normalized image radius^2 (~ +1-2 cm at the far floor)
-NOISE_RANGE = 5.0  # m: no reading past this
-FLYING_P = 0.4  # chance a strided pixel at a depth edge reads between the near and the far surface
-LAG_S = 0.14  # s: the joints read with a head depth frame are this much newer than its exposure (12-17 recordings:
-#               the floor's tilt vs the head's pitch rate, -0.95 correlation; best fit 0.14 s on two runs)
+# The real head depth's noise (measured 12-17): the numbers and the model live in sim_sensors (one implementation for
+# this card and the nav sim bench); re-exported here under their old names. render() reads them through this module.
+# (imported at the top: FLYING_P, LAG_S, NOISE_BOWL, NOISE_CORR, NOISE_HOLES, NOISE_OUTLIER, NOISE_RANGE, NOISE_SD)
 
 
 @dataclass
@@ -582,24 +574,12 @@ def render(scene: SimScene, joints: Dict[str, float], pose=(0.0, 0.0, 0.0), err=
     z = t.reshape(h, w)
     lab = lab.reshape(h, w)
     if noise:
-        from scipy import ndimage
+        from roplay.runtime.navigation.sim_sensors import depth_noise
 
         P = o + np.where(np.isfinite(t), t, 0.0)[:, None] * d
         px, py = P[:, 0].reshape(h, w), P[:, 1].reshape(h, w)
-        z = z * (1.0 + NOISE_BOWL * (dc[:, 0] ** 2 + dc[:, 1] ** 2).reshape(h, w))
-        zf = np.where(np.isfinite(z), z, 50.0)
-        sd = NOISE_SD[0] * np.power(np.minimum(zf, 10.0), NOISE_SD[1])
-        corr = ndimage.gaussian_filter(rng.standard_normal((h, w)), 0.8)
-        corr /= max(float(corr.std()), 1e-9)
-        e = sd * (math.sqrt(1 - NOISE_CORR ** 2) * rng.standard_normal((h, w)) + NOISE_CORR * corr)
-        out = rng.random((h, w)) < NOISE_OUTLIER
-        e[out] += rng.standard_normal(int(out.sum())) * 0.05 * zf[out]
-        nb_max = np.maximum.reduce([np.roll(zf, 1, 0), np.roll(zf, -1, 0), np.roll(zf, 1, 1), np.roll(zf, -1, 1)])
-        edge = (nb_max - zf > 0.10) & (rng.random((h, w)) < FLYING_P)
-        zf = zf.copy()
-        zf[edge] += rng.random(int(edge.sum())) * np.minimum(nb_max[edge] - zf[edge], 3.0)
-        z = np.where(np.isfinite(z), zf + e, np.inf)
-        holes = rng.random((h, w)) < NOISE_HOLES
+        z, holes = depth_noise(z, (dc[:, 0] ** 2 + dc[:, 1] ** 2).reshape(h, w), rng, sd=NOISE_SD, corr=NOISE_CORR,
+                               outlier=NOISE_OUTLIER, holes=NOISE_HOLES, bowl=NOISE_BOWL, flying=FLYING_P)
         for x0, x1, y0, y1, pr in scene.dark:
             m = (lab == -1) & (px >= x0) & (px <= x1) & (py >= y0) & (py <= y1)
             holes |= m & (rng.random((h, w)) < pr)

@@ -14,12 +14,17 @@ robot's head look will be. Both come from ray casting / rendering this one model
 What is modelled and what is not:
 - **LiDAR**: each Mid-360 at its profile mount (t, q), a ray grid over its field of view (h 360 deg, v -7..52 deg,
   LIDAR_AZ_STEP x LIDAR_EL_STEP, shifted by a random part of a step each sweep: the Mid-360's non-repetitive
-  pattern) with range noise (profile range_sigma_m). The robot's own body isn't in the model; the
-  front sensor keeps the base's front half, the rear one the back half (as `fake_vendor.sensor_points`).
+  pattern) with range noise (profile range_sigma_m). The front sensor keeps the base's front half, the rear one the
+  back half (as `fake_vendor.sensor_points`). With a `lidar_model` (sim_sensors.LidarModel; the nav sim bench sets
+  one, sim2-realism 12-22) also: the robot's own body (FK boxes) occludes and returns points, incidence-dependent
+  noise and grazing loss, mixed points at depth edges, random dropout, and the per-hit material hook
+  (`apply_material`, `geom_material`). Without one: range noise only, as before.
 - **Head camera**: the head colour camera's intrinsics (profile head_color, 640 x 400, fy 305), placed from the head
-  FK at the gaze pitch (HEAD_CAM_*: measured with `depth_reading` at head pitch -0.1 / 0 / 0.45). Depth is exact plus
-  DEPTH_SIGMA_PER_M2 x r^2 noise (the eyes' scene noise model sigma(r) = c r^2). No lens distortion, no motion blur.
-- **Not modelled**: glass, people, lighting, the robot's own arms in view, wheel slip (the fake vendor's base is a
+  FK at the gaze pitch (HEAD_CAM_*: measured with `depth_reading` at head pitch -0.1 / 0 / 0.45). Depth noise:
+  `depth_model` "r2" (default here) DEPTH_SIGMA_PER_M2 x r^2 (a guess); "measured" the robot's measured model
+  (sim_sensors.depth_noise: z^2.3 noise, correlation, holes, outliers, flying pixels, 5 m range; the nav sim bench's).
+  No lens distortion, no motion blur.
+- **Not modelled**: glass (unless a material hook adds it), lighting, the robot's own arms in the head's view, wheel slip (the fake vendor's base is a
   unicycle). The furniture is boxes (a wire shelf is decks and posts; a table a top on legs).
 """
 
@@ -73,6 +78,7 @@ class Solid:
     kind: str = "furniture"
     rgba: Tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)
     group: Optional[str] = None  # parts of one thing (a shelf's decks and posts, a table's top and legs)
+    render: bool = True  # False: truth only, not a box in the MuJoCo model (an articulated person's parts: capsules)
 
 
 @dataclass
@@ -265,11 +271,14 @@ def _rect_dist(x, y, s: Solid) -> np.ndarray:
 
 
 # --- the MuJoCo model -------------------------------------------------------------------------------------------------
-def mjcf(house: House, items: Sequence[Item] = ITEMS) -> str:
-    """The house as MJCF: a floor, every solid a static box geom (named as the solid), every item a static geom
-    named `item:<label>` parked out of sight, and one camera the looks move."""
+def mjcf(house: House, items: Sequence[Item] = ITEMS, extra_xml: str = "") -> str:
+    """The house as MJCF: a floor, every solid a static box geom (named as the solid; not the ones with render
+    False), every item a static geom named `item:<label>` parked out of sight, `extra_xml` (more worldbody geoms: the
+    bench's articulated people) and one camera the looks move."""
     g = []
     for s in house.solids:
+        if not getattr(s, "render", True):
+            continue
         q = (math.cos(s.yaw / 2), 0.0, 0.0, math.sin(s.yaw / 2))
         g.append(f'<geom name="{s.name}" type="box" pos="{s.x} {s.y} {(s.z0 + s.z1) / 2}" '
                  f'size="{s.hx} {s.hy} {(s.z1 - s.z0) / 2}" quat="{q[0]} {q[1]} {q[2]} {q[3]}" '
@@ -287,6 +296,7 @@ def mjcf(house: House, items: Sequence[Item] = ITEMS) -> str:
     <geom name="floor" type="plane" pos="{(bx0 + bx1) / 2} {(by0 + by1) / 2} 0" size="{(bx1 - bx0) / 2 + 1} {(by1 - by0) / 2 + 1} 0.1"
           rgba="{" ".join(map(str, FLOOR_RGBA))}"/>
     {chr(10).join("    " + x for x in g)}
+    {extra_xml}
     <camera name="head" pos="0 0 {HEAD_CAM_Z}" fovy="{fovy}"/>
   </worldbody>
 </mujoco>"""
@@ -346,13 +356,16 @@ class HouseSim:
     """The MuJoCo house with its sensors. Thread-safe (one lock): the fake vendor's LiDAR thread and the look worker
     share it."""
 
-    def __init__(self, house: Optional[House] = None, profile=None, seed: int = 0, items: Sequence[Item] = ITEMS):
+    def __init__(self, house: Optional[House] = None, profile=None, seed: int = 0, items: Sequence[Item] = ITEMS,
+                 extra_xml: str = ""):
         import mujoco
+
+        from roplay.runtime.navigation import sim_sensors
 
         self.mj = mujoco
         self.house = house or House.two_rooms()
         self.items = {it.label: it for it in items}
-        self.m = mujoco.MjModel.from_xml_string(mjcf(self.house, items))
+        self.m = mujoco.MjModel.from_xml_string(mjcf(self.house, items, extra_xml))
         self.d = mujoco.MjData(self.m)
         mujoco.mj_forward(self.m, self.d)
         self.lock = threading.RLock()
@@ -371,6 +384,13 @@ class HouseSim:
             if key is not None:
                 self._geom_label[i] = self.labels.index(key)
         self.item_at: Dict[str, Optional[Tuple[float, float, float]]] = {k: None for k in self.items}
+        # sensor models (module doc): the defaults keep this sim as it was; the nav sim bench sets the measured ones
+        self.depth_model = "r2"  # or "measured"
+        self.depth_scale = 1.0  # the measured model's noise x this
+        self.lidar_model: Optional["sim_sensors.LidarModel"] = None
+        self.apply_material = sim_sensors.apply_material  # the per-hit material hook (sim_sensors doc)
+        self.geom_material = np.zeros(self.m.ngeom, np.int32)  # material id per geom (0: default)
+        self.self_points = 0  # LiDAR returns off the robot's own body (all sweeps so far)
 
     # --- items -------------------------------------------------------------------------------------------------------
     def place_item(self, label: str, at: Optional[Tuple[float, float, float]]) -> None:
@@ -397,6 +417,8 @@ class HouseSim:
             lid = self.profile().lidars[name]
             el = np.arange(math.radians(lid.v_fov_deg[0]), math.radians(lid.v_fov_deg[1]) + 1e-9, LIDAR_EL_STEP)
             az = np.arange(-math.pi, math.pi, LIDAR_AZ_STEP)
+            self._ray_shape = getattr(self, "_ray_shape", {})
+            self._ray_shape[name] = (len(az), len(el))
             A, E = np.meshgrid(az, el, indexing="ij")
             self._rays[name] = np.c_[(np.cos(E) * np.cos(A)).ravel(), (np.cos(E) * np.sin(A)).ravel(), np.sin(E).ravel()]
         return self._rays[name]
@@ -427,15 +449,99 @@ class HouseSim:
         n = len(dirs)
         geomid = np.zeros(n, np.int32)
         dist = np.zeros(n, np.float64)
+        normal = None
         with self.lock:
             self.mj.mj_multiRay(self.m, self.d, origin, world_dirs.ravel().copy(), None, 1, -1, geomid, dist, None, n,
                                 LIDAR_MAX)
-        ok = (dist > lid.range_m[0]) & (dist < LIDAR_MAX)
-        r = dist[ok] + self.rng.normal(0.0, lid.range_sigma_m, int(ok.sum()))
+            if self.lidar_model is not None:
+                normal = self._normals(origin, world_dirs, dist, geomid)
+        if self.lidar_model is not None:
+            r_all = self._lidar_model_ranges(name, lid, origin, world_dirs, dirs, t_m, R_m, base_z, dist, geomid,
+                                             normal)
+            ok = np.isfinite(r_all) & (r_all > lid.range_m[0]) & (r_all < LIDAR_MAX)
+            r = r_all[ok]
+        else:
+            ok = (dist > lid.range_m[0]) & (dist < LIDAR_MAX)
+            r = dist[ok] + self.rng.normal(0.0, lid.range_sigma_m, int(ok.sum()))
         pts = dirs[ok] * r[:, None]
         base_x = (pts @ R_m.T + t_m)[:, 0]
         keep = base_x >= 0 if name == "lidar_front" else base_x < 0
         return pts[keep].astype(np.float32)
+
+    def _normals(self, origin: np.ndarray, dirs: np.ndarray, dist: np.ndarray, geomid: np.ndarray) -> np.ndarray:
+        """Each hit's unit surface normal (world), facing the sensor; zeros where nothing was hit. Under the lock."""
+        mj = self.mj
+        out = np.zeros((len(dist), 3))
+        hit = (geomid >= 0) & np.isfinite(dist) & (dist >= 0)
+        if not np.any(hit):
+            return out
+        P = origin + dirs * np.where(hit, dist, 0.0)[:, None]
+        for g in np.unique(geomid[hit]):
+            k = np.nonzero(hit & (geomid == g))[0]
+            R = self.d.geom_xmat[g].reshape(3, 3)
+            loc = (P[k] - self.d.geom_xpos[g]) @ R
+            size = self.m.geom_size[g]
+            ty = int(self.m.geom_type[g])
+            if ty == int(mj.mjtGeom.mjGEOM_PLANE):
+                nl = np.tile([0.0, 0.0, 1.0], (len(k), 1))
+            elif ty == int(mj.mjtGeom.mjGEOM_BOX):
+                rel = np.abs(loc) / np.maximum(size, 1e-9)
+                ax = np.argmax(rel, axis=1)
+                nl = np.zeros((len(k), 3))
+                nl[np.arange(len(k)), ax] = np.sign(loc[np.arange(len(k)), ax])
+            elif ty == int(mj.mjtGeom.mjGEOM_SPHERE):
+                nl = loc
+            elif ty == int(mj.mjtGeom.mjGEOM_CAPSULE):
+                nl = loc - np.c_[np.zeros(len(k)), np.zeros(len(k)), np.clip(loc[:, 2], -size[1], size[1])]
+            elif ty == int(mj.mjtGeom.mjGEOM_CYLINDER):
+                cap = np.abs(loc[:, 2]) >= size[1] - 1e-3
+                nl = np.where(cap[:, None], np.c_[np.zeros(len(k)), np.zeros(len(k)), np.sign(loc[:, 2])],
+                              np.c_[loc[:, :2], np.zeros(len(k))])
+            else:
+                nl = -dirs[k] @ R  # (unknown shape: head on)
+            nw = nl @ R.T
+            nw /= np.maximum(np.linalg.norm(nw, axis=1, keepdims=True), 1e-9)
+            flip = np.einsum("ij,ij->i", nw, dirs[k]) > 0
+            nw[flip] *= -1
+            out[k] = nw
+        return out
+
+    def _recast(self, origins: np.ndarray, dirs: np.ndarray) -> Tuple[np.ndarray, np.ndarray]:
+        """Rays from their own origins (the material hook's pass-through): (dist inf where none, geom)."""
+        n = len(origins)
+        dist, geom = np.full(n, np.inf), np.full(n, -1, np.int32)
+        gid = np.zeros(1, np.int32)
+        with self.lock:
+            for i in range(n):
+                t = self.mj.mj_ray(self.m, self.d, np.asarray(origins[i], float), np.asarray(dirs[i], float), None, 1,
+                                   -1, gid)
+                if t >= 0:
+                    dist[i], geom[i] = t, gid[0]
+        return dist, geom
+
+    def _lidar_model_ranges(self, name, lid, origin, world_dirs, dirs_sensor, t_m, R_m, base_z, dist, geomid,
+                            normal) -> np.ndarray:
+        """The LiDAR model's range for every ray (inf: no return): the body's occlusion, the material hook, then
+        sim_sensors.lidar_effects (module doc)."""
+        from roplay.runtime.navigation import sim_sensors as ss
+
+        mdl = self.lidar_model
+        d = np.where((dist >= 0) & (geomid >= 0), dist, np.inf)
+        g = np.where(np.isfinite(d), geomid, ss.NO_GEOM).astype(np.int32)
+        normal = normal.copy()
+        keep = np.isfinite(d)
+        if mdl.self_occlusion:
+            t_self = ss.self_range(dirs_sensor, ss.self_table(t_m, R_m, mdl.posture))
+            mine = t_self < d
+            d = np.where(mine, t_self, d)
+            g = np.where(mine, ss.SELF_GEOM, g).astype(np.int32)
+            normal[mine] = -world_dirs[mine]
+            keep = np.isfinite(d) & ~(mine & (self.rng.random(len(d)) >= mdl.self_return))
+            self.self_points += int(np.count_nonzero(mine))
+        hits = ss.LidarHits(origin, world_dirs, d, g, normal, keep, np.zeros(len(d)), self._recast)
+        mids = np.where(g >= 0, self.geom_material[np.clip(g, 0, None)], -1)
+        hits = self.apply_material(hits, mids)
+        return ss.lidar_effects(hits, mdl, lid.range_sigma_m, self.rng, self._ray_shape.get(name))
 
     # --- the head camera ---------------------------------------------------------------------------------------------
     def look(self, base: Pose, head_yaw: float = 0.0, pitch: float = -0.1, rgb: bool = False) -> HeadView:
@@ -468,9 +574,17 @@ class HouseSim:
         gid = seg[..., 0]
         is_geom = seg[..., 1] == int(self.mj.mjtObj.mjOBJ_GEOM)
         lab = np.where(is_geom & (gid >= 0), self._geom_label[np.clip(gid, 0, self.m.ngeom - 1)], SEG_BACKGROUND)
-        depth = depth + self.rng.normal(0.0, 1.0, depth.shape) * DEPTH_SIGMA_PER_M2 * depth ** 2
+        depth = self.noisy_depth(depth)
         return HeadView(depth.astype(np.float32), lab.astype(np.int32), list(self.labels), pos, R,
                         (HEAD_F, HEAD_F, HEAD_W / 2, HEAD_H / 2), tuple(base), head_yaw, img, pitch)  # type: ignore[arg-type]
+
+    def noisy_depth(self, depth: np.ndarray, stride: int = 1) -> np.ndarray:
+        """A rendered depth image (m, planar; already strided by `stride`) with this sim's depth noise (module doc)."""
+        if self.depth_model == "measured":
+            from roplay.runtime.navigation.sim_sensors import measured_depth
+
+            return measured_depth(depth, self.rng, HEAD_F, HEAD_W / 2, HEAD_H / 2, stride, self.depth_scale)
+        return depth + self.rng.normal(0.0, 1.0, depth.shape) * DEPTH_SIGMA_PER_M2 * depth ** 2
 
     def close(self) -> None:
         if self._renderer is not None:
