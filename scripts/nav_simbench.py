@@ -117,6 +117,7 @@ def _seg_metrics(seg, events: Sequence[str] = ()) -> Dict:
     return {"t": seg.t, "path_m": round(seg.path_m, 2), "min_clear": _r(seg.min_clear), "min_clear_obst": _r(seg.min_clear_obst),
             "min_clear_low": _r(seg.min_clear_low), "min_person_gap": _r(seg.min_person_gap), "contacts": seg.contacts,
             "contacts_robot": seg.contacts_robot, "contacts_walker": seg.contacts_walker,
+            "stops": seg.stops, "phantom_stops": seg.phantom_stops, "phantom_at": seg.phantom_at[:4],
             "contact_with": seg.contact_with[:4], "box_runovers": seg.box_runovers, "stalls": _stalls(events),
             "replans": _replans(events), "wiggles_per_m": round(seg.wz_flips / max(path, 0.5), 3),
             "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3)}
@@ -844,7 +845,8 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         signal.alarm(int(JOB_WALL_S))
     base = {"task": task, "source": src, "seed": seed, "variant": job.get("variant", "default"),
             "knobs": {k: getattr(kn, k) for k in ("brake", "latency", "noise", "vendor_check", "cancel_brake", "gaze",
-                                                  "vendor_infl", "plain", "navi_vx")}}
+                                                  "vendor_infl", "plain", "navi_vx", "lockstep")},
+            **{k: job[k] for k in ("repeat", "set", "jid") if job.get(k) is not None}}
     if job.get("env"):
         base["env"] = dict(job["env"])
     if job.get("pad") is not None:
@@ -858,9 +860,9 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         if task == "sweep":
             sc, info = sweep_scenario(job["scene"], seed, 0.05 if job["margin"] is None else job["margin"])
         else:
-            sc = scenario(src, seed, DATA_DIR, CACHE_DIR)
+            sc = _scenario_for(job, scenario)
         base["scenario"] = sc.name
-        rig = Rig(sc, kn, seed=seed, log=log)
+        rig = Rig(sc, kn, seed=_rig_seed(job, sc, base), log=log)
         rng = _rng(seed, task + job.get("variant", ""))
         if task == "goto":
             rows = t_goto(rig, rng, log)
@@ -874,11 +876,12 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
             rows = t_giveway(rig, rng, log)
         elif task == "sweep":
             rows = t_sweep(rig, rng, log, job["scene"], info)
-        else:
-            raise ValueError(task)
+        else:  # (sim2-infra: a task this runner doesn't have yet -- a set made for a later branch -- is skipped)
+            rows = [{"task": task, "status": "skipped", "why": f"no task {task!r} in this runner", "success": None}]
         if verbose:
             for ln in rig.drv_log[-60:]:
                 print("   drv", ln)
+        base["clock"] = rig.clock_stats()
     except Exception as e:  # noqa: BLE001
         rows = [{"task": task, "status": "error", "why": f"{type(e).__name__}: {e}"[:300], "success": None,
                  "trace": traceback.format_exc()[-1500:]}]
@@ -901,6 +904,28 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
 
 def _job_star(a):
     return run_job(*a)
+
+
+def _rig_seed(job: Dict, sc, base: Dict) -> int:
+    """sim2-infra: the room's world knobs onto the row; the rig's seed (a repeat: the same room and task draws, the
+    sensors' / walkers' noise from another seed)."""
+    from roplay.runtime.navigation.simbench_jobs import REPEAT_SEED, world_of
+
+    wd = world_of(sc, job)
+    if wd:
+        base["world"] = wd
+    return int(job["seed"]) + REPEAT_SEED * int(job.get("repeat", 0))
+
+
+def _scenario_for(job: Dict, scenario):
+    """sim2-infra: the job's room; a job's `world` (sim2-world's knobs as a dict) goes to the generator when it takes
+    one (a `world=` parameter of simbench_rooms.scenario), so the failure search can set them."""
+    import inspect
+
+    kw = {}
+    if job.get("world") and "world" in inspect.signature(scenario).parameters:
+        kw["world"] = job["world"]
+    return scenario(job["source"], int(job["seed"]), DATA_DIR, CACHE_DIR, **kw)
 
 
 def _gen(src_seed):
@@ -1123,6 +1148,46 @@ def lang_eval() -> Dict:
     return out
 
 
+# --- sim2-infra (12-22): the lock-step clock, repeats, job files, scorecard v2, throughput --------------------------------
+def _sim2_args(ap) -> None:
+    ap.add_argument("--clock", choices=("lockstep", "wall"), default="lockstep",
+                    help="lockstep (default): deterministic by seed, as fast as the CPU; wall: the old SPEEDUP x wall clock")
+    ap.add_argument("--repeats", type=int, default=1, help="each job k times (the sensors' noise from another seed): "
+                                                         "the scorecard's noise (95 %% CI)")
+    ap.add_argument("--jobs", default="", help="a JSON file with a list of jobs (simbench_jobs: sets, the failure bank)")
+    ap.add_argument("--card", default="", help="also write scorecard v2 (simcard: per bucket, bars) to this file")
+
+
+def _sim2_jobs(jobs: List[Dict], a) -> Tuple[List[Dict], Dict]:
+    """The clock on every job, the repeats, and the pool's settings (lock-step: one job per worker process -- a fresh
+    process, no state or leftover threads from the job before; the workers' hash seed fixed)."""
+    from roplay.runtime.navigation.simbench_jobs import set_clock, with_repeats
+
+    os.environ.setdefault("PYTHONHASHSEED", "0")
+    jobs = with_repeats(set_clock(jobs, a.clock == "lockstep"), a.repeats)
+    return jobs, ({"max_tasks_per_child": 1} if a.clock == "lockstep" else {})
+
+
+def _sim2_card(out: Dict, rows: List[Dict], path: str) -> None:
+    from roplay.runtime.navigation import simcard
+
+    out["card"] = simcard.build(rows)
+    print(simcard.markdown(out["card"], top=True))
+    if path:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(json.dumps(out["card"], indent=1, default=str))
+
+
+def _sim2_throughput(out: Dict, rows: List[Dict], n_jobs: int, workers: int, wall: float) -> None:
+    per_job = {(r.get("task"), r.get("source"), r.get("seed"), r.get("variant"), r.get("repeat")): r.get("clock") or {}
+               for r in rows}
+    out["throughput"] = {"jobs": n_jobs, "workers": workers, "wall_s": wall,
+                         "jobs_per_hour": round(n_jobs * 3600.0 / max(wall, 1e-6), 1),
+                         "sim_s": round(sum(float(c.get("sim_s") or 0.0) for c in per_job.values()), 1),
+                         "stalls": sum(int(c.get("stalls") or 0) for c in per_job.values())}
+    print(f"wall {wall} s  ({out['throughput']['jobs_per_hour']} jobs/h, {out['throughput']['stalls']} clock stalls)")
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     g = ap.add_mutually_exclusive_group()
@@ -1150,6 +1215,7 @@ def main(argv=None) -> int:
     ap.add_argument("--env", action="append", default=[], help="K=V set for every job (ROPLAY_NAV_GOTO3=1)")
     ap.add_argument("--out", default="")
     ap.add_argument("-v", "--verbose", action="store_true")
+    _sim2_args(ap)
     a = ap.parse_args(argv)
     if a.lang:
         res = lang_eval()
@@ -1160,8 +1226,10 @@ def main(argv=None) -> int:
         return 0
     if a.one:
         job = {"task": a.one[0], "source": a.one[1], "seed": int(a.one[2]), "variant": a.variant}
+        if a.clock == "lockstep":
+            job["knobs"] = {"lockstep": True}
         if a.speedup:
-            job["knobs"] = {"speedup": a.speedup}
+            job.setdefault("knobs", {})["speedup"] = a.speedup
         for kv in a.knob:
             k, v = kv.split("=")
             job.setdefault("knobs", {})[k] = (v.lower() == "true") if v.lower() in ("true", "false") else float(v)
@@ -1173,7 +1241,9 @@ def main(argv=None) -> int:
         for r in rows:
             print(json.dumps(r, default=str))
         return 0
-    if a.sweep:
+    if a.jobs:
+        jobs = json.loads(Path(a.jobs).read_text())
+    elif a.sweep:
         jobs = sweep_jobs(a.margins.split(","), [float(x) for x in a.noises.split(",")],
                           [float(x) for x in a.latencies.split(",")], a.sweep_seeds, a.scenes.split(","))
     else:
@@ -1199,10 +1269,11 @@ def main(argv=None) -> int:
             j.setdefault("knobs", {})[k] = (v.lower() == "true") if v.lower() in ("true", "false") else float(v)
     if a.tasks:
         jobs = [j for j in jobs if j["task"] in a.tasks.split(",")]
+    jobs, pool_kw = _sim2_jobs(jobs, a)
     t0 = time.perf_counter()
     rows: List[Dict] = []
-    print(f"{len(jobs)} jobs on {a.workers} workers", flush=True)
-    with ProcessPoolExecutor(max_workers=a.workers) as ex:
+    print(f"{len(jobs)} jobs on {a.workers} workers ({a.clock} clock)", flush=True)
+    with ProcessPoolExecutor(max_workers=a.workers, **pool_kw) as ex:
         futs = {ex.submit(run_job, j): j for j in jobs}
         for f in as_completed(futs):
             got = f.result()
@@ -1220,7 +1291,8 @@ def main(argv=None) -> int:
     else:
         out["summary"] = summarise(rows)
         print_scorecard(out["summary"])
-    print(f"wall {wall} s")
+        _sim2_card(out, rows, a.card)
+    _sim2_throughput(out, rows, len(jobs), a.workers, wall)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(out, indent=1, default=str))

@@ -84,6 +84,10 @@ class Knobs:
     vendor_infl: float = 0.16
     plain: bool = False
     navi_vx: Optional[float] = None
+    # sim2-infra (12-22): the lock-step clock (sim_clock.Lockstep): sim time moves only when every sim thread waits,
+    # one runs at a time -> a seed gives the same run, as fast as the CPU allows. False: the scaled wall clock
+    # (`speedup` sim s per wall s) as before
+    lockstep: bool = False
 
 
 # --- the sensing sim ------------------------------------------------------------------------------------------------------
@@ -195,8 +199,8 @@ class BenchWorld(FakeWorld):
     `latency` s after it was sent). `vendor_check=False`: the vendor's smart-mode hold and collision check see
     nothing (our watch alone is the stop: the clearance sweep)."""
 
-    def __init__(self, knobs: Knobs, start: Pose, seed: int = 0):
-        super().__init__(speedup=knobs.speedup, start=start, seed=seed)
+    def __init__(self, knobs: Knobs, start: Pose, seed: int = 0, timer=None):
+        super().__init__(speedup=knobs.speedup, start=start, seed=seed, timer=timer)
         self.knobs = knobs
         self.vel_brake = knobs.brake
         self._cmdq: List[Tuple[float, Tuple[float, float, float]]] = []
@@ -430,6 +434,11 @@ class Segment:
     # (anything static is always the robot's); walker: a walking person stepped into a base that stood or moved away
     contacts_robot: int = 0
     contacts_walker: int = 0
+    # sim2-infra: full stops mid-drive (moving -> still, then moving again; the drive's last stop is its end) and the
+    # phantom ones among them: nothing truly within the stop band along the way it was going (stop_band)
+    stops: int = 0
+    phantom_stops: int = 0
+    phantom_at: List[str] = field(default_factory=list)
 
 
 class Monitor:
@@ -470,6 +479,9 @@ class Monitor:
         self.flips = 0
         self._last_sign = 0
         self.steer0 = self.w.steer_revs
+        from roplay.runtime.navigation.simbench_stops import StopCounter
+
+        self.stopc = StopCounter(self)  # (sim2-infra: stops / phantom stops)
         self.poses: List[Tuple[float, float, float]] = []
 
     def add_walker(self, wk: Walker) -> None:
@@ -485,7 +497,8 @@ class Monitor:
             seg = Segment(round(self.w.clock() - self.t0, 2), round(self.path, 3), self.min_clear, self.min_obst,
                           self.contacts, list(self.contact_with), self.runovers, self.min_low, self.min_person,
                           self.flips, self.w.steer_revs - self.steer0, list(self.poses), self.contacts_robot,
-                          self.contacts_walker)
+                          self.contacts_walker, self.stopc.stops, self.stopc.phantoms,
+                          list(self.stopc.phantom_at))
             self._reset()
         return seg
 
@@ -569,6 +582,7 @@ class Monitor:
         if low and not self._in_low:
             self.runovers += 1
         self._in_low = low
+        self.stopc.sample(t, pose, wz, c_person)
         s = 1 if wz > WZ_DEAD else -1 if wz < -WZ_DEAD else 0
         if s:
             if self._last_sign and s != self._last_sign:
@@ -700,12 +714,16 @@ class Rig:
 
         self.sc, self.knobs, self.seed = sc, knobs, seed
         house = sc.house
+        from roplay.runtime.navigation.sim_clock import Lockstep
+
+        # (lock-step: this thread is the first runner; every thread started from here on is a participant)
+        self.timer = Lockstep(pace=knobs.speedup).install() if knobs.lockstep else None
         self.sim = BenchSim(house, seed=seed, noise=knobs.noise)
         walker = {s.group for s in house.solids if s.kind == "person" and s.group == "walker"}
         plan_solids = [s for s in house.solids if s.group not in walker and not (
             s.kind == "clutter_low" and s.z1 < knobs.vendor_sees_low)]  # (standing people: in its costmap as obstacles)
         self.plan_house = House(house.rooms, plan_solids, house.landmarks, house.home, house.surfaces)
-        self.w = BenchWorld(knobs, start=house.home, seed=seed)
+        self.w = BenchWorld(knobs, start=house.home, seed=seed, timer=self.timer)
         self.w.scene = _PlannerView(self.sim, self.plan_house)
         self.w._outline = self.plan_house.outline()  # (fake_vendor.vendor_gap reads it before ahead() made it)
         for p in sc.people:  # standing people: the vendor's collision check sees them (its LiDAR), its planner doesn't
@@ -729,7 +747,10 @@ class Rig:
         self.w.start()
         self.feed = PersonFeed(self, seed)
         self.drv_log: List[str] = []
-        self.d, _, self.gate = fake_driver(self.w, supervised=True, person=TrackerSource(self.feed.detect),
+        # (lock-step: the enrol's 8 s wait and its 0.1 s looks on the sim clock; the wall-clock bench keeps the
+        # TrackerSource defaults -- wall time -- as before)
+        person_t = {} if self.timer is None else {"sleep": self.timer.sleep, "clock": self.w.clock}
+        self.d, _, self.gate = fake_driver(self.w, supervised=True, person=TrackerSource(self.feed.detect, **person_t),
                                            log=lambda s: self.drv_log.append(f"{self.w.clock():8.1f} {s}"))
         self.floor = None
         self.head: Optional[BenchHead] = BenchHead(self.w.clock) if knobs.gaze else None
@@ -817,7 +838,13 @@ class Rig:
         # 2.3 m/s and stopped on "overspeed" -- doorway proc 1, plain)
         self.w.wait(threading.Event(), 1.5)
 
+    def clock_stats(self) -> Dict:
+        """sim2-infra: the timer's counters (lock-step: sim s, handoffs, stalls -- 0 stalls = a deterministic run)."""
+        return self.w.timer.stats()
+
     def close(self) -> None:
+        if self.timer is not None:  # (wall pacing first: the threads below can then be stopped and joined)
+            self.timer.close()
         for f in (self.mon.close, self.d.close, self.w.close, self.sim.close):
             try:
                 f()
