@@ -20,7 +20,7 @@ implementations:
   - id: twin_truth
     version: 4f04a27
     gripper_profile: agibot_g2_omnipicker
-    code: ["roplay/sim/skills.py:SimSkills.look", "roplay/sim/skills.py:SimSkills.perceive"]
+    code: ["roplay/sim/skills_go_look.py:GoLookSkills.look", "roplay/sim/skills_go_look.py:GoLookSkills.perceive"]
     pre_check: true
     twin_eval: []
     real: []

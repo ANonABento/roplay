@@ -20,7 +20,7 @@ implementations:
   - id: planner
     version: 4f04a27
     gripper_profile: agibot_g2_omnipicker
-    code: ["roplay/sim/skills.py:SimSkills.hand_over"]
+    code: ["roplay/sim/skills_hand_over.py:HandOverSkills.hand_over"]
     skill_packages: [slide_tray_forward, slide_tray_forward_assertive]
     pre_check: true
     twin_eval:
