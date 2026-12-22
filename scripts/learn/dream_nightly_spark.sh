@@ -62,8 +62,8 @@ export ROPLAY_DATA=$G/data_out TMPDIR=$G/tmp MUJOCO_GL=egl \
 PY=~/roplay-cb/cyc/venv/bin/python
 LOG=$N/logs/dream_$STAMP.log
 BEFORE=$( [ -f "$LIB" ] && wc -l < "$LIB" || echo 0)
-UNTIL=$(date -d "+$HOURS hours" +%H:%M)
-claim "nightly grip dream from the robot's looks ($SHA) running, $WORKERS cores, 0 GB GPU, until ~$UNTIL $(date -d "+$HOURS hours" +%m-%d)"
+MIN=$(awk "BEGIN{print int($HOURS * 60 + 5)}")  # (date -d takes whole minutes, not "0.25 hours")
+claim "nightly grip dream from the robot's looks ($SHA) running, $WORKERS cores, 0 GB GPU, until ~$(date -d "+$MIN minutes" '+%H:%M %m-%d')"
 CAP=$(awk "BEGIN{print int(($HOURS + 0.5) * 3600)}")  # a hard stop half an hour after the tasks stop being handed out
 rc=0
 if [ -f "$N/current" ] && [ -d "$(cat "$N/current")" ]; then  # last night's job, cut short: finish it first

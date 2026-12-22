@@ -110,8 +110,9 @@ start() {
   fi
   rsync -a -e "${SSH[*]}" "$LOOKS/" "$SPARK:$SN/looks/" >> "$LOG" 2>&1 || { log "start: looks push failed"; return 1; }
   rsync -a -e "${SSH[*]}" "$(dirname "$0")/dream_nightly_spark.sh" "$SPARK:$SN/dream_nightly_spark.sh" >> "$LOG" 2>&1 || return 1
-  "${SSH[@]}" "$SPARK" "cd ~/$SN && setsid nohup bash dream_nightly_spark.sh start '$since' '$HOURS' '$WORKERS' '$TASKS' '$stamp' \
-    > logs/start_$stamp.out 2>&1 < /dev/null &" || { log "start: launch failed"; return 1; }
+  # (only the detached command in the background, its fds all redirected: ssh returns at once)
+  "${SSH[@]}" -n "$SPARK" "cd ~/$SN || exit 1; setsid nohup bash dream_nightly_spark.sh start '$since' '$HOURS' '$WORKERS' \
+    '$TASKS' '$stamp' > logs/start_$stamp.out 2>&1 < /dev/null & exit 0" || { log "start: launch failed"; return 1; }
   echo "$stamp $(date +%s)" > "$STATE/pending"
   echo "$sha" > "$STATE/spark_has"
   touch "$STATE/started_$(night)"
