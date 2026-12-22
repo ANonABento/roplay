@@ -350,9 +350,16 @@ def patch_process(w, mp):
             w("log", record.levelname, msg)
 
     lg, h = logging.getLogger("roplay.voice"), Log()
-    mp.setattr(lg, "level", logging.INFO)
+    was = lg.level, lg.disabled
+    lg.setLevel(logging.INFO)  # (setLevel, not the attribute: it drops the logger's cached "is INFO on" answers)
+    lg.disabled = False
     lg.addHandler(h)
-    return lambda: lg.removeHandler(h)
+
+    def undo():
+        lg.removeHandler(h)
+        lg.setLevel(was[0])
+        lg.disabled = was[1]
+    return undo
 
 
 def patch_models(w, mp):
@@ -543,6 +550,19 @@ def golden():
     return json.loads(GOLDEN.read_text())
 
 
+def dump(cases) -> str:
+    """The trace file: one call (or one option) per line, so a re-take reads as a diff of calls."""
+    out = []
+    for key in sorted(cases):
+        v = cases[key]
+        rows = v if isinstance(v, list) else v["trace"]
+        head = {} if isinstance(v, list) else {k: x for k, x in sorted(v.items()) if k != "trace"}
+        body = ",\n".join("  " + json.dumps(r, sort_keys=True) for r in rows)
+        out.append(f" {json.dumps(key)}: " + (f"[\n{body}\n ]" if isinstance(v, list) else
+                                              f"{json.dumps(head, sort_keys=True)[:-1]}, \"trace\": [\n{body}\n ]}}"))
+    return "{\n" + ",\n".join(out) + "\n}\n"
+
+
 WRITE = os.environ.get("ROPLAY_VOICE_RUN_TRACE") == "write"
 
 
@@ -551,7 +571,7 @@ def check(key, got):
     if WRITE:
         have = golden() if GOLDEN.exists() else {}
         have[key] = got
-        GOLDEN.write_text(json.dumps(have, indent=1, sort_keys=True) + "\n")
+        GOLDEN.write_text(dump(have))
         return
     want = golden()[key]
     if isinstance(got, dict) and got != want:  # the first call that differs says more than the whole diff
@@ -571,8 +591,8 @@ def test_the_options_are_the_same_as_before_the_split():
     check("parser", parser_surface())
 
 
-def test_every_path_of_main_is_pinned_and_none_is_stale():
-    assert set(golden()) == set(CASES) | {"parser"}
+def test_every_path_is_pinned_and_none_is_stale():
+    assert set(golden()) == set(CASES) | {"parser"} | {"brain: " + k for k in BRAINS}
 
 
 def test_the_parts_of_main_read_the_run_module_s_names_when_called(world, monkeypatch):
@@ -584,3 +604,115 @@ def test_the_parts_of_main_read_the_run_module_s_names_when_called(world, monkey
     world.requests = [{"argv": [*HAL[:-4], "--vocab", "desserts"]}]
     R.main(list(HAL))
     assert seen == ["drinks", "desserts"]
+
+
+# -- _build_brain (one session's brain and table job), pinned the same way
+
+def patch_brain(w, mp):
+    from roplay import role, skillsets, switch
+    from roplay.models import registry as model_registry
+    from roplay.orchestrator import decider
+    from roplay.rally import live as rally_live
+    from roplay.social import session_live
+    from roplay.switch import live as switch_live
+    from roplay.voice import brain_link, persona_live, table_live
+
+    def opened(label, **attrs):
+        def open_(*a, **kw):
+            w(f"{label}.open", *a, **kw)
+            if w.fail_build_at == label:
+                raise RuntimeError(f"the gate is\\n closed for {label}")
+            return w.fake(label, [("item_words", ["can"]), ("hear_items", "heard")], brain=w.fake(label + ".brain"), **attrs)
+        return staticmethod(open_)
+
+    gestures = {"kind": "cleared", "names": ["wave", "nod"], "why": ""}
+    mp.setattr(table_live.TableLive, "open", opened(
+        "TableLive", out={"gestures": gestures, "preflight": {"warnings": w.blocked or []}},
+        eyes=w.fake("eyes") if w.utterances else None))
+    mp.setattr(session_live.SocialLive, "open", opened(
+        "SocialLive", gestures=types.SimpleNamespace(kind="none", names=[], why="not cleared"), sight=None, seeing=object()))
+    mp.setattr(rally_live.RallyLive, "open", opened("RallyLive", voice=w.fake("rally-voice")))
+    mp.setattr(switch, "mode", lambda: w.requests or "off")
+    mp.setattr(switch_live, "build_switching", w.fn("build_switching", lambda: (w.fake("sw-respond"), w.fake("sw-table"))))
+    mp.setattr(model_registry, "make", lambda kind, **kw: (w("make", kind, **kw), w.fake(
+        f"made:{kind}", brain=w.fake("chat.brain", persona="P", tb=types.SimpleNamespace(world="W"))))[1])
+    mp.setattr(decider, "PrefetchDecider", w.fn("PrefetchDecider", lambda: w.fake("dec")))
+    mp.setattr(skillsets, "for_session", w.fn("skillsets.for_session", lambda: w.fake("skill-set")))
+    mp.setattr(brain_link, "BrainVoice", lambda b: (w("BrainVoice", b), w.fake("brain-voice", brain=w.fake(
+        "bv.brain", persona="P", tb=types.SimpleNamespace(world="W"))))[1])
+    mp.setattr(brain_link, "stub_brain", w.fn("stub_brain", lambda: w.fake("stub-brain")))
+    mp.setattr(persona_live, "receipt_face", w.fn("receipt_face", lambda: w.fake("receipt-face")))
+    mp.setattr(persona_live, "reply_style", w.fn("reply_style", ("a style", 140)))
+    mp.setattr(role, "load_role", w.fn("load_role", lambda: w.fake("role", system_prompt="the role's prompt", role_id="rid")))
+
+
+@pytest.fixture
+def brain_world(monkeypatch, tmp_path):
+    w = World(tmp_path)
+    monkeypatch.setenv("ROPLAY_DATA", str(tmp_path / "data"))
+    for k in ("ROPLAY_READY_PLANS", "ROPLAY_OPERATOR_ONLY"):
+        monkeypatch.setenv(k, "unset")
+    undo = patch_process(w, monkeypatch)
+    for name in ("session_models", "_observe", "_record", "_close_on_exit"):
+        monkeypatch.setattr(R, name, w.fn(name, "<its return>"))
+    monkeypatch.setattr(R, "eyes_check", w.fn("eyes_check", lambda: w.endpoint))
+    monkeypatch.setattr(R, "compose_system", w.fn("compose_system", "SYSTEM"))
+    monkeypatch.setattr(R, "MOOD_STYLE", " +MOOD")
+    monkeypatch.setattr(R, "DECIDER_TIMEOUT_S", 7.5)  # (set on the module after import: read when called)
+    (tmp_path / "prompt.txt").write_text("  an edited persona prompt \n")
+    yield w, monkeypatch
+    undo()
+
+
+TOOLS = ["loop", "--brain", "tools", "--persona", "rookie", "--decider-url", "http://decider"]
+# name -> (argv, _build_brain's prof / face / ending given?, what to set on the world first: `utterances` = the table
+# has eyes, `endpoint` = why they can't look, `blocked` = the preflight's warnings, `requests` = the switch mode,
+# `fail_build_at` = whose open fails)
+BRAINS = {
+    "echo": (["loop"], "pfe", {}),
+    "cleanup on the twin, both arms, ready plans, operator speed": (
+        [*TOOLS, "--scenario", "cleanup", "--arms", "both", "--ready-plans", "on", "--speed", "operator", "--skill-set", "{}"],
+        "pfe", {"blocked": ["w1", "w2"]}),
+    "cleanup on the real arm, eyes fine, the caller adds the close": (
+        [*TOOLS, "--scenario", "cleanup", "--arm", "real", "--ready-plans", "off"], "", {"utterances": [1]}),
+    "cleanup, the eyes can't look": (
+        [*TOOLS, "--scenario", "cleanup", "--eyes", "twin"], "pfe", {"utterances": [1], "endpoint": "no camera"}),
+    "cleanup, the arm doesn't start": ([*TOOLS, "--scenario", "cleanup"], "pfe", {"fail_build_at": "TableLive"}),
+    "social": ([*TOOLS, "--scenario", "social", "--speed", "operator", "--arm", "real"], "pfe", {}),
+    "social, the arm doesn't start": ([*TOOLS, "--scenario", "social"], "p", {"fail_build_at": "SocialLive"}),
+    "ping pong": ([*TOOLS, "--scenario", "ping_pong"], "pe", {}),
+    "ping pong, the arm doesn't start": ([*TOOLS, "--scenario", "ping_pong"], "pfe", {"fail_build_at": "RallyLive"}),
+    "tools on the stand-in brain": ([*TOOLS, "--scenario", "fast_food"], "pf", {}),
+    "tools on the stand-in brain, no profile, no face": ([*TOOLS], "", {}),
+    "tools, the scenario switch on": ([*TOOLS, "--scenario", "cleanup"], "pfe", {"requests": "auto"}),
+    "llm": (["loop", "--brain", "llm", "--persona", "rookie", "--llm-url", "http://llm", "--llm-model", "m"], "pf", {}),
+    "llm, an edited persona prompt, no profile": (
+        ["loop", "--brain", "llm", "--persona-prompt", "<tmp>/prompt.txt", "--scenario", "cleanup"], "", {}),
+}
+
+
+@pytest.mark.parametrize("name", list(BRAINS))
+def test_build_brain_makes_the_same_calls_in_the_same_order_as_before_its_split(brain_world, name):
+    from roplay.scenario import resolve
+
+    w, mp = brain_world
+    argv, given, setup = BRAINS[name]
+    for k, v in setup.items():
+        setattr(w, k, v)
+    patch_brain(w, mp)
+    args = R.build_parser().parse_args([a.replace("<tmp>", str(w.tmp)) for a in argv])
+    args.scenario = args.role = resolve(args.scenario, args.role)
+    prof = types.SimpleNamespace(_label="prof", character=types.SimpleNamespace(prompt="the profile's prompt"))
+    got = {}
+    try:
+        respond, table = R._build_brain(R.anchor_file_opts(args), prof if "p" in given else None,
+                                        Face(w) if "f" in given else None, w.fake("ending") if "e" in given else None)
+        got["end"] = ["returned", w.lab(respond), w.lab(table)]
+        got["set"] = {"job_items": w.lab(getattr(respond, "job_items", None)), "hear_as": w.lab(getattr(respond, "hear_as", None)),
+                      "on_receipt": w.lab(getattr(getattr(respond, "brain", None), "on_receipt", None)),
+                      "models": w.lab(getattr(table, "models", None))}
+    except SystemExit as e:
+        got["end"] = ["SystemExit", e.code]
+    got["env"] = [os.environ["ROPLAY_READY_PLANS"], os.environ["ROPLAY_OPERATOR_ONLY"]]
+    got["trace"] = w.ev
+    check("brain: " + name, got)
