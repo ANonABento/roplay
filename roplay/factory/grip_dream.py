@@ -4,6 +4,8 @@ docs/research/conveyor_saved_grips_1221.md; roplay.learn.grip_library). TWIN ONL
     python -m roplay.factory.grip_dream new --tasks 400 --workers 8 [--tables stationary demo kept] [--seed0 0]
     python -m roplay.factory.grip_dream run <job>          # resume: the tasks not done yet (safe to kill any time)
     python -m roplay.factory.grip_dream status <job>
+    python -m roplay.factory.grip_dream new --tables look --looks-root <eyes copy> [--look-since <stamp>] --hours 2.5
+                                                           # dream from the robot's own saved looks (nightly)
 
 A job is a folder under the factory root (roplay.factory.job.data_root: $ROPLAY_FACTORY_ROOT, $ROPLAY_DATA/factory, or
 ~/roplay_data/factory) named grip_dream_<UTC time>: `spec.json` (what to sample; edit and re-run), `log.jsonl`
@@ -17,8 +19,12 @@ A task (deterministic from the job's seed0 and its index):
 1. **Scene:** a table of one of `tables`, by turns: `stationary` (roplay.factory.tables: the demo recipe over the twin's
    coverage ranges, the twin's kinds + the catalogue's mesh items in configs/items), `demo` (the real table and bin,
    random items), `kept` (the 12-06 kept bench scenes, data/bench/three_twin_scenes_1206, every item moved up to
-   KEPT_JITTER_M and turned). The scorecard's scenes (capture_1211 looks, the grid scenes) are never sampled. Items get
-   the eyes' typical position spread (pose_std) so the finger fit plans as on a real look.
+   KEPT_JITTER_M and turned), `look` (the robot's own saved looks, `find_looks`: each look's scene.yaml as the eyes
+   fitted it -- shapes, sizes, the table's height and tilt, bin, obstacles -- with the robot at the look's joints;
+   the first pass over the looks as seen, later passes jittered by LOOK_*; scene id look:<stamp>:<pass>, so a check
+   can hold out by day). The scorecard's scenes (capture_1211 looks, the grid scenes) are never sampled, nor any look
+   from SCORECARD_DAYS. Items get the eyes' typical position spread (pose_std) so the finger fit plans as on a real
+   look (a look's items keep the spread the eyes gave them).
 2. **Rehearse** `items_per_table` of its items as a pick does (both arms, `rehearse` with the gate, up to `tries` grips,
    each try ending at its first violation), with no grip prior (the dream explores: it must not only confirm what the
    ranking already puts first). A grip that passes is re-run through close -> lift -> carry under `draws` randomised
@@ -47,6 +53,16 @@ from typing import Any, Dict, List, Optional
 KEPT_JITTER_M = 0.03  # m a kept scene's item may move (x, y)
 KEPT_TURN = 0.4  # rad a kept scene's box may turn
 POSE_STD_M = (0.002, 0.006)  # the eyes' position spread drawn per item (12-21 eyes: 4 mm p90)
+# A saved look's table (tables "look"): the first pass over the looks is each look exactly as the eyes saw it; every
+# later pass jitters it by about the eyes' own noise and a little more (an item put down again, a fit a bit off).
+LOOK_JITTER_M = 0.02  # m an item may move (x, y)
+LOOK_TURN = 0.3  # rad a box may turn
+LOOK_DIM = 0.03  # fraction an item's fitted size may be off (each dimension)
+LOOK_HEIGHT_M = 0.003  # m the table top may be off
+LOOK_TILT = 0.004  # rad (0.23 deg) the table's fitted pitch / roll may be off
+# Days whose looks are never dreamt on: the scorecard's own captures (data/robot/capture_1211, the printed mat) were
+# taken on 12-11; a look from that day may be one of its frames. Kept out as the scorecard's scenes are.
+SCORECARD_DAYS = ("20261211",)
 SPEC_KIND = "grip_dream"
 REPO = Path(__file__).resolve().parents[2]
 KEPT = REPO / "data" / "bench" / "three_twin_scenes_1206"
@@ -54,7 +70,7 @@ CATALOGUE = REPO / "configs" / "items"
 
 DEFAULT_SPEC = {"kind": SPEC_KIND, "seed0": 0, "n_tasks": 200, "tables": ["stationary", "demo", "kept"],
                 "items_per_table": 2, "tries": 3, "explore": 1, "draws": 6, "exclude_kinds": [],
-                "catalogue": True, "operator_only": True, "library": None}
+                "catalogue": True, "operator_only": True, "library": None, "looks_root": None, "looks": []}
 
 
 # --- sampling --------------------------------------------------------------------------------------------------------
@@ -82,15 +98,111 @@ def draws_for(rng, n: int):
                              mu_scale=float(rng.uniform(0.88, 1.08)), label=f"dream{k}") for k in range(n))
 
 
+def look_stamp(rel: str) -> str:
+    """A look folder's stamp (YYYYmmdd_HHMMSS[_n]): its own name, `<eyes>/<stamp>` or `<eyes>/ready/<stamp>`."""
+    return Path(rel).name
+
+
+def find_looks(root, days: Optional[Sequence[str]] = None) -> List[str]:
+    """The saved looks under `root` the dream can use, as paths relative to it, oldest first: every folder with a
+    `scene.yaml` the eyes wrote (scripts/eyes_scene.py, the live session's EyesProcess / TwinEyes: <stamp>/scene.yaml,
+    <stamp>/raw/look.json with the joints) that loads and has an item. Left out: the scorecard's days
+    (SCORECARD_DAYS), twin looks (the scene.yaml's first line says "(twin)": a twin's own table, not a real one), and,
+    with `days`, looks of other days (YYYYmmdd)."""
+    from roplay.sim.tabletop import load
+
+    root = Path(root).expanduser()
+    out = []
+    for p in sorted(root.rglob("scene.yaml")):
+        rel = str(p.parent.relative_to(root))
+        day = look_stamp(rel)[:8]
+        if not (day.isdigit() and len(day) == 8) or day in SCORECARD_DAYS or (days and day not in days):
+            continue
+        try:
+            if "(twin)" in p.read_text().split("\n", 1)[0]:
+                continue
+            if not load(p).items:
+                continue
+        except Exception:  # noqa: BLE001 -- a half-written or older look is skipped, not fatal
+            continue
+        out.append(rel)
+    return sorted(out, key=look_stamp)
+
+
+def look_start(d: Path) -> Optional[Dict[str, float]]:
+    """The joints the robot had at the look (raw/look.json `joints`, else <x>_look/pose_tf.json): the start pose of
+    the pick that follows it. None: not saved (the demo stance is used)."""
+    for p in [d / "raw" / "look.json"] + sorted(d.glob("*_look/pose_tf.json")):
+        try:
+            j = json.loads(p.read_text()).get("joints")
+        except (OSError, ValueError):
+            continue
+        if isinstance(j, dict) and any("arm_l" in k for k in j):
+            return {str(k): float(v) for k, v in j.items()}
+    return None
+
+
+def look_chosen(d: Path) -> Optional[str]:
+    """The item the look chose for the person's words (the scene.yaml's first line: "... -> obj_3. Robot frame"),
+    or None (nothing chosen, or not said)."""
+    import re
+
+    try:
+        m = re.search(r"-> (\S+?)\. ", (d / "scene.yaml").read_text().split("\n", 1)[0])
+    except OSError:
+        return None
+    return m.group(1) if m and m.group(1) != "None" else None
+
+
+def look_table(d: Path, rng, jitter: bool):
+    """(meas, start joints) of a saved look: its scene.yaml as the eyes fitted it (shapes and sizes, the table's
+    height, turn and tilt, the bin, the obstacles and what was seen), the robot at the look's joints. jitter: items
+    moved / turned / resized and the table top's height and tilt moved by about the eyes' noise (LOOK_*)."""
+    from roplay.sim.tabletop import load
+
+    meas = load(d / "scene.yaml")
+    start = look_start(d)
+    if start is None:
+        from roplay.factory.tables import stance_for
+
+        start = stance_for("demo")[0]
+    if not jitter:
+        return meas, start
+    u = lambda a: float(rng.uniform(-a, a))  # noqa: E731
+    items = []
+    for it in meas.items:
+        up = {"x": float(it.x + u(LOOK_JITTER_M)), "y": float(it.y + u(LOOK_JITTER_M)),
+              "dims": [float(v * (1.0 + u(LOOK_DIM))) for v in it.dims]}
+        if it.shape != "cylinder":
+            up["yaw"] = float(it.yaw + u(LOOK_TURN))
+        items.append(it.model_copy(update=up))
+    t = meas.table
+    table = t.model_copy(update={"height": float(t.height + u(LOOK_HEIGHT_M)), "pitch": float(t.pitch + u(LOOK_TILT)),
+                                 "roll": float(t.roll + u(LOOK_TILT))})
+    return meas.model_copy(update={"items": items, "table": table}), start
+
+
 def task_scene(spec: Dict, i: int):
-    """(meas, start joints, arms, scene id, rng) of task i."""
+    """(meas, start joints, arms, scene id, rng, item names, lead) of task i; lead: names[0] is a look's chosen item
+    (always rehearsed)."""
     import numpy as np
 
     tables = list(spec["tables"])
     tab = tables[i % len(tables)]
     seed = int(spec["seed0"]) + i // len(tables)
     rng = np.random.default_rng([int(spec["seed0"]), i, 20261221])
-    if tab == "kept":
+    keep_std, first = False, None
+    if tab == "look":
+        looks = list(spec.get("looks") or [])
+        if not looks:
+            raise ValueError("tables 'look' needs spec.looks (find_looks)")
+        k = seed - int(spec["seed0"])
+        rel = looks[k % len(looks)]
+        rep = k // len(looks)  # pass 0: the look as seen; later passes jittered
+        meas, start = look_table(Path(spec["looks_root"]).expanduser() / rel, rng, jitter=rep > 0)
+        sid, keep_std = f"look:{look_stamp(rel)}:{rep}", True
+        first = look_chosen(Path(spec["looks_root"]).expanduser() / rel)
+    elif tab == "kept":
         from roplay.sim.tabletop import TabletopMeas
 
         files = sorted(KEPT.glob("*.json"))
@@ -116,9 +228,14 @@ def task_scene(spec: Dict, i: int):
             meas, start, _ = tables_for(seed, tab, kinds if tab == "stationary" else None)
         sid = f"{tab}:{seed}"
     items = [it for it in meas.items if it.kind not in set(spec.get("exclude_kinds") or [])]
-    meas = meas.model_copy(update={"items": [it.model_copy(update={"pose_std": [float(rng.uniform(*POSE_STD_M)), 0.03]})
-                                             for it in meas.items]})
-    return meas, start, ["left", "right"], sid, rng, [it.name for it in items]
+    # (a look's items keep the eyes' own spread: what the real pick after that look planned with)
+    meas = meas.model_copy(update={"items": [
+        it if keep_std and it.pose_std else it.model_copy(update={"pose_std": [float(rng.uniform(*POSE_STD_M)), 0.03]})
+        for it in meas.items]})
+    names = [it.name for it in items]
+    if first in names:  # (a look's chosen item: the one the person asked for leads, the rest are drawn as usual)
+        names = [first] + [n for n in names if n != first]
+    return meas, start, ["left", "right"], sid, rng, names, first in names
 
 
 def classify(out: Dict) -> str:
@@ -159,12 +276,17 @@ def run_task(spec: Dict, job_id: str, i: int) -> Dict[str, Any]:
     settings = {"operator_only": bool(spec.get("operator_only")), "draws": int(spec["draws"]),
                 "tries": int(spec["tries"])}
     with scene_kinds({"measured_kinds": cat}):
-        meas, start, arms, sid, rng, names = task_scene(spec, i)
+        meas, start, arms, sid, rng, names, lead = task_scene(spec, i)
         from roplay.sim.tabletop import to_scene
 
         scene = to_scene(meas)
         by_name = {it.name: it for it in scene.items}
-        pick = [names[int(k)] for k in rng.permutation(len(names))[:int(spec["items_per_table"])]]
+        n_pick = int(spec["items_per_table"])
+        if lead:  # the look's chosen item first (task_scene), the rest drawn
+            rest = [names[1:][int(k)] for k in rng.permutation(len(names) - 1)]
+            pick = ([names[0]] + rest)[:n_pick]
+        else:
+            pick = [names[int(k)] for k in rng.permutation(len(names))[:n_pick]]
         for item in pick:
             avoid: List[str] = []
             counts["items"] += 1
@@ -316,6 +438,9 @@ def main(argv=None) -> int:
     n.add_argument("--exclude-kinds", nargs="*", default=[])
     n.add_argument("--library", default=None)
     n.add_argument("--root", default=None)
+    n.add_argument("--looks-root", default=None, help="tables look: the saved looks' folder (an eyes/ copy)")
+    n.add_argument("--look-days", nargs="*", default=None, help="tables look: only these days (YYYYmmdd)")
+    n.add_argument("--look-since", default=None, help="tables look: only looks with a stamp after this one")
     n.add_argument("--no-run", action="store_true")
     for p in (n, r := sub.add_parser("run")):
         p.add_argument("--workers", type=int, default=3)
@@ -329,8 +454,18 @@ def main(argv=None) -> int:
         print(json.dumps(status(_job(a.job)), indent=1))
         return 0
     if a.cmd == "new":
+        looks, lroot = [], None
+        if "look" in a.tables:
+            if not a.looks_root:
+                ap.error("tables look needs --looks-root")
+            lroot = str(Path(a.looks_root).expanduser().resolve())
+            looks = [r for r in find_looks(lroot, a.look_days) if not a.look_since or look_stamp(r) > a.look_since]
+            if not looks:
+                print(f"[dream] no usable looks in {lroot}" + (f" after {a.look_since}" if a.look_since else ""))
+                return 3
         d = new_job({"n_tasks": a.tasks, "seed0": a.seed0, "tables": a.tables, "items_per_table": a.items,
-                     "draws": a.draws, "exclude_kinds": a.exclude_kinds, "library": a.library}, a.root)
+                     "draws": a.draws, "exclude_kinds": a.exclude_kinds, "library": a.library,
+                     "looks_root": lroot, "looks": looks}, a.root)
         print(d)
         if a.no_run:
             return 0

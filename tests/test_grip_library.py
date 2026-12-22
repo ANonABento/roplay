@@ -167,3 +167,53 @@ def test_dream_jobs_resume(tmp_path):
     gd._log(d, "task_end", task=1, records=2, held=1)
     assert gd.done_tasks(d) == {1}
     assert gd.status(d)["tasks"] == "1/3"
+
+
+def _look(root, stamp, chosen="obj_1", twin=False, items=True, joints=True):
+    import yaml
+
+    d = root / "eyes" / stamp
+    (d / "raw").mkdir(parents=True)
+    meas = {"table": {"near_x": 0.39, "height": 0.766, "depth": 0.7, "length": 1.65, "pitch": 0.02},
+            "bin": {"x": 1.0, "y": -0.05, "size": [0.38, 0.3, 0.11], "z": 0.766},
+            "items": [{"name": "obj_1", "kind": "thing", "shape": "box", "dims": [0.06, 0.06, 0.07], "x": 0.62,
+                       "y": -0.1, "yaw": 0.2, "pose_std": [0.011, 0.08]},
+                      {"name": "obj_2", "kind": "thing", "shape": "cylinder", "dims": [0.033, 0.12], "x": 0.7,
+                       "y": 0.1}] if items else []}
+    head = f"# eyes_scene.py {stamp}: 'the cube' -> {chosen}. Robot frame, metres.{' (twin)' if twin else ''}\n"
+    (d / "scene.yaml").write_text(head + yaml.safe_dump(meas))
+    if joints:
+        (d / "raw" / "look.json").write_text(json.dumps({"joints": {"idx21_arm_l_joint1": 1.29,
+                                                                    "idx61_arm_r_joint1": -1.38}}))
+    return d
+
+
+def test_dream_finds_the_robots_own_looks_but_not_the_scorecards(tmp_path):
+    from roplay.factory import grip_dream as gd
+
+    _look(tmp_path, "20261222_101500")
+    _look(tmp_path, "20261211_101500")  # the scorecard's capture day
+    _look(tmp_path, "20261222_101600", twin=True)
+    _look(tmp_path, "20261222_101700", items=False)
+    _look(tmp_path, "20261223_090000", joints=False)
+    assert gd.find_looks(tmp_path) == ["eyes/20261222_101500", "eyes/20261223_090000"]
+    assert gd.find_looks(tmp_path, days=["20261223"]) == ["eyes/20261223_090000"]
+
+
+def test_a_look_seeds_the_table_as_seen_then_jittered(tmp_path):
+    from roplay.factory import grip_dream as gd
+
+    _look(tmp_path, "20261222_101500", chosen="obj_2")
+    looks = gd.find_looks(tmp_path)
+    spec = {**gd.DEFAULT_SPEC, "tables": ["look"], "looks_root": str(tmp_path), "looks": looks}
+    meas, start, _, sid, _, names, lead = gd.task_scene(spec, 0)
+    assert sid == "look:20261222_101500:0" and lead and names[0] == "obj_2"
+    assert start == {"idx21_arm_l_joint1": 1.29, "idx61_arm_r_joint1": -1.38}  # the joints at the look
+    it = meas.item("obj_1")
+    assert (it.x, it.y, it.yaw, it.dims, meas.table.pitch) == (0.62, -0.1, 0.2, [0.06, 0.06, 0.07], 0.02)
+    assert it.pose_std == [0.011, 0.08]  # the eyes' own spread is kept
+    meas2, *_ = gd.task_scene(spec, 1)  # the second pass: jittered within the eyes' noise
+    j = meas2.item("obj_1")
+    assert (j.x, j.y) != (it.x, it.y) and abs(j.x - it.x) <= gd.LOOK_JITTER_M and abs(j.yaw - it.yaw) <= gd.LOOK_TURN
+    assert all(abs(a / b - 1) <= gd.LOOK_DIM + 1e-9 for a, b in zip(j.dims, it.dims))
+    assert abs(meas2.table.pitch - 0.02) <= gd.LOOK_TILT and abs(meas2.table.height - 0.766) <= gd.LOOK_HEIGHT_M
