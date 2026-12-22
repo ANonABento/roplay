@@ -98,7 +98,7 @@ ev = [json.loads(l) for l in (Path(job) / "log.jsonl").read_text().splitlines() 
 ends = [e for e in ev if e.get("event") == "task_end"]
 looks = spec.get("looks") or []
 done_all = st["tasks"].split("/")[0] == st["tasks"].split("/")[1]
-print(json.dumps({"stamp": stamp, "status": "done" if done_all else "partial", "rc": int(rc), "job": job, "code": sha,
+print(json.dumps({"stamp": stamp, "status": "done" if done_all else "capped", "rc": int(rc), "job": job, "code": sha,
                   **st, "look_tables": sum(str(e.get("scene", "")).startswith("look:") for e in ends),
                   "looks": len(looks), "looks_dreamt": len({str(e.get("scene", "")).split(":")[1] for e in ends
                                                             if str(e.get("scene", "")).startswith("look:")}),
