@@ -217,3 +217,14 @@ def test_a_look_seeds_the_table_as_seen_then_jittered(tmp_path):
     assert (j.x, j.y) != (it.x, it.y) and abs(j.x - it.x) <= gd.LOOK_JITTER_M and abs(j.yaw - it.yaw) <= gd.LOOK_TURN
     assert all(abs(a / b - 1) <= gd.LOOK_DIM + 1e-9 for a, b in zip(j.dims, it.dims))
     assert abs(meas2.table.pitch - 0.02) <= gd.LOOK_TILT and abs(meas2.table.height - 0.766) <= gd.LOOK_HEIGHT_M
+
+
+def test_a_move_only_layout_change_keeps_the_records(monkeypatch):
+    """SAME_CODE: a record made before a checked move-only change (grab.py's split) still counts, and only under
+    the exact hash that change produced: the next real change makes it stale again."""
+    monkeypatch.setattr(gl, "SAME_CODE", {"BEFORE": "AFTER"})
+    old = [dict(r, version={"grip_code": "BEFORE"}) for r in recs(CAN, "r:side50", "held", 5)]
+    assert gl.GripLibrary(old, code_hash="AFTER").n_records == 5
+    lib = gl.GripLibrary(old, code_hash="LATER")
+    assert lib.n_records == 0 and lib.n_stale == 5
+    assert not gl.same_code(None, "AFTER") and gl.same_code("AFTER", "AFTER")

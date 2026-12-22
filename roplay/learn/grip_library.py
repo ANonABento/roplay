@@ -99,6 +99,17 @@ def default_path() -> Path:
 _HASH: Dict[str, str] = {}
 
 
+# hashes of the same contact code in another layout: old hash -> the hash it became. Only for a change checked to move
+# code without changing it (12-22: grab.py split into grab_*.py, every function AST-identical). An entry ends by
+# itself: the next real change gives a hash that is neither side of it.
+SAME_CODE = {"83a5995489f4": "bb4d128ca3a4"}
+
+
+def same_code(record_hash: Optional[str], code_hash: str) -> bool:
+    """A record's hash is the code's own, or an older layout of exactly that code (SAME_CODE)."""
+    return record_hash == code_hash or (record_hash is not None and SAME_CODE.get(record_hash) == code_hash)
+
+
 def grip_code_hash(root: Optional[Path] = None) -> str:
     """sha1 (12 hex) of GRIP_FILES' contents: the contact model a record was made with. Cached per process."""
     root = Path(root) if root else _REPO
@@ -325,7 +336,7 @@ def _aggregate(records: Iterable[Mapping], code_hash: str, any_version: bool = F
                 continue
             seen.add(rid)
         real = r.get("source") == "robot"
-        if not real and not any_version and (r.get("version") or {}).get("grip_code") != code_hash:
+        if not real and not any_version and not same_code((r.get("version") or {}).get("grip_code"), code_hash):
             cnt["stale"] += 1
             continue
         s = score_of(r)
@@ -568,7 +579,7 @@ def summary(lib_path: Optional[Path] = None) -> Dict[str, Any]:
         by[r.get("class", "?")][r.get("result", "?")] += 1
     return {"records": len(recs), "classes": {k: dict(v) for k, v in sorted(by.items())},
             "kinds": dict(sorted(_count(r.get("kind") for r in recs).items())),
-            "stale": sum((r.get("version") or {}).get("grip_code") != grip_code_hash() for r in recs)}
+            "stale": sum(not same_code((r.get("version") or {}).get("grip_code"), grip_code_hash()) for r in recs)}
 
 
 def _count(xs) -> Dict[str, int]:
