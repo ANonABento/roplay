@@ -266,3 +266,83 @@ re-timed trajectory with the look's neighbours) passes with the session's full g
 today's path. Also needed: real outcomes per class. Today's robot grip log has 2 usable tries, so condition (a) can't
 be met for any class until robot-day picks are logged with extents. And a decision on whether dreaming runs from the
 day's looks off-robot (Spark, overnight, synced to the Thor), which is the next M1 step whatever M2 decides.
+
+## 9. Nightly dreaming from the day's own looks (12-21, branch `dream-nightly`, set up with the user's OK)
+
+§8's finding: the library helped on held-out dream tables but not on the scorecard, because the eyes' fitted shapes,
+the start poses and the mat differ from the generator's tables. The fix: dream on **the robot's own looks**, every
+night, off the robot.
+
+**What a "look" is and where it lives (on the Thor).** Every eyes look already writes a folder, live session or by
+hand: `$ROPLAY_DATA/eyes/<stamp>/` (`/data/roplay/eyes/` on the Thor; `eyes/ready/<stamp>/` for a kept frame named
+again) with `scene.yaml` (the eyes' fitted items: shape, size, pose, the spread `pose_std`; the table's height, turn
+and tilt; the bin; obstacles and what was seen: exactly the twin's input), `raw/look.json` (the joints at the look:
+the start pose of the pick that follows), `raw/*.jpg|npy` (head + wrist frames) and `<x>_look/look.json|result.json`
+(hits, chosen, checks, what happened next). So **no saving hook was needed**: nothing on the Thor was changed. The
+session recorder (`ROPLAY_RECORD=1`, `~/roplay_data/sessions`) is not used: it holds audio and isn't needed.
+The pipeline copies only `scene.yaml`, `raw/look.json` and the small `*_look/{look,result,pose_tf}.json` (about
+30 KB a look; no frames, logs, keys or audio). The Thor was offline on 12-21 (the Mac wasn't on the robot LAN), so
+the count there is unverified; the Mac's 12-05 snapshot of `/data/roplay/eyes` (`~/roplay_data/thor_1205`) has 44
+looks (12-01 to 12-05), all usable, 43 with the joints saved.
+
+**Dreaming from looks** (`roplay/factory/grip_dream.py`, tables `look`): `find_looks(root)` lists every
+`scene.yaml` with an item, leaving out twin looks and any look from the scorecard's capture day (`SCORECARD_DAYS`:
+12-11, `capture_1211`). A task's table is the look's scene.yaml as fitted, the robot at the look's joints (the demo
+stance when they weren't saved), the look's chosen item rehearsed first (then one more drawn), and its items keep the
+eyes' own `pose_std`. The first pass over the looks is each look exactly as seen; every later pass jitters it (items
++-2 cm and boxes +-0.3 rad, fitted sizes +-3 %, table top +-3 mm and tilt +-0.23 deg). Scene ids are
+`look:<stamp>:<pass>`, so a check can hold out by day. Everything else is §8's dream (tries, 6 contact draws,
+runner-up).
+
+**The pipeline** (`scripts/learn/dream_nightly.sh` on the Mac, `scripts/learn/dream_nightly_spark.sh` on the Spark):
+1. **Pull** (Mac <- Thor): if the Thor answers and no session looks active (read-only check: console heartbeat or
+   motion within 15 min, gate open, `eyes/looking.json`, a pick / home / gesture / teleop / nav / ping-pong / one-shot
+   eyes process, load > 2), `rsync` of the look files above, niced, `ionice -c3`, `--bwlimit 4000`, into
+   `~/roplay_data/dream_nightly/looks/thor/eyes/`. The Thor can't reach the Spark (robot LAN vs Tailscale), so the
+   Mac relays. Unreachable or busy: skipped, the looks already on the Mac are used.
+2. **Push + start** (Mac -> Spark): a git bundle of `REF` (default `dream-nightly`; set `REF=g2-runtime` in
+   `config.env` once merged), the looks, and the Spark script, into `~/roplay-cb/grip/nightly/`; the dream starts
+   detached: looks newer than the last night's newest (`state/last_look`), 8 workers, 2.5 h cap (+0.5 h hard stop),
+   appended to the roplay-cb library `~/roplay-cb/grip/data_out/grip_library/library.jsonl`. No new looks: nothing
+   runs. The claim file `~/claims/roplay-cb.txt` gets a `dream-nightly:` line while it runs and after. A job cut
+   short by a reboot is resumed at the next start.
+3. **Fetch** (Spark -> Mac): when the night is done, the library and its index into
+   `~/roplay_data/grip_library/library.jsonl` (the Mac's default library path), the night's numbers into
+   `~/roplay_data/dream_nightly/nights/<stamp>.json`.
+
+**Schedule:** launchd agent `~/Library/LaunchAgents/com.roplay.dream-nightly.plist` runs
+`~/roplay_data/dream_nightly/bin/dream_nightly.sh auto` at 01:30, 04:30, 06:45 and 09:30. Each run fetches a finished
+night; a new night starts only between 00:00 and 07:00 and once per robot day. A missed time (the Mac asleep) runs
+once when it wakes; a Spark that doesn't answer is skipped and retried at the next time. Logs:
+`~/roplay_data/dream_nightly/logs/<date>.log`. **Off:** `touch ~/roplay_data/dream_nightly/OFF`, or
+`launchctl bootout gui/$(id -u)/com.roplay.dream-nightly` (`dream_nightly.sh uninstall` removes the plist).
+`dream_nightly.sh status` shows the last nights. Re-run `scripts/learn/dream_nightly.sh install` after changing the
+scripts (launchd runs the copy in `bin/`).
+
+**Spark per night:** 8 of the roplay-cb share's cores for at most 2.5-3 h, 0 GB GPU, about 1-2 MB of looks and
+3-8 MB of library added per night.
+
+**Not done (the user's call): syncing the library to the Thor.** It would be
+`rsync ~/roplay_data/grip_library/library.jsonl{,.index.json} agi@10.42.1.101:/data/roplay/grip_library/` (the
+Thor's default path), and it only matters in a session started with `ROPLAY_GRIP_LIBRARY=1`.
+
+**Test run (12-21, 16:11-16:27, the whole pipeline once).** Pull: the Thor didn't answer (skipped, as designed); the
+44 looks of the 12-05 snapshot stood in for "the day's looks". Start -> the Spark (bundle `e5bc0cd7`, 8 workers,
+15 min cap) -> fetch. **624 look tables in 15 min (all 44 looks, 14 passes), 1898 tries, 1255 grips added (568 held,
+463 refused, 216 slipped, 7 missed, 1 no-reach), 0 errors; library 7163 -> 8418 records**, now
+`~/roplay_data/grip_library/library.jsonl` on the Mac (M1's `library_1221.jsonl` left as it was). The look tables
+brought **58 shape classes the generator never drew**: the eyes' fitted 70-80 mm boxes (`box:70x75x75:m7` 213 held,
+`box:70x75x70:m7` 72, ...) and fitted rounds (`round:60x85`, `round:60x125`). About 41 tasks/min (11.7 s a task).
+A second start right after found no newer looks and ran nothing (`no_looks`, the incremental bundle `e73258a3`);
+`launchctl kickstart` of the agent ran clean (outside the window: a fetch check only).
+
+**Scorecard (quick, l2 + agree, operator; Mac, 3 workers):** base = a fresh export of g2-runtime `bfe70bf0`, head =
+this branch with `ROPLAY_GRIP_LIBRARY=1` and the 8418-record library (`--fresh`).
+`results/scorecard/diff_gln_base_bfe70bf0_op_vs_head_flagon_looks.md`. **Worse beyond noise: none. Better: none.**
+L2 rehearse 33/69 both (coke can 1 won, 1 lost); grid can 2/6 -> 1/6 (one flip, p 1.0); agree unchanged. Tries per
+pick 1.36 -> 1.44, first try passed 30 -> 27 (7 first grips changed, 4 more tries, 0 fewer): **the same flips and
+numbers as §8's flag-on run**, so the 12-05 look grips didn't reach the scorecard's picks at all. Expected: the
+12-05 looks are another day, another table and other items (a ~75 mm white cube vs the mat's 57 mm cube; no coke can
+on the 12-05 table), and the kernel (12 % size sigma) keeps them apart. **Too few and the wrong looks for a signal.
+The real test is the night after the next robot session**: that day's looks, dreamt, then scored on the following
+session's looks (held out by day), not the 12-11 scorecard alone.
