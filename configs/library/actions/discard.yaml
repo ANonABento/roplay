@@ -20,7 +20,7 @@ implementations:
   - id: planner
     version: 4f04a27
     gripper_profile: agibot_g2_omnipicker
-    code: ["roplay/sim/skills.py:SimSkills.discard", "roplay/sim/skills.py:SimSkills._release_at", "roplay/sim/rehearse.py:run_pick_place"]
+    code: ["roplay/sim/skills_drop.py:DropSkills.discard", "roplay/sim/skills_release.py:ReleaseSkills._release_at", "roplay/sim/rehearse.py:run_pick_place"]
     skill_packages: [drop_in_bin]
     pre_check: true
     twin_eval: []

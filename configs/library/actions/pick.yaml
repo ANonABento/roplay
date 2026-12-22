@@ -15,7 +15,7 @@ preconditions:
 postconditions:
   - "item in the hand, lifted; or (failed) gripper open, arm above the table, item not knowingly moved"
 success_check:
-  twin: "fingers stalled on the item after the lift (tool.is_holding) and gap >= 5 mm; gap vs item width outside [-20, +10] mm is reported, not failed (roplay/sim/skills.py SimSkills.pick)"
+  twin: "fingers stalled on the item after the lift (tool.is_holding) and gap >= 5 mm; gap vs item width outside [-20, +10] mm is reported, not failed (roplay/sim/skills_pick.py SimSkills.pick)"
   real: "the same receipt check on the real gripper's width / stall; if the fingers didn't stall but aren't shut, a look (RealG2.sees_in_hand). A grasp-pose error > tolerance aborts before closing."
 safety:
   mode: rehearse
@@ -24,7 +24,7 @@ implementations:
   - id: planner
     version: 4f04a27
     gripper_profile: agibot_g2_omnipicker
-    code: ["roplay/sim/skills.py:SimSkills.pick", "roplay/runtime/g2/rehearsed.py:RehearsedSkills.pick", "roplay/motion/grab.py:grab"]
+    code: ["roplay/sim/skills_pick.py:PickSkills.pick", "roplay/runtime/g2/rehearsed.py:RehearsedSkills.pick", "roplay/motion/grab.py:grab"]
     skill_packages: [pick_burger_box, pick_fry_carton, pick_soda_cup]  # by label; any other item: grips from its measured shape ("shape")
     pre_check: true
     twin_eval:

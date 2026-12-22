@@ -23,7 +23,7 @@ implementations:
   - id: planner
     version: 4f04a27
     gripper_profile: agibot_g2_omnipicker
-    code: ["roplay/sim/skills.py:SimSkills.place", "roplay/sim/skills.py:SimSkills._release_at", "roplay/sim/skills.py:SimSkills._surface_spots", "roplay/runtime/g2/rehearsed.py:RehearsedSkills._surface_spots"]
+    code: ["roplay/sim/skills_drop.py:DropSkills.place", "roplay/sim/skills_release.py:ReleaseSkills._release_at", "roplay/sim/skills_drop.py:DropSkills._surface_spots", "roplay/runtime/g2/rehearsed.py:RehearsedSkills._surface_spots"]
     skill_packages: [quick_place, firm_drop_on_tray]
     pre_check: true
     twin_eval:
