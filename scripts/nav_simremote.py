@@ -34,7 +34,7 @@ HOSTS = {
                       "-o", "ConnectTimeout=15", "rlwrld-us-spark01@100.126.216.113"],
               "root": "~/roplay-4d", "py": "~/roplay-4d/nav_goto2/venv/bin/python", "max_workers": 6},
     "desktop": {"ssh": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "rlwrld-us-01@100.88.216.90"],
-                "root": "~/roplay_agents", "py": "~/roplay_agents/.venv/bin/python", "max_workers": 8},
+                "root": "~/roplay_agents", "py": "~/roplay_agents/.venv/bin/python", "max_workers": 4},
 }
 DATA = ("data/procthor10k", "data/robot/nav_1217/map4")
 
