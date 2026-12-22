@@ -25,7 +25,7 @@ export PATH=/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/usr/local/bin
 H=$HOME/roplay_data/dream_nightly
 [ -f "$H/config.env" ] && . "$H/config.env"
 REPO=${REPO:-$HOME/roplay}                # the bundle's source checkout (read only: git bundle create)
-REF=${REF:-dream-nightly}                 # the branch the Spark dreams with (g2-runtime once this is merged)
+REF=${REF:-g2-runtime}                    # the branch the Spark dreams with (g2-runtime once this is merged)
 KEY=${KEY:-$HOME/.ssh/id_ed25519_personal}
 THOR=${THOR:-agi@10.42.1.101}
 THOR_EYES=${THOR_EYES:-/data/roplay/eyes}

@@ -89,6 +89,11 @@ has its own board) push work off it.
   98 -> 105 of 205, tries 1.40 -> 1.36; no transfer to unpractised shape classes; scorecard no kind worse, none better
   (the scorecard's eyes-fitted shapes differ from the dream tables). Next: dream from the day's own looks; M2 (skip
   rehearsal for known classes) needs the user's sign-off on the validity rule and >= 3 real holds per class.
+- **Nightly dreaming from the day's looks (merged 12-21, `conveyor_saved_grips_1221.md` §9):** Mac launchd
+  `~/Library/LaunchAgents/com.roplay.dream-nightly.plist` (01:30, retries 04:30 / 06:45 / 09:30): busy check, Thor eyes
+  looks (scene.yaml + look json only) -> Mac -> Spark, dream <= 2.5 h on 8 cores, library back to the Mac. Off:
+  `touch ~/roplay_data/dream_nightly/OFF`. Test: +1255 grips from 44 old looks (58 new shape classes); scorecard
+  unchanged (different day's items). Real test: the night after the next robot session. Library not synced to the Thor.
 - Direction (user 12-21): toward **saved grips from practice + dreaming -> picking off a moving conveyor**
   (`docs/research/conveyor_saved_grips_1221.md`: saved-grip record, twin practice on the Spark / 5090, < 1 s decision,
   belt tiers T0-T3, milestones M1-M5). Sim batches move to the Spark (~2.5x the shared Mac) when needed.
