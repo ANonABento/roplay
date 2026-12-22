@@ -189,7 +189,7 @@ def freeze(name: str, n: int = 300, data_dir=None, cache_dir=None, workers: int 
     while len(jobs) < n and start < 9000:
         cand = set_jobs("test", n - len(jobs) + 8, tasks=tasks, start=start)
         cand = [c for c in cand if (c["task"], c["source"], c["seed"]) not in {(j["task"], j["source"], j["seed"]) for j in jobs}]
-        for c, why in zip(cand, _map(lambda c: usable(c, data_dir, cache_dir), cand, workers)):
+        for c, why in zip(cand, _map(usable, [(c, data_dir, cache_dir) for c in cand], workers)):
             if why is None and len(jobs) < n:
                 jobs.append(c)
             elif why is not None:
@@ -204,8 +204,9 @@ def freeze(name: str, n: int = 300, data_dir=None, cache_dir=None, workers: int 
 
 
 def _map(fn, items, workers: int):
+    """fn(*args) for each args tuple in items (a process pool for workers > 1: fn must be module-level)."""
     if workers <= 1:
-        return [fn(x) for x in items]
+        return [fn(*x) for x in items]
     from concurrent.futures import ProcessPoolExecutor
 
     with ProcessPoolExecutor(max_workers=workers) as ex:
@@ -214,7 +215,7 @@ def _map(fn, items, workers: int):
 
 def _call(a):
     fn, x = a
-    return fn(x)
+    return fn(*x)
 
 
 def load_set(name_or_path: str) -> Dict:
