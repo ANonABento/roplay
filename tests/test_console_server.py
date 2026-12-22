@@ -604,7 +604,6 @@ def test_setup_poses(console, tmp_path):
     assert refused(ws, "pose_delete")  # the start pose
     run({"cmd": "pose_delete", "name": "old"})
     assert set(c.poses()) == {"default"}
-    seen = []
     c.home_cmd = f"echo \"$@\" > {tmp_path}/args; echo RESULT '{{\"ok\": true, \"why\": \"saved\"}}'; echo"
     run({"cmd": "pose_save", "name": "Bad Name"})
     assert refused(ws, "pose_save")

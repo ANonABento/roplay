@@ -75,7 +75,7 @@ def parse_asf(path: str | Path) -> Skeleton:
     lines = [ln.strip() for ln in Path(path).read_text(errors="replace").splitlines()]
     lines = [ln for ln in lines if ln and not ln.startswith("#")]
     bones: Dict[str, Bone] = {}
-    section, cur, in_limits = "", None, False
+    section, cur, _in_limits = "", None, False
     length_unit, degrees = 1.0, True
     root_order: Tuple[str, ...] = ("TX", "TY", "TZ", "RX", "RY", "RZ")
     hierarchy: Dict[str, List[str]] = {}
@@ -94,7 +94,7 @@ def parse_asf(path: str | Path) -> Skeleton:
                 root_order = tuple(x.upper() for x in w[1:])
         elif section == "bonedata":
             if w[0] == "begin":
-                cur, in_limits = {"dof": ()}, False
+                cur, _in_limits = {"dof": ()}, False
             elif w[0] == "end" and cur is not None:
                 bones[cur["name"]] = Bone(cur["name"], np.asarray(cur["direction"], float), float(cur["length"]),
                                           np.asarray(cur["axis"], float), tuple(cur["dof"]))

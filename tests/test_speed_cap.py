@@ -565,7 +565,7 @@ def test_ramp_check_still_passes_old_files_and_backfills_arm_speed_from_a_trace(
     assert rc.main(["--cap", "0.3", real]) == 0 and rc.main(["--cap", "0.3", "--from-trace", real]) == 0
     # a synthetic --track trace: joint 0 at +1.2 rad/s, joint 1 at -0.4, every 2nd tick; a hold at t = 0.5 whose
     # held rows carry the arm's reading as the command (the Servo's reset) and the frozen clock
-    rows, J = [], 2
+    rows, _J = [], 2
     for k in range(26):
         t = 0.02 * k
         q = [1.2 * t, -0.4 * t]

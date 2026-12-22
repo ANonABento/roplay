@@ -188,7 +188,6 @@ class RealGestures:
         # the vendor clips are the base library (character.yaml `library`, plan 12-12 decision 3): one replaces the
         # factory clip of its session name only when it is cleared for this robot itself (a clip never plays on the
         # clearance of another)
-        eid = self.r.profile.embodiment_id
         for name, p in lib.items():
             m = read(p) if p.exists() else None
             if m is None:

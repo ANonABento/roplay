@@ -987,7 +987,7 @@ class ReadyPlanner:
 
         lk = self.look
         why = self.stale(lk, max_age=LOOK_MAX_AGE_S)
-        res = plan = None
+        res = None
         if why is None:
             phrase = t._phrase(word)
             with t._eyes_lock:

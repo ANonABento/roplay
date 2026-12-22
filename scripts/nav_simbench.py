@@ -405,7 +405,6 @@ def t_explore_go(rig, rng, log, budget_s: float = 300.0) -> List[Dict]:
             row.update(status="unseen", success=0, why=r.how, t=_r(w.clock() - t0, 1))
             rows.append(row)
             return rows
-        start = w.true
         L = shortest_path_m(sc.house, home, st.stand)
         rig.mon.target = lab
         nr = d.go_to(tuple(r.place.pose), threading.Event(), place=r.place)

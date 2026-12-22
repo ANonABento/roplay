@@ -340,7 +340,6 @@ def improve(start: SkillPackage, case_list, proposer, tag: str, jobs: int = 4, r
         t_prop = round(time.time() - tp, 1)
         calls_s.append(t_prop)
         cost += sum(p.get("cost_usd") or 0.0 for p in props)
-        kept = False
         for p in props:
             try:
                 pick_e = [e for e in p["edits"] if e.get("package", "pick") == "pick"]
@@ -372,7 +371,6 @@ def improve(start: SkillPackage, case_list, proposer, tag: str, jobs: int = 4, r
                 inc, inc_drop, inc_res = cand, cand_drop, full
                 versions.append({"version": len(versions), "edit": p["reason"], "propose_s": t_prop,
                                  "cost_usd": p.get("cost_usd"), **regress.summary(full)})
-                kept = True
                 break
         if not props:
             break

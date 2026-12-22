@@ -189,7 +189,7 @@ def run(a, data, sw, L, rss_mb):
         rep = sw.enter("social")
         mark("auto start", total_s=round(rep.total_s, 3))
         # 1. ping pong
-        e = say("Hey, let's play ping pong")
+        say("Hey, let's play ping pong")
         until(lambda: sw.active.id == "ping_pong" and "rally" in sw.manager.managed, 60, "ping pong running")
         time.sleep(a.play_s)
         rally = sw.manager.managed.get("rally")
@@ -203,7 +203,7 @@ def run(a, data, sw, L, rss_mb):
         # 2. demo 1, then follow
         say("Can you clean up the table?")
         until(lambda: sw.active.id == "demo1_tabletop" and not sw.switching.is_set(), 120, "at the table")
-        e = say("Finish cleaning up the table, and then follow me", wait_s=900)
+        say("Finish cleaning up the table, and then follow me", wait_s=900)
         tb = table.brain.tb
         mark("table after the turn", missing=list(tb._missing()), delivered=list(getattr(tb, "delivered", [])))
         until(lambda: sw.active.id == "follow" and not sw.switching.is_set(), 120, "follow scenario active")

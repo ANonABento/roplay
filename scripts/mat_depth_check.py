@@ -347,7 +347,7 @@ def depth_check(root: Path, matj: Dict) -> Dict:
     from roplay.perception import fiducial_mat as M
 
     R, cc, K, dist = _cam()
-    rows, by_view, calib_obs = [], {}, {"ahead": [], "side": []}
+    rows, _by_view, calib_obs = [], {}, {"ahead": [], "side": []}
     for view, v in matj["views"].items():
         side = "/" in view
         for name in v["frames"]:
