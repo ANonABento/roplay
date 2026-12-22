@@ -2,7 +2,6 @@
 real added mass, the estimate from synthetic and twin windows (accuracy, uncertainty, an offset cancelled by the
 reference window), the robot-day calibration fit and pose plan, the width check."""
 
-import math
 
 import numpy as np
 import pytest

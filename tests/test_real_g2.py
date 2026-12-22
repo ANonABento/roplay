@@ -5,7 +5,6 @@ GDK's sleeps are skipped so a few seconds of 100 Hz streaming run in a blink."""
 
 import json
 import math
-import os
 import sys
 import threading
 import time

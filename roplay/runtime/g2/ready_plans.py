@@ -46,7 +46,6 @@ bench (roplay.orchestrator.three_twin --ready) turns it on.
 
 from __future__ import annotations
 
-import ctypes
 import hashlib
 import json
 import logging

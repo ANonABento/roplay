@@ -53,7 +53,7 @@ def main():
 
     from roplay.rally.arm_dyn import ARM_RESPONSE_FAST_1208
     from roplay.rally.stroke_rebuild import LeadRebuilder
-    from roplay.sim.warp_stroke_env import StrokeEnv, apply_dead_time, load_bank, pad, targets_of
+    from roplay.sim.warp_stroke_env import StrokeEnv, apply_dead_time, load_bank, targets_of
 
     wp.config.quiet = True
     files = sorted(glob.glob(a.bank))

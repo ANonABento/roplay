@@ -171,7 +171,7 @@ class _Skills:
 
 
 def _table(kinds: Sequence[str]):
-    from roplay.sim.tabletop import KINDS, ItemMeas, TabletopMeas, load
+    from roplay.sim.tabletop import KINDS, ItemMeas, load
 
     base = load(str(Path(__file__).resolve().parents[2] / "data" / "robot" / "a4" / "demo_table.yaml"))
     items = []

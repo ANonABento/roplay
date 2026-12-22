@@ -24,14 +24,14 @@ from __future__ import annotations
 
 import json
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, List, Optional, Tuple
 
 import numpy as np
 
 from roplay.rally import ball_physics as bp
-from roplay.rally.human import JOINTS, J, Clip
+from roplay.rally.human import J, Clip
 
 ROOT = Path(__file__).resolve().parents[2]
 SNAP = ROOT / "data/pingpong/snap_1205"
@@ -229,7 +229,7 @@ SHOT_MIX = {"gentle": 0.3, "topspin_drive": 0.25, "backspin_push": 0.2, "sidespi
 def synth_shots(n: int, rng: np.random.Generator, prm: bp.BallParams, dm_rows=None, x_range=(1.42, 2.4), z_range=(0.08, 0.5)):
     """Shots from the hitter's end at targets on the robot's half: the twin person's repertoire over a wider
     stance range (and DeepMind human hits' speed / spin, CC-BY 4.0, if given). Yields (start, vel, spin, kind)."""
-    from roplay.rally.sim_launcher import SHOT_TYPES, _spin_vec, _cross
+    from roplay.rally.sim_launcher import SHOT_TYPES, _spin_vec
 
     kinds = list(SHOT_MIX)
     p = np.array([SHOT_MIX[k] for k in kinds])

@@ -69,7 +69,7 @@ def prep(rows_path: str, clips_dir: str, out_dir: str):
     from hand_tracking_toolkit import camera as htc
     from hand_tracking_toolkit.dataset import warp_image
 
-    from hot3d_draft import T, load_clip
+    from hot3d_draft import load_clip
 
     out = Path(out_dir)
     rows = [json.loads(line) for line in open(rows_path)]

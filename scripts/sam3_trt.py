@@ -29,7 +29,6 @@ SIDE = 1008
 
 
 def _det(dtype):
-    import torch
     from transformers import Sam3Model
 
     path = os.environ.get("ROPLAY_SAM3") or "facebook/sam3"

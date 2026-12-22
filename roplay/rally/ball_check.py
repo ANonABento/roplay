@@ -17,11 +17,11 @@ from __future__ import annotations
 import json
 import time
 from pathlib import Path
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.rally.stereo import BALL_R, Blob, StereoRig, decode, find_blobs, triangulate
+from roplay.rally.stereo import BALL_R, StereoRig, decode, find_blobs, triangulate
 
 PASS_DZ_M = 0.015  # each spot after the correction
 MAX_DZ_M = 0.05  # the correction is bounded: more than this is a calibration fault, not a residual (FAIL, say so)

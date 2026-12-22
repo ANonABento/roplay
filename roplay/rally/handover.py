@@ -32,7 +32,6 @@ from typing import Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.rally import mount as mnt
 
 # --- the offer -------------------------------------------------------------------------------------------------
 # The blade centre relative to the rally arm's shoulder joint (base frame: x forward, y left, z up), the side sign

@@ -6,7 +6,6 @@ import json
 from pathlib import Path
 
 import numpy as np
-import pytest
 
 SNAP = Path(__file__).resolve().parents[1] / "data" / "robot" / "snap_1130" / "pose_tf.json"
 

@@ -7,7 +7,6 @@ scripts/watch_gpu_bench.py and play_rally_robot.py budget --replay-watch read. M
 Writes /data/roplay/ping_pong/<YYYYmmdd_HHMMSS>_watchrec_<LABEL>/ (meta.json + head_depth_* / lidar_{front,rear}_*.npz).
 The 12-15 recordings (data/robot/pp_1215/*_watchrec_*) were made with this script's scratchpad original.
 """
-import json
 import sys
 import time
 from pathlib import Path

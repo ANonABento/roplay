@@ -26,13 +26,13 @@ import os
 import threading
 import time
 from pathlib import Path
-from typing import Dict, List, Optional
+from typing import Dict, List
 
 import numpy as np
 
 from roplay.runtime.navigation.arrive import (ARRIVE_ENV, ARRIVE_FINE_POS, ARRIVE_FINE_YAW, STANDOFF_CLEAR,
                                               STANDOFF_MAX_BACK)
-from roplay.runtime.navigation.places import EDGE, SPOTS, STANDOFF, PlaceMap, TableBox, table_spots, wrap
+from roplay.runtime.navigation.places import SPOTS, STANDOFF, PlaceMap, TableBox, table_spots, wrap
 
 SPEEDUP = 4.0  # sim seconds per wall second (explore_twin.SPEEDUP: the LiDAR casts keep up)
 ROOM = (-3.5, 3.5, -3.5, 3.5)  # m, the room's interior (x0, x1, y0, y1)

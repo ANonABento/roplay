@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Protocol, Sequence
+from typing import List, Protocol, Sequence
 
 import numpy as np
 

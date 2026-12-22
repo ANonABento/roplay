@@ -4,7 +4,6 @@ before it says a named thing isn't there (roplay.voice.table_gestures, TableLive
 import types
 from pathlib import Path
 
-import pytest
 
 from roplay.orchestrator.decider import Decision, ScriptedDecider
 from roplay.storage.schemas import Receipt

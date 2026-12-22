@@ -1197,7 +1197,6 @@ class TableLive:
 
     def _checked(self, obj, r, spot, arm, ext):
         """The drop's receipt as the check says (module doc): done only when it was seen in the bin."""
-        from roplay.perception.drop_check import DropCheck
 
         t0 = time.time()
         b = self._before

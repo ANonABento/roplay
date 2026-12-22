@@ -10,7 +10,6 @@
 Against the stubbed vendor GDK of tests/test_real_g2.py and tests/test_vendor_safety.py: nothing reaches a robot.
 """
 
-import time
 import types
 
 import numpy as np

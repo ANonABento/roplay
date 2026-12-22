@@ -40,7 +40,7 @@ def main():
     a = ap.parse_args()
 
     import roplay.rally.rally_play as rp
-    from roplay.rally.geometry import clearances, paddle_corners
+    from roplay.rally.geometry import paddle_corners
     from roplay.rally.lowcap import LowCapStroke
     from roplay.rally.metrics import ball_rows
     from roplay.rally.swing import FAST_MARGIN, Limits

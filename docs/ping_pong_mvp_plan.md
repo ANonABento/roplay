@@ -2,7 +2,7 @@
 
 Replaces the ladder in `docs/research/ping_pong.md` section 5 and the "Recommended plan" in
 `docs/research/ping_pong_rally.md` section 6 as the plan of record. The research docs and run reports
-(`PINGPONG_REPORT_*.md`) stay as the evidence.
+(`docs/reports/PINGPONG_REPORT_*.md`) stay as the evidence.
 
 ## The MVP, defined
 

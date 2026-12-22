@@ -418,7 +418,7 @@ def test_realg2_backs_off_along_the_rehearsed_line(tmp_path, monkeypatch, scene_
 
     import roplay.motion.grab as grab_mod
     from roplay.runtime.g2.rehearsed import _starts_at_rest_of
-    from roplay.sim.rehearse import rehearse, rehearsed_segment, run_pick_place
+    from roplay.sim.rehearse import rehearse, rehearsed_segment
     from roplay.sim.robot import SimRobot
     from roplay.sim.skills import SimSkills
     from roplay.sim.tabletop import load, to_scene

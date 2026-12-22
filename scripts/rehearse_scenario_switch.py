@@ -77,7 +77,6 @@ def main(argv=None) -> int:
     for noisy in ("roplay.voice",):
         logging.getLogger(noisy).setLevel(logging.INFO)
 
-    from roplay.storage.schemas import Receipt
     from roplay.switch import live as L
     from roplay.switch.models import rss_mb
     from roplay.switch.registry import registry

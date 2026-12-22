@@ -3,7 +3,6 @@ and falls back to numpy without CUDA, by env var, and after a GPU error. The tor
 CPU device (ROPLAY_WATCH_GPU=torch-cpu) and skip without torch; on a CUDA machine set ROPLAY_WATCH_GPU_TEST=cuda to
 run them on the GPU."""
 
-import math
 import os
 
 import numpy as np

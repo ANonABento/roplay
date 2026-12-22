@@ -5,7 +5,6 @@ last test (the smooth twin's give-way, ~15 s)."""
 from __future__ import annotations
 
 import math
-import os
 
 import numpy as np
 import pytest

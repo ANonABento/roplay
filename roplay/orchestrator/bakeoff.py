@@ -24,12 +24,12 @@ import copy
 import re
 import statistics
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from roplay.orchestrator.brain import Brain, _clips
 from roplay.orchestrator.decider import Decider, Decision
-from roplay.orchestrator.reflex import STT_S, WORD_S, Ears
+from roplay.orchestrator.reflex import Ears
 from roplay.orchestrator.tools import ToolBox
 from roplay.orchestrator.world import WorldState
 from roplay.persona import load_all

@@ -35,7 +35,7 @@ import os
 import time
 from collections import Counter
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict
 
 LOCK = Path("~/roplay_data/factory/sweep.lock").expanduser()
 LOCK_WAIT_S = 60.0

@@ -198,7 +198,7 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    from roplay.rally.human import JOINTS, body_segments
+    from roplay.rally.human import body_segments
     from roplay.rally.natural import reference_clip
 
     cp = cfg_parser()

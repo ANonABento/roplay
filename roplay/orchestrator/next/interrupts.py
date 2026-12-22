@@ -33,7 +33,7 @@ import yaml
 
 from roplay.orchestrator.next.soft_pause import GO, HALT, PAUSE, Command
 from roplay.orchestrator.next.sorter import CHANGE, CHAT, STOP, UNSURE, SortRules, Verdict, load_rules, sort, words_of
-from roplay.orchestrator.reflex import DETECT_S, STALE_S, STT_S, WORD_S, Line, ScriptedCustomer
+from roplay.orchestrator.reflex import STALE_S, WORD_S, Line, ScriptedCustomer
 
 SETTINGS = Path(__file__).resolve().parents[3] / "configs" / "social" / "interrupts.yaml"
 MODES = ("today", "pause_rules", "moving_rules", "pause_decider")

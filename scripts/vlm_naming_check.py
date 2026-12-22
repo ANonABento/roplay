@@ -84,7 +84,7 @@ def main(argv=None) -> int:
 
     from grade_eyes import grade, item_of
 
-    from roplay.perception.eyes.objects import _noun, _vlm_named, _words, find
+    from roplay.perception.eyes.objects import _noun, _words, find
     from roplay.perception.eyes.record import replay_look
 
     key = yaml.safe_load(Path(a.key).read_text())["frames"]

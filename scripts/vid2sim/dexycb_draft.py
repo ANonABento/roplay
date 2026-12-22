@@ -28,7 +28,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from roplay.vid2sim.contract import check_draft  # noqa: E402
-from roplay.vid2sim.extract import pad_axis_err, PALM, THUMB, TIPS, Clip, make_draft  # noqa: E402
+from roplay.vid2sim.extract import pad_axis_err, THUMB, TIPS, Clip, make_draft  # noqa: E402
 
 YCB = ["002_master_chef_can", "003_cracker_box", "004_sugar_box", "005_tomato_soup_can", "006_mustard_bottle",
        "007_tuna_fish_can", "008_pudding_box", "009_gelatin_box", "010_potted_meat_can", "011_banana",

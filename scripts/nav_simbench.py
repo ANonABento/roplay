@@ -701,7 +701,7 @@ SWEEP_SCENES = ("low_ahead", "tall_ahead", "beside", "step_in", "door")
 
 def sweep_scenario(scene: str, seed: int, margin: float):
     """A 9 x 5 m room, home at (1, 2.5) facing +x, the scene's obstacle on / beside the 6 m line ahead."""
-    from roplay.runtime.navigation.house_twin import House, Landmark, Solid
+    from roplay.runtime.navigation.house_twin import House, Solid
     from roplay.runtime.navigation.simbench_rooms import (WALKER, Scenario, _wall, _wall_with_doors, person_solids)
 
     rng = np.random.default_rng([seed, sum(map(ord, scene)), int(margin * 1000)])

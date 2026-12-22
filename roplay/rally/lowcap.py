@@ -194,7 +194,7 @@ class Staggered:
 # run 5: the kinetic chain's timing per arm segment (s). Ramp: proximal joints start this much earlier
 # (the shoulder leads, the wrist arrives last); stop: proximal joints carry on this much longer (the
 # follow-through). People: racket at 25% of impact speed ~95-115 ms before contact, final approach ~80 ms,
-# follow-through ~0.2 s (PINGPONG_REPORT_NATURAL.md); the offsets keep our ramps inside that.
+# follow-through ~0.2 s (docs/reports/PINGPONG_REPORT_NATURAL.md); the offsets keep our ramps inside that.
 CHAIN_LEAD = (0.07, 0.07, 0.07, 0.035, 0.0, 0.0, 0.0)  # joints 1-7: shoulder (1-3), elbow (4), wrist (5-7)
 CHAIN_FOLLOW = (0.12, 0.12, 0.12, 0.06, 0.0, 0.0, 0.0)
 

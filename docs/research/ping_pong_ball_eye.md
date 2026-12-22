@@ -196,7 +196,7 @@ pairs nothing (default), colour blobs after that for still balls (`colour="fallb
 a ball is tracked in flight. Cold start beyond 2.5 m: 97.3% vs 94.5% right, same wrong rate; whole flights equal to
 the net; the colour fallback hurts flights (1.0% -> 3.2% wrong) but finds the still ball in every R1 hold.
 TensorRT 11.5 fp16 (`scripts/ball_eye_trt.py`): 0.53 ms whole frame, 0.07 ms window on the RTX 5090 Laptop.
-All tables, the Thor estimate and the design history: `PINGPONG_REPORT_1206.md` stage 4.
+All tables, the Thor estimate and the design history: `docs/reports/PINGPONG_REPORT_1206.md` stage 4.
 
 ## Robot-day protocol (real footage; no arm motion; ~20 min; fits stage 0b of ping_pong_robot_day.md)
 

@@ -26,7 +26,7 @@ shorter hold: the step into the way out is the step the plan checked from the sp
 
 from __future__ import annotations
 
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Sequence, Tuple
 
 import numpy as np
 

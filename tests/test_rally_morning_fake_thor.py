@@ -11,8 +11,6 @@ import threading
 import types
 from pathlib import Path
 
-import numpy as np
-import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import play_rally_robot as P  # noqa: E402

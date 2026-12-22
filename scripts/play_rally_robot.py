@@ -1722,7 +1722,7 @@ def cmd_play(a) -> int:
 
     from roplay.embodiment.profile import load_profile
     from roplay.rally import robot_play as P
-    from roplay.rally.point_log import PointLog, VirtualBall
+    from roplay.rally.point_log import PointLog
     import roplay.rally.rally_play as rp
     from roplay.robot import speed_policy
 

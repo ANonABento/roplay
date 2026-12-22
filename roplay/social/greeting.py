@@ -23,13 +23,13 @@ import argparse
 import json
 import os
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
-from roplay.orchestrator.reflex import Ears, Line, ScriptedCustomer
+from roplay.orchestrator.reflex import Ears, ScriptedCustomer
 
 REGISTRY = Path(os.environ.get("ROPLAY_GESTURE_DATA", Path.home() / "roplay_data" / "gestures")) / "registry"
 SPOT = (1.9, 0.0)  # where the person stops (robot frame, m): across the demo table, facing the robot
@@ -243,7 +243,6 @@ def captions(s, loop, ch, t: float) -> List[str]:
 def timeline(s, loop, ch) -> Dict:
     """Event -> decision -> motion start, with the latencies (twin clock)."""
     from roplay.social.event_bench import motion_start
-    from roplay.social.twin_person import CLIPS
 
     rows: List[Dict] = []
     for ln in s.customer.ears.lines:

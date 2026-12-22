@@ -24,7 +24,7 @@ A two-piece printed sleeve that clamps round the paddle's own handle (no cutting
   2. **a fingertip cradle on each face**: a channel with a closed end. Turning the paddle about the pads' normal,
      or pushing it along the fingers, has to push a wall into a fingertip. That is bearing, not friction.
 
-Why (twin, `rally_eval --grip-slip`; section 3 of `PINGPONG_REPORT_RUN7.md`):
+Why (twin, `rally_eval --grip-slip`; section 3 of `docs/reports/PINGPONG_REPORT_RUN7.md`):
 
 - **Turning about the pads' normal (tool y) is the only grip axis held by friction alone.** Turning about it does
   not change the width between the pads. Twisting about the approach axis (z) or tipping (x) on a flat face would

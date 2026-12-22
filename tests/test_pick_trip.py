@@ -12,7 +12,6 @@ Three layers, against fakes only (nothing reaches a robot):
   return. Not one more arm or gripper command after the trip; the phase is said; the payload ends at 0.
 And the voice layer: a trip is said as "I bumped something and stopped" and nothing moves on its own."""
 
-import json
 import sys
 import types
 from pathlib import Path
@@ -449,7 +448,6 @@ def test_realg2_payload_bound_clears_at_start_sets_the_item_in_the_hand_and_clea
     assert [m["right"][0] for m in sv.sent] == [0.0, 0.0] and [m["left"][0] for m in sv.sent] == [0.0, 0.0]
     it = robot.scene.items[0]
     # the hand closed round the item: put the mirror's item centre 1 cm off the right TCP
-    import mujoco
 
     d, m = robot._d, robot.m
     robot.sync()

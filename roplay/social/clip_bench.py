@@ -31,7 +31,7 @@ import numpy as np
 import yaml
 
 from roplay.social.glance import (GESTURE, NOTE, SAY, Glancer, MotionGate, gesture_menu, load_config, load_policy,
-                                  make_model, parse_answer)
+                                  make_model)
 from roplay.social.pose_source import PersonPose, PoseFrame
 
 REPO = Path(__file__).resolve().parents[2]

@@ -110,7 +110,7 @@ def shadow(nav_dir: str, rec_dir: str, offset: Optional[float] = None, gaze: Opt
     from roplay.runtime.navigation import floor_watch as fw
     from roplay.runtime.navigation import nav_gaze, turn_guard
     from roplay.runtime.navigation.fake_vendor import FakeGate
-    from roplay.runtime.navigation.real_nav import (TWIST_DT, RealNavDriver, TrackerSource, base_link_z,
+    from roplay.runtime.navigation.real_nav import (RealNavDriver, TrackerSource, base_link_z,
                                                     detect_people)
     from roplay.runtime.navigation.watch import FOOTPRINT, MIN_POINTS, travel_to_contact
 

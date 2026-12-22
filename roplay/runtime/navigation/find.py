@@ -38,7 +38,7 @@ from typing import Callable, Dict, List, Optional, Sequence, Tuple
 
 from roplay.runtime.navigation.find_words import UNKNOWN, ItemWords, Match, a_or_an, say_list
 from roplay.runtime.navigation.object_memory import ObjectMemory
-from roplay.runtime.navigation.places import PlaceMap, Pose, normalise, tidy, wrap
+from roplay.runtime.navigation.places import PlaceMap, Pose, tidy, wrap
 
 NEAR_M = 2.5  # m: a remembered thing this near is looked at from here (the twin detector finds items to ~2.2-3.5 m)
 TRUST_S = 30.0  # s: a sighting this young is trusted without looking again (a "where's my mug?" right after)

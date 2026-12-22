@@ -621,7 +621,7 @@ def diff_text(da: Dict, db: Dict, d: Dict) -> str:
         lines.append(f"## {lv}: {len(rows) - len(shown)} of {len(rows)} metric x kind rows unchanged"
                      + (f" ({', '.join(sorted({m for m, _, _ in rows}))})" if rows else ""))
         if shown:
-            lines.append(f"| metric | kind | A | B | change | won / lost | p | |")
+            lines.append("| metric | kind | A | B | change | won / lost | p | |")
             lines.append("|---|---|---|---|---|---|---|---|")
         for m, k, c in rows:
             if (m, k, c) in shown:

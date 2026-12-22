@@ -6,7 +6,7 @@ handle straight, so this sleeve needs no bore angle.
 
 - **What the twin modelled:** `paddle_grip="sleeve"` at mount 0 / 90 / 0. That means TPU faces in full pad
   contact, a fingertip pocket about the pads' normal (0.5 deg clearance) and the measured handle. Results:
-  `PINGPONG_REPORT_RUN8.md` section 2.
+  `docs/reports/PINGPONG_REPORT_RUN8.md` section 2.
 - **What the twin did not model:** the wedge (V-match) itself. Its effect on contact is what "full pad contact"
   stands for in the model.
 

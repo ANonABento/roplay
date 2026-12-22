@@ -8,12 +8,11 @@ import statistics
 import threading
 import time
 
-import pytest
 
 from roplay import processes
 from roplay.processes import adapters as A
 from roplay.processes.manager import ProcessManager
-from roplay.processes.process import CONTROL, WATCH, Budget, Event, Process
+from roplay.processes.process import CONTROL, Budget, Event, Process
 from roplay.storage.schemas import Receipt
 from tests.test_real_g2 import g2  # noqa: F401  (the stubbed GDK and its fixture, for vrig)
 from tests.test_vendor_safety import vrig  # noqa: F401

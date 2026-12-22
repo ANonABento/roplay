@@ -7,7 +7,6 @@ from __future__ import annotations
 import math
 import threading
 
-import pytest
 
 from roplay.runtime.navigation import smooth
 from roplay.runtime.navigation.fake_vendor import SMART_HOLD_D, Box, FakeWorld, fake_driver

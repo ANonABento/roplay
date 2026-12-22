@@ -57,10 +57,9 @@ def main():
     ap.add_argument("--out", required=True)
     a = ap.parse_args()
 
-    import roplay.rally.rally_play as rp
     from natural_ready import library_seed, natural_twin
     from roplay.rally.mount import summary as msum
-    from roplay.rally.natural import CONTACT_BANDS, READY_BANDS, RobotSkeleton, features, unnaturalness
+    from roplay.rally.natural import CONTACT_BANDS, RobotSkeleton, features, unnaturalness
     from roplay.rally.swing import FAST_MARGIN
     from roplay.rally.swing_lib import face
     from roplay.robot.safety import position_violations

@@ -329,7 +329,7 @@ def view_margins(T_heads: np.ndarray, rig, P: np.ndarray, edge_px: float = 12.0)
 
 # the spot search (12-16, pp6): spots around the target (the scorecard's, `setup_stand`), nearest first, until one has a
 # head pose that sees every play point and the arm reaches the three zones. Moving the spot costs returns (a leaned
-# shoulder 16 cm nearer the bounce: 14 % / 24 % returns vs ~52 % in the twin, PINGPONG_REPORT_NATURAL.md), so the
+# shoulder 16 cm nearer the bounce: 14 % / 24 % returns vs ~52 % in the twin, docs/reports/PINGPONG_REPORT_NATURAL.md), so the
 # steps stay small and the cost (cm from the target) is reported with the choice.
 SPOT_BACK_STEPS = (0.0, 0.05, -0.05, 0.10, 0.15)  # m further back (+) / nearer (-) than the target standoff
 SPOT_SIDE_STEPS = (0.0, -0.05, 0.05, -0.10, 0.10, -0.15, 0.15)  # m to the robot's left (+)

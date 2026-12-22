@@ -374,7 +374,6 @@ def make_lowcap(cap: float, config: str = "natural_chain", seed: int = 0):
     import json
     from pathlib import Path
 
-    import roplay.rally.rally_play as rp
     from roplay.rally import ball_physics as bp
     from roplay.rally.lowcap import LowCapStroke
     from roplay.rally.swing_lib import SwingLibrary

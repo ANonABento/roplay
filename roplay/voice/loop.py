@@ -12,7 +12,7 @@ import math
 import re
 import time
 import urllib.request
-from typing import Callable, Iterator, Optional
+from typing import Callable, Iterator, List, Optional, Tuple
 
 from roplay.voice.types import STT, TTS, AudioIn, AudioOut, Transcript, Utterance
 

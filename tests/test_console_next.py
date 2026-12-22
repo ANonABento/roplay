@@ -1,9 +1,7 @@
 """The console page: served at / and /next from static/next.html, its build whole in static/, the old pages gone."""
 
-import json
 import os
 import re
-import time
 
 import pytest
 

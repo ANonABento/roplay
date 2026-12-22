@@ -100,7 +100,6 @@ def main() -> int:
 
     sys.argv = ["rally_eval.py", *rest]
     rally_eval.main()
-    import numpy as np
 
     rows = [json.loads(f.read_text()) for f in tmp.glob("link_*.json")]
     if not rows:

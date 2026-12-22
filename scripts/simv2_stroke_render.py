@@ -57,8 +57,7 @@ def capture(n_want=3):
 def main():
     from play_rally_clip import viz_model
 
-    from roplay.rally import ball_physics as bp
-    from roplay.rally.human import J, HumanMocap, Style, synth_stroke
+    from roplay.rally.human import HumanMocap, Style, synth_stroke
     from roplay.rally.stroke_shape import HUMAN_SHAPES, stroke_frame
     from roplay.rally.twin import RallyTwin
 

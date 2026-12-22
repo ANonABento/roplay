@@ -5,7 +5,6 @@ a cube's top edge (real 12:59: hand 8 mm high, 92.7 mm stall on a 75 mm cube).""
 
 import math
 
-import mujoco
 import numpy as np
 import pytest
 

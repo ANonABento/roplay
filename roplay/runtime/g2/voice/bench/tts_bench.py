@@ -125,7 +125,7 @@ def engines(name):
     if name.startswith("fq"):  # faster-qwen3-tts: CUDA graphs + streaming (fq17design / fq17custom / fq06custom)
         from faster_qwen3_tts import FasterQwen3TTS
         size, kind = name[2:4], name[4:]
-        mid = {"design": f"Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
+        mid = {"design": "Qwen/Qwen3-TTS-12Hz-1.7B-VoiceDesign",
                "clone": f"Qwen/Qwen3-TTS-12Hz-{'1.7B' if size == '17' else '0.6B'}-Base",
                "custom": f"Qwen/Qwen3-TTS-12Hz-{'1.7B' if size == '17' else '0.6B'}-CustomVoice"}[kind]
         m = FasterQwen3TTS.from_pretrained(local(mid) if os.path.isdir(local(mid)) else mid)

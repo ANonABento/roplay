@@ -385,7 +385,7 @@ coordinated 0.5 m/s): topspin drives 86%. What's missing:
 
 ## 9. Overnight 2026-12-05: ball eye, fast predictor, R1 kit, low-cap stroke (twin + offline only)
 
-Full report: `PINGPONG_REPORT.md` (repo root); per-stage detail in `docs/research/ping_pong_ball_eye.md`
+Full report: `docs/reports/PINGPONG_REPORT.md`; per-stage detail in `docs/research/ping_pong_ball_eye.md`
 and `docs/research/ping_pong_overnight_1205/stage{2,3,4,5}_*.md`. Nothing ran on the robot; the profile
 stays at 0.3 rad/s; no shared safety code changed.
 
@@ -437,7 +437,7 @@ reverted. The fast-drive lever is the held face against fast topspin, i.e. our r
 
 ## 10. Run 2, 2026-12-06: robot-day readiness + P2 levers (twin + offline only)
 
-Full report: `PINGPONG_REPORT_1206.md` (repo root); data summaries and the P2 ready pose in
+Full report: `docs/reports/PINGPONG_REPORT_1206.md`; data summaries and the P2 ready pose in
 `docs/research/ping_pong_run2_1206/`. Goals renamed P1 / P2 / P3 (block at 0.3 rad/s; return a gentle feed at a
 twin cap; 5-shot rallies). Nothing ran on the robot; the profile stays at 0.3 rad/s; no shared safety code changed.
 
@@ -481,7 +481,7 @@ deceleration). Twin: 9 of 10 PASS (rubber's known measurement lines); every arm 
 
 ## 11. Run 3, 2026-12-06: sim v2 -- human opponent, swing reading, human-shaped strokes (twin + offline only)
 
-Full report: `PINGPONG_REPORT_SIMV2.md` (repo root); summaries and example images in
+Full report: `docs/reports/PINGPONG_REPORT_SIMV2.md`; summaries and example images in
 `docs/research/ping_pong_simv2_1206/`. Nothing ran on the robot; the profile stays at 0.3 rad/s; no shared safety code
 changed.
 
@@ -514,7 +514,7 @@ from the human vs 20 deg straight. Visually the G2's 20 cm stroke still reads as
 
 ## 12. Run 4, 2026-12-07: speed-cap sweep + rally renders (twin + offline only)
 
-Full report: `PINGPONG_REPORT_CAP.md` (repo root); tables, summaries and the per-cap ready poses in
+Full report: `docs/reports/PINGPONG_REPORT_CAP.md`; tables, summaries and the per-cap ready poses in
 `docs/research/ping_pong_cap_1207/`; clips in `docs/research/ping_pong_renders_1207/`. Nothing ran on the robot; the profile
 stays at 0.3 rad/s (every faster cap is a twin `vel_override`); no shared safety code changed.
 
@@ -548,7 +548,7 @@ face came out empty and was cached as "nothing reachable" (now refused; atomic c
 
 ## 13. Run 5, 2026-12-07: a natural, human-like stance and strokes (research + twin only)
 
-Full report: `PINGPONG_REPORT_NATURAL.md` (repo root); poses, table, summaries and renders in
+Full report: `docs/reports/PINGPONG_REPORT_NATURAL.md`; poses, table, summaries and renders in
 `docs/research/ping_pong_natural_1207/`. Nothing ran on the robot; the profile stays at 0.3 rad/s; no shared safety
 code changed; no download, no install.
 
@@ -580,7 +580,7 @@ changes the ball eye's view, balance with a leaned torso is not in the twin.
 
 ## 14. Run 6, 2026-12-07: a tilted paddle mount (printed adapter) and returns with the natural stance (twin only)
 
-Full report: `PINGPONG_REPORT_TILT.md` (repo root). Screen, tables, part spec, sketches, grip loads, ready poses and renders
+Full report: `docs/reports/PINGPONG_REPORT_TILT.md`. Screen, tables, part spec, sketches, grip loads, ready poses and renders
 are in `docs/research/ping_pong_tilt_1208/`.
 - Nothing ran on the robot, and the profile stays at 0.3 rad/s.
 - No shared safety code changed, and there was no download or install.
@@ -642,7 +642,7 @@ normal exceed the pads' friction hold (0.15-0.18 N·m) for any paddle, today's i
 
 ## 15. Run 7, 2026-12-07/08: contact prediction, two sim fixes, and how the gripper holds the paddle (twin only)
 
-Full report: `PINGPONG_REPORT_RUN7.md` (repo root). Tables and summaries: `results/ping_pong_run7_1208/`. Part
+Full report: `docs/reports/PINGPONG_REPORT_RUN7.md`. Tables and summaries: `results/ping_pong_run7_1208/`. Part
 spec, sketches, ready poses and renders: `docs/research/ping_pong_run7_1208/`.
 - Nothing ran on the robot, and the profile stays at 0.3 rad/s.
 - No shared safety code changed.
@@ -696,7 +696,7 @@ The old judge reproduces the published numbers within 0-4 balls of 90.
 
 ## 16. Run 8, 2026-12-08: the playing grip, A vs B vs a sleeve, with the real V fingertips (twin only)
 
-Report: `PINGPONG_REPORT_RUN8.md`. Data and docs: `docs/research/ping_pong_run8_1208/` (`vtip.md`, `part.md`,
+Report: `docs/reports/PINGPONG_REPORT_RUN8.md`. Data and docs: `docs/research/ping_pong_run8_1208/` (`vtip.md`, `part.md`,
 `shadow_swings.md`, `shadow/`, `ready/`, renders). Caps 1.0 / 1.5 / 2.0 are twin parameters; profile and safety code
 unchanged.
 

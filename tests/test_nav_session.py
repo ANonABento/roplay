@@ -12,7 +12,7 @@ import pytest
 from roplay.orchestrator.decider import Decision, ScriptedDecider
 from roplay.runtime.navigation.base_limits import SPEEDS, Limits
 from roplay.social import nav_lane
-from roplay.social.nav_stop_bench import ASR_STOP_S, STOP_BAR_S, drive_then_stop
+from roplay.social.nav_stop_bench import STOP_BAR_S, drive_then_stop
 from roplay.storage.schemas import Receipt
 from tests.test_social_session import CFG, brain_with
 

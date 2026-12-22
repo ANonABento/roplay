@@ -11,7 +11,7 @@ pytest.importorskip("rtree")
 
 from roplay.factory.assets import clip as CL  # noqa: E402
 from roplay.factory.assets import metrics as M  # noqa: E402
-from tests.test_factory_assets import K, can, carton, render  # noqa: E402
+from tests.test_factory_assets import K, can, render  # noqa: E402
 
 CLIP_TOL_MM = 5.0  # the single-frame tolerance with noise is 5.5 mm; a median over frames must not be worse
 

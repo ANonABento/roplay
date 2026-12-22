@@ -6,7 +6,6 @@ import math
 
 import numpy as np
 
-from roplay.rally import head_depth as hd
 from roplay.rally.geometry import TableFrame
 from roplay.rally.head_depth import PersonWatch, ball_explains
 from roplay.rally.schemas import BallObservation, PersonPoint

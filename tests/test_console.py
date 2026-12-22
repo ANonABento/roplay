@@ -1,6 +1,5 @@
 """Operator console: the voice-log parser (pure)."""
 
-import pytest
 
 from roplay.runtime.g2.console import voicelog
 

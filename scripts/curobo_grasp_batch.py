@@ -87,7 +87,6 @@ def main() -> None:
     import yaml
 
     from curobo_5090_bench import SHOULDER, Planner, _own_voxels, _shrink_item, unseen_voxel
-    from roplay.embodiment.profile import load_profile
     from roplay.sim.curobo_export import _mimics, _width_of, gripper_q, locked_links_world, robot_config
     from roplay.sim.g2_model import OUT_DIR
     from roplay.sim.gate_traj import TrajectoryGate

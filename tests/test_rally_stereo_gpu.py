@@ -2,7 +2,6 @@
 GPU path's track logic are checked against the CPU path exactly (on the CPU path's own pixels: stereo_gpu.CpuPoints);
 the CUDA half only where CUDA is (the desktop / the Thor), against the same integer rules."""
 
-import json
 from pathlib import Path
 
 import numpy as np

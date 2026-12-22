@@ -727,7 +727,6 @@ def test_setup_preview_and_llm(console, monkeypatch, tmp_path):
 
 def test_setup_persona_any_setting(console, tmp_path):
     """Every persona setting (roplay.persona.fields) can be edited, checked, and reset."""
-    import yaml
     c, ws, gate, run = console
     run({"cmd": "persona_edit", "id": "hothead", "set": {"body.speed": 0.7, "voice.fillers": ["Ugh.", ""],
                                                          "behaviour.argues_back": False, "body.face.greet": "happy"}})

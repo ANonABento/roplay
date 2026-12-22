@@ -378,7 +378,6 @@ def cmd_table(a) -> None:
         return "-" if v is None else (f"{v:.{nd}f}" if isinstance(v, float) else str(v))
 
     if a.by_look:  # one row per look: legs, gate verdicts, plan times, path / duration vs today's
-        import numpy as np
 
         print("| look | today | legs (today pass) | cuRobo planned | pass our gate | worst p50 ms | worst p95 ms "
               "| path / today's | duration / today's | failures |")

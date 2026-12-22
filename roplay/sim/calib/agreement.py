@@ -19,7 +19,6 @@ import dataclasses
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence
 
-import numpy as np
 
 from roplay.sim.calib.bench import BENCH_FIT, EMPTY_CAN, Item, TwinBench, run_cases
 from roplay.sim.g2_model import DEFAULT_GRIP, GripContact

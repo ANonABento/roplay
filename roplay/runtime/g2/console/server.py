@@ -1728,9 +1728,9 @@ class Console:
         if ev and ev["k"] == "ready" and self.session is not None and not self.session.get("ready"):
             self.session["ready"] = True
             if self.flow.state == STARTING and mine:
-                for st in self.flow.steps:  # the voice's own steps: its ready line comes after them all
-                    if st["id"] in VOICE_STEPS and st["state"] in ("pending", "running"):
-                        self.flow.ok(st["id"], st["detail"] if st["state"] == "pending" and st["detail"] else "loaded")
+                for step in self.flow.steps:  # the voice's own steps: its ready line comes after them all
+                    if step["id"] in VOICE_STEPS and step["state"] in ("pending", "running"):
+                        self.flow.ok(step["id"], step["detail"] if step["state"] == "pending" and step["detail"] else "loaded")
                 if self.flow.all_ok():
                     self.flow.ready()
                     self.busy = None

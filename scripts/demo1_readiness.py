@@ -246,6 +246,7 @@ def seq(a) -> int:
     joints = dict(start)
     binned: List[Dict] = []
     rows = []
+    prev_end = "start"
     for k, name in enumerate(order):
         oid = keyed.get(name)
         if oid is None or all(i.name != oid for i in meas.items):

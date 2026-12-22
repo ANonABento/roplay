@@ -59,7 +59,6 @@ class TrajRecorder:
         self._next = 0.0
 
     def attach(self, robot, skills=None) -> "TrajRecorder":
-        import mujoco
 
         self.r, self.sk = robot, skills
         m = robot.m

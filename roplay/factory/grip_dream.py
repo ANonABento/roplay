@@ -41,14 +41,13 @@ from __future__ import annotations
 import argparse
 import datetime as _dt
 import json
-import math
 import os
 import sys
 import time
 import traceback
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Sequence
 
 KEPT_JITTER_M = 0.03  # m a kept scene's item may move (x, y)
 KEPT_TURN = 0.4  # rad a kept scene's box may turn

@@ -3,7 +3,6 @@ detector's confusions, stand spots, and the operator's accept / rename / reject 
 
 import math
 
-import numpy as np
 import pytest
 
 from roplay.runtime.navigation.detect import Detection, TwinDetector, budget_words

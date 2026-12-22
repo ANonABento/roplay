@@ -16,7 +16,7 @@ import pytest
 
 from roplay.runtime.navigation import real_nav
 from roplay.runtime.navigation.base_limits import ARRIVE_POS, PED_STOP, Limits
-from roplay.runtime.navigation.fake_vendor import Box, FakeGate, FakeWorld, fake_driver
+from roplay.runtime.navigation.fake_vendor import Box, FakeWorld, fake_driver
 from roplay.runtime.navigation.follow import LOST_LINE
 from roplay.runtime.navigation.vendor_nav import VendorNav, cloud_bytes, decode_cloud, loc_of, pose_of
 

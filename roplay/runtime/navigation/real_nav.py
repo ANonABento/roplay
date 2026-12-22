@@ -58,7 +58,7 @@ from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation import backing, drive_posture, goto2, goto3, smooth, vendor_pad
 from roplay.runtime.navigation.base_limits import (ARRIVE_POS, ARRIVE_YAW, PED_ABORT_S, PED_RESUME, PED_STOP,
                                                    SMART_TIMEOUT_S, VENDOR_VX, Limits)
-from roplay.runtime.navigation.follow import FOLLOWING, GIVING_WAY, HOLDING, LOST, LOST_LINE, STOPPED, FollowController
+from roplay.runtime.navigation.follow import FOLLOWING, GIVING_WAY, HOLDING, LOST, LOST_LINE, FollowController
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.g2.g2base import compose as compose_pose
 from roplay.runtime.navigation.vendor_nav import LOC_OK, PLAIN_MODE, SMART_MODE, VendorNav
@@ -1802,7 +1802,7 @@ class RealNavDriver:
             if r is not None:
                 r.speeds, r.samples = speeds, self.poses.drive_samples
                 if speeds:
-                    self._note(f"drive_path speeds (median while moving): " + ", ".join(
+                    self._note("drive_path speeds (median while moving): " + ", ".join(
                         f"{k} {v['median']:.3f}" for k, v in speeds.items()))
             self.job_kind, self.path_now = None, None
             self.mode = None

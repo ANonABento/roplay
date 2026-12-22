@@ -1,6 +1,6 @@
 # Run 8: the OmniPicker pads gap profile (official meshes) at given gripper angles. PYTHONPATH=. python scripts/analysis/vtip_gap.py -0.12 -0.165
 """Run 8: the OmniPicker finger pads' gap profile along the approach axis vs the gripper angle (official meshes)."""
-import json, sys
+import sys
 import numpy as np, mujoco
 from roplay.sim import g2_model
 

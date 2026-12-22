@@ -6,7 +6,6 @@ The twin runs (replay passes, do-nothing fails) are in tests/test_factory_gate_t
 import json
 
 import numpy as np
-import pytest
 
 from roplay.factory.gate import (EpisodeFormatPolicy, compare_results, is_episode_format, parse_seeds,
                                  student_manifest, teacher_cache, verdict)

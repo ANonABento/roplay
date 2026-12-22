@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # this checkout's 
 def main():
     from roplay.rally import ball_physics as bp
     from roplay.rally.human import load_clips
-    from roplay.rally.swing_read import REG, KeypointNoise, SwingReader, default_view, features, landing, observe, pitched
+    from roplay.rally.swing_read import REG, KeypointNoise, SwingReader, default_view, features, observe, pitched
 
     ap = argparse.ArgumentParser()
     ap.add_argument("--clips", default="out/ping_pong/simv2/ttg/clips")

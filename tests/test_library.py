@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 import roplay.library as L
-from roplay.library import (ACTIONS_DIR, OBJECTS_DIR, ROOT, item_physics_config, load_actions, load_guards,
+from roplay.library import (OBJECTS_DIR, ROOT, item_physics_config, load_actions, load_guards,
                             load_objects, load_objects_from)
 
 

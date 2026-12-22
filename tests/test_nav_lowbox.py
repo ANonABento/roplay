@@ -11,7 +11,7 @@ import pytest
 
 from roplay.runtime.navigation import seen_sweep as ss
 from roplay.runtime.navigation.floor_watch import FloorView, FloorWatch
-from roplay.runtime.navigation.nav_gaze import FLOOR, UP, FloorFresh, GazeIn, GazeScheduler
+from roplay.runtime.navigation.nav_gaze import FLOOR, FloorFresh, GazeIn, GazeScheduler
 from roplay.runtime.navigation.watch import FOOTPRINT
 
 

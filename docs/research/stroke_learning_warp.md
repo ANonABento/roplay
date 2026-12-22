@@ -52,7 +52,7 @@ permission edits. **The CPU `RallyTwin` is the judge.** Every result in the resu
 |---|---|---|---|
 | DeepMind competitive robot table tennis ball states (`data/pingpong/rallies.json`, copied read-only from the pingpong worktree, not committed) | CC-BY-4.0 data, https://github.com/google-deepmind/competitive_robot_table_tennis | The "DeepMind" shot set: training-bank balls and eval balls | Yes (with attribution) |
 | Gentle feed | Procedural (`SimHuman`, our code) | Training-bank balls and eval balls | Yes |
-| Run 5 human bands / U | Published joint-angle numbers (PINGPONG_REPORT_NATURAL.md stage 1). Facts from papers; no dataset. | Style term (contact-pose U) | Yes |
+| Run 5 human bands / U | Published joint-angle numbers (docs/reports/PINGPONG_REPORT_NATURAL.md stage 1). Facts from papers; no dataset. | Style term (contact-pose U) | Yes |
 | OpenTTGames, T3Set, TT4D, AMASS, etc. | Non-commercial | **Not used** | – |
 | Learned residual policies (`docs/research/ping_pong_learned_1208/*.npz`) | Ours. Trained only on twin rollouts of the two shot sets above. | – | Yes |
 

@@ -15,7 +15,6 @@ import argparse
 import math
 import shlex
 import subprocess
-import time
 
 from g2common import ARM_R, BODY, NEAR_VEL, Servo, gdk, health, pct, positions
 

@@ -28,7 +28,7 @@ from typing import Dict, List, Mapping, Optional, Sequence, Tuple
 import mujoco
 import numpy as np
 
-from roplay.sim.gate import KEEPOUT_EVERY, ClearanceGate
+from roplay.sim.gate import ClearanceGate
 
 Sample = Tuple[float, Mapping[str, float], str]  # (t s, {joint: rad}, activity e.g. "discard:carry:obj_4")
 

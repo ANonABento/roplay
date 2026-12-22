@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import math
 from pathlib import Path
 
 import numpy as np
@@ -72,7 +71,7 @@ def main():
         if r["mu_case"] != "nom" and r["squeeze"] != "force 0.85":
             continue
         p3, p5 = r["pushes"][1], r["pushes"][2]
-        kind = "" if r["kind"] == "friction" else f" + stop"
+        kind = "" if r["kind"] == "friction" else " + stop"
         print(f"| {r['hold']} | {r['squeeze']} | {r['mu']} | {r['cap_Nm']:.3f}{kind} | {p3['peak_deg']} / {p3['residual_deg']} "
               f"| {p5['peak_deg']} / {p5['residual_deg']} |")
 

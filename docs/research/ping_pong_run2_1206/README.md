@@ -1,4 +1,4 @@
-# Ping pong run 2 (2026-12-06): data behind PINGPONG_REPORT_1206.md
+# Ping pong run 2 (2026-12-06): data behind docs/reports/PINGPONG_REPORT_1206.md
 
 - `ready_p2_c1.0.json` -- the P2 ready pose (`scripts/analysis/lowcap_ready.py`; `q` = arm joints). Use with
   `scripts/rally_eval.py --ready` / `scripts/rally_lowcap_safety.py --ready`.

@@ -43,7 +43,7 @@ from typing import Dict, List, Optional
 import numpy as np
 import yaml
 
-from roplay.orchestrator.reflex import WORD_S, Ears
+from roplay.orchestrator.reflex import Ears
 from roplay.social.greeting import (ARM_ACTIVITIES, BOW, BOW_AFTER_S, DECIDER_S, GAZE_PITCH, SPOT, WALK, DemoCustomer,
                                     Recorder, TimedDecider)
 

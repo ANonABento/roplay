@@ -23,7 +23,7 @@ import logging
 import os
 from typing import Any, Dict, List
 
-from roplay.switch.registry import BACK, ScenarioSpec, registry
+from roplay.switch.registry import ScenarioSpec, registry
 from roplay.switch.switcher import ScenarioSwitcher, Slot
 
 log = logging.getLogger("roplay.voice")

@@ -1,7 +1,7 @@
 """2-D whole-body pose (run 3, sim v2): RTMW-l (mmpose, Apache-2.0; 133 COCO-WholeBody keypoints incl. both
 hands, 384x288 top-down, SimCC heads) run through TensorRT on this GPU (ONNX Runtime CPU fallback), plus a
 person detector (torchvision Faster R-CNN, COCO; BSD-3 code). Weights: models/pose/rtmw_l/end2end.onnx (from
-download.openmmlab.com, see PINGPONG_REPORT_SIMV2.md); torchvision's detector weights under
+download.openmmlab.com, see docs/reports/PINGPONG_REPORT_SIMV2.md); torchvision's detector weights under
 models/torch_home (TORCH_HOME) -- nothing outside the repo.
 
 Licence note: the RTMW weights are released under Apache-2.0; its training mix ("cocktail14") includes
@@ -17,7 +17,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import List, Optional, Sequence
+from typing import Sequence
 
 import numpy as np
 

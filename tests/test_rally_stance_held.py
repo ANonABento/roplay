@@ -17,7 +17,6 @@ import pytest
 
 from roplay.rally import table_setup as ts
 from roplay.rally.config import load_rally
-from roplay.rally.geometry import TableFrame
 from roplay.rally.table_cal import check_drift, check_held
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))

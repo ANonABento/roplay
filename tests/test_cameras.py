@@ -9,7 +9,7 @@ from roplay.sim.g2_model import G2_SRC  # noqa: E402
 pytestmark = pytest.mark.skipif(not G2_SRC.exists(), reason="third_party/genie_sim_robot_model not cloned")
 
 from roplay.embodiment import load_profile  # noqa: E402
-from roplay.perception import CameraGeometry, depth_in_color, depth_points, project  # noqa: E402
+from roplay.perception import CameraGeometry, depth_in_color, depth_points  # noqa: E402
 from roplay.perception.camera import depth_reading, mount_transform  # noqa: E402
 from roplay.robot import FakeRobot  # noqa: E402
 from roplay.sim.scene import SensorNoise  # noqa: E402

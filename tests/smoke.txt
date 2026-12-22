@@ -27,3 +27,5 @@ tests/test_real_drive.py::test_drive_cli_moves_and_prints_its_result_line
 tests/test_shelf.py::test_lidar_dock_with_cans_on_the_44cm_deck_never_crashes
 tests/test_rally_end_to_end.py::test_three_personas_play_a_point_through_the_brain
 tests/test_demo2_twin.py::test_random_booths_leave_room_to_turn
+# lint: ruff check + the ratchet (scripts/lint.py)
+tests/test_lint.py

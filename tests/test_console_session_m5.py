@@ -2,7 +2,6 @@
 
 The rig is test_console_server's (_flow_rig: live.sh and the health poll stubbed, the voice's log lines fed)."""
 
-import pytest
 
 from tests.test_console_server import _flow_rig, console, refused  # noqa: F401 -- (console: the fixture)
 from roplay.runtime.g2.console.flow import ERROR, KEEP_ATTEMPTS, Flow

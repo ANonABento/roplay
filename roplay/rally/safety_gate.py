@@ -9,7 +9,7 @@ position rules and speed cap, the motion gate and the reflex on every tick (Real
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, Iterable, List, Optional, Sequence
+from typing import Dict, Iterable, Optional
 
 import numpy as np
 

@@ -13,7 +13,7 @@ Sources (short names used below):
 "Next robot day" · `CP` console_plan.md "Robot-day additions" · `RA` research/demo1_reach_anywhere.md
 "New on the real robot" · `RS` research/rehearsal_speed.md section 4 · `V1` research/vision_run1.md sections 5 +
 "What is ready" · `TC` research/two_cap_speed.md · `AL` research/arm_loop_rt.md "Robot day" · `PP`
-research/ping_pong_robot_day.md + PINGPONG_REPORT_1206.md stage 5 + PINGPONG_REPORT_CAP.md · `MEM` the user's
+research/ping_pong_robot_day.md + docs/reports/PINGPONG_REPORT_1206.md stage 5 + docs/reports/PINGPONG_REPORT_CAP.md · `MEM` the user's
 standing rules (robot 1 + Mac = demo 1/2, robot 2 + 5090 laptop = ping pong; the 0.3 rad/s profile cap is never
 edited; a raised cap only after the measured ramp and the user's go).
 
@@ -112,7 +112,7 @@ nobody within 1.5 m (0.3) / **2.8 / 3.6 / 4.5 m** at 0.5 / 0.75 / 1.0. Three set
 |---|---|---|---|---|---|
 | 6.1 | the walk (sensors, eye, paddle, glide + stops, R1 table / rubber / arm incl. braking) | `source roplay/runtime/g2/voice/env.sh && python scripts/robot_day_pingpong.py` (`--from` / `--only` to resume) | each step's summary.json PASS; `cap_check` <= 0.3 rad/s; stop <= 0.3 s; paddle >= 12 cm over the table, >= 10 cm from its body | PP | help only (owned by the laptop agent; its twin walk passed 9/10 on 12-06) |
 | 6.2 | zone game (stage 2) | `python scripts/play_rally_robot.py zone --points 20` | calls agree >= 18/20, 0 faults | PP stage 2 | robot |
-| 6.3 | robot 2's ramp 1.0 -> 1.5 -> 2.0 | `stop_test.py --ramp --cap <step>` as section 3, nobody within 6.8 / 9.6 m at 1.5 / 2.0 | as 3.3; plus braking >= ~10 rad/s^2 and lag < 100 mrad for 1.5 / 2.0 | RM, PINGPONG_REPORT_CAP | robot |
+| 6.3 | robot 2's ramp 1.0 -> 1.5 -> 2.0 | `stop_test.py --ramp --cap <step>` as section 3, nobody within 6.8 / 9.6 m at 1.5 / 2.0 | as 3.3; plus braking >= ~10 rad/s^2 and lag < 100 mrad for 1.5 / 2.0 | RM, docs/reports/PINGPONG_REPORT_CAP | robot |
 
 ## 7. End of day
 `for d in a1 a3 a4 b2 calib eyes ping_pong shelf; do rsync -a -e "ssh -i ~/.ssh/id_ed25519_personal" agi@10.42.1.101:/data/roplay/$d/ data/robot/thor_logs/$d/; done`;

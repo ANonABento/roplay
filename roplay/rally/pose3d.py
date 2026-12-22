@@ -16,11 +16,11 @@ and 2-D whole-body keypoints lifted to 3-D joints in the table frame.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Dict, List, Optional, Sequence, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 
-from roplay.rally.human import BONES, FLOOR_Z, J, JOINTS, WHOLEBODY_IDX
+from roplay.rally.human import BONES, FLOOR_Z, J, WHOLEBODY_IDX
 
 TABLE_HX, TABLE_HY = 1.37, 0.7625
 LINE_IN = 0.0  # refine_edges finds the table top's outer boundary (the edge line's outer side)

@@ -17,6 +17,7 @@ dependencies = [
 dev = [
     "pytest>=8.0.0",
     "pytest-xdist>=3.5",  # `pytest -n 8`
+    "ruff>=0.17",         # scripts/lint.sh
 ]
 sim-cpu = [
     "mujoco>=3.3",
@@ -58,3 +59,17 @@ markers = [
     "slow: over 10 s in the last full timed run (tests/durations.json), or marked by hand",
     "smoke: one end-to-end real-path test per area (tests/smoke.txt), < ~2 min together",
 ]
+
+[tool.ruff]
+# `ruff check` (scripts/lint.sh) must stay clean; scripts/lint.py also holds a ratchet over more rules
+# (tests/lint_baseline.json: counts may only go down). No formatter and no line-length rule on purpose.
+target-version = "py310"
+line-length = 150
+extend-exclude = ["third_party", "out", "data", "capture", "console_app"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]
+ignore = ["F841"]  # unused locals: in the ratchet (each needs a look, not an autofix)
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["F811"]  # pytest fixtures imported by name and taken as arguments

@@ -15,7 +15,7 @@ data (configs/social/body_language.yaml), twin prototype 2026-12-10.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
 

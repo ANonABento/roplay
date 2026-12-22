@@ -4,8 +4,8 @@ detector against the scene's distractors (red paddle, skin, blue table), and a r
 import numpy as np
 import pytest
 
-from roplay.rally.stereo import Blob, PinholeCam, StereoRig, StereoTracker, triangulate
-from roplay.rally.stereo_sim import EXTRINSICS, SIM_K, sim_rig
+from roplay.rally.stereo import Blob, PinholeCam, StereoTracker, triangulate
+from roplay.rally.stereo_sim import sim_rig
 
 
 def test_a_lens_ray_and_its_projection_agree():

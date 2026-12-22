@@ -100,7 +100,7 @@ class LeadEstimator:
             self._logged.update(got)
             self.n.update({j: int((d.get("n") or {}).get(j, 0)) for j in got})
             self.source = f"learned ({self.path})"
-            self.log(f"[lead] starting from the learned leads: " + ", ".join(f"{j[-6:]} {v * 1e3:.1f} ms" for j, v in got.items()))
+            self.log("[lead] starting from the learned leads: " + ", ".join(f"{j[-6:]} {v * 1e3:.1f} ms" for j, v in got.items()))
 
     def lead(self, joint: str, v: float = 0.0) -> float:
         """The lead (s) for `joint` in a stream whose peak speed is `v` rad/s. Joints without a base: 0."""

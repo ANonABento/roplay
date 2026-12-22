@@ -17,13 +17,13 @@ import json
 from dataclasses import replace
 import os
 from pathlib import Path
-from typing import Callable, List, Optional
+from typing import List, Optional
 
 import mujoco
 import numpy as np
 
 from roplay.rally.schemas import BallObservation
-from roplay.rally.stereo import PinholeCam, StereoRig, StereoTracker, pose, quat_xyzw_to_R
+from roplay.rally.stereo import StereoRig, StereoTracker
 
 ROOT = Path(__file__).resolve().parents[2]
 EXTRINSICS = ROOT / "data" / "robot" / "g2_2026-11-28" / "sensor_extrinsics.json"

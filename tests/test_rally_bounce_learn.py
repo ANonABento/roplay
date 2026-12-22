@@ -1,7 +1,6 @@
 """12-18 (pp9-bounce): the session's bounces -> the table restitution (in the predictor's own physics) and the residual
 ball height (roplay.rally.bounce_learn)."""
 
-from types import SimpleNamespace
 
 import numpy as np
 

@@ -20,7 +20,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import numpy as np
 
-from roplay.runtime.navigation.base_limits import PED_RESUME, PED_STOP
+from roplay.runtime.navigation.base_limits import PED_RESUME
 
 DAY = "nav_1217"
 OBST_HOLDS = ("watch", "hold gap", "stall")  # holds for something in the way (forward)

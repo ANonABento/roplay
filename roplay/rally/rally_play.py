@@ -30,7 +30,6 @@ from roplay.rally.feedforward import derivs
 from roplay.rally.routine import Rally
 from roplay.rally.schemas import RallyPhase, RallyReceipt
 from roplay.rally.swing import FAST_MARGIN, SWING_EDGE_M, Limits, Segment, SwingPlan, body_need, plan_swing
-from roplay.robot.interface import Interrupted
 from roplay.robot.safety import SafetyViolation, position_violations
 from roplay.robot.speed_cap import current_cap, current_link_limit, robot_link_step
 

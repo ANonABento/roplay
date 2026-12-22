@@ -3,7 +3,6 @@ are moved out geometrically (not shot out by the twin's contact solver), box fac
 the grabbing arm, and the real robot's own grip outcomes rank families up / down."""
 
 import json
-import math
 from pathlib import Path
 
 import numpy as np

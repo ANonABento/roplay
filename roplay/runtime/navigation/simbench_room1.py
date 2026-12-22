@@ -27,12 +27,12 @@ from __future__ import annotations
 import math
 import struct
 from pathlib import Path
-from typing import Dict, List, Optional, Tuple
+from typing import Dict, List, Tuple
 
 import numpy as np
 
-from roplay.runtime.navigation.house_twin import WALL_RGBA, House, Solid
-from roplay.runtime.navigation.simbench_rooms import (STATIONS, Scenario, Station, _finish, _front_free, _place_station,
+from roplay.runtime.navigation.house_twin import WALL_RGBA, Solid
+from roplay.runtime.navigation.simbench_rooms import (Scenario, Station, _finish, _place_station,
                                                       table_solids)
 
 MAP_DIR = Path(__file__).resolve().parents[3] / "data" / "robot" / "nav_1217" / "map4"

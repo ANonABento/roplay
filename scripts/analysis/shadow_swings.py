@@ -125,7 +125,6 @@ def main():
     t0 = time.time()
     from roplay.rally.ballistics import TABLE_X
     from roplay.rally.geometry import TableFrame, paddle_corners, table_distance
-    from roplay.rally.routine import ROUTE_CLEAR_M
 
     tw, posture = build_twin(a)
     r = tw.rally

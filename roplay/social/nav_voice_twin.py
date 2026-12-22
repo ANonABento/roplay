@@ -18,7 +18,6 @@ OpenAI-compatible server, e.g. the Thor's Edge-LLM), graded the same way.
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
 import math
 import re

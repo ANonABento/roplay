@@ -16,7 +16,7 @@ import pytest
 from roplay.perception.eyes.objects import fit_shape
 from roplay.perception.eyes.physics import pose_std
 from roplay.perception.eyes.superquadric import GROW_SLACK, fit_superquadric, mirror_complete
-from roplay.sim.superquadric import inside_outside, item_frame, mesh, nearest_primitive, surface_points
+from roplay.sim.superquadric import inside_outside, item_frame, mesh, nearest_primitive
 
 EYE = np.array([0.0, 0.0, 1.45])  # roughly the head camera
 TABLE = 0.76

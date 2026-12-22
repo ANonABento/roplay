@@ -16,7 +16,6 @@ import gzip
 import hashlib
 import json
 import os
-import struct
 import sys
 import xml.etree.ElementTree as ET
 

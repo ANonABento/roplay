@@ -421,7 +421,6 @@ def tilt_check(root: Path, matj: Dict) -> Dict:
     head calibration on, and the profile's), the floor, and a fit of the colour normals over head yaw:
     n(yaw) = t + Rz(yaw) e (small angles): t the part fixed in the robot frame (the table, plus any chain error
     before the head's yaw joint), e the part that turns with the head (a camera mount / head pitch-roll error)."""
-    import cv2
 
     from roplay.perception.eyes.scene import build_scene, load_head_frames
     from roplay.perception.eyes.selfcal import HeadCalib

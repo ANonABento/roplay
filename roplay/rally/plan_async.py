@@ -23,7 +23,6 @@ PaddleKin.fk (a private MjData per thread). The planner's own bookkeeping (LowCa
 from __future__ import annotations
 
 import sys
-import threading
 import time
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field

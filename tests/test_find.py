@@ -5,7 +5,6 @@ trials are `python -m roplay.runtime.navigation.find_twin`."""
 import threading
 
 import numpy as np
-import pytest
 
 from roplay.runtime.navigation.find import Finder, pass_me
 from roplay.runtime.navigation.landmarks import Sighting

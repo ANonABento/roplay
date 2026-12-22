@@ -2,7 +2,6 @@
 bounce_slack) and the honest sighting covariance (ROPLAY_BALL_HONEST_COV) with the spin fit weighing it in full."""
 
 import numpy as np
-import pytest
 
 from roplay.rally import stereo as S
 from roplay.rally.stereo_sim import sim_rig

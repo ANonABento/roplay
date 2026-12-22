@@ -6,7 +6,7 @@ import json
 import numpy as np
 import pytest
 
-from roplay.rally.natural import (CONTACT_BANDS, READY_BANDS, STROKE_BANDS, features, person_points, person_seg_speed,
+from roplay.rally.natural import (READY_BANDS, STROKE_BANDS, features, person_points, person_seg_speed,
                                   reference_clip, stroke_features, unnaturalness)
 
 P2 = "docs/research/ping_pong_run2_1206/ready_p2_c1.0.json"

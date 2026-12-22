@@ -2,9 +2,7 @@
 applies, persists, and reaches the session; a bad value is a refusal every page sees, pointing at Settings; the
 vendor's contact detection comes back read-only through the feed."""
 
-import asyncio
 import json
-import os
 
 import pytest
 

@@ -102,7 +102,7 @@ def train(a):
     import torch
     import torch.nn.functional as Fn
 
-    from roplay.rally.swing_read import REG, SPIN_CLASSES, SwingReader
+    from roplay.rally.swing_read import REG, SwingReader
 
     d = np.load(a.data)
     F, Y = d[f"F_{a.view}"], d["Y"]

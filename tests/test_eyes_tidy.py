@@ -8,7 +8,6 @@
   unseen space shrinks; on the 12-05 left-arm case each extra view removes unseen space.
 """
 
-import json
 import math
 from pathlib import Path
 

@@ -6,4 +6,4 @@
 - `ready_c<cap>.json`: the per-cap ready poses (`scripts/analysis/lowcap_ready.py --cap <cap>`); 1.0 is run 2's
   `../ping_pong_run2_1206/ready_p2_c1.0.json`. Each passes the gate + position rules at load; their routes are not yet checked.
 - `cap_study_summary.json`: the upper bound (`scripts/rally_cap_study.py`) with the P2 ready pose and the default one.
-- Report: `PINGPONG_REPORT_CAP.md` (repo root).
+- Report: `docs/reports/PINGPONG_REPORT_CAP.md`.
