@@ -73,6 +73,7 @@ class Solid:
     kind: str = "furniture"
     rgba: Tuple[float, float, float, float] = (0.6, 0.6, 0.6, 1.0)
     group: Optional[str] = None  # parts of one thing (a shelf's decks and posts, a table's top and legs)
+    material: str = "matte"  # sim2-world: simbench_materials.MATERIALS (what it does to the LiDAR / head depth)
 
 
 @dataclass
@@ -189,8 +190,9 @@ class House:
 
     # --- truth -------------------------------------------------------------------------------------------------------
     def footprints(self) -> List[Solid]:
-        """Solids the base can touch (anything starting below the robot's top)."""
-        return [s for s in self.solids if s.z0 < HEAD_CAM_Z]
+        """Solids the base can touch (anything starting below the robot's top; not a `floor_feature` -- a rug, a sill,
+        a cable: the base drives over those)."""
+        return [s for s in self.solids if s.z0 < HEAD_CAM_Z and s.kind != "floor_feature"]
 
     def floor_free(self, res: float) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
         """The truth free floor on a grid: (mask, xs, ys); free = inside a room and under no solid's footprint (a
@@ -430,12 +432,21 @@ class HouseSim:
         with self.lock:
             self.mj.mj_multiRay(self.m, self.d, origin, world_dirs.ravel().copy(), None, 1, -1, geomid, dist, None, n,
                                 LIDAR_MAX)
+            dist = self.apply_material({"origin": origin, "dirs": world_dirs, "dist": dist, "geomid": geomid})["dist"]
         ok = (dist > lid.range_m[0]) & (dist < LIDAR_MAX)
         r = dist[ok] + self.rng.normal(0.0, lid.range_sigma_m, int(ok.sum()))
         pts = dirs[ok] * r[:, None]
         base_x = (pts @ R_m.T + t_m)[:, 0]
         keep = base_x >= 0 if name == "lidar_front" else base_x < 0
         return pts[keep].astype(np.float32)
+
+    material_fx = None  # sim2-world: a simbench_materials.MaterialFx (None: every surface a perfect diffuse return)
+
+    def apply_material(self, hits: Dict, material_ids: Optional[np.ndarray] = None) -> Dict:
+        """Per-material effects on one sweep's hits {origin, dirs, dist, geomid} (glass pass-through, mirror ghosts,
+        dropout: a dropped ray's dist < 0). Identity unless a scene installed `material_fx` (minimal local hook by
+        sim2-world; sim2-realism owns the sensor model)."""
+        return hits if self.material_fx is None else self.material_fx.lidar(self, hits)
 
     # --- the head camera ---------------------------------------------------------------------------------------------
     def look(self, base: Pose, head_yaw: float = 0.0, pitch: float = -0.1, rgb: bool = False) -> HeadView:
