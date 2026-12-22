@@ -38,6 +38,7 @@ MOTION_FILES = ["roplay/motion/timing.py", "roplay/motion/grab.py", "roplay/moti
                 "roplay/runtime/g2/gpu_gate.py", "roplay/runtime/g2/arm_response.py",
                 "roplay/runtime/navigation/trip.py", "roplay/runtime/navigation/real_base.py"]
 MOTION_FILES += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "roplay" / "sim").glob("skills_*.py"))  # skills.py's parts
+MOTION_FILES += sorted(str(p.relative_to(ROOT)) for p in (ROOT / "roplay" / "motion").glob("grab_*.py"))  # grab.py's parts
 LITERAL_CAP = re.compile(r"(MAX_VEL|max_vel|GO_VEL|vmax|cap|vel)\s*[=(,:]\s*0\.3\b|min\(0\.3|accel_rad_s2\"?,\s*0\.5")
 
 
