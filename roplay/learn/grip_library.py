@@ -72,7 +72,11 @@ CELL_M = 0.05  # buckets pool spots in cells this wide (x, y)
 RESULTS = ("held", "slipped", "missed", "no_reach", "refused", "stopped")
 # the files that decide whether the fingers hold an item in the twin (contact, finger drive, squeeze, the close):
 # a change to any of them makes the library stale
-GRIP_FILES = ("roplay/sim/g2_model.py", "roplay/motion/squeeze.py", "roplay/motion/grab.py", "roplay/sim/grip_draws.py")
+GRIP_FILES = ("roplay/sim/g2_model.py", "roplay/motion/squeeze.py", "roplay/motion/grab.py", "roplay/sim/grip_draws.py",
+              # grab.py's parts (split 12-22: the code they hold was in grab.py, so it stays in the hash)
+              "roplay/motion/grab_approach.py", "roplay/motion/grab_base.py", "roplay/motion/grab_common.py",
+              "roplay/motion/grab_lean.py", "roplay/motion/grab_measure.py", "roplay/motion/grab_open.py",
+              "roplay/motion/grab_probe.py", "roplay/motion/grab_reach.py")
 _REPO = Path(__file__).resolve().parents[2]
 
 
