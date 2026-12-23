@@ -96,3 +96,10 @@ def test_stop_counter_phantom_vs_person():
     drive(0.5, 1.0)
     drive(0.0, 1.0)  # the final stop: not counted
     assert (sc.stops, sc.phantoms) == (2, 1)
+
+
+def test_stalled_lockstep_rows_are_dropped():
+    ok = _row(clock={"clock": "lockstep", "stalls": 0})
+    bad = _row(ok=0, clock={"clock": "lockstep", "stalls": 1})
+    card = simcard.build([ok, bad])
+    assert card["clock_invalid"] == 1 and card["buckets"]["all"]["success"] == 1.0

@@ -62,6 +62,12 @@ def runovers_of(r: Dict) -> Optional[int]:
     return None if v is None else int(v)
 
 
+def clock_ok(r: Dict) -> bool:
+    """A lock-step row whose clock stalled is not a valid run (sim_clock: sim time ran ahead of a detached thread)."""
+    c = r.get("clock") or {}
+    return not (c.get("clock") == "lockstep" and int(c.get("stalls") or 0) > 0)
+
+
 def _ran(r: Dict) -> bool:
     return r.get("status") not in ("error", "skipped") and r.get("success") is not None
 
@@ -187,6 +193,8 @@ def bars(key: str, m: Dict) -> Dict[str, Optional[bool]]:
 def build(rows: Sequence[Dict], min_n: int = 1) -> Dict[str, Any]:
     """The card: {"buckets": {key: {metrics, "ci": {metric: half-width}, "bars": {...}}}, "hard_pass", "soft_pass"}."""
     rows = [r for r in rows if r.get("task") != "look"]  # (look is goto's first step: graded by its gotos)
+    bad = [r for r in rows if not clock_ok(r)]
+    rows = [r for r in rows if clock_ok(r)]
     keys = bucket_keys(rows)
     groups: Dict[str, List[int]] = {}
     for i, ks in enumerate(keys):
@@ -214,7 +222,8 @@ def build(rows: Sequence[Dict], min_n: int = 1) -> Dict[str, Any]:
     hard = all(v is not False for b in buckets.values() for kk, v in b["bars"].items() if kk in HARD)
     soft_fail = sorted({f"{k}:{kk}" for k, b in buckets.items() for kk, v in b["bars"].items()
                         if kk not in HARD and v is False and "|" not in k and k.startswith(("all", "task="))})
-    return {"buckets": buckets, "hard_pass": hard, "soft_fail": soft_fail, "n_rows": len(rows)}
+    return {"buckets": buckets, "hard_pass": hard, "soft_fail": soft_fail, "n_rows": len(rows),
+            "clock_invalid": len(bad)}
 
 
 # --- compare (the merge gate) -------------------------------------------------------------------------------------------

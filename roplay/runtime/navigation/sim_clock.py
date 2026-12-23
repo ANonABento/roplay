@@ -25,8 +25,9 @@ stay `time.monotonic` and `ev.wait`; only the twin (fake_vendor, simbench_world)
   only feed ms budgets and log stamps (see docs/research/nav_sim2_sim2-infra.md).
 - a participant blocked on something the scheduler cannot see (a lock held by a parked thread, a raw condition) is
   detected by a watchdog (no handoff for STALL_BLOCKED_S of wall while the runner sits in a threading wait, or
-  STALL_SAME_S on the same instruction) and detached so the run goes on; `stalls` counts them. A run with
-  `stalls == 0` is deterministic; one with stalls is still a valid run, only not bit-repeatable.
+  STALL_SAME_S on the same instruction; never while it waits on a future -- a GL render is work) and detached so the
+  run can end; `stalls` counts them. A run with `stalls == 0` is deterministic. One with stalls is NOT valid: the
+  detached thread runs beside the clock, so sim time runs ahead of it -- the scorecard drops such rows.
 """
 
 from __future__ import annotations
@@ -242,6 +243,9 @@ class Lockstep:
             if frame is None:  # (the runner died without leaving: drop it)
                 self._detach(r, "runner gone")
                 continue
+            if _on_future(frame):  # (waiting on a GL render / executor job: work, however long -- the first EGL
+                last_key = None    # context on a loaded host takes seconds)
+                continue
             blocked = _blocked_in_threading(frame)
             key = (id(frame.f_code), frame.f_lasti)
             if key != last_key:
@@ -271,17 +275,20 @@ def _where(frame, n: int = 5) -> str:
     return " < ".join(out)
 
 
-def _blocked_in_threading(frame) -> bool:
-    """The runner sits in a threading / queue wait that is not a future's result (a GL render it waits on is work)."""
+def _on_future(frame) -> bool:
+    """The runner waits on a future's result (an executor thread -- the GL render -- is doing the work)."""
     f, depth = frame, 0
-    top = frame.f_code.co_filename
-    if not (top.endswith("threading.py") or top.endswith("queue.py")):
-        return False
-    while f is not None and depth < 12:
-        if "concurrent/futures" in f.f_code.co_filename:
-            return False
+    while f is not None and depth < 6:
+        if "concurrent" in f.f_code.co_filename and "futures" in f.f_code.co_filename:
+            return True
         f, depth = f.f_back, depth + 1
-    return True
+    return False
+
+
+def _blocked_in_threading(frame) -> bool:
+    """The runner sits in a threading / queue wait (not a future's: _on_future)."""
+    top = frame.f_code.co_filename
+    return top.endswith("threading.py") or top.endswith("queue.py")
 
 
 # --- the patches (active only with a lock-step clock, only for participants) ----------------------------------------------
