@@ -24,7 +24,7 @@ from typing import Dict, List, Sequence
 
 import numpy as np
 
-PROFILE = os.environ.get("ROPLAY_GLIDE_PROFILE", "accel")  # "accel" (12-22) or "minjerk" (before)
+PROFILE = os.environ.get("ROPLAY_GLIDE_PROFILE", "smooth")  # "smooth" / "accel" (12-22) or "minjerk" (before)
 ACC_RAD_S2 = float(os.environ.get("ROPLAY_GLIDE_ACC", "8.0"))  # the glide's acceleration bound, per joint
 CORNER_SHARE = 0.5  # of acc * dt for a corner's velocity turn (the tick that straddles a corner mixes the two legs)
 MIN_DUR_S = 0.3  # the min-jerk sweep's floor (kept for it)
@@ -48,14 +48,14 @@ def minjerk_samples(nodes: List[Dict[str, float]], names: Sequence[str], vel: fl
     return samples
 
 
-def node_speeds(Q: np.ndarray, vmax: float, acc: float, dt: float) -> np.ndarray:
+def node_speeds(Q: np.ndarray, vmax: float, acc: float, dt: float, ends: float = 0.0) -> np.ndarray:
     """Path speed (max-norm rad/s) allowed at each node of the polyline Q (n x joints; no zero-length legs): 0 at both
-    ends, each corner's turn limit, then the forward / backward passes (v^2 <= v0^2 + 2 acc L along each leg)."""
+    ends (`ends`: another speed there), each corner's turn limit, then the forward / backward passes (v^2 <= v0^2 + 2 acc L along each leg)."""
     d = np.diff(Q, axis=0)
     L = np.abs(d).max(axis=1)
     U = d / L[:, None]
     v = np.full(len(Q), vmax)
-    v[0] = v[-1] = 0.0
+    v[0] = v[-1] = min(ends, vmax)
     for k in range(1, len(Q) - 1):
         turn = float(np.abs(U[k] - U[k - 1]).max())
         if turn > 1e-9:
@@ -67,12 +67,22 @@ def node_speeds(Q: np.ndarray, vmax: float, acc: float, dt: float) -> np.ndarray
     return v
 
 
-def accel_s(Q: np.ndarray, vmax: float, acc: float, rate: float) -> np.ndarray:
+def _minjerk_speed(s: np.ndarray, total: float, vmax: float, acc: float) -> np.ndarray:
+    """The whole path's min-jerk sweep's speed at path positions s: its duration the old one's, stretched until its
+    peak acceleration (5.77 total / T^2) is <= acc. Smooth start and end (no acceleration step at either)."""
+    T = max(MIN_DUR_S, 1.875 * total / vmax, math.sqrt(5.7735 * total / acc))
+    u = np.linspace(0.0, 1.0, 4001)
+    s_u = total * u ** 3 * (10 - 15 * u + 6 * u * u)
+    v_u = total / T * 30 * u * u * (1 - u) ** 2
+    return np.interp(s, s_u, v_u)
+
+
+def accel_s(Q: np.ndarray, vmax: float, acc: float, rate: float, smooth: bool = False) -> np.ndarray:
     """The path position s (cumulative max-norm length) at each tick 1..N of the acceleration-bounded timing; the last
-    is the path's end."""
+    is the path's end. smooth: under the min-jerk sweep's speed too (`_minjerk_speed`), which then sets the ends."""
     dt = 1.0 / rate
     L = np.abs(np.diff(Q, axis=0)).max(axis=1)
-    vn = node_speeds(Q, vmax, acc, dt)
+    vn = node_speeds(Q, vmax, acc, dt, ends=vmax if smooth else 0.0)
     cum = np.concatenate([[0.0], np.cumsum(L)])
     total = float(cum[-1])
     # the speed along s (each leg: min of the cruise, the ramp up from its start node and down to its end node), then
@@ -83,6 +93,8 @@ def accel_s(Q: np.ndarray, vmax: float, acc: float, rate: float) -> np.ndarray:
     k = np.clip(np.searchsorted(cum, mid, side="right") - 1, 0, len(L) - 1)
     off = mid - cum[k]
     v = np.minimum(vmax, np.minimum(np.sqrt(vn[k] ** 2 + 2 * acc * off), np.sqrt(vn[k + 1] ** 2 + 2 * acc * (L[k] - off))))
+    if smooth:
+        v = np.minimum(v, _minjerk_speed(mid, total, vmax, acc))
     t = np.concatenate([[0.0], np.cumsum(np.diff(s) / np.maximum(v, 1e-9))])
     steps = max(1, math.ceil(t[-1] * rate - 1e-9))
     out = np.interp(np.arange(1, steps + 1) * dt, t, s)
@@ -91,8 +103,9 @@ def accel_s(Q: np.ndarray, vmax: float, acc: float, rate: float) -> np.ndarray:
 
 
 def accel_samples(nodes: List[Dict[str, float]], names: Sequence[str], vel: float, rate: float,
-                  acc: float = None) -> List[Dict[str, float]]:
-    """The glide's samples (module doc): on the legs, joint speed <= 0.95 vel, joint acceleration bounded by acc."""
+                  acc: float = None, smooth: bool = False) -> List[Dict[str, float]]:
+    """The glide's samples (module doc): on the legs, joint speed <= 0.95 vel, joint acceleration bounded by acc;
+    smooth: also under the min-jerk sweep (smooth start and arrival)."""
     acc = ACC_RAD_S2 if acc is None else float(acc)
     Q = np.array([[nd[j] for j in names] for nd in nodes], float)
     keep = [0] + [i for i in range(1, len(Q)) if np.abs(Q[i] - Q[i - 1]).max() > 1e-9]  # (repeated waypoints)
@@ -102,7 +115,7 @@ def accel_samples(nodes: List[Dict[str, float]], names: Sequence[str], vel: floa
     L = np.abs(np.diff(Q, axis=0)).max(axis=1)
     cum = np.concatenate([[0.0], np.cumsum(L)])
     out = []
-    for sv in accel_s(Q, vel * 0.95, acc, rate):
+    for sv in accel_s(Q, vel * 0.95, acc, rate, smooth):
         i = min(int(np.searchsorted(cum, sv, side="right")) - 1, len(L) - 1)
         a = (sv - cum[i]) / L[i]
         q = Q[i] + a * (Q[i + 1] - Q[i])
@@ -114,4 +127,4 @@ def samples(nodes: List[Dict[str, float]], names: Sequence[str], vel: float, rat
     """Rally.glide's samples by the PROFILE switch."""
     if PROFILE == "minjerk":
         return minjerk_samples(nodes, names, vel, rate)
-    return accel_samples(nodes, names, vel, rate)
+    return accel_samples(nodes, names, vel, rate, smooth=PROFILE != "accel")
