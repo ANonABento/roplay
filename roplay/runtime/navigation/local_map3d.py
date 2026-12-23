@@ -79,7 +79,13 @@ DEPTH_FLOOR_A, DEPTH_FLOOR_B = 0.05, 0.008  # m, 1/m: a depth point is an obstac
 UNLEVELLED_A, UNLEVELLED_B = 0.04, 0.12  # m, m/m: a depth frame with too little floor to level it -- its obstacles
 #                                          must also clear the head model's possible error (floor_watch.FIT_MAX_OFF,
 #                                          tan(FIT_MAX_TILT))
-SELF_BOX = (0.40, 0.34)  # m half length / width round base_link: the robot itself (perception.lidar.SELF_BOX)
+SELF_BOX = (0.44, 0.38)  # m half length / width round base_link, below BASE_BAND's top: the chassis
+#                          (perception.lidar.SELF_BOX 0.40 / 0.34 + 4 cm: sim2-realism's self-hits and mixed edge returns sat at
+#                          |y| 0.34-0.38 and boxed the start in; a learned self-mask, turn_guard.SelfMask, is the real fix)
+SELF_HIGH = (0.44, 0.40)  # m, above it: the torso and the carry-pose arms (elbows at +-0.344 m, the twin's FK; the
+#                           realistic LiDAR's self-hits on them boxed the first own-planner runs in at the start). A real
+#                           thing that close was seen from further away first and stays in the map (only new points
+#                           are dropped)
 DRIVEN_SHRINK = 0.05  # m off each side of the footprint for mark_driven (odometry / map pose error)
 LOW_SEEN_Z = 0.30  # m: a ray carving a column below this saw its low band (a 21 cm box would have stopped it)
 
@@ -183,8 +189,10 @@ class LocalMap3D:
         robot's own box; depth: at least DEPTH_MIN from `origin`, the camera). Pure."""
         p = np.asarray(pts, float)
         r = np.hypot(p[:, 0], p[:, 1])
-        own = (np.abs(p[:, 0]) < SELF_BOX[0]) & (np.abs(p[:, 1]) < SELF_BOX[1])
         z = p[:, 2]
+        hi = z >= BASE_BAND[1]
+        own = (np.abs(p[:, 0]) < np.where(hi, SELF_HIGH[0], SELF_BOX[0])) & \
+            (np.abs(p[:, 1]) < np.where(hi, SELF_HIGH[1], SELF_BOX[1]))
         if kind.startswith("depth"):
             keep = ~own & (r < DEPTH_RANGE) & np.isfinite(z)
             if origin is not None:
