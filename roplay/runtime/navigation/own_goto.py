@@ -63,7 +63,9 @@ PRE_BACK = 0.50  # m: the run-in's start behind the lead-in (along the place's h
 PRE_TOL = 0.15  # m: the run-in's start counts as reached this near ...
 PRE_YAW = 0.35  # rad: ... and facing within this
 PRE_MIN = 0.80  # m: a leg starting nearer the lead-in than this has no run-in stage
-HANDOFF_R = 0.30  # m from the lead-in a failed leg still hands over to the final approach ...
+MEM_CHECK = False  # the swept check on the planner's own cells too (own_watch.limit's mem): off -- with it the bench's
+#                   success fell 34 -> 16 of ~100 paired gotos (it holds moves the planner chose near things)
+HANDOFF_R = 0.60  # m from the lead-in a failed leg still hands over to the final approach ...
 HANDOFF_YAW = math.radians(8.0)  # ... facing within this (the approach's unguarded trim: arrive.TURN_GUARD_MIN 10 deg)
 REV_W = 0.3  # rad/s: a reverse turning faster leaves the trail's swath
 GLANCE_EVERY_S = 1.0  # s between the gaze's glances asked for a refused turn (each glance takes the head off the strip
@@ -356,7 +358,7 @@ class OwnStep:
         t0 = time.perf_counter()
         pts = OW.points(g, self.map3d.self_mask)
         hits: list = []
-        v2, w2, why = OW.limit(pts, v, w, hits, self._memory(pose))
+        v2, w2, why = OW.limit(pts, v, w, hits, self._memory(pose) if MEM_CHECK else None)
         self.check_ms.append((time.perf_counter() - t0) * 1e3)
         if why is not None:
             self.swept_n += 1
