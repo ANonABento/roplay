@@ -38,8 +38,8 @@ ROUTE_AHEAD = 0.6  # m inside the window's edge the window's goal is put on the 
 
 
 def from_house(house, map_origin: Sequence[float], res: float = RES, pad: float = 1.0) -> StaticLayer:
-    """The bench's vendor map: every solid the base can touch (house.footprints(), floor features left out) rasterised
-    in the MAP frame (map_origin: the map's origin pose in the world, as fake_vendor.World.map_origin)."""
+    """The bench's vendor map: every solid the base can touch (house.footprints(), floor features left out) and all
+    beyond the rooms and doorways (house_twin.floor_free's rule: unknown is not floor) rasterised in the MAP frame (map_origin: the map's origin pose in the world, as fake_vendor.World.map_origin)."""
     bx0, bx1, by0, by1 = house.bounds
     ox, oy, oth = (float(v) for v in map_origin)
     c, s = math.cos(oth), math.sin(oth)
@@ -54,7 +54,13 @@ def from_house(house, map_origin: Sequence[float], res: float = RES, pad: float 
     gx, gy = np.meshgrid(x0 + (np.arange(n0) + 0.5) * res, y0 + (np.arange(n1) + 0.5) * res, indexing="ij")
     wx, wy = ox + c * gx - s * gy, oy + s * gx + c * gy
     occ = house.clearance(wx, wy) <= res * 0.5  # (a cell whose centre is within half a cell of a solid)
-    return StaticLayer(occ, x0, y0, res)
+    inside = np.zeros(occ.shape, bool)  # (outside every room and doorway: the map's unknown, not floor)
+    for r in house.rooms:
+        inside |= (wx >= r[0]) & (wx <= r[1]) & (wy >= r[2]) & (wy <= r[3])
+    for so in house.solids:
+        if so.name == "lintel":
+            inside |= (np.abs(wx - so.x) <= so.hx) & (np.abs(wy - so.y) <= so.hy)
+    return StaticLayer(occ | ~inside, x0, y0, res)
 
 
 def from_map_dir(map_dir) -> StaticLayer:
