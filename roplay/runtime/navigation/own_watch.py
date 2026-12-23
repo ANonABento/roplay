@@ -35,6 +35,8 @@ log = logging.getLogger("roplay.nav")
 SWEEP_MARGIN = 0.03  # m round the footprint (the LiDAR's 2 cm sigma + 1 cm; the planner keeps 4.5 cm: this fires inside it)
 MIN_HITS = 4  # points inside the swept footprint that hold (the watch's MIN_POINTS 8 let a corner meet a thin edge -- a
 #               table leg, a glass panel's frame -- that gives the LiDAR fewer points: bench corner contacts at crawl)
+MEM_MARGIN = 0.045  # m for the map's cells (own_planner.MARGIN 2 cm + half a 5 cm cell: the planner's own rule)
+MEM_R = 1.2  # m: the map's cells this near base_link are checked
 ARM_SIDE = 0.344  # m: the carry pose's elbows (own_planner.ARM_SIDE): the swept width (the band is the whole body's)
 ALPHA = 2.0  # rad/s^2: the turn's braking (own_planner.ALPHA, GUESS)
 SWEEP_PERIOD = 0.1  # s per LiDAR sweep (the watch's CONFIRM sweeps)
@@ -88,11 +90,11 @@ def points(guard, self_mask=None) -> np.ndarray:
 
 
 def swept_hit(pts: np.ndarray, v: float, w: float, margin: float = SWEEP_MARGIN,
-              hits: Optional[list] = None) -> Optional[float]:
+              hits: Optional[list] = None, min_hits: int = MIN_HITS) -> Optional[float]:
     """m (or rad, a turn on the spot) along the command (v, w) at which MIN_HITS of `pts` (base frame xy) are inside
     the padded footprint; None: the sweep to a standstill is clear. `hits`: a list the points inside are put in."""
     p = np.asarray(pts, float).reshape(-1, 2)
-    if len(p) < MIN_HITS or (abs(v) < 1e-4 and abs(w) < 1e-4):
+    if len(p) < min_hits or (abs(v) < 1e-4 and abs(w) < 1e-4):
         return None
     f, b, sd = FOOTPRINT[0] + margin, FOOTPRINT[1] + margin, max(FOOTPRINT[2], ARM_SIDE) + margin
     start_in = (p[:, 0] < f) & (p[:, 0] > -b) & (np.abs(p[:, 1]) < sd)
@@ -102,7 +104,7 @@ def swept_hit(pts: np.ndarray, v: float, w: float, margin: float = SWEEP_MARGIN,
     dist = abs(v) * T * 0.5 + abs(v) * (CMD_LATENCY + CONFIRM * SWEEP_PERIOD) * 0.5  # (braking: half the cruise)
     ang = abs(w) * T * 0.5 + abs(w) * (CMD_LATENCY + CONFIRM * SWEEP_PERIOD) * 0.5
     p = p[np.hypot(p[:, 0], p[:, 1]) < reach + dist + STOP_MARGIN]
-    if len(p) < MIN_HITS:
+    if len(p) < min_hits:
         return None
     n = max(1, int(math.ceil(max(dist / STEP_M, ang / STEP_RAD))))
     for k in range(1, n + 1):
@@ -119,21 +121,29 @@ def swept_hit(pts: np.ndarray, v: float, w: float, margin: float = SWEEP_MARGIN,
         qx = c * (p[:, 0] - x) + sn * (p[:, 1] - y)
         qy = -sn * (p[:, 0] - x) + c * (p[:, 1] - y)
         inside = (qx < f) & (qx > -b) & (np.abs(qy) < sd)
-        if int(np.sum(inside)) >= MIN_HITS:
+        if int(np.sum(inside)) >= min_hits:
             if hits is not None:
                 hits.append(p[inside])
             return abs(d) if abs(v) > 1e-6 else abs(th)
     return None
 
 
-def limit(pts: np.ndarray, v: float, w: float, hits: Optional[list] = None) -> Tuple[float, float, Optional[str]]:
+def _clear(pts: np.ndarray, mem: Optional[np.ndarray], v: float, w: float, hits: Optional[list] = None) -> bool:
+    if swept_hit(pts, v, w, hits=hits) is not None:
+        return False
+    return mem is None or swept_hit(mem, v, w, margin=MEM_MARGIN, hits=hits, min_hits=1) is None
+
+
+def limit(pts: np.ndarray, v: float, w: float, hits: Optional[list] = None, mem: Optional[np.ndarray] = None
+          ) -> Tuple[float, float, Optional[str]]:
     """(v, w, why held) -- the command if its sweep to a standstill is clear, else the first clear of half the speed,
     the turn alone, the drive alone, none (`why` then says what was dropped; `hits` gets the points the full command
-    met)."""
-    if swept_hit(pts, v, w, hits=hits) is None:
+    met). `mem`: the 3-D map's occupied cells near the base (base frame xy; one is enough, MEM_MARGIN): what the
+    LiDARs can't see now -- the corners beside their mounts, a low box under the head's view -- but saw before."""
+    if _clear(pts, mem, v, w, hits):
         return v, w, None
     for v2, w2, why in ((v * 0.5, w, "slowed"), (0.0, w, "turn only"), (v, 0.0, "drive only")):
-        if (abs(v2) > 1e-4 or abs(w2) > 1e-4) and swept_hit(pts, v2, w2) is None:
+        if (abs(v2) > 1e-4 or abs(w2) > 1e-4) and _clear(pts, mem, v2, w2):
             return v2, w2, why
     return 0.0, 0.0, "swept footprint hits"
 

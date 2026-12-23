@@ -63,6 +63,8 @@ PRE_BACK = 0.50  # m: the run-in's start behind the lead-in (along the place's h
 PRE_TOL = 0.15  # m: the run-in's start counts as reached this near ...
 PRE_YAW = 0.35  # rad: ... and facing within this
 PRE_MIN = 0.80  # m: a leg starting nearer the lead-in than this has no run-in stage
+HANDOFF_R = 0.30  # m from the lead-in a failed leg still hands over to the final approach ...
+HANDOFF_YAW = math.radians(8.0)  # ... facing within this (the approach's unguarded trim: arrive.TURN_GUARD_MIN 10 deg)
 REV_W = 0.3  # rad/s: a reverse turning faster leaves the trail's swath
 GLANCE_EVERY_S = 1.0  # s between the gaze's glances asked for a refused turn (each glance takes the head off the strip
 #                       ahead: the forward speed is capped while it looks away)
@@ -327,6 +329,23 @@ class OwnStep:
         finally:
             self.d._sweep_w_now(0.0)
 
+    def _memory(self, pose: Pose) -> np.ndarray:
+        """The planner's own occupied cells (both bands, the sticky ones) within MEM_R, base frame xy."""
+        f = self.field
+        if f is None:
+            return np.zeros((0, 2))
+        g = f.grid
+        occ = g.low | g.high
+        i0, j0 = g.cell(np.array(pose[:2]))
+        r = int(math.ceil(OW.MEM_R / g.res))
+        a0, a1, b0, b1 = max(0, i0 - r), min(occ.shape[0], i0 + r + 1), max(0, j0 - r), min(occ.shape[1], j0 + r + 1)
+        ii, jj = np.nonzero(occ[a0:a1, b0:b1])
+        if not len(ii):
+            return np.zeros((0, 2))
+        wx, wy = g.x0 + (ii + a0 + 0.5) * g.res - pose[0], g.y0 + (jj + b0 + 0.5) * g.res - pose[1]
+        c, s = math.cos(pose[2]), math.sin(pose[2])
+        return np.c_[c * wx + s * wy, -s * wx + c * wy]
+
     def _swept(self, t: float, pose: Pose, v: float, w: float):
         """own_watch.limit on the raw points; a hold marks the nearest points for the planner."""
         import time
@@ -337,7 +356,7 @@ class OwnStep:
         t0 = time.perf_counter()
         pts = OW.points(g, self.map3d.self_mask)
         hits: list = []
-        v2, w2, why = OW.limit(pts, v, w, hits)
+        v2, w2, why = OW.limit(pts, v, w, hits, self._memory(pose))
         self.check_ms.append((time.perf_counter() - t0) * 1e3)
         if why is not None:
             self.swept_n += 1
@@ -605,14 +624,25 @@ def go_to(d: "RealNavDriver", goal: Pose, cancel: threading.Event, place=None) -
     r = own_leg(d, lead, cancel, pre=lead_in(goal, LEAD_BACK + PRE_BACK))
     events += r.events
     q = d.poses.pose()
-    if (r.status == "blocked" or (r.status == "failed" and not r.fatal)) and q is not None \
-            and math.dist(q[:2], goal[:2]) <= NEAR_DONE and not cancel.is_set() and not d._gate_closed():
+    if _near_enough(r, q, goal, lead) and not cancel.is_set() and not d._gate_closed():
         d._note(f"own: held {math.dist(q[:2], goal[:2]):.2f} m from the place: the final approach from here")
         events.append(d.events[-1])
         r = NavResult("done", "near enough for the final approach", q, events=[])
     if r.status != "done":
         return d._arrive_end(r, events, t0)
     return _finish(d, goal, cancel, place, r, events, t0)
+
+
+def _near_enough(r: NavResult, q: Optional[Pose], goal: Pose, lead: Pose) -> bool:
+    """A leg that ended short goes on with the final approach: held (blocked) within NEAR_DONE of the place (the
+    original rule), or failed (no progress, late) at the lead-in -- within HANDOFF_R of it, square within HANDOFF_YAW
+    (sim2-ownnav2: handing over from up to 1 m and 10+ deg off let the approach's unguarded heading trims put a front
+    corner into the furniture in 11 of 97 bench gotos)."""
+    if q is None or r.fatal:
+        return False
+    if r.status == "blocked":
+        return math.dist(q[:2], goal[:2]) <= NEAR_DONE
+    return r.status == "failed" and math.dist(q[:2], lead[:2]) <= HANDOFF_R and abs(wrap(q[2] - lead[2])) <= HANDOFF_YAW
 
 
 def _finish(d: "RealNavDriver", goal: Pose, cancel: threading.Event, place, r: NavResult, events: List[str],
