@@ -45,6 +45,7 @@ import numpy as np
 
 from roplay.rally import ball_physics as bp
 from roplay.rally import ballistics as bl
+from roplay.rally.lowcap_rest import quintic_coef_cols
 from roplay.rally.swing import CLEAR_OVER, CLEAR_PAST, RHOS, Limits, Segment, SwingPlan, check_plan
 
 FWD = (0.15, 0.62)  # m in front of the shoulder (x): the contact window (the 2.5 rad/s strokes: 0.40-0.80)
@@ -182,13 +183,9 @@ class Staggered:
         return dict(zip(self.names, self._x(t).tolist()))
 
     def peaks(self, k: int = 60) -> Tuple[float, float]:
-        C, pv, pa = self.C, 0.0, 0.0
-        for j in range(C.shape[1]):
-            s = np.linspace(0.0, float(self.ends[j] - self.starts[j]), k)
-            v = C[1, j] + s * (2 * C[2, j] + s * (3 * C[3, j] + s * (4 * C[4, j] + 5 * s * C[5, j])))
-            a = 2 * C[2, j] + s * (6 * C[3, j] + s * (12 * C[4, j] + 20 * s * C[5, j]))
-            pv, pa = max(pv, float(np.abs(v).max())), max(pa, float(np.abs(a).max()))
-        return pv, pa
+        from roplay.rally.lowcap_rest import staggered_peaks  # (12-22: every joint at once, the per-joint loop's numbers)
+
+        return staggered_peaks(self.C, self.starts, self.ends, k)
 
 
 # run 5: the kinetic chain's timing per arm segment (s). Ramp: proximal joints start this much earlier
@@ -707,8 +704,7 @@ class LowCapStroke:
                 run.append(Hold(t_go + T1, t_r, lambda t, q=dict(zip(names, x_pre.tolist())): q))
             if chain:
                 dur = Tr + lead
-                C = np.stack([quintic_coef(np.array([x_pre[j]]), np.zeros(1), np.zeros(1), np.array([x1[j]]),
-                                           np.array([ch.dq[j]]), np.zeros(1), float(dur[j]))[:, 0] for j in range(len(x1))], 1)
+                C = quintic_coef_cols(x_pre, zero, zero, x1, ch.dq, zero, dur)  # (12-22: per joint, same numbers)
                 S = Staggered(t_r, t1, names, x_pre.copy(), t1 - dur, np.full(len(x1), t1), C)
                 pv, pa = S.peaks()
                 if pv > lim.vel * 1.001 or pa > lim.acc:
@@ -736,9 +732,8 @@ class LowCapStroke:
         if chain:  # run 5: the follow-through -- proximal joints carry on longer (each stops from its own speed)
             fol = np.array(CHAIN_FOLLOW[:len(x2)] + (0.0,) * max(0, len(x2) - len(CHAIN_FOLLOW)))
             dur = Ts + fol
-            C = np.stack([quintic_coef(np.array([x2[j]]), np.array([ch.dq[j]]), np.zeros(1),
-                                       np.array([x2[j] + ch.dq[j] * dur[j] / 2]), np.zeros(1), np.zeros(1), float(dur[j]))[:, 0]
-                          for j in range(len(x2))], 1)
+            z2 = np.zeros_like(x2)
+            C = quintic_coef_cols(x2, ch.dq, z2, x2 + ch.dq * dur / 2, z2, z2, dur)  # (12-22: per joint, same numbers)
             S = Staggered(cruise.t1, cruise.t1 + float(dur.max()), names, x2.copy(), np.full(len(x2), cruise.t1),
                           cruise.t1 + dur, C)
             pv, pa = S.peaks()

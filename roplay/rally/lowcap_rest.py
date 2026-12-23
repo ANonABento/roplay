@@ -66,3 +66,32 @@ def rest_quintic(t_go: float, names: List[str], q0, v0, a0, x_pre, T: float, Tr:
     k = int(np.flatnonzero(ok)[np.argmin(gap[ok])])
     Tc = Ts[k]
     return float(Tc), quintic_cls(t_go, t_go + Tc, names, np.ascontiguousarray(C[:, k, :]))
+
+
+def quintic_coef_cols(x0, v0, a0, x1, v1, a1, Ts) -> np.ndarray:
+    """(6, n): column j = quintic_coef(x0[j], v0[j], a0[j], x1[j], v1[j], a1[j], Ts[j]) (the run-5 chain's per-joint
+    quintics, each its own length), the same numbers: the powers of each Python-float T as the scalar code takes them,
+    the rest elementwise."""
+    Ts = [float(t) for t in Ts]
+    T = np.array(Ts)
+    T2 = np.array([t * t for t in Ts])
+    T3 = np.array([t ** 3 for t in Ts])
+    T4 = np.array([t ** 4 for t in Ts])
+    T5 = np.array([t ** 5 for t in Ts])
+    c0, c1, c2 = x0, v0, a0 / 2.0
+    h = x1 - x0 - v0 * T - a0 * T2 / 2
+    dv = v1 - v0 - a0 * T
+    da = a1 - a0
+    c3 = (10 * h - 4 * dv * T + da * T2 / 2) / T3
+    c4 = (-15 * h + 7 * dv * T - da * T2) / T4
+    c5 = (6 * h - 3 * dv * T + da * T2 / 2) / T5
+    return np.stack([np.asarray(c, float) for c in (c0, c1, c2, c3, c4, c5)])
+
+
+def staggered_peaks(C: np.ndarray, starts: np.ndarray, ends: np.ndarray, k: int = 60):
+    """Staggered.peaks for every joint at once (linspace with an array end: the same samples per column), the same
+    (max |v|, max |a|)."""
+    s = np.linspace(0.0, ends - starts, k)  # (k, n)
+    v = C[1] + s * (2 * C[2] + s * (3 * C[3] + s * (4 * C[4] + 5 * s * C[5])))
+    a = 2 * C[2] + s * (6 * C[3] + s * (12 * C[4] + 20 * s * C[5]))
+    return max(0.0, float(np.abs(v).max())), max(0.0, float(np.abs(a).max()))
