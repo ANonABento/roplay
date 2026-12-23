@@ -32,10 +32,12 @@ import numpy as np
 ENV = "ROPLAY_RALLY_LEARNED_PLAN"
 POSE_ENV = "ROPLAY_RALLY_PLAN_POSE"
 RESULTS_POSE = Path(__file__).resolve().parents[2] / "results" / "pp_1222" / "pp-learnplan" / "pose_net.npz"
-# the pre-check's limits over the plan's (the predicted pose's error, and _build's own discreteness). Chosen on
-# recorded jobs (scripts/analysis/plan_fast_check.py, docs/research/pp_1222_pp-learnplan.md)
-PRE_VEL = 1.15
-PRE_ACC = 1.5
+# the pre-check's limits over the plan's: the predicted pose's error and the push re-chosen at the exact pose (the
+# stroke's ramp follows the push speed). Chosen on recorded jobs (scripts/analysis/plan_fast_check.py, cap 2.0, seeds
+# 2 / 7 gentle + DM; docs/research/pp_1222_pp-learnplan.md): 1.15 / 1.5 and 1.3 / 2.0 lost 1 of 11-14 plans on DM
+# seeds, 1.5 / 3.0 none, at about the same plan time
+PRE_VEL = 1.5
+PRE_ACC = 3.0
 # without a pose net (the library pose: 0.03-0.38 rad off the IK's): lost 0 of 12 plans at 2.0 / 5.0, 5 at 1.1 / 1.3
 LIB_PRE_VEL = 2.0
 LIB_PRE_ACC = 5.0
