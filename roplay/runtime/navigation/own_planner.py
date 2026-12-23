@@ -213,6 +213,7 @@ class Controller:
     nominal: Optional[np.ndarray] = None  # (H, 2): last plan's controls, shifted
     last: Optional[Rollouts] = None
     idle_s: float = 0.0  # s it has chosen to stand still away from the goal (ESCAPE_S: escape mode)
+    refused: Optional[Tuple[float, float]] = None  # the step's best command the veto refused (None: none)
 
     def _rollout(self, f: Field, pose, v0: float, w0: float, U: np.ndarray, goal_yaw: Optional[float],
                  v_max: float) -> Rollouts:
@@ -373,7 +374,15 @@ class Controller:
              goal_yaw: Optional[float] = None, veto=None) -> Tuple[float, float, str]:
         """(v, w, what). `veto(v, w) -> bool` (sim2-ownnav2): False for a first command the driver would refuse (the
         seen-floor turn rule: a turn over floor nobody saw); the next best allowed candidate is taken instead."""
-        ok_cmd = veto or (lambda v, w: True)
+        self.refused = None
+        allow = veto or (lambda v, w: True)
+
+        def ok_cmd(v: float, w: float) -> bool:
+            if allow(v, w):
+                return True
+            if self.refused is None:  # (the best command refused: the driver's gaze is asked to look there)
+                self.refused = (v, w)
+            return False
         dg = math.dist(pose[:2], f.aim())
         if dg <= GOAL_TOL:
             self.nominal = None
