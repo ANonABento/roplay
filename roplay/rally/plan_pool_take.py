@@ -17,7 +17,8 @@ can't go to a process). It goes as a table (`Tab`) of its exact joint values at 
 -- check_plan's 5 ms samples (the same running sum from the plan's start), plan_reach's 10 ms ones (np.arange from the
 same start); the robot process builds the plan it takes with the real `pre`.
 
-Behind ROPLAY_POOL_TAKE (lowcap_fast.POOL_TAKE): only with the fast path on (ROPLAY_RALLY_LEARNED_PLAN=1) and a pool.
+Behind ROPLAY_POOL_TAKE=1 (lowcap_fast.POOL_TAKE, default off: the same plans, no faster at p90 on recorded jobs),
+only with the fast path on (ROPLAY_RALLY_LEARNED_PLAN=1) and a pool.
 """
 
 from __future__ import annotations
