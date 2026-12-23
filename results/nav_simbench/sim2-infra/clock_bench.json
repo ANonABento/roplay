@@ -1,0 +1,17 @@
+{
+ "note": "sim2-infra 12-22: lock-step vs the old 4x wall clock. 'in-run' = the runner's own jobs/h; job wall = sum of per-job wall s.",
+ "one_goto_proc0_mac": {"wall_clock_4x_s": 25.2, "lockstep_s": 7.9, "sim_s": 78.7, "lockstep_x_realtime": 10.4,
+                         "before_lock_fix": "24.3 s, 3 stalls (TwistLink lock held across a GDK call)"},
+ "dev16_desktop_4w_pre_realism": {"wall_jobs_per_h": 1058.8, "lockstep_jobs_per_h": 2332.0, "speedup": 2.2},
+ "dev24_desktop_4w_post_realism": {"wall_jobs_per_h": 1148.4, "lockstep_jobs_per_h": 1447.6, "job_wall_s": {"wall": 509.5, "lockstep": 350.8},
+                                   "lockstep_sim_s": 1815.0, "outcomes_differing_wall_vs_lockstep": "2 of 56 rows"},
+ "determinism": {"dev24_desktop_twice": "56/56 rows identical (every metric, clock handoffs incl.)",
+                 "single_jobs_twice_mac": ["goto proc 0", "follow proc 1", "giveway proc 1", "doorway proc 1", "explore_go procthor 0",
+                                           "goto room1real 0", "goto office 5", "doorway corridor 3", "follow_to_table pproom 1",
+                                           "follow proc 1 person_eyes=robot"],
+                 "result": "identical"},
+ "spark_baseline_test_v1_x3": {"jobs": 927, "workers": 6, "wall_s": 2198.0, "jobs_per_h": 1518.3, "sim_s": 78817.2,
+                               "stalls": "9 jobs (Thread.start under a loaded EGL init) -> fixed, re-run with 0",
+                               "first_attempt": "206/927 jobs stalled at the first EGL render (>1.5 s on the loaded Spark) -> detached -> sim time ran away; fixed: a runner waiting on a future / Thread.start is never a stall"},
+ "follow_to_table_mac_3w": {"jobs": 60, "wall_s": 1122.0, "jobs_per_h": 192.5, "stalls": 0, "why_mac": "the G2 model (data/twin/g2) is Mac-built (absolute meshdir); the hosts lack third_party"}
+}
