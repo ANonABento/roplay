@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence
@@ -292,32 +293,97 @@ def cause(r: Dict) -> str:
     return "; ".join(bits)[:240]
 
 
+CARRIED_T = 0.3  # s: a contact this early in a segment, the base still, was there before it started (sim2-infra2)
+_CONTACT = re.compile(r"\bt=(-?[0-9.]+) at .*? v=(-?[0-9.]+) w=([-+]?[0-9.]+)")
+
+
+def carried(c: str) -> bool:
+    """A contact string (Monitor.contact_with) that the segment inherited: at t < CARRIED_T, v and w ~0 -- the base
+    parked touching at the station before (that row counts it already) or was put there. Review 12-22: 18 of the
+    bank's contacts, every one the previous goto station's contact at the same spot."""
+    m = _CONTACT.search(c)
+    return bool(m) and float(m.group(1)) < CARRIED_T and abs(float(m.group(2))) < 0.02 and abs(float(m.group(3))) < 0.05
+
+
 def classify(r: Dict) -> str:
     """A first guess at the failure's kind (a person confirms): real_bug / impossible_scene / fake_vendor_artefact /
     unclassified. Rules (in order): a crash inside the bench's own code (fake_vendor, simbench_*) is the bench's; any
     other crash is ours; no path in the truth (shortest_m missing / infinite) or a room that failed to build is an
     impossible scene; a contact, a run-over, a phantom stop or a false hold is a real bug; a vendor-only failure
-    ("[fake]" messages, normal_navi's own refusal with no hold of ours) is the fake vendor's until shown on the robot."""
-    why = str(r.get("why", ""))
+    ("[fake]" messages, normal_navi's own refusal with no hold of ours) is the fake vendor's until shown on the robot.
+    sim2-infra2 (a review of 30 entries): contacts the segment inherited (`carried`: counted in the row before) are the
+    bench's and don't make a real bug; a follow that ran to its end without following (stopped, success 0) is a real
+    bug; a goto / doorway our own watch gave up on (blocked, no vendor message) while the truth has a path is a real bug."""
     if r.get("status") == "error":
-        tr = str(r.get("trace", ""))
-        if "no room" in why or "gen_error" in str(r.get("task")) or "procthor seed" in why:
-            return "impossible_scene"
-        last = tr.strip().splitlines()[-3:] if tr else []
-        if any(("fake_vendor.py" in ln or "simbench_" in ln or "nav_simbench.py" in ln) for ln in last):
-            return "fake_vendor_artefact"
-        return "real_bug"
+        return _classify_error(r)
+    return _classify_run(r)
+
+
+def _classify_error(r: Dict) -> str:
+    why, tr = str(r.get("why", "")), str(r.get("trace", ""))
+    if "no room" in why or "gen_error" in str(r.get("task")) or "procthor seed" in why:
+        return "impossible_scene"
+    last = tr.strip().splitlines()[-3:] if tr else []
+    if any(("fake_vendor.py" in ln or "simbench_" in ln or "nav_simbench.py" in ln) for ln in last):
+        return "fake_vendor_artefact"
+    return "real_bug"
+
+
+def _classify_run(r: Dict) -> str:
     from roplay.runtime.navigation.simcard import contacts_of, runovers_of
 
-    if (contacts_of(r) or 0) > 0 or (runovers_of(r) or 0) > 0 or (r.get("phantom_stops") or 0) > 0 \
-            or (r.get("false_hold") or 0) > 0:
+    why = str(r.get("why", ""))
+
+    cw = [str(c) for c in (r.get("contact_with") or [])]
+    only_carried = bool(cw) and all(carried(c) for c in cw) and not r.get("body_contacts")
+    if not only_carried and ((contacts_of(r) or 0) > 0 or (runovers_of(r) or 0) > 0):
+        return "real_bug"
+    if (r.get("phantom_stops") or 0) > 0 or (r.get("false_hold") or 0) > 0:
         return "real_bug"
     sm = r.get("shortest_m", 0.0)
     if r.get("task") in ("goto", "explore_go") and (sm is None or (isinstance(sm, float) and sm != sm)):
         return "impossible_scene"
     if "[fake]" in why or "No valid path" in why or "collision wait time exceeded" in why:
         return "fake_vendor_artefact"
+    if r.get("task") == "follow" and r.get("status") == "stopped" and r.get("success") == 0:
+        return "real_bug"
+    if r.get("status") == "blocked" and isinstance(sm, (int, float)) and sm == sm and sm > 0:
+        return "real_bug"
+    if only_carried and (r.get("success") != 0 or r.get("status") == "done"):
+        return "fake_vendor_artefact"  # (nothing failed but the inherited contact: the bench counted it twice)
     return "unclassified"
+
+
+def _bank_key(r: Dict, gen: str):
+    """(the row's job, its bank key under generator `gen`)."""
+    job = {k: r[k] for k in FAIL_KEYS if r.get(k) is not None}
+    if isinstance(job.get("world"), dict) and "knobs" in job["world"]:  # (sim2-world's row: the knobs make it)
+        job["world"] = {k: v for k, v in job["world"]["knobs"].items() if k not in ("seed", "kind")}
+    return job, hashlib.sha1(json.dumps([job, gen], sort_keys=True, default=str).encode()).hexdigest()[:16]
+
+
+def bank_reclassify(rows: Sequence[Dict], path: Path = BANK) -> Dict[str, int]:
+    """Re-run classify() on the bank's auto-classed entries whose rows are given (the run's output that banked them);
+    a person's verdict (kind_by "review") is kept. Rewrites the bank; returns {"matched", "changed"}."""
+    es = bank_read(path)
+    gens = {e.get("generator") for e in es}
+    by_key = {}
+    for r in rows:
+        if failed(r):
+            for g in gens:
+                by_key.setdefault(_bank_key(r, g)[1], r)
+    n = {"matched": 0, "changed": 0}
+    for e in es:
+        r = by_key.get(e["key"])
+        if r is None or e.get("kind_by") == "review":
+            continue
+        n["matched"] += 1
+        k = classify(r)
+        if k != e["kind"]:
+            e.update(kind=k, kind_by="auto2", kind_was=e["kind"])
+            n["changed"] += 1
+    path.write_text("".join(json.dumps(e, default=str) + "\n" for e in es))
+    return n
 
 
 def bank_add(rows: Sequence[Dict], path: Path = BANK, source: str = "") -> int:
@@ -331,10 +397,7 @@ def bank_add(rows: Sequence[Dict], path: Path = BANK, source: str = "") -> int:
         for r in rows:
             if not failed(r):
                 continue
-            job = {k: r[k] for k in FAIL_KEYS if r.get(k) is not None}
-            if isinstance(job.get("world"), dict) and "knobs" in job["world"]:  # (sim2-world's row: the knobs make it)
-                job["world"] = {k: v for k, v in job["world"]["knobs"].items() if k not in ("seed", "kind")}
-            key = hashlib.sha1(json.dumps([job, gen], sort_keys=True, default=str).encode()).hexdigest()[:16]
+            job, key = _bank_key(r, gen)
             if key in have:
                 continue
             have.add(key)
@@ -365,6 +428,6 @@ def bank_jobs(path: Path = BANK, kinds: Optional[Sequence[str]] = None) -> List[
     return out
 
 
-__all__ = ["BANK", "REPEAT_SEED", "SETS_DIR", "bank_add", "bank_jobs", "bank_read", "cause", "check_frozen",
-           "classify", "failed", "freeze", "generator_version", "knob_ranges", "load_set", "real_jobs", "set_clock",
+__all__ = ["BANK", "REPEAT_SEED", "SETS_DIR", "bank_add", "bank_jobs", "bank_read", "bank_reclassify", "carried", "cause",
+           "check_frozen", "classify", "failed", "freeze", "generator_version", "knob_ranges", "load_set", "real_jobs", "set_clock",
            "set_jobs", "usable", "with_repeats", "world_of"]

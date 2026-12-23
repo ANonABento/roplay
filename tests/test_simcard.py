@@ -103,3 +103,27 @@ def test_stalled_lockstep_rows_are_dropped():
     bad = _row(ok=0, clock={"clock": "lockstep", "stalls": 1})
     card = simcard.build([ok, bad])
     assert card["clock_invalid"] == 1 and card["buckets"]["all"]["success"] == 1.0
+
+
+def test_classify_carried_contact_and_review_rules(tmp_path):
+    """sim2-infra2 (bank review): a contact inherited from the station before (t~0, base still) is the bench's; a
+    follow that ran out without following and a goto our watch gave up on with a truth path are real bugs."""
+    carried = "furniture/wall [robot] t=0.0 at 2.43,4.47 fp(+0.40,-0.33) v=0.00 w=+0.00"
+    driving = "furniture/wall [robot] t=9.7 at 2.86,4.20 fp(+0.40,-0.33) v=0.21 w=+0.00"
+    assert J.carried(carried) and not J.carried(driving)
+    assert not J.carried("low box [robot] t=0.6 at 7.60,4.28 fp(+0.40,+0.33) v=0.00 w=-1.00")  # (a turn: ours)
+    done = dict(_row(ok=0, contacts=1, contact_with=[carried], station="shelf"), status="done", shortest_m=0.9)
+    assert J.classify(done) == "fake_vendor_artefact"
+    assert J.classify(dict(done, contact_with=[carried, driving], contacts_robot=2)) == "real_bug"
+    assert J.classify(dict(done, body_contacts=1)) == "real_bug"
+    assert J.classify(_row(task="follow", ok=0, status="stopped")) == "real_bug"
+    assert J.classify(_row(ok=0, why="something stayed in the way", shortest_m=3.1)) == "real_bug"
+    assert J.classify(_row(ok=0, why="something stayed in the way")) == "unclassified"  # (no truth path known)
+    p = tmp_path / "bank.jsonl"
+    J.bank_add([done], p)
+    e = J.bank_read(p)[0]
+    p.write_text(json.dumps(dict(e, kind="real_bug")) + "\n")  # (as the old rule banked it)
+    assert J.bank_reclassify([done], p) == {"matched": 1, "changed": 1}
+    assert J.bank_read(p)[0]["kind"] == "fake_vendor_artefact" and J.bank_read(p)[0]["kind_was"] == "real_bug"
+    p.write_text(json.dumps(dict(e, kind="real_bug", kind_by="review")) + "\n")
+    assert J.bank_reclassify([done], p)["changed"] == 0  # (a person's verdict stays)
