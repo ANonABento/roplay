@@ -249,15 +249,15 @@ class Drive:
         for j, c in want.items():
             v0 = (last[j] - pc[j]) * rate
             v = (c - last[j]) * rate
-            if abs(v - v0) <= dv:
+            e = raw_prev[j] - last[j]  # how far the command trailed the path last tick
+            if abs(e) <= 1e-9 and abs(v - v0) <= dv:  # on the path and the step fits: the path itself
                 out[j] = c
                 continue
             clipped = True
             vp = (c - raw_prev[j]) * rate  # the path's own velocity
-            e = raw_prev[j] - last[j]  # how far the command trails the path
             r = np.sign(e) * min(abs(e) * rate, np.sqrt(2.0 * ACC_CLIP_RAD_S2 * BRAKE_SHARE * abs(e)))
             v = min(v0 + dv, max(v0 - dv, vp + r))
-            out[j] = last[j] + v * dt
+            out[j] = c if abs(c - (last[j] + v * dt)) <= 1e-9 else last[j] + v * dt
         if clipped:
             self.acc_clipped = getattr(self, "acc_clipped", 0) + 1
         return out
