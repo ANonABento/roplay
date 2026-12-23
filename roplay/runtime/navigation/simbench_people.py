@@ -375,4 +375,74 @@ class RobotEyesFeed:
                 st["walker_seen"] += 1
 
 
-__all__ = ["BODIES", "Body", "People", "RobotEyesFeed", "body_for", "segments"]
+class EmuFeed:
+    """follow's person source with the person DETECTOR on (ROPLAY_FOLLOW_DETECTOR=1 / Knobs.person_eyes "emu"):
+    sim2-person's emulation (person_det_emul.emulate: measured recall by range, bursts of misses, re-id embeddings,
+    false people on person-like clutter) over EVERY person in the scene -- the walker and the standing people, so the
+    re-id gate has someone to tell apart -- plus the walker's LiDAR torso clump as PersonFeed gives it. In the
+    odometry frame (follow's). The third value (embeddings) switches TrackerSource's re-id gate on."""
+
+    HEAD_HALF_FOV = 1.2217 + 0.6  # rad off the base heading the head can see (PersonFeed's)
+    CUT_TOP_R = 2.5  # m: nearer than this the drive pitch's view cuts a standing person's top off (GUESS: people_seen doc)
+    CLUTTER_MIN_H, CLUTTER_MAX_W = 1.0, 0.5  # m: a solid this tall and this narrow is person-like clutter (a post, a rack)
+
+    def __init__(self, rig, seed: int = 0):
+        from roplay.runtime.navigation.person_det_emul import EmuState
+
+        self.rig = rig
+        self.walker = None
+        self.rng = np.random.default_rng(2000 + seed)
+        self.state = EmuState()
+        self.stats = {"frames": 0, "dets": 0, "walker_dets": 0, "other_dets": 0, "false_dets": 0}
+        self.clutter = [(s.x, s.y) for s in rig.sc.house.solids
+                        if s.kind not in ("person", "wall") and s.z1 >= self.CLUTTER_MIN_H
+                        and 2 * max(s.hx, s.hy) <= self.CLUTTER_MAX_W]
+
+    def _people(self) -> List[Tuple[int, Tuple[float, float]]]:
+        ppl = getattr(self.rig, "people", None)
+        out = []
+        if ppl is not None:
+            for k, g in enumerate(sorted(ppl.state)):
+                if self.walker is not None and g == self.walker.spec.name:
+                    out.append((0, self.walker.xy))
+                elif g != "walker":
+                    out.append((k + 1, ppl.centre(g)))
+        else:
+            out = [(k + 1, (p.x, p.y)) for k, p in enumerate(self.rig.sc.people)]
+            if self.walker is not None:
+                out.append((0, self.walker.xy))
+        return out
+
+    def detect(self, pose):
+        from roplay.runtime.navigation.fake_vendor import ODOM_ORIGIN
+        from roplay.runtime.navigation.person_det_emul import SimPerson, emulate
+        from roplay.runtime.navigation.places import wrap
+        from roplay.runtime.navigation.twin_hw import compose, inverse
+
+        if self.walker is None:
+            return [], [], []
+        x0, y0, th0 = self.rig.w.true
+        sims = []
+        for pid, xy in self._people():
+            r = math.dist(xy, (x0, y0))
+            b = wrap(math.atan2(xy[1] - y0, xy[0] - x0) - th0)
+            sims.append(SimPerson(pid, xy, r, 1.0 if abs(b) < self.HEAD_HALF_FOV else 0.0, r < self.CUT_TOP_R))
+        clutter = [c for c in self.clutter if abs(wrap(math.atan2(c[1] - y0, c[0] - x0) - th0)) < self.HEAD_HALF_FOV
+                   and math.dist(c, (x0, y0)) < 7.0]
+        dets = emulate(sims, self.rng, clutter, state=self.state)
+        st = self.stats
+        st["frames"] += 1
+        st["dets"] += len(dets)
+        st["walker_dets"] += sum(d.pid == 0 for d in dets)
+        st["other_dets"] += sum(d.pid > 0 for d in dets)
+        st["false_dets"] += sum(d.pid < 0 for d in dets)
+        inv = inverse(ODOM_ORIGIN)
+        people = [tuple(compose(inv, (d.xy[0], d.xy[1], 0.0))[:2]) for d in dets]
+        wx = self.walker.xy
+        q = compose(inv, (wx[0], wx[1], 0.0))
+        n = self.rng.normal(0.0, 0.03, 2)
+        clumps = [(q[0] + n[0], q[1] + n[1], 40)] if math.dist(wx, (x0, y0)) < 5.0 else []
+        return people, clumps, [d.emb for d in dets]
+
+
+__all__ = ["BODIES", "Body", "EmuFeed", "People", "RobotEyesFeed", "body_for", "segments"]

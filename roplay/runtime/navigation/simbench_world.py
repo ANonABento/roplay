@@ -91,7 +91,8 @@ class Knobs:
     # "old" (ROPLAY_BENCH_SENSORS=old): r^2 depth noise, range noise only. `lidar_scale`: the LiDAR model's rates x this
     # (a robustness sweep). `people` "walkers": articulated people (simbench_people); "boxes" (ROPLAY_BENCH_PEOPLE=boxes):
     # the old three boxes. `person_eyes` "truth": follow's person from the truth + measured miss rates (PersonFeed);
-    # "robot" (ROPLAY_BENCH_PERSON_EYES=robot): the robot's detect on the rendered sensors (simbench_people.RobotEyesFeed).
+    # "robot" (ROPLAY_BENCH_PERSON_EYES=robot): the robot's detect on the rendered sensors (simbench_people.RobotEyesFeed);
+    # "emu" (or "truth" with ROPLAY_FOLLOW_DETECTOR=1): the person detector + re-id emulated (simbench_people.EmuFeed).
     # `posture`: the body's carry posture for the self-occlusion and the whole-body contact truth (simbench_contact)
     sensors: str = __import__("os").environ.get("ROPLAY_BENCH_SENSORS", "measured")
     lidar_scale: float = 1.0
@@ -778,11 +779,13 @@ class Rig:
     def _person_feed(self, seed: int):
         """follow's person source: the truth + measured miss rates (PersonFeed), or -- Knobs.person_eyes "robot" -- the
         robot's detect on the rendered sensors (sim2-realism, simbench_people.RobotEyesFeed)."""
-        if self.knobs.person_eyes == "robot":
-            from roplay.runtime.navigation.simbench_people import RobotEyesFeed
+        from roplay.runtime.navigation import simbench_people as sp
 
-            return RobotEyesFeed(self, seed)
-        return PersonFeed(self, seed)
+        eyes = self.knobs.person_eyes
+        if eyes == "truth" and __import__("os").environ.get("ROPLAY_FOLLOW_DETECTOR", "") == "1":
+            eyes = "emu"  # (the person detector on: sim2-person's emulation of it, person_det_emul)
+        return sp.RobotEyesFeed(self, seed) if eyes == "robot" else sp.EmuFeed(self, seed) if eyes == "emu" else \
+            PersonFeed(self, seed)
 
     def _floor_source(self):
         from roplay.runtime.navigation.floor_watch import DRIVE_HEAD_PITCH, FLOOR_REACH, FLOOR_STRIDE
