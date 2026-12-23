@@ -1605,7 +1605,7 @@ SETTLED_RAD_S = 0.05  # every measured arm joint slower than this = the arm hold
 STOP_RETRIES = 3  # 12-17 (pp9): shadow feeds after the 10th until the stop word lands mid-swing
 STOP_SAY_RAD_S = 0.5  # twin: its operator says the word once the fastest arm joint passes this (the swing has begun)
 STOP_MOVING_RAD_S = 0.2  # 12-17 (pp9): the fastest arm joint over this at the stop word = it came mid-swing
-ENDS_STAGE = ("robot_refused", "out_of_reach", "table_clearance", "net_clearance")  # an abort that ends the stage
+from roplay.rally.safe_end import ENDS_STAGE  # an abort that ends the stage (pp-robotpath: the real names)
 
 
 def _verdict(mode: str, rec, rig) -> "dict | None":
@@ -1938,6 +1938,10 @@ def cmd_play(a) -> int:
     else:
         stdin().rally = rally  # a typed `stop` holds the arm
     term = _terminator(a, rig, rally)  # pp-robotpath: SIGTERM / SIGINT / an unattended stop word end the stage safely
+    from roplay.rally.safe_end import SKIP_ENV, StagePolicy
+
+    policy = StagePolicy(skip=os.environ.get(SKIP_ENV, "0") not in ("", "0"))  # pp-robotpath item 4 (default off)
+    cfg["skip_aborts"] = policy.skip
     plog = PointLog(rally, rig.arm, rally.tracker, d,
                     effort_fn=rig.arm.joint_efforts if rig.twin_mode else None)  # pp-speed: the twin's torques
     tick0, tick_ms = rally.on_tick, []
@@ -2036,7 +2040,7 @@ def cmd_play(a) -> int:
                     break
                 if term.requested:
                     break
-                if rec.outcome == "aborted" and rec.abort_reason in ENDS_STAGE:
+                if policy.ends(rec):
                     ended = f"{rec.abort_reason}: {rec.notes[:160]}"
                     break
                 if rec.outcome == "aborted" and rec.abort_reason in ("person_in_reach", "person_near"):
@@ -2077,7 +2081,8 @@ def cmd_play(a) -> int:
         if pool is not None:
             pool.close()
         loop_rt.release()
-    faults = [r for r in rows if r["outcome"] == "aborted" and r["abort"] in ENDS_STAGE]
+    faults = [r for r in rows if r["outcome"] == "aborted" and r["abort"] in ENDS_STAGE]  # (skipped ones too)
+    cfg["skipped_aborts"] = policy.skipped
     lines["no_faults"] = line(ended or len(faults), "0 (no refusal, trip or safety stop)", not faults and ended is None)
     lines.update(watch_age_lines(watch, sense, a.cap))
     swung = [r for r in rows if r["outcome"] not in ("aborted", "timeout") and "no swing" not in r["notes"]]

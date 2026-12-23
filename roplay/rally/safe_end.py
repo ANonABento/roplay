@@ -186,3 +186,42 @@ class StopPipe:
         except OSError as e:  # (no reader blocked in open(): nothing to wake)
             log.debug("[rally] stop pipe close: %s", e)
         self._thread.join(timeout=1.0)
+
+
+# --- which aborts end a play stage (pp-robotpath item 4) --------------------------------------------------------------
+# The play stages' list was ("robot_refused", "out_of_reach", "table_clearance", "net_clearance"), but the rally's
+# clearance stops are named "too_close_to_table" / "too_close_to_net" (safety_gate, rally_play._check_stop): the last
+# two never matched, so a clearance stop neither ended the stage nor counted as a fault. Both names are kept here.
+ENDS_STAGE = ("robot_refused", "out_of_reach", "too_close_to_table", "too_close_to_net", "table_clearance",
+              "net_clearance")
+CLEARANCE = ("too_close_to_table", "too_close_to_net", "table_clearance", "net_clearance")
+SKIP_ENV = "ROPLAY_PP_SKIP_ABORTS"  # 1: StagePolicy(skip=True) in the play stages (default off)
+
+
+class StagePolicy:
+    """Does this point's abort end the stage? Default: every ENDS_STAGE reason does. skip=True (ROPLAY_PP_SKIP_ABORTS=1)
+    skips the point instead, for two cases where the stop already did its job and the next point starts from a checked
+    route (Rally.route to ready, every leg cleared): (a) a clearance refusal on the way back to ready after a hit that
+    landed (rally mode: the arm holds after its return), (b) the stage's FIRST in-swing clearance stop (the measured
+    paddle closing on its limit: the smooth stop ran); a second one ends the stage. robot_refused / out_of_reach always
+    end it. Nothing is relaxed: the check that stopped the motion is the same, and a skipped abort still counts in
+    `skipped` (the summary's faults line lists it)."""
+
+    def __init__(self, skip: bool = False):
+        self.skip = bool(skip)
+        self.clearance_stops = 0
+        self.skipped: list = []
+
+    def ends(self, rec) -> bool:
+        if rec.outcome != "aborted" or rec.abort_reason not in ENDS_STAGE:
+            return False
+        if not self.skip or rec.abort_reason not in CLEARANCE:
+            return True
+        if int(getattr(rec, "rally_hits", 0) or 0) >= 1:  # (a) after a return: the way back to ready was refused
+            self.skipped.append(f"{rec.abort_reason} after {rec.rally_hits} hit(s)")
+            return False
+        self.clearance_stops += 1
+        if self.clearance_stops == 1:  # (b) the first in-swing clearance stop
+            self.skipped.append(f"{rec.abort_reason} (first clearance stop)")
+            return False
+        return True

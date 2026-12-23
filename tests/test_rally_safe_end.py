@@ -225,3 +225,27 @@ def test_stop_through_the_pipe_with_stdin_on_dev_null(tmp_path, monkeypatch):
     s.pipe.close()
     assert s.stop_t == 1.5 and term.requested
     assert Rally.reflex(0.0)  # the rally's stop word is waiting for its next check
+
+
+def _rec(reason, hits=0, outcome="aborted"):
+    from types import SimpleNamespace
+
+    return SimpleNamespace(outcome=outcome, abort_reason=reason, rally_hits=hits)
+
+
+def test_the_stage_list_names_the_rallys_real_clearance_stops():
+    """The play stages listed table_clearance / net_clearance; the rally's stops are too_close_to_table / _net."""
+    for reason in ("too_close_to_table", "too_close_to_net", "robot_refused", "out_of_reach"):
+        assert safe_end.StagePolicy().ends(_rec(reason))
+    for reason in ("voice_stop_word", "person_in_reach", "person_near"):
+        assert not safe_end.StagePolicy().ends(_rec(reason))
+    assert not safe_end.StagePolicy().ends(_rec("none", outcome="returned"))
+
+
+def test_skip_policy_skips_after_a_hit_and_the_first_clearance_stop_only():
+    p = safe_end.StagePolicy(skip=True)
+    assert not p.ends(_rec("too_close_to_table", hits=2))  # the way back after a return
+    assert not p.ends(_rec("too_close_to_net"))  # the stage's first in-swing clearance stop
+    assert p.ends(_rec("too_close_to_table"))  # the second
+    assert p.ends(_rec("robot_refused", hits=3)) and p.ends(_rec("out_of_reach"))  # never skipped
+    assert len(p.skipped) == 2
