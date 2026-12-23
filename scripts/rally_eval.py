@@ -860,7 +860,7 @@ def main_lowcap(a):
             "react_at_cap": round(sum(b["cap_react"] <= a["cap"] + 1e-9 for b in balls) / max(1, n), 3),
             "preset_at_cap": round(sum(b["cap_preset"] <= a["cap"] + 1e-9 for b in balls) / max(1, n), 3)}
         summary["arm_dyn"] = ArmDynLog.merge([s["arm_dyn"] for s in res if s.get("arm_dyn")])
-        summary["per_seed_min"] = min(summary["per_seed"].values())
+        summary["per_seed_min"] = min(summary["per_seed"].values(), default=None)
     if a.get("natural"):  # run 5: naturalness over every seed's strokes (roplay.rally.natural)
         import numpy as np
 
@@ -877,7 +877,7 @@ def main_lowcap(a):
                                                                "follow_rise", "chain_order", "blade_ldlj", "blade_peak_ms",
                                                                "c_elbow_flex", "c_upper_arm_elev", "c_tip_elev", "c_wrist_dev",
                                                                "c_torso_lean", "c_free_elbow_flex", "c_wrist_bend", "c_elbow_drop")}}
-        summary["per_seed_min"] = min(summary["per_seed"].values())
+        summary["per_seed_min"] = min(summary["per_seed"].values(), default=None)
         ws = [s["waist"] for s in res if s.get("waist")]
         if ws:
             summary["waist"] = {"gain_rad_per_m": ws[0]["gain_rad_per_m"], "range_deg_max": max(w["range_deg"] for w in ws),
