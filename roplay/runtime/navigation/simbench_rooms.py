@@ -133,13 +133,15 @@ class Scenario:
     #                                                    each room's cells for an import)
     procthor_index: Optional[int] = None
     notes: List[str] = field(default_factory=list)
+    world: Optional[object] = None  # sim2-world: a simbench_worlds.World (materials, floors, knobs) or None (plain)
 
     @property
     def name(self) -> str:
         return f"{self.source}:{self.procthor_index if self.source == 'procthor' else self.seed}"
 
     def summary(self) -> Dict:
-        return {"name": self.name, "seed": self.seed, "rooms": len(self.rooms_of), "solids": len(self.house.solids),
+        extra = {} if self.world is None else {"world": self.world.to_dict()}  # type: ignore[attr-defined]
+        return {**extra, "name": self.name, "seed": self.seed, "rooms": len(self.rooms_of), "solids": len(self.house.solids),
                 "doors": [round(d.width, 3) for d in self.doors], "low_boxes": len(self.low_boxes),
                 "tall_boxes": len(self.tall_boxes), "people": len(self.people),
                 "stations": {k: [round(v, 2) for v in s.rect] for k, s in self.stations.items()},
@@ -598,10 +600,20 @@ def _add_people(rng, house_fn, solids: List[Solid], stations, home, n: int, avoi
     return out
 
 
+def _clutter_people(rng, S, house_fn, stations, home, door_avoid, counts=None):
+    """_finish's clutter then people (the draws in the original order: n_low, n_tall, the clutter, n_people)."""
+    n_low = int(rng.integers(2, 5)) if counts is None else counts[0]
+    n_tall = int(rng.integers(0, 3)) if counts is None else counts[1]
+    low, tall = _add_clutter(rng, S, house_fn, stations, home, n_low, n_tall, door_avoid)
+    n_people = int(rng.integers(1, 3)) if counts is None else counts[2]
+    return low, tall, _add_people(rng, house_fn, S, stations, home, n_people, door_avoid)
+
+
 def _finish(source: str, seed: int, rooms: List[Tuple], room_rects: List[Tuple], S: List[Solid],
             stations: Dict[str, Station], doors: List[Door], rng, procthor_index=None, notes=None,
-            home: Optional[Pose] = None) -> Optional[Scenario]:
-    """Home, clutter, people; the truth landmarks; the checks (every stand spot reachable from home)."""
+            home: Optional[Pose] = None, counts: Optional[Tuple[int, int, int]] = None) -> Optional[Scenario]:
+    """Home, clutter, people; the truth landmarks; the checks (every stand spot reachable from home). `counts`: (low
+    boxes, tall boxes, people) instead of the drawn ones (sim2-world archetypes)."""
     S[:] = [s for s in S if s.kind != "keepout"]
     door_avoid = [(d.x, d.y, d.width / 2 + DOOR_KEEP) for d in doors]
 
@@ -636,10 +648,7 @@ def _finish(source: str, seed: int, rooms: List[Tuple], room_rects: List[Tuple],
     for st in stations.values():  # the stand pose must hold the footprint clear (it parks there)
         if house_fn().footprint_clearance(st.stand) < 0.02:
             return None
-    n_low = int(rng.integers(2, 5))
-    n_tall = int(rng.integers(0, 3))
-    low, tall = _add_clutter(rng, S, lambda: house_fn(home), stations, home, n_low, n_tall, door_avoid)
-    people = _add_people(rng, lambda: house_fn(home), S, stations, home, int(rng.integers(1, 3)), door_avoid)
+    low, tall, people = _clutter_people(rng, S, lambda: house_fn(home), stations, home, door_avoid, counts)
     bx1, by1 = max(r[1] for r in rooms), max(r[3] for r in rooms)
     # the tasks' walker, parked 1 m outside the house until a task uses it (not far: the model's extent sets the depth
     # render's near / far planes -- parked 1 km out, every depth pixel came back garbage)
@@ -958,7 +967,8 @@ def _code_hash() -> str:
     import hashlib
 
     h = hashlib.sha1()
-    for f in (Path(__file__), Path(__file__).with_name("house_twin.py"), Path(__file__).with_name("simbench_room1.py")):
+    for f in (Path(__file__), Path(__file__).with_name("house_twin.py"), Path(__file__).with_name("simbench_room1.py"),
+              *(Path(__file__).with_name(f"simbench_{k}.py") for k in ("worlds", "archetypes", "materials"))):
         h.update(f.read_bytes())
     return h.hexdigest()[:10]
 
@@ -987,7 +997,14 @@ def scenario(source: str, seed: int, data_dir: str | Path = "data/procthor10k",
     return sc
 
 
+WORLD_SOURCES = ("office", "cafe", "corridor", "lobby", "warehouse", "proc2", "procthor2")  # simbench_worlds.SOURCES
+
+
 def _scenario(source: str, seed: int, data_dir) -> Scenario:
+    if source in WORLD_SOURCES:  # sim2-world: an archetype / our rooms made imperfect (simbench_worlds)
+        from roplay.runtime.navigation.simbench_worlds import make
+
+        return make(source, seed, data_dir)
     if source == "room1real":  # robot 1's real room from map 4 (simbench_room1)
         from roplay.runtime.navigation.simbench_room1 import room1_real
 
