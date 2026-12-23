@@ -17,8 +17,8 @@ What it reports, per recording:
   phantom). **Later driven**: those the base's footprint (shrunk DRIVEN_SHRINK) later drove over, away from the
   tracked person (PERSON_R) -- an upper bound on phantoms: a person who stood there and left, a cable that swung, count
   too; their heights are printed (`certain_examples`).
-- **under the base**: occupied BASE_BAND columns inside the base's own (shrunk) footprint at the tick, per map: the map
-  contradicting the robot standing there -- a phantom, or a stale memory of something that moved, that would hold a
+- **under the base**: occupied BASE_BAND columns inside the base's own (shrunk) footprint at the tick (before the tick's
+  mark_driven clears them), per map: the map contradicting the robot standing there -- a phantom, or a stale memory of something that moved, that would hold a
   planner. `under_base_ticks_depth_added` = ticks where the depth made it worse than the LiDARs alone.
 - **ms**: the insert time per frame kind (p50 / p95), on whatever machine runs it.
 """
@@ -308,6 +308,9 @@ def replay(rec_dir: str, nav_dir: Optional[str], every: int = 1, limit: Optional
             rp.rows.append(rp.score(k, tk, pose, t))
             if k % 200 == 0:
                 log(f"  tick {k}/{len(rp.ticks)}: {rp.rows[-1]}")
+        if rp.how == "odom":  # (own_goto's rule: the base stands there; scored before, so "under" is what it found)
+            rp.m_all.mark_driven(t, pose)
+            rp.m_lid.mark_driven(t, pose)
     return rp.summary(rp.later_driven())
 
 

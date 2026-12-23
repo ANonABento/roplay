@@ -80,6 +80,7 @@ UNLEVELLED_A, UNLEVELLED_B = 0.04, 0.12  # m, m/m: a depth frame with too little
 #                                          must also clear the head model's possible error (floor_watch.FIT_MAX_OFF,
 #                                          tan(FIT_MAX_TILT))
 SELF_BOX = (0.40, 0.34)  # m half length / width round base_link: the robot itself (perception.lidar.SELF_BOX)
+DRIVEN_SHRINK = 0.05  # m off each side of the footprint for mark_driven (odometry / map pose error)
 LOW_SEEN_Z = 0.30  # m: a ray carving a column below this saw its low band (a 21 cm box would have stopped it)
 
 BASE_BAND = (0.05, 0.60)  # m over the floor: the chassis (perception.lidar.OBSTACLE_BAND)
@@ -280,13 +281,19 @@ class LocalMap3D:
         return flat, low
 
     def mark_driven(self, t: float, pose: Pose, footprint: Tuple[float, float, float] = (0.40, 0.39, 0.33)) -> None:
-        """The cells under the base's footprint (front, back, side of base_link) are floor seen now: it stands there."""
+        """The cells under the base's footprint (front, back, side of base_link; shrunk DRIVEN_SHRINK for the pose's
+        error) are floor seen now, and nothing is in their base band: the chassis stands there. (The LiDARs can't see
+        the ring round the base: what they saw there before -- a person's feet, a speck -- would otherwise stay for
+        DECAY_S under the robot; the 12-17 replay had 41 such ticks of 136 with the LiDARs alone.)"""
         self.recentre(pose[:2])
-        u, v = np.meshgrid(np.arange(-footprint[1], footprint[0], self.res / 2),
-                           np.arange(-footprint[2], footprint[2], self.res / 2), indexing="ij")
+        f, b, sd = (v - DRIVEN_SHRINK for v in footprint)
+        u, v = np.meshgrid(np.arange(-b, f, self.res / 2), np.arange(-sd, sd, self.res / 2), indexing="ij")
         w = to_world(np.c_[u.ravel(), v.ravel()], pose)
+        cols = self._flat2(w)
+        k1 = int(math.ceil(BASE_BAND[1] / self.res))
         with self.lock:
-            self.floor_t.reshape(-1)[self._flat2(w)] = t
+            self.floor_t.reshape(-1)[cols] = t
+            self.count.reshape(-1, self.nz)[cols, :k1] = 0
 
     # --- the masks ---------------------------------------------------------------------------------------------------
     def occupied(self, t: float, band: Tuple[float, float] = BODY_BAND) -> np.ndarray:

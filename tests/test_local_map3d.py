@@ -213,3 +213,15 @@ def test_glass_and_thin_legs_hit_now_and_then_stay():
         pts = np.vstack([behind, leg]) if k % 3 == 0 else behind
         m.add(0.1 * k, (0, 0, 0), pts, LIDAR_O)
     assert m.occupied(3.0, (0.30, 0.60))[tuple(m.cell(np.array([1.5, 0.0])))]  # (where the rays cross it)
+
+
+def test_standing_there_clears_the_base_band_not_the_top():
+    m = L.LocalMap3D()
+    stale = box_pts(2.1, 0.0, 0.05, 0.05, 0.0, 0.3)  # e.g. feet seen from 2 m back, then the base drove there
+    shelf = box_pts(2.1, 0.0, 0.05, 0.05, 1.3, 1.4)  # something high over the same spot stays
+    for k in range(2):
+        m.add(0.1 * k, (-2.0, 0.0, 0.0), np.vstack([stale, shelf]), LIDAR_O)
+    assert m.occupied(0.2, L.BASE_BAND).any()
+    m.mark_driven(0.3, (0.0, 0.0, 0.0))
+    assert not m.occupied(0.3, L.BASE_BAND).any()
+    assert m.occupied(0.3, L.ARM_BAND).any()
