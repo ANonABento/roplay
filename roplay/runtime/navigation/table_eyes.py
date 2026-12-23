@@ -180,7 +180,7 @@ def _lidar_top(lidar_xy: np.ndarray, lidar_z: np.ndarray, cells: np.ndarray, lo:
 
 def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Pose = (0.0, 0.0, 0.0),
                 camera_xy: Tuple[float, float] = (0.0, 0.0), uv: Optional[np.ndarray] = None,
-                lidar: Optional[np.ndarray] = None) -> List[Tuple[float, float]]:
+                lidar: Optional[np.ndarray] = None, kinds: Optional[list] = None) -> List[Tuple[float, float]]:
     """People's floor points (map frame) among floor-frame head points (`head_points`), nearest first. `tables` (map
     frame) are left out; `camera_xy`: the head camera over the floor (base frame) for the front-to-middle push.
 
@@ -230,7 +230,7 @@ def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Po
             continue
         if float(np.max(np.ptp(q[:, :2], axis=0))) > PERSON_MAX_WIDE:
             continue
-        out.append(_middle(q, cam))
+        out.append((*_middle(q, cam), "whole"))
     if short:
         # cut off by the view's top: the short clumps within a cell of each other as one (a far person shows only
         # their legs, each its own clump); a body from near the floor up to the view's edge, its height from the LiDAR
@@ -255,8 +255,11 @@ def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Po
             top = _lidar_top(lidar_xy, Lq[:, 2], grp == j, lo)
             if top is None or top > BODY_HIGH or top < PERSON_MIN_TOP or top - z0 < PERSON_MIN_TALL:
                 continue
-            out.append(_middle(q, cam))
-    return sorted(out, key=lambda p: math.dist(p, (x, y)))
+            out.append((*_middle(q, cam), "cut"))
+    out.sort(key=lambda p: math.dist(p[:2], (x, y)))
+    if kinds is not None:
+        kinds[:] = [p[2] for p in out]
+    return [(p[0], p[1]) for p in out]
 
 
 def _groups(labels: np.ndarray, n: int):

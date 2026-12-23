@@ -186,12 +186,18 @@ class PersonTracker:
         self.log: List[Tuple[float, str]] = []
         self.last_det: Optional[Tuple[float, float]] = None  # the detection folded in last (before the filter)
         self._anchor: Optional[Tuple[float, float]] = None  # where the track was last really seen (KEEP pieces' anchor)
+        self.reid = None  # person_reid.ReidGate when detections carry embeddings (ROPLAY_FOLLOW_DETECTOR=1); None: as before
 
-    def start(self, t: float, people: Sequence[Tuple[float, float]], near: Tuple[float, float]) -> bool:
-        """Enrol the person nearest `near` (the one who asked) among those seen. False: nobody seen."""
+    def start(self, t: float, people: Sequence[Tuple[float, float]], near: Tuple[float, float],
+              embs: Optional[Sequence] = None) -> bool:
+        """Enrol the person nearest `near` (the one who asked) among those seen. False: nobody seen. `embs`: each
+        person's appearance embedding or None (person_reid; only with `self.reid` set)."""
         if not people:
             return False
-        self.track = PersonTrack(t, min(people, key=lambda p: math.dist(p, near)))
+        k = min(range(len(people)), key=lambda i: math.dist(people[i], near))
+        self.track = PersonTrack(t, people[k])
+        if self.reid is not None:
+            self.reid.enrol(embs[k] if embs is not None and k < len(embs) else None)
         self.head_seen = t
         self._anchor = (self.track.x, self.track.y)
         return True
@@ -201,7 +207,7 @@ class PersonTracker:
         return min(TRACK_GATE, GATE0 + WALK_MAX * max(0.0, unseen))
 
     def update(self, t: float, pose: Pose, people: Sequence[Tuple[float, float]],
-               lidar: Sequence[Tuple[float, float, int]] = ()) -> TrackOut:
+               lidar: Sequence[Tuple[float, float, int]] = (), embs: Optional[Sequence] = None) -> TrackOut:
         tr = self.track
         if tr is None:
             return TrackOut(None, False, "none", 0.0, math.inf)
@@ -218,6 +224,8 @@ class PersonTracker:
         cand = [p for p in people if math.dist(p, (px, py)) <= g]
         det, src = None, "predicted"
         body = None
+        if cand and self.reid is not None and embs is not None:
+            cand = _reid_pick(self.reid, people, embs, (px, py), g, t - tr.last_seen)  # [ours] or [] (ReidGate.choose)
         if cand:
             det, src = min(cand, key=lambda p: math.dist(p, (px, py))), "head"
             if self.use_lidar and lidar:
@@ -251,6 +259,8 @@ class PersonTracker:
         seen = det is not None and tr.update(t, det)
         if seen:
             self._anchor = (tr.x, tr.y)
+            if self.reid is not None and embs is not None and src.startswith("head"):
+                self.reid.learn(_emb_of(people, embs, cand[0]) if cand else None)
         self.last_det = det if seen else None
         if seen and (src != "lidar" or lidar_person(body)):
             # confirmed as a person: by the head, or by the LiDAR alone when the clump's column is a standing
@@ -261,3 +271,17 @@ class PersonTracker:
         ex, ey = tr.predict(t) if not seen else (tr.x, tr.y)
         yaw = wrap(math.atan2(ey - pose[1], ex - pose[0]) - pose[2])
         return TrackOut((ex, ey), seen, src, max(-HEAD_YAW_MAX, min(HEAD_YAW_MAX, yaw)), t - tr.last_seen)
+
+
+def _reid_pick(reid, people, embs, pred, gate, unseen_s) -> list:
+    """The candidates in the gate reduced to the one re-id picks ([] if it says none of them is ours)."""
+    idx = [i for i, p in enumerate(people) if math.dist(p, pred) <= gate]
+    pick = reid.choose([(people[i], embs[i] if i < len(embs) else None) for i in idx], pred, gate, unseen_s)
+    return [] if pick is None else [people[idx[pick]]]
+
+
+def _emb_of(people, embs, p):
+    for i, q in enumerate(people):
+        if q is p or tuple(q) == tuple(p):
+            return embs[i] if i < len(embs) else None
+    return None
