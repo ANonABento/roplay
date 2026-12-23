@@ -10,6 +10,8 @@ from typing import Optional, Sequence, Tuple
 from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation import goto3
 from roplay.runtime.navigation.base_limits import ARRIVE_POS, ARRIVE_YAW, VENDOR_VX
+from roplay.runtime.navigation.navi_turn import NaviTurnWatch, navi_turn_on
+from roplay.runtime.navigation.navi_turn import finish as navi_turn_finish
 from roplay.runtime.navigation.places import Pose
 from roplay.runtime.navigation.real_nav_settings import (BRAKE_WAIT_S, LOC_LOST_S, NAVI_MIN_SPEED, NEW_TASK_S,
                                                          OVERSPEED_STOP, PAUSE_CONFIRM_S, POLL_S, POSE_HZ, SETTLE_S,
@@ -53,6 +55,8 @@ class GoToMixin:
         r = None
         try:
             r = self._navigate(tuple(goal), cancel)  # type: ignore[arg-type]
+            if navi_turn_on():  # nav-fix1: the vendor's end turn stopped -> ours, checked (navi_turn.py)
+                r = navi_turn_finish(self, tuple(goal), cancel, r)
             r.events = list(self.events) + r.events
             return r
         finally:
@@ -123,6 +127,7 @@ class GoToMixin:
                 res.status, res.why = "failed", "the vendor took no navigation task (nothing showed in the task state)"
                 return res
             seen_running = False
+            tw = NaviTurnWatch(self, goal) if navi_turn_on() else None  # nav-fix1 (ROPLAY_NAV_NAVI_TURN=1)
             while True:
                 woke = self._wait(cancel, POLL_S)
                 t_seen = time.perf_counter()
@@ -158,6 +163,8 @@ class GoToMixin:
                         return stop_now(f"lost localisation while driving: {why_lost}", "failed", t_seen, tid)
                 else:
                     lost_since = None
+                if tw is not None and seen_running and (why_t := tw.tick(self.clock())) is not None:
+                    return stop_now(why_t, "blocked", t_seen, tid)
                 if self.seen_sweep is not None and goto3.goto3_on() and (fp := self._follow_pose()) is not None:
                     # nav-goto3: the vendor's drive covers floor too (seen_sweep's driven cells): the drive that follows
                     # starts with no free start circle (the vendor stopped there seconds ago, not a placed base)

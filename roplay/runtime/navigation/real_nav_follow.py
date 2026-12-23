@@ -124,8 +124,8 @@ class FollowMixin:
         if trail is None:
             return None
         trail.add(seen)
-        aim = trail.aim(p, seen if seen is not None else self._person_xy)
-        return aim
+        self._aim_now = trail.aim(p, seen if seen is not None else self._person_xy)
+        return self._aim_now
 
     def _enrolled_at(self) -> float:
         """When the person was enrolled on the follow's clock (TrackerSource stamps the look that found them; a
@@ -449,6 +449,7 @@ class FollowMixin:
                 self._tick(t, p, (vx, vy, w), held=why_held, ahead=None if hit is None else hit.distance,
                            throttle=thr or None, squeeze=("plain" if sq.plain else "wants" if sq.want_plain else None), arc=arced or None,
                            backout=backout is not None or None, detour=detour is not None or None,
+                           aim=None if trail is None or self._aim_now is None else [round(v, 3) for v in self._aim_now],
                            state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
                            **self._person_row(p, cmd))
                 if self.person.head is not None:

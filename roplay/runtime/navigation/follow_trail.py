@@ -10,8 +10,7 @@ their own width) and it lines the base up with the door they went through.
 `aim(pose, person)`: the point to steer for -- None while the trail between the robot and the person is straight
 within STRAIGHT_TOL (then the straight line is the trail: the follow is exactly as before), else the pure-pursuit
 carrot LOOKAHEAD m on along the trail from the trail point nearest the base. The index only moves on (a trail that
-loops back is not taken backwards); the base more than OFF_TRAIL_M off the trail (stepped round something) looks
-for the nearest point again.
+loops back is not taken backwards), within SEARCH_AHEAD points of where it was.
 
 Also under the flag: follow uses the squeeze (smooth.Squeeze, ROPLAY_NAV_TIGHT's doorway code) through a narrow
 passage on the way: a person's trail goes through doors.
@@ -27,9 +26,9 @@ import numpy as np
 
 FLAG_ENV = "ROPLAY_FOLLOW_TRAIL"
 TRAIL_STEP = 0.10  # m between trail points
-LOOKAHEAD = 0.7  # m along the trail to the carrot (a 90 deg corner is cut by ~LOOKAHEAD / 3)
+LOOKAHEAD = 0.5  # m along the trail to the carrot (a 90 deg corner is cut by ~LOOKAHEAD / 3: 0.17 m; 0.7 put the
+#                  base's corner on a table's corner the person walked round 0.75 m off, bench pproom 9)
 STRAIGHT_TOL = 0.15  # m: the trail this close to the straight line base -> person is that line
-OFF_TRAIL_M = 0.6  # m: the base further than this off the trail: find the nearest point again
 SEARCH_AHEAD = 40  # points (4 m) searched past the index for the nearest
 MAX_POINTS = 2000  # (200 m of walking)
 
@@ -57,11 +56,9 @@ class PersonTrail:
         P = np.asarray(self.pts)
         lo, hi = self.i, min(len(P), self.i + SEARCH_AHEAD)
         d = np.hypot(P[lo:hi, 0] - xy[0], P[lo:hi, 1] - xy[1])
-        k = lo + int(np.argmin(d))
-        if float(d[k - lo]) > OFF_TRAIL_M:  # (off the trail: the nearest anywhere ahead of the index)
-            d2 = np.hypot(P[lo:, 0] - xy[0], P[lo:, 1] - xy[1])
-            k = lo + int(np.argmin(d2))
-        return k
+        # (off the trail -- stepped round something -- the nearest within the window still: a jump to a far part of
+        # the trail that passes near, round a table's end, would aim across the table)
+        return lo + int(np.argmin(d))
 
     def aim(self, pose: Tuple[float, float, float], person: Optional[Tuple[float, float]]) -> Optional[Tuple[float, float]]:
         """The point to steer for (module doc), or None: straight at the person."""

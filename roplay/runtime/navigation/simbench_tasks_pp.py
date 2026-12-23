@@ -216,9 +216,39 @@ def _route(sc, rng) -> Optional[Tuple[List[Tuple[float, float]], Tuple[float, fl
         walk = [pre, (dr.x, dr.y), post, mid, corner, (ex, ey)]
         if math.dist(post, corner) < math.dist(post, mid):  # (nav-fix1: the near end is theirs -- no walk past it to the
             walk.remove(mid)  # table's middle and back: a person goes straight round the corner)
+        walk = _round_corners(walk, house, (tx, ty, tyaw), off)
         if all(occ.at(*p) >= 0.3 for p in walk[:3] + walk[3:]):
             return walk, start, (ex, ey)
     return None
+
+
+WALK_CLEAR = 0.6  # m: a person's path keeps this from the table top (their body ~0.25 m + a step)
+
+
+def _round_corners(walk, house, table, off: float):
+    """nav-fix1: a leg of the walk that cuts across the table's corner (a person walked through it: pproom 9, 9 cm
+    from the top) goes round by the lane's corner nearest it (PP_L / 2 + WALK_CLEAR past the end, `off` beside)."""
+    from roplay.runtime.navigation.house_twin import _rect_dist
+
+    top = next(s for s in house.solids if s.name == TOP_NAME)
+    tx, ty, tyaw = table
+    ux, uy = math.cos(tyaw), math.sin(tyaw)
+    corners = [(tx + a * ux * (PP_L / 2 + WALK_CLEAR) - uy * b * off, ty + a * uy * (PP_L / 2 + WALK_CLEAR) + ux * b * off)
+               for a in (-1, 1) for b in (-1, 1)]
+    out = list(walk)
+    for _ in range(4):
+        for k in range(len(out) - 1):
+            a_, b_ = out[k], out[k + 1]
+            xs, ys = np.linspace(a_[0], b_[0], 40), np.linspace(a_[1], b_[1], 40)
+            if float(_rect_dist(xs, ys, top).min()) < WALK_CLEAR:
+                mid_ = ((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2)
+                c = min((q for q in corners if q not in out), key=lambda q: math.dist(q, mid_), default=None)
+                if c is not None:
+                    out.insert(k + 1, c)
+                break
+        else:
+            break
+    return out
 
 
 def t_follow_to_table(rig, rng, log) -> List[Dict]:
@@ -278,6 +308,8 @@ def _stage1(rig, rng, walk, start):
     row: Dict = {"task": "follow_to_table", "behave": behave, "notes": list(sc.notes), "follow_status": fr.status,
                  "follow_why": fr.why[:120], "walker_arrived": int(reached), "t_follow": round(w.clock() - t0, 1),
                  "follow_contacts": seg_f.contacts_robot, "follow_body_contacts": seg_f.body_contacts,
+                 "follow_contact_with": seg_f.contact_with[:4], "follow_body_parts": seg_f.body_parts[:4],
+                 "follow_min_clear": round(seg_f.min_clear, 3), "follow_min_person_gap": round(seg_f.min_person_gap, 3),
                  "end_gap": round(gap, 2), "robot_end": [round(v, 2) for v in w.true],
                  "walker_end": [round(v, 2) for v in wk.xy], "walker_k": wk.k, "door_w": round(sc.doors[0].width, 3),
                  "door_dist": round(math.dist(w.true[:2], (sc.doors[0].x, sc.doors[0].y)), 2),
@@ -519,6 +551,17 @@ def _place(seen, goal: Pose):
     spot = min(spots, key=lambda e: math.dist(spots[e][:2], goal[:2]))
     return Place(f"{TABLE_NAME} {spot}", goal, "table", [], dict(asdict(seen), spot=spot),
                  standoff=standoff_pose(goal, box_outline(seen)))
+
+
+def fake_start(sc, near: bool = False) -> Tuple[Pose, Tuple[float, float]]:
+    """scripts/nav_robot.py pp-spot --fake --pproom: the base beside the table near one end looking along it (a follow's
+    end), a person 0.8 m past the other end (`near`: past the robot's end -- it must go round the table)."""
+    tx, ty, tyaw = table_truth(sc.house)
+    ux, uy = math.cos(tyaw), math.sin(tyaw)
+    a, b = -(PP_L / 2 + 0.2), PP_W / 2 + 0.9
+    x, y = tx + ux * a - uy * b, ty + uy * a + ux * b
+    pa = -(PP_L / 2 + 0.8) if near else PP_L / 2 + 0.8
+    return (x, y, tyaw), (tx + ux * pa, ty + uy * pa)
 
 
 TASKS = {"follow_to_table": t_follow_to_table}

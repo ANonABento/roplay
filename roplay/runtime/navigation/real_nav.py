@@ -158,6 +158,7 @@ class RealNavDriver(GoToMixin, FollowMixin, DriveMixin, ReplanMixin, ArriveMixin
 
         self._self_mask = SelfMask()  # nav-follow2: the robot's own LiDAR returns, left out of the turn guard
         self._person_xy: Optional[Tuple[float, float]] = None  # the followed person (follow frame), for _turn_points
+        self._aim_now: Optional[Tuple[float, float]] = None  # nav-fix1: follow's point on the person's trail (follow_trail)
         # nav-gaze ($ROPLAY_NAV_GAZE=1, nav_gaze.attach): the floor's freshness caps the velocity loops' speed
         # (`speed_cap(vx)` -> vx at most); what the head scheduler reads: the job, its clock origin, the path
         self.speed_cap: Optional[Callable[[float], float]] = None
