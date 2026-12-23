@@ -50,6 +50,52 @@ class _LiveSenses:
         return _stamp(10.0), self.last[name][1]
 
 
+class _WallArm:
+    """The stand-in arm as RealG2 is to the stage: the simulated arm, and (once `wall()` is called) the robot's wall
+    clock -- now() is wall time and each servo tick waits for its 10 ms, as the real servo stream does -- so the sensor
+    processes' stamps (wall clock, their own processes) and the stage's clock agree. Before: the twin's clock (fast)."""
+
+    def __init__(self, arm):
+        object.__setattr__(self, "_arm", arm)
+        object.__setattr__(self, "_wall", None)
+
+    def __getattr__(self, k):
+        return getattr(self._arm, k)
+
+    def __setattr__(self, k, v):
+        setattr(self._arm, k, v)
+
+    def wall(self) -> None:
+        import time
+
+        object.__setattr__(self, "_wall", (self._arm.now(), time.monotonic()))
+        object.__setattr__(self, "_next", time.monotonic())
+
+    def now(self) -> float:
+        import time
+
+        if self._wall is None:
+            return self._arm.now()
+        return self._wall[0] + time.monotonic() - self._wall[1]
+
+    def _pace(self, dt: float) -> None:
+        import time
+
+        if self._wall is None:
+            return
+        nxt = max(self._next + dt, time.monotonic() - 0.05)  # (a slow Mac: catch up, never burst)
+        time.sleep(max(0.0, nxt - time.monotonic()))
+        object.__setattr__(self, "_next", nxt)
+
+    def servo(self, names, positions):
+        self._pace(1.0 / self._arm.profile.control.joint_servo_rate_hz)
+        return self._arm.servo(names, positions)
+
+    def wait(self, dt):
+        self._arm.wait(dt)
+        self._pace(dt)
+
+
 def _morning_thor(monkeypatch, tmp_path):
     import contextlib
 
@@ -66,10 +112,11 @@ def _morning_thor(monkeypatch, tmp_path):
     arm.receipt = lambda: {"ok": arm.health() == [], "violations": [], "top_speed_rad_s": 0.3, "speed_cap_rad_s": 0.315,
                            "ticks_near_watchdog": 0, "health_after": arm.health()}
     made = []
+    proxy = _WallArm(arm)
 
     def real_g2(gdk_robot, scene, **kw):
         made.append(kw)
-        return arm
+        return proxy
 
     class Robot:
         def get_joint_states(self):
@@ -136,6 +183,7 @@ def _morning_thor(monkeypatch, tmp_path):
             return ""
 
     monkeypatch.setattr(P, "_STDIN", Keys())
+    tw.wall_arm = proxy
     return tw, made
 
 
@@ -168,3 +216,109 @@ def test_the_morning_runs_through_the_robot_branch(tmp_path, monkeypatch):
     # nobody types the stop word here: the stage offers its STOP_RETRIES extra feeds for it (12-17 pp9), then ends
     assert len(sh["points"]) == 2 + P.STOP_RETRIES and not SL["stop: word mid-swing"]["ok"], sh["points"]
     assert SL["min_table_distance_m"]["ok"], SL
+    # 12-22 (pp-robotpath2): returns on the robot's process split -- the planner pool (3 processes), the tracker and
+    # the watch's three source processes (on stand-in readers: tests/rally_chaos_stubs.py) -- with a sensor fault at
+    # every other point: each gives exactly one smooth stop, the next point plays, nothing crashes, the arm tucks
+    _returns_with_chaos(tmp_path, monkeypatch, tw)
+
+
+CHAOS = {2: "kill", 4: "lidar_delay", 6: "freeze", 8: "late_heartbeat"}  # point (1-based) -> its fault, at READY
+
+
+def _watch_proc(rally):
+    from roplay.rally.sense_procs import WatchProc
+
+    w = rally.persons
+    for _ in range(4):
+        if isinstance(w, WatchProc):
+            return w
+        w = next((getattr(w, k) for k in ("watch", "inner", "persons", "w") if hasattr(w, k)), None)
+    raise AssertionError(f"no WatchProc behind {type(rally.persons).__name__}")
+
+
+def _returns_with_chaos(tmp_path, monkeypatch, tw):
+    import os
+    import signal
+
+    import numpy as np
+    import rally_chaos_stubs as CS
+
+    import roplay.rally.rally_play as rp
+    from roplay.rally.ball_physics import BallParams, fly
+    from roplay.rally.sim_launcher import aim
+
+    ctl = tmp_path / "chaos"
+    ctl.mkdir()
+    monkeypatch.setattr(P, "SENSE_PROCS", True)
+    monkeypatch.setattr(P, "WATCH_KEEP_S", None)  # the robot's keeps: the clocks agree now (_WallArm)
+    monkeypatch.setattr(P, "WATCH_SENSORS", ("rally_chaos_stubs:chaos_sensors", {"ctl": str(ctl)}))
+    monkeypatch.setattr(P, "STEREO_SOURCE", ("rally_chaos_stubs:tick_stereo", {}))
+    monkeypatch.setattr(P, "STEREO_TRACKER", ("rally_chaos_stubs:FlightTracker", {"ctl": str(ctl)}))
+    tw.wall_arm.wall()
+    real, rng, log, timers = rp.play_rally, np.random.default_rng(5), [], []
+
+    def later(secs, fn):
+        t = threading.Timer(secs, fn)
+        t.start()
+        timers.append(t)
+
+    def feed(rally):  # the person's gentle feed at the ready blade, once the robot holds READY
+        p, _ = rally.kin.fk(rally._q_rally_ready)
+        shot = aim(rally.table.to_table(p), rng, (4.0, 5.5), prm=BallParams())
+        ts, ps, *_ = fly(shot.start, shot.vel, shot.spin, 1.6, BallParams())
+        CS.write_flight(str(ctl), rally.robot.now() + 0.2, ts, ps)
+
+    def chaos(kind, wp):
+        kid = {k.name: k for k in wp.kids}
+        if kind == "kill":  # the head depth's process dies: restarted (sense_restart), a stop until its fresh frames
+            os.kill(kid["head_depth"].child.proc.pid, signal.SIGKILL)
+        elif kind == "lidar_delay":  # every front LiDAR sweep 0.4 s late for 1.5 s
+            (ctl / "delay_lidar_front").write_text("0.4")
+            later(1.5, (ctl / "delay_lidar_front").unlink)
+        elif kind == "freeze":  # head depth stuck on a frame 0.5 s old for 1 s
+            (ctl / "freeze_head_depth").write_text(str(wp.now() - 0.5))
+            later(1.0, (ctl / "freeze_head_depth").unlink)
+        else:  # the rear LiDAR's process hangs 1 s (its heartbeat late), then goes on
+            pid = kid["lidar_rear"].child.proc.pid
+            os.kill(pid, signal.SIGSTOP)
+            later(1.0, lambda: os.kill(pid, signal.SIGCONT))
+
+    def play(rally, lim, max_hits=20):
+        k = len(log) + 1
+        kind, wp, done = CHAOS.get(k), _watch_proc(rally), []
+        orig = rally._set
+
+        def hooked(phase):
+            orig(phase)
+            if phase == rp.RallyPhase.READY and not done:
+                done.append(phase)
+                chaos(kind, wp) if kind else feed(rally)
+
+        rally._set = hooked
+        try:
+            rec = real(rally, lim, max_hits)
+        finally:
+            del rally._set
+        log.append((k, kind, rec.outcome, rec.abort_reason, rec.notes[:120]))
+        return rec
+
+    monkeypatch.setattr(rp, "play_rally", play)
+    try:
+        P.main(["returns", "--cap", "1.0", "--plan-budget", "0.09", "--acc", "22", "--plan-procs", "3", "--points", "9",
+                "--session", "latest", "--yes"])
+    finally:
+        for t in timers:
+            t.join(3.0)
+    s = _summary(tmp_path, "returns")
+    assert len(log) == 9 and len(s["points"]) == 9, log
+    for k, kind, outcome, abort, notes in log:
+        if kind:  # exactly one stop for the fault, and a smooth one (the rally's own: _check_stop -> smooth_stop)
+            assert outcome == "aborted" and abort == "person_in_reach", (k, kind, outcome, abort, notes)
+        else:  # the next point plays
+            assert outcome != "aborted", (k, outcome, abort, notes)
+    assert s["ended"] is None and s["config"]["plan_procs"] == 3, s["ended"]
+    assert s["config"]["end_tuck"]["result"] == "tucked", s["config"]["end_tuck"]
+    assert s["lines"]["no_faults"]["ok"] and tw.robot.health() == [], s["lines"]["no_faults"]
+    r = s["sense_restarts"]["watch"]
+    assert r["head_depth"]["restarts"] == 1 and r["lidar_front"]["restarts"] == r["lidar_rear"]["restarts"] == 0, r
+    assert s["sense_restarts"]["tracker"]["restarts"] == 0
