@@ -63,6 +63,8 @@ SIGMA = (0.10, 0.35)  # m/s, rad/s: the rollouts' noise
 LAMBDA = 0.05  # softmin temperature (m of cost-to-go)
 MARGIN = 0.02  # m: the footprint keeps this from anything (the LiDAR's 2 cm sigma), on top of half a cell (the obstacle
 #                cell's centre is up to res / 2 further than its near face): 4.5 cm in all -- GUESS
+CREEP = 0.0  # m a rollout may come nearer than the base is now, inside MARGIN (sim2-ownnav: 0.01 -- each tick allowed
+#              1 cm more, and the base crept into a wall at its front-left corner, the LiDARs' blind corner, in 8 runs)
 SOFT_CLEAR = 0.25  # m: closer than this costs (W_CLEAR per m^2 per step)
 W_CLEAR = 0.5  # (small: the field's soft cost already keeps to the middle; a big one kept it out of doors)
 W_HEAD = 0.25  # m of cost per rad between the end heading and the field's way on there -- GUESS
@@ -230,7 +232,7 @@ class Controller:
         ch = f.at(aw, f.clear_high, 0.0).min(-1) if np.isfinite(f.clear_high).any() else np.full_like(cl, np.inf)
         clear = np.minimum(cl, ch) - f.grid.res * 0.5  # (the nearest obstacle cell's centre is up to half a cell nearer)
         here = self.clear_here(f, pose)
-        hit = (clear < min(MARGIN, here - 0.01)).any(1)  # (starting closer than MARGIN: no nearer still, way out ok)
+        hit = (clear < min(MARGIN, here - CREEP)).any(1)  # (starting closer than MARGIN: no nearer still, way out ok)
         D_end = f.at(np.stack([xs[:, -1], ys[:, -1]], -1), f.D, np.inf)
         cost = np.where(np.isfinite(D_end), D_end, 1e3)
         way = _field_dir(f, xs[:, -1], ys[:, -1])

@@ -10,7 +10,7 @@ beside a table, the turn was zeroed and the MPPI waited on it.
 Here one check replaces those three for our planner only (the loop asks `step.own_checks`; every other path unchanged):
 - `swept_hit`: the footprint (+ SWEEP_MARGIN; the arms' width above the chassis) swept along the commanded (v, w) for
   the time it takes to stop from it (the command latency, the braking, CONFIRM sweeps), against the raw LiDAR points of
-  the watch's band and the floor watch's low points (guard.turn_points). MIN_POINTS inside at any step = a hit; points
+  the watch's band and the floor watch's low points (`points`). MIN_HITS inside at any step = a hit; points
   already inside the padded footprint at the start don't count (as watch.travel_to_contact);
 - `limit`: the command kept if its sweep is clear, else the first clear of: half the speed, the turn alone, the drive
   alone, standing still;
@@ -28,11 +28,13 @@ from typing import Optional, Tuple
 
 import numpy as np
 
-from roplay.runtime.navigation.watch import CMD_LATENCY, CONFIRM, DECEL, FOOTPRINT, MIN_POINTS, STOP_MARGIN
+from roplay.runtime.navigation.watch import CMD_LATENCY, CONFIRM, DECEL, FOOTPRINT, STOP_MARGIN
 
 log = logging.getLogger("roplay.nav")
 
-SWEEP_MARGIN = 0.02  # m round the footprint (the LiDAR's 2 cm sigma; the planner keeps 4.5 cm: this fires inside it)
+SWEEP_MARGIN = 0.03  # m round the footprint (the LiDAR's 2 cm sigma + 1 cm; the planner keeps 4.5 cm: this fires inside it)
+MIN_HITS = 4  # points inside the swept footprint that hold (the watch's MIN_POINTS 8 let a corner meet a thin edge -- a
+#               table leg, a glass panel's frame -- that gives the LiDAR fewer points: bench corner contacts at crawl)
 ARM_SIDE = 0.344  # m: the carry pose's elbows (own_planner.ARM_SIDE): the swept width (the band is the whole body's)
 ALPHA = 2.0  # rad/s^2: the turn's braking (own_planner.ALPHA, GUESS)
 SWEEP_PERIOD = 0.1  # s per LiDAR sweep (the watch's CONFIRM sweeps)
@@ -87,10 +89,10 @@ def points(guard, self_mask=None) -> np.ndarray:
 
 def swept_hit(pts: np.ndarray, v: float, w: float, margin: float = SWEEP_MARGIN,
               hits: Optional[list] = None) -> Optional[float]:
-    """m (or rad, a turn on the spot) along the command (v, w) at which MIN_POINTS of `pts` (base frame xy) are inside
+    """m (or rad, a turn on the spot) along the command (v, w) at which MIN_HITS of `pts` (base frame xy) are inside
     the padded footprint; None: the sweep to a standstill is clear. `hits`: a list the points inside are put in."""
     p = np.asarray(pts, float).reshape(-1, 2)
-    if len(p) < MIN_POINTS or (abs(v) < 1e-4 and abs(w) < 1e-4):
+    if len(p) < MIN_HITS or (abs(v) < 1e-4 and abs(w) < 1e-4):
         return None
     f, b, sd = FOOTPRINT[0] + margin, FOOTPRINT[1] + margin, max(FOOTPRINT[2], ARM_SIDE) + margin
     start_in = (p[:, 0] < f) & (p[:, 0] > -b) & (np.abs(p[:, 1]) < sd)
@@ -100,7 +102,7 @@ def swept_hit(pts: np.ndarray, v: float, w: float, margin: float = SWEEP_MARGIN,
     dist = abs(v) * T * 0.5 + abs(v) * (CMD_LATENCY + CONFIRM * SWEEP_PERIOD) * 0.5  # (braking: half the cruise)
     ang = abs(w) * T * 0.5 + abs(w) * (CMD_LATENCY + CONFIRM * SWEEP_PERIOD) * 0.5
     p = p[np.hypot(p[:, 0], p[:, 1]) < reach + dist + STOP_MARGIN]
-    if len(p) < MIN_POINTS:
+    if len(p) < MIN_HITS:
         return None
     n = max(1, int(math.ceil(max(dist / STEP_M, ang / STEP_RAD))))
     for k in range(1, n + 1):
@@ -117,7 +119,7 @@ def swept_hit(pts: np.ndarray, v: float, w: float, margin: float = SWEEP_MARGIN,
         qx = c * (p[:, 0] - x) + sn * (p[:, 1] - y)
         qy = -sn * (p[:, 0] - x) + c * (p[:, 1] - y)
         inside = (qx < f) & (qx > -b) & (np.abs(qy) < sd)
-        if int(np.sum(inside)) >= MIN_POINTS:
+        if int(np.sum(inside)) >= MIN_HITS:
             if hits is not None:
                 hits.append(p[inside])
             return abs(d) if abs(v) > 1e-6 else abs(th)

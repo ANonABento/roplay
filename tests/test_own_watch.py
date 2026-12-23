@@ -47,7 +47,7 @@ def test_limit_falls_back_to_the_turn_or_standing():
     assert why is not None and v < 0.3
     hits: list = []
     OW.limit(ahead, 0.3, 0.0, hits)
-    assert hits and len(hits[0]) >= 8
+    assert hits and len(hits[0]) >= OW.MIN_HITS
 
 
 def test_hooks_band_follows_the_commanded_speed():

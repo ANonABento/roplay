@@ -63,6 +63,7 @@ PRE_BACK = 0.50  # m: the run-in's start behind the lead-in (along the place's h
 PRE_TOL = 0.15  # m: the run-in's start counts as reached this near ...
 PRE_YAW = 0.35  # rad: ... and facing within this
 PRE_MIN = 0.80  # m: a leg starting nearer the lead-in than this has no run-in stage
+REV_W = 0.3  # rad/s: a reverse turning faster leaves the trail's swath
 GLANCE_EVERY_S = 1.0  # s between the gaze's glances asked for a refused turn (each glance takes the head off the strip
 #                       ahead: the forward speed is capped while it looks away)
 TURN_REFUSED_S = 2.0  # s at the lead-in with its heading's turn refused -> the leg is done there (the approach turns)
@@ -87,6 +88,12 @@ class OwnStep:
         if pre is not None:
             self.goal, self.stage = pre, "pre"
         self.refused_t = -math.inf
+        tr = getattr(d, "own_trail", None)  # (kept on the driver across legs: the way in is the way back out)
+        if tr is None:
+            from roplay.runtime.navigation.backing import Trail
+
+            tr = d.own_trail = Trail()
+        self.trail = tr
         m = getattr(d, "own_map3d", None)  # (kept on the driver across legs: what the way in saw, the way out knows)
         if m is None:
             from roplay.runtime.navigation.own_selfmask import SelfMask
@@ -122,6 +129,7 @@ class OwnStep:
         self.route_goal: Optional[tuple] = None
         self.t_est: Optional[float] = None
         self.best_D, self.t_best = math.inf, 0.0
+        self._prog_field = None
         self.swept_n = 0
         self.refused_n = 0
         self.check_ms: List[float] = []
@@ -256,12 +264,32 @@ class OwnStep:
             return DriveCmd(0.0, 0.0, "late", done=True, status="failed",
                             why=f"not there after {t:.0f} s (allowed {allow:.0f} s)", left=dg)
         here = dg if self.route_goal is not None else float(f.at(np.array(pose[:2]), f.D, np.inf))
+        if f is not self._prog_field:  # (a new field: the way may be longer now -- round a thing just seen -- and
+            #                              progress counts on it, from its own cost-to-go here)
+            self._prog_field = f
+            if here > self.best_D + PROGRESS_M:
+                self.best_D = here
         if here < self.best_D - PROGRESS_M:
             self.best_D, self.t_best = here, t
         elif t - self.t_best > PROGRESS_S:
             return DriveCmd(0.0, 0.0, "no progress", done=True, status="failed",
                             why=f"no progress for {PROGRESS_S:.0f} s ({dg:.2f} m from the goal)", left=dg)
         return None
+
+    def _cmd_ok(self, v: float, w: float) -> bool:
+        """A reverse only along the trail (backing.py's rule: the rear LiDAR misses a 10 cm box inside ~0.9 m behind;
+        the bench's low-box contacts at the rear corners came from the planner's reverses), nearly straight; a turn as
+        the seen-floor rule allows (_turn_ok)."""
+        if v < -0.005:
+            from roplay.runtime.navigation.backing import REV_MAX
+
+            if abs(w) > REV_W or v < -REV_MAX:
+                return False
+            p = self.d.poses.pose()
+            need = abs(v) * OW.stop_time(v, 0.0) + 0.02
+            if p is None or self.trail.room(self.d.clock(), p) < need:
+                return False
+        return self._turn_ok(v, w)
 
     def _turn_ok(self, v: float, w: float) -> bool:
         """The driver's seen-floor turn rule (seen_sweep, nav-lowbox) asked before the planner commits to a command:
@@ -335,21 +363,27 @@ class OwnStep:
         finally:
             self.step_ms.append((time.perf_counter() - t0) * 1e3)
 
-    def _tick(self, t: float, pose: Pose, watch):
-        from roplay.runtime.navigation.replan import DriveCmd
-
+    def _sense_and_plan(self, t: float, pose: Pose, watch) -> Optional[P.Field]:
+        """The tick's map and field: the sensors into the 3-D map, the driven cells and the trail, what held our watch
+        marked, the field every REPLAN_S (at once after a hold, or when the run-in stage ends)."""
         self._feed(t, pose)
         self.map3d.mark_driven(self.d.clock(), pose)
+        if self.d.v_now > 1e-3:  # (only floor driven forward is evidence: backing.py)
+            self.trail.add(self.d.clock(), pose)
         if watch.stop and self._mark_held(t, pose, watch):
             self.t_plan = -math.inf  # (re-plan round what held it now)
         if self.field is None or t - self.t_plan >= REPLAN_S:
             self.field, self.t_plan = self._plan(t, pose), t
-        f = self.field
-        if self.stage == "pre" and self._pre_done(f, pose):
+        if self.stage == "pre" and self._pre_done(self.field, pose):
             self.goal, self.stage = self.final, "goal"
             self.route, self.route_goal, self.ctl.nominal = None, None, None
             self.field, self.t_plan = self._plan(t, pose), t
-            f = self.field
+        return self.field
+
+    def _tick(self, t: float, pose: Pose, watch):
+        from roplay.runtime.navigation.replan import DriveCmd
+
+        f = self._sense_and_plan(t, pose, watch)
         dg = math.dist(pose[:2], self.goal[:2])
         here = None if f is None else f.at(np.array(pose[:2]), f.D, np.inf)
         if f is None or not np.isfinite(here):
@@ -361,7 +395,7 @@ class OwnStep:
         # asked, the turn too: the MPPI wanting on forever would deadlock against the watch)
         v_cap = 0.0 if watch.stop else self.d.lim.vx
         v, w, why = self.ctl.step(f, pose, self.d.v_now, self.w_cmd, v_cap, self.goal[2] if real_goal else None,
-                                  veto=self._turn_ok)
+                                  veto=self._cmd_ok)
         if self.ctl.refused is not None and t - self.refused_t >= GLANCE_EVERY_S:
             self.refused_t = t
             self._glance(*self.ctl.refused)
@@ -571,8 +605,8 @@ def go_to(d: "RealNavDriver", goal: Pose, cancel: threading.Event, place=None) -
     r = own_leg(d, lead, cancel, pre=lead_in(goal, LEAD_BACK + PRE_BACK))
     events += r.events
     q = d.poses.pose()
-    if r.status == "blocked" and q is not None and math.dist(q[:2], goal[:2]) <= NEAR_DONE \
-            and not cancel.is_set() and not d._gate_closed():
+    if (r.status == "blocked" or (r.status == "failed" and not r.fatal)) and q is not None \
+            and math.dist(q[:2], goal[:2]) <= NEAR_DONE and not cancel.is_set() and not d._gate_closed():
         d._note(f"own: held {math.dist(q[:2], goal[:2]):.2f} m from the place: the final approach from here")
         events.append(d.events[-1])
         r = NavResult("done", "near enough for the final approach", q, events=[])
