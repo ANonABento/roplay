@@ -3,6 +3,54 @@
 Branch `pp-robotpath` (from g2-runtime cff5004f). Twin, recorded data and tests only: the robot was not used. Evidence is
 in `results/pp_1222/pp-robotpath/`.
 
+## Report
+
+**Default changes:**
+1. **Safe ends (item 3).**
+   - An error mid-point brakes smoothly instead of holding the last swing command.
+   - SIGTERM / SIGINT act as the stop word and end the stage; a second signal leaves at once.
+   - Every unclean end (an error, a signal, an ENDS_STAGE abort) goes back to the tuck through `route_home`, but only
+     with no trip, after a hold, and once the watch is clear. Otherwise the arm holds and the summary says why.
+   - The stop word now works in the glide to ready.
+   - `echo stop > $ROPLAY_DATA/ping_pong/stop.fifo` stops the arm with stdin on /dev/null.
+2. **`--plan-budget` 0.05 -> 0.09 s (item 1).** On the twin with a Thor-like plan time (65-80 ms):
+   - at 0.05, 1053 of 1055 jobs are late and returns are 0 %;
+   - at 0.09, nothing is dropped and returns are 39.1 ± 2.6 %.
+
+   Honest caveat: against an instant planner, applying plans 40 ms later costs 10.4 ± 4.1 points. A faster first plan
+   is worth more than any budget setting.
+3. **cmdtime + a 30 rad/s² command acceleration clip, on in the play stages (item 2).** In-point commanded acceleration
+   max 216 -> 30, p99.9 140 -> 27, p99 22 -> 17. Returns -0.2 ± 3.0 (10 paired seeds). `rally_play`'s module values
+   stay off, so the scorecard is unchanged.
+4. **ENDS_STAGE named clearance stops that never occur (item 4).** The rally's stops are `too_close_to_*`, so a
+   clearance stop never ended a stage or counted as a fault. Fixed (stricter). Skipping one point is behind
+   `ROPLAY_PP_SKIP_ABORTS=1`; no check is weakened.
+
+**Evidence:**
+- **Real serves through the live process path (item 6).**
+  - 27 truth flights: all detected; 25 reach the plan gate.
+  - Time left at plan-ready: p10 60 ms, p50 0.23 s at 0.09 s (7 of 25 flights under the 0.12 s shortest stroke);
+    p10 105 ms at 0.05 s.
+  - Predicted contact error: p50 7-14 cm, p90 25-33 cm. 20-35 % of predictions made more than 0.1 s out never reach
+    the paddle plane.
+  - Only 1 of 27 strokes planned. The twin stands elsewhere than the 12-15 robot, so this run is timing and
+    prediction evidence, not returns.
+- **Self-mask (item 7).** Joints 20-30 ms off the depth frame give false person stops on the swinging paddle: 2-11 %
+  of frames at 1.5-2.0 rad/s. `ROPLAY_WATCH_MOTION_PAD=0.035` removes them all. It stays off until the real skew is
+  measured.
+
+**Not done:** item 5, the fake-Thor chaos test with real children (plan below). Also found: a dead WatchProc child is
+never restarted, so the stage ends after 30 s instead of recovering.
+
+**Robot checks:**
+- R3 shadow `plan_jobs.by_kind` p90 at 0.09;
+- the watch's joint-to-frame skew;
+- the stop pipe;
+- one SIGTERM in shadow, to watch the tuck;
+- route glide corners: 50-190 rad/s² spikes, outside this change.
+
+# Details
+
 ## What changed
 
 | Item | Files | Flag / default |
