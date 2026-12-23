@@ -1,0 +1,14 @@
+{
+ "machine": "Spark GB10 (Blackwell, 48 SMs), TensorRT 10.16 fp16, torch 2.14 for the pre/post; measured 12-22",
+ "detect_ms_640x400_incl_gpu_pre_post": {
+  "rfdetr_nano_384sq": {"p50": 1.43, "p95": 1.81},
+  "rfdetr_nano_256x384": {"p50": 1.34, "p95": 1.87},
+  "rfdetr_small_512sq": {"p50": 2.16, "p95": 3.45},
+  "rfdetr_small_320x512": {"p50": 1.58, "p95": 1.96},
+  "rfdetr_medium_576sq": {"p50": 2.74, "p95": 3.37}
+ },
+ "osnet_fp16_engine_ms": {"x0_25_batch1": 0.83, "x0_25_batch2": 0.84, "x1_0_batch1": 0.54, "x1_0_batch2": 0.66},
+ "torch_predict_ms_p50_no_trt": {"nano": 7.8, "small": 10.3, "medium": 10.2, "large": 15.1},
+ "thor_estimate": "GUESS: x2.5-4 the GB10 (20 vs 48 SMs, lower GPU clock, same 273 GB/s): RF-DETR-S 512 ~5-9 ms + OSNet ~2-3 ms per frame with the GPU to itself; the Edge-LLM sharing the GPU can time-slice that up (unmeasured). Budget: 10 Hz follow, DetectorGuard falls back to the depth rule at 5 calls > 60 ms",
+ "note": "TensorRT 11 (tensorrt-cu13 11.x) has no FP16 builder flag (strongly typed only): an earlier pass timed fp32 by mistake; these are 10.16 fp16"
+}

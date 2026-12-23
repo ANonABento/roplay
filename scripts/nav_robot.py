@@ -277,6 +277,24 @@ class Rig:
                                                       head_camera=lambda: cam))
         return self._frames
 
+    def head_color(self):
+        """A reader of the head colour image (RGB, or None), for follow's person detector (ROPLAY_FOLLOW_DETECTOR=1
+        only: the watches read no colour). Its own colour-only Camera, as head_frames has its depth-only one."""
+        if self.fake:
+            return None
+        from roplay.runtime.g2.head_feed import decode_color
+
+        g = self.g
+        cam = g.Camera([g.CameraType.kHeadColor])
+
+        def read():
+            try:
+                im = cam.get_latest_image(g.CameraType.kHeadColor, 50)
+            except RuntimeError:  # nothing received yet (head_feed.HeadFeed._get)
+                return None
+            return decode_color(im)
+        return read
+
     def _attach_floor(self, d: real_nav.RealNavDriver) -> None:
         """nav4: the head depth floor watch on the driver's LiDAR guard (robot: the head feed; off with ROPLAY_NAV_FLOOR=0)."""
         from roplay.runtime.navigation import floor_watch
@@ -835,7 +853,11 @@ def _person(rig: Rig, d: real_nav.RealNavDriver):
             return [(start[0] + a * math.cos(start[2]), start[1] + a * math.sin(start[2]))], []
         return real_nav.TrackerSource(detect)
     frames = _fresh(rig.head_frames())  # (each frame once: the tracker has no age check, 12-17)
-    return real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, rig.profile(), d.guard.watch.base_z))
+    from roplay.perception.person_det import flag_on
+
+    color = rig.head_color() if flag_on() else None  # the person detector's colour (flag only)
+    return real_nav.TrackerSource(real_nav.head_lidar_detect(frames, d.guard.scans, rig.profile(), d.guard.watch.base_z,
+                                                             color))
 
 
 def st_track(rig: Rig, L: Lines, out: Dict) -> None:

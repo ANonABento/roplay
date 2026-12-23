@@ -14,7 +14,7 @@ it has more than one task, so a task with few runs can't hide in an average.
 
 **Metrics** (per bucket; `None` where no row carries it):
 - `success` (rate over rows with a success), `contacts` (whole-body contacts the robot caused: contacts_robot, plus
-  contacts_body when sim2-realism's per-part contacts are on the row), `runovers` (boxes >= 5 cm run over:
+  body_contacts: sim2-realism's whole-body truth, simbench_contact), `runovers` (boxes >= 5 cm run over:
   runovers_5cm when the row has it, else box_runovers), `phantom_per_50m` (stops with nothing in the stop band, per
   50 m driven), `wiggles_per_m` (mean), `following` (follow's share of time in `following`, mean), `false_hold`
   (sum), `min_clear` (min), `path_m` (sum), `n`, `errors`.
@@ -52,9 +52,11 @@ HARD = ("contacts", "runovers")
 
 # --- row values ---------------------------------------------------------------------------------------------------------
 def contacts_of(r: Dict) -> Optional[int]:
-    if r.get("contacts_robot") is None and r.get("contacts_body") is None:
+    """Whole-body contacts the robot caused: the chassis' (contacts_robot) + the body above it (sim2-realism's
+    body_contacts, simbench_contact)."""
+    if r.get("contacts_robot") is None and r.get("body_contacts") is None:
         return None
-    return int(r.get("contacts_robot") or 0) + int(r.get("contacts_body") or 0)
+    return int(r.get("contacts_robot") or 0) + int(r.get("body_contacts") or 0)
 
 
 def runovers_of(r: Dict) -> Optional[int]:

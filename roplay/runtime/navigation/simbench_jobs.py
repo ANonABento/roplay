@@ -35,6 +35,7 @@ GEN_FILES = ("simbench_rooms.py", "house_twin.py", "simbench_room1.py",  # the r
              "simbench_worlds.py", "simbench_archetypes.py", "simbench_materials.py")
 # the room sources a set mixes (sim2-world's archetypes and imperfect proc / ProcTHOR beside the plain ones)
 SOURCES = ("proc", "procthor", "office", "cafe", "corridor", "lobby", "warehouse", "proc2", "procthor2")
+PP_SOURCES = ("pproom", "pproom_wide")  # sim2-realism: the ping pong room (follow_to_table's), its own seeds
 PROCTHOR = ("procthor", "procthor2")
 # the task mix of a set (fractions of n; doorway runs both variants; explore_go only in multi-room scenes)
 TASK_MIX = (("goto", 0.40), ("follow", 0.20), ("giveway", 0.12), ("doorway", 0.16), ("explore_go", 0.06),
@@ -157,8 +158,9 @@ def set_jobs(split: str, n: int, tasks: Optional[Sequence[str]] = None, start: i
     jobs: List[Dict] = []
     for t, f in mix:
         k = max(1, round(n * f / tot))
-        for i, src in enumerate(sources):
-            m = k // len(sources) + (1 if i < k % len(sources) else 0)
+        srcs = PP_SOURCES if t == "follow_to_table" else sources  # (it needs the ping pong room)
+        for i, src in enumerate(srcs):
+            m = k // len(srcs) + (1 if i < k % len(srcs) else 0)
             for s in _seeds(split, src, m, start):
                 if t == "doorway":
                     jobs.append({"task": t, "source": src, "seed": s, "variant": "default" if s % 2 == 0 else "tight"})
@@ -184,7 +186,12 @@ def usable(job: Dict, data_dir, cache_dir) -> Optional[str]:
     from roplay.runtime.navigation.simbench_rooms import scenario
 
     try:
-        sc = scenario(job["source"], int(job["seed"]), data_dir, cache_dir)
+        if job["source"] in PP_SOURCES:
+            from roplay.runtime.navigation.simbench_tasks_pp import SOURCES as PP
+
+            sc = PP[job["source"]](int(job["seed"]))
+        else:
+            sc = scenario(job["source"], int(job["seed"]), data_dir, cache_dir)
     except Exception as e:  # noqa: BLE001
         return f"no room: {type(e).__name__}: {e}"[:160]
     if job["task"] == "doorway" and not sc.doors:
