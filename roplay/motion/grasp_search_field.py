@@ -78,9 +78,12 @@ class WorldField:
         return out
 
 
-def _item_sdf(P: np.ndarray, centre, extents, yaw: Optional[float]) -> np.ndarray:
-    """Signed distance (m) from points (..., 3) to the item's box (yaw) or upright cylinder (yaw None)."""
+def _item_sdf(P: np.ndarray, centre, extents, yaw: Optional[float], tilt: Optional[np.ndarray] = None) -> np.ndarray:
+    """Signed distance (m) from points (..., 3) to the item's box (yaw) or upright cylinder (yaw None); `tilt`: the
+    rotation (the points' frame) that stands it along its own up on a tilted top (its yaw about that axis)."""
     L = np.asarray(P, float) - np.asarray(centre, float)
+    if tilt is not None:
+        L = L @ tilt  # (into the item's own frame)
     hz = extents[2] / 2
     if yaw is None:
         r = min(extents[0], extents[1]) / 2

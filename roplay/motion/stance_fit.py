@@ -16,6 +16,16 @@ from roplay.motion.stance_common import (FIT_CHUNKS, FIT_PAR_MIN, FLOOR_MARGIN, 
                                          PICK_LIFT_MAX, ROBOT_BODY, GripOption, Waypoint, floor_gap)
 
 
+def _tilted_points(pts: np.ndarray, center_base, tilt: Optional[np.ndarray]):
+    """The item's surface points and its frame for the finger fit: standing on a tilted top (tilt: its rotation,
+    base_link, stance_common.item_tilt_base) the surface leans with it about its centre, frame = (centre, tilt);
+    level (None): the points as they are, no frame."""
+    if tilt is None:
+        return pts, None
+    c0 = np.asarray(center_base, float)
+    return (pts - c0) @ tilt.T + c0, (c0, tilt)
+
+
 class FitMixin:
     """GrabPlanner's methods for the gripper ghost, the pick's lift and the finger fit."""
 
@@ -104,6 +114,8 @@ class FitMixin:
         from roplay.motion.fingers import item_points, side_clearance, width_spread
 
         pts = item_points(center_base, extents, yaw, roundness=roundness)
+        tilt = getattr(self, "_tilt_b", None)
+        pts, frame = _tilted_points(pts, center_base, tilt)  # (on a tilted top: the item's surface leans with it)
         side = side_clearance(self.profile, pose_std)
         wstd = width_spread(pose_std, "superquadric" if roundness is not None else ("cylinder" if yaw is None else "box"))
         side0 = side_clearance(self.profile, None)
@@ -114,7 +126,8 @@ class FitMixin:
         memo = getattr(self, "fit_memo", None)
         item_key = (bool(self._near), self._skill_grips, np.asarray(center_base, float).tobytes(), tuple(float(e) for e in extents),
                     None if yaw is None else float(yaw), None if pose_std is None else float(pose_std),
-                    None if roundness is None else tuple(float(e) for e in roundness))
+                    None if roundness is None else tuple(float(e) for e in roundness),
+                    None if tilt is None else tilt.tobytes())
         # each grip's fit: from the memo, else worked out (`_fit_one`, a pure function of the option and the
         # item: the misses may be worked out ahead in worker processes, roplay.sim.rehearse_par.ordered)
         res: List = [None] * len(options)
@@ -139,7 +152,7 @@ class FitMixin:
             chunks = [todo[j::n] for j in range(n)]
 
             def fit_chunk(idx):
-                return [self._fit_one(options[i], pts, extents, side, side0, pose_std) for i in idx]
+                return [self._fit_one(options[i], pts, extents, side, side0, pose_std, frame) for i in idx]
 
             for idx, got in zip(chunks, ordered(fit_chunk, chunks, kind="fit"), strict=True):
                 for i, r in zip(idx, got, strict=True):
@@ -160,9 +173,10 @@ class FitMixin:
                 kept.append(o)
         return kept, why
 
-    def _fit_one(self, o: GripOption, pts, extents, side: float, side0: float, pose_std) -> Tuple:
+    def _fit_one(self, o: GripOption, pts, extents, side: float, side0: float, pose_std, frame=None) -> Tuple:
         """One grip's finger fit (fit_fingers), as the memo keeps it: ("pinch",) / ("fail", why) / ("fit", waypoints
-        as (pos, approach, cone) arrays, (open_m, stall_m, back_m)). Changes nothing (o included)."""
+        as (pos, approach, cone) arrays, (open_m, stall_m, back_m)). Changes nothing (o included). frame: (centre,
+        tilt) of an item standing on a tilted top: what it stands on is its foot's plane, not a level floor."""
         from roplay.motion.fingers import centre_offset, finger_profile
 
         Rb = o.rotation()
@@ -173,29 +187,33 @@ class FitMixin:
         widest = spec_max_opening(fp.spec)
         guess = min(widest, (o.width or min(extents[:2])) + FALLBACK_OPEN_MARGIN_M)
         off = centre_offset(self.profile, guess)
-        floor = None if self._near else float(np.min(pts[:, 2]))  # what the item stands on: its lowest point
-        out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off, self._floor_back(o, Rb, off, floor, guess))
+        # what the item stands on: its lowest point (on a tilted top: its foot's plane, in its own frame)
+        floor = None if self._near else float(np.min(pts[:, 2] if frame is None else ((pts - frame[0]) @ frame[1])[:, 2]))
+        out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off, self._floor_back(o, Rb, off, floor, guess, frame))
         if out[0] == "fit":
             off2 = centre_offset(self.profile, out[2][0])
-            b2 = self._floor_back(o, Rb, off2, floor, out[2][0])
+            b2 = self._floor_back(o, Rb, off2, floor, out[2][0], frame)
             if abs(off2 - off) > 5e-4 or b2 > out[2][2] + 1e-9:
                 # (the gripper at the fit's own opening reaches lower than at the first guess: from there)
                 out = self._fit_at(o, Rb, fp, pts, side, side0, pose_std, off2, b2)
         return out
 
-    def _floor_back(self, o: GripOption, Rb, off: float, floor: Optional[float], width: float) -> float:
+    def _floor_back(self, o: GripOption, Rb, off: float, floor: Optional[float], width: float, frame=None) -> float:
         """How far (m) the grasp must back out along the approach so the open gripper's lowest point (the ghost
         gripper at `width`, turned by Rb) keeps the planner's gap (floor_gap: the ghost's and the arm IK's) from
         `floor`, the item's lowest point (what it stands on: the table, a shelf, a bin's floor). 0 when it already
         does; inf for an approach that backing out doesn't raise (level). The finger fit starts there: deeper, the
         ghost check and the arm IK refuse the grip anyway (12-11 mat: every top grip on a 36-47 mm ball / sock was
         fitted with the fingertips 6 mm over the table and refused; backed out ~20 mm they fit and pass).
-        No floor (the plan may come close to something besides the item, `near`): 0, as before."""
+        No floor (the plan may come close to something besides the item, `near`): 0, as before. frame: (centre, tilt)
+        of an item on a tilted top: the same in its own frame (`floor` there, from its centre), the plane it stands on."""
         if floor is None:
             return 0.0
         from roplay.motion import clearance
 
         g = np.asarray(o.waypoints[1].pos, float) - off * Rb[:, 1]
+        if frame is not None:
+            g, Rb = (g - frame[0]) @ frame[1], frame[1].T @ Rb
         low = clearance.ghost_lowest(self.ghost(o.arm, float(width), pads_only=True), Rb)
         need = floor + floor_gap() + FLOOR_MARGIN - (float(g[2]) + low)
         if need <= 0.0:

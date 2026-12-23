@@ -52,10 +52,13 @@ def _frame(a: np.ndarray, f: np.ndarray) -> np.ndarray:
 
 def sample(center_base, height: float, width: float, item_yaw: Optional[float], arms: Sequence[str],
            shoulders: Mapping[str, np.ndarray], footprint: Optional[Sequence[float]] = None,
-           leans: Sequence[Mapping[str, float]] = ({},), lean_tags: Sequence[str] = ("",)) -> Candidates:
+           leans: Sequence[Mapping[str, float]] = ({},), lean_tags: Sequence[str] = ("",),
+           item_tilt: Optional[np.ndarray] = None) -> Candidates:
     """Grips around an upright item (round: item_yaw None; else a box turned item_yaw, footprint its x / y
     size). Names follow the planner's (`side{tilt}@{turn}^{mm}~`, `top...`) so the grip prior's families and
-    the grip log read them; a waist-turned candidate carries its lean tag."""
+    the grip log read them; a waist-turned candidate carries its lean tag. item_tilt: the rotation that stands the
+    item along its own up (on a tilted top, stance.item_tilt_base): every grip in the item's frame, turned with it
+    about its centre (a side grip's tilt, a top grip's approach and the grasp height all from the item's axis)."""
     from roplay.motion.stance import SHORT_ITEM, SIDE_FROM_TOP
 
     c = np.asarray(center_base, float)
@@ -123,7 +126,11 @@ def sample(center_base, height: float, width: float, item_yaw: Optional[float], 
                         g = c + np.array([0.0, 0.0, max(0.0, height / 2 - depth)])
                         add(f"top{ytag.rstrip('~')}" + (f"v{depth * 1e3:.0f}" if depth != TOP_DEPTHS[0] else "") + tag
                             + roll, ai, np.array([0.0, 0.0, -1.0]), f, g, 90.0, True, max(0.0, height / 2 - depth), k)
-    return Candidates(names, np.array(arm_i, int), np.array(Rs), np.array(gs), np.array(tilts, float),
+    Rs, gs = np.array(Rs), np.array(gs)
+    if item_tilt is not None and len(Rs):
+        Rs = np.einsum("ij,njk->nik", item_tilt, Rs)
+        gs = (gs - c) @ item_tilt.T + c
+    return Candidates(names, np.array(arm_i, int), Rs, gs, np.array(tilts, float),
                       np.array(tops, bool), np.array(hs, float), np.array(li, int), list(arms))
 
 

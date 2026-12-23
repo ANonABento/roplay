@@ -69,8 +69,9 @@ class BinMixin:
             if not len(s_i) or not len(spots):
                 continue
             ch = chains[arm]
-            # the held item's bottom from the TCP (upright): its middle is `height` below the grasp (minus)
+            # the held item's bottom from the TCP (along its own axis, as held): its middle is `height` below the grasp
             below = height / 2 + C.height[s_i]
+            ax_i = None if self._tilt is None else self._tilt[0][:, 2]  # (its axis on a tilted top)
             # grips that hold the item the same way (rotation, height in the hand, torso) drop the same way: one each
             key = np.concatenate([np.round(C.R[s_i].reshape(len(s_i), 9), 3), np.round(below, 2)[:, None],
                                   np.round(T[s_i], 3)], 1)
@@ -102,7 +103,7 @@ class BinMixin:
                 Tk = np.repeat(T[u[left]], nS * nR, 0)
                 # the item's bottom hangs `below` the hand along the turned / tipped item axis: a tipped hold puts the
                 # hand that far beside the spot (SimSkills._release_at: tcp = spot + z - Rz @ off)
-                up_k = np.tile(rr[:, :, 2], (n_ * nS, 1))  # (rows, 3): the item's axis per row
+                up_k = np.tile(rr[:, :, 2] if ax_i is None else rr @ ax_i, (n_ * nS, 1))  # (rows, 3): the item's axis per row
                 tgt = sp + b_[:, None] * up_k
                 tgt[:, 2] += BIN_LOW
                 q, pe, re = ch.ik(tgt, Rt, q0, Tk, iters=40)

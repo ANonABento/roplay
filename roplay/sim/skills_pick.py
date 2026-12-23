@@ -57,9 +57,25 @@ class PickSkills:
 
     def _hold_from_now(self, item: str, arm: str, extents, width: float, picked_from=None) -> None:
         """Mid-pick stop with the fingers closed on the item: it's held as it sits in the hand now."""
-        bottom = self.r.d.body(item).xpos - np.array([0.0, 0.0, extents[2] / 2])
+        bottom = self._bottom_of(item, self.r.d.body(item).xpos, extents)
         self.held = Held(item, arm, self._bottom_in_hand(arm, bottom), width, tuple(extents), picked_from=picked_from)
         self.gp.iks[arm].held = (item,)
+
+    def _item_up(self, item: str) -> Optional[np.ndarray]:
+        """The item's own up (world unit vector) when it stands on a tilted top (the scene's Item.tilt: the twin
+        stands it flat on the top, the mirror twin too), else None (upright: everything as before)."""
+        it = next((i for i in getattr(getattr(self.r, "scene", None), "items", None) or [] if i.name == item), None)
+        if it is None or not getattr(it, "tilt", None):
+            return None
+        from roplay.sim.venue import tilt_normal
+
+        return tilt_normal(*it.tilt)
+
+    def _bottom_of(self, item: str, centre, extents) -> np.ndarray:
+        """The bottom centre (world) of an item standing with its centre at `centre`: half its height down its own
+        axis (on a tilted top, the top's normal; else straight down)."""
+        up = self._item_up(item)
+        return np.asarray(centre, float) - (np.array([0.0, 0.0, 1.0]) if up is None else up) * (extents[2] / 2)
 
     def _bottom_in_hand(self, arm: str, bottom_world, hand=None) -> np.ndarray:
         """The held item's bottom centre in the TCP frame, with the fingers closed on it: the hand from
@@ -106,10 +122,11 @@ class PickSkills:
         yaw = None if obj.shape == "cylinder" else obj.pose[3]
         sigma = self.pose_std.get(obj.object_id)
         rnd = tuple(obj.roundness) if obj.shape == "superquadric" and obj.roundness else None  # the finger fit's shape
+        up = self._item_up(obj.object_id)  # (standing on a tilted top: its own up, the grips in its frame)
         if skill is not None:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), 0.0, 0.0, yaw, bp, r.venue,
                                 arm_q=self._arm_q(), torso_now=self._torso_q(), skill=skill, extents=obj.extents,
-                                avoid=avoid, only=only, kind=obj.label, pose_std=sigma, roundness=rnd)
+                                avoid=avoid, only=only, kind=obj.label, pose_std=sigma, roundness=rnd, item_up=up)
         else:  # no skill for this kind of item: grips from its measured shape alone
             ex = obj.extents
             width = min(ex[0], ex[1])
@@ -121,7 +138,7 @@ class PickSkills:
             plan = self.gp.plan(r.d.qpos.copy(), obj.object_id, np.array(obj.pose[:3]), ex[2], width, yaw, bp,
                                 r.venue, arm_q=self._arm_q(), torso_now=self._torso_q(),
                                 footprint=None if yaw is None else ex[:2], avoid=avoid, only=only, kind=obj.label,
-                                pose_std=sigma, roundness=rnd)
+                                pose_std=sigma, roundness=rnd, item_up=up)
         data = {"skill": skill.skill_id if skill else "shape", "plan_tried": plan.tried, "plan_notes": list(plan.notes),
                 **({"avoided": sorted(avoid)} if avoid else {})}
         if getattr(plan, "search", None):  # the grasp search's stage-1 report (counts per filter, times, kept grips)
@@ -206,7 +223,7 @@ class PickSkills:
             tool = make_end_effector(r, self.P.arms[plan.stance.arm].end_effector)
             if stage in ("close", "lift", "probe", "put_back") and tool.width() > 0.005:  # fingers on it: it's in the hand
                 self._hold_from_now(obj.object_id, plan.stance.arm, obj.extents, opt.width,
-                                    picked_from=np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2]))
+                                    picked_from=self._bottom_of(obj.object_id, obj.pose[:3], obj.extents))
             data.update(grip=opt.name, arm=plan.stance.arm)
             self._log_grip(obj, data, "stopped")
             return self._stopped("pick", e, t0, f"picking {obj.object_id} at {stage}", data)
@@ -305,7 +322,7 @@ class PickSkills:
         else:
             say = f"Holding {obj.object_id}."
         # how it sits in the hand: from where the hand really is now (measured joints), not the plan
-        bottom = np.array(obj.pose[:3]) - np.array([0.0, 0.0, obj.extents[2] / 2])
+        bottom = self._bottom_of(obj.object_id, obj.pose[:3], obj.extents)
         self.held = Held(obj.object_id, plan.stance.arm, self._bottom_in_hand(plan.stance.arm, bottom, closed.get("hand")),
                          opt.width, tuple(obj.extents), picked_from=bottom.copy())
         self.gp.iks[plan.stance.arm].held = (obj.object_id,)

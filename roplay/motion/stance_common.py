@@ -251,6 +251,50 @@ def floor_gap() -> float:
 # (FIT_BACK_PREFER / PART_PINCH / SHAPE_GRIP_DEEPER / SHALLOW_TILTS: with the interim grasp heuristics above)
 
 
+def item_tilt_base(item_up: Optional[Sequence[float]], base_yaw: float) -> Optional[np.ndarray]:
+    """The rotation (base_link) that stands an upright item along its own up `item_up` (world unit vector: the
+    tilted top's normal it stands on), the shortest turn from the vertical as the twin stands it (venue.quat_z_to);
+    None when there is none or it is level (then every grip is exactly as before)."""
+    if item_up is None:
+        return None
+    n = np.asarray(item_up, float)
+    n = n / np.linalg.norm(n)
+    if n[2] >= 1.0 - 1e-12:
+        return None
+    from roplay.sim.venue import quat_z_to
+
+    c, s = math.cos(base_yaw), math.sin(base_yaw)
+    nb = np.array([c * n[0] + s * n[1], -s * n[0] + c * n[1], n[2]])  # (world -> base_link: the base's yaw)
+    R = np.zeros(9)
+    mujoco.mju_quat2Mat(R, np.asarray(quat_z_to(nb), float))
+    return R.reshape(3, 3)
+
+
+def item_frame(gp, Rw: np.ndarray) -> Tuple[Optional[np.ndarray], Optional[Tuple[np.ndarray, np.ndarray]], np.ndarray]:
+    """The frame of the item a planner `gp` is planning for (GrabPlanner.plan's item_up, kept as gp._tilt_b), for the
+    grasp search: its tilt (base_link), that with the world's (Rw: base_link -> world) and its up in base_link, the
+    lift's direction. Level (or a planner without one): None, None and straight up."""
+    tilt_b = getattr(gp, "_tilt_b", None)
+    if tilt_b is None:
+        return None, None, np.array([0.0, 0.0, 1.0])
+    return tilt_b, (tilt_b, Rw @ tilt_b @ Rw.T), tilt_b[:, 2]
+
+
+def tilt_options(options: Sequence[GripOption], center_base, tilt: Optional[np.ndarray]) -> List[GripOption]:
+    """Grip options made around an upright item, turned with it about its centre (base_link) onto its own frame
+    (item_tilt_base): waypoints, approach and finger, its lift along its own up. tilt None: as they are."""
+    if tilt is None:
+        return list(options)
+    c = np.asarray(center_base, float)
+    for o in options:
+        o.waypoints = [Waypoint(c + tilt @ (np.asarray(w.pos, float) - c),
+                                None if w.approach is None else tilt @ np.asarray(w.approach, float), w.cone_deg)
+                       for w in o.waypoints]
+        if o.finger is not None:
+            o.finger = tilt @ np.asarray(o.finger, float)
+    return list(options)
+
+
 def _lift_at_least(waypoints: Sequence[Waypoint], lift: float) -> List[Waypoint]:
     """A skill grip's waypoints with its lift (the third, straight up from the grasp) raised to at least `lift`
     (GrabPlanner.lift_clear: over a bin wall / tall neighbour within LIFT_NEAR). MOT-13 (audit 12-08): the skill path

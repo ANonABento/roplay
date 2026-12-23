@@ -58,7 +58,7 @@ class ExactMixin:
             exact_rep["reach_unseen"] = exact_rep.get("reach_unseen", 0) + int(self._reach_unseen[i])
         return q3
 
-    def _only(self, C: Candidates, only: str, cb, lift, chains, leans, width, fit, rep, t0) -> Proposal:
+    def _only(self, C: Candidates, only: str, cb, lift, chains, leans, width, fit, rep, t0, up=(0.0, 0.0, 1.0)) -> Proposal:
         """The one grip named `only` (fitted to the fingers; its IK solved as a seed when it reaches), no filter."""
         from roplay.motion.stance import GripOption, Waypoint
 
@@ -70,7 +70,7 @@ class ExactMixin:
         for i in pick[:1]:
             arm = C.arms[C.arm[i]]
             a_ = C.R[i][:, 2]
-            P3 = np.stack([C.grasp[i] - PRE * a_, C.grasp[i], C.grasp[i] + lift * np.array([0.0, 0.0, 1.0])])
+            P3 = np.stack([C.grasp[i] - PRE * a_, C.grasp[i], C.grasp[i] + lift * np.asarray(up, float)])
             o = GripOption(waypoints=[Waypoint(P3[w].copy(), a_.copy(), 15.0) for w in range(3)], name=only, arm=arm,
                            finger=C.R[i][:, 1].copy(), width=width)
             if fit is not None:

@@ -102,7 +102,8 @@ class ClearMixin:
                 P = np.einsum("nkij,kj->nki", Rb[:, which], loc) + pb[:, which]
                 Pworld = P @ Rw.T + tw
                 gap = fld(Pworld)
-                gi = _item_sdf(Pworld, center_world, ext, item_yaw_world)
+                gi = _item_sdf(Pworld, center_world, ext, item_yaw_world,
+                               None if self._tilt is None else self._tilt[1])
                 gi = np.where(isgrip[None, :], np.inf if w else gi, gi)  # pads / fingers on the item from the grasp on
                 aclear[sel] = np.minimum(aclear[sel], np.minimum(gap.min(1), gi.min(1)))
                 if ko_need is not None:
