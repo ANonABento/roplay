@@ -36,8 +36,9 @@ HOSTS = {
     "desktop": {"ssh": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "rlwrld-us-01@100.88.216.90"],
                 "root": "~/roplay_agents", "py": "~/roplay_agents/.venv/bin/python", "max_workers": 4},
 }
-DATA = ("data/procthor10k", "data/robot/nav_1217/map4",
-        "data/twin/g2/mj4.0.1")  # (the G2 model: follow_to_table's body; built here, the hosts lack third_party)
+DATA = ("data/procthor10k", "data/robot/nav_1217/map4")
+# (not shipped: the G2 model data/twin/g2 -- its g2.xml carries this Mac's absolute meshdir, and a rebuild needs
+# third_party/genie_sim_robot_model. follow_to_table, which loads it, runs on the Mac until a host has the model)
 
 
 def _ssh(h: dict, cmd: str, check: bool = True, capture: bool = True) -> str:
@@ -76,7 +77,7 @@ def setup(h: dict, tag: str) -> str:
     _ssh(h, f"if [ ! -d {code}/.git ]; then git clone -q {base}/branch.bundle {code}; fi && cd {code} && "
             f"git fetch -q {base}/branch.bundle HEAD && git checkout -q -f -B sim2-run {head} && git log --oneline -1")
     for d in DATA:
-        have = _ssh(h, f"test -e {code}/{d} && echo yes || echo no").strip()
+        have = _ssh(h, f"[ -n \"$(ls -A {code}/{d} 2>/dev/null)\" ] && echo yes || echo no").strip()  # (non-empty)
         if have != "yes":
             parent = str(Path(d).parent)
             _ssh(h, f"mkdir -p {code}/{parent}")
@@ -95,7 +96,7 @@ def run(h: dict, tag: str, jobs_file: str, workers: int, out: str, label: str, p
     _put(h, jobs_file, rjobs)
     # (the whole backgrounded group's stdio redirected: a `cd && cmd > log &` list keeps ssh's own fds open and
     # ssh waits for it to end)
-    cmd = (f"(cd {code} && MUJOCO_GL=egl PYTHONHASHSEED=0 ROPLAY_TWIN_STALE_OK=1 nohup {h['py']} scripts/nav_simbench.py --jobs {rjobs} "
+    cmd = (f"(cd {code} && MUJOCO_GL=egl PYTHONHASHSEED=0 nohup {h['py']} scripts/nav_simbench.py --jobs {rjobs} "
            f"--workers {workers} --clock lockstep --out {rout} {extra}) < /dev/null > {rlog} 2>&1 & echo started")
     t0 = time.time()
     _ssh(h, f"rm -f {rout}; " + cmd)
