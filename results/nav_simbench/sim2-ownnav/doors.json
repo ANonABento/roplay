@@ -1,0 +1,585 @@
+[
+ {
+  "source": "proc",
+  "seed": 0,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc",
+  "seed": 0,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc",
+  "seed": 1,
+  "variant": "today",
+  "door_w": 0.797,
+  "status": "blocked",
+  "why": "something stayed in the way (0.63 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.04228327820378826,
+  "t": 7.56,
+  "events": [
+   "normal_navi -> (-0.773, -2.935, 99.1 deg)",
+   "blocked: our LiDAR watch: something 0.63 m ahead (rolled 24.3 cm)"
+  ]
+ },
+ {
+  "source": "proc",
+  "seed": 1,
+  "variant": "own",
+  "door_w": 0.797,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.17631694666973663 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.04384857687085905,
+  "t": 23.66,
+  "events": [
+   "own: held by our watch 0.2174319122950709 m ahead: marked for the planner",
+   "own: narrow passage: the squeeze watch, crawling",
+   "own: held by our watch 0.13996728453223928 m ahead: marked for the planner",
+   "own: held by our watch 0.1459529878860461 m ahead: marked for the planner",
+   "own: plans 46, plan ms p50 6",
+   "own: map ms p50 18.8 p95 27.5"
+  ]
+ },
+ {
+  "source": "proc",
+  "seed": 2,
+  "variant": "today",
+  "door_w": 0.84,
+  "status": "blocked",
+  "why": "something stayed in the way (0.62 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.041712288046211854,
+  "t": 13.18,
+  "events": [
+   "depart: 0.47 m from the nearest thing: backing 0.40 m out before the drive",
+   "normal_navi -> (-1.398, 0.903, -67.4 deg)",
+   "blocked: our LiDAR watch: something 0.62 m ahead (rolled 11.3 cm)"
+  ]
+ },
+ {
+  "source": "proc",
+  "seed": 2,
+  "variant": "own",
+  "door_w": 0.84,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.18990269000879864 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.041712288046211854,
+  "t": 23.5,
+  "events": [
+   "own: narrow passage: the squeeze watch, crawling",
+   "own: held by our watch 0.2082269797169614 m ahead: marked for the planner",
+   "own: held by our watch 0.20956423410050729 m ahead: marked for the planner",
+   "own: held by our watch 0.20850004554522716 m ahead: marked for the planner",
+   "own: plans 32, plan ms p50 6",
+   "own: map ms p50 19.5 p95 25.7"
+  ]
+ },
+ {
+  "source": "proc",
+  "seed": 3,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "proc",
+  "seed": 3,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "proc",
+  "seed": 4,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc",
+  "seed": 4,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc",
+  "seed": 5,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc",
+  "seed": 5,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc2",
+  "seed": 0,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc2",
+  "seed": 0,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc2",
+  "seed": 1,
+  "variant": "today",
+  "door_w": 0.75,
+  "status": "blocked",
+  "why": "something stayed in the way (0.35 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.11838294649458601,
+  "t": 10.16,
+  "events": [
+   "depart: 0.61 m from the nearest thing: backing 0.10 m out before the drive",
+   "normal_navi -> (-0.773, -2.935, 99.1 deg)",
+   "blocked: our LiDAR watch: something 0.35 m ahead (rolled 15.0 cm)"
+  ]
+ },
+ {
+  "source": "proc2",
+  "seed": 1,
+  "variant": "own",
+  "door_w": 0.75,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.18961260041424427 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.11838294649458601,
+  "t": 16.48,
+  "events": [
+   "own: held by our watch 0.1612781572124514 m ahead: marked for the planner",
+   "own: held by our watch 0.19836707444150078 m ahead: marked for the planner",
+   "own: held by our watch 0.18791251484337798 m ahead: marked for the planner",
+   "own: held by our watch 0.19293128189178593 m ahead: marked for the planner",
+   "own: plans 26, plan ms p50 5",
+   "own: map ms p50 17.7 p95 29.8"
+  ]
+ },
+ {
+  "source": "proc2",
+  "seed": 2,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "proc2",
+  "seed": 2,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "proc2",
+  "seed": 3,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "proc2",
+  "seed": 3,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "proc2",
+  "seed": 4,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc2",
+  "seed": 4,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc2",
+  "seed": 5,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "proc2",
+  "seed": 5,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 0,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 0,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 1,
+  "variant": "today",
+  "door_w": 0.776,
+  "status": "blocked",
+  "why": "something stayed in the way (0.63 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.19104586964749826,
+  "t": 8.44,
+  "events": [
+   "normal_navi -> (3.499, -0.668, -5.5 deg)",
+   "blocked: our LiDAR watch: something 0.63 m ahead (rolled 48.0 cm)"
+  ]
+ },
+ {
+  "source": "office",
+  "seed": 1,
+  "variant": "own",
+  "door_w": 0.776,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.2185135986568169 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.22330848181892324,
+  "t": 15.64,
+  "events": [
+   "own: held by our watch 0.21705925431023462 m ahead: marked for the planner",
+   "own: held by our watch 0.23885981546728086 m ahead: marked for the planner",
+   "own: held by our watch 0.22299241886229923 m ahead: marked for the planner",
+   "own: held by our watch 0.21705925431023462 m ahead: marked for the planner",
+   "own: plans 28, plan ms p50 5",
+   "own: map ms p50 21.8 p95 35.2"
+  ]
+ },
+ {
+  "source": "office",
+  "seed": 2,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 2,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 3,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 3,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 4,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "office",
+  "seed": 4,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no free run-up"
+ },
+ {
+  "source": "office",
+  "seed": 5,
+  "variant": "today",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "office",
+  "seed": 5,
+  "variant": "own",
+  "status": "skipped",
+  "why": "no door"
+ },
+ {
+  "source": "corridor",
+  "seed": 0,
+  "variant": "today",
+  "door_w": 0.783,
+  "status": "blocked",
+  "why": "something low stayed in the way (0.26 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.14188675387742938,
+  "t": 12.28,
+  "events": [
+   "depart: 0.55 m from the nearest thing: backing 0.30 m out before the drive",
+   "normal_navi -> (-0.294, 0.905, -47.2 deg)",
+   "blocked: our LiDAR watch: something 0.26 m ahead (rolled 14.3 cm)"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 0,
+  "variant": "own",
+  "door_w": 0.783,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.2049609680635183 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.17353324741041143,
+  "t": 20.02,
+  "events": [
+   "own: held by our watch 0.2144937114520152 m ahead: marked for the planner",
+   "own: no way to the place on the map",
+   "own: held by our watch 0.22474154466002705 m ahead: marked for the planner",
+   "own: held by our watch 0.2144937114520152 m ahead: marked for the planner",
+   "own: plans 27, plan ms p50 4",
+   "own: map ms p50 20.7 p95 32.4"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 1,
+  "variant": "today",
+  "door_w": 0.809,
+  "status": "blocked",
+  "why": "something stayed in the way (0.25 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.04144299753158352,
+  "t": 16.12,
+  "events": [
+   "depart: 0.45 m from the nearest thing: backing 0.65 m out before the drive",
+   "normal_navi -> (-0.054, 0.824, -82.5 deg)",
+   "blocked: our LiDAR watch: something 0.25 m ahead (rolled 13.3 cm)"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 1,
+  "variant": "own",
+  "door_w": 0.809,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.22213279494265986 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.04144299753158352,
+  "t": 22.14,
+  "events": [
+   "depart: 0.45 m from the nearest thing: backing 0.65 m out before the drive",
+   "watchdog stalls 0",
+   "own: held by our watch 0.2347618620259032 m ahead: marked for the planner",
+   "own: held by our watch 0.2347618620259032 m ahead: marked for the planner",
+   "own: plans 23, plan ms p50 3",
+   "own: map ms p50 18.8 p95 28.9"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 2,
+  "variant": "today",
+  "door_w": 0.841,
+  "status": "blocked",
+  "why": "something stayed in the way (0.35 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.050333614383193226,
+  "t": 13.68,
+  "events": [
+   "depart: 0.48 m from the nearest thing: backing 0.45 m out before the drive",
+   "normal_navi -> (0.475, 0.759, -127.1 deg)",
+   "blocked: our LiDAR watch: something 0.35 m ahead (rolled 13.0 cm)"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 2,
+  "variant": "own",
+  "door_w": 0.841,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.3901778079778987 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.050333614383193226,
+  "t": 19.44,
+  "events": [
+   "own: held by our watch 0.2174125192795412 m ahead: marked for the planner",
+   "own: narrow passage: the squeeze watch, crawling",
+   "own: held by our watch 0.18814255041231018 m ahead: marked for the planner",
+   "own: held by our watch 0.3166661526823265 m ahead: marked for the planner",
+   "own: plans 25, plan ms p50 3",
+   "own: map ms p50 19.4 p95 27.6"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 3,
+  "variant": "today",
+  "door_w": 0.771,
+  "status": "blocked",
+  "why": "something low stayed in the way (0.33 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.07118755661786856,
+  "t": 7.44,
+  "events": [
+   "normal_navi -> (-0.049, 4.877, 4.7 deg)",
+   "blocked: our LiDAR watch: something 0.33 m ahead (rolled 22.7 cm)"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 3,
+  "variant": "own",
+  "door_w": 0.771,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.21036521251072285 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.07118755661786856,
+  "t": 13.6,
+  "events": [
+   "own: held by our watch 0.24109561155425868 m ahead: marked for the planner",
+   "own: held by our watch 0.21923281678215226 m ahead: marked for the planner",
+   "own: held by our watch 0.20746767988752174 m ahead: marked for the planner",
+   "own: held by our watch 0.21137241388783717 m ahead: marked for the planner",
+   "own: plans 25, plan ms p50 2",
+   "own: map ms p50 18.0 p95 27.9"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 4,
+  "variant": "today",
+  "door_w": 0.833,
+  "status": "blocked",
+  "why": "something stayed in the way (0.30 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.030411745348044583,
+  "t": 13.04,
+  "events": [
+   "depart: 0.47 m from the nearest thing: backing 0.25 m out before the drive",
+   "normal_navi -> (-0.550, 0.655, 67.0 deg)",
+   "blocked: our LiDAR watch: something 0.30 m ahead (rolled 38.9 cm)"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 4,
+  "variant": "own",
+  "door_w": 0.833,
+  "status": "blocked",
+  "why": "held by our watch 10 s (0.1145573498659857 m ahead)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.07580032421737266,
+  "t": 25.36,
+  "events": [
+   "own: held by our watch 0.12331430841411098 m ahead: marked for the planner",
+   "own: narrow passage: the squeeze watch, crawling",
+   "own: held by our watch 0.10834286822354675 m ahead: marked for the planner",
+   "own: no free move (our planner)",
+   "own: plans 37, plan ms p50 3",
+   "own: map ms p50 19.7 p95 28.1"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 5,
+  "variant": "today",
+  "door_w": 0.848,
+  "status": "blocked",
+  "why": "something stayed in the way (0.52 m ahead, 5 s)",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.04300154672482294,
+  "t": 11.92,
+  "events": [
+   "depart: 0.45 m from the nearest thing: backing 0.25 m out before the drive",
+   "normal_navi -> (0.533, -1.161, 130.3 deg)",
+   "blocked: our LiDAR watch: something 0.52 m ahead (rolled 13.4 cm)"
+  ]
+ },
+ {
+  "source": "corridor",
+  "seed": 5,
+  "variant": "own",
+  "door_w": 0.848,
+  "status": "failed",
+  "why": "not there after 34 s",
+  "passed": 0,
+  "success": 0,
+  "contacts": 0,
+  "min_clear": 0.04300154672482294,
+  "t": 39.3,
+  "events": [
+   "own: held by our watch 0.1494293786390129 m ahead: marked for the planner",
+   "own: held by our watch 0.14765409336228413 m ahead: marked for the planner",
+   "own: held by our watch 0.14344914215183752 m ahead: marked for the planner",
+   "own: no free move (our planner)",
+   "own: plans 69, plan ms p50 4",
+   "own: map ms p50 19.6 p95 27.3"
+  ]
+ }
+]
