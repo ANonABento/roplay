@@ -119,7 +119,10 @@ def _seg_metrics(seg, events: Sequence[str] = ()) -> Dict:
             "contacts_robot": seg.contacts_robot, "contacts_walker": seg.contacts_walker,
             "contact_with": seg.contact_with[:4], "box_runovers": seg.box_runovers, "stalls": _stalls(events),
             "replans": _replans(events), "wiggles_per_m": round(seg.wz_flips / max(path, 0.5), 3),
-            "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3)}
+            "wheel_revs_per_m": round(seg.steer_revs / max(path, 0.5), 3),
+            # sim2-realism: the whole body above the chassis (simbench_contact): contact events and the parts
+            "body_contacts": getattr(seg, "body_contacts", 0), "body_parts": getattr(seg, "body_parts", [])[:4],
+            "min_body_clear": _r(getattr(seg, "min_body_clear", None))}
 
 
 def _gaze_mark(rig) -> Optional[Dict]:
@@ -858,7 +861,7 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         if task == "sweep":
             sc, info = sweep_scenario(job["scene"], seed, 0.05 if job["margin"] is None else job["margin"])
         else:
-            sc = scenario(src, seed, DATA_DIR, CACHE_DIR)
+            sc = _scenario(scenario, src, seed)
         base["scenario"] = sc.name
         if getattr(sc, "world", None) is not None:  # sim2-world: the knobs / buckets / expectations for the scorecard
             base["world"] = sc.world.to_dict()
@@ -877,7 +880,8 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         elif task == "sweep":
             rows = t_sweep(rig, rng, log, job["scene"], info)
         else:
-            raise ValueError(task)
+            rows = _extra_task(task, rig, rng, log)
+        rows = _with_eyes(rig, rows)
         if verbose:
             for ln in rig.drv_log[-60:]:
                 print("   drv", ln)
@@ -899,6 +903,40 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
                 os.environ[k] = v
     wall = round(time.perf_counter() - t_wall, 1)
     return [{**base, **r, "wall_s": wall} for r in rows]
+
+
+def _pp():
+    from roplay.runtime.navigation import simbench_tasks_pp
+
+    return simbench_tasks_pp
+
+
+def _scenario(scenario, src: str, seed: int):
+    """sim2-realism: the ping pong room's sources (simbench_tasks_pp.SOURCES) beside the generator's."""
+    if src in _pp().SOURCES:
+        return _pp().SOURCES[src](seed)
+    return scenario(src, seed, DATA_DIR, CACHE_DIR)
+
+
+def _extra_task(task: str, rig, rng, log) -> List[Dict]:
+    """sim2-realism: the ping pong tasks (simbench_tasks_pp.TASKS)."""
+    if task not in _pp().TASKS:
+        raise ValueError(task)
+    return _pp().TASKS[task](rig, rng, log)
+
+
+def _with_eyes(rig, rows: List[Dict]) -> List[Dict]:
+    """sim2-realism: the robot-eyes feed's own numbers (Knobs.person_eyes "robot") and the walker's build (a bucket)
+    on each row."""
+    st = getattr(rig.feed, "stats", None)
+    if st is not None:
+        rows = [dict(r, eyes={k: v for k, v in st.items() if k != "false_xy"}) for r in rows]
+    ppl = getattr(rig, "people", None)
+    if ppl is not None and "walker" in ppl.state:
+        b = ppl.body("walker")
+        desc = f"h{b.height:.2f}" + ("+coat" if b.coat else "") + ("+bag" if b.bag else "")
+        rows = [dict(r, walker_body=desc) for r in rows]
+    return rows
 
 
 def _job_star(a):
@@ -944,6 +982,7 @@ def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int =
         for src, s, _, nr in ok:
             if nr > 1:
                 jobs.append({"task": "explore_go", "source": src, "seed": s})
+    jobs += _pp().jobs(n_proc if mode == "full" else 1, seed0)  # (sim2-realism: follow_to_table in the ping pong room)
     return jobs
 
 
@@ -995,7 +1034,7 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
         if ran:
             s["success"] = round(float(np.mean([r["success"] for r in ran])), 3)
         for k, agg in (("spl", "mean"), ("path_ratio", "median"), ("min_clear", "min"), ("min_clear_obst", "min"),
-                       ("min_person_gap", "min"), ("contacts", "sum"), ("contacts_robot", "sum"),
+                       ("min_person_gap", "min"), ("contacts", "sum"), ("body_contacts", "sum"), ("contacts_robot", "sum"),
                        ("contacts_walker", "sum"), ("box_runovers", "sum"), ("stalls", "mean"),
                        ("replans", "mean"), ("wiggles_per_m", "mean"), ("wheel_revs_per_m", "mean"), ("t", "mean"),
                        ("lang_ok", "mean"), ("baseline_ok", "mean"), ("passed", "mean"), ("direct_deg", "mean"),
@@ -1006,7 +1045,8 @@ def summarise(rows: List[Dict]) -> Dict[str, Dict]:
                        ("sweep_wait_ticks", "mean"), ("stale_ticks", "mean"), ("false_hold", "sum"),
                        ("vendor_spin_s", "mean"), ("giveway_settle_min", "min"),
                        ("rev_beyond_m", "sum"), ("giveway_rev_ticks", "sum"), ("giveway_held_evidence", "sum"),
-                       ("giveway_held_rear", "sum")):
+                       ("giveway_held_rear", "sum"), ("pos_err_m", "median"), ("yaw_err_deg", "median"),
+                       ("top_clear_min", "min"), ("walker_arrived", "mean")):
             v = [r[k] for r in ran if r.get(k) is not None]
             if not v:
                 continue
