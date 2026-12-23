@@ -349,7 +349,12 @@ def _round_and_arrive(d, fit: TableFit, goal: Pose, place, person_xy, cancel: th
     if path is None:
         return NavResult("failed", "no room round the table")
     note(f"pp_spot: path ({how}) " + " -> ".join(f"({x:.2f}, {y:.2f})" for x, y in path))
-    r = d.drive_path(path, cancel, abort=keepout(fit))
+    tight0 = getattr(d, "tight_now", False)
+    d.tight_now = True  # (the squeeze where the smart mode's envelope holds us between the table and a wall: arrive's way)
+    try:
+        r = d.drive_path(path, cancel, abort=keepout(fit))
+    finally:
+        d.tight_now = tight0
     if r.status not in ("done",):
         note(f"pp_spot: the way round ended {r.status}: {r.why[:80]}")
         if cancel.is_set() or r.status == "stopped" or getattr(r, "fatal", False):

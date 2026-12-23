@@ -284,9 +284,12 @@ def vantage(fit: TableFit, pose: Pose, ev: Optional[TopEvidence] = None) -> List
         t = min(PP_L / 2 / max(abs(ca), 1e-9), PP_W / 2 / max(abs(sa), 1e-9))
         d = t + VANTAGE_EDGE
         x, y = fit.x + d * math.cos(a), fit.y + d * math.sin(a)
-        if ev is None or _clear_floor(ev, x, y):
-            out.append((x, y, math.atan2(fit.y - y, fit.x - x)))
-    return sorted(out, key=lambda p: math.dist(p[:2], pose[:2]))
+        out.append((x, y, math.atan2(fit.y - y, fit.x - x)))
+    out.sort(key=lambda p: math.dist(p[:2], pose[:2]))
+    if ev is None:
+        return out
+    seen = [q for q in out if _clear_floor(ev, q[0], q[1])]  # (the floor seen there first; else nothing seen standing)
+    return seen + [q for q in out if q not in seen and not standing_near(ev, q[0], q[1], VANTAGE_R)]
 
 
 def standing_near(ev: TopEvidence, x: float, y: float, r: float = 0.40) -> bool:
