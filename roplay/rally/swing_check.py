@@ -74,6 +74,13 @@ def _near(x, a, b, thr2, out):  # the pairs i with |x[a_i] - x[b_i]|^2 < thr2_i,
     return n
 
 
+def warm() -> None:
+    """Compile / load the pair cull (numba, cached on disk) before play: its first call otherwise takes ~1-2 s inside a
+    plan. robot_play._warm_jit calls it when the fast check is on (the robot process and every planner pool process)."""
+    if JIT:
+        _near(np.zeros((2, 3)), np.zeros(1, np.int64), np.ones(1, np.int64), np.ones(1), np.zeros(1, np.int64))
+
+
 class BodyPairs:
     """The flattened pairs of ik.min_gap(()) and kin.paddle_arm_gap for one PaddleKin (rebuilt when ik.held changes)."""
 
