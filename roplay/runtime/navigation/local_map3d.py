@@ -64,7 +64,7 @@ DECAY_S = 30.0  # s a voxel stays occupied without a new hit (out of view: behin
 #                what is in view is cleared by rays, not by time)
 SEEN_S = 30.0  # s a floor / low-band observation (or the base standing there) counts as "seen free" (seen_sweep's
 #               20 s seen / 60 s driven, in between)
-MAX_RAYS = 600  # rays carved per frame (an even subsample of the points; hits use every point)
+MAX_RAYS = 400  # rays carved per frame (an even subsample of the points; hits use every point)
 CARVE_RANGE = 5.0  # m: rays carved this far (the Mid-360's 2 cm sigma; a 0.5 deg pose error is 4 cm here)
 LIDAR_RANGE = 6.0  # m: LiDAR hits kept this far
 LIDAR_FLOOR = 0.05  # m over the floor: a LiDAR return above it is an obstacle (OBSTACLE_BAND's floor)
@@ -72,7 +72,7 @@ FLOOR_TOL = 0.03  # m: a return within this of z = 0 is the floor (free-space ev
 DEPTH_MIN = 0.50  # m from the camera (3-D): nearer depth points are dropped (the stereo's near-range speckle and the
 #                   carried hands' fingertips past SELF_BOX: the 12-17 replay's only certain phantoms were 0.3-0.5 m in
 #                   front of the camera at 1.2-1.55 m; a real thing there was seen from further away first)
-DEPTH_MAX_PTS = 6000  # head depth points per frame at most (stride 4 gives ~16k)
+DEPTH_MAX_PTS = 4000  # head depth points per frame at most (stride 4 gives ~16k)
 DEPTH_RANGE = 3.0  # m: head depth points kept this far (sigma 0.004 r^2: 3.6 cm at 3 m)
 DEPTH_FLOOR_A, DEPTH_FLOOR_B = 0.05, 0.008  # m, 1/m: a depth point is an obstacle above A + B r^2 (5 / 5.8 / 8.2 /
 #                                             12.2 cm at 0 / 1 / 2 / 3 m: ~3 sigma of the range noise + a 0.5 deg pitch)

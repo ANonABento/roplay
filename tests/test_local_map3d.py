@@ -80,10 +80,10 @@ def test_a_person_who_walks_off_is_cleared_by_rays_through_them():
     for k in range(3):
         m.add(0.1 * k, (0, 0, 0), np.vstack([person, wall]), LIDAR_O)
     assert m.occupied(0.3, L.BASE_BAND)[tuple(m.cell(np.array([1.33, 0.0])))]
-    for k in range(3, 13):  # gone: 1 s of sweeps sees the wall and the floor behind
+    for k in range(3, 23):  # gone: 2 s of sweeps see the wall and the floor behind (CARVE_GRACE_S, MAX_RAYS)
         m.add(0.1 * k, (0, 0, 0), np.vstack([wall, floor_pts(0.4, 2.9, -1, 1)]), LIDAR_O)
-    assert not m.occupied(1.3, L.BASE_BAND)[tuple(m.cell(np.array([1.33, 0.0])))]
-    assert m.occupied(1.3, L.BASE_BAND)[tuple(m.cell(np.array([2.97, 0.0])))]
+    assert not m.occupied(2.3, L.BASE_BAND)[tuple(m.cell(np.array([1.33, 0.0])))]
+    assert m.occupied(2.3, L.BASE_BAND)[tuple(m.cell(np.array([2.97, 0.0])))]
 
 
 def test_out_of_view_decays():

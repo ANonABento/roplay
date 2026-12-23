@@ -47,7 +47,7 @@ SOFT_COST = 3.0  # extra cost per metre at BASE_R, falling to 0 at SOFT_R (explo
 # the controller
 DT = 0.1  # s per rollout step (the loop's TWIST_DT)
 H = 15  # steps: 1.5 s ahead (the stopping distance at 0.5 m/s is 0.25 m + 0.075 m of latency)
-K = 96  # rollouts
+K = 64  # rollouts
 LATENCY_S = 0.15  # s from a twist to the wheels (measured, nav_doorway §1)
 ACCEL = 0.5  # m/s^2 (measured braking; used both ways)
 ALPHA = 2.0  # rad/s^2 -- GUESS (the vendor's own turns reach 1 rad/s within ~0.5 s)
@@ -55,6 +55,8 @@ V_BACK = 0.15  # m/s: the reverse ceiling (nav_backing: half the 0.3 forward cei
 #               seen-floor rule still apply to every reverse
 W_UNSEEN = 1.5  # m of cost-to-go per rollout whose whole footprint edge would sweep unseen floor (pro rata) -- GUESS;
 #                nav-lowbox's rule as a cost: turn and reverse over floor something saw, prefer seen floor ahead
+ESCAPE_S = 1.0  # s standing still short of the goal -> reversing is free and the heading to the way on weighs 3x (a
+#                base nose-in at a table must back out before it can turn: the horizon alone never sees it pay) -- GUESS
 W_REV = 3.0  # cost per (m/s of reverse) per s -- GUESS: reversing only when going on can't
 W_MAX = 0.8  # rad/s our turn ceiling (the vendor turns at 1.0; ours stays under it)
 SIGMA = (0.10, 0.35)  # m/s, rad/s: the rollouts' noise
@@ -124,11 +126,12 @@ class Field:
 
     def at(self, xy: np.ndarray, arr: np.ndarray, outside: float) -> np.ndarray:
         """arr at world points xy (..., 2) by cell; `outside` off the window."""
-        ij = self.grid.cell(xy)
-        ok = self.grid.inside(ij)
-        out = np.full(ij.shape[:-1], outside, float)
-        out[ok] = arr[ij[ok][:, 0], ij[ok][:, 1]]
-        return out
+        g = self.grid
+        n0, n1 = arr.shape
+        i = np.floor((xy[..., 0] - g.x0) / g.res).astype(np.int64)
+        j = np.floor((xy[..., 1] - g.y0) / g.res).astype(np.int64)
+        ok = (i >= 0) & (i < n0) & (j >= 0) & (j < n1)
+        return np.where(ok, arr[np.clip(i, 0, n0 - 1), np.clip(j, 0, n1 - 1)], outside)
 
 
 def plan(grid: Grid, start: Tuple[float, float], goal: Tuple[float, float]) -> Optional[Field]:
@@ -190,6 +193,7 @@ class Controller:
     rng: np.random.Generator = field(default_factory=lambda: np.random.default_rng(0))
     nominal: Optional[np.ndarray] = None  # (H, 2): last plan's controls, shifted
     last: Optional[Rollouts] = None
+    idle_s: float = 0.0  # s it has chosen to stand still away from the goal (ESCAPE_S: escape mode)
 
     def _rollout(self, f: Field, pose, v0: float, w0: float, U: np.ndarray, goal_yaw: Optional[float],
                  v_max: float) -> Rollouts:
@@ -212,11 +216,12 @@ class Controller:
         way = _field_dir(f, xs[:, -1], ys[:, -1])
         ok = np.isfinite(way)
         herr = np.where(ok, np.abs((th[:, -1] - np.where(ok, way, 0.0) + math.pi) % (2 * math.pi) - math.pi), 0.0)
-        cost = cost + W_HEAD * herr
+        esc = self.idle_s >= ESCAPE_S  # (stood still too long: the 1.5 s horizon sees no gain in backing out)
+        cost = cost + W_HEAD * (3.0 if esc else 1.0) * herr
         cost = cost + W_CLEAR * DT * (np.clip(SOFT_CLEAR - clear, 0, None) ** 2).sum(1)
         ahead = np.minimum.accumulate(clear[:, ::-1], 1)[:, ::-1]  # the least clearance from each step on
         over = np.clip(np.abs(v) - speed_cap(ahead, v_max), 0, None)
-        cost = cost + W_SPEED * DT * over.sum(1) + W_REV * DT * np.clip(-v, 0, None).sum(1)
+        cost = cost + W_SPEED * DT * over.sum(1) + (0.0 if esc else W_REV) * DT * np.clip(-v, 0, None).sum(1)
         if goal_yaw is not None:
             dg = np.hypot(xs[:, -1] - f.goal[0], ys[:, -1] - f.goal[1])
             yerr = np.abs((th[:, -1] - goal_yaw + math.pi) % (2 * math.pi) - math.pi)
@@ -245,13 +250,15 @@ class Controller:
         eps = np.cumsum(eps, 1) * 0.5  # (smooth noise: a random walk, half-weighted)
         U = base[None] + eps
         # fixed candidates: stop, the nominal, straight on, turns on the spot both ways
-        fixed = np.zeros((7, n, 2))
+        fixed = np.zeros((9, n, 2))
         fixed[1] = base
         fixed[2, :, 0] = v_max
         fixed[3, :, 1] = W_MAX * 0.6
         fixed[4, :, 1] = -W_MAX * 0.6
         fixed[5, :, 0] = -V_BACK  # straight back, then back and turning
         fixed[6, :, 0], fixed[6, :, 1] = -V_BACK, W_MAX * 0.3
+        fixed[7, :, 0], fixed[7, :, 1] = -V_BACK, -W_MAX * 0.3
+        fixed[8, :, 0], fixed[8, :, 1] = -V_BACK * 0.5, 0.0
         U = np.concatenate([U, fixed], 0)
         return self._limit(U, v0, w0, v_max)
 
@@ -337,7 +344,9 @@ class Controller:
         if not np.isfinite(chk.cost[0]):
             Um = U[ok][int(np.argmin(c))]
         self.nominal = Um
-        return float(Um[0, 0]), float(Um[0, 1]), "driving"
+        idle = abs(Um[0, 0]) < 0.02 and abs(Um[0, 1]) < 0.05
+        self.idle_s = self.idle_s + DT if idle else 0.0
+        return float(Um[0, 0]), float(Um[0, 1]), ("escaping" if self.idle_s >= ESCAPE_S else "driving")
 
 
 def _field_dir(f: Field, xs: np.ndarray, ys: np.ndarray) -> np.ndarray:
