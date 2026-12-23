@@ -522,14 +522,10 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
 
     sc, d, w = rig.sc, rig.d, rig.w
     occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
-    got = _place_walker(rig, rng, occ, 1.6)
-    if got is None:
-        return [{"task": "follow", "status": "skipped", "why": "no open line from home", "success": None}]
-    th, sxy = got
-    hx, hy, _ = sc.house.home
-    route = _walker_route(occ, rng, sxy, avoid=(hx, hy) if Walker.WALK2 else None)
-    if Walker.WALK2 and not route:  # (no leg of 1.5 m+ that doesn't end at the robot: nothing to lead it along)
-        return [{"task": "follow", "status": "skipped", "why": "no walk for a leader", "success": None}]
+    got = _follow_start(occ, rng, sc.house.home, Walker.WALK2)
+    if isinstance(got, str):
+        return [{"task": "follow", "status": "skipped", "why": got, "success": None}]
+    hx, hy, th, moved_m, sxy, route, need = got
     rig.put((hx, hy, th))
     spec = PersonSpec(WALKER, sxy[0], sxy[1], walk=route, speed=0.5)
     wk = Walker(spec, "lead")
@@ -594,7 +590,42 @@ def t_follow(rig, rng, log, secs: float = 45.0) -> List[Dict]:
              "direct_p90_deg": _r(math.degrees(float(np.quantile(bearings, 0.9))) if bearings else None, 1),
              "end_gap": _r(end_gap, 2), "walked_m": round(wk.path_m, 2),
              "path_ratio": _r(seg.path_m / walked if wk.path_m > 0.5 else None, 2), "events": _ev(r.events), **m,
-             **_gaze_cols(rig, gm, ticks), **_giveway_cols(d, ticks)}]
+             **_gaze_cols(rig, gm, ticks), **_giveway_cols(d, ticks), **_moved_col(moved_m, need)}]
+
+
+FOLLOW_ROUTE_TRIES = 8  # moved starts tried (per pass) for a leader's walk before the follow is skipped (sim2-infra2)
+RELAXED_CLEAR = 0.50  # m: the second pass's start / line clearance (doorway's short run-up: the vendor's 0.46 m + 4 cm)
+RELAXED_WAYPOINT = 0.55  # m: and the leader's waypoints' clearance (the old 0.75: a person in a 1.1 m gap)
+
+
+def _moved_col(moved_m: float, need: float = START_CLEAR) -> Dict:
+    """sim2-infra2: `start_moved_m` (and `start_clear` when relaxed) on a row whose start is not home's old rule (no
+    column otherwise: old rows unchanged)."""
+    out = {"start_moved_m": moved_m} if moved_m > 0 or need < START_CLEAR else {}
+    if need < START_CLEAR:
+        out["start_clear"] = need
+    return out
+
+
+def _follow_start(occ, rng, home, walk2: bool):
+    """(x, y, heading, moved_m, walker start, route, clearance), or the skip's why. Home first with the old rule (old
+    scenes are bit-identical), then the nearest free cells with the 1.9 m line (simbench_starts, sim2-infra2), then the
+    same at RELAXED_CLEAR."""
+    from roplay.runtime.navigation.simbench_starts import starts
+
+    why = "no open line from home"
+    for need in (START_CLEAR, RELAXED_CLEAR):
+        n = 0
+        for x, y, th, moved_m in starts(occ, home, 1.6 + 0.3, need):
+            sxy = (x + 1.6 * math.cos(th), y + 1.6 * math.sin(th))
+            kw = {} if need >= START_CLEAR else {"need": RELAXED_WAYPOINT}
+            route = _walker_route(occ, rng, sxy, avoid=(x, y) if walk2 else None, **kw)
+            if route or not walk2:
+                return x, y, th, moved_m, sxy, route, need
+            why, n = "no walk for a leader", n + 1  # (no leg of 1.5 m+ that doesn't end at the robot)
+            if n >= FOLLOW_ROUTE_TRIES:
+                break
+    return why
 
 
 def _giveway_cols(d, ticks: Sequence[Dict]) -> Dict:
@@ -704,14 +735,11 @@ def t_giveway(rig, rng, log) -> List[Dict]:
 
     sc, d, w = rig.sc, rig.d, rig.w
     occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
-    for L in (4.5, 3.5, 3.0):
-        got = _place_walker(rig, rng, occ, L)
-        if got is not None:
-            break
+    got = _giveway_start(occ, sc.house.home)
     if got is None:
         return [{"task": "giveway", "status": "skipped", "why": "no open line", "success": None}]
-    th, end = got
-    hx, hy, _ = sc.house.home
+    hx, hy, th, moved_m, L, need = got
+    end = (hx + L * math.cos(th), hy + L * math.sin(th))
     rig.put((hx, hy, th))
     far = (hx + (L + 0.6) * math.cos(th), hy + (L + 0.6) * math.sin(th))
     spec = PersonSpec(WALKER, far[0], far[1], walk=[(hx - 0.8 * math.cos(th), hy - 0.8 * math.sin(th))],
@@ -747,7 +775,26 @@ def t_giveway(rig, rng, log) -> List[Dict]:
     return [{"task": "giveway", "status": r.status, "why": r.why[:160], "success": int(ok), "line_m": L,
              "person_speed": round(spec.speed, 2),
              "yield_share": _r(1 - held["near_moving"] / held["near"] if held["near"] else None, 2),
-             "events": _ev(r.events), **m, **_gaze_cols(rig, gm, list(d.ticks))}]
+             "events": _ev(r.events), **m, **_gaze_cols(rig, gm, list(d.ticks)), **_moved_col(moved_m, need)}]
+
+
+GIVEWAY_LINES = (4.5, 3.5, 3.0)  # m of free line for the oncoming person, longest first
+GIVEWAY_RELAXED_LINES = (3.0, 2.5)  # (the relaxed pass: shorter lines too)
+
+
+def _giveway_start(occ, home):
+    """(x, y, heading, moved_m, line, clearance): home with the old rule over every line length first (old scenes
+    unchanged), then the nearest free cell with a line (simbench_starts, sim2-infra2), then both at RELAXED_CLEAR."""
+    from roplay.runtime.navigation.simbench_starts import first_start, starts
+
+    for need, lines in ((START_CLEAR, GIVEWAY_LINES), (RELAXED_CLEAR, GIVEWAY_RELAXED_LINES)):
+        for moved in (False, True):
+            for L in lines:
+                got = first_start(occ, home, L + 0.3, need, moved=False) if not moved else \
+                    next((s for s in starts(occ, home, L + 0.3, need) if s[3] > 0), None)
+                if got is not None:
+                    return (*got, L, need)
+    return None
 
 
 # --- the clearance sweep's scenes -----------------------------------------------------------------------------------------
