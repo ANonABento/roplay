@@ -6,8 +6,8 @@ repeats, and a compare mode that is the merge gate ("no bucket worse beyond nois
     print(markdown(card, rep))
 
 **Buckets.** Every row lands in `all`, `task=<task>` and one bucket per value of each of its keys: `source` (the room
-kind: proc / procthor / room1real ...), `task`, every key of `row["world"]` (sim2-world's WorldKnobs.to_dict(): floor,
-material, ...) and of `row["knobs"]` (the bench physics: noise, latency ...). Strings / bools bucket as they are;
+kind: proc / procthor / room1real / office ...), `task`, every key of `row["world"]["buckets"]` (sim2-world's
+WorldKnobs.buckets(): kind, floor, severity, narrow, glass ...; a flat `row["world"]` dict as it is) and of `row["knobs"]` (the bench physics: noise, latency ...). Strings / bools bucket as they are;
 numbers are binned by BINS when the key is known, else in terciles of the values seen (low / mid / high). New keys need
 no code here: a dict of knobs on the row is enough. Each bucket is also split by task (`floor=carpet|task=goto`) where
 it has more than one task, so a task with few runs can't hide in an average.
@@ -96,6 +96,8 @@ def _bin(key: str, v, cuts: Dict[str, Tuple[float, float]]) -> str:
 def _knob_items(r: Dict) -> Iterable[Tuple[str, Any]]:
     for grp in ("world", "knobs"):
         d = r.get(grp) or {}
+        if grp == "world" and isinstance(d, dict) and isinstance(d.get("buckets"), dict):
+            d = d["buckets"]  # (sim2-world's rows: {knobs, buckets, expect, ...} -- its own labels per knob family)
         if isinstance(d, dict):
             for k, v in d.items():
                 if k in SKIP_KEYS or isinstance(v, (dict, list, tuple)):

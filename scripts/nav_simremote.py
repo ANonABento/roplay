@@ -73,7 +73,7 @@ def setup(h: dict, tag: str) -> str:
     _ssh(h, f"mkdir -p {base}")
     _put(h, str(bundle), f"{base}/branch.bundle")
     _ssh(h, f"if [ ! -d {code}/.git ]; then git clone -q {base}/branch.bundle {code}; fi && cd {code} && "
-            f"git fetch -q {base}/branch.bundle HEAD && git checkout -q -B sim2-run {head} && git log --oneline -1")
+            f"git fetch -q {base}/branch.bundle HEAD && git checkout -q -f -B sim2-run {head} && git log --oneline -1")
     for d in DATA:
         have = _ssh(h, f"test -e {code}/{d} && echo yes || echo no").strip()
         if have != "yes":

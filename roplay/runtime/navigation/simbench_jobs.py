@@ -31,8 +31,11 @@ REPEAT_SEED = 1_000_003  # a repeat's sensor seed = seed + REPEAT_SEED * repeat
 N_SMALL_HOUSES = 545
 HOLDOUT_HOUSE = 436  # ProcTHOR small-house index >= this: test only
 SPLITS = {"train": (0, 10_000), "dev": (10_000, 20_000), "test": (20_000, 30_000)}
-GEN_FILES = ("simbench_rooms.py", "house_twin.py", "simbench_room1.py",  # (ours) + sim2-world's when present:
-             "simbench_worldgen.py", "simbench_materials.py", "simbench_floors.py", "world_knobs.py")
+GEN_FILES = ("simbench_rooms.py", "house_twin.py", "simbench_room1.py",  # the rooms + sim2-world's imperfect worlds
+             "simbench_worlds.py", "simbench_archetypes.py", "simbench_materials.py")
+# the room sources a set mixes (sim2-world's archetypes and imperfect proc / ProcTHOR beside the plain ones)
+SOURCES = ("proc", "procthor", "office", "cafe", "corridor", "lobby", "warehouse", "proc2", "procthor2")
+PROCTHOR = ("procthor", "procthor2")
 # the task mix of a set (fractions of n; doorway runs both variants; explore_go only in multi-room scenes)
 TASK_MIX = (("goto", 0.40), ("follow", 0.20), ("giveway", 0.12), ("doorway", 0.16), ("explore_go", 0.06),
             ("follow_to_table", 0.06))
@@ -78,28 +81,41 @@ def world_of(sc, job: Optional[Dict] = None) -> Optional[Dict[str, Any]]:
 def knob_ranges() -> Dict[str, Any]:
     """The knob ranges the sets are drawn over: sim2-world's (WorldKnobs.ranges() when it exists) + the physics'."""
     out: Dict[str, Any] = {"physics": {k: list(v) for k, v in PHYS_RANGES.items()}}
-    wk = _world_knobs_cls()
-    if wk is not None:
-        r = getattr(wk, "ranges", None)
-        try:
-            out["world"] = r() if callable(r) else (r or {})
-        except Exception as e:  # noqa: BLE001 -- recorded, the set still freezes
-            out["world_error"] = f"{type(e).__name__}: {e}"
+    try:
+        from roplay.runtime.navigation import simbench_materials as M
+        from roplay.runtime.navigation import simbench_worlds as W
+    except ImportError:  # (a branch without sim2-world)
+        return out
+    out["world"] = {k: list(v) for k, v in W.KNOB_RANGES.items()}
+    out["world"]["floor"] = sorted(M.FLOORS)
     return out
 
 
-def _world_knobs_cls():
-    import importlib
+def scenario_with_knobs(source: str, seed: int, overrides: Dict[str, Any], data_dir):
+    """A sim2-world scene with some of its knobs set (the failure search): the seed's own draw, `overrides` on top
+    (unknown names ignored; ints where the knob is an int), then simbench_worlds.perturb. Not cached."""
+    import dataclasses
 
-    for mod in ("roplay.runtime.navigation.simbench_worldgen", "roplay.runtime.navigation.world_knobs",
-                "roplay.runtime.navigation.simbench_rooms"):
-        try:
-            m = importlib.import_module(mod)
-        except ImportError:
-            continue
-        if hasattr(m, "WorldKnobs"):
-            return m.WorldKnobs
-    return None
+    from roplay.runtime.navigation import simbench_rooms as rooms
+    from roplay.runtime.navigation import simbench_worlds as W
+
+    kn = W.sample_knobs(seed, source)
+    fields = {f.name: f for f in dataclasses.fields(kn)}
+    ch = {}
+    for k, v in overrides.items():
+        if k in fields and k not in ("seed", "kind"):
+            ch[k] = int(round(v)) if isinstance(getattr(kn, k), int) and not isinstance(getattr(kn, k), bool) else v
+    kn = dataclasses.replace(kn, **ch)
+    if source == "proc2":
+        sc = rooms.procedural(seed)
+    elif source == "procthor2":
+        sc = rooms._scenario("procthor", seed, data_dir)
+    else:
+        from roplay.runtime.navigation.simbench_archetypes import build
+
+        sc = build(source, seed)
+    sc.source = source
+    return W.perturb(sc, kn)
 
 
 def generator_version() -> Dict[str, Any]:
@@ -121,7 +137,7 @@ def _seeds(split: str, source: str, n: int, start: int = 0) -> List[int]:
     lo, hi = SPLITS[split]
     out, s = [], lo + start
     while len(out) < n and s < hi:
-        if source == "procthor":
+        if source in PROCTHOR:
             house_ok = (s % N_SMALL_HOUSES >= HOLDOUT_HOUSE) == (split == "test")
             if house_ok:
                 out.append(s)
@@ -131,17 +147,18 @@ def _seeds(split: str, source: str, n: int, start: int = 0) -> List[int]:
     return out
 
 
-def set_jobs(split: str, n: int, tasks: Optional[Sequence[str]] = None, start: int = 0) -> List[Dict]:
-    """About n jobs of `split` over proc + ProcTHOR rooms, tasks as TASK_MIX (or only `tasks`, evenly). Rooms are
-    split half proc, half ProcTHOR; doorway / explore_go jobs whose room lacks a door / a second room are dropped by
-    the runner (status skipped) -- `freeze` drops them up front."""
+def set_jobs(split: str, n: int, tasks: Optional[Sequence[str]] = None, start: int = 0,
+             sources: Sequence[str] = SOURCES) -> List[Dict]:
+    """About n jobs of `split` over the room sources (SOURCES: plain proc / ProcTHOR and sim2-world's), tasks as
+    TASK_MIX (or only `tasks`, evenly); doorway / explore_go jobs whose room lacks a door / a second room are dropped by
+    the runner (status skipped) -- `freeze` drops them up front. Each task's jobs go round `sources` in turn."""
     mix = [(t, f) for t, f in TASK_MIX if tasks is None or t in tasks]
     tot = sum(f for _, f in mix) or 1.0
     jobs: List[Dict] = []
     for t, f in mix:
         k = max(1, round(n * f / tot))
-        for i, src in enumerate(("proc", "procthor")):
-            m = k // 2 + (k % 2 if i == 0 else 0)
+        for i, src in enumerate(sources):
+            m = k // len(sources) + (1 if i < k % len(sources) else 0)
             for s in _seeds(split, src, m, start):
                 if t == "doorway":
                     jobs.append({"task": t, "source": src, "seed": s, "variant": "default" if s % 2 == 0 else "tight"})

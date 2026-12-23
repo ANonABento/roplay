@@ -704,6 +704,13 @@ def _bench_gaze_cls():
     return BenchGaze
 
 
+def _install_world(rig: "Rig") -> None:
+    if getattr(rig.sc, "world", None) is not None:
+        from roplay.runtime.navigation.simbench_worlds import install
+
+        install(rig)
+
+
 class Rig:
     """One scenario's sim, fake vendor, driver (with the floor watch), the landmark rig's look and the monitor."""
 
@@ -726,6 +733,7 @@ class Rig:
         self.w = BenchWorld(knobs, start=house.home, seed=seed, timer=self.timer)
         self.w.scene = _PlannerView(self.sim, self.plan_house)
         self.w._outline = self.plan_house.outline()  # (fake_vendor.vendor_gap reads it before ahead() made it)
+        _install_world(self)  # sim2-world: materials, floors, mount tilt (a scenario with a world; else nothing)
         for p in sc.people:  # standing people: the vendor's collision check sees them (its LiDAR), its planner doesn't
             self.w.obstacles.append(Box(p.x, p.y, 0.12, 0.18, 1.7))
         self.w.plan_paths = True

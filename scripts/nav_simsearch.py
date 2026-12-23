@@ -57,7 +57,7 @@ def make_job(x: Sequence[float], names: Sequence[str], num, cat, rng, tasks: Seq
 
     src = str(rng.choice(sources))
     seed = int(rng.integers(SEED_LO, SEED_HI))
-    while src == "procthor" and seed % N_SMALL_HOUSES >= HOLDOUT_HOUSE:
+    while src in ("procthor", "procthor2") and seed % N_SMALL_HOUSES >= HOLDOUT_HOUSE:
         seed = int(rng.integers(SEED_LO, SEED_HI))
     job: Dict = {"task": str(rng.choice(tasks)), "source": src, "seed": seed, "knobs": {}, "set": "search"}
     for xi, n in zip(x, names):
@@ -158,7 +158,8 @@ def main(argv=None) -> int:
     ap.add_argument("--cma-gens", type=int, default=3)
     ap.add_argument("--pop", type=int, default=8)
     ap.add_argument("--tasks", default="goto,follow,giveway,doorway")
-    ap.add_argument("--sources", default="proc,procthor")
+    ap.add_argument("--sources", default="office,cafe,corridor,lobby,warehouse,proc2,procthor2",
+                    help="room sources (the world knobs apply to sim2-world's: these)")
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--runner", choices=("local", "spark", "desktop"), default="local")
     ap.add_argument("--seed", type=int, default=0)

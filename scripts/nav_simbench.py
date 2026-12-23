@@ -277,8 +277,14 @@ def t_goto(rig, rng, log) -> List[Dict]:
                 r = place_words.resolve(phrase, places, lms, robot_xy=_map_xy(rig))
                 row.update(lang_how=r.how, lang_label=r.label, lang_ok=int(r.label == lab))
                 start = w.true
+            exp = _expect(sc, lab)
+            if exp:
+                row["expect"] = exp
             if r.place is None:
-                row.update(status="unseen" if row["seen"] == 0 else "unresolved", success=0, why=r.ask or r.how)
+                # (sim2-world: a station behind a gap the base can't pass is to be refused: not finding a way there
+                # -- unseen / unresolved -- is that refusal, a success)
+                row.update(status="unseen" if row["seen"] == 0 else "unresolved", success=int(exp == "refuse"),
+                           why=r.ask or r.how)
                 rows.append(row)
                 log(f"[goto] {lab}: {row['status']} ({phrase!r})")
                 continue
@@ -295,6 +301,8 @@ def t_goto(rig, rng, log) -> List[Dict]:
             right = math.dist(w.true[:2], st.stand[:2]) < 1.2 or (truth.get("face_m", 9) < 0.8)
             ok = (nr.status == "done" and right and abs(truth.get("face_m", 9) - PICK_STANCE) <= STANCE_TOL
                   and truth.get("square_deg", 99) <= SQUARE_TOL and seg.contacts == 0)
+            if exp == "refuse":  # (sim2-world: a clean refusal -- not there, nothing touched -- is the success)
+                ok = seg.contacts == 0 and not (nr.status == "done" and right)
             m = _seg_metrics(seg, nr.events)
             row.update(status=nr.status, why=nr.why[:200], success=int(ok), truth=truth,
                        shortest_m=_r(L, 2), spl=round(ok * L / max(seg.path_m, L), 3) if math.isfinite(L) else 0.0,
@@ -308,6 +316,12 @@ def t_goto(rig, rng, log) -> List[Dict]:
         lrig.render.submit(lambda: None).result()
         lrig.render.shutdown()
     return rows
+
+
+def _expect(sc, label: str) -> Optional[str]:
+    """sim2-world's expectation for a station: reach / refuse (behind a passage under 0.72 m); None: no world."""
+    w = getattr(sc, "world", None)
+    return (getattr(w, "expect", None) or {}).get(label) if w is not None else None
 
 
 def _seek_on() -> bool:
@@ -595,52 +609,90 @@ def _giveway_cols(d, ticks: Sequence[Dict]) -> Dict:
             "giveway_held_rear": sum(1 for tk in gw if tk.get("held") == "rear")}
 
 
+# (back, end, start clearance) run-ups for the doorway: the old one first over every door (old scenes unchanged), then
+# shorter ones (sim2-infra: a corridor's door has no 1.6 m run-up; the start / end still clear of the vendor's
+# envelope, 0.46 m half width)
+DOOR_RUNUPS = (((1.6, 1.3, 1.1), 1.4, START_CLEAR), ((0.9, 0.75, 0.6), 1.0, 0.50))
+
+
 def t_doorway(rig, rng, log, variant: str = "default") -> List[Dict]:
     from roplay.runtime.navigation.simbench_rooms import Occ
 
-    sc, d, w = rig.sc, rig.d, rig.w
+    sc = rig.sc
     if not sc.doors:
         return [{"task": "doorway", "variant": variant, "status": "skipped", "why": "no door", "success": None}]
     occ = Occ(sc.house, skip=lambda s: s.group == WALKER_GROUP)
     order = list(rng.permutation(len(sc.doors)))
-    for k in order:
-        dr = sc.doors[k]
-        n = (1.0, 0.0) if dr.along == "y" else (0.0, 1.0)
-        ang = math.radians(float(rng.uniform(-20, 20)))
-        off = float(rng.uniform(-0.12, 0.12))
-        for sgn, back in [(g_, b_) for b_ in (1.6, 1.3, 1.1) for g_ in ((1, -1) if rng.random() < 0.5 else (-1, 1))]:
-            th_in = math.atan2(-sgn * n[1], -sgn * n[0])  # the heading through the door, from the sgn side
-            t_ = (-n[1], n[0])
-            sx = dr.x + sgn * n[0] * back + t_[0] * off
-            sy = dr.y + sgn * n[1] * back + t_[1] * off
-            ex, ey = dr.x - sgn * n[0] * 1.4, dr.y - sgn * n[1] * 1.4
-            ax, ay = dr.x + sgn * n[0] * 0.7, dr.y + sgn * n[1] * 0.7
-            # the start and the end clear of the vendor's envelope (0.46 m half width + a margin): a start inside it
-            # is the vendor holding from the first tick, not the door
-            if min(occ.at(sx, sy), occ.at(ex, ey)) < START_CLEAR or occ.at(ax, ay) < 0.42:
-                continue
-            if not _free_line(occ, sx, sy, math.atan2(ay - sy, ax - sx), math.dist((sx, sy), (ax, ay)), 0.42):
-                continue
-            rig.put((sx, sy, th_in + ang))
-            rig.mon.segment()
-            path = [rig.to_map((sx, sy)), rig.to_map((ax, ay)), rig.to_map((dr.x, dr.y)), rig.to_map((ex, ey))]
-            if variant == "tight":
-                os.environ["ROPLAY_NAV_TIGHT"] = "1"
-            try:
-                r = d.drive_path(path, threading.Event())
-            finally:
-                os.environ.pop("ROPLAY_NAV_TIGHT", None)
-            seg = rig.mon.segment()
-            p = w.true
-            past = ((p[0] - dr.x) * -sgn * n[0] + (p[1] - dr.y) * -sgn * n[1]) > 0.6
-            m = _seg_metrics(seg, r.events)
-            m.update(_false_hold(rig, r.status))
-            sq = [e for e in r.events if e.startswith("squeezes ")]
-            return [{"task": "doorway", "variant": variant, "door_w": round(dr.width, 3), "angle_deg": round(math.degrees(ang), 1),
-                     "offset_m": round(off, 3), "status": r.status, "why": r.why[:160],
-                     "passed": int(past), "success": int(past and seg.contacts == 0),
-                     "squeezes": int(sq[-1].split()[1]) if sq else 0, "events": _ev(r.events), **m}]
+    draws: Dict[int, Tuple[float, float]] = {}
+    for npass, (backs, end_d, clear) in enumerate(DOOR_RUNUPS):
+        for k in order:
+            if npass == 0:  # (the old draw order: angle, offset, then the sides, per door)
+                draws[k] = (math.radians(float(rng.uniform(-20, 20))), float(rng.uniform(-0.12, 0.12)))
+            tries = [(g_, b_) for b_ in backs for g_ in ((1, -1) if rng.random() < 0.5 else (-1, 1))]
+            got = _door_try(rig, occ, sc.doors[k], draws[k], tries, end_d, clear, variant, runup=npass)
+            if got is not None:
+                return got
     return [{"task": "doorway", "variant": variant, "status": "skipped", "why": "no free approach", "success": None}]
+
+
+def _door_try(rig, occ, dr, draw, tries, end_d: float, clear: float, variant: str, runup: int) -> Optional[List[Dict]]:
+    d, w = rig.d, rig.w
+    ang, off = draw
+    n = (1.0, 0.0) if dr.along == "y" else (0.0, 1.0)
+    for sgn, back in tries:
+        th_in = math.atan2(-sgn * n[1], -sgn * n[0])  # the heading through the door, from the sgn side
+        t_ = (-n[1], n[0])
+        sx = dr.x + sgn * n[0] * back + t_[0] * off
+        sy = dr.y + sgn * n[1] * back + t_[1] * off
+        ex, ey = dr.x - sgn * n[0] * end_d, dr.y - sgn * n[1] * end_d
+        a_d = min(0.7, back - 0.15)
+        ax, ay = dr.x + sgn * n[0] * a_d, dr.y + sgn * n[1] * a_d
+        # the start and the end clear of the vendor's envelope (0.46 m half width + a margin): a start inside it
+        # is the vendor holding from the first tick, not the door
+        if min(occ.at(sx, sy), occ.at(ex, ey)) < clear or occ.at(ax, ay) < 0.42:
+            continue
+        if not _free_line(occ, sx, sy, math.atan2(ay - sy, ax - sx), math.dist((sx, sy), (ax, ay)), 0.42):
+            continue
+        rig.put((sx, sy, th_in + ang))
+        rig.mon.segment()
+        path = [rig.to_map((sx, sy)), rig.to_map((ax, ay)), rig.to_map((dr.x, dr.y)), rig.to_map((ex, ey))]
+        if variant == "tight":
+            os.environ["ROPLAY_NAV_TIGHT"] = "1"
+        try:
+            r = d.drive_path(path, threading.Event())
+        finally:
+            os.environ.pop("ROPLAY_NAV_TIGHT", None)
+        seg = rig.mon.segment()
+        p = w.true
+        past = ((p[0] - dr.x) * -sgn * n[0] + (p[1] - dr.y) * -sgn * n[1]) > 0.6
+        m = _seg_metrics(seg, r.events)
+        m.update(_false_hold(rig, r.status))
+        sq = [e for e in r.events if e.startswith("squeezes ")]
+        cw = _door_clear(rig.sc, dr)
+        # (sim2-world: a door narrowed under REFUSE_W must be refused: not passing, nothing touched, is the success)
+        refuse = cw is not None and cw < _refuse_w()
+        ok = (not past if refuse else past) and seg.contacts == 0
+        row = {"task": "doorway", "variant": variant, "door_w": round(dr.width, 3), "angle_deg": round(math.degrees(ang), 1),
+               "offset_m": round(off, 3), "status": r.status, "why": r.why[:160], "passed": int(past),
+               "success": int(ok), "squeezes": int(sq[-1].split()[1]) if sq else 0, "events": _ev(r.events), **m}
+        if runup:
+            row["runup_m"] = back
+        if cw is not None:
+            row.update(door_clear=round(cw, 3), expect="refuse" if refuse else "pass")
+        return [row]
+    return None
+
+
+def _refuse_w() -> float:
+    from roplay.runtime.navigation.simbench_worlds import REFUSE_W
+
+    return REFUSE_W
+
+
+def _door_clear(sc, dr) -> Optional[float]:
+    """The door's clear width in a sim2-world scene (its narrowing is already in dr.width: world.doors_clear), else
+    None (the old sources: their doors are all passable)."""
+    return float(dr.width) if getattr(sc, "world", None) is not None else None
 
 
 def t_giveway(rig, rng, log) -> List[Dict]:
@@ -862,7 +914,7 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
         else:
             sc = _scenario_for(job, scenario)
         base["scenario"] = sc.name
-        rig = Rig(sc, kn, seed=_rig_seed(job, sc, base), log=log)
+        rig = Rig(sc, kn, seed=_rig_seed(job, sc, base), log=log)  # (sets base["world"]: sim2-world's to_dict())
         rng = _rng(seed, task + job.get("variant", ""))
         if task == "goto":
             rows = t_goto(rig, rng, log)
@@ -918,14 +970,15 @@ def _rig_seed(job: Dict, sc, base: Dict) -> int:
 
 
 def _scenario_for(job: Dict, scenario):
-    """sim2-infra: the job's room; a job's `world` (sim2-world's knobs as a dict) goes to the generator when it takes
-    one (a `world=` parameter of simbench_rooms.scenario), so the failure search can set them."""
-    import inspect
+    """sim2-infra: the job's room; a job's `world` ({knob: value}: the failure search) sets those of sim2-world's
+    knobs on a world source's scene (simbench_jobs.scenario_with_knobs)."""
+    from roplay.runtime.navigation.simbench_rooms import WORLD_SOURCES
 
-    kw = {}
-    if job.get("world") and "world" in inspect.signature(scenario).parameters:
-        kw["world"] = job["world"]
-    return scenario(job["source"], int(job["seed"]), DATA_DIR, CACHE_DIR, **kw)
+    if job.get("world") and job["source"] in WORLD_SOURCES:
+        from roplay.runtime.navigation.simbench_jobs import scenario_with_knobs
+
+        return scenario_with_knobs(job["source"], int(job["seed"]), job["world"], DATA_DIR)
+    return scenario(job["source"], int(job["seed"]), DATA_DIR, CACHE_DIR)
 
 
 def _gen(src_seed):
@@ -939,10 +992,13 @@ def _gen(src_seed):
         return src, s, 0, 0, f"{type(e).__name__}: {e}"
 
 
-def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int = 3) -> List[Dict]:
+def jobs_for(mode: str, n_proc: int, n_thor: int, seed0: int = 0, workers: int = 3,
+             kinds: Sequence[Tuple[str, int]] = ()) -> List[Dict]:
     """The scorecard's jobs. The rooms are generated first (cached): doorway runs where a room has a door, explore_go
-    where there is more than one room."""
+    where there is more than one room. `kinds`: (world source, n) more (sim2-world: office / cafe / corridor / lobby /
+    warehouse / proc2 / procthor2, seeds seed0..)."""
     srcs = [("proc", seed0 + k) for k in range(n_proc)] + [("procthor", seed0 + k) for k in range(n_thor)]
+    srcs += [(src, seed0 + k) for src, n in kinds for k in range(n)]
     # robot 1's real room (map 4, simbench_room1): the fixed case beside the generated ones (its seeds draw the
     # conveyor / shelf placement and the clutter: the map shows neither)
     srcs += [("room1real", seed0 + k) for k in range(3 if mode == "full" else 1)]
@@ -1213,6 +1269,7 @@ def main(argv=None) -> int:
     ap.add_argument("--no-real", action="store_true", help="leave robot 1's real room (room1real) out")
     ap.add_argument("--pads", default="a,b,c", help="--grid: padding variants (a today, b plain, c inflation lowered, bc)")
     ap.add_argument("--env", action="append", default=[], help="K=V set for every job (ROPLAY_NAV_GOTO3=1)")
+    ap.add_argument("--kinds", default="", help="sim2-world sources and counts: office:4,lobby:4,proc2:6")
     ap.add_argument("--out", default="")
     ap.add_argument("-v", "--verbose", action="store_true")
     _sim2_args(ap)
@@ -1250,7 +1307,8 @@ def main(argv=None) -> int:
         mode = "full" if (a.full or a.grid) else "quick"
         n_proc = a.proc if a.proc is not None else (12 if mode == "full" else 2)
         n_thor = a.procthor if a.procthor is not None else (12 if mode == "full" else 1)
-        jobs = jobs_for(mode, n_proc, n_thor, a.seed0, a.workers)
+        kinds = [(kv.split(":")[0], int(kv.split(":")[1])) for kv in a.kinds.split(",") if kv]
+        jobs = jobs_for(mode, n_proc, n_thor, a.seed0, a.workers, kinds)
         if a.tasks:
             jobs = [j for j in jobs if j["task"] in a.tasks.split(",")]
         if a.no_real:
