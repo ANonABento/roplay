@@ -40,6 +40,7 @@ sys.path.insert(0, str(ROOT))
 CALIB = ROOT / "docs" / "research" / "pp_detect_truth_calib.json"
 LEAD_BINS = [(0.0, 0.1), (0.1, 0.2), (0.2, 0.3), (0.3, 0.5), (0.5, 9.0)]
 TICK_S = 0.01
+MIN_STROKE_S = 0.12  # lowcap.MIN_LEAD_S: the shortest stroke start -> contact the planner builds (plan ready this early)
 
 
 def head_pose(run: Path):
@@ -108,12 +109,17 @@ def _crossing_pred(ekf, t_c: float):
     return path_crossing(np.asarray(ts) + ekf.t, np.asarray(ps))
 
 
-def score_serve(rally, lim, serve: dict, arr: list, budget: float) -> dict:
-    """One truth flight (module doc)."""
+def score_serve(rally, lim, serve: dict, arr: list, budget: float, center_y: bool = False) -> dict:
+    """One truth flight (module doc). center_y: the flight (sightings and truth) moved across the table so it crosses
+    the paddle plane at the ready blade's y (as if the robot had stood in its line: reach apart from timing)."""
     from roplay.rally import rally_play as rp
     from roplay.rally.schemas import BallObservation
 
     t0, t_c, P_c = serve["t0"], serve["t_c"], np.array(serve["P_c"])
+    dy = np.zeros(3)
+    if center_y:
+        dy[1] = float(rally.table.to_table(rally.kin.fk(rally._q_rally_ready)[0])[1]) - P_c[1]
+        P_c = P_c + dy
     ekf = rp.make_predictor(rally)
     speed = rp.SettledSpeed()
     row = {"t0": round(t0, 3), "t_c": round(t_c, 3), "P_c": [round(x, 3) for x in P_c], "speed": round(serve["speed"], 2),
@@ -122,7 +128,7 @@ def score_serve(rally, lim, serve: dict, arr: list, budget: float) -> dict:
     for ready, stamp, P, C in arr:
         if stamp < t0 - 0.1 or stamp > t_c + 0.02 or ready > t_c + 0.2:
             continue
-        ekf.update(BallObservation(stamp_s=float(stamp), pos_table_m=P, cov_m2=C, confidence=0.9, source="stereo"))
+        ekf.update(BallObservation(stamp_s=float(stamp), pos_table_m=P + dy, cov_m2=C, confidence=0.9, source="stereo"))
         peak = max(peak, speed.feed(ekf))
         if row["first_det"] is None:
             row["first_det"] = round(ready - t0, 3)
@@ -141,6 +147,13 @@ def score_serve(rally, lim, serve: dict, arr: list, budget: float) -> dict:
     if snap is None:
         row["why"] = "no plan gate before the crossing"
         return row
+    return _first_plan(rally, lim, row, snap, budget, t_c, P_c)
+
+
+def _first_plan(rally, lim, row: dict, snap, budget: float, t_c: float, P_c: np.ndarray) -> dict:
+    """The robot's planner on the gate's predictor, applied budget s after the gate (score_serve)."""
+    from roplay.rally import rally_play as rp
+
     t_apply = row.pop("_gate_t") + budget
     row["plan_ready"] = round(t_c - t_apply, 3)
     if t_apply >= t_c:
@@ -183,6 +196,7 @@ def summarise(rows: list) -> dict:
                                    "no_crossing": miss}
     return {"flights": n, "detected": len(det), "gated": len(gated), "plan_ready_before_crossing": len(ready),
             "stroke_planned": len(planned),
+            "time_for_a_stroke": sum(1 for r in gated if r["plan_ready"] is not None and r["plan_ready"] >= MIN_STROKE_S),
             "first_det_after_t0_s": {"p50": _pct([r["first_det"] for r in det], 50), "p90": _pct([r["first_det"] for r in det], 90)},
             "first_det_lead_s": {"p10": _pct([r["first_det_lead"] for r in det], 10), "p50": _pct([r["first_det_lead"] for r in det], 50)},
             "gate_lead_s": {"p10": _pct([r["gate"] for r in gated], 10), "p50": _pct([r["gate"] for r in gated], 50)},
@@ -211,11 +225,11 @@ def cmd_score(a) -> int:
             print(f"{live['run']}: no truth (pp_truth2), skipped")
             continue
         arr = arrivals(live, a.arrival)
-        rows = [dict(score_serve(rally, lim, s, arr, a.budget), run=live["run"]) for s in serves]
+        rows = [dict(score_serve(rally, lim, s, arr, a.budget, a.center_y), run=live["run"]) for s in serves]
         rows_all += rows
         per_run[live["run"]] = {"track": live.get("summary"), **summarise(rows)}
         print(f"{live['run']}: {len(rows)} flights, {per_run[live['run']]['stroke_planned']} strokes", flush=True)
-    res = {"arrival": a.arrival, "budget_s": a.budget, "cap": a.cap, "acc": a.acc, "all": summarise(rows_all),
+    res = {"arrival": a.arrival, "center_y": a.center_y, "budget_s": a.budget, "cap": a.cap, "acc": a.acc, "all": summarise(rows_all),
            "per_run": per_run, "flights": rows_all}
     txt = json.dumps(res, indent=1, default=float)
     if a.out:
@@ -241,6 +255,8 @@ def main(argv=None) -> int:
     p.add_argument("--arrival", default="live", help="live | thor:<ms>")
     p.add_argument("--cap", type=float, default=1.5)
     p.add_argument("--acc", type=float, default=17.4)
+    p.add_argument("--center-y", action="store_true", help="move each flight across so it crosses the paddle plane at the "
+                   "ready blade's y (the twin robot stands elsewhere than the 12-15 robot: reach apart from timing)")
     p.add_argument("--out", default=None)
     a = ap.parse_args(argv)
     return {"live": cmd_live, "score": cmd_score}[a.cmd](a)

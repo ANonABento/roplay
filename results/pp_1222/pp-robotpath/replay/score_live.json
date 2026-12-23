@@ -1,0 +1,2360 @@
+{
+ "arrival": "live",
+ "center_y": false,
+ "budget_s": 0.09,
+ "cap": 1.5,
+ "acc": 17.4,
+ "all": {
+  "flights": 27,
+  "detected": 27,
+  "gated": 25,
+  "plan_ready_before_crossing": 25,
+  "stroke_planned": 1,
+  "time_for_a_stroke": 18,
+  "first_det_after_t0_s": {
+   "p50": 0.007,
+   "p90": 0.052
+  },
+  "first_det_lead_s": {
+   "p10": 0.233,
+   "p50": 0.386
+  },
+  "gate_lead_s": {
+   "p10": 0.146,
+   "p50": 0.324
+  },
+  "plan_ready_lead_s": {
+   "p10": 0.056,
+   "p50": 0.234
+  },
+  "planned_contact_err_cm": {
+   "p50": 30.0,
+   "p90": 30.0
+  },
+  "planned_t_err_ms": {
+   "p50": 222.0,
+   "p90": 222.0
+  },
+  "no_stroke_why": {
+   "no contact point in reach": 10,
+   "no plan gate before the crossing": 2,
+   "no face / push at this cap lands it": 6,
+   "run-up: not enough time at this cap": 3,
+   "no bounce on our half predicted": 5
+  },
+  "contact_err_by_lead": {
+   "0-0.1s": {
+    "n": 55,
+    "p50_cm": 7.5,
+    "p90_cm": 30.6,
+    "no_crossing": 6
+   },
+   "0.1-0.2s": {
+    "n": 50,
+    "p50_cm": 8.2,
+    "p90_cm": 23.9,
+    "no_crossing": 16
+   },
+   "0.2-0.3s": {
+    "n": 43,
+    "p50_cm": 13.5,
+    "p90_cm": 27.9,
+    "no_crossing": 12
+   },
+   "0.3-0.5s": {
+    "n": 31,
+    "p50_cm": 12.4,
+    "p90_cm": 32.7,
+    "no_crossing": 21
+   },
+   "0.5-9s": {
+    "n": 10,
+    "p50_cm": 10.0,
+    "p90_cm": 49.9,
+    "no_crossing": 11
+   }
+  }
+ },
+ "per_run": {
+  "20261216_145954_sensors": {
+   "track": {
+    "pid": 15589,
+    "track_ms_p50": 17.56,
+    "track_ms_p90": 24.32,
+    "frames": 857,
+    "found": 420,
+    "pairs": 857,
+    "unpaired": 0,
+    "dropped_records": 0,
+    "handoff_ms_p50": 4.82,
+    "handoff_ms_p90": 10.85,
+    "errors": []
+   },
+   "flights": 4,
+   "detected": 4,
+   "gated": 3,
+   "plan_ready_before_crossing": 3,
+   "stroke_planned": 0,
+   "time_for_a_stroke": 3,
+   "first_det_after_t0_s": {
+    "p50": -0.034,
+    "p90": -0.004
+   },
+   "first_det_lead_s": {
+    "p10": 0.305,
+    "p50": 0.454
+   },
+   "gate_lead_s": {
+    "p10": 0.338,
+    "p50": 0.432
+   },
+   "plan_ready_lead_s": {
+    "p10": 0.248,
+    "p50": 0.342
+   },
+   "planned_contact_err_cm": {
+    "p50": null,
+    "p90": null
+   },
+   "planned_t_err_ms": {
+    "p50": null,
+    "p90": null
+   },
+   "no_stroke_why": {
+    "no contact point in reach": 2,
+    "no plan gate before the crossing": 1,
+    "no face / push at this cap lands it": 1
+   },
+   "contact_err_by_lead": {
+    "0-0.1s": {
+     "n": 6,
+     "p50_cm": 7.4,
+     "p90_cm": 10.1,
+     "no_crossing": 1
+    },
+    "0.1-0.2s": {
+     "n": 7,
+     "p50_cm": 8.8,
+     "p90_cm": 25.4,
+     "no_crossing": 3
+    },
+    "0.2-0.3s": {
+     "n": 4,
+     "p50_cm": 5.4,
+     "p90_cm": 22.2,
+     "no_crossing": 6
+    },
+    "0.3-0.5s": {
+     "n": 5,
+     "p50_cm": 11.8,
+     "p90_cm": 27.6,
+     "no_crossing": 7
+    },
+    "0.5-9s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 2
+    }
+   }
+  },
+  "20261216_150301_sensors": {
+   "track": {
+    "pid": 15866,
+    "track_ms_p50": 22.85,
+    "track_ms_p90": 27.86,
+    "frames": 1362,
+    "found": 383,
+    "pairs": 1362,
+    "unpaired": 0,
+    "dropped_records": 0,
+    "handoff_ms_p50": 4.56,
+    "handoff_ms_p90": 10.74,
+    "errors": []
+   },
+   "flights": 3,
+   "detected": 3,
+   "gated": 3,
+   "plan_ready_before_crossing": 3,
+   "stroke_planned": 0,
+   "time_for_a_stroke": 3,
+   "first_det_after_t0_s": {
+    "p50": -0.008,
+    "p90": 0.011
+   },
+   "first_det_lead_s": {
+    "p10": 0.362,
+    "p50": 0.458
+   },
+   "gate_lead_s": {
+    "p10": 0.324,
+    "p50": 0.428
+   },
+   "plan_ready_lead_s": {
+    "p10": 0.234,
+    "p50": 0.338
+   },
+   "planned_contact_err_cm": {
+    "p50": null,
+    "p90": null
+   },
+   "planned_t_err_ms": {
+    "p50": null,
+    "p90": null
+   },
+   "no_stroke_why": {
+    "no contact point in reach": 1,
+    "no face / push at this cap lands it": 1,
+    "run-up: not enough time at this cap": 1
+   },
+   "contact_err_by_lead": {
+    "0-0.1s": {
+     "n": 9,
+     "p50_cm": 6.3,
+     "p90_cm": 41.5,
+     "no_crossing": 0
+    },
+    "0.1-0.2s": {
+     "n": 7,
+     "p50_cm": 8.4,
+     "p90_cm": 26.4,
+     "no_crossing": 0
+    },
+    "0.2-0.3s": {
+     "n": 8,
+     "p50_cm": 20.1,
+     "p90_cm": 36.0,
+     "no_crossing": 0
+    },
+    "0.3-0.5s": {
+     "n": 7,
+     "p50_cm": 21.2,
+     "p90_cm": 34.8,
+     "no_crossing": 1
+    },
+    "0.5-9s": {
+     "n": 1,
+     "p50_cm": 14.1,
+     "p90_cm": 14.1,
+     "no_crossing": 0
+    }
+   }
+  },
+  "20261216_151328_sensors": {
+   "track": {
+    "pid": 16268,
+    "track_ms_p50": 24.08,
+    "track_ms_p90": 33.93,
+    "frames": 857,
+    "found": 311,
+    "pairs": 857,
+    "unpaired": 0,
+    "dropped_records": 0,
+    "handoff_ms_p50": 4.47,
+    "handoff_ms_p90": 10.51,
+    "errors": []
+   },
+   "flights": 0,
+   "detected": 0,
+   "gated": 0,
+   "plan_ready_before_crossing": 0,
+   "stroke_planned": 0,
+   "time_for_a_stroke": 0,
+   "first_det_after_t0_s": {
+    "p50": null,
+    "p90": null
+   },
+   "first_det_lead_s": {
+    "p10": null,
+    "p50": null
+   },
+   "gate_lead_s": {
+    "p10": null,
+    "p50": null
+   },
+   "plan_ready_lead_s": {
+    "p10": null,
+    "p50": null
+   },
+   "planned_contact_err_cm": {
+    "p50": null,
+    "p90": null
+   },
+   "planned_t_err_ms": {
+    "p50": null,
+    "p90": null
+   },
+   "no_stroke_why": {},
+   "contact_err_by_lead": {
+    "0-0.1s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.1-0.2s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.2-0.3s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.3-0.5s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.5-9s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    }
+   }
+  },
+  "20261216_153004_sensors": {
+   "track": {
+    "pid": 16417,
+    "track_ms_p50": 20.02,
+    "track_ms_p90": 26.76,
+    "frames": 2239,
+    "found": 1093,
+    "pairs": 2239,
+    "unpaired": 0,
+    "dropped_records": 0,
+    "handoff_ms_p50": 4.35,
+    "handoff_ms_p90": 9.76,
+    "errors": []
+   },
+   "flights": 5,
+   "detected": 5,
+   "gated": 5,
+   "plan_ready_before_crossing": 5,
+   "stroke_planned": 0,
+   "time_for_a_stroke": 1,
+   "first_det_after_t0_s": {
+    "p50": 0.007,
+    "p90": 0.055
+   },
+   "first_det_lead_s": {
+    "p10": 0.202,
+    "p50": 0.309
+   },
+   "gate_lead_s": {
+    "p10": 0.116,
+    "p50": 0.159
+   },
+   "plan_ready_lead_s": {
+    "p10": 0.026,
+    "p50": 0.069
+   },
+   "planned_contact_err_cm": {
+    "p50": null,
+    "p90": null
+   },
+   "planned_t_err_ms": {
+    "p50": null,
+    "p90": null
+   },
+   "no_stroke_why": {
+    "no contact point in reach": 4,
+    "no bounce on our half predicted": 1
+   },
+   "contact_err_by_lead": {
+    "0-0.1s": {
+     "n": 5,
+     "p50_cm": 10.8,
+     "p90_cm": 28.9,
+     "no_crossing": 3
+    },
+    "0.1-0.2s": {
+     "n": 5,
+     "p50_cm": 4.8,
+     "p90_cm": 6.5,
+     "no_crossing": 8
+    },
+    "0.2-0.3s": {
+     "n": 2,
+     "p50_cm": 8.5,
+     "p90_cm": 12.5,
+     "no_crossing": 2
+    },
+    "0.3-0.5s": {
+     "n": 1,
+     "p50_cm": 12.9,
+     "p90_cm": 12.9,
+     "no_crossing": 2
+    },
+    "0.5-9s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 2
+    }
+   }
+  },
+  "20261216_153525_sensors": {
+   "track": {
+    "pid": 16956,
+    "track_ms_p50": 15.58,
+    "track_ms_p90": 18.46,
+    "frames": 616,
+    "found": 18,
+    "pairs": 616,
+    "unpaired": 0,
+    "dropped_records": 0,
+    "handoff_ms_p50": 4.31,
+    "handoff_ms_p90": 9.27,
+    "errors": []
+   },
+   "flights": 0,
+   "detected": 0,
+   "gated": 0,
+   "plan_ready_before_crossing": 0,
+   "stroke_planned": 0,
+   "time_for_a_stroke": 0,
+   "first_det_after_t0_s": {
+    "p50": null,
+    "p90": null
+   },
+   "first_det_lead_s": {
+    "p10": null,
+    "p50": null
+   },
+   "gate_lead_s": {
+    "p10": null,
+    "p50": null
+   },
+   "plan_ready_lead_s": {
+    "p10": null,
+    "p50": null
+   },
+   "planned_contact_err_cm": {
+    "p50": null,
+    "p90": null
+   },
+   "planned_t_err_ms": {
+    "p50": null,
+    "p90": null
+   },
+   "no_stroke_why": {},
+   "contact_err_by_lead": {
+    "0-0.1s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.1-0.2s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.2-0.3s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.3-0.5s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    },
+    "0.5-9s": {
+     "n": 0,
+     "p50_cm": null,
+     "p90_cm": null,
+     "no_crossing": 0
+    }
+   }
+  },
+  "20261216_154420_sensors": {
+   "track": {
+    "pid": 17081,
+    "track_ms_p50": 19.34,
+    "track_ms_p90": 24.39,
+    "frames": 4830,
+    "found": 1905,
+    "pairs": 4830,
+    "unpaired": 0,
+    "dropped_records": 0,
+    "handoff_ms_p50": 4.47,
+    "handoff_ms_p90": 10.49,
+    "errors": []
+   },
+   "flights": 15,
+   "detected": 15,
+   "gated": 14,
+   "plan_ready_before_crossing": 14,
+   "stroke_planned": 1,
+   "time_for_a_stroke": 11,
+   "first_det_after_t0_s": {
+    "p50": 0.007,
+    "p90": 0.047
+   },
+   "first_det_lead_s": {
+    "p10": 0.251,
+    "p50": 0.364
+   },
+   "gate_lead_s": {
+    "p10": 0.164,
+    "p50": 0.34
+   },
+   "plan_ready_lead_s": {
+    "p10": 0.074,
+    "p50": 0.25
+   },
+   "planned_contact_err_cm": {
+    "p50": 30.0,
+    "p90": 30.0
+   },
+   "planned_t_err_ms": {
+    "p50": 222.0,
+    "p90": 222.0
+   },
+   "no_stroke_why": {
+    "no face / push at this cap lands it": 4,
+    "no bounce on our half predicted": 4,
+    "no plan gate before the crossing": 1,
+    "no contact point in reach": 3,
+    "run-up: not enough time at this cap": 2
+   },
+   "contact_err_by_lead": {
+    "0-0.1s": {
+     "n": 35,
+     "p50_cm": 8.3,
+     "p90_cm": 27.9,
+     "no_crossing": 2
+    },
+    "0.1-0.2s": {
+     "n": 31,
+     "p50_cm": 9.0,
+     "p90_cm": 21.9,
+     "no_crossing": 5
+    },
+    "0.2-0.3s": {
+     "n": 29,
+     "p50_cm": 10.4,
+     "p90_cm": 23.8,
+     "no_crossing": 4
+    },
+    "0.3-0.5s": {
+     "n": 18,
+     "p50_cm": 10.7,
+     "p90_cm": 25.9,
+     "no_crossing": 11
+    },
+    "0.5-9s": {
+     "n": 9,
+     "p50_cm": 9.2,
+     "p90_cm": 52.4,
+     "no_crossing": 7
+    }
+   }
+  }
+ },
+ "flights": [
+  {
+   "t0": 8.67,
+   "t_c": 9.242,
+   "P_c": [
+    -1.3,
+    -0.086,
+    0.152
+   ],
+   "speed": 1.94,
+   "first_det": -0.05,
+   "gate": 0.432,
+   "plan_ready": 0.342,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.562,
+     null,
+     null
+    ],
+    [
+     0.512,
+     null,
+     null
+    ],
+    [
+     0.432,
+     null,
+     null
+    ],
+    [
+     0.412,
+     null,
+     null
+    ],
+    [
+     0.342,
+     null,
+     null
+    ],
+    [
+     0.342,
+     null,
+     null
+    ],
+    [
+     0.292,
+     null,
+     null
+    ],
+    [
+     0.272,
+     null,
+     null
+    ],
+    [
+     0.222,
+     null,
+     null
+    ],
+    [
+     0.182,
+     null,
+     null
+    ],
+    [
+     0.122,
+     0.0881,
+     0.0504
+    ],
+    [
+     0.072,
+     0.0795,
+     0.0444
+    ],
+    [
+     0.052,
+     0.0311,
+     0.0202
+    ],
+    [
+     0.012,
+     0.0249,
+     0.0154
+    ]
+   ],
+   "first_det_lead": 0.622,
+   "run": "20261216_145954_sensors"
+  },
+  {
+   "t0": 9.804,
+   "t_c": 10.077,
+   "P_c": [
+    -1.3,
+    -0.068,
+    0.282
+   ],
+   "speed": 5.28,
+   "first_det": 0.006,
+   "gate": null,
+   "plan_ready": null,
+   "plan": null,
+   "why": "no plan gate before the crossing",
+   "errs": [
+    [
+     0.217,
+     null,
+     null
+    ],
+    [
+     0.167,
+     null,
+     null
+    ],
+    [
+     0.107,
+     null,
+     null
+    ],
+    [
+     0.057,
+     null,
+     null
+    ]
+   ],
+   "first_det_lead": 0.267,
+   "run": "20261216_145954_sensors"
+  },
+  {
+   "t0": 16.337,
+   "t_c": 16.705,
+   "P_c": [
+    -1.3,
+    0.042,
+    0.387
+   ],
+   "speed": 1.95,
+   "first_det": -0.027,
+   "gate": 0.315,
+   "plan_ready": 0.225,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.355,
+     null,
+     null
+    ],
+    [
+     0.315,
+     0.3433,
+     0.0923
+    ],
+    [
+     0.285,
+     null,
+     null
+    ],
+    [
+     0.255,
+     null,
+     null
+    ],
+    [
+     0.215,
+     0.2904,
+     0.2053
+    ],
+    [
+     0.185,
+     0.2363,
+     0.0527
+    ],
+    [
+     0.155,
+     0.2803,
+     -0.0019
+    ],
+    [
+     0.125,
+     0.1794,
+     0.0052
+    ],
+    [
+     0.045,
+     0.1218,
+     0.0077
+    ]
+   ],
+   "first_det_lead": 0.395,
+   "run": "20261216_145954_sensors"
+  },
+  {
+   "t0": 20.17,
+   "t_c": 20.642,
+   "P_c": [
+    -1.3,
+    -0.284,
+    0.099
+   ],
+   "speed": 2.7,
+   "first_det": -0.04,
+   "gate": 0.482,
+   "plan_ready": 0.392,
+   "plan": null,
+   "why": "no face / push at this cap lands it",
+   "errs": [
+    [
+     0.482,
+     0.1177,
+     -0.0125
+    ],
+    [
+     0.442,
+     null,
+     null
+    ],
+    [
+     0.412,
+     null,
+     null
+    ],
+    [
+     0.372,
+     0.1758,
+     0.1351
+    ],
+    [
+     0.342,
+     0.0635,
+     -0.015
+    ],
+    [
+     0.312,
+     0.0817,
+     -0.0383
+    ],
+    [
+     0.282,
+     0.0473,
+     -0.0383
+    ],
+    [
+     0.242,
+     0.0188,
+     -0.0438
+    ],
+    [
+     0.212,
+     0.0615,
+     -0.0153
+    ],
+    [
+     0.182,
+     0.0655,
+     -0.0113
+    ],
+    [
+     0.132,
+     0.0808,
+     -0.0011
+    ],
+    [
+     0.102,
+     0.0829,
+     0.0065
+    ],
+    [
+     0.082,
+     0.0753,
+     0.0138
+    ],
+    [
+     0.032,
+     0.0729,
+     0.0174
+    ]
+   ],
+   "first_det_lead": 0.512,
+   "run": "20261216_145954_sensors"
+  },
+  {
+   "t0": 12.634,
+   "t_c": 13.108,
+   "P_c": [
+    -1.3,
+    -0.338,
+    0.149
+   ],
+   "speed": 2.53,
+   "first_det": 0.016,
+   "gate": 0.428,
+   "plan_ready": 0.338,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.428,
+     null,
+     null
+    ],
+    [
+     0.398,
+     0.2119,
+     0.0068
+    ],
+    [
+     0.358,
+     0.1192,
+     0.1666
+    ],
+    [
+     0.308,
+     0.0756,
+     0.0468
+    ],
+    [
+     0.258,
+     0.0885,
+     0.0336
+    ],
+    [
+     0.218,
+     0.1372,
+     0.0177
+    ],
+    [
+     0.178,
+     0.1007,
+     0.0144
+    ],
+    [
+     0.128,
+     0.0796,
+     0.0149
+    ],
+    [
+     0.108,
+     0.0838,
+     0.0177
+    ],
+    [
+     0.078,
+     0.0785,
+     0.0166
+    ],
+    [
+     0.058,
+     0.0141,
+     0.0013
+    ],
+    [
+     0.028,
+     0.0465,
+     0.0077
+    ]
+   ],
+   "first_det_lead": 0.458,
+   "run": "20261216_150301_sensors"
+  },
+  {
+   "t0": 33.535,
+   "t_c": 33.838,
+   "P_c": [
+    -1.3,
+    -0.74,
+    0.183
+   ],
+   "speed": 2.53,
+   "first_det": -0.035,
+   "gate": 0.298,
+   "plan_ready": 0.208,
+   "plan": null,
+   "why": "no face / push at this cap lands it",
+   "errs": [
+    [
+     0.298,
+     0.0539,
+     -0.0466
+    ],
+    [
+     0.278,
+     0.2151,
+     -0.001
+    ],
+    [
+     0.238,
+     0.5483,
+     0.1756
+    ],
+    [
+     0.228,
+     0.2799,
+     0.0674
+    ],
+    [
+     0.168,
+     0.0683,
+     -0.0254
+    ],
+    [
+     0.138,
+     0.0503,
+     -0.0148
+    ],
+    [
+     0.088,
+     0.0632,
+     -0.0293
+    ],
+    [
+     0.068,
+     0.0597,
+     -0.0268
+    ],
+    [
+     0.038,
+     0.0123,
+     -0.0133
+    ]
+   ],
+   "first_det_lead": 0.338,
+   "run": "20261216_150301_sensors"
+  },
+  {
+   "t0": 38.168,
+   "t_c": 38.758,
+   "P_c": [
+    -1.3,
+    -0.143,
+    -0.092
+   ],
+   "speed": 4.04,
+   "first_det": -0.008,
+   "gate": 0.468,
+   "plan_ready": 0.378,
+   "plan": null,
+   "why": "run-up: not enough time at this cap",
+   "errs": [
+    [
+     0.528,
+     0.1411,
+     -0.0356
+    ],
+    [
+     0.468,
+     0.38,
+     0.3166
+    ],
+    [
+     0.398,
+     0.1653,
+     0.116
+    ],
+    [
+     0.358,
+     0.3207,
+     0.0379
+    ],
+    [
+     0.308,
+     0.3269,
+     0.0457
+    ],
+    [
+     0.248,
+     0.2644,
+     0.0149
+    ],
+    [
+     0.208,
+     0.1868,
+     -0.0142
+    ],
+    [
+     0.178,
+     0.2555,
+     0.0306
+    ],
+    [
+     0.108,
+     0.2775,
+     0.0484
+    ],
+    [
+     0.088,
+     0.3438,
+     0.0879
+    ],
+    [
+     0.058,
+     0.4108,
+     0.1519
+    ],
+    [
+     0.018,
+     0.4303,
+     0.1289
+    ]
+   ],
+   "first_det_lead": 0.598,
+   "run": "20261216_150301_sensors"
+  },
+  {
+   "t0": 25.383,
+   "t_c": 25.739,
+   "P_c": [
+    -1.3,
+    0.251,
+    0.16
+   ],
+   "speed": 0.97,
+   "first_det": 0.047,
+   "gate": 0.159,
+   "plan_ready": 0.069,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.299,
+     null,
+     null
+    ],
+    [
+     0.249,
+     null,
+     null
+    ],
+    [
+     0.189,
+     null,
+     null
+    ],
+    [
+     0.159,
+     null,
+     null
+    ],
+    [
+     0.129,
+     null,
+     null
+    ],
+    [
+     0.059,
+     null,
+     null
+    ]
+   ],
+   "first_det_lead": 0.309,
+   "run": "20261216_153004_sensors"
+  },
+  {
+   "t0": 26.283,
+   "t_c": 26.527,
+   "P_c": [
+    -1.3,
+    0.304,
+    0.139
+   ],
+   "speed": 2.37,
+   "first_det": 0.007,
+   "gate": 0.107,
+   "plan_ready": 0.017,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.187,
+     null,
+     null
+    ],
+    [
+     0.137,
+     null,
+     null
+    ],
+    [
+     0.107,
+     null,
+     null
+    ],
+    [
+     0.047,
+     null,
+     null
+    ],
+    [
+     0.017,
+     null,
+     null
+    ]
+   ],
+   "first_det_lead": 0.237,
+   "run": "20261216_153004_sensors"
+  },
+  {
+   "t0": 56.683,
+   "t_c": 57.04,
+   "P_c": [
+    -1.3,
+    0.508,
+    0.114
+   ],
+   "speed": 1.86,
+   "first_det": -0.043,
+   "gate": 0.33,
+   "plan_ready": 0.24,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.33,
+     null,
+     null
+    ],
+    [
+     0.3,
+     0.1287,
+     0.0354
+    ],
+    [
+     0.27,
+     0.1348,
+     0.2564
+    ],
+    [
+     0.25,
+     0.0353,
+     -0.0501
+    ],
+    [
+     0.19,
+     0.041,
+     -0.0592
+    ],
+    [
+     0.16,
+     0.0414,
+     -0.0588
+    ],
+    [
+     0.12,
+     0.0575,
+     -0.0459
+    ],
+    [
+     0.1,
+     0.0477,
+     -0.0374
+    ],
+    [
+     0.07,
+     0.0495,
+     -0.0337
+    ],
+    [
+     0.03,
+     0.0409,
+     -0.0265
+    ]
+   ],
+   "first_det_lead": 0.4,
+   "run": "20261216_153004_sensors"
+  },
+  {
+   "t0": 64.517,
+   "t_c": 64.679,
+   "P_c": [
+    -1.3,
+    0.035,
+    0.376
+   ],
+   "speed": 2.54,
+   "first_det": -0.017,
+   "gate": 0.129,
+   "plan_ready": 0.039,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.129,
+     0.07,
+     0.0261
+    ],
+    [
+     0.079,
+     0.1084,
+     0.037
+    ],
+    [
+     0.039,
+     0.2607,
+     0.044
+    ]
+   ],
+   "first_det_lead": 0.179,
+   "run": "20261216_153004_sensors"
+  },
+  {
+   "t0": 92.65,
+   "t_c": 93.369,
+   "P_c": [
+    -1.3,
+    0.076,
+    0.325
+   ],
+   "speed": 8.07,
+   "first_det": 0.06,
+   "gate": 0.179,
+   "plan_ready": 0.089,
+   "plan": null,
+   "why": "no bounce on our half predicted",
+   "errs": [
+    [
+     0.639,
+     null,
+     null
+    ],
+    [
+     0.569,
+     null,
+     null
+    ],
+    [
+     0.339,
+     null,
+     null
+    ],
+    [
+     0.179,
+     null,
+     null
+    ],
+    [
+     0.109,
+     null,
+     null
+    ],
+    [
+     0.029,
+     0.3074,
+     0.4997
+    ]
+   ],
+   "first_det_lead": 0.659,
+   "run": "20261216_153004_sensors"
+  },
+  {
+   "t0": 21.793,
+   "t_c": 21.97,
+   "P_c": [
+    -1.3,
+    0.254,
+    0.35
+   ],
+   "speed": 2.92,
+   "first_det": 0.007,
+   "gate": 0.15,
+   "plan_ready": 0.06,
+   "plan": null,
+   "why": "no face / push at this cap lands it",
+   "errs": [
+    [
+     0.15,
+     0.0713,
+     0.045
+    ],
+    [
+     0.1,
+     0.1609,
+     0.0882
+    ],
+    [
+     0.06,
+     0.231,
+     0.0432
+    ],
+    [
+     0.04,
+     0.303,
+     0.01
+    ]
+   ],
+   "first_det_lead": 0.17,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 45.926,
+   "t_c": 46.215,
+   "P_c": [
+    -1.3,
+    0.565,
+    0.301
+   ],
+   "speed": 1.91,
+   "first_det": -0.026,
+   "gate": 0.295,
+   "plan_ready": 0.205,
+   "plan": null,
+   "why": "no face / push at this cap lands it",
+   "errs": [
+    [
+     0.295,
+     0.103,
+     0.0494
+    ],
+    [
+     0.275,
+     0.0487,
+     -0.0353
+    ],
+    [
+     0.225,
+     0.1938,
+     0.2453
+    ],
+    [
+     0.205,
+     0.1656,
+     0.1135
+    ],
+    [
+     0.175,
+     0.0111,
+     0.0169
+    ],
+    [
+     0.135,
+     0.016,
+     -0.0019
+    ],
+    [
+     0.085,
+     0.0456,
+     -0.0271
+    ],
+    [
+     0.045,
+     0.0283,
+     -0.0182
+    ]
+   ],
+   "first_det_lead": 0.315,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 58.659,
+   "t_c": 59.877,
+   "P_c": [
+    -1.3,
+    -0.502,
+    -0.0
+   ],
+   "speed": 4.51,
+   "first_det": 0.061,
+   "gate": 1.027,
+   "plan_ready": 0.937,
+   "plan": null,
+   "why": "no bounce on our half predicted",
+   "errs": [
+    [
+     1.137,
+     null,
+     null
+    ],
+    [
+     1.027,
+     0.7252,
+     -0.7373
+    ],
+    [
+     0.937,
+     null,
+     null
+    ],
+    [
+     0.917,
+     null,
+     null
+    ],
+    [
+     0.527,
+     0.4743,
+     -0.2792
+    ],
+    [
+     0.487,
+     null,
+     null
+    ],
+    [
+     0.437,
+     null,
+     null
+    ],
+    [
+     0.367,
+     0.0811,
+     0.2369
+    ],
+    [
+     0.327,
+     0.2558,
+     0.1985
+    ],
+    [
+     0.287,
+     0.1874,
+     0.0583
+    ],
+    [
+     0.257,
+     0.1787,
+     0.0699
+    ],
+    [
+     0.217,
+     0.2288,
+     0.1029
+    ],
+    [
+     0.197,
+     0.2376,
+     0.1044
+    ],
+    [
+     0.167,
+     0.2658,
+     0.1133
+    ],
+    [
+     0.117,
+     0.1297,
+     0.0539
+    ],
+    [
+     0.087,
+     0.221,
+     0.0809
+    ],
+    [
+     0.057,
+     0.2971,
+     0.1088
+    ],
+    [
+     0.037,
+     0.1984,
+     0.0677
+    ]
+   ],
+   "first_det_lead": 1.157,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 80.293,
+   "t_c": 80.83,
+   "P_c": [
+    -1.3,
+    0.019,
+    -0.013
+   ],
+   "speed": 4.12,
+   "first_det": 0.027,
+   "gate": 0.42,
+   "plan_ready": 0.33,
+   "plan": {
+    "t_contact_err": 0.222,
+    "p_err": 0.3,
+    "lead": 0.552,
+    "start_after_ready": 0.095
+   },
+   "why": "",
+   "errs": [
+    [
+     0.48,
+     null,
+     null
+    ],
+    [
+     0.42,
+     0.2677,
+     0.1646
+    ],
+    [
+     0.36,
+     0.2026,
+     0.0399
+    ],
+    [
+     0.31,
+     0.14,
+     0.0148
+    ],
+    [
+     0.27,
+     0.0549,
+     -0.0096
+    ],
+    [
+     0.24,
+     0.0754,
+     0.0075
+    ],
+    [
+     0.21,
+     0.1619,
+     0.0542
+    ],
+    [
+     0.18,
+     0.1589,
+     0.0557
+    ],
+    [
+     0.14,
+     0.1925,
+     0.0719
+    ],
+    [
+     0.12,
+     0.2187,
+     0.0851
+    ],
+    [
+     0.07,
+     0.2405,
+     0.0986
+    ],
+    [
+     0.06,
+     0.2506,
+     0.0994
+    ]
+   ],
+   "first_det_lead": 0.51,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 91.993,
+   "t_c": 92.237,
+   "P_c": [
+    -1.3,
+    0.347,
+    0.258
+   ],
+   "speed": 2.2,
+   "first_det": 0.017,
+   "gate": 0.197,
+   "plan_ready": 0.107,
+   "plan": null,
+   "why": "no face / push at this cap lands it",
+   "errs": [
+    [
+     0.197,
+     0.0585,
+     -0.0033
+    ],
+    [
+     0.137,
+     0.0194,
+     -0.0447
+    ],
+    [
+     0.127,
+     0.1654,
+     0.0221
+    ],
+    [
+     0.087,
+     0.2038,
+     -0.0157
+    ],
+    [
+     0.057,
+     0.0834,
+     -0.0185
+    ],
+    [
+     0.027,
+     0.0392,
+     -0.0109
+    ]
+   ],
+   "first_det_lead": 0.227,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 113.693,
+   "t_c": 114.065,
+   "P_c": [
+    -1.3,
+    -0.014,
+    0.271
+   ],
+   "speed": 2.42,
+   "first_det": -0.043,
+   "gate": 0.375,
+   "plan_ready": 0.285,
+   "plan": null,
+   "why": "no face / push at this cap lands it",
+   "errs": [
+    [
+     0.375,
+     null,
+     null
+    ],
+    [
+     0.305,
+     null,
+     null
+    ],
+    [
+     0.255,
+     0.2214,
+     0.1969
+    ],
+    [
+     0.205,
+     0.1599,
+     0.0209
+    ],
+    [
+     0.175,
+     0.0942,
+     0.0001
+    ],
+    [
+     0.125,
+     0.022,
+     -0.0064
+    ],
+    [
+     0.045,
+     0.0244,
+     0.0063
+    ],
+    [
+     0.005,
+     0.0333,
+     0.0132
+    ]
+   ],
+   "first_det_lead": 0.415,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 116.893,
+   "t_c": 117.256,
+   "P_c": [
+    -1.3,
+    0.435,
+    0.076
+   ],
+   "speed": 3.55,
+   "first_det": 0.077,
+   "gate": null,
+   "plan_ready": null,
+   "plan": null,
+   "why": "no plan gate before the crossing",
+   "errs": [
+    [
+     0.216,
+     null,
+     null
+    ],
+    [
+     0.186,
+     null,
+     null
+    ],
+    [
+     0.146,
+     null,
+     null
+    ],
+    [
+     0.116,
+     null,
+     null
+    ],
+    [
+     0.066,
+     null,
+     null
+    ],
+    [
+     0.056,
+     null,
+     null
+    ]
+   ],
+   "first_det_lead": 0.286,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 117.993,
+   "t_c": 118.303,
+   "P_c": [
+    -1.3,
+    0.479,
+    0.158
+   ],
+   "speed": 5.35,
+   "first_det": 0.007,
+   "gate": 0.143,
+   "plan_ready": 0.053,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.263,
+     null,
+     null
+    ],
+    [
+     0.173,
+     null,
+     null
+    ],
+    [
+     0.143,
+     0.7964,
+     0.0763
+    ],
+    [
+     0.063,
+     0.6507,
+     0.3323
+    ],
+    [
+     0.003,
+     0.6003,
+     0.4079
+    ]
+   ],
+   "first_det_lead": 0.303,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 121.626,
+   "t_c": 122.112,
+   "P_c": [
+    -1.3,
+    -0.823,
+    0.149
+   ],
+   "speed": 2.75,
+   "first_det": 0.014,
+   "gate": 0.452,
+   "plan_ready": 0.362,
+   "plan": null,
+   "why": "no bounce on our half predicted",
+   "errs": [
+    [
+     0.452,
+     null,
+     null
+    ],
+    [
+     0.422,
+     null,
+     null
+    ],
+    [
+     0.402,
+     null,
+     null
+    ],
+    [
+     0.352,
+     null,
+     null
+    ],
+    [
+     0.312,
+     0.3912,
+     -0.0666
+    ],
+    [
+     0.292,
+     0.2021,
+     -0.0628
+    ],
+    [
+     0.242,
+     0.5341,
+     -0.2297
+    ],
+    [
+     0.232,
+     0.5928,
+     -0.2506
+    ],
+    [
+     0.142,
+     null,
+     null
+    ]
+   ],
+   "first_det_lead": 0.472,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 127.459,
+   "t_c": 127.844,
+   "P_c": [
+    -1.3,
+    0.068,
+    0.259
+   ],
+   "speed": 2.22,
+   "first_det": 0.021,
+   "gate": 0.324,
+   "plan_ready": 0.234,
+   "plan": null,
+   "why": "run-up: not enough time at this cap",
+   "errs": [
+    [
+     0.324,
+     0.0956,
+     0.1077
+    ],
+    [
+     0.284,
+     0.0375,
+     -0.0281
+    ],
+    [
+     0.234,
+     null,
+     null
+    ],
+    [
+     0.194,
+     0.1797,
+     -0.0417
+    ],
+    [
+     0.164,
+     0.0681,
+     -0.039
+    ],
+    [
+     0.144,
+     0.0095,
+     -0.031
+    ],
+    [
+     0.094,
+     0.0024,
+     -0.0221
+    ],
+    [
+     0.064,
+     0.0084,
+     -0.0087
+    ],
+    [
+     0.044,
+     0.0068,
+     -0.0049
+    ]
+   ],
+   "first_det_lead": 0.364,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 145.693,
+   "t_c": 146.086,
+   "P_c": [
+    -1.3,
+    -0.151,
+    0.302
+   ],
+   "speed": 2.23,
+   "first_det": 0.007,
+   "gate": 0.356,
+   "plan_ready": 0.266,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.356,
+     null,
+     null
+    ],
+    [
+     0.316,
+     0.1895,
+     -0.1432
+    ],
+    [
+     0.266,
+     null,
+     null
+    ],
+    [
+     0.246,
+     0.0923,
+     0.2853
+    ],
+    [
+     0.216,
+     0.1555,
+     0.0034
+    ],
+    [
+     0.186,
+     0.0903,
+     -0.0127
+    ],
+    [
+     0.156,
+     0.0543,
+     -0.02
+    ],
+    [
+     0.106,
+     0.0704,
+     -0.0073
+    ],
+    [
+     0.086,
+     0.07,
+     -0.0075
+    ],
+    [
+     0.036,
+     0.0558,
+     0.0027
+    ],
+    [
+     0.036,
+     0.0591,
+     0.0079
+    ]
+   ],
+   "first_det_lead": 0.386,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 170.393,
+   "t_c": 170.699,
+   "P_c": [
+    -1.3,
+    -0.133,
+    0.255
+   ],
+   "speed": 2.09,
+   "first_det": -0.043,
+   "gate": 0.299,
+   "plan_ready": 0.209,
+   "plan": null,
+   "why": "no contact point in reach (ball path outside the window)",
+   "errs": [
+    [
+     0.299,
+     0.0756,
+     -0.1518
+    ],
+    [
+     0.299,
+     0.0299,
+     -0.0815
+    ],
+    [
+     0.249,
+     0.1036,
+     0.027
+    ],
+    [
+     0.209,
+     0.1913,
+     0.0531
+    ],
+    [
+     0.169,
+     0.1402,
+     0.0283
+    ],
+    [
+     0.129,
+     0.1224,
+     0.0261
+    ],
+    [
+     0.089,
+     0.1224,
+     0.0254
+    ],
+    [
+     0.069,
+     0.1224,
+     0.0248
+    ],
+    [
+     0.019,
+     0.0723,
+     0.0317
+    ],
+    [
+     0.009,
+     0.0659,
+     0.0268
+    ]
+   ],
+   "first_det_lead": 0.349,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 173.059,
+   "t_c": 173.327,
+   "P_c": [
+    -1.3,
+    -0.13,
+    0.285
+   ],
+   "speed": 2.16,
+   "first_det": -0.019,
+   "gate": 0.227,
+   "plan_ready": 0.137,
+   "plan": null,
+   "why": "run-up: not enough time at this cap",
+   "errs": [
+    [
+     0.227,
+     0.2737,
+     0.1927
+    ],
+    [
+     0.177,
+     0.1471,
+     0.06
+    ],
+    [
+     0.127,
+     0.2115,
+     0.0506
+    ],
+    [
+     0.077,
+     0.1864,
+     0.0224
+    ],
+    [
+     0.077,
+     0.2298,
+     0.0126
+    ],
+    [
+     0.017,
+     0.2348,
+     0.0057
+    ],
+    [
+     0.017,
+     0.1483,
+     0.0113
+    ]
+   ],
+   "first_det_lead": 0.287,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 195.659,
+   "t_c": 196.544,
+   "P_c": [
+    -1.3,
+    -0.035,
+    0.18
+   ],
+   "speed": 2.38,
+   "first_det": 0.001,
+   "gate": 0.804,
+   "plan_ready": 0.714,
+   "plan": null,
+   "why": "no bounce on our half predicted",
+   "errs": [
+    [
+     0.854,
+     null,
+     null
+    ],
+    [
+     0.804,
+     null,
+     null
+    ],
+    [
+     0.774,
+     null,
+     null
+    ],
+    [
+     0.744,
+     0.1647,
+     -0.034
+    ],
+    [
+     0.684,
+     0.0919,
+     -0.0156
+    ],
+    [
+     0.644,
+     0.1078,
+     -0.0605
+    ],
+    [
+     0.604,
+     0.0893,
+     -0.0548
+    ],
+    [
+     0.564,
+     0.0907,
+     -0.0762
+    ],
+    [
+     0.524,
+     0.068,
+     -0.0649
+    ],
+    [
+     0.484,
+     0.0508,
+     -0.0616
+    ],
+    [
+     0.454,
+     0.0592,
+     -0.0736
+    ],
+    [
+     0.424,
+     0.0488,
+     -0.0689
+    ],
+    [
+     0.364,
+     0.0502,
+     -0.0751
+    ],
+    [
+     0.364,
+     0.0561,
+     -0.0759
+    ],
+    [
+     0.344,
+     0.0529,
+     -0.0779
+    ],
+    [
+     0.284,
+     0.0507,
+     -0.0704
+    ],
+    [
+     0.254,
+     0.0471,
+     -0.0259
+    ],
+    [
+     0.244,
+     0.0451,
+     -0.0204
+    ],
+    [
+     0.214,
+     0.0452,
+     -0.0138
+    ],
+    [
+     0.174,
+     0.0413,
+     -0.0157
+    ],
+    [
+     0.114,
+     0.0417,
+     -0.0158
+    ],
+    [
+     0.064,
+     0.0492,
+     -0.0017
+    ],
+    [
+     0.024,
+     0.105,
+     0.0161
+    ]
+   ],
+   "first_det_lead": 0.884,
+   "run": "20261216_154420_sensors"
+  },
+  {
+   "t0": 200.393,
+   "t_c": 201.027,
+   "P_c": [
+    -1.3,
+    0.298,
+    0.241
+   ],
+   "speed": 1.87,
+   "first_det": 0.017,
+   "gate": 0.557,
+   "plan_ready": 0.467,
+   "plan": null,
+   "why": "no bounce on our half predicted",
+   "errs": [
+    [
+     0.557,
+     null,
+     null
+    ],
+    [
+     0.537,
+     0.0874,
+     -0.0062
+    ],
+    [
+     0.477,
+     null,
+     null
+    ],
+    [
+     0.417,
+     0.1176,
+     -0.1672
+    ],
+    [
+     0.397,
+     0.1343,
+     -0.1402
+    ],
+    [
+     0.377,
+     0.1245,
+     -0.1137
+    ],
+    [
+     0.327,
+     0.0708,
+     -0.0575
+    ],
+    [
+     0.277,
+     0.0562,
+     -0.0372
+    ],
+    [
+     0.257,
+     0.0378,
+     -0.0049
+    ],
+    [
+     0.197,
+     0.0344,
+     -0.0048
+    ],
+    [
+     0.157,
+     0.0274,
+     0.0043
+    ],
+    [
+     0.107,
+     0.0194,
+     0.0275
+    ],
+    [
+     0.097,
+     0.0216,
+     0.0379
+    ],
+    [
+     0.057,
+     0.0254,
+     0.0295
+    ],
+    [
+     0.007,
+     0.0201,
+     0.0161
+    ]
+   ],
+   "first_det_lead": 0.617,
+   "run": "20261216_154420_sensors"
+  }
+ ]
+}

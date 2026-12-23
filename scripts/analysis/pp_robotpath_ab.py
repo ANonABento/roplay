@@ -22,8 +22,13 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
 
-def cmd_acc(run: Path) -> np.ndarray:
-    """|commanded acceleration| (rad/s^2), worst joint, every tick with two 10 ms neighbours."""
+GLIDE = ("RallyPhase.SETTING", "RallyPhase.INTERMISSION")  # Rally.glide (route to ready) / outside play_rally
+
+
+def cmd_acc(run: Path, drive_only: bool = True) -> np.ndarray:
+    """|commanded acceleration| (rad/s^2), worst joint, every tick with two 10 ms neighbours. drive_only: the ticks the
+    rally's Drive commands (READY / POINT / POST / ABORTING), not Rally.glide's route to ready (SETTING), whose
+    waypoint corners are their own source of steps (reported apart)."""
     out = []
     for f in sorted((run / "points").glob("p*.npz")):
         z = np.load(f)
@@ -34,6 +39,9 @@ def cmd_acc(run: Path) -> np.ndarray:
         ok = (dt[:-1] > 0.005) & (dt[:-1] < 0.015) & (dt[1:] > 0.005) & (dt[1:] < 0.015)
         v = np.diff(c, axis=0) / np.maximum(dt, 1e-6)[:, None]
         a = np.abs(np.diff(v, axis=0)) / np.maximum(0.5 * (dt[:-1] + dt[1:]), 1e-6)[:, None]
+        if "phase" in z.files:
+            glide = np.isin(z["phase"][1:-1], GLIDE)
+            ok &= ~glide if drive_only else glide
         out.append(a.max(axis=1)[ok])
     return np.concatenate(out) if out else np.zeros(0)
 
@@ -45,11 +53,13 @@ def one(run: Path) -> dict:
     pj = ex.get("plan_jobs") or {}
     pts = ex.get("points") or []
     a = cmd_acc(run)
+    g = cmd_acc(run, drive_only=False)
     sub, app, late = (sum((pj.get(k) or {}).values()) for k in ("submitted", "applied", "late"))
     return {"balls": tb.get("balls", 0), "returned": tb.get("returned", 0), "jobs": pj.get("jobs", 0),
             "submitted": sub, "applied": app, "late": late, "plan_p50": pj.get("p50"), "plan_p90": pj.get("p90"),
             "acc_p99": float(np.percentile(a, 99)) if a.size else None, "acc_p999": float(np.percentile(a, 99.9)) if a.size else None,
             "acc_max": float(a.max()) if a.size else None, "ticks": int(a.size),
+            "glide_acc_p99": float(np.percentile(g, 99)) if g.size else None, "glide_acc_max": float(g.max()) if g.size else None,
             "aborts": sum(p["outcome"] == "aborted" for p in pts),
             "no_swing": sum("no swing" in (p.get("notes") or "") for p in pts),
             "faults": ex.get("ended") or 0, "motion": (ex.get("config") or {}).get("motion")}
@@ -95,6 +105,8 @@ def main(argv=None) -> int:
                "plan_p90_ms": mse([d[s]["plan_p90"] for s in seeds]),
                "acc_p99": mse([d[s]["acc_p99"] for s in seeds]), "acc_p999": mse([d[s]["acc_p999"] for s in seeds]),
                "acc_max": round(max([d[s]["acc_max"] or 0 for s in seeds] or [0]), 1),
+               "glide_acc_p99": mse([d[s]["glide_acc_p99"] for s in seeds]),
+               "glide_acc_max": round(max([d[s]["glide_acc_max"] or 0 for s in seeds] or [0]), 1),
                "aborts": sum(d[s]["aborts"] for s in seeds), "no_swing": sum(d[s]["no_swing"] for s in seeds),
                "faults": [d[s]["faults"] for s in seeds if d[s]["faults"]], "per_seed": d}
         if arm != base:
@@ -112,7 +124,8 @@ def main(argv=None) -> int:
         Path(a.out).write_text(txt)
     for arm, r in rep["arms"].items():
         print(f"{arm:>6}: returns {r['returns_pct']} ({r['returned_balls'][0]}/{r['returned_balls'][1]}) late {r['late_jobs']}/"
-              f"{r['submitted_jobs']} plan p90 {r['plan_p90_ms']} acc p99 {r['acc_p99']} max {r['acc_max']} aborts "
+              f"{r['submitted_jobs']} plan p90 {r['plan_p90_ms']} acc p99 {r['acc_p99']} p99.9 {r['acc_p999']} max "
+              f"{r['acc_max']} (glide p99 {r['glide_acc_p99'][0]} max {r['glide_acc_max']}) aborts "
               f"{r['aborts']} no-swing {r['no_swing']} faults {len(r['faults'])}"
               + (f"  paired {r['paired_vs_base']['returns_pts']}" if "paired_vs_base" in r else ""))
     return 0

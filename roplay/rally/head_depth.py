@@ -523,9 +523,10 @@ class PersonWatch:
             return pb, joints_window
         dt, pad = stamp - prev[0], self.motion_pad_s
         v = {j: (joints[j] - prev[1][j]) / dt for j in joints if j in prev[1]}
-        if not v or max(abs(x) for x in v.values()) < 0.05:
-            return pb, joints_window
-        win = list(joints_window or ()) + [{**joints, **{j: joints[j] + v[j] * k * pad for j in v}} for k in MOTION_STEPS]
+        win = joints_window
+        if v and max(abs(x) for x in v.values()) >= 0.05:
+            win = list(joints_window or ()) + [{**joints, **{j: joints[j] + v[j] * k * pad for j in v}}
+                                               for k in MOTION_STEPS]
         if blade_table is not None and prev[2] is not None and len(pb):
             vb = (np.asarray(blade_table, float) - prev[2]) / dt
             p = pb @ self.table.R.T + self.table.t

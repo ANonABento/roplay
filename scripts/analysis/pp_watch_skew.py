@@ -27,15 +27,18 @@ sys.path.insert(0, str(ROOT))
 
 
 def stroke(rally, speed: float):
-    """(q(t) function, duration): ready -> a forehand contact pose 0.30 m forward and 0.10 m up of the ready blade (IK
-    from the ready pose), min-jerk, the fastest joint peaking at `speed` rad/s."""
+    """(q(t) function, duration): ready -> a forehand contact pose forward of the ready blade (the first of a few offsets
+    the IK reaches from the ready pose), min-jerk, the fastest joint peaking at `speed` rad/s."""
     import roplay.rally.rally_play as rp
 
     q0 = rp.ready_pose(rally)
     p0 = rally.table.to_table(rally.kin.fk(q0)[0])
-    ok, q1, *_ = rally.kin.solve(rally.table.to_base(p0 + np.array([0.30, -0.05, 0.10])),
-                                 rally.table.dir_to_base(rp.READY_FACE), q0, rounds=3)
-    if not ok:
+    for off in ((0.30, -0.05, 0.10), (0.25, 0.0, 0.08), (0.20, 0.0, 0.05), (0.15, -0.10, 0.05), (0.15, 0.10, 0.0)):
+        ok, q1, *_ = rally.kin.solve(rally.table.to_base(p0 + np.array(off)), rally.table.dir_to_base(rp.READY_FACE),
+                                     q0, rounds=3)
+        if ok:
+            break
+    else:
         raise SystemExit("no contact pose for the study stroke")
     dist = max(abs(q1[j] - q0[j]) for j in q0)
     T = 1.875 * dist / speed
@@ -45,6 +48,32 @@ def stroke(rally, speed: float):
         s = u * u * u * (10 - 15 * u + 6 * u * u)
         return {j: q0[j] + s * (q1[j] - q0[j]) for j in q0}
     return q_at, T
+
+
+def logged_strokes(files, speed: float, cap: float = 1.5, moving: float = 0.3):
+    """[(q(t), t0, t1)] from twin point logs (point_log npz: t, meas; names in the matching .json or p000.json): each
+    log's measured arm path, played speed / cap times faster (the same path at a higher speed), over the span where a
+    joint moves faster than `moving` rad/s."""
+    out = []
+    for f in files:
+        f = Path(f)
+        meta = f.with_suffix(".json") if f.with_suffix(".json").exists() else f.parent / "p000.json"
+        names = json.loads(meta.read_text())["names"]
+        z = np.load(f)
+        t, m = z["t"] - z["t"][0], z["meas"]
+        if len(t) < 3:
+            continue
+        v = np.abs(np.diff(m, axis=0)) / np.maximum(np.diff(t), 1e-6)[:, None]
+        mv = np.flatnonzero(v.max(axis=1) > moving)
+        if not len(mv) or v.max() < 0.8 * cap:
+            continue
+        k = speed / cap
+        ts = t / k
+
+        def q_at(x, ts=ts, m=m, names=names):
+            return {n: float(np.interp(x, ts, m[:, i])) for i, n in enumerate(names)}
+        out.append((q_at, float(ts[mv[0]]), float(ts[mv[-1] + 1])))
+    return out
 
 
 def arm_points(R, joints, bodies) -> np.ndarray:
@@ -90,8 +119,8 @@ def paddle_points(watch, blade_t, R_t, step: float = 0.005) -> np.ndarray:
     return np.concatenate(pts)
 
 
-def run(speeds, skews, pad: float, fps: float = 30.0) -> dict:
-    from roplay.rally.head_depth import PersonWatch, _robot
+def run(speeds, skews, pad: float, fps: float = 30.0, traj=None) -> dict:
+    from roplay.rally.head_depth import _robot
     from roplay.rally.twin import RallyTwin
 
     tw = RallyTwin(seed=2, vel_override=max(speeds) + 0.5)
@@ -99,42 +128,61 @@ def run(speeds, skews, pad: float, fps: float = 30.0) -> dict:
     R = _robot()
     reach = float(rally.cfg.person_reach_m)
     out = {"reach_m": reach, "fps": fps, "pad_s": pad, "cells": []}
+    base = {j: v for j, v in zip(tw.robot.profile.joints, tw.robot.joint_positions(list(tw.robot.profile.joints)))}
     for speed in speeds:
-        q_at, T = stroke(rally, speed)
-        bodies = moving_bodies(R, q_at(0.0), q_at(T))
-        base = {j: v for j, v in zip(tw.robot.profile.joints, tw.robot.joint_positions(list(tw.robot.profile.joints)))}
-        ts = np.arange(0.0, T + 1e-9, 1.0 / fps)
+        if traj:
+            strokes = logged_strokes(traj, speed)
+        else:
+            q_at0, T = stroke(rally, speed)
+            strokes = [(q_at0, 0.0, T)]
         for skew in skews:
             for p in ((0.0, pad) if pad > 0 else (0.0,)):
-                w = PersonWatch(rally.gate.shoulder_table, rally.table, keep_s=1e9, gpu=False)
-                w.motion_pad_s = p
-                frames = hits = stops = 0
-                nearest, where = [], {}
-                for t in ts:
-                    q_true = {**base, **q_at(t)}
-                    q_read = {**base, **q_at(t - skew * 1e-3)}
-                    pos, Rb = rally.kin.fk(q_at(t))
-                    bt, Rt = rally.table.to_table(pos), rally.table.rot_to_table(Rb)
-                    pos_r, Rb_r = rally.kin.fk(q_at(t - skew * 1e-3))
-                    pb = np.concatenate([arm_points(R, q_true, bodies),
-                                         (paddle_points(w, bt, Rt) - rally.table.t) @ rally.table.R])
-                    pts = w.find_points(pb, q_read, rally.table.to_table(pos_r), float(t), rally.table.rot_to_table(Rb_r),
-                                        source="head_depth")
-                    frames += 1
-                    if pts:
-                        hits += 1
-                        d = min(float(np.linalg.norm(x.pos_table_m - w.shoulder)) for x in pts)
-                        nearest.append(d)
-                        stops += d < reach
-                        for x in pts:
-                            k = "paddle" if np.linalg.norm(x.centre_table_m - bt) < 0.2 else "arm"
-                            where[k] = where.get(k, 0) + 1
-                cell = {"speed": speed, "skew_ms": skew, "pad_s": p, "frames": frames, "frames_with_clump": hits,
-                        "false_stops": stops, "nearest_m": round(min(nearest), 3) if nearest else None, "where": where,
-                        "stroke_s": round(T, 3)}
+                cells = [_cell(rally, R, base, q_at, t0, t1, speed, skew, p, fps, reach) for q_at, t0, t1 in strokes]
+                cell = {"speed": speed, "skew_ms": skew, "pad_s": p, "strokes": len(cells),
+                        **{k: sum(c[k] for c in cells) for k in ("frames", "frames_with_clump", "false_stops")},
+                        "nearest_m": min([c["nearest_m"] for c in cells if c["nearest_m"] is not None], default=None),
+                        "where": {w: sum(c["where"].get(w, 0) for c in cells) for w in ("arm", "paddle")},
+                        "blade_speed_p90": round(float(np.percentile([c["blade_v_p90"] for c in cells], 90)), 2)}
                 out["cells"].append(cell)
                 print(json.dumps(cell), flush=True)
     return out
+
+
+def _cell(rally, R, base, q_at, t0, t1, speed, skew, p, fps, reach) -> dict:
+    from roplay.rally.head_depth import PersonWatch
+
+    bodies = moving_bodies(R, q_at(t0), q_at(t1))
+    ts = np.arange(t0, t1 + 1e-9, 1.0 / fps)
+    w = PersonWatch(rally.gate.shoulder_table, rally.table, keep_s=1e9, gpu=False)
+    w.motion_pad_s = p
+    frames = hits = stops = 0
+    nearest, where, bv = [], {}, []
+    prev_bt = None
+    for t in ts:
+        q_true = {**base, **q_at(t)}
+        q_read = {**base, **q_at(t - skew * 1e-3)}
+        arm = {j: q_true[j] for j in rally.names}
+        pos, Rb = rally.kin.fk(arm)
+        bt, Rt = rally.table.to_table(pos), rally.table.rot_to_table(Rb)
+        if prev_bt is not None:
+            bv.append(float(np.linalg.norm(bt - prev_bt)) * fps)
+        prev_bt = bt
+        pos_r, Rb_r = rally.kin.fk({j: q_read[j] for j in rally.names})
+        pb = np.concatenate([arm_points(R, q_true, bodies), (paddle_points(w, bt, Rt) - rally.table.t) @ rally.table.R])
+        pts = w.find_points(pb, q_read, rally.table.to_table(pos_r), float(t), rally.table.rot_to_table(Rb_r),
+                            source="head_depth")
+        frames += 1
+        if pts:
+            hits += 1
+            d = min(float(np.linalg.norm(x.pos_table_m - w.shoulder)) for x in pts)
+            nearest.append(d)
+            stops += d < reach
+            for x in pts:
+                k = "paddle" if np.linalg.norm(x.centre_table_m - bt) < 0.2 else "arm"
+                where[k] = where.get(k, 0) + 1
+    return {"frames": frames, "frames_with_clump": hits, "false_stops": stops,
+            "nearest_m": round(min(nearest), 3) if nearest else None, "where": where,
+            "blade_v_p90": float(np.percentile(bv, 90)) if bv else 0.0}
 
 
 def main(argv=None) -> int:
@@ -142,9 +190,11 @@ def main(argv=None) -> int:
     ap.add_argument("--speeds", default="1.5,2.0")
     ap.add_argument("--skews", default="-30,-20,-10,0,10,20,30")
     ap.add_argument("--pad", type=float, default=0.0)
+    ap.add_argument("--traj", nargs="*", default=None, help="twin point logs (npz) to take the strokes from (default: a "
+                    "synthetic min-jerk stroke from the ready pose)")
     ap.add_argument("--out", default=None)
     a = ap.parse_args(argv)
-    res = run([float(x) for x in a.speeds.split(",")], [float(x) for x in a.skews.split(",")], a.pad)
+    res = run([float(x) for x in a.speeds.split(",")], [float(x) for x in a.skews.split(",")], a.pad, traj=a.traj)
     if a.out:
         Path(a.out).parent.mkdir(parents=True, exist_ok=True)
         Path(a.out).write_text(json.dumps(res, indent=1))
