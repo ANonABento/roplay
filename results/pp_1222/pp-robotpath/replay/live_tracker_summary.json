@@ -1,0 +1,116 @@
+{
+ "20261216_145954_sensors": {
+  "pairs": 857,
+  "summary": {
+   "pid": 15589,
+   "track_ms_p50": 17.56,
+   "track_ms_p90": 24.32,
+   "frames": 857,
+   "found": 420,
+   "pairs": 857,
+   "unpaired": 0,
+   "dropped_records": 0,
+   "handoff_ms_p50": 4.82,
+   "handoff_ms_p90": 10.85,
+   "errors": []
+  },
+  "child_late_start_s": -19.444,
+  "wall_s": 55.1,
+  "sightings": 420
+ },
+ "20261216_150301_sensors": {
+  "pairs": 1362,
+  "summary": {
+   "pid": 15866,
+   "track_ms_p50": 22.85,
+   "track_ms_p90": 27.86,
+   "frames": 1362,
+   "found": 383,
+   "pairs": 1362,
+   "unpaired": 0,
+   "dropped_records": 0,
+   "handoff_ms_p50": 4.56,
+   "handoff_ms_p90": 10.74,
+   "errors": []
+  },
+  "child_late_start_s": -19.56,
+  "wall_s": 75.1,
+  "sightings": 383
+ },
+ "20261216_151328_sensors": {
+  "pairs": 857,
+  "summary": {
+   "pid": 16268,
+   "track_ms_p50": 24.08,
+   "track_ms_p90": 33.93,
+   "frames": 857,
+   "found": 311,
+   "pairs": 857,
+   "unpaired": 0,
+   "dropped_records": 0,
+   "handoff_ms_p50": 4.47,
+   "handoff_ms_p90": 10.51,
+   "errors": []
+  },
+  "child_late_start_s": -19.382,
+  "wall_s": 55.2,
+  "sightings": 311
+ },
+ "20261216_153004_sensors": {
+  "pairs": 2239,
+  "summary": {
+   "pid": 16417,
+   "track_ms_p50": 20.02,
+   "track_ms_p90": 26.76,
+   "frames": 2239,
+   "found": 1093,
+   "pairs": 2239,
+   "unpaired": 0,
+   "dropped_records": 0,
+   "handoff_ms_p50": 4.35,
+   "handoff_ms_p90": 9.76,
+   "errors": []
+  },
+  "child_late_start_s": -19.31,
+  "wall_s": 111.1,
+  "sightings": 1093
+ },
+ "20261216_153525_sensors": {
+  "pairs": 616,
+  "summary": {
+   "pid": 16956,
+   "track_ms_p50": 15.58,
+   "track_ms_p90": 18.46,
+   "frames": 616,
+   "found": 18,
+   "pairs": 616,
+   "unpaired": 0,
+   "dropped_records": 0,
+   "handoff_ms_p50": 4.31,
+   "handoff_ms_p90": 9.27,
+   "errors": []
+  },
+  "child_late_start_s": -19.566,
+  "wall_s": 44.1,
+  "sightings": 18
+ },
+ "20261216_154420_sensors": {
+  "pairs": 4830,
+  "summary": {
+   "pid": 17081,
+   "track_ms_p50": 19.34,
+   "track_ms_p90": 24.39,
+   "frames": 4830,
+   "found": 1905,
+   "pairs": 4830,
+   "unpaired": 0,
+   "dropped_records": 0,
+   "handoff_ms_p50": 4.47,
+   "handoff_ms_p90": 10.49,
+   "errors": []
+  },
+  "child_late_start_s": -19.609,
+  "wall_s": 216.2,
+  "sightings": 1905
+ }
+}

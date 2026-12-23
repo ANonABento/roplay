@@ -1,0 +1,292 @@
+{
+ "pass": false,
+ "lines": {
+  "speed": {
+   "value": "1.5 rad/s (evidence ceiling 2 rad/s; stops 1: 0.118 s, 1.5: 0.149 s, 2: 0.168 s)",
+   "need": "covered by a passing stop test; ROPLAY_OPERATOR_ONLY=1 above the NEAR cap",
+   "ok": true
+  },
+  "table": {
+   "value": "calibrated before the stance (no fit in the stance: the near edge is out of view)",
+   "need": "a session / pre-stance table",
+   "ok": true
+  },
+  "ball_offset": {
+   "value": "none (no passed ballcheck in this session)",
+   "need": "informational",
+   "ok": true
+  },
+  "scene_mask": {
+   "value": "masked {'head_depth': 0, 'lidar_front': 0, 'lidar_rear': 0} cells (0.00 % of the stop sphere); unexplained {'head_depth': 0.0, 'lidar_front': 0.0, 'lidar_rear': 0.0}",
+   "need": "the still scene learned with nobody near (refused if something moves, or if it would hide > 2 % of the stop sphere)",
+   "ok": true
+  },
+  "planner_compiled": {
+   "value": "numba flight model warm",
+   "need": "numba installed (pip install numba)",
+   "ok": true
+  },
+  "no_faults": {
+   "value": 0,
+   "need": "0 (no refusal, trip or safety stop)",
+   "ok": true
+  },
+  "returns": {
+   "value": "4/8 landed on the person's half",
+   "need": ">= 3 of >= 10 fair feeds",
+   "ok": false
+  },
+  "plan_ms_p90": {
+   "value": {
+    "jobs": 64,
+    "p50": 0.0,
+    "p90": 0.0,
+    "max": 0.0,
+    "late": {},
+    "by_kind": {
+     "plan": {
+      "n": 16,
+      "p50": 0.0,
+      "p90": 0.0
+     },
+     "update": {
+      "n": 48,
+      "p50": 0.0,
+      "p90": 0.0
+     }
+    }
+   },
+   "need": "p90 <= 50 ms (the plan budget, --plan-budget: a job over it is dropped)",
+   "ok": true
+  },
+  "min_table_clear_m": {
+   "value": "0.244 (3228 ticks sampled)",
+   "need": ">= 0.12 over the table, > 0 samples",
+   "ok": true
+  },
+  "min_table_distance_m": {
+   "value": 0.158,
+   "need": ">= 0.1 (closest paddle corner to the table's body)",
+   "ok": true
+  },
+  "robot_receipt": {
+   "value": {
+    "health_after": [],
+    "top_speed": "twin"
+   },
+   "need": "healthy",
+   "ok": true
+  },
+  "bounce_learn": {
+   "value": {
+    "bounces": 9,
+    "robot_half": 9,
+    "table_e0": 0.9668,
+    "kz_at_3ms": 0.907,
+    "dz_cm": -0.96,
+    "e0_measured": 7,
+    "kz_naive_p50": 0.794
+   },
+   "need": "informational (the session's bounces: table_e0 for the predictor, the residual ball height)",
+   "ok": true
+  }
+ },
+ "points": [
+  {
+   "point": 0,
+   "outcome": "return_out",
+   "abort": "none",
+   "hits": 0,
+   "notes": "long",
+   "verdict": null,
+   "log": "p000"
+  },
+  {
+   "point": 1,
+   "outcome": "return_out",
+   "abort": "none",
+   "hits": 0,
+   "notes": "bounced on our half",
+   "verdict": null,
+   "log": "p001"
+  },
+  {
+   "point": 2,
+   "outcome": "returned",
+   "abort": "none",
+   "hits": 1,
+   "notes": "1 returns: stopped there",
+   "verdict": null,
+   "log": "p002"
+  },
+  {
+   "point": 3,
+   "outcome": "returned",
+   "abort": "none",
+   "hits": 1,
+   "notes": "1 returns: stopped there",
+   "verdict": null,
+   "log": "p003"
+  },
+  {
+   "point": 4,
+   "outcome": "human_missed",
+   "abort": "none",
+   "hits": 0,
+   "notes": "no bounce on our half",
+   "verdict": null,
+   "log": "p004"
+  },
+  {
+   "point": 5,
+   "outcome": "returned",
+   "abort": "none",
+   "hits": 1,
+   "notes": "1 returns: stopped there",
+   "verdict": null,
+   "log": "p005"
+  },
+  {
+   "point": 6,
+   "outcome": "human_missed",
+   "abort": "none",
+   "hits": 0,
+   "notes": "long",
+   "verdict": null,
+   "log": "p006"
+  },
+  {
+   "point": 7,
+   "outcome": "aborted",
+   "abort": "voice_stop_word",
+   "hits": 0,
+   "notes": "heard \"stop\"; stopped smoothly in 10 ms and holding",
+   "verdict": null,
+   "log": "p007"
+  }
+ ],
+ "config": {
+  "jacobian": "analytic",
+  "jit_warm_s": 0.05,
+  "ready_file": "/Users/bentomac/roplay/.claude/worktrees/agent-ac55ee5981ce8ff30/docs/research/ping_pong_run8_1208/ready/Bsleeve_c1.5.json",
+  "ready_note": "",
+  "lib_note": null,
+  "lead_s": 0.085,
+  "correct_partial": [
+   0.6,
+   0.35
+  ],
+  "table_watch": "window",
+  "plan_frac": 0.93,
+  "acc": 17.4,
+  "jerk": 600.0,
+  "push_use": 0.8,
+  "reach_margin_m": 0.05,
+  "predictor": "spin",
+  "spin_prior": "dm",
+  "ball_params": "BallParams() defaults",
+  "configure_s": 0.2,
+  "motion": {
+   "cmdtime": [
+    false,
+    false
+   ],
+   "acc_clip": [
+    null,
+    null
+   ]
+  },
+  "twin_plan_delay": "uniform 0-0 ms",
+  "plan_budget_s": 0.05,
+  "plan_budget_update_s": null,
+  "plan_worker_mode": "wall",
+  "plan_procs": 0,
+  "pool_start_s": null,
+  "plan_vel": 1.395,
+  "twin_feed": {
+   "aim_xy": [
+    -1.579,
+    0.093
+   ],
+   "dx": [
+    -0.05,
+    0.05
+   ],
+   "spread": 0.1,
+   "z": 0.14,
+   "speeds": [
+    4.0,
+    5.5
+   ]
+  },
+  "loop_rt": null,
+  "stopped": "SIGTERM",
+  "end_tuck": {
+   "result": "tucked",
+   "why": ""
+  }
+ },
+ "cap": 1.5,
+ "link_limit_m_s": 1.5,
+ "operator_only": true,
+ "planner_stats": {
+  "no bounce on our half predicted": 7,
+  "chain gate: out_of_reach": 9,
+  "gate: out_of_reach": 18,
+  "chain: no time to stage": 219,
+  "run-up: not enough time at this cap": 200,
+  "chain stroke": 6,
+  "planned": 6,
+  "re-plan refused: run-up": 11,
+  "re-planned": 10,
+  "plain stroke (chain fell back)": 10,
+  "no candidate: path not in the window": 1,
+  "no contact point in reach (ball path outside the window)": 1,
+  "exact: push no longer lands": 5,
+  "contact pose / push off at the exact pose": 5
+ },
+ "rally_plan_stats": {},
+ "plan_ms": {
+  "n": 63,
+  "plans": 16,
+  "p50": 5.5,
+  "p90": 128.4,
+  "max": 219.4
+ },
+ "plan_jobs": {
+  "submitted": {
+   "plan": 16,
+   "update": 48
+  },
+  "applied": {
+   "plan": 6,
+   "update": 15
+  },
+  "late": {},
+  "stale": {},
+  "jobs": 64,
+  "p50": 0.0,
+  "p90": 0.0,
+  "max": 0.0,
+  "by_kind": {
+   "plan": {
+    "n": 16,
+    "p50": 0.0,
+    "p90": 0.0
+   },
+   "update": {
+    "n": 48,
+    "p50": 0.0,
+    "p90": 0.0
+   }
+  }
+ },
+ "plog_tick_ms_p99": 0.2,
+ "sense_errors": [],
+ "ended": null,
+ "vendor_trip_watch": null,
+ "twin_balls": {
+  "balls": 9,
+  "returned": 4
+ }
+}
