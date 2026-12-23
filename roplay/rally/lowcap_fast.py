@@ -18,6 +18,10 @@ plan: measured on recorded jobs by plan_fast_check.py) or, rarely, a later optio
 
 Not covered (the planner runs in full): the run-3 stroke shape, run-7 spread terms / deferral, P2 off-centre contact and
 re-plan ranking.
+
+On the planner pool (12-22, pp-learnplan2; `_pooled`): every option is pre-checked first, then the survivors go out one
+whole option per process (roplay.rally.plan_pool_take: IK, stroke, check_plan, reach; ROPLAY_POOL_TAKE=0: the IK only,
+the rest here) and the first that passed in rank order is the plan -- the one the loop above takes.
 """
 
 from __future__ import annotations
