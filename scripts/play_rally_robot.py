@@ -91,19 +91,38 @@ class Stdin:
     def __init__(self):
         import queue
 
+        from roplay.rally.safe_end import StopPipe, default_pipe
+
         self.q: "queue.Queue[str]" = queue.Queue()
         self.rally = None
         self.stop_t = None
+        self.on_stop = None  # pp-robotpath (12-22): called on a stop word too (an unattended --yes run: the stage ends)
         threading.Thread(target=self._run, daemon=True).start()
+        # pp-robotpath: `echo stop > PIPE` is the stop word when stdin is /dev/null (nohup, a service); other lines are
+        # ignored there (prompts are the terminal's)
+        self.pipe = StopPipe(default_pipe(DATA), lambda ln: self._line(ln, prompts=False))
+        if self.pipe.ok:
+            print(f"    (stop pipe: echo stop > {self.pipe.path})", flush=True)
+
+    def _line(self, ln: str, prompts: bool = True) -> None:
+        from roplay.rally.routine import heard_stop
+
+        ln = ln.strip()
+        if self.rally is not None and self.rally.reflex.heard(ln):
+            self.stop_t = self.rally.robot.now()
+            print("    (stop word sent: the arm holds)", flush=True)
+            if self.on_stop is not None:
+                self.on_stop(f"stop word: {ln}")
+            return
+        if self.on_stop is not None and heard_stop(ln):
+            self.on_stop(f"stop word: {ln}")
+            return
+        if prompts:
+            self.q.put(ln)
 
     def _run(self):
         for ln in sys.stdin:
-            ln = ln.strip()
-            if self.rally is not None and self.rally.reflex.heard(ln):
-                self.stop_t = self.rally.robot.now()
-                print("    (stop word sent: the arm holds)", flush=True)
-                continue
-            self.q.put(ln)
+            self._line(ln)
         self.q.put("q")  # stdin closed: quit at the next prompt
 
     def input(self, prompt: str) -> str:
@@ -1625,6 +1644,35 @@ def _arm_on_ready(rally, vb, rig, trig) -> None:
     return unhook
 
 
+def _terminator(a, rig, rally):
+    """pp-robotpath (12-22): SIGTERM / SIGINT -> the stop word + the stage ends (roplay.rally.safe_end.Terminator); on
+    the robot an unattended run's (--yes) stop word (typed or `echo stop > the stop pipe`) ends the stage too."""
+    from roplay.rally.safe_end import Terminator
+
+    term = Terminator().install()
+    term.rally = rally
+    if not rig.twin_mode and a.yes:
+        stdin().on_stop = term.request
+    return term
+
+
+def _safe_tuck(rig, rally, q_tuck, watch, sense) -> dict:
+    """The way back to the tuck after a stage ended any way but cleanly, once safe (safe_end.tuck_when_safe)."""
+    from roplay.rally.safe_end import MOTION_ERRORS, tuck_when_safe
+
+    def trip():
+        t = getattr(getattr(rig.arm, "guard", None), "trip", None)
+        return t.get("why", "tripped") if t else None
+
+    def clear(wait_s):
+        return wait_clear(rig, watch, sense, rally.cfg.person_reach_m, timeout=wait_s)
+
+    try:
+        return tuck_when_safe(rally, q_tuck, trip=trip, wait_clear=clear)
+    except (*MOTION_ERRORS, KeyboardInterrupt, SystemExit) as e:  # a second SIGTERM / Ctrl-C on the way back: the arm holds
+        return {"result": "held", "why": f"{type(e).__name__} on the way back"}
+
+
 def _settle_time(plog_npz, t_trig: float) -> "float | None":
     """Seconds from t_trig until every measured arm joint stays under SETTLED_RAD_S (a logged point)."""
     z = np.load(plog_npz)
@@ -1808,6 +1856,8 @@ def cmd_play(a) -> int:
         lines["ready_pose"] = line(str(e), "a ready pose the gate clears", False)
         return report(d, lines, {})
     lc = cfg.pop("planner")
+    # pp-robotpath: the command's smoothness switches (ROPLAY_RALLY_CMDTIME / ROPLAY_RALLY_ACC_CLIP; fast_mode)
+    cfg["motion"] = {k: list(v) for k, v in FM.apply_motion(FM.motion_switches()).items()}
     if FM.fast_on():  # pp-speed: the rally's own thresholds at the sweep's values (fast_mode.FAST; never a cap / profile)
         cfg["rally_fast"] = {k: list(v) for k, v in FM.apply(rally, FM.FAST, rig.twin_mode).items()}
         print(f"  RALLY FAST ({FM.FAST_ENV}=1): {cfg['rally_fast']}", flush=True)
@@ -1854,7 +1904,13 @@ def cmd_play(a) -> int:
             pool = PlanPool(lc, a.plan_procs).attach().attach_checks(rally)
         except PoolError as e:  # one process then (slower plans, the same ones)
             print(f"  planner pool off: {e}")
-    worker = plan_async.install(rally, a.plan_budget, wmode, a.plan_budget_update)
+    delay = None
+    if a.twin_plan_delay:  # pp-robotpath: the Thor's plan time on the twin (wall mode; refused on the robot / with charge)
+        if wmode != "wall":
+            raise SystemExit("--twin-plan-delay needs --twin without --twin-charge-latency")
+        delay = plan_async.PlanDelay.parse(a.twin_plan_delay, seed=a.seed)
+        cfg["twin_plan_delay"] = repr(delay)
+    worker = plan_async.install(rally, a.plan_budget, wmode, a.plan_budget_update, delay)
     cfg.update(plan_budget_s=a.plan_budget, plan_budget_update_s=a.plan_budget_update, plan_worker_mode=wmode, plan_procs=pool.procs if pool else 0,
                pool_start_s=round(pool.start_s, 1) if pool else None)
     timer = P.PlanTimer(rally)  # wall time of every plan / re-plan call (in the worker)
@@ -1881,6 +1937,7 @@ def cmd_play(a) -> int:
             cfg["twin_feed"] = twin_hand_feeds(a, rig.tw, rally)
     else:
         stdin().rally = rally  # a typed `stop` holds the arm
+    term = _terminator(a, rig, rally)  # pp-robotpath: SIGTERM / SIGINT / an unattended stop word end the stage safely
     plog = PointLog(rally, rig.arm, rally.tracker, d,
                     effort_fn=rig.arm.joint_efforts if rig.twin_mode else None)  # pp-speed: the twin's torques
     tick0, tick_ms = rally.on_tick, []
@@ -1918,6 +1975,8 @@ def cmd_play(a) -> int:
             while k < n + (STOP_RETRIES if mode == "shadow" else 0):
                 # 12-17 (pp9): the stop-word point is the last one; one with no swing at the word tests nothing, so
                 # (shadow) up to STOP_RETRIES more feeds until the word lands on a moving arm
+                if term.requested:  # (a stop asked for, not a fault: the way back below)
+                    break
                 last = k >= n - 1 and mode == "shadow"
                 if k >= n and (mode != "shadow" or stop_ok(stop_row)):
                     break
@@ -1975,6 +2034,8 @@ def cmd_play(a) -> int:
                 if trip is not None:
                     ended = f"vendor contact trip: {trip.get('why')}"
                     break
+                if term.requested:
+                    break
                 if rec.outcome == "aborted" and rec.abort_reason in ENDS_STAGE:
                     ended = f"{rec.abort_reason}: {rec.notes[:160]}"
                     break
@@ -1983,10 +2044,17 @@ def cmd_play(a) -> int:
                         ended = "the person watch didn't clear within 30 s"
                         break
                 rally.reflex(0.0)  # a stop word consumed: the next point may start
-            if ended is None and ask(f"back to the TUCK at {a.cap:g} rad/s", a.yes) != "q":
+            if term.requested:
+                cfg["stopped"] = term.reason  # the way back: safe_end.tuck_when_safe (finally)
+            elif ended is None and ask(f"back to the TUCK at {a.cap:g} rad/s", a.yes) != "q":
                 path, refusal = rally.route_home(q_tuck)
                 if refusal is None:
                     rally.glide(path)
+                    cfg["end_tuck"] = {"result": "tucked", "why": "clean end"}
+                else:
+                    cfg["end_tuck"] = {"result": "held", "why": f"{refusal.reason} {refusal.detail}"}
+            elif ended is None:
+                cfg["end_tuck"] = {"result": "held", "why": "the operator said q at the tuck"}
     except KeyboardInterrupt:
         print("  quit by the operator")
     except Exception as e:  # noqa: BLE001 -- MotionStopped (STOP), SafetyViolation / ContactTrip: the arm holds
@@ -1996,6 +2064,12 @@ def cmd_play(a) -> int:
         cfg["ended_trace"] = traceback.format_exc(limit=12)  # 12-17 (pp9): where, not only what (the summary keeps it)
         print(f"  ended: {ended}\n{cfg['ended_trace']}")
     finally:
+        if term.count >= 2:  # a second SIGTERM / Ctrl-C: leave now, the arm holds where it is
+            cfg["end_tuck"] = {"result": "held", "why": f"left at once ({term.reason} twice)"}
+        elif "end_tuck" not in cfg:  # pp-robotpath: any other end (an error, SIGTERM, a stage-ending abort) -> the tuck
+            cfg["end_tuck"] = _safe_tuck(rig, rally, q_tuck, watch, sense)
+            print(f"  end: {cfg['end_tuck']}", flush=True)
+        term.uninstall()
         sense.stop()
         if src is not None:
             src.stop()
@@ -2517,7 +2591,7 @@ def main(argv=None) -> int:
                            "(roplay.rally.watch_replay format; read-only, ~15 MB/s)")
         if name == "zone":
             p.add_argument("--points", type=int, default=20)
-    from roplay.rally.plan_async import PLAN_BUDGET_S
+    from roplay.rally.plan_async import THOR_PLAN_BUDGET_S
     from roplay.rally.plan_pool import POOL_PROCS
     from roplay.rally.robot_rig import CAPTURE_S
     from roplay.rally.robot_play import ACC_RAD_S2 as P_ACC, MORNING_CAP_RAD_S, MAX_HITS
@@ -2559,9 +2633,13 @@ def main(argv=None) -> int:
                        "feed passes at (default: the ready blade's)")
         p.add_argument("--twin-link", type=float, default=None, help="--twin: the link limit (m/s) to emulate "
                        "(default: the profile's operator_link_speed_m_s, as the robot)")
-        p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
-                       "applied this long after it was asked, if it was done by then (roplay.rally.plan_async; set it to "
-                       "the R3 shadow's plan_ms p90 on this machine; the twin's cost per budget is in the runbook)")
+        p.add_argument("--plan-budget", type=float, default=THOR_PLAN_BUDGET_S, help="s: a plan / re-plan / re-aim is "
+                       "applied this long after it was asked, if it was done by then (roplay.rally.plan_async; default the "
+                       "Thor's 3-process plan p90 81 ms rounded up (12-22: was 0.05, under it); set it to the R3 "
+                       "shadow's plan_ms p90 on this machine; the twin's cost per budget is in the runbook)")
+        p.add_argument("--twin-plan-delay", default=None, help="--twin (wall mode): charge each plan job another "
+                       "machine's time instead of this one's: 'lo,hi' ms uniform (the Thor: 65,80), '+ms' added, 'x<k>' "
+                       "scaled (roplay.rally.plan_async.PlanDelay); a job charged over --plan-budget is dropped")
         p.add_argument("--acc", type=float, default=P_ACC, help="rad/s^2: the strokes' plan acceleration (default the "
                        "vendor arm model's 17.4; up to 22, what the vendor's own gestures run: the twin returns more)")
         p.add_argument("--plan-budget-update", type=float, default=None, help="s: the re-plan / re-aim jobs' budget when "
@@ -2585,7 +2663,7 @@ def main(argv=None) -> int:
     p.add_argument("--secs", type=float, default=30.0, help="s per window")
     p.add_argument("--plan-procs", default=str(POOL_PROCS), help="planner pool sizes, one window each (e.g. 1,2,3; 0 = "
                    "the worker thread alone)")
-    p.add_argument("--plan-budget", type=float, default=PLAN_BUDGET_S, help="s: the plan bar (play's --plan-budget)")
+    p.add_argument("--plan-budget", type=float, default=THOR_PLAN_BUDGET_S, help="s: the plan bar (play's --plan-budget)")
     p.add_argument("--no-plan", action="store_true", help="sensors only (no plan jobs)")
     p.add_argument("--loop-rt", default="0,1", help="pp7: the control process on its own core, the children on the "
                    "others (roplay.rally.loop_rt; play with ROPLAY_LOOP_RT=auto): 0 (the 12-16 state), 1, or 0,1 (the A/B: "
