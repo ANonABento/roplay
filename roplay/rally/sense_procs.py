@@ -526,30 +526,9 @@ class WatchProc:
                     kid.restarts.at = None
 
     def _supervise(self, kid: "_WatchChild", now: float) -> None:
-        from roplay.rally.sense_restart import HUNG_KILL_S
+        from roplay.rally.sense_restart import supervise_watch_child
 
-        ch = kid.child
-        if ch.alive():
-            hung = kid.fresh and now - kid.last_heart > HUNG_KILL_S
-            never_ready = not ch.ready and now - kid.started_at > self._start_timeout
-            if not (hung or never_ready):
-                return
-            ch.stop()  # (it already reads as a stop: silent past its keep, or not fresh)
-            kid.restarts.died(now, f"silent {now - kid.last_heart:.1f} s: killed" if hung else "never ready: killed")
-            return
-        kid.restarts.died(now, f"exit {ch.proc.exitcode}; {(ch.errors or ['no error sent'])[-1][:120]}")
-        if not kid.restarts.due(now):
-            return
-        new = _Child(_watch_main, dict(kid.spec, capture_s=None, mask_load=kid.spec.get("mask_file")), self.now,
-                     f"rally-watch-{kid.name}")
-        with self._lock:
-            kid.fresh, kid.fresh_src = False, set()  # (first: a reader between these lines still sees a stop)
-            kid.restarted_at = kid.started_at = kid.last_heart = self.now()
-            old, kid.child = kid.child, new
-            for s in kid.sources:  # nothing the dead child said is used again
-                self._latest[s] = (-np.inf, [])
-        old.stop()
-        kid.restarts.spawned(now)
+        supervise_watch_child(self, kid, now)
 
     def restart_summary(self) -> Dict[str, Any]:
         return {k.name: k.restarts.summary() for k in self.kids}
@@ -774,19 +753,9 @@ class TrackerProc:
                     self.restarts.at = None
 
     def _restart(self, now: float) -> None:
-        """A dead tracker child (sense_restart): restarted within its budget, off the control loop (this reader thread).
-        Until the new one is ready no ball arrives (as while it was dead); what the dead one had pending is dropped."""
-        ch = self.child
-        self.restarts.died(now, f"exit {ch.proc.exitcode}; {(ch.errors or ['no error sent'])[-1][:120]}")
-        if not self.restarts.due(now):
-            return
-        new = _Child(_tracker_main, self.spec, self.now, "rally-tracker")
-        with self._lock:
-            old, self.child = self.child, new
-            self.pending = []
-        old.stop()
-        self.restarts.spawned(now)
-        self._await_first = True
+        from roplay.rally.sense_restart import restart_tracker
+
+        restart_tracker(self, now)
 
     def stop(self) -> None:
         self._stop.set()

@@ -101,3 +101,52 @@ def load_mask(path: str):
     with np.load(path) as z:
         keys = {k[2:]: np.asarray(z[k], np.int64) for k in z.files if k.startswith("k_")}
         return SceneMask(keys, voxel=float(z["voxel"]), info={"reloaded": path})
+
+
+# --- the restarts themselves (sense_procs' WatchProc / TrackerProc call these from their own threads) --------------
+def supervise_watch_child(wp, kid, now: float) -> None:
+    """One watch child, from WatchProc's supervisor thread: a hung (alive, silent past HUNG_KILL_S) or never-ready child
+    is killed; a dead one is restarted when its backoff is due, with its predecessor's mask to reload. The swap happens
+    under the watch's lock, `fresh` cleared first, so every read in between is still a stop."""
+    from roplay.rally.sense_procs import _Child, _watch_main
+
+    ch = kid.child
+    if ch.alive():
+        hung = kid.fresh and now - kid.last_heart > HUNG_KILL_S
+        never_ready = not ch.ready and now - kid.started_at > wp._start_timeout
+        if not (hung or never_ready):
+            return
+        ch.stop()  # (it already reads as a stop: silent past its keep, or not fresh)
+        kid.restarts.died(now, f"silent {now - kid.last_heart:.1f} s: killed" if hung else "never ready: killed")
+        return
+    kid.restarts.died(now, f"exit {ch.proc.exitcode}; {(ch.errors or ['no error sent'])[-1][:120]}")
+    if not kid.restarts.due(now):
+        return
+    new = _Child(_watch_main, dict(kid.spec, capture_s=None, mask_load=kid.spec.get("mask_file")), wp.now,
+                 f"rally-watch-{kid.name}")
+    with wp._lock:
+        kid.fresh, kid.fresh_src = False, set()  # (first: a reader between these lines still sees a stop)
+        kid.restarted_at = kid.started_at = kid.last_heart = wp.now()
+        old, kid.child = kid.child, new
+        for s in kid.sources:  # nothing the dead child said is used again
+            wp._latest[s] = (-np.inf, [])
+    old.stop()
+    kid.restarts.spawned(now)
+
+
+def restart_tracker(tp, now: float) -> None:
+    """A dead tracker child, from TrackerProc's reader thread (never the control loop): restarted within its budget.
+    Until the new one is ready no ball arrives (as while it was dead); what the dead one had pending is dropped."""
+    from roplay.rally.sense_procs import _Child, _tracker_main
+
+    ch = tp.child
+    tp.restarts.died(now, f"exit {ch.proc.exitcode}; {(ch.errors or ['no error sent'])[-1][:120]}")
+    if not tp.restarts.due(now):
+        return
+    new = _Child(_tracker_main, tp.spec, tp.now, "rally-tracker")
+    with tp._lock:
+        old, tp.child = tp.child, new
+        tp.pending = []
+    old.stop()
+    tp.restarts.spawned(now)
+    tp._await_first = True
