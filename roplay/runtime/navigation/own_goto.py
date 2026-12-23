@@ -32,6 +32,7 @@ import numpy as np
 
 from roplay.runtime.navigation import local_map3d as L
 from roplay.runtime.navigation import own_planner as P
+from roplay.runtime.navigation import own_watch as OW
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.navigation.real_nav_result import NavResult, _off
 
@@ -43,10 +44,24 @@ REPLAN_S = 0.5  # s between fields (the costmap's LiDAR layer moves at 10 Hz; th
 STUCK_S = 8.0  # s with no free rollout / no way on before the leg ends blocked
 HELD_S = 10.0  # s held by our watch before the leg ends blocked (the person-in-the-way wait: real_nav.WATCH_HOLD_S)
 NEAR_DONE = 1.0  # m: a leg blocked this near the place goes on with the final approach (arrive.APPROACH_MAX 1.05)
-LEAD_BACK = 0.45  # m: our leg ends this far straight back from the place (the corners' turning circle 0.52 m + 0.4 m)
+LEAD_BACK = 0.25  # m: our leg ends this far straight back from the place: 0.71 m from its face, where the corners'
+#                  turning circle (0.56 m) still clears it and the LiDAR face fit (_aim) sees the face as from today's
+#                  stand-off (sim2-ownnav2: from 0.45 m back, 0.91 m off, the aim found no face in 4 of 9 arrivals and the
+#                  place's own goal put the base into a table; sim2-ownnav had 0.45 m)
 NARROW_CLEAR = 0.08  # m from the footprint to anything: a passage (the squeeze's watch and crawl)
 MARK_R_HELD = 0.08  # m: each held point's mark (the watch's points are the thing's near face)
-LEG_SPEED_S = 3.0  # s per metre of straight line, + START_S: the leg's time limit (go_around's rule)
+LEG_SPEED_S = 3.0  # s per metre of straight line, + START_S: sim2-ownnav's fixed leg limit (kept for reference)
+# sim2-ownnav2: the leg's time from the speed the clearance allows along the field's way (own_planner.speed_cap), not a
+# fixed 3 s/m: our crawl near things made 3 s/m too short and a fast open leg's limit too long
+TIME_K = 3.0  # x the estimate at the leg's start ...
+TIME_SLACK_S = 30.0  # ... + this (the turns, the waits for a person, the replans round what the map didn't hold)
+TURN_W = 0.4  # rad/s: the estimate's turning (to the way on, to the goal's heading)
+LEG_MAX_S = 240.0  # s: the loop's own backstop past START_S
+PROGRESS_M = 0.25  # m the cost-to-go must fall by ...
+PROGRESS_S = 25.0  # ... within this, or the leg ends failed (no progress: a dither the time limit would let run on)
+TURN_REFUSED_S = 2.0  # s at the lead-in with its heading's turn refused -> the leg is done there (the approach turns)
+STICKY_S = 3.0  # s a planner cell stays occupied after it was last seen so (the field's hysteresis) -- GUESS
+SWEPT_MARK_N = 12  # points a swept-check hold marks for the planner (the nearest)
 
 
 def own_on(env=None) -> bool:
@@ -62,8 +77,10 @@ class OwnStep:
         self.d, self.cm, self.goal = d, cm, goal
         m = getattr(d, "own_map3d", None)  # (kept on the driver across legs: what the way in saw, the way out knows)
         if m is None:
+            from roplay.runtime.navigation.own_selfmask import SelfMask
+
             p0 = d.poses.pose()
-            m = L.LocalMap3D(centre=goal[:2] if p0 is None else p0[:2])
+            m = L.LocalMap3D(centre=goal[:2] if p0 is None else p0[:2], self_mask=SelfMask().inside)
             d.own_map3d = m
         self.map3d = m
         self.ctl = P.Controller()
@@ -83,6 +100,19 @@ class OwnStep:
         self.npts: dict = {}
         self.narrow = False
         self.map_ms: List[float] = []
+        # sim2-ownnav2: the loop's hold gap and turn guard off for this leg (own_watch: our swept check instead), its
+        # forward watch along our arc at our speed's band; the far goal's route on the static map
+        self.own_checks = True
+        self.hooks = OW.Hooks(d.guard.watch) if d.guard is not None else None
+        if self.hooks is not None:
+            self.hooks.install()
+        self.route = None
+        self.route_goal: Optional[tuple] = None
+        self.t_est: Optional[float] = None
+        self.best_D, self.t_best = math.inf, 0.0
+        self.swept_n = 0
+        self.refused_n = 0
+        self.check_ms: List[float] = []
 
     # --- the loop's hooks ------------------------------------------------------------------------------------------
     def straight_left(self, x: float, y: float) -> float:
@@ -134,14 +164,134 @@ class OwnStep:
     def _plan(self, t: float, pose: Pose) -> Optional[P.Field]:
         gxy = self.cm.fit(pose[:2], self.goal[:2])  # (moves the window so both fit, or pulls the goal in)
         cm = self.cm
+        if math.dist(gxy, self.goal[:2]) > 1e-6:
+            gxy = self._route_goal(pose, gxy)
         now = self.d.clock()  # (the 3-D map lives on the driver's clock across legs; the costmap on the leg's)
         low = cm.occupied(t) | self.map3d.mask_on(now, L.BASE_BAND, cm.x0, cm.y0, cm.shape, cm.res)
         high = self.map3d.mask_on(now, L.ARM_BAND, cm.x0, cm.y0, cm.shape, cm.res)
+        low, high = self._sticky(t, low, high)
         unseen = ~self.map3d.seen_on(now, cm.x0, cm.y0, cm.shape, cm.res)
         f = P.plan(P.Grid(low, high, cm.x0, cm.y0, cm.res, unseen), pose[:2], gxy)
         if f is not None:
             self.plan_ms.append(f.ms)
         return f
+
+    def _sticky(self, t: float, low: np.ndarray, high: np.ndarray):
+        """The planner's bands with every cell seen occupied within STICKY_S kept occupied: a gap's edge cell flickering
+        (the LiDAR's reset-on-carve, a grazing ray lowering a voxel's count) flipped the field between the gap and a
+        detour every replan (office 20001: D 3.6 -> 10.2 -> 4.3 m in 1.5 s, the MPPI dithering in the gap). Reset when
+        the window moves (cell for cell only)."""
+        cm = self.cm
+        key = (round(cm.x0, 6), round(cm.y0, 6), cm.shape)
+        if getattr(self, "_st_key", None) != key:
+            self._st_key = key
+            self._st_low = np.full(cm.shape, -np.inf)
+            self._st_high = np.full(cm.shape, -np.inf)
+        self._st_low[low] = t
+        self._st_high[high] = t
+        return self._st_low > t - STICKY_S, self._st_high > t - STICKY_S
+
+    def _route_goal(self, pose: Pose, pulled):
+        """The window's goal for a place past the window: the farthest point of the static map's route still inside
+        the window (own_static.Route), else costmap.fit's straight pull."""
+        from roplay.runtime.navigation import own_static as S
+        from roplay.runtime.navigation.costmap import FIT_MARGIN
+
+        st = self.cm.static
+        if st is None:
+            return pulled
+        if self.route is None:
+            self.route = S.Route(st, self.goal[:2])
+        cm = self.cm
+        m = FIT_MARGIN + S.ROUTE_AHEAD
+        x1, y1 = cm.x0 + cm.shape[0] * cm.res, cm.y0 + cm.shape[1] * cm.res
+        rp = self.route.point(pose[:2], lambda xy: cm.x0 + m <= xy[0] <= x1 - m and cm.y0 + m <= xy[1] <= y1 - m)
+        if rp is None:
+            return pulled
+        if self.route_goal is None:
+            self._note("own: the place is past the window: on the map's route")
+        self.route_goal = rp
+        return rp
+
+    def _estimate(self, f: P.Field, pose: Pose) -> float:
+        """s to drive the field's way from pose at the speed its clearance allows (own_planner.speed_cap), + the rest
+        of the way to the goal at the top speed."""
+        v_max = max(self.d.lim.vx, 0.05)
+        xy, t, n = (pose[0], pose[1]), 0.0, 0
+        while n < 300:
+            nxt = P.descent(f, xy, 0.10)
+            if nxt is None or math.dist(nxt, xy) < 1e-6:
+                break
+            c = float(f.at(np.array(nxt), f.clear_low, 0.0)) - P.FOOTPRINT[2]
+            t += math.dist(nxt, xy) / max(float(P.speed_cap(np.array([c]), v_max)[0]), P.STOP_V)
+            xy, n = nxt, n + 1
+        t += math.dist(xy, self.goal[:2]) / v_max
+        way = math.atan2(self.goal[1] - pose[1], self.goal[0] - pose[0])
+        turns = abs(wrap(way - pose[2])) + abs(wrap(self.goal[2] - way))
+        return t + turns / TURN_W
+
+    def _progress(self, t: float, f: P.Field, pose: Pose, dg: float):
+        """The leg's time limit (TIME_K x the estimate + TIME_SLACK_S) and the progress rule (PROGRESS_M within
+        PROGRESS_S); a DriveCmd ending the leg, or None."""
+        from roplay.runtime.navigation.replan import DriveCmd
+
+        if self.t_est is None:
+            self.t_est = self._estimate(f, pose)
+            self._note(f"own: {self.t_est:.0f} s at the speed the clearance allows")
+        allow = TIME_K * self.t_est + TIME_SLACK_S
+        if t > allow:
+            return DriveCmd(0.0, 0.0, "late", done=True, status="failed",
+                            why=f"not there after {t:.0f} s (allowed {allow:.0f} s)", left=dg)
+        here = dg if self.route_goal is not None else float(f.at(np.array(pose[:2]), f.D, np.inf))
+        if here < self.best_D - PROGRESS_M:
+            self.best_D, self.t_best = here, t
+        elif t - self.t_best > PROGRESS_S:
+            return DriveCmd(0.0, 0.0, "no progress", done=True, status="failed",
+                            why=f"no progress for {PROGRESS_S:.0f} s ({dg:.2f} m from the goal)", left=dg)
+        return None
+
+    def _turn_ok(self, v: float, w: float) -> bool:
+        """The driver's seen-floor turn rule (seen_sweep, nav-lowbox) asked before the planner commits to a command:
+        a turn the loop would hold (w = 0 every tick while the planner asked for it again: proc 20006, 18 s turning on
+        the spot without turning) is not chosen. A slower part of the turn the rule lets through counts as allowed."""
+        ss = getattr(self.d, "seen_sweep", None)
+        if ss is None:
+            return True
+        from roplay.runtime.navigation.seen_sweep import W_MIN, W_TRY
+
+        if abs(w) < W_MIN:
+            return True
+        p = self.d._follow_pose()
+        if p is None:
+            return True
+        now = self.d.clock()
+        return any(ss.check(now, p, v, w * f, count=False).ok for f in (1.0,) + tuple(W_TRY) if abs(w * f) >= W_MIN)
+
+    def _swept(self, t: float, pose: Pose, v: float, w: float):
+        """own_watch.limit on the raw points; a hold marks the nearest points for the planner."""
+        import time
+
+        g = self.d.guard
+        if g is None:
+            return v, w, None
+        t0 = time.perf_counter()
+        pts = OW.points(g, self.map3d.self_mask)
+        hits: list = []
+        v2, w2, why = OW.limit(pts, v, w, hits)
+        self.check_ms.append((time.perf_counter() - t0) * 1e3)
+        if why is not None:
+            self.swept_n += 1
+            self._note(f"own: swept check: {why}")
+            if self.swept_n % 5 == 1 and hits:  # (every 0.5 s held: the planner learns what held it -- the points
+                #                                   the command's sweep met, nothing else)
+                from roplay.runtime.navigation.costmap import MARK_S
+
+                p = np.asarray(hits[0], float)[:, :2]
+                p = p[np.linspace(0, len(p) - 1, min(len(p), SWEPT_MARK_N)).astype(int)]
+                for xy in L.to_world(np.c_[p, np.zeros(len(p))], pose)[:, :2]:
+                    self.cm.mark((float(xy[0]), float(xy[1])), MARK_R_HELD, t + MARK_S)
+                self.t_plan = -math.inf
+        return v2, w2, why
 
     # --- one tick --------------------------------------------------------------------------------------------------
     def __call__(self, t: float, pose: Pose, watch):
@@ -159,26 +309,55 @@ class OwnStep:
         if f is None or not np.isfinite(here):
             return self._stuck(t, dg, "no way to the place on the map")
         real_goal = math.dist(f.goal, self.goal[:2]) < 1e-6
+        if (end := self._progress(t, f, pose, dg)) is not None:
+            return end
         # held by our watch: only turns and reverses are asked for (the loop zeroes a forward twist and, with no turn
         # asked, the turn too: the MPPI wanting on forever would deadlock against the watch)
         v_cap = 0.0 if watch.stop else self.d.lim.vx
-        v, w, why = self.ctl.step(f, pose, self.d.v_now, self.w_cmd, v_cap, self.goal[2] if real_goal else None)
+        v, w, why = self.ctl.step(f, pose, self.d.v_now, self.w_cmd, v_cap, self.goal[2] if real_goal else None,
+                                  veto=self._turn_ok)
+        if (end := self._ends(t, f, dg, why, real_goal, watch)) is not None:
+            return end
+        v = self._narrow(f, pose, v)
+        v, w, held = self._swept(t, pose, v, w)
+        if held is not None:
+            why = f"{why}, {held}"
+        self.w_cmd = w
+        if self.hooks is not None:
+            self.hooks.set(v, w)
+        turn = w * 1.0 if abs(v) < 1e-3 or watch.stop else 0.0  # (on the spot: the driver's turn guard looks at it)
+        return DriveCmd(v, w, why, turn=turn, left=dg)
+
+    def _ends(self, t: float, f: P.Field, dg: float, why: str, real_goal: bool, watch):
+        """The leg's ends after the controller's step: there, the lead-in's turn refused there, no free move, held by
+        our watch for HELD_S; None: drive on."""
+        from roplay.runtime.navigation.replan import DriveCmd
+
         if why == "at goal" and real_goal:
+            if f.root_off > NEAR_DONE:  # (the goal not standable: the field's root is the nearest it gets)
+                return DriveCmd(0.0, 0.0, "short", done=True, status="blocked",
+                                why=f"no way nearer than {f.root_off:.2f} m to the place", left=dg)
             return DriveCmd(0.0, 0.0, "arrived", done=True, status="done", why="at the place", left=dg)
+        if why == P.TURN_REFUSED and real_goal and dg <= P.GOAL_TOL + f.root_off + 0.02:
+            # (at the lead-in, its heading's turn over floor nobody saw: the final approach turns as it can -- the
+            # lead-in is LEAD_BACK from the place, its heading a wish)
+            self.refused_n += 1
+            if self.refused_n * 0.1 >= TURN_REFUSED_S:
+                return DriveCmd(0.0, 0.0, "arrived", done=True, status="done", why="at the lead-in (turn refused)",
+                                left=dg)
+        else:
+            self.refused_n = 0
         if why == "stuck":
             return self._stuck(t, dg, "no free move (our planner)")
         self.stuck_since = None
-        if watch.stop:
-            self.held_since = self.held_since if self.held_since is not None else t
-            if t - self.held_since >= HELD_S:
-                return DriveCmd(0.0, 0.0, "held", done=True, status="blocked",
-                                why=f"held by our watch {HELD_S:.0f} s ({watch.distance} m ahead)", left=dg)
-        else:
+        if not watch.stop:
             self.held_since = None
-        v = self._narrow(f, pose, v)
-        self.w_cmd = w
-        turn = w * 1.0 if abs(v) < 1e-3 or watch.stop else 0.0  # (on the spot: the driver's turn guard looks at it)
-        return DriveCmd(v, w, why, turn=turn, left=dg)
+            return None
+        self.held_since = self.held_since if self.held_since is not None else t
+        if t - self.held_since >= HELD_S:
+            return DriveCmd(0.0, 0.0, "held", done=True, status="blocked",
+                            why=f"held by our watch {HELD_S:.0f} s ({watch.distance} m ahead)", left=dg)
+        return None
 
     def _narrow(self, f: P.Field, pose: Pose, v: float) -> float:
         """In a passage (the footprint within NARROW_CLEAR of something, a door): the squeeze's watch -- side margin
@@ -194,8 +373,7 @@ class OwnStep:
         w = g.watch
         if narrow != self.narrow:
             self.narrow = narrow
-            w.side_margin = smooth.SQUEEZE_SIDE if narrow else wmod.SIDE_MARGIN
-            w.stop_band = smooth.tight_stopping_distance if narrow else wmod.stopping_distance
+            w.side_margin = smooth.SQUEEZE_SIDE if narrow else wmod.SIDE_MARGIN  # (the stop band: own_watch.Hooks)
             self._note(f"own: {'narrow passage: the squeeze watch, crawling' if narrow else 'out of the passage'}")
         return min(v, smooth.SQUEEZE_V) if narrow else v
 
@@ -205,8 +383,9 @@ class OwnStep:
 
         if self.narrow and self.d.guard is not None:
             self.d.guard.watch.side_margin = wmod.SIDE_MARGIN
-            self.d.guard.watch.stop_band = wmod.stopping_distance
         self.narrow = False
+        if self.hooks is not None:
+            self.hooks.restore()
 
     def _mark_held(self, t: float, pose: Pose, watch) -> bool:
         """Our watch held the base on something: put what held it (its points, base frame) into the costmap as marks
@@ -265,16 +444,17 @@ def own_leg(d: "RealNavDriver", goal: Pose, cancel: threading.Event) -> NavResul
         d.mode = "smart"
         p = d.poses.pose()
         cm = d._costmap(p[:2], map_frame=True)
+        _static(d, cm)
         step = OwnStep(d, cm, goal)
-        limit = START_S + LEG_SPEED_S * math.dist(p[:2], goal[:2]) + STUCK_S + HELD_S
-        r = d._replan_loop(cm, step, cancel, d.poses.pose, "going (own planner)", limit)
+        r = d._replan_loop(cm, step, cancel, d.poses.pose, "going (own planner)", START_S + LEG_MAX_S)
         if r.status == "done":
             q = d.poses.pose()
             r.off = _off(q, goal) if q is not None else None
-        pm, mm = step.plan_ms, step.map_ms
+        pm, mm, cms = step.plan_ms, step.map_ms, step.check_ms
         r.events = list(d.events) + r.events + step.events[-10:] + [
             f"own: plans {len(pm)}, plan ms p50 {np.percentile(pm, 50):.0f}" if pm else "own: no plan",
-            f"own: map ms p50 {np.percentile(mm, 50):.1f} p95 {np.percentile(mm, 95):.1f}" if mm else "own: no map"]
+            f"own: map ms p50 {np.percentile(mm, 50):.1f} p95 {np.percentile(mm, 95):.1f}" if mm else "own: no map",
+            f"own: check ms p50 {np.percentile(cms, 50):.1f}" if cms else "own: no check"]
         d._note(f"own leg {r.status}: {r.why}")
         return r
     finally:
@@ -287,6 +467,20 @@ def own_leg(d: "RealNavDriver", goal: Pose, cancel: threading.Event) -> NavResul
         d.v_now = 0.0
         if took:
             d.gate.release_motion()
+
+
+def _static(d: "RealNavDriver", cm) -> None:
+    """The vendor map as the costmap's static layer (own_static): the driver's `own_static` source (the bench sets it:
+    the fake vendor's map), else the robot's map files ($ROPLAY_NAV_OWN_MAP); none: the live layers alone."""
+    from roplay.runtime.navigation import own_static
+
+    src = getattr(d, "own_static", None) or own_static.robot_source()
+    if src is None or cm.static is not None:
+        return
+    try:
+        cm.static = src()
+    except (OSError, ValueError, KeyError) as e:
+        d._note(f"own: no static layer ({e})")
 
 
 def lead_in(goal: Pose, back: Optional[float] = None) -> Pose:

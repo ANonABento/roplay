@@ -717,6 +717,12 @@ def _install_world(rig: "Rig") -> None:
         install(rig)
 
 
+def _own_static(rig):
+    from roplay.runtime.navigation.own_static import from_house
+
+    return from_house(rig.plan_house, rig.w.map_origin)
+
+
 class Rig:
     """One scenario's sim, fake vendor, driver (with the floor watch), the landmark rig's look and the monitor."""
 
@@ -768,6 +774,9 @@ class Rig:
         person_t = {} if self.timer is None else {"sleep": self.timer.sleep, "clock": self.w.clock}
         self.d, _, self.gate = fake_driver(self.w, supervised=True, person=TrackerSource(self.feed.detect, **person_t),
                                            log=lambda s: self.drv_log.append(f"{self.w.clock():8.1f} {s}"))
+        # sim2-ownnav2: the fake vendor's map (its planner's house, the map frame) as our planner's static layer; read
+        # only by own_goto (ROPLAY_NAV_OWN=1)
+        self.d.own_static = lambda: _own_static(self)
         self.floor = None
         self.head: Optional[BenchHead] = BenchHead(self.w.clock) if knobs.gaze else None
         self.gaze = None

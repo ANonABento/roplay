@@ -18,8 +18,8 @@ and know which height band each thing is in, so the base footprint and the carry
 
 **Voxels.** RES 5 cm cells, NZ = Z_MAX / RES layers (0-2.0 m over the floor). Per voxel a small hit count (log-odds
 style, integer: +1 per frame with a point in it, -1 per frame a ray passes through it, clamped 0..HIT_CAP) and the time
-of its last hit. Occupied = count >= HIT_MIN and hit within DECAY_S. HIT_MIN 2: one frame's speck (range noise, a depth
-flying pixel) is never an obstacle; a thing seen twice is. A ray that grazes a thing's edge in one frame lowers its count
+of its last hit. Occupied = count >= HIT_MIN and hit within DECAY_S. HIT_MIN 3: one or two frames' speck (range noise,
+a depth flying pixel, a LiDAR mixed edge point) is never an obstacle; a thing seen three times is. A ray that grazes a thing's edge in one frame lowers its count
 by one, not to zero (the costmap's reset-on-carve flickered a table edge in a test).
 
 **Free space ("seen free").** Rays are carved from the sensor to each point (a subsample: MAX_RAYS per frame), stopping
@@ -56,7 +56,8 @@ SIZE_M = 8.0  # m: the window's side (the LiDAR's useful 4 m each way, as costma
 Z_MAX = 2.0  # m over the floor: the top layer (the robot's crouched top 1.5-1.6 m, carried arms ~1.8 m; a 2.05 m lintel
 #              is out)
 RECENTRE_M = 1.5  # m off the window's centre -> it moves (whole cells)
-HIT_MIN = 2  # frames a voxel must be hit (net of carves) to count
+HIT_MIN = 3  # frames a voxel must be hit (net of carves) to count (sim2-ownnav2: was 2; the realistic LiDAR's mixed edge
+#             points left count-2 specks over open floor -- 88 % of the false voxels on proc 20001, 5-8 % of the true)
 CARVE_GRACE_S = 0.5  # s after a hit a voxel can't be carved (glass, thin legs: sim2-world's proposal, 0.3-0.5 s)
 HIT_CAP = 4  # the count's ceiling (a thing seen long is cleared by 3 carving frames, after a person walks off)
 DECAY_S = 30.0  # s a voxel stays occupied without a new hit (out of view: behind the base, beside it under the head's
@@ -114,8 +115,12 @@ class LocalMap3D:
     """See the module doc."""
 
     def __init__(self, res: float = RES, size_m: float = SIZE_M, z_max: float = Z_MAX,
-                 centre: Tuple[float, float] = (0.0, 0.0), decay_s: float = DECAY_S, max_rays: int = MAX_RAYS):
+                 centre: Tuple[float, float] = (0.0, 0.0), decay_s: float = DECAY_S, max_rays: int = MAX_RAYS,
+                 self_mask=None):
         self.res, self.decay_s, self.max_rays = res, decay_s, max_rays
+        # sim2-ownnav2: `self_mask(points) -> bool` (own_selfmask.SelfMask.inside: the body in its drive posture) in
+        # place of the SELF_BOX / SELF_HIGH boxes; None: the boxes (the replay's numbers)
+        self.self_mask = self_mask
         n = int(math.ceil(size_m / res))
         self.nz = int(math.ceil(z_max / res))
         self.shape = (n, n)
@@ -190,9 +195,12 @@ class LocalMap3D:
         p = np.asarray(pts, float)
         r = np.hypot(p[:, 0], p[:, 1])
         z = p[:, 2]
-        hi = z >= BASE_BAND[1]
-        own = (np.abs(p[:, 0]) < np.where(hi, SELF_HIGH[0], SELF_BOX[0])) & \
-            (np.abs(p[:, 1]) < np.where(hi, SELF_HIGH[1], SELF_BOX[1]))
+        if self.self_mask is not None:
+            own = self.self_mask(p)
+        else:
+            hi = z >= BASE_BAND[1]
+            own = (np.abs(p[:, 0]) < np.where(hi, SELF_HIGH[0], SELF_BOX[0])) & \
+                (np.abs(p[:, 1]) < np.where(hi, SELF_HIGH[1], SELF_BOX[1]))
         if kind.startswith("depth"):
             keep = ~own & (r < DEPTH_RANGE) & np.isfinite(z)
             if origin is not None:
