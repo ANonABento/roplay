@@ -186,8 +186,12 @@ def configure_returns(rally, ready_file: Path = READY_FILE, ball_params: Optiona
     lc = LowCapStroke(rally, replan=True, plan_use=PUSH_USE).install()
     lc.chain = True
     lc.jacobian = JACOBIAN
+    from roplay.rally import lowcap_fast
+
+    fast = lowcap_fast.install_from_env(lc) if lowcap_fast.enabled() else None  # 12-22, default off (module doc)
     jit_s = _warm_jit()
-    return {"jacobian": JACOBIAN, "jit_warm_s": jit_s, "ready_file": str(ready_file), "ready_note": note, "lib_note": lnote, "lead_s": LEAD_S,
+    return {"jacobian": JACOBIAN, "fast_plan": None if fast is None else {"pose_net": fast.pose is not None,
+                                                                         "pre_vel": fast.pre_vel, "pre_acc": fast.pre_acc}, "jit_warm_s": jit_s, "ready_file": str(ready_file), "ready_note": note, "lib_note": lnote, "lead_s": LEAD_S,
             "correct_partial": CORRECT_PARTIAL, "table_watch": TABLE_WATCH, "plan_frac": PLAN_FRAC,
             "acc": ACC_RAD_S2, "jerk": JERK_RAD_S3, "push_use": PUSH_USE, "reach_margin_m": REACH_MARGIN_M,
             "predictor": "spin", "spin_prior": SPIN_PRIOR, "ball_params": ball_params or "BallParams() defaults",
