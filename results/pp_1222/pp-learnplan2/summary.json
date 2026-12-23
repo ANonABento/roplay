@@ -1,0 +1,837 @@
+{
+ "legend": {
+  "timing": "Spark cores 16-18 (3 x Cortex-X925), plan_phase_bench shadow 6 points seed 2 (seed 7 where noted), warm passes; all = every job's wall p90 ms; plan = jobs ending in a plan, p90 ms; A/B = alternate passes on the same jobs",
+  "twin": "pp-learnplan protocol + --robot-motion, --plan-async fixed budget; seeds 2 7 11 13 (desktop) / 17 19 23 29 (Spark) x gentle / dm x 30 balls; paired per (seed, shots) vs the 90 ms cell (pct points, SE over 16 pairs)"
+ },
+ "timing": {
+  "base_fast_p0": {
+   "procs": 0,
+   "warm": {
+    "all_p50": 5.29,
+    "all_p90": 32.2,
+    "all_p99": 99.68,
+    "plan_p90": 40.1,
+    "kind_p90": {
+     "plan": 23.71,
+     "update": 40.12
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.21,
+     "candidates": 0.03,
+     "lookup": 0.3,
+     "jacobian": 0.0,
+     "rubber": 3.57,
+     "screen": 2.74,
+     "ik": 5.85,
+     "build": 10.8,
+     "check_gate": 7.46,
+     "check_body": 16.11,
+     "check": 2.59,
+     "reach": 0.94,
+     "reaim": 0.55,
+     "other": 0.48
+    }
+   }
+  },
+  "base_fast_p2": {
+   "procs": 2,
+   "warm": {
+    "all_p50": 6.83,
+    "all_p90": 27.93,
+    "all_p99": 97.92,
+    "plan_p90": 38.76,
+    "kind_p90": {
+     "plan": 23.81,
+     "update": 37.58
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.11,
+     "pool_exact_wait": 10.36,
+     "pool_check": 18.69,
+     "build": 11.54,
+     "check": 3.3,
+     "reach": 0.96,
+     "reaim": 1.7,
+     "other": 1.43
+    }
+   }
+  },
+  "base_fast_p3": {
+   "procs": 3,
+   "warm": {
+    "all_p50": 7.0,
+    "all_p90": 36.39,
+    "all_p99": 94.32,
+    "plan_p90": 44.71,
+    "kind_p90": {
+     "plan": 28.77,
+     "update": 42.85
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 5.2,
+     "pool_exact_wait": 11.0,
+     "pool_check": 20.2,
+     "build": 11.66,
+     "check": 3.48,
+     "reach": 0.96,
+     "reaim": 1.72,
+     "other": 1.57
+    }
+   }
+  },
+  "base_full_p3": {
+   "procs": 3,
+   "warm": {
+    "all_p50": 14.76,
+    "all_p90": 29.69,
+    "all_p99": 78.32,
+    "plan_p90": 39.64,
+    "kind_p90": {
+     "plan": 28.04,
+     "update": 33.51
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 5.16,
+     "pool_exact_wait": 7.84,
+     "pool_check": 19.71,
+     "build": 7.08,
+     "check": 3.39,
+     "reach": 1.13,
+     "reaim": 1.72,
+     "other": 1.44
+    }
+   }
+  },
+  "r4_cf_p0": {
+   "ab": "check_fast",
+   "procs": 0,
+   "a": {
+    "all_p50": 5.26,
+    "all_p90": 28.14,
+    "all_p99": 77.2,
+    "plan_p90": 33.28,
+    "kind_p90": {
+     "plan": 23.01,
+     "update": 33.39
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.21,
+     "candidates": 0.03,
+     "lookup": 0.3,
+     "jacobian": 0.0,
+     "rubber": 3.59,
+     "screen": 2.76,
+     "ik": 5.79,
+     "build": 2.79,
+     "check_gate": 7.47,
+     "check_body": 16.16,
+     "check": 2.56,
+     "reach": 0.95,
+     "reaim": 0.55,
+     "other": 0.48
+    }
+   },
+   "b": {
+    "all_p50": 5.28,
+    "all_p90": 20.17,
+    "all_p99": 43.49,
+    "plan_p90": 23.4,
+    "kind_p90": {
+     "plan": 17.47,
+     "update": 22.9
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.25,
+     "candidates": 0.03,
+     "lookup": 0.32,
+     "jacobian": 0.0,
+     "rubber": 4.31,
+     "screen": 3.11,
+     "ik": 5.65,
+     "build": 2.91,
+     "check_gate": 0.49,
+     "check_body": 1.13,
+     "check": 7.64,
+     "reach": 0.95,
+     "reaim": 0.9,
+     "other": 0.5
+    }
+   },
+   "outcomes": {
+    "jobs": 53,
+    "bit_identical": 53,
+    "different": [],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": {
+    "usable": true,
+    "jit": true,
+    "plans": {
+     "plans": 39,
+     "same": 39,
+     "ok": 15,
+     "ms_off": {
+      "p50": 6.63,
+      "p90": 11.71
+     },
+     "ms_on": {
+      "p50": 2.04,
+      "p90": 3.28
+     }
+    },
+    "samples": {
+     "verdicts": 122200,
+     "mismatches": 0,
+     "under_need": 30591,
+     "fell_back_to_original": 91692
+    }
+   }
+  },
+  "r4_cf_p2": {
+   "ab": "check_fast",
+   "procs": 2,
+   "a": {
+    "all_p50": 6.44,
+    "all_p90": 24.18,
+    "all_p99": 68.93,
+    "plan_p90": 31.96,
+    "kind_p90": {
+     "plan": 21.83,
+     "update": 31.76
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.25,
+     "pool_exact_wait": 5.89,
+     "pool_check": 18.91,
+     "build": 4.19,
+     "check": 3.38,
+     "reach": 0.96,
+     "reaim": 1.69,
+     "other": 1.26
+    }
+   },
+   "b": {
+    "all_p50": 6.24,
+    "all_p90": 20.07,
+    "all_p99": 44.64,
+    "plan_p90": 23.71,
+    "kind_p90": {
+     "plan": 17.05,
+     "update": 21.05
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.86,
+     "pool_exact_wait": 5.4,
+     "pool_check": 0.0,
+     "build": 3.99,
+     "check": 8.05,
+     "reach": 0.94,
+     "reaim": 2.87,
+     "other": 1.27
+    }
+   },
+   "outcomes": {
+    "jobs": 53,
+    "bit_identical": 53,
+    "different": [],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r4_cf_p3": {
+   "ab": "check_fast",
+   "procs": 3,
+   "a": {
+    "all_p50": 6.44,
+    "all_p90": 28.44,
+    "all_p99": 57.67,
+    "plan_p90": 33.04,
+    "kind_p90": {
+     "plan": 21.14,
+     "update": 30.08
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.96,
+     "pool_exact_wait": 4.23,
+     "pool_check": 18.47,
+     "build": 4.22,
+     "check": 3.49,
+     "reach": 1.13,
+     "reaim": 1.71,
+     "other": 1.59
+    }
+   },
+   "b": {
+    "all_p50": 6.01,
+    "all_p90": 18.01,
+    "all_p99": 39.81,
+    "plan_p90": 20.34,
+    "kind_p90": {
+     "plan": 15.09,
+     "update": 19.85
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.76,
+     "pool_exact_wait": 3.11,
+     "pool_check": 0.0,
+     "build": 3.94,
+     "check": 8.38,
+     "reach": 1.13,
+     "reaim": 2.26,
+     "other": 1.55
+    }
+   },
+   "outcomes": {
+    "jobs": 53,
+    "bit_identical": 53,
+    "different": [],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r4_learn_p0": {
+   "ab": "learned",
+   "procs": 0,
+   "a": {
+    "all_p50": 12.71,
+    "all_p90": 26.44,
+    "all_p99": 47.81,
+    "plan_p90": 29.98,
+    "kind_p90": {
+     "plan": 23.99,
+     "update": 30.5
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.27,
+     "candidates": 0.03,
+     "lookup": 0.38,
+     "jacobian": 0.0,
+     "rubber": 4.46,
+     "screen": 3.51,
+     "ik": 13.29,
+     "build": 1.74,
+     "check_gate": 0.64,
+     "check_body": 1.43,
+     "check": 6.14,
+     "reach": 0.62,
+     "reaim": 1.24,
+     "other": 0.38
+    }
+   },
+   "b": {
+    "all_p50": 5.28,
+    "all_p90": 19.92,
+    "all_p99": 43.13,
+    "plan_p90": 23.55,
+    "kind_p90": {
+     "plan": 17.75,
+     "update": 22.81
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.25,
+     "candidates": 0.03,
+     "lookup": 0.31,
+     "jacobian": 0.0,
+     "rubber": 4.32,
+     "screen": 3.11,
+     "ik": 5.69,
+     "build": 2.89,
+     "check_gate": 0.49,
+     "check_body": 1.13,
+     "check": 7.43,
+     "reach": 0.95,
+     "reaim": 0.89,
+     "other": 0.51
+    }
+   },
+   "outcomes": {
+    "jobs": 54,
+    "bit_identical": 53,
+    "different": [
+     33
+    ],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r4_learn_p3": {
+   "ab": "learned",
+   "procs": 3,
+   "a": {
+    "all_p50": 11.23,
+    "all_p90": 21.48,
+    "all_p99": 39.51,
+    "plan_p90": 22.69,
+    "kind_p90": {
+     "plan": 17.82,
+     "update": 23.91
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.51,
+     "pool_exact_wait": 9.16,
+     "pool_check": 0.0,
+     "build": 2.06,
+     "check": 6.26,
+     "reach": 0.65,
+     "reaim": 3.38,
+     "other": 1.8
+    }
+   },
+   "b": {
+    "all_p50": 5.89,
+    "all_p90": 18.32,
+    "all_p99": 38.43,
+    "plan_p90": 20.88,
+    "kind_p90": {
+     "plan": 14.84,
+     "update": 20.26
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.44,
+     "pool_exact_wait": 3.07,
+     "pool_check": 0.0,
+     "build": 3.81,
+     "check": 8.38,
+     "reach": 1.11,
+     "reaim": 2.26,
+     "other": 1.43
+    }
+   },
+   "outcomes": {
+    "jobs": 54,
+    "bit_identical": 53,
+    "different": [
+     33
+    ],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r5_cf_p0": {
+   "ab": "check_fast",
+   "procs": 0,
+   "a": {
+    "all_p50": 5.25,
+    "all_p90": 28.15,
+    "all_p99": 76.96,
+    "plan_p90": 33.25,
+    "kind_p90": {
+     "plan": 22.98,
+     "update": 33.26
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.21,
+     "candidates": 0.03,
+     "lookup": 0.3,
+     "jacobian": 0.0,
+     "rubber": 3.56,
+     "screen": 2.68,
+     "ik": 5.64,
+     "build": 2.74,
+     "check_gate": 7.47,
+     "check_body": 16.2,
+     "check": 2.57,
+     "reach": 0.95,
+     "reaim": 0.55,
+     "other": 0.46
+    }
+   },
+   "b": {
+    "all_p50": 5.25,
+    "all_p90": 19.74,
+    "all_p99": 43.09,
+    "plan_p90": 23.13,
+    "kind_p90": {
+     "plan": 17.36,
+     "update": 22.48
+    },
+    "slowest_10pct_phase_ms": {
+     "flight": 0.25,
+     "candidates": 0.03,
+     "lookup": 0.3,
+     "jacobian": 0.0,
+     "rubber": 4.3,
+     "screen": 3.05,
+     "ik": 5.51,
+     "build": 2.86,
+     "check_gate": 0.49,
+     "check_body": 1.12,
+     "check": 7.59,
+     "reach": 0.95,
+     "reaim": 0.9,
+     "other": 0.47
+    }
+   },
+   "outcomes": {
+    "jobs": 53,
+    "bit_identical": 53,
+    "different": [],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": {
+    "usable": true,
+    "jit": true,
+    "plans": {
+     "plans": 39,
+     "same": 39,
+     "ok": 15,
+     "ms_off": {
+      "p50": 6.63,
+      "p90": 11.74
+     },
+     "ms_on": {
+      "p50": 2.04,
+      "p90": 3.28
+     }
+    },
+    "samples": {
+     "verdicts": 122200,
+     "mismatches": 0,
+     "under_need": 30591,
+     "fell_back_to_original": 91692
+    }
+   }
+  },
+  "r5_learn_p3": {
+   "ab": "learned",
+   "procs": 3,
+   "a": {
+    "all_p50": 12.42,
+    "all_p90": 22.78,
+    "all_p99": 42.32,
+    "plan_p90": 21.78,
+    "kind_p90": {
+     "plan": 20.18,
+     "update": 24.64
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.85,
+     "pool_exact_wait": 10.84,
+     "pool_check": 0.0,
+     "build": 2.15,
+     "check": 4.82,
+     "reach": 0.33,
+     "reaim": 3.97,
+     "other": 1.63
+    }
+   },
+   "b": {
+    "all_p50": 5.65,
+    "all_p90": 19.83,
+    "all_p99": 32.16,
+    "plan_p90": 22.08,
+    "kind_p90": {
+     "plan": 16.19,
+     "update": 22.06
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.98,
+     "pool_exact_wait": 15.29,
+     "pool_check": 0.0,
+     "build": 2.96,
+     "check": 0.0,
+     "reach": 0.0,
+     "reaim": 2.31,
+     "other": 1.89
+    }
+   },
+   "outcomes": {
+    "jobs": 54,
+    "bit_identical": 53,
+    "different": [
+     33
+    ],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r5_take_p2": {
+   "ab": "pool_take",
+   "procs": 2,
+   "a": {
+    "all_p50": 6.39,
+    "all_p90": 20.33,
+    "all_p99": 44.11,
+    "plan_p90": 23.95,
+    "kind_p90": {
+     "plan": 16.18,
+     "update": 22.49
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.91,
+     "pool_exact_wait": 5.66,
+     "pool_check": 0.0,
+     "build": 4.04,
+     "check": 7.96,
+     "reach": 0.96,
+     "reaim": 2.86,
+     "other": 1.28
+    }
+   },
+   "b": {
+    "all_p50": 6.38,
+    "all_p90": 21.11,
+    "all_p99": 35.69,
+    "plan_p90": 22.38,
+    "kind_p90": {
+     "plan": 15.27,
+     "update": 22.47
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.73,
+     "pool_exact_wait": 14.9,
+     "pool_check": 0.0,
+     "build": 2.97,
+     "check": 0.0,
+     "reach": 0.0,
+     "reaim": 2.9,
+     "other": 1.55
+    }
+   },
+   "outcomes": {
+    "jobs": 53,
+    "bit_identical": 53,
+    "different": [],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r5_take_p3": {
+   "ab": "pool_take",
+   "procs": 3,
+   "a": {
+    "all_p50": 6.26,
+    "all_p90": 19.46,
+    "all_p99": 38.39,
+    "plan_p90": 20.91,
+    "kind_p90": {
+     "plan": 15.89,
+     "update": 20.01
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 5.02,
+     "pool_exact_wait": 3.55,
+     "pool_check": 0.0,
+     "build": 3.53,
+     "check": 7.77,
+     "reach": 0.95,
+     "reaim": 2.86,
+     "other": 1.62
+    }
+   },
+   "b": {
+    "all_p50": 6.41,
+    "all_p90": 21.04,
+    "all_p99": 31.3,
+    "plan_p90": 24.7,
+    "kind_p90": {
+     "plan": 14.97,
+     "update": 24.44
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.45,
+     "pool_exact_wait": 16.37,
+     "pool_check": 0.0,
+     "build": 2.96,
+     "check": 0.0,
+     "reach": 0.0,
+     "reaim": 1.73,
+     "other": 1.85
+    }
+   },
+   "outcomes": {
+    "jobs": 53,
+    "bit_identical": 53,
+    "different": [],
+    "plans_a": 15,
+    "plans_b": 15
+   },
+   "equiv": null
+  },
+  "r5_take_p3_s7": {
+   "ab": "pool_take",
+   "procs": 3,
+   "a": {
+    "all_p50": 3.71,
+    "all_p90": 20.35,
+    "all_p99": 42.01,
+    "plan_p90": 30.03,
+    "kind_p90": {
+     "plan": 12.83,
+     "update": 26.2
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 4.75,
+     "pool_exact_wait": 5.37,
+     "pool_check": 0.0,
+     "build": 3.64,
+     "check": 10.64,
+     "reach": 0.65,
+     "reaim": 3.41,
+     "other": 1.95
+    }
+   },
+   "b": {
+    "all_p50": 4.06,
+    "all_p90": 25.43,
+    "all_p99": 30.98,
+    "plan_p90": 30.19,
+    "kind_p90": {
+     "plan": 14.4,
+     "update": 26.63
+    },
+    "slowest_10pct_phase_ms": {
+     "pool_screen": 5.08,
+     "pool_exact_wait": 16.1,
+     "pool_check": 0.0,
+     "build": 1.93,
+     "check": 0.0,
+     "reach": 0.0,
+     "reaim": 2.69,
+     "other": 2.95
+    }
+   },
+   "outcomes": {
+    "jobs": 62,
+    "bit_identical": 62,
+    "different": [],
+    "plans_a": 4,
+    "plans_b": 4
+   },
+   "equiv": null
+  }
+ },
+ "twin_lines": [
+  "cap 1.5 b90: n=16 returns 13.1%  paired vs b90 n=16 +0.0 (SE 0.0) gentle +0.0 dm +0.0 faults 0 min_clear 0.16",
+  "cap 1.5 b45: n=16 returns 22.7%  paired vs b90 n=16 +9.6 (SE 1.8) gentle +8.3 dm +10.8 faults 0 min_clear 0.155",
+  "cap 1.5 b25: n=16 returns 28.3%  paired vs b90 n=16 +15.2 (SE 2.4) gentle +14.6 dm +15.8 faults 0 min_clear 0.162",
+  "cap 1.5 b15: n=16 returns 28.7%  paired vs b90 n=16 +15.6 (SE 2.1) gentle +15.0 dm +16.2 faults 0 min_clear 0.161",
+  "cap 2.0 b90: n=16 returns 12.3%  paired vs b90 n=16 +0.0 (SE 0.0) gentle +0.0 dm +0.0 faults 0 min_clear 0.167",
+  "cap 2.0 b45: n=16 returns 20.8%  paired vs b90 n=16 +8.5 (SE 2.0) gentle +7.9 dm +9.2 faults 0 min_clear 0.156",
+  "cap 2.0 b25: n=16 returns 26.3%  paired vs b90 n=16 +13.9 (SE 2.1) gentle +13.3 dm +14.6 faults 0 min_clear 0.16",
+  "cap 2.0 b15: n=16 returns 32.7%  paired vs b90 n=16 +20.4 (SE 2.9) gentle +23.7 dm +17.1 faults 0 min_clear 0.156",
+  "robot motion at cap 2.0 b90: n=16 no-motion 14.4% -> motion 12.3%  paired -2.1 (SE 1.8)"
+ ],
+ "twin_cells": {
+  "1.5_b90": {
+   "n": 16,
+   "returns_pct": 13.1,
+   "paired_vs_b90": 0.0,
+   "se": 0.0,
+   "faults": 0
+  },
+  "1.5_b45": {
+   "n": 16,
+   "returns_pct": 22.7,
+   "paired_vs_b90": 9.6,
+   "se": 1.8,
+   "faults": 0
+  },
+  "1.5_b25": {
+   "n": 16,
+   "returns_pct": 28.3,
+   "paired_vs_b90": 15.2,
+   "se": 2.4,
+   "faults": 0
+  },
+  "1.5_b15": {
+   "n": 16,
+   "returns_pct": 28.7,
+   "paired_vs_b90": 15.6,
+   "se": 2.1,
+   "faults": 0
+  },
+  "2.0_b90": {
+   "n": 16,
+   "returns_pct": 12.3,
+   "paired_vs_b90": 0.0,
+   "se": 0.0,
+   "faults": 0
+  },
+  "2.0_b45": {
+   "n": 16,
+   "returns_pct": 20.8,
+   "paired_vs_b90": 8.5,
+   "se": 2.0,
+   "faults": 0
+  },
+  "2.0_b25": {
+   "n": 16,
+   "returns_pct": 26.3,
+   "paired_vs_b90": 13.9,
+   "se": 2.1,
+   "faults": 0
+  },
+  "2.0_b15": {
+   "n": 16,
+   "returns_pct": 32.7,
+   "paired_vs_b90": 20.4,
+   "se": 2.9,
+   "faults": 0
+  }
+ },
+ "scorecard_base_vs_branch": {
+  "protocol": "rally_scorecard_base.sh's rally_eval arguments (Bsleeve, acc 17.4, fast arm, lead, window, partial 0.6 0.35), one seed per process, the same swing-library file, Spark; d1d2a960 vs this branch; every per-seed field compared (wall times excluded)",
+  "dm_c1.5_s2_s7_twice_each": "base a == base b == new a == new b (bit-identical, deterministic)",
+  "cells": [
+   {
+    "cell": "s11_a_dm_c1.5",
+    "bit_identical": true,
+    "base": 0.533,
+    "branch": 0.533,
+    "balls": 30
+   },
+   {
+    "cell": "s11_a_dm_c2.0",
+    "bit_identical": true,
+    "base": 0.433,
+    "branch": 0.433,
+    "balls": 30
+   },
+   {
+    "cell": "s13_a_dm_c1.5",
+    "bit_identical": true,
+    "base": 0.433,
+    "branch": 0.433,
+    "balls": 30
+   },
+   {
+    "cell": "s2_a_dm_c2.0",
+    "bit_identical": true,
+    "base": 0.533,
+    "branch": 0.533,
+    "balls": 30
+   },
+   {
+    "cell": "s2_a_gentle_c1.5",
+    "bit_identical": true,
+    "base": 0.567,
+    "branch": 0.567,
+    "balls": 30
+   },
+   {
+    "cell": "s7_a_dm_c2.0",
+    "bit_identical": true,
+    "base": 0.467,
+    "branch": 0.467,
+    "balls": 30
+   },
+   {
+    "cell": "s7_a_gentle_c2.0",
+    "bit_identical": true,
+    "base": 0.6,
+    "branch": 0.6,
+    "balls": 30
+   }
+  ],
+  "mac_note": "the same comparison on the Mac with --workers 2 over 3 seeds differed in the last bits of measured clearances (decisions / outcomes equal): several seeds share a process there and the swing library was rebuilt per worktree (Q differs by 1.5e-13 between builds) -- most likely process history, since one seed per process gives bit-identical results above"
+ }
+}

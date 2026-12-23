@@ -60,7 +60,8 @@ def _spec(lc) -> Dict[str, Any]:
     return {"profile": r.kin.profile, "cfg": r.cfg, "q0_full": np.array(r.kin.q0_full, float),
             "table": (np.array(r.table.R, float), np.array(r.table.t, float)), "names": list(r.names),
             "lib": (lib.origin, tuple(lib.shape), lib.normals, list(lib.names), lib.Q, lib.ok, lib.loose),
-            "prm": lc._prm(), "settings": _settings(lc), "nice": POOL_NICE}
+            "prm": lc._prm(), "settings": _settings(lc), "nice": POOL_NICE,
+            "reach_limit_m": getattr(r, "reach_limit_m", None)}  # (12-22: the per-option take's reach rule)
 
 
 class _Kit:
@@ -88,6 +89,7 @@ class _Kit:
         from roplay.rally.safety_gate import SafetyGate
 
         self.gate = SafetyGate(spec["cfg"], kin, rally.table)
+        self.reach_limit_m = spec.get("reach_limit_m")
         try:
             from roplay.rally.robot_play import _warm_jit
 
@@ -98,11 +100,13 @@ class _Kit:
     def screen(self, cands, cis, vmax):
         return self.lc._screen(cands, cis, vmax)
 
-    def check(self, qs, need, margin):
+    def check(self, qs, need, margin, fast=False):
         """swing.check_plan's per-sample checks on `qs` in order: (first failure (index, kind, value) or None, the
-        sample with the lowest table clearance (index, GateResult) or None)."""
+        sample with the lowest table clearance (index, GateResult) or None). fast (12-22): the body rule through
+        roplay.rally.swing_check (the same verdict)."""
         from roplay.rally.routine import arm_body_gap
         from roplay.rally.swing import SWING_EDGE_M
+        from roplay.rally.swing_check import body_ok
         from roplay.robot.safety import position_violations
 
         kin, worst = self.lc.rally.kin, None
@@ -113,13 +117,22 @@ class _Kit:
             r = self.gate.pose(q, margin, edge=SWING_EDGE_M)
             if not r.ok:
                 return (k, "gate", r), worst
-            if need is not None:
-                g = arm_body_gap(kin, q)
-                if g < need:
+            if need is not None:  # (12-22: ROPLAY_CHECK_FAST as in swing.check_plan, the same verdict)
+                g = body_ok(kin, lambda q: arm_body_gap(kin, q), q, need) if fast and kin.fast_ok else arm_body_gap(kin, q)
+                if g is not None and g < need:
                     return (k, "body", g), worst
             if worst is None or r.table_clearance < worst[1].table_clearance:
                 worst = (k, r)
         return None, worst
+
+    def take(self, *args):
+        """12-22: one whole option of the fast path's last step (roplay.rally.plan_pool_take.take_one)."""
+        from roplay.rally.plan_pool_take import check_rally, take_one
+
+        if getattr(self, "check_rally", None) is None:
+            r = self.lc.rally
+            self.check_rally = check_rally(r.kin, self.gate, r.table, r.cfg, r.names, self.reach_limit_m)
+        return take_one(self, *args)
 
     def exact(self, ch, cands, lim, posture):
         self.lc.stats.clear()
@@ -305,13 +318,15 @@ class PlanPool:
     def check_samples(self, qs, need: Optional[float]):
         """check_plan's samples split in contiguous chunks over the processes: (the first failure in sample order
         (global index, kind, value) or None, the first sample with the lowest table clearance's GateResult)."""
+        from roplay.rally import swing_check
         from roplay.rally.swing import FAST_MARGIN
 
+        fast = swing_check.ENABLED  # (the robot process's setting, per call)
         n = self.procs
         size = -(-len(qs) // n)
         chunks = [(i, qs[i * size:(i + 1) * size]) for i in range(n) if qs[i * size:(i + 1) * size]]
         for i, part in chunks:
-            self._call(i, "check", part, need, FAST_MARGIN)
+            self._call(i, "check", part, need, FAST_MARGIN, fast)
         res = [(i, self._get(i)) for i, _ in chunks]
         first, worst = None, None
         for i, (fail, w) in res:  # (chunks in sample order: the first failing chunk holds the first failure)

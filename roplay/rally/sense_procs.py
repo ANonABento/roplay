@@ -22,7 +22,9 @@ reorder stores; a pipe write is a syscall, so ordering comes free at ~10 us a re
 Fail safe (the stop path keeps its timing): the watch's sensor stamps travel unchanged, so the existing rule holds
 (any source older than keep_s = a point at the shoulder = no motion). On top: a dead watch process reads as a point
 at the shoulder at once (exit code checked on every read), and a live one whose heartbeat is older than keep_s reads
-the same (hung). The tracker failing only loses balls (the rally holds), as a camera stall does today.
+the same (hung). The tracker failing only loses balls (the rally holds), as a camera stall does today. A dead (or
+hung watch) child is restarted within a small budget, the watch reading as a stop until the new child sends fresh
+frames (roplay.rally.sense_restart, 12-22).
 
 Clock: CLOCK_MONOTONIC is system-wide, so the child's robot clock is `time.monotonic() - off` with the parent's
 offset; stamps and the handoff time mean the same thing on both sides.
@@ -144,13 +146,33 @@ def _child_setup(spec: Dict[str, Any]) -> None:
         os.environ.setdefault(k, v)
 
 
+def _child_mask(spec: Dict[str, Any], sensors, watch, paddle, w: "_Writer") -> None:
+    """The watch child's empty-scene mask: learned (spec capture_s, once, before READY: the mask lives where the frames
+    are; refused -> no mask, the still clutter then reads as a person) and saved for a restart (mask_file), or a
+    restarted child's reload of it (mask_load: never re-learned, somebody is likely near now). Sends the verdict."""
+    from roplay.rally.robot_rig import capture_scene_mask
+    from roplay.rally.sense_restart import load_mask, save_mask
+
+    if spec.get("capture_s") is not None:
+        ok, why = capture_scene_mask(sensors, watch, paddle, w.now, time.sleep, secs=float(spec["capture_s"]))
+        if ok and spec.get("mask_file"):
+            save_mask(spec["mask_file"], watch.scene_mask)
+    elif spec.get("mask_load"):
+        watch.scene_mask = load_mask(spec["mask_load"])
+        ok = watch.scene_mask is not None
+        why = "reloaded after a restart" if ok else "no mask was learned before the restart"
+    else:
+        return
+    w.send(MASK_REC, K_MASK, w.now(), 0.0, int(ok), why.encode()[:300])
+
+
 def _watch_main(conn, spec: Dict[str, Any]) -> None:
     """The person watch process: its own sensors, PersonWatch and paddle kinematics; results down the pipe."""
     _child_setup(spec)
     w = _Writer(conn, spec["off"])
     try:
         from roplay.rally.geometry import TableFrame
-        from roplay.rally.robot_rig import SenseLoop, blade_from, capture_scene_mask, paddle_at, paddle_geometry
+        from roplay.rally.robot_rig import SenseLoop, blade_from, paddle_at, paddle_geometry
 
         srcs = tuple(spec["sources"])  # this child's sources (WatchProc: one source per child by default)
         sensors = _resolve(spec["sensors"])(now=w.now, sources=srcs, **spec.get("sensors_kw", {}))
@@ -165,11 +187,7 @@ def _watch_main(conn, spec: Dict[str, Any]) -> None:
         sense = SenseLoop(sensors, watch, blade_from(kin, table, sensors.joints), lidars=tuple(
             s for s in srcs if s != "head_depth"), paddle_at=paddle_at(kin, table), now=w.now,
             head="head_depth" in srcs)
-        if spec.get("capture_s") is not None:  # the empty-scene step (roplay.rally.scene_mask), once, before READY:
-            # the mask lives where the frames are; refused -> no mask (the still clutter then reads as a person)
-            ok, why = capture_scene_mask(sensors, watch, paddle_at(kin, table), w.now, time.sleep,
-                                         secs=float(spec["capture_s"]))
-            w.send(MASK_REC, K_MASK, w.now(), 0.0, int(ok), why.encode()[:300])
+        _child_mask(spec, sensors, watch, paddle_at(kin, table), w)
     except BaseException as e:  # noqa: BLE001 -- reported; the parent then reads the watch as dead (= stop)
         w.error(f"start: {type(e).__name__}: {e}")
         return
@@ -221,8 +239,9 @@ def _tracker_main(conn, spec: Dict[str, Any]) -> None:
         from roplay.rally.stereo import StereoRig, StereoTracker
 
         rig = StereoRig.from_calib(spec["calib"])
-        tracker = StereoTracker(rig, np.asarray(spec["T_head"], float), transport_s=spec.get("transport_s", 0.0),
-                                **spec.get("tracker_kw", {}))
+        make = _resolve(spec["tracker"]) if spec.get("tracker") else StereoTracker  # (tests: a stand-in tracker)
+        tracker = make(rig, np.asarray(spec["T_head"], float), transport_s=spec.get("transport_s", 0.0),
+                       **spec.get("tracker_kw", {}))
         g = tracker.gpu  # pp7: which pixel path this child runs (the log shows whether the GPU path came up)
         print(f"[rally-tracker] pixel path: {'cpu' if g is None else 'gpu'}"
               + (f" (fused kernel {g.fused}, sleeping waits {g.sleep_waits})" if g is not None else ""),
@@ -386,12 +405,21 @@ def watch_groups(sources: List[str]) -> List[List[str]]:
 class _WatchChild:
     """One watch process (its sources, its heartbeat) and what the parent has heard from it."""
 
-    def __init__(self, child: _Child, sources: List[str], keep: Dict[str, float]):
+    def __init__(self, child: _Child, sources: List[str], keep: Dict[str, float], spec: Optional[Dict[str, Any]] = None,
+                 max_restarts: Optional[int] = None):
+        from roplay.rally.sense_restart import Restarts
+
         self.child, self.sources = child, sources
         self.keep_s = max(keep[k] for k in sources)  # its heartbeat limit: its loosest source's keep
         self.last_heart = -np.inf
         self.scene_mask: Optional[Tuple[bool, str]] = None
         self.loop_ms: List[float] = []
+        self.spec = spec or {}  # what it was started with (a restart reuses it: sense_restart)
+        self.restarts = Restarts(f"watch {'+'.join(sources)}", max_restarts)
+        self.fresh = True  # False from a restart until each source sent a frame stamped after it
+        self.restarted_at = -np.inf
+        self.fresh_src: set = set()
+        self.started_at = -np.inf
 
     @property
     def name(self) -> str:
@@ -438,15 +466,25 @@ class WatchProc:
         self.nearest: List[Tuple[float, float]] = []
         self.kids: List[_WatchChild] = []
         self.dead_reads = 0
+        self._lock = threading.RLock()  # step (the control loop) vs a restart's swap (the supervisor thread)
+        self._sup_stop = threading.Event()
+        self._sup: Optional[threading.Thread] = None
+        self._mask_dir: Optional[str] = None
+        self._start_timeout = START_TIMEOUT_S
 
     # SenseLoop's interface
     def start(self, timeout: float = START_TIMEOUT_S) -> "WatchProc":
+        import tempfile
+
         keep_spec = self.spec.get("keep_s")
+        self._start_timeout = timeout
+        self._mask_dir = tempfile.mkdtemp(prefix="rally-watch-mask-")  # each child's learned mask, for a restart
         for g in self.groups:  # all spawned first: they build their self filters side by side
             sub = dict(self.spec, sources=g, index=[self.sources.index(k) for k in g],
-                       keep_s=({k: self.keep[k] for k in g} if isinstance(keep_spec, dict) else keep_spec))
+                       keep_s=({k: self.keep[k] for k in g} if isinstance(keep_spec, dict) else keep_spec),
+                       mask_file=os.path.join(self._mask_dir, f"{'+'.join(g)}.npz"))
             self.kids.append(_WatchChild(_Child(_watch_main, sub, self.now, f"rally-watch-{'+'.join(g)}"), g,
-                                         self.keep))
+                                         self.keep, sub, self.spec.get("restarts")))
         try:
             for k in self.kids:
                 k.child.wait_ready(timeout, self.step)
@@ -455,14 +493,45 @@ class WatchProc:
             raise
         t = self.now()
         for k in self.kids:
-            k.last_heart = t
+            k.last_heart = k.started_at = t
+        if any(k.restarts.max_n > 0 for k in self.kids):
+            self._sup = threading.Thread(target=self._supervise_loop, name="rally-watch-supervise", daemon=True)
+            self._sup.start()
         return self
 
     def stop(self) -> None:
+        self._sup_stop.set()
+        if self._sup is not None:
+            self._sup.join(5.0)
         if self.kids:
             self.step()
         for k in self.kids:
             k.child.stop()
+        if self._mask_dir:
+            import shutil
+
+            shutil.rmtree(self._mask_dir, ignore_errors=True)
+
+    # --- restarts (sense_restart): the supervisor thread, never the control loop, spawns -----------------------
+    def _supervise_loop(self) -> None:
+        from roplay.rally.sense_restart import SUPERVISE_S
+
+        while not self._sup_stop.wait(SUPERVISE_S):
+            self.step()  # (the heartbeats read now: the control process may be busy elsewhere, e.g. a library build)
+            for kid in list(self.kids):
+                try:
+                    self._supervise(kid, self.now())
+                except Exception as e:  # noqa: BLE001 -- logged; the child stays down = a stop (fail closed)
+                    kid.restarts._log(self.now(), "restart failed", why=f"{type(e).__name__}: {e}")
+                    kid.restarts.at = None
+
+    def _supervise(self, kid: "_WatchChild", now: float) -> None:
+        from roplay.rally.sense_restart import supervise_watch_child
+
+        supervise_watch_child(self, kid, now)
+
+    def restart_summary(self) -> Dict[str, Any]:
+        return {k.name: k.restarts.summary() for k in self.kids}
 
     @property
     def child(self) -> Optional[_Child]:
@@ -496,33 +565,42 @@ class WatchProc:
 
     def step(self) -> None:
         """Read whatever the children sent (the control loop calls this through points / latest)."""
-        for kid in self.kids:
-            for kind, rec, t in kid.child.records():
-                if kind == K_WATCH:
-                    v = WATCH_REC.unpack(rec[:WATCH_REC.size])
-                    stamp, ms, i, n = v[2], v[4], v[5], v[6]
-                    src = self.sources[i]
-                    pos = np.asarray(v[7:7 + 3 * n], float).reshape(n, 3)
-                    o = 7 + 3 * MAX_POINTS
-                    sph = np.asarray(v[o:o + 4 * n], float).reshape(n, 4)
-                    self._latest[src] = (stamp, [PersonPoint(stamp, p, "body", c[:3] if np.isfinite(c[3]) else None,
-                                                             float(c[3])) for p, c in zip(pos, sph)])
-                    _push(self.proc_ms, ms)
-                    _push(self._ms_by.setdefault(src, []), ms)
-                    _push(self._age.setdefault(src, []), t - stamp)
-                    if n:
-                        self.nearest.append((stamp, float(np.min(np.linalg.norm(pos - self.shoulder, axis=1)))))
-                        if len(self.nearest) > 2 * _RING:
-                            del self.nearest[:_RING]
-                    kid.last_heart = max(kid.last_heart, v[3])
-                elif kind == K_HEART:
-                    v = HEART_REC.unpack(rec[:HEART_REC.size])
-                    kid.last_heart = max(kid.last_heart, v[3])
-                    _push(kid.loop_ms, v[4])
-                    self._record.note(v[5])
-                elif kind == K_MASK:
-                    v = MASK_REC.unpack(rec[:MASK_REC.size])
-                    kid.scene_mask = (bool(v[5]), v[6].rstrip(b"\0").decode(errors="replace"))
+        with self._lock:
+            for kid in self.kids:
+                self._step_kid(kid)
+
+    def _step_kid(self, kid: "_WatchChild") -> None:
+        for kind, rec, t in kid.child.records():
+            if kind == K_WATCH:
+                v = WATCH_REC.unpack(rec[:WATCH_REC.size])
+                stamp, ms, i, n = v[2], v[4], v[5], v[6]
+                src = self.sources[i]
+                pos = np.asarray(v[7:7 + 3 * n], float).reshape(n, 3)
+                o = 7 + 3 * MAX_POINTS
+                sph = np.asarray(v[o:o + 4 * n], float).reshape(n, 4)
+                self._latest[src] = (stamp, [PersonPoint(stamp, p, "body", c[:3] if np.isfinite(c[3]) else None,
+                                                         float(c[3])) for p, c in zip(pos, sph)])
+                _push(self.proc_ms, ms)
+                _push(self._ms_by.setdefault(src, []), ms)
+                _push(self._age.setdefault(src, []), t - stamp)
+                if n:
+                    self.nearest.append((stamp, float(np.min(np.linalg.norm(pos - self.shoulder, axis=1)))))
+                    if len(self.nearest) > 2 * _RING:
+                        del self.nearest[:_RING]
+                kid.last_heart = max(kid.last_heart, v[3])
+                if not kid.fresh and stamp > kid.restarted_at:  # a restarted child: a frame taken after the restart
+                    kid.fresh_src.add(src)
+                    if kid.fresh_src >= set(kid.sources):
+                        kid.fresh = True
+                        kid.restarts.recovered(self.now())
+            elif kind == K_HEART:
+                v = HEART_REC.unpack(rec[:HEART_REC.size])
+                kid.last_heart = max(kid.last_heart, v[3])
+                _push(kid.loop_ms, v[4])
+                self._record.note(v[5])
+            elif kind == K_MASK:
+                v = MASK_REC.unpack(rec[:MASK_REC.size])
+                kid.scene_mask = (bool(v[5]), v[6].rstrip(b"\0").decode(errors="replace"))
 
     @property
     def age(self) -> Dict[str, List[float]]:
@@ -548,6 +626,8 @@ class WatchProc:
         for k in self.kids:
             if not k.child.alive():
                 return f"watch process dead ({k.name})"
+            if not k.fresh:  # restarted (sense_restart): a stop until each of its sources sent a frame taken after it
+                return f"watch process restarting ({k.name})"
             if now - k.last_heart > k.keep_s:
                 return f"watch process silent {now - k.last_heart:.2f} s ({k.name})"
         return None
@@ -595,7 +675,8 @@ class WatchProc:
                 "watch_ms_p50": _pctl(self.proc_ms, 50), "watch_ms_p90": _pctl(self.proc_ms, 90),
                 "watch_ms_by_source": {k: [_pctl(v, 50), _pctl(v, 90)] for k, v in self._ms_by.items()},
                 "loop_ms_p90": _pctl(self.loop_ms, 90), "handoff_ms_p50": _pctl(ho, 50), "handoff_ms_p90": _pctl(ho, 90),
-                "updates": len(self.proc_ms), "errors": self.errors[:5], "dead_reads": self.dead_reads}
+                "updates": len(self.proc_ms), "errors": self.errors[:5], "dead_reads": self.dead_reads,
+                "restarts": self.restart_summary()}
 
 
 class _JointGap:
@@ -630,7 +711,8 @@ class TrackerProc:
     in-process (StereoTracker.submit), and never before it arrived.
 
     spec: calib (intrinsics, extrinsics), T_head (head_link3 in the table frame), source ("module:function", called
-    in the child as f(tracker, now=..., **source_kw) -> GdkStereoSource-like), tracker_kw, transport_s."""
+    in the child as f(tracker, now=..., **source_kw) -> GdkStereoSource-like), tracker_kw, transport_s; tracker
+    (optional "module:function" built as StereoTracker is: tests' stand-ins), restarts (sense_restart's budget)."""
 
     def __init__(self, spec: Dict[str, Any], now: Callable[[], float]):
         self.spec, self.now = dict(spec), now
@@ -646,6 +728,10 @@ class TrackerProc:
         self._lock = threading.Lock()
         self._stop = threading.Event()
         self._reader: Optional[threading.Thread] = None
+        from roplay.rally.sense_restart import Restarts
+
+        self.restarts = Restarts("tracker", spec.get("restarts"))
+        self._await_first = False  # a restarted child: log when its first pair arrives
 
     def start(self, timeout: float = 30.0) -> "TrackerProc":
         self.child = _Child(_tracker_main, self.spec, self.now, "rally-tracker")
@@ -659,6 +745,17 @@ class TrackerProc:
     def _read_loop(self) -> None:
         while not self._stop.wait(READ_S):
             self._drain()
+            if self.child is not None and not self.child.alive() and self.restarts.max_n > 0:
+                try:
+                    self._restart(self.now())
+                except Exception as e:  # noqa: BLE001 -- logged; the tracker stays down (balls lost: the rally holds)
+                    self.restarts._log(self.now(), "restart failed", why=f"{type(e).__name__}: {e}")
+                    self.restarts.at = None
+
+    def _restart(self, now: float) -> None:
+        from roplay.rally.sense_restart import restart_tracker
+
+        restart_tracker(self, now)
 
     def stop(self) -> None:
         self._stop.set()
@@ -703,6 +800,9 @@ class TrackerProc:
                 v = FRAME_REC.unpack(rec[:FRAME_REC.size])
                 stamp, ms, found = v[2], v[4], v[5]
                 self.frames += 1
+                if self._await_first:
+                    self._await_first = False
+                    self.restarts.recovered(t)
                 _push(self.proc_ms, ms)
                 obs = None
                 if found:
@@ -732,7 +832,7 @@ class TrackerProc:
                 "track_ms_p90": _pctl(self.proc_ms, 90), "frames": self.frames, "found": self.found,
                 "pairs": self.pairs, "unpaired": self.unpaired, "dropped_records": self.dropped,
                 "handoff_ms_p50": _pctl(self.handoff_ms, 50), "handoff_ms_p90": _pctl(self.handoff_ms, 90),
-                "errors": self.errors[:5]}
+                "errors": self.errors[:5], "restarts": self.restarts.summary()}
 
 
 # --- sources the children open ---------------------------------------------------------------------

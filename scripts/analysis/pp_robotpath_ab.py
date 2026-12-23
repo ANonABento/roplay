@@ -46,6 +46,19 @@ def cmd_acc(run: Path, drive_only: bool = True) -> np.ndarray:
     return np.concatenate(out) if out else np.zeros(0)
 
 
+def glide_times(run: Path) -> list:
+    """pp-robotpath2: each point's glide to ready (Rally.glide in SETTING), first to last tick (s)."""
+    out = []
+    for f in sorted((run / "points").glob("p*.npz")):
+        z = np.load(f)
+        if "phase" not in z.files or len(z["t"]) < 2:
+            continue
+        i = np.flatnonzero(z["phase"] == "RallyPhase.SETTING")
+        if i.size > 1:
+            out.append(float(z["t"][i[-1]] - z["t"][i[0]]) + 0.01)
+    return out
+
+
 def one(run: Path) -> dict:
     s = json.loads((run / "summary.json").read_text())
     ex = s.get("extra", s)
@@ -60,6 +73,7 @@ def one(run: Path) -> dict:
             "acc_p99": float(np.percentile(a, 99)) if a.size else None, "acc_p999": float(np.percentile(a, 99.9)) if a.size else None,
             "acc_max": float(a.max()) if a.size else None, "ticks": int(a.size),
             "glide_acc_p99": float(np.percentile(g, 99)) if g.size else None, "glide_acc_max": float(g.max()) if g.size else None,
+            "glide_s": float(np.mean(glide_times(run))) if glide_times(run) else None,
             "aborts": sum(p["outcome"] == "aborted" for p in pts),
             "no_swing": sum("no swing" in (p.get("notes") or "") for p in pts),
             "faults": ex.get("ended") or 0, "motion": (ex.get("config") or {}).get("motion")}
@@ -107,6 +121,7 @@ def main(argv=None) -> int:
                "acc_max": round(max([d[s]["acc_max"] or 0 for s in seeds] or [0]), 1),
                "glide_acc_p99": mse([d[s]["glide_acc_p99"] for s in seeds]),
                "glide_acc_max": round(max([d[s]["glide_acc_max"] or 0 for s in seeds] or [0]), 1),
+               "glide_s": mse([d[s].get("glide_s") for s in seeds]),
                "aborts": sum(d[s]["aborts"] for s in seeds), "no_swing": sum(d[s]["no_swing"] for s in seeds),
                "faults": [d[s]["faults"] for s in seeds if d[s]["faults"]], "per_seed": d}
         if arm != base:
@@ -116,7 +131,9 @@ def main(argv=None) -> int:
                 "seeds": paired,
                 "returns_pts": mse([d[s]["returned"] / max(d[s]["balls"], 1) * 100 - db[s]["returned"] / max(db[s]["balls"], 1) * 100
                                     for s in paired]),
-                "acc_p99": mse([(d[s]["acc_p99"] or 0) - (db[s]["acc_p99"] or 0) for s in paired])}
+                "acc_p99": mse([(d[s]["acc_p99"] or 0) - (db[s]["acc_p99"] or 0) for s in paired]),
+                "glide_acc_p99": mse([(d[s]["glide_acc_p99"] or 0) - (db[s]["glide_acc_p99"] or 0) for s in paired]),
+                "glide_s": mse([(d[s].get("glide_s") or 0) - (db[s].get("glide_s") or 0) for s in paired])}
         rep["arms"][arm] = row
     txt = json.dumps(rep, indent=1, default=str)
     if a.out:
@@ -125,7 +142,7 @@ def main(argv=None) -> int:
     for arm, r in rep["arms"].items():
         print(f"{arm:>6}: returns {r['returns_pct']} ({r['returned_balls'][0]}/{r['returned_balls'][1]}) late {r['late_jobs']}/"
               f"{r['submitted_jobs']} plan p90 {r['plan_p90_ms']} acc p99 {r['acc_p99']} p99.9 {r['acc_p999']} max "
-              f"{r['acc_max']} (glide p99 {r['glide_acc_p99'][0]} max {r['glide_acc_max']}) aborts "
+              f"{r['acc_max']} (glide p99 {r['glide_acc_p99'][0]} max {r['glide_acc_max']} time {r['glide_s'][0]} s) aborts "
               f"{r['aborts']} no-swing {r['no_swing']} faults {len(r['faults'])}"
               + (f"  paired {r['paired_vs_base']['returns_pts']}" if "paired_vs_base" in r else ""))
     return 0

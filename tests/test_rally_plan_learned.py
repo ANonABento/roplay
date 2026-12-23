@@ -116,6 +116,26 @@ def test_no_pose_net_uses_the_wide_library_margins():
     assert (fp.pre_vel, fp.pre_acc) == (LF.PRE_VEL, LF.PRE_ACC)
 
 
+def test_with_the_pool_the_same_plan_and_one_take():
+    """12-22 (pp-learnplan2): with a usable planner pool, every option is pre-checked first, then the survivors go to
+    the planner's _take in one call (their exact solves on the pool) -- the plan the one-at-a-time loop takes."""
+    opts = [_opt("a", 30.0), _opt("b", 12.0, exact_ok=False), _opt("c", 5.0), _opt("d", 1.0), _opt("e", 40.0)]
+    lc = _LC(list(opts))
+    base = _plan(LF.FastPath(pre_vel=1.1, pre_acc=1.3), lc, _lim(10.0))
+    lc2 = _LC(list(opts))
+    lc2.pool = SimpleNamespace(usable=lambda lc: True)
+    takes = []
+    take0 = lc2._take
+    lc2._take = lambda top, *a, **k: (takes.append([c.name for c in top]), take0(top, *a, **k))[1]
+    fp = LF.FastPath(pre_vel=1.1, pre_acc=1.3)
+    assert _plan(fp, lc2, _lim(10.0)) == base == (("plan", "c"), "")
+    assert takes == [["b", "c", "d"]] and fp.stats["pruned"] == 2
+    lc3 = _LC([_opt("a", 30.0)])
+    lc3.pool = SimpleNamespace(usable=lambda lc: True)
+    plan, why = _plan(LF.FastPath(pre_vel=1.1, pre_acc=1.3), lc3, _lim(10.0))
+    assert plan is None and "run-up" in why and lc3.taken == [] and "fast: no option fits in time (pre-check)" in lc3.notes
+
+
 # --- the pose net ------------------------------------------------------------------------------------------------------
 def test_pose_net_round_trip_and_forward(tmp_path):
     from roplay.rally.plan_pose import PoseNet, train

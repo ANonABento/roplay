@@ -9,6 +9,7 @@ real-room twins / the failure bank, written as job files nav_simbench.py runs (`
     python scripts/nav_simsets.py jobs bank --kinds real_bug --out /tmp/bank.json   # the failure bank, to re-run
     python scripts/nav_simsets.py bank-add out/bench.json                  # every failing row into the bank
     python scripts/nav_simsets.py bank                                     # the bank by kind / cause
+    python scripts/nav_simsets.py bank-reclass out/bench.json              # classify() again on the rows that banked
     python scripts/nav_simsets.py check test_v1                            # exit 1 if the generator moved since frozen
 """
 
@@ -61,6 +62,12 @@ def _bank_add(J, a) -> int:
     return 0
 
 
+def _bank_reclass(J, a) -> int:
+    rows = [r for p in a.files for r in json.loads(Path(p).read_text()).get("rows", [])]
+    print(J.bank_reclassify(rows))
+    return 0
+
+
 def _bank(J, a) -> int:
     es = J.bank_read()
     print(f"{len(es)} failures in {J.BANK}")
@@ -98,10 +105,13 @@ def main(argv=None) -> int:
     b = sub.add_parser("bank-add")
     b.add_argument("runs", nargs="+")
     sub.add_parser("bank")
+    rc = sub.add_parser("bank-reclass")
+    rc.add_argument("files", nargs="+")
     c = sub.add_parser("check")
     c.add_argument("set")
     a = ap.parse_args(argv)
-    return {"freeze": _freeze, "jobs": _jobs, "bank-add": _bank_add, "bank": _bank, "check": _check}[a.cmd](J, a)
+    return {"freeze": _freeze, "jobs": _jobs, "bank-add": _bank_add, "bank": _bank, "bank-reclass": _bank_reclass,
+            "check": _check}[a.cmd](J, a)
 
 
 if __name__ == "__main__":

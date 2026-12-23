@@ -45,6 +45,7 @@ import numpy as np
 
 from roplay.rally import ball_physics as bp
 from roplay.rally import ballistics as bl
+from roplay.rally.lowcap_rest import quintic_coef_cols
 from roplay.rally.swing import CLEAR_OVER, CLEAR_PAST, RHOS, Limits, Segment, SwingPlan, check_plan
 
 FWD = (0.15, 0.62)  # m in front of the shoulder (x): the contact window (the 2.5 rad/s strokes: 0.40-0.80)
@@ -182,13 +183,9 @@ class Staggered:
         return dict(zip(self.names, self._x(t).tolist()))
 
     def peaks(self, k: int = 60) -> Tuple[float, float]:
-        C, pv, pa = self.C, 0.0, 0.0
-        for j in range(C.shape[1]):
-            s = np.linspace(0.0, float(self.ends[j] - self.starts[j]), k)
-            v = C[1, j] + s * (2 * C[2, j] + s * (3 * C[3, j] + s * (4 * C[4, j] + 5 * s * C[5, j])))
-            a = 2 * C[2, j] + s * (6 * C[3, j] + s * (12 * C[4, j] + 20 * s * C[5, j]))
-            pv, pa = max(pv, float(np.abs(v).max())), max(pa, float(np.abs(a).max()))
-        return pv, pa
+        from roplay.rally.lowcap_rest import staggered_peaks  # (12-22: every joint at once, the per-joint loop's numbers)
+
+        return staggered_peaks(self.C, self.starts, self.ends, k)
 
 
 # run 5: the kinetic chain's timing per arm segment (s). Ramp: proximal joints start this much earlier
@@ -693,15 +690,10 @@ class LowCapStroke:
             T1 = max(0.06, T1, T - Tr - HOLD_S)
             A1 = Segment(t_go, t_go + T1, [dict(zip(names, q0.tolist())), dict(zip(names, x_pre.tolist()))], rho)
         else:  # from a moving arm (a re-plan): the quintic to rest at the backswing pose nearest that timing
-            T1, best = None, None
-            want = T - Tr - HOLD_S
-            for Tc in np.arange(0.06, T - Tr + 1e-9, 0.02):
-                Q = Quintic(t_go, t_go + Tc, names, quintic_coef(q0, v0, a0, x_pre, zero, zero, Tc))
-                pv, pa = Q.peaks()
-                if pv <= lim.vel * 1.001 and pa <= lim.acc and (best is None or abs(Tc - want) < abs(best[0] - want)):
-                    best = (float(Tc), Q)
-            if best is not None:
-                T1, A1 = best
+            # (12-22: every candidate length at once, the loop's answer bit for bit: roplay.rally.lowcap_rest)
+            from roplay.rally.lowcap_rest import rest_quintic
+
+            T1, A1 = rest_quintic(t_go, names, q0, v0, a0, x_pre, T, Tr, T - Tr - HOLD_S, lim, Quintic)
         TrL = Tr + float(lead.max())
         if T1 is not None and T1 + TrL <= T + 1e-9:
             t_r = t1 - TrL
@@ -712,8 +704,7 @@ class LowCapStroke:
                 run.append(Hold(t_go + T1, t_r, lambda t, q=dict(zip(names, x_pre.tolist())): q))
             if chain:
                 dur = Tr + lead
-                C = np.stack([quintic_coef(np.array([x_pre[j]]), np.zeros(1), np.zeros(1), np.array([x1[j]]),
-                                           np.array([ch.dq[j]]), np.zeros(1), float(dur[j]))[:, 0] for j in range(len(x1))], 1)
+                C = quintic_coef_cols(x_pre, zero, zero, x1, ch.dq, zero, dur)  # (12-22: per joint, same numbers)
                 S = Staggered(t_r, t1, names, x_pre.copy(), t1 - dur, np.full(len(x1), t1), C)
                 pv, pa = S.peaks()
                 if pv > lim.vel * 1.001 or pa > lim.acc:
@@ -741,9 +732,8 @@ class LowCapStroke:
         if chain:  # run 5: the follow-through -- proximal joints carry on longer (each stops from its own speed)
             fol = np.array(CHAIN_FOLLOW[:len(x2)] + (0.0,) * max(0, len(x2) - len(CHAIN_FOLLOW)))
             dur = Ts + fol
-            C = np.stack([quintic_coef(np.array([x2[j]]), np.array([ch.dq[j]]), np.zeros(1),
-                                       np.array([x2[j] + ch.dq[j] * dur[j] / 2]), np.zeros(1), np.zeros(1), float(dur[j]))[:, 0]
-                          for j in range(len(x2))], 1)
+            z2 = np.zeros_like(x2)
+            C = quintic_coef_cols(x2, ch.dq, z2, x2 + ch.dq * dur / 2, z2, z2, dur)  # (12-22: per joint, same numbers)
             S = Staggered(cruise.t1, cruise.t1 + float(dur.max()), names, x2.copy(), np.full(len(x2), cruise.t1),
                           cruise.t1 + dur, C)
             pv, pa = S.peaks()
@@ -833,35 +823,40 @@ class LowCapStroke:
                 break
             if plan is None:
                 continue
-            if self.defer_frames and pre is None and ex.t_c - now > self.defer_lead and \
-                    len(getattr(ekf, "obs", ())) < self.defer_frames:  # run 7: too few frames for a firm velocity yet
-                why = "deferred: too few frames yet"
+            return self._accept(ex, plan, shaped, chain, ekf, now, cands, pre)
+        return None, why
+
+    def _accept(self, ex, plan, shaped: bool, chain: bool, ekf, now, cands, pre) -> Tuple[Optional[SwingPlan], str]:
+        """_take's last step for the first option whose stroke passed (12-22: split out so the planner pool's per-option
+        path, roplay.rally.plan_pool_take, ends the same way): run 7's deferrals, the decision record, _last."""
+        if self.defer_frames and pre is None and ex.t_c - now > self.defer_lead and \
+                len(getattr(ekf, "obs", ())) < self.defer_frames:  # run 7: too few frames for a firm velocity yet
+            why = "deferred: too few frames yet"
+            self._note(why)
+            return None, why
+        if self.defer_sigma is not None and pre is None and ex.t_c - now > self.defer_lead:
+            # run 7: the first plan waits for a firmer track while there is time (a plan from a loose early
+            # track is the one the arm can't take back at a low cap: re-plans get refused for run-up)
+            ci = next((i for i, c in enumerate(cands) if c[1] is ex.p_ball), None)
+            sa = self._across(cands, ci, self._normal(ex)) if ci is not None else None
+            if sa is not None and sa > self.defer_sigma:
+                why = "deferred: track not firm yet"
                 self._note(why)
                 return None, why
-            if self.defer_sigma is not None and pre is None and ex.t_c - now > self.defer_lead:
-                # run 7: the first plan waits for a firmer track while there is time (a plan from a loose early
-                # track is the one the arm can't take back at a low cap: re-plans get refused for run-up)
-                ci = next((i for i, c in enumerate(cands) if c[1] is ex.p_ball), None)
-                sa = self._across(cands, ci, self._normal(ex)) if ci is not None else None
-                if sa is not None and sa > self.defer_sigma:
-                    why = "deferred: track not firm yet"
-                    self._note(why)
-                    return None, why
-            self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
-                                   "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
-                                   "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
-                                   "joint_peak": round(float(np.abs(ex.dq).max()), 2),
-                                   "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
-                                   "shaped": bool(self.shape is not None and shaped), "chain": bool(chain)})
-            if getattr(ex, "off", None) is not None:  # P2 off-centre contact: how far off the blade centre
-                self.decisions[-1]["off_cm"] = round(float(np.linalg.norm(ex.off)) * 100, 1)
-            if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
-                from roplay.rally.stroke_shape import blade_dirs
+        self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
+                               "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
+                               "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
+                               "joint_peak": round(float(np.abs(ex.dq).max()), 2),
+                               "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
+                               "shaped": bool(self.shape is not None and shaped), "chain": bool(chain)})
+        if getattr(ex, "off", None) is not None:  # P2 off-centre contact: how far off the blade centre
+            self.decisions[-1]["off_cm"] = round(float(np.linalg.norm(ex.off)) * 100, 1)
+        if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
+            from roplay.rally.stroke_shape import blade_dirs
 
-                self.decisions[-1].update(blade_dirs(self, plan, ex))
-            self._last = ex
-            return plan, ""
-        return None, why
+            self.decisions[-1].update(blade_dirs(self, plan, ex))
+        self._last = ex
+        return plan, ""
 
     # -- rally_play hooks --
     def __call__(self, rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = False,
