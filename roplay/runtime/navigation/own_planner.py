@@ -370,6 +370,28 @@ class Controller:
                 x, y = x + v * math.cos(th) * DT, y + v * math.sin(th) * DT
         return out
 
+    def _at_goal(self, f: Field, pose, w_now: float, v_max: float, goal_yaw: Optional[float], ok_cmd
+                 ) -> Tuple[float, float, str]:
+        """There: done, or the turn on the spot to the goal's heading (rollout-checked, veto-checked)."""
+        if goal_yaw is None:
+            return 0.0, 0.0, "at goal"
+        e = (goal_yaw - pose[2] + math.pi) % (2 * math.pi) - math.pi
+        if abs(e) <= YAW_TOL:
+            return 0.0, 0.0, "at goal"
+        w = float(np.clip(1.2 * e, -W_MAX * 0.6, W_MAX * 0.6))
+        r = self._rollout(f, pose, 0.0, w_now, np.tile([[0.0, w]], (1, H, 1)), None, v_max)
+        if not np.isfinite(r.cost[0]):
+            return 0.0, 0.0, "stuck"
+        return (0.0, w, "turning to the goal's heading") if ok_cmd(0.0, w) else (0.0, 0.0, TURN_REFUSED)
+
+    @staticmethod
+    def _allowed(Uk: np.ndarray, ok_cmd) -> Optional[np.ndarray]:
+        """The first candidate (best first) whose first command the veto lets through, or None."""
+        for u in Uk:
+            if ok_cmd(float(u[0, 0]), float(u[0, 1])):
+                return u
+        return None
+
     def step(self, f: Field, pose, v_now: float, w_now: float, v_max: float,
              goal_yaw: Optional[float] = None, veto=None) -> Tuple[float, float, str]:
         """(v, w, what). `veto(v, w) -> bool` (sim2-ownnav2): False for a first command the driver would refuse (the
@@ -386,16 +408,7 @@ class Controller:
         dg = math.dist(pose[:2], f.aim())
         if dg <= GOAL_TOL:
             self.nominal = None
-            if goal_yaw is None:
-                return 0.0, 0.0, "at goal"
-            e = (goal_yaw - pose[2] + math.pi) % (2 * math.pi) - math.pi
-            if abs(e) <= YAW_TOL:
-                return 0.0, 0.0, "at goal"
-            w = float(np.clip(1.2 * e, -W_MAX * 0.6, W_MAX * 0.6))
-            r = self._rollout(f, pose, 0.0, w_now, np.tile([[0.0, w]], (1, H, 1)), None, v_max)
-            if not np.isfinite(r.cost[0]):
-                return 0.0, 0.0, "stuck"
-            return (0.0, w, "turning to the goal's heading") if ok_cmd(0.0, w) else (0.0, 0.0, TURN_REFUSED)
+            return self._at_goal(f, pose, w_now, v_max, goal_yaw, ok_cmd)
         if dg <= NEAR_R and (reg := self._regulate(f, pose, v_now, w_now, v_max, goal_yaw)) is not None \
                 and ok_cmd(*reg):
             self.nominal = None
@@ -417,13 +430,11 @@ class Controller:
         if not np.isfinite(chk.cost[0]):
             Um = U[ok][int(np.argmin(c))]
         if not ok_cmd(float(Um[0, 0]), float(Um[0, 1])):
-            Uk = U[ok][np.argsort(c)][:VETO_TRIES]
-            allowed = [u for u in Uk if ok_cmd(float(u[0, 0]), float(u[0, 1]))]
-            if not allowed:
+            Um = self._allowed(U[ok][np.argsort(c)][:VETO_TRIES], ok_cmd)
+            if Um is None:
                 self.nominal = None
                 self.idle_s += DT
                 return 0.0, 0.0, TURN_REFUSED
-            Um = allowed[0]
         self.nominal = Um
         idle = abs(Um[0, 0]) < 0.02 and abs(Um[0, 1]) < 0.05
         self.idle_s = self.idle_s + DT if idle else 0.0
