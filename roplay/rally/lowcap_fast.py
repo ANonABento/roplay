@@ -41,6 +41,9 @@ PRE_ACC = 3.0
 # without a pose net (the library pose: 0.03-0.38 rad off the IK's): lost 0 of 12 plans at 2.0 / 5.0, 5 at 1.1 / 1.3
 LIB_PRE_VEL = 2.0
 LIB_PRE_ACC = 5.0
+# 12-22 (pp-learnplan2): with a planner pool, a process takes a whole option (IK, stroke, check_plan, reach) and the
+# robot process takes the first that passed in rank order (roplay.rally.plan_pool_take); 0: the pool runs the IK only
+POOL_TAKE = os.environ.get("ROPLAY_POOL_TAKE", "1").strip().lower() not in ("0", "off", "false", "no")
 
 
 def enabled() -> bool:
@@ -121,7 +124,12 @@ class FastPath:
             self._bump("refused")
             return None, "run-up: not enough time at this cap"
         self._bump("pooled jobs")
-        plan, why = lc._take(top, cands, ekf, now, lim, state, t_go, pre)
+        if POOL_TAKE:  # 12-22: one whole option (IK, stroke, check) per process (roplay.rally.plan_pool_take)
+            from roplay.rally.plan_pool_take import pooled_take
+
+            plan, why = pooled_take(lc, getattr(lc, "pool"), top, cands, ekf, now, lim, state, t_go, pre)
+        else:
+            plan, why = lc._take(top, cands, ekf, now, lim, state, t_go, pre)
         self._bump("planned" if plan is not None else "refused")
         return plan, why
 

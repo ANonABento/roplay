@@ -157,7 +157,13 @@ def _ab_learned(lc, on: bool) -> None:
         lowcap_fast.uninstall(lc)
 
 
-AB_MODES = {"check_fast": _ab_check_fast, "learned": _ab_learned}
+def _ab_pool_take(lc, on: bool) -> None:
+    from roplay.rally import lowcap_fast
+
+    lowcap_fast.POOL_TAKE = on
+
+
+AB_MODES = {"check_fast": _ab_check_fast, "learned": _ab_learned, "pool_take": _ab_pool_take}
 
 
 def check_equiv(rally, jobs, perturb: int, seed: int) -> Dict:
@@ -267,7 +273,8 @@ def main(argv=None) -> int:
     ap.add_argument("--stats", action="store_true", help="also print the planner's notes (why options were dropped)")
     ap.add_argument("--ab", default=None, choices=sorted(AB_MODES), help="12-22: warm passes alternate A / B on the "
                     "same jobs (pass 0 cold A, then A B A B ...): check_fast = swing_check.ENABLED off / on; learned = "
-                    "the full planner / the fast path (lowcap_fast). Summaries warm_a / warm_b and every job's outcome "
+                    "the full planner / the fast path (lowcap_fast); pool_take = the fast path on the pool, IK only / a whole option per
+                    process (plan_pool_take; needs --procs). Summaries warm_a / warm_b and every job's outcome "
                     "compared bit for bit")
     ap.add_argument("--equiv", type=int, default=None, help="12-22: after the timed passes, check_plan with "
                     "ROPLAY_CHECK_FAST off vs on on every plan the jobs check, and the body verdict on every sample "

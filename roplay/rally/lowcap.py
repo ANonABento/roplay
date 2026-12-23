@@ -823,35 +823,40 @@ class LowCapStroke:
                 break
             if plan is None:
                 continue
-            if self.defer_frames and pre is None and ex.t_c - now > self.defer_lead and \
-                    len(getattr(ekf, "obs", ())) < self.defer_frames:  # run 7: too few frames for a firm velocity yet
-                why = "deferred: too few frames yet"
+            return self._accept(ex, plan, shaped, chain, ekf, now, cands, pre)
+        return None, why
+
+    def _accept(self, ex, plan, shaped: bool, chain: bool, ekf, now, cands, pre) -> Tuple[Optional[SwingPlan], str]:
+        """_take's last step for the first option whose stroke passed (12-22: split out so the planner pool's per-option
+        path, roplay.rally.plan_pool_take, ends the same way): run 7's deferrals, the decision record, _last."""
+        if self.defer_frames and pre is None and ex.t_c - now > self.defer_lead and \
+                len(getattr(ekf, "obs", ())) < self.defer_frames:  # run 7: too few frames for a firm velocity yet
+            why = "deferred: too few frames yet"
+            self._note(why)
+            return None, why
+        if self.defer_sigma is not None and pre is None and ex.t_c - now > self.defer_lead:
+            # run 7: the first plan waits for a firmer track while there is time (a plan from a loose early
+            # track is the one the arm can't take back at a low cap: re-plans get refused for run-up)
+            ci = next((i for i, c in enumerate(cands) if c[1] is ex.p_ball), None)
+            sa = self._across(cands, ci, self._normal(ex)) if ci is not None else None
+            if sa is not None and sa > self.defer_sigma:
+                why = "deferred: track not firm yet"
                 self._note(why)
                 return None, why
-            if self.defer_sigma is not None and pre is None and ex.t_c - now > self.defer_lead:
-                # run 7: the first plan waits for a firmer track while there is time (a plan from a loose early
-                # track is the one the arm can't take back at a low cap: re-plans get refused for run-up)
-                ci = next((i for i, c in enumerate(cands) if c[1] is ex.p_ball), None)
-                sa = self._across(cands, ci, self._normal(ex)) if ci is not None else None
-                if sa is not None and sa > self.defer_sigma:
-                    why = "deferred: track not firm yet"
-                    self._note(why)
-                    return None, why
-            self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
-                                   "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
-                                   "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
-                                   "joint_peak": round(float(np.abs(ex.dq).max()), 2),
-                                   "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
-                                   "shaped": bool(self.shape is not None and shaped), "chain": bool(chain)})
-            if getattr(ex, "off", None) is not None:  # P2 off-centre contact: how far off the blade centre
-                self.decisions[-1]["off_cm"] = round(float(np.linalg.norm(ex.off)) * 100, 1)
-            if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
-                from roplay.rally.stroke_shape import blade_dirs
+        self.decisions.append({"t_lead": round(ex.t_c - now, 3), "x": round(float(ex.p_ball[0]), 3),
+                               "y": round(float(ex.p_ball[1]), 3), "z": round(float(ex.p_ball[2]), 3),
+                               "push_n": round(plan.push, 2), "blade_speed": round(float(np.linalg.norm(ex.u)), 2),
+                               "joint_peak": round(float(np.abs(ex.dq).max()), 2),
+                               "ball_speed": round(float(np.linalg.norm(ex.v_ball)), 2), "replan": pre is not None,
+                               "shaped": bool(self.shape is not None and shaped), "chain": bool(chain)})
+        if getattr(ex, "off", None) is not None:  # P2 off-centre contact: how far off the blade centre
+            self.decisions[-1]["off_cm"] = round(float(np.linalg.norm(ex.off)) * 100, 1)
+        if self.shape is not None or getattr(self, "measure_shape", False):  # run 3: blade path vs a human's
+            from roplay.rally.stroke_shape import blade_dirs
 
-                self.decisions[-1].update(blade_dirs(self, plan, ex))
-            self._last = ex
-            return plan, ""
-        return None, why
+            self.decisions[-1].update(blade_dirs(self, plan, ex))
+        self._last = ex
+        return plan, ""
 
     # -- rally_play hooks --
     def __call__(self, rally, ekf, now: float, lim: Limits, lag: float, bounced: bool = False,

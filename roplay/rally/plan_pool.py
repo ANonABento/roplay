@@ -60,7 +60,8 @@ def _spec(lc) -> Dict[str, Any]:
     return {"profile": r.kin.profile, "cfg": r.cfg, "q0_full": np.array(r.kin.q0_full, float),
             "table": (np.array(r.table.R, float), np.array(r.table.t, float)), "names": list(r.names),
             "lib": (lib.origin, tuple(lib.shape), lib.normals, list(lib.names), lib.Q, lib.ok, lib.loose),
-            "prm": lc._prm(), "settings": _settings(lc), "nice": POOL_NICE}
+            "prm": lc._prm(), "settings": _settings(lc), "nice": POOL_NICE,
+            "reach_limit_m": getattr(r, "reach_limit_m", None)}  # (12-22: the per-option take's reach rule)
 
 
 class _Kit:
@@ -88,6 +89,7 @@ class _Kit:
         from roplay.rally.safety_gate import SafetyGate
 
         self.gate = SafetyGate(spec["cfg"], kin, rally.table)
+        self.reach_limit_m = spec.get("reach_limit_m")
         try:
             from roplay.rally.robot_play import _warm_jit
 
@@ -122,6 +124,15 @@ class _Kit:
             if worst is None or r.table_clearance < worst[1].table_clearance:
                 worst = (k, r)
         return None, worst
+
+    def take(self, *args):
+        """12-22: one whole option of the fast path's last step (roplay.rally.plan_pool_take.take_one)."""
+        from roplay.rally.plan_pool_take import check_rally, take_one
+
+        if getattr(self, "check_rally", None) is None:
+            r = self.lc.rally
+            self.check_rally = check_rally(r.kin, self.gate, r.table, r.cfg, r.names, self.reach_limit_m)
+        return take_one(self, *args)
 
     def exact(self, ch, cands, lim, posture):
         self.lc.stats.clear()
