@@ -28,6 +28,7 @@ class LidarGuard:
         self.last_floor: Optional[np.ndarray] = None  # nav5: the last check's floor points (base frame xy), for the costmap
         self.last_direction: Tuple[float, float] = (1.0, 0.0)
         self.last_extra_pts = None
+        self.accum = None  # nav-fix1: watch_accum.SweepAccum (ROPLAY_NAV_WATCH_ACCUM=1): the sweeps of the last 0.4 s
 
     def ready(self) -> Optional[str]:
         got = self.scans()
@@ -84,7 +85,8 @@ class LidarGuard:
             extra = self.floor.obstacles(direction, speed)
             self.last_floor = extra
             self.budget.add("floor_watch_ms", (time.perf_counter() - t1) * 1e3)
-        v = self.watch.update(sc or [], direction, speed, remaining, extra)
+        obs = self.accum.merge(sc or [], self.watch) if self.accum is not None else None
+        v = self.watch.update(sc or [], direction, speed, remaining, extra, obstacles=obs)
         self.budget.add("watch_ms", (time.perf_counter() - t0) * 1e3)
         self.last_distance, self.last_low = v.distance, v.low
         self.last_direction, self.last_extra_pts = direction, extra

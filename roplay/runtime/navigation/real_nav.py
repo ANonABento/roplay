@@ -67,6 +67,7 @@ from roplay.runtime.navigation.vendor_nav import LOC_OK, PLAIN_MODE, SMART_MODE,
 # NavResult, the pose / twist pieces, the LiDAR guard, the person source, and RealNavDriver's go_to / follow / drive /
 # replan / arrive methods as mixins. Every name this module had is still here (the imports above and below), so
 # `real_nav.X` and `from ...real_nav import X` work as before. New code goes in a module next door, not back in here.
+from roplay.runtime.navigation.watch_accum import SweepAccum, accum_on
 from roplay.runtime.navigation.real_nav_settings import (AIM_BAND, AIM_END_IN, AIM_EXPECT_TOL,  # noqa: F401
                                                          AIM_HALF_MAX, AIM_MAX_SHIFT, AIM_MAX_TURN, AIM_SWEEPS,
                                                          APPROACH_K_YAW, ARC_K, ARC_V_MIN, BACKOFF_SPEED, BACKOUT_M,
@@ -138,6 +139,8 @@ class RealNavDriver(GoToMixin, FollowMixin, DriveMixin, ReplanMixin, ArriveMixin
         if base is not None and callable(getattr(type(base), "pose_stamped", None)):  # (a stand-in base: pose only)
             self.poses.odom_stamped = base.pose_stamped
         self.guard = LidarGuard(scans, profile, base_z, self.budget) if scans is not None and profile is not None else None
+        if self.guard is not None and accum_on():  # nav-fix1 (ROPLAY_NAV_WATCH_ACCUM=1): thin legs over 0.4 s of sweeps
+            self.guard.accum = SweepAccum(self._follow_pose)
         self.mode: Optional[str] = None  # "navi" / "smart" / "resend" while a job runs
         self.v_now = 0.0
         self.events: List[str] = []
