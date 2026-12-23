@@ -9,13 +9,13 @@ configs/venues/ping_pong_table.yaml's setup_stand there. The step after "follow 
    out the table") -- never a guess. Before (table_eyes.pingpong_table, one look): 0.6-1.6 m off from beside the table.
 2. **The end**: the person's (their floor point: the follow's track, or seen in the looks: `person_from_looks`) is
    theirs; the robot's is the other (table_fit.far_end).
-3. **Arrive**: go_to(setup_stand, place = the fitted table) -- normal_navi to the stand-off, our final approach, the
-   dock. The vendor refuses / holds when the person stands by the robot's start (normal_navi doesn't plan round a
-   standing person) -> `round_table`: our own path round the table on the side away from the person (a lane
-   LANE_C clear of the top, narrower where a second table stands beside), driven by drive_path (our watch, smart
-   mode) with the TOP KEEPOUT: the fitted top (0.76 m, over the 0.05-0.60 m LiDAR band: the watch can't see it) is a
-   footprint keep-out -- the drive stops (abort) before the base comes within KEEPOUT_M of it. Then go_to again from
-   the lane's end.
+3. **Arrive**: our own way round the table first (pp_spot_plan: a grid plan on what the looks saw -- walls, chairs,
+   the person kept R_PERSON off, the top R_TOP; else `round_table`'s lanes on the side away from the person),
+   driven by drive_path (our watch, the squeeze, smart mode) with the TOP KEEPOUT: the fitted top (0.76 m, over the
+   0.05-0.60 m LiDAR band: the watch can't see it) is a footprint keep-out -- the drive stops (abort) before the base
+   comes within KEEPOUT_M of it; it ends PRE_BACK behind setup_stand, and go_to (place = the fitted table: our final
+   approach, the dock) does the last of it. normal_navi alone only when no way of ours exists (it doesn't plan round a
+   standing person: the bench's first try had the vendor refuse or hold beside the person 9 of 20 times).
 Graded on the bench (simbench_tasks_pp: |d| <= 10 cm, <= 5 deg, no contact, never under the top).
 """
 
@@ -41,6 +41,7 @@ LANE_MIN = 0.55  # m: a side whose lane can't keep this is not taken (a second t
 KEEPOUT_M = 0.05  # m: our route's footprint never nearer the fitted top than this
 FOOTPRINT = (0.40, 0.39, 0.33)  # m base_link to front, back, sides (watch.FOOTPRINT)
 PERSON_CLEAR = 0.9  # m: the route keeps this far from the person's floor point
+NO_WAY = "no way round the table on what the looks saw"
 PRE_BACK = 0.35  # m: our way round ends this far behind setup_stand on its line (go_to's final approach does the rest)
 VANTAGE_TRIES = 2  # vantage points tried (each a go_to) when two looks left the table unsure
 VANTAGE_PERSON = 1.2  # m: no vantage this near the person
@@ -79,9 +80,9 @@ def sweep(look: Look, ev: TopEvidence, frames_out: Optional[list] = None) -> int
 def find_table(look: Look, turn: Callable[[float], bool], pose: Callable[[], Optional[Pose]],
                hint: Optional[Tuple[float, float]] = None, log: Callable[[str], None] = lambda s: None,
                frames_out: Optional[list] = None, ev: Optional[TopEvidence] = None,
-               move: Optional[Callable[[Pose], bool]] = None) -> Tuple[Optional[TableFit], int]:
+               move: Optional[Callable[[Pose, TableFit], bool]] = None) -> Tuple[Optional[TableFit], int]:
     """The table (module doc step 1). `turn(yaw)`: turn the base on the spot to map heading yaw (False: couldn't).
-    `ev`: the evidence to add to (kept by the caller: other tables' tops). `move(pose)`: drive to a map pose (False:
+    `ev`: the evidence to add to (kept by the caller: other tables' tops). `move(pose, fit)`: drive to a map pose (False:
     couldn't) -- still unsure after the turn, the base goes to a vantage (table_fit.vantage: square to a side or an
     end, VANTAGE_TRIES nearest, none by the person) and looks a third time."""
     ev = TopEvidence() if ev is None else ev
@@ -118,13 +119,13 @@ def find_table(look: Look, turn: Callable[[float], bool], pose: Callable[[], Opt
     return None, n
 
 
-def _from_vantage(look: Look, move: Callable[[Pose], bool], ev: TopEvidence, fit: TableFit, p: Pose, hint,
+def _from_vantage(look: Look, move: Callable[[Pose, TableFit], bool], ev: TopEvidence, fit: TableFit, p: Pose, hint,
                   log: Callable[[str], None], frames_out: Optional[list]) -> Tuple[Optional[TableFit], int]:
     """find_table's third look: from the first vantage (VANTAGE_TRIES nearest, none by the person) the base reaches."""
     n = 0
     for v in [q for q in vantage(fit, p, ev) if hint is None or math.dist(q[:2], hint) > VANTAGE_PERSON][:VANTAGE_TRIES]:
         log(f"pp_spot: still unsure ({_fit_s(fit)}): a look from ({v[0]:.2f}, {v[1]:.2f})")
-        if not move(v):
+        if not move(v, fit):
             continue
         n += sweep(look, ev, frames_out)
         return fit_table(ev, hint), n
@@ -216,11 +217,11 @@ def round_table(fit: TableFit, pose: Pose, goal: Pose, person: Optional[Tuple[fl
         length = sum(math.dist(p, q) for p, q in zip([pose[:2]] + path[:-1], path))
         near = min((_seg_dist(person, p, q) for p, q in zip([pose[:2]] + path[:-1], path)), default=math.inf) \
             if person is not None else math.inf
-        cand.append((near < PERSON_CLEAR or _path_blocked(path, pose, blocked), length, path))
+        if near >= PERSON_CLEAR and not _path_blocked(path, pose, blocked):  # (by the person or a wall: not taken)
+            cand.append((length, path))
     if not cand:
         return None
-    cand.sort(key=lambda c: (c[0], c[1]))
-    return cand[0][2]
+    return min(cand, key=lambda c: c[0])[1]
 
 
 def _path_blocked(path, pose: Pose, blocked: Callable[[float, float], bool], step: float = 0.10) -> bool:
@@ -282,9 +283,9 @@ def take_spot(d, look: Look, person_xy: Optional[Tuple[float, float]], cancel: t
     def note(s: str) -> None:
         ev_log.append(s)
         log(s)
-    turn, move = _base_moves(d, cancel, note)
     frames: list = []
     ev = TopEvidence()
+    turn, move = _base_moves(d, cancel, note, ev, person_xy)
     fit, n = find_table(look, turn, d.poses.pose, hint=person_xy, log=note, frames_out=frames, ev=ev, move=move)
     if fit is None:
         return SpotResult("refused", "I can't make out the ping pong table", None, None, n, ev_log)
@@ -296,16 +297,17 @@ def take_spot(d, look: Look, person_xy: Optional[Tuple[float, float]], cancel: t
     goal = setup_stand(fit, person_xy)
     place = table_place(fit, goal)
     note(f"pp_spot: my end -> ({goal[0]:.2f}, {goal[1]:.2f}, {math.degrees(goal[2]):.0f} deg)")
-    r = d.go_to(goal, cancel, place=place)
-    if r.status not in ("blocked", "failed") or cancel.is_set() or getattr(r, "fatal", False):
-        return SpotResult(r.status, r.why, fit, goal, n, ev_log, r)
-    note(f"pp_spot: go_to {r.status} ({r.why[:80]}): round the table on our own path")
-    r2 = _round_and_arrive(d, fit, goal, place, person_xy, cancel, note, ev, lane_offsets(fit, _others(fit, ev)))
-    return SpotResult(r2.status, r2.why, fit, goal, n, ev_log, r2)
+    r = _round_and_arrive(d, fit, goal, place, person_xy, cancel, note, ev, lane_offsets(fit, _others(fit, ev)))
+    if r.status == "failed" and r.why == NO_WAY and not cancel.is_set():
+        note("pp_spot: no way of ours on what the looks saw: go_to (normal_navi)")
+        r = d.go_to(goal, cancel, place=place)
+    return SpotResult(r.status, r.why, fit, goal, n, ev_log, r)
 
 
-def _base_moves(d, cancel: threading.Event, note: Callable[[str], None]):
-    """(turn(yaw), move(pose)) for find_table: a checked turn on the spot (drive_path, one point), a go_to."""
+def _base_moves(d, cancel: threading.Event, note: Callable[[str], None], ev: TopEvidence, person):
+    """(turn(yaw), move(pose, fit)) for find_table: a checked turn on the spot (drive_path, one point); our own way to
+    a vantage (pp_spot_plan on what the looks saw, the person kept R_PERSON off, the top kept out) by drive_path --
+    not normal_navi, which doesn't plan round a standing person."""
     def turn(yaw: float) -> bool:
         p = d.poses.pose()
         if p is None:
@@ -315,12 +317,30 @@ def _base_moves(d, cancel: threading.Event, note: Callable[[str], None]):
             note(f"pp_spot: turn {r.status}: {r.why[:80]}")
         return r.status == "done"
 
-    def move(v: Pose) -> bool:
-        r = d.go_to(v, cancel)
+    def move(v: Pose, fit: TableFit) -> bool:
+        from roplay.runtime.navigation.pp_spot_plan import plan_round
+
+        p = d.poses.pose()
+        path = None if p is None else plan_round(fit, ev, p, v[:2], person)
+        if path is None:
+            note("pp_spot: no way of ours to the vantage")
+            return False
+        r = _drive_ours(d, path, cancel, fit, goal_yaw=v[2])
         if r.status != "done":
             note(f"pp_spot: to the vantage {r.status}: {r.why[:80]}")
         return r.status == "done" and not cancel.is_set()
     return turn, move
+
+
+def _drive_ours(d, path, cancel: threading.Event, fit: TableFit, goal_yaw: Optional[float] = None):
+    """drive_path on our path with the squeeze on (arrive's way: the smart mode's envelope holds us between the table
+    and a wall) and the top's keep-out as its abort."""
+    tight0 = getattr(d, "tight_now", False)
+    d.tight_now = True
+    try:
+        return d.drive_path(path, cancel, goal_yaw=goal_yaw, abort=keepout(fit))
+    finally:
+        d.tight_now = tight0
 
 
 def _others(fit: TableFit, ev: TopEvidence) -> np.ndarray:
@@ -347,14 +367,9 @@ def _round_and_arrive(d, fit: TableFit, goal: Pose, place, person_xy, cancel: th
     if path is None:
         path, how = round_table(fit, p, goal, person_xy, lanes, blocked=lambda x, y: standing_near(ev, x, y)), "lanes"
     if path is None:
-        return NavResult("failed", "no room round the table")
+        return NavResult("failed", NO_WAY)
     note(f"pp_spot: path ({how}) " + " -> ".join(f"({x:.2f}, {y:.2f})" for x, y in path))
-    tight0 = getattr(d, "tight_now", False)
-    d.tight_now = True  # (the squeeze where the smart mode's envelope holds us between the table and a wall: arrive's way)
-    try:
-        r = d.drive_path(path, cancel, abort=keepout(fit))
-    finally:
-        d.tight_now = tight0
+    r = _drive_ours(d, path, cancel, fit)
     if r.status not in ("done",):
         note(f"pp_spot: the way round ended {r.status}: {r.why[:80]}")
         if cancel.is_set() or r.status == "stopped" or getattr(r, "fatal", False):

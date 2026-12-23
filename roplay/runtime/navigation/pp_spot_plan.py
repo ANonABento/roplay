@@ -29,6 +29,8 @@ R_PERSON = 0.80  # m (their middle: ~0.25 m body + the base's side 0.33 + ~0.2 m
 UNSEEN_COST = 4.0  # x the step cost on floor no look saw (nor anything on it) within KNOWN_R: seen floor first
 KNOWN_R = 0.30  # m
 START_FREE = 0.35  # m round the start: standable whatever (the base stands there now: a doorway, by a wall)
+GOAL_FREE = 0.25  # m round the goal: the same (it is behind setup_stand, which go_to's own approach checks; a wall
+#                   R_OBST behind it read 3-5 cm near in the head depth's noise refused the plan, rehearsal pproom 0)
 OBST_MIN = 2  # points in a VCELL cell to be something standing
 
 
@@ -58,7 +60,8 @@ def plan_round(fit: TableFit, ev: TopEvidence, pose: Pose, goal_xy: Tuple[float,
     if person is not None:
         stand &= np.hypot(gx - person[0], gy - person[1]) >= R_PERSON
     s0 = np.hypot(gx - pose[0], gy - pose[1]) <= START_FREE
-    stand |= s0 & (top >= R_TOP - 0.1)
+    g0 = np.hypot(gx - goal_xy[0], gy - goal_xy[1]) <= GOAL_FREE
+    stand |= (s0 | g0) & (top >= R_TOP - 0.1)
     si, sj = _cell(pose, x0, y0, nx, ny)
     gi, gj = _cell(goal_xy, x0, y0, nx, ny)
     if not stand[si, sj] or not stand[gi, gj]:
