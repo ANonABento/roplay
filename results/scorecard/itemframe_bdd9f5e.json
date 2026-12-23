@@ -1,0 +1,3499 @@
+{
+ "name": "itemframe_bdd9f5e",
+ "made": "2026-12-14 20:39:41",
+ "code": "/Users/bentomac/roplay/.claude/worktrees/agent-a06aea4a4c453dbaa",
+ "commit": "bdd9f5e",
+ "code_state": "a5bacc77a10a+9726f87a",
+ "quick": true,
+ "levels": [
+  "agree",
+  "l1",
+  "l2"
+ ],
+ "workers": 3,
+ "timings": {
+  "twin_cases": 161.8,
+  "eyes_capture_1211": 271.4,
+  "eyes_1205": 32.5,
+  "rehearse_capture_1211": 239.4,
+  "total": 543.4
+ },
+ "sets": {
+  "capture_1211": {
+   "looks": 20,
+   "dir": "/Users/bentomac/roplay/.claude/worktrees/agent-a06aea4a4c453dbaa/out/scorecard/sweeps/a5bacc77a10a+9726f87a"
+  },
+  "looks_1205": {
+   "looks": 43,
+   "file": "/Users/bentomac/roplay/.claude/worktrees/agent-a06aea4a4c453dbaa/out/scorecard/eyes_1205/a5bacc77a10a+9726f87a.json"
+  },
+  "grid": {
+   "cases": 12,
+   "spots": [
+    "A2",
+    "B4",
+    "C1",
+    "C3",
+    "D2",
+    "D6"
+   ]
+  },
+  "agree": {
+   "tries": 14,
+   "outcomes": "/Users/bentomac/roplay/.claude/worktrees/agent-a06aea4a4c453dbaa/data/bench/scorecard_1212/real_outcomes.yaml"
+  }
+ },
+ "summary": {
+  "l1": {
+   "offered": {
+    "coke can": {
+     "k": 14,
+     "n": 14,
+     "rate": 1.0,
+     "ci95": [
+      0.785,
+      1.0
+     ],
+     "why": {}
+    },
+    "rubiks cube": {
+     "k": 14,
+     "n": 14,
+     "rate": 1.0,
+     "ci95": [
+      0.785,
+      1.0
+     ],
+     "why": {}
+    },
+    "paper cup": {
+     "k": 11,
+     "n": 12,
+     "rate": 0.917,
+     "ci95": [
+      0.646,
+      0.985
+     ],
+     "why": {
+      "under a neighbour's mask": 1
+     }
+    },
+    "clear bottle": {
+     "k": 8,
+     "n": 8,
+     "rate": 1.0,
+     "ci95": [
+      0.676,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight lying": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    },
+    "black sock": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "yellow ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "long screw": {
+     "k": 4,
+     "n": 4,
+     "rate": 1.0,
+     "ci95": [
+      0.51,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight standing": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    },
+    "white ball": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "named": {
+    "coke can": {
+     "k": 28,
+     "n": 28,
+     "rate": 1.0,
+     "ci95": [
+      0.879,
+      1.0
+     ],
+     "why": {}
+    },
+    "(absent)": {
+     "k": 26,
+     "n": 26,
+     "rate": 1.0,
+     "ci95": [
+      0.871,
+      1.0
+     ],
+     "why": {}
+    },
+    "rubiks cube": {
+     "k": 28,
+     "n": 28,
+     "rate": 1.0,
+     "ci95": [
+      0.879,
+      1.0
+     ],
+     "why": {}
+    },
+    "paper cup": {
+     "k": 22,
+     "n": 24,
+     "rate": 0.917,
+     "ci95": [
+      0.742,
+      0.977
+     ],
+     "why": {
+      "'the paper cup' -> ['other']": 1,
+      "'the cup' -> ['other']": 1
+     }
+    },
+    "clear bottle": {
+     "k": 16,
+     "n": 16,
+     "rate": 1.0,
+     "ci95": [
+      0.806,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight lying": {
+     "k": 0,
+     "n": 4,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.49
+     ],
+     "why": {
+      "'the flashlight' -> nothing": 2,
+      "'the torch' -> nothing": 2
+     }
+    },
+    "yellow ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "black sock": {
+     "k": 0,
+     "n": 12,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.243
+     ],
+     "why": {
+      "'the black socks' -> nothing": 6,
+      "'the sock' -> nothing": 6
+     }
+    },
+    "long screw": {
+     "k": 0,
+     "n": 4,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.49
+     ],
+     "why": {
+      "'the screw' -> nothing": 4
+     }
+    },
+    "white ball": {
+     "k": 4,
+     "n": 4,
+     "rate": 1.0,
+     "ci95": [
+      0.51,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight standing": {
+     "k": 0,
+     "n": 4,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.49
+     ],
+     "why": {
+      "'the flashlight' -> nothing": 2,
+      "'the torch' -> nothing": 2
+     }
+    }
+   },
+   "loaded": {
+    "(look)": {
+     "k": 20,
+     "n": 20,
+     "rate": 1.0,
+     "ci95": [
+      0.839,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "table": {
+    "(table)": {
+     "k": 20,
+     "n": 20,
+     "rate": 1.0,
+     "ci95": [
+      0.839,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "bin_seen": {
+    "(bin)": {
+     "k": 20,
+     "n": 20,
+     "rate": 1.0,
+     "ci95": [
+      0.839,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "look_s": {
+    "(look)": {
+     "n": 20,
+     "median": 13.0,
+     "p90": 16.3
+    }
+   },
+   "fit": {
+    "coke can": {
+     "k": 10,
+     "n": 14,
+     "rate": 0.714,
+     "ci95": [
+      0.454,
+      0.883
+     ],
+     "why": {
+      "size [6.1, 11.9] cm off by 5 mm": 2,
+      "size [7.2, 12.0] cm off by 6 mm": 1,
+      "size [5.9, 12.1] cm off by 7 mm": 1
+     }
+    },
+    "rubiks cube": {
+     "k": 14,
+     "n": 14,
+     "rate": 1.0,
+     "ci95": [
+      0.785,
+      1.0
+     ],
+     "why": {}
+    },
+    "paper cup": {
+     "k": 6,
+     "n": 11,
+     "rate": 0.545,
+     "ci95": [
+      0.28,
+      0.787
+     ],
+     "why": {
+      "size [8.1, 10.7] cm off by 10 mm": 1,
+      "size [8.2, 10.6] cm off by 9 mm": 1,
+      "size [7.1, 11.3] cm off by 20 mm; shape points, is a cylinder": 1,
+      "size [10.5, 12.0] cm off by 14 mm; shape superquadric, is a cylinder": 1,
+      "size [8.2, 10.9] cm off by 9 mm": 1
+     }
+    },
+    "clear bottle": {
+     "k": 8,
+     "n": 8,
+     "rate": 1.0,
+     "ci95": [
+      0.676,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight lying": {
+     "k": 0,
+     "n": 2,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.658
+     ],
+     "why": {
+      "size [3.3, 12.4, 2.5] cm off by 10 mm": 1,
+      "size [3.4, 12.3, 2.5] cm off by 10 mm": 1
+     }
+    },
+    "black sock": {
+     "k": 1,
+     "n": 6,
+     "rate": 0.167,
+     "ci95": [
+      0.03,
+      0.564
+     ],
+     "why": {
+      "size [5.0, 8.2, 4.7] cm off by 6 mm": 1,
+      "size [4.8, 8.3, 4.6] cm off by 8 mm": 1,
+      "size [5.0, 8.2, 4.6] cm off by 6 mm": 1,
+      "size [4.2, 8.2, 4.7] cm off by 14 mm": 1,
+      "size [4.1, 8.4, 4.7] cm off by 15 mm": 1
+     }
+    },
+    "yellow ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "long screw": {
+     "k": 4,
+     "n": 4,
+     "rate": 1.0,
+     "ci95": [
+      0.51,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight standing": {
+     "k": 0,
+     "n": 2,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.658
+     ],
+     "why": {
+      "size [4.1, 12.5] cm off by 6 mm": 1,
+      "size [4.2, 12.6] cm off by 7 mm": 1
+     }
+    },
+    "white ball": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "shape": {
+    "coke can": {
+     "k": 14,
+     "n": 14,
+     "rate": 1.0,
+     "ci95": [
+      0.785,
+      1.0
+     ],
+     "why": {}
+    },
+    "rubiks cube": {
+     "k": 14,
+     "n": 14,
+     "rate": 1.0,
+     "ci95": [
+      0.785,
+      1.0
+     ],
+     "why": {}
+    },
+    "paper cup": {
+     "k": 9,
+     "n": 11,
+     "rate": 0.818,
+     "ci95": [
+      0.523,
+      0.949
+     ],
+     "why": {
+      "points, is a cylinder": 1,
+      "superquadric, is a cylinder": 1
+     }
+    },
+    "clear bottle": {
+     "k": 8,
+     "n": 8,
+     "rate": 1.0,
+     "ci95": [
+      0.676,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight standing": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "size_mm": {
+    "coke can": {
+     "n": 14,
+     "median": 3.6,
+     "p90": 5.4
+    },
+    "rubiks cube": {
+     "n": 14,
+     "median": 0.7,
+     "p90": 2.3
+    },
+    "paper cup": {
+     "n": 11,
+     "median": 4.5,
+     "p90": 13.9
+    },
+    "clear bottle": {
+     "n": 8,
+     "median": 2.7,
+     "p90": 3.5
+    },
+    "flashlight lying": {
+     "n": 2,
+     "median": 10.1,
+     "p90": 9.8
+    },
+    "black sock": {
+     "n": 6,
+     "median": 7.2,
+     "p90": 13.7
+    },
+    "yellow ball": {
+     "n": 6,
+     "median": 3.4,
+     "p90": 4.0
+    },
+    "long screw": {
+     "n": 4,
+     "median": 4.0,
+     "p90": 4.2
+    },
+    "flashlight standing": {
+     "n": 2,
+     "median": 6.5,
+     "p90": 6.1
+    },
+    "white ball": {
+     "n": 2,
+     "median": 2.1,
+     "p90": 0.2
+    }
+   },
+   "centre_mm": {
+    "coke can": {
+     "n": 14,
+     "median": 7.2,
+     "p90": 11.9
+    },
+    "rubiks cube": {
+     "n": 14,
+     "median": 7.9,
+     "p90": 9.3
+    },
+    "paper cup": {
+     "n": 11,
+     "median": 5.8,
+     "p90": 8.1
+    },
+    "clear bottle": {
+     "n": 8,
+     "median": 4.0,
+     "p90": 4.2
+    },
+    "flashlight lying": {
+     "n": 2,
+     "median": 8.3,
+     "p90": 8.3
+    },
+    "black sock": {
+     "n": 6,
+     "median": 7.2,
+     "p90": 7.4
+    },
+    "yellow ball": {
+     "n": 6,
+     "median": 4.7,
+     "p90": 6.0
+    },
+    "long screw": {
+     "n": 4,
+     "median": 7.7,
+     "p90": 8.1
+    },
+    "flashlight standing": {
+     "n": 2,
+     "median": 9.8,
+     "p90": 9.7
+    },
+    "white ball": {
+     "n": 2,
+     "median": 3.5,
+     "p90": 2.4
+    }
+   },
+   "found_1205": {
+    "can": {
+     "k": 3,
+     "n": 3,
+     "rate": 1.0,
+     "ci95": [
+      0.438,
+      1.0
+     ],
+     "why": {}
+    },
+    "cube": {
+     "k": 38,
+     "n": 39,
+     "rate": 0.974,
+     "ci95": [
+      0.868,
+      0.995
+     ],
+     "why": {
+      "not found": 1
+     }
+    }
+   },
+   "target_1205": {
+    "can": {
+     "k": 3,
+     "n": 3,
+     "rate": 1.0,
+     "ci95": [
+      0.438,
+      1.0
+     ],
+     "why": {}
+    },
+    "cube": {
+     "k": 36,
+     "n": 39,
+     "rate": 0.923,
+     "ci95": [
+      0.797,
+      0.973
+     ],
+     "why": {
+      "obj_1 is no item after tidy": 2,
+      "asked (should have chosen)": 1
+     }
+    },
+    "(nothing meant)": {
+     "k": 0,
+     "n": 1,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.793
+     ],
+     "why": {
+      "obj_1 is no item after tidy": 1
+     }
+    }
+   },
+   "bin_1205": {
+    "(bin)": {
+     "k": 40,
+     "n": 43,
+     "rate": 0.93,
+     "ci95": [
+      0.814,
+      0.976
+     ],
+     "why": {
+      "bin not found": 3
+     }
+    }
+   },
+   "cube_size_mm_1205": {
+    "cube": {
+     "n": 38,
+     "median": 2.0,
+     "p90": 3.8
+    }
+   },
+   "centre_mm_1205": {
+    "cube": {
+     "n": 5,
+     "median": 0.6,
+     "p90": 1.3
+    }
+   }
+  },
+  "l2": {
+   "rehearse": {
+    "coke can": {
+     "k": 8,
+     "n": 14,
+     "rate": 0.571,
+     "ci95": [
+      0.326,
+      0.786
+     ],
+     "why": {
+      "reach": 4,
+      "too close": 2
+     }
+    },
+    "rubiks cube": {
+     "k": 4,
+     "n": 14,
+     "rate": 0.286,
+     "ci95": [
+      0.117,
+      0.546
+     ],
+     "why": {
+      "bin too far": 4,
+      "reach": 4,
+      "too far": 2
+     }
+    },
+    "clear bottle": {
+     "k": 8,
+     "n": 8,
+     "rate": 1.0,
+     "ci95": [
+      0.676,
+      1.0
+     ],
+     "why": {}
+    },
+    "paper cup": {
+     "k": 1,
+     "n": 11,
+     "rate": 0.091,
+     "ci95": [
+      0.016,
+      0.377
+     ],
+     "why": {
+      "reach": 9,
+      "too close": 1
+     }
+    },
+    "black sock": {
+     "k": 1,
+     "n": 6,
+     "rate": 0.167,
+     "ci95": [
+      0.03,
+      0.564
+     ],
+     "why": {
+      "reach": 3,
+      "bin too far": 2
+     }
+    },
+    "flashlight lying": {
+     "k": 0,
+     "n": 2,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.658
+     ],
+     "why": {
+      "bin too far": 1,
+      "reach": 1
+     }
+    },
+    "long screw": {
+     "k": 0,
+     "n": 4,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.49
+     ],
+     "why": {
+      "reach": 4
+     }
+    },
+    "yellow ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight standing": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    },
+    "white ball": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "eyes_to_bin": {
+    "coke can": {
+     "k": 8,
+     "n": 14,
+     "rate": 0.571,
+     "ci95": [
+      0.326,
+      0.786
+     ],
+     "why": {
+      "reach": 4,
+      "too close": 2
+     }
+    },
+    "rubiks cube": {
+     "k": 4,
+     "n": 14,
+     "rate": 0.286,
+     "ci95": [
+      0.117,
+      0.546
+     ],
+     "why": {
+      "bin too far": 4,
+      "reach": 4,
+      "too far": 2
+     }
+    },
+    "clear bottle": {
+     "k": 8,
+     "n": 8,
+     "rate": 1.0,
+     "ci95": [
+      0.676,
+      1.0
+     ],
+     "why": {}
+    },
+    "paper cup": {
+     "k": 1,
+     "n": 12,
+     "rate": 0.083,
+     "ci95": [
+      0.015,
+      0.354
+     ],
+     "why": {
+      "reach": 9,
+      "too close": 1,
+      "eyes: not offered": 1
+     }
+    },
+    "black sock": {
+     "k": 1,
+     "n": 6,
+     "rate": 0.167,
+     "ci95": [
+      0.03,
+      0.564
+     ],
+     "why": {
+      "reach": 3,
+      "bin too far": 2
+     }
+    },
+    "flashlight lying": {
+     "k": 0,
+     "n": 2,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.658
+     ],
+     "why": {
+      "bin too far": 1,
+      "reach": 1
+     }
+    },
+    "long screw": {
+     "k": 0,
+     "n": 4,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.49
+     ],
+     "why": {
+      "reach": 4
+     }
+    },
+    "yellow ball": {
+     "k": 6,
+     "n": 6,
+     "rate": 1.0,
+     "ci95": [
+      0.61,
+      1.0
+     ],
+     "why": {}
+    },
+    "flashlight standing": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    },
+    "white ball": {
+     "k": 2,
+     "n": 2,
+     "rate": 1.0,
+     "ci95": [
+      0.342,
+      1.0
+     ],
+     "why": {}
+    }
+   },
+   "rehearse_s": {
+    "coke can": {
+     "n": 14,
+     "median": 16.0,
+     "p90": 31.4
+    },
+    "rubiks cube": {
+     "n": 14,
+     "median": 3.8,
+     "p90": 8.1
+    },
+    "clear bottle": {
+     "n": 8,
+     "median": 10.1,
+     "p90": 13.4
+    },
+    "paper cup": {
+     "n": 11,
+     "median": 7.8,
+     "p90": 17.2
+    },
+    "black sock": {
+     "n": 6,
+     "median": 6.2,
+     "p90": 12.3
+    },
+    "flashlight lying": {
+     "n": 2,
+     "median": 2.5,
+     "p90": 2.1
+    },
+    "long screw": {
+     "n": 4,
+     "median": 2.3,
+     "p90": 2.3
+    },
+    "yellow ball": {
+     "n": 6,
+     "median": 10.7,
+     "p90": 12.7
+    },
+    "flashlight standing": {
+     "n": 2,
+     "median": 8.8,
+     "p90": 8.7
+    },
+    "white ball": {
+     "n": 2,
+     "median": 11.4,
+     "p90": 10.6
+    }
+   },
+   "grid": {
+    "coke can": {
+     "k": 2,
+     "n": 6,
+     "rate": 0.333,
+     "ci95": [
+      0.097,
+      0.7
+     ],
+     "why": {
+      "reach": 4
+     }
+    },
+    "rubiks cube": {
+     "k": 4,
+     "n": 6,
+     "rate": 0.667,
+     "ci95": [
+      0.3,
+      0.903
+     ],
+     "why": {
+      "too far": 1,
+      "reach": 1
+     }
+    }
+   }
+  },
+  "agree": {
+   "as_run": {
+    "can": {
+     "k": 1,
+     "n": 8,
+     "rate": 0.125,
+     "ci95": [
+      0.022,
+      0.471
+     ],
+     "why": {
+      "twin held, robot didn't": 7
+     }
+    },
+    "white cube": {
+     "k": 3,
+     "n": 5,
+     "rate": 0.6,
+     "ci95": [
+      0.231,
+      0.882
+     ],
+     "why": {
+      "twin held, robot didn't (the robot's grip name is gone: the twin's own grip)": 1,
+      "twin held, robot didn't": 1
+     }
+    },
+    "sock": {
+     "k": 0,
+     "n": 1,
+     "rate": 0.0,
+     "ci95": [
+      0.0,
+      0.793
+     ],
+     "why": {
+      "twin held, robot didn't (the robot's grip name is gone: the twin's own grip)": 1
+     }
+    }
+   }
+  }
+ },
+ "metrics": {
+  "l1": {
+   "offered": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": true,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": true,
+      "L03_sweep/look:coke can": true,
+      "L05_00:coke can": true,
+      "L05_sweep/look:coke can": true,
+      "L06_00:coke can": true,
+      "L06_sweep/look:coke can": true,
+      "L08_00:coke can": true,
+      "L08_sweep/look:coke can": true,
+      "L09b_00:coke can": true,
+      "L09b_sweep/look:coke can": true,
+      "L10_00:coke can": true,
+      "L10_sweep/look:coke can": true
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": true,
+      "L02_sweep/look:rubiks cube": true,
+      "L03_00:rubiks cube": true,
+      "L03_sweep/look:rubiks cube": true,
+      "L05_00:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": true,
+      "L06_sweep/look:rubiks cube": true,
+      "L08_00:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": true,
+      "L09b_sweep/look:rubiks cube": true,
+      "L10_00:rubiks cube": true,
+      "L10_sweep/look:rubiks cube": true
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": true,
+      "L03_sweep/look:paper cup": true,
+      "L05_00:paper cup": true,
+      "L05_sweep/look:paper cup": true,
+      "L06_00:paper cup": true,
+      "L06_sweep/look:paper cup": true,
+      "L08_00:paper cup": true,
+      "L08_sweep/look:paper cup": true,
+      "L09b_00:paper cup": true,
+      "L09b_sweep/look:paper cup": true,
+      "L10_00:paper cup": false,
+      "L10_sweep/look:paper cup": true
+     },
+     "why": {
+      "L10_00:paper cup": "under a neighbour's mask"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:flashlight lying": true,
+      "L04_sweep/look:flashlight lying": true
+     },
+     "why": {}
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:black sock": true,
+      "L04_sweep/look:black sock": true,
+      "L08_00:black sock": true,
+      "L08_sweep/look:black sock": true,
+      "L10_00:black sock": true,
+      "L10_sweep/look:black sock": true
+     },
+     "why": {}
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:yellow ball": true,
+      "L04_sweep/look:yellow ball": true,
+      "L05_00:yellow ball": true,
+      "L05_sweep/look:yellow ball": true,
+      "L08_00:yellow ball": true,
+      "L08_sweep/look:yellow ball": true
+     },
+     "why": {}
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:long screw": true,
+      "L04_sweep/look:long screw": true,
+      "L07_00:long screw": true,
+      "L07_sweep/look:long screw": true
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": true,
+      "L07_sweep/look:flashlight standing": true
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:white ball": true,
+      "L07_sweep/look:white ball": true
+     },
+     "why": {}
+    }
+   },
+   "named": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:the coke can": true,
+      "L01_00:the red can": true,
+      "L01_sweep/look:the coke can": true,
+      "L01_sweep/look:the red can": true,
+      "L03_00:the coke can": true,
+      "L03_00:the red can": true,
+      "L03_sweep/look:the coke can": true,
+      "L03_sweep/look:the red can": true,
+      "L05_00:the coke can": true,
+      "L05_00:the red can": true,
+      "L05_sweep/look:the coke can": true,
+      "L05_sweep/look:the red can": true,
+      "L06_00:the coke can": true,
+      "L06_00:the red can": true,
+      "L06_sweep/look:the coke can": true,
+      "L06_sweep/look:the red can": true,
+      "L08_00:the coke can": true,
+      "L08_00:the red can": true,
+      "L08_sweep/look:the coke can": true,
+      "L08_sweep/look:the red can": true,
+      "L09b_00:the coke can": true,
+      "L09b_00:the red can": true,
+      "L09b_sweep/look:the coke can": true,
+      "L09b_sweep/look:the red can": true,
+      "L10_00:the coke can": true,
+      "L10_00:the red can": true,
+      "L10_sweep/look:the coke can": true,
+      "L10_sweep/look:the red can": true
+     },
+     "why": {}
+    },
+    "(absent)": {
+     "type": "count",
+     "cases": {
+      "L01_00:the apple": true,
+      "L01_sweep/look:the scissors": true,
+      "L02_00:the scissors": true,
+      "L02_00:the can": true,
+      "L02_sweep/look:the mug": true,
+      "L02_sweep/look:the can": true,
+      "L03_00:the mug": true,
+      "L03_sweep/look:the banana": true,
+      "L04_00:the banana": true,
+      "L04_00:the can": true,
+      "L04_sweep/look:the apple": true,
+      "L04_sweep/look:the can": true,
+      "L05_00:the apple": true,
+      "L05_sweep/look:the scissors": true,
+      "L06_00:the scissors": true,
+      "L06_sweep/look:the mug": true,
+      "L07_00:the mug": true,
+      "L07_00:the can": true,
+      "L07_sweep/look:the banana": true,
+      "L07_sweep/look:the can": true,
+      "L08_00:the banana": true,
+      "L08_sweep/look:the apple": true,
+      "L09b_00:the mug": true,
+      "L09b_sweep/look:the banana": true,
+      "L10_00:the apple": true,
+      "L10_sweep/look:the scissors": true
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:the rubik's cube": true,
+      "L02_00:the cube": true,
+      "L02_sweep/look:the rubik's cube": true,
+      "L02_sweep/look:the cube": true,
+      "L03_00:the rubik's cube": true,
+      "L03_00:the cube": true,
+      "L03_sweep/look:the rubik's cube": true,
+      "L03_sweep/look:the cube": true,
+      "L05_00:the rubik's cube": true,
+      "L05_00:the cube": true,
+      "L05_sweep/look:the rubik's cube": true,
+      "L05_sweep/look:the cube": true,
+      "L06_00:the rubik's cube": true,
+      "L06_00:the cube": true,
+      "L06_sweep/look:the rubik's cube": true,
+      "L06_sweep/look:the cube": true,
+      "L08_00:the rubik's cube": true,
+      "L08_00:the cube": true,
+      "L08_sweep/look:the rubik's cube": true,
+      "L08_sweep/look:the cube": true,
+      "L09b_00:the rubik's cube": true,
+      "L09b_00:the cube": true,
+      "L09b_sweep/look:the rubik's cube": true,
+      "L09b_sweep/look:the cube": true,
+      "L10_00:the rubik's cube": true,
+      "L10_00:the cube": true,
+      "L10_sweep/look:the rubik's cube": true,
+      "L10_sweep/look:the cube": true
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:the paper cup": true,
+      "L03_00:the cup": true,
+      "L03_sweep/look:the paper cup": true,
+      "L03_sweep/look:the cup": true,
+      "L05_00:the paper cup": true,
+      "L05_00:the cup": true,
+      "L05_sweep/look:the paper cup": true,
+      "L05_sweep/look:the cup": true,
+      "L06_00:the paper cup": true,
+      "L06_00:the cup": true,
+      "L06_sweep/look:the paper cup": true,
+      "L06_sweep/look:the cup": true,
+      "L08_00:the paper cup": true,
+      "L08_00:the cup": true,
+      "L08_sweep/look:the paper cup": true,
+      "L08_sweep/look:the cup": true,
+      "L09b_00:the paper cup": true,
+      "L09b_00:the cup": true,
+      "L09b_sweep/look:the paper cup": true,
+      "L09b_sweep/look:the cup": true,
+      "L10_00:the paper cup": false,
+      "L10_00:the cup": false,
+      "L10_sweep/look:the paper cup": true,
+      "L10_sweep/look:the cup": true
+     },
+     "why": {
+      "L10_00:the paper cup": "'the paper cup' -> ['other']",
+      "L10_00:the cup": "'the cup' -> ['other']"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:the water bottle": true,
+      "L03_00:the bottle": true,
+      "L03_sweep/look:the water bottle": true,
+      "L03_sweep/look:the bottle": true,
+      "L07_00:the water bottle": true,
+      "L07_00:the bottle": true,
+      "L07_sweep/look:the water bottle": true,
+      "L07_sweep/look:the bottle": true,
+      "L08_00:the water bottle": true,
+      "L08_00:the bottle": true,
+      "L08_sweep/look:the water bottle": true,
+      "L08_sweep/look:the bottle": true,
+      "L09b_00:the water bottle": true,
+      "L09b_00:the bottle": true,
+      "L09b_sweep/look:the water bottle": true,
+      "L09b_sweep/look:the bottle": true
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:the flashlight": false,
+      "L04_00:the torch": false,
+      "L04_sweep/look:the flashlight": false,
+      "L04_sweep/look:the torch": false
+     },
+     "why": {
+      "L04_00:the flashlight": "'the flashlight' -> nothing",
+      "L04_00:the torch": "'the torch' -> nothing",
+      "L04_sweep/look:the flashlight": "'the flashlight' -> nothing",
+      "L04_sweep/look:the torch": "'the torch' -> nothing"
+     }
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:the yellow ball": true,
+      "L04_sweep/look:the yellow ball": true,
+      "L05_00:the yellow ball": true,
+      "L05_sweep/look:the yellow ball": true,
+      "L08_00:the yellow ball": true,
+      "L08_sweep/look:the yellow ball": true
+     },
+     "why": {}
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:the black socks": false,
+      "L04_00:the sock": false,
+      "L04_sweep/look:the black socks": false,
+      "L04_sweep/look:the sock": false,
+      "L08_00:the black socks": false,
+      "L08_00:the sock": false,
+      "L08_sweep/look:the black socks": false,
+      "L08_sweep/look:the sock": false,
+      "L10_00:the black socks": false,
+      "L10_00:the sock": false,
+      "L10_sweep/look:the black socks": false,
+      "L10_sweep/look:the sock": false
+     },
+     "why": {
+      "L04_00:the black socks": "'the black socks' -> nothing",
+      "L04_00:the sock": "'the sock' -> nothing",
+      "L04_sweep/look:the black socks": "'the black socks' -> nothing",
+      "L04_sweep/look:the sock": "'the sock' -> nothing",
+      "L08_00:the black socks": "'the black socks' -> nothing",
+      "L08_00:the sock": "'the sock' -> nothing",
+      "L08_sweep/look:the black socks": "'the black socks' -> nothing",
+      "L08_sweep/look:the sock": "'the sock' -> nothing",
+      "L10_00:the black socks": "'the black socks' -> nothing",
+      "L10_00:the sock": "'the sock' -> nothing",
+      "L10_sweep/look:the black socks": "'the black socks' -> nothing",
+      "L10_sweep/look:the sock": "'the sock' -> nothing"
+     }
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:the screw": false,
+      "L04_sweep/look:the screw": false,
+      "L07_00:the screw": false,
+      "L07_sweep/look:the screw": false
+     },
+     "why": {
+      "L04_00:the screw": "'the screw' -> nothing",
+      "L04_sweep/look:the screw": "'the screw' -> nothing",
+      "L07_00:the screw": "'the screw' -> nothing",
+      "L07_sweep/look:the screw": "'the screw' -> nothing"
+     }
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:the white ball": true,
+      "L07_00:the ping pong ball": true,
+      "L07_sweep/look:the white ball": true,
+      "L07_sweep/look:the ping pong ball": true
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:the flashlight": false,
+      "L07_00:the torch": false,
+      "L07_sweep/look:the flashlight": false,
+      "L07_sweep/look:the torch": false
+     },
+     "why": {
+      "L07_00:the flashlight": "'the flashlight' -> nothing",
+      "L07_00:the torch": "'the torch' -> nothing",
+      "L07_sweep/look:the flashlight": "'the flashlight' -> nothing",
+      "L07_sweep/look:the torch": "'the torch' -> nothing"
+     }
+    }
+   },
+   "loaded": {
+    "(look)": {
+     "type": "count",
+     "cases": {
+      "L01_00": true,
+      "L01_sweep/look": true,
+      "L02_00": true,
+      "L02_sweep/look": true,
+      "L03_00": true,
+      "L03_sweep/look": true,
+      "L04_00": true,
+      "L04_sweep/look": true,
+      "L05_00": true,
+      "L05_sweep/look": true,
+      "L06_00": true,
+      "L06_sweep/look": true,
+      "L07_00": true,
+      "L07_sweep/look": true,
+      "L08_00": true,
+      "L08_sweep/look": true,
+      "L09b_00": true,
+      "L09b_sweep/look": true,
+      "L10_00": true,
+      "L10_sweep/look": true
+     },
+     "why": {}
+    }
+   },
+   "table": {
+    "(table)": {
+     "type": "count",
+     "cases": {
+      "L01_00": true,
+      "L01_sweep/look": true,
+      "L02_00": true,
+      "L02_sweep/look": true,
+      "L03_00": true,
+      "L03_sweep/look": true,
+      "L04_00": true,
+      "L04_sweep/look": true,
+      "L05_00": true,
+      "L05_sweep/look": true,
+      "L06_00": true,
+      "L06_sweep/look": true,
+      "L07_00": true,
+      "L07_sweep/look": true,
+      "L08_00": true,
+      "L08_sweep/look": true,
+      "L09b_00": true,
+      "L09b_sweep/look": true,
+      "L10_00": true,
+      "L10_sweep/look": true
+     },
+     "why": {}
+    }
+   },
+   "bin_seen": {
+    "(bin)": {
+     "type": "count",
+     "cases": {
+      "L01_00": true,
+      "L01_sweep/look": true,
+      "L02_00": true,
+      "L02_sweep/look": true,
+      "L03_00": true,
+      "L03_sweep/look": true,
+      "L04_00": true,
+      "L04_sweep/look": true,
+      "L05_00": true,
+      "L05_sweep/look": true,
+      "L06_00": true,
+      "L06_sweep/look": true,
+      "L07_00": true,
+      "L07_sweep/look": true,
+      "L08_00": true,
+      "L08_sweep/look": true,
+      "L09b_00": true,
+      "L09b_sweep/look": true,
+      "L10_00": true,
+      "L10_sweep/look": true
+     },
+     "why": {}
+    }
+   },
+   "look_s": {
+    "(look)": {
+     "type": "value",
+     "cases": {
+      "L01_00": 10.07,
+      "L01_sweep/look": 18.01,
+      "L02_00": 9.44,
+      "L02_sweep/look": 12.64,
+      "L03_00": 11.94,
+      "L03_sweep/look": 16.3,
+      "L04_00": 11.09,
+      "L04_sweep/look": 14.7,
+      "L05_00": 11.5,
+      "L05_sweep/look": 16.51,
+      "L06_00": 11.02,
+      "L06_sweep/look": 14.64,
+      "L07_00": 11.54,
+      "L07_sweep/look": 14.98,
+      "L08_00": 13.43,
+      "L08_sweep/look": 15.71,
+      "L09b_00": 11.73,
+      "L09b_sweep/look": 15.31,
+      "L10_00": 11.06,
+      "L10_sweep/look": 13.4
+     },
+     "why": {}
+    }
+   },
+   "fit": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": false,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": true,
+      "L03_sweep/look:coke can": true,
+      "L05_00:coke can": false,
+      "L05_sweep/look:coke can": true,
+      "L06_00:coke can": true,
+      "L06_sweep/look:coke can": true,
+      "L08_00:coke can": true,
+      "L08_sweep/look:coke can": true,
+      "L09b_00:coke can": false,
+      "L09b_sweep/look:coke can": false,
+      "L10_00:coke can": true,
+      "L10_sweep/look:coke can": true
+     },
+     "why": {
+      "L01_00:coke can": "size [7.2, 12.0] cm off by 6 mm",
+      "L05_00:coke can": "size [5.9, 12.1] cm off by 7 mm",
+      "L09b_00:coke can": "size [6.1, 11.9] cm off by 5 mm",
+      "L09b_sweep/look:coke can": "size [6.1, 11.9] cm off by 5 mm"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": true,
+      "L02_sweep/look:rubiks cube": true,
+      "L03_00:rubiks cube": true,
+      "L03_sweep/look:rubiks cube": true,
+      "L05_00:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": true,
+      "L06_sweep/look:rubiks cube": true,
+      "L08_00:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": true,
+      "L09b_sweep/look:rubiks cube": true,
+      "L10_00:rubiks cube": true,
+      "L10_sweep/look:rubiks cube": true
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": true,
+      "L03_sweep/look:paper cup": true,
+      "L05_00:paper cup": false,
+      "L05_sweep/look:paper cup": false,
+      "L06_00:paper cup": true,
+      "L06_sweep/look:paper cup": false,
+      "L08_00:paper cup": false,
+      "L08_sweep/look:paper cup": true,
+      "L09b_00:paper cup": true,
+      "L09b_sweep/look:paper cup": true,
+      "L10_sweep/look:paper cup": false
+     },
+     "why": {
+      "L05_00:paper cup": "size [8.1, 10.7] cm off by 10 mm",
+      "L05_sweep/look:paper cup": "size [8.2, 10.6] cm off by 9 mm",
+      "L06_sweep/look:paper cup": "size [7.1, 11.3] cm off by 20 mm; shape points, is a cylinder",
+      "L08_00:paper cup": "size [10.5, 12.0] cm off by 14 mm; shape superquadric, is a cylinder",
+      "L10_sweep/look:paper cup": "size [8.2, 10.9] cm off by 9 mm"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:flashlight lying": false,
+      "L04_sweep/look:flashlight lying": false
+     },
+     "why": {
+      "L04_00:flashlight lying": "size [3.3, 12.4, 2.5] cm off by 10 mm",
+      "L04_sweep/look:flashlight lying": "size [3.4, 12.3, 2.5] cm off by 10 mm"
+     }
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:black sock": false,
+      "L04_sweep/look:black sock": true,
+      "L08_00:black sock": false,
+      "L08_sweep/look:black sock": false,
+      "L10_00:black sock": false,
+      "L10_sweep/look:black sock": false
+     },
+     "why": {
+      "L04_00:black sock": "size [5.0, 8.2, 4.7] cm off by 6 mm",
+      "L08_00:black sock": "size [4.8, 8.3, 4.6] cm off by 8 mm",
+      "L08_sweep/look:black sock": "size [5.0, 8.2, 4.6] cm off by 6 mm",
+      "L10_00:black sock": "size [4.2, 8.2, 4.7] cm off by 14 mm",
+      "L10_sweep/look:black sock": "size [4.1, 8.4, 4.7] cm off by 15 mm"
+     }
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:yellow ball": true,
+      "L04_sweep/look:yellow ball": true,
+      "L05_00:yellow ball": true,
+      "L05_sweep/look:yellow ball": true,
+      "L08_00:yellow ball": true,
+      "L08_sweep/look:yellow ball": true
+     },
+     "why": {}
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:long screw": true,
+      "L04_sweep/look:long screw": true,
+      "L07_00:long screw": true,
+      "L07_sweep/look:long screw": true
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": false,
+      "L07_sweep/look:flashlight standing": false
+     },
+     "why": {
+      "L07_00:flashlight standing": "size [4.1, 12.5] cm off by 6 mm",
+      "L07_sweep/look:flashlight standing": "size [4.2, 12.6] cm off by 7 mm"
+     }
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:white ball": true,
+      "L07_sweep/look:white ball": true
+     },
+     "why": {}
+    }
+   },
+   "shape": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": true,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": true,
+      "L03_sweep/look:coke can": true,
+      "L05_00:coke can": true,
+      "L05_sweep/look:coke can": true,
+      "L06_00:coke can": true,
+      "L06_sweep/look:coke can": true,
+      "L08_00:coke can": true,
+      "L08_sweep/look:coke can": true,
+      "L09b_00:coke can": true,
+      "L09b_sweep/look:coke can": true,
+      "L10_00:coke can": true,
+      "L10_sweep/look:coke can": true
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": true,
+      "L02_sweep/look:rubiks cube": true,
+      "L03_00:rubiks cube": true,
+      "L03_sweep/look:rubiks cube": true,
+      "L05_00:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": true,
+      "L06_sweep/look:rubiks cube": true,
+      "L08_00:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": true,
+      "L09b_sweep/look:rubiks cube": true,
+      "L10_00:rubiks cube": true,
+      "L10_sweep/look:rubiks cube": true
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": true,
+      "L03_sweep/look:paper cup": true,
+      "L05_00:paper cup": true,
+      "L05_sweep/look:paper cup": true,
+      "L06_00:paper cup": true,
+      "L06_sweep/look:paper cup": false,
+      "L08_00:paper cup": false,
+      "L08_sweep/look:paper cup": true,
+      "L09b_00:paper cup": true,
+      "L09b_sweep/look:paper cup": true,
+      "L10_sweep/look:paper cup": true
+     },
+     "why": {
+      "L06_sweep/look:paper cup": "points, is a cylinder",
+      "L08_00:paper cup": "superquadric, is a cylinder"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": true,
+      "L07_sweep/look:flashlight standing": true
+     },
+     "why": {}
+    }
+   },
+   "size_mm": {
+    "coke can": {
+     "type": "value",
+     "cases": {
+      "L01_00:coke can": 5.9,
+      "L01_sweep/look:coke can": 4.0,
+      "L03_00:coke can": 2.3,
+      "L03_sweep/look:coke can": 2.1,
+      "L05_00:coke can": 7.1,
+      "L05_sweep/look:coke can": 5.0,
+      "L06_00:coke can": 1.7,
+      "L06_sweep/look:coke can": 2.1,
+      "L08_00:coke can": 3.5,
+      "L08_sweep/look:coke can": 3.5,
+      "L09b_00:coke can": 5.3,
+      "L09b_sweep/look:coke can": 5.4,
+      "L10_00:coke can": 3.8,
+      "L10_sweep/look:coke can": 1.4
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "value",
+     "cases": {
+      "L02_00:rubiks cube": 0.3,
+      "L02_sweep/look:rubiks cube": 4.1,
+      "L03_00:rubiks cube": 0.4,
+      "L03_sweep/look:rubiks cube": 0.0,
+      "L05_00:rubiks cube": 2.6,
+      "L05_sweep/look:rubiks cube": 1.8,
+      "L06_00:rubiks cube": 2.3,
+      "L06_sweep/look:rubiks cube": 0.9,
+      "L08_00:rubiks cube": 1.8,
+      "L08_sweep/look:rubiks cube": 1.3,
+      "L09b_00:rubiks cube": 0.4,
+      "L09b_sweep/look:rubiks cube": 0.3,
+      "L10_00:rubiks cube": 0.5,
+      "L10_sweep/look:rubiks cube": 0.4
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "value",
+     "cases": {
+      "L03_00:paper cup": 4.1,
+      "L03_sweep/look:paper cup": 4.1,
+      "L05_00:paper cup": 9.6,
+      "L05_sweep/look:paper cup": 8.6,
+      "L06_00:paper cup": 3.2,
+      "L06_sweep/look:paper cup": 20.1,
+      "L08_00:paper cup": 13.9,
+      "L08_sweep/look:paper cup": 0.7,
+      "L09b_00:paper cup": 4.2,
+      "L09b_sweep/look:paper cup": 4.5,
+      "L10_sweep/look:paper cup": 9.0
+     },
+     "why": {}
+    },
+    "clear bottle": {
+     "type": "value",
+     "cases": {
+      "L03_00:clear bottle": 3.5,
+      "L03_sweep/look:clear bottle": 3.9,
+      "L07_00:clear bottle": 2.9,
+      "L07_sweep/look:clear bottle": 3.4,
+      "L08_00:clear bottle": 2.5,
+      "L08_sweep/look:clear bottle": 2.4,
+      "L09b_00:clear bottle": 0.6,
+      "L09b_sweep/look:clear bottle": 0.5
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "value",
+     "cases": {
+      "L04_00:flashlight lying": 10.3,
+      "L04_sweep/look:flashlight lying": 9.8
+     },
+     "why": {}
+    },
+    "black sock": {
+     "type": "value",
+     "cases": {
+      "L04_00:black sock": 5.9,
+      "L04_sweep/look:black sock": 2.8,
+      "L08_00:black sock": 7.8,
+      "L08_sweep/look:black sock": 6.5,
+      "L10_00:black sock": 13.7,
+      "L10_sweep/look:black sock": 14.6
+     },
+     "why": {}
+    },
+    "yellow ball": {
+     "type": "value",
+     "cases": {
+      "L04_00:yellow ball": 4.0,
+      "L04_sweep/look:yellow ball": 3.2,
+      "L05_00:yellow ball": 3.5,
+      "L05_sweep/look:yellow ball": 3.2,
+      "L08_00:yellow ball": 4.9,
+      "L08_sweep/look:yellow ball": 2.9
+     },
+     "why": {}
+    },
+    "long screw": {
+     "type": "value",
+     "cases": {
+      "L04_00:long screw": 4.2,
+      "L04_sweep/look:long screw": 4.3,
+      "L07_00:long screw": 3.6,
+      "L07_sweep/look:long screw": 3.7
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "value",
+     "cases": {
+      "L07_00:flashlight standing": 6.1,
+      "L07_sweep/look:flashlight standing": 7.0
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "value",
+     "cases": {
+      "L07_00:white ball": 0.2,
+      "L07_sweep/look:white ball": 4.0
+     },
+     "why": {}
+    }
+   },
+   "centre_mm": {
+    "coke can": {
+     "type": "value",
+     "cases": {
+      "L01_00:coke can": 6.2,
+      "L01_sweep/look:coke can": 4.74,
+      "L03_00:coke can": 11.32,
+      "L03_sweep/look:coke can": 11.86,
+      "L05_00:coke can": 6.52,
+      "L05_sweep/look:coke can": 7.3,
+      "L06_00:coke can": 9.1,
+      "L06_sweep/look:coke can": 9.91,
+      "L08_00:coke can": 4.92,
+      "L08_sweep/look:coke can": 4.36,
+      "L09b_00:coke can": 6.79,
+      "L09b_sweep/look:coke can": 7.14,
+      "L10_00:coke can": 14.37,
+      "L10_sweep/look:coke can": 13.17
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "value",
+     "cases": {
+      "L02_00:rubiks cube": 8.59,
+      "L02_sweep/look:rubiks cube": 10.88,
+      "L03_00:rubiks cube": 7.99,
+      "L03_sweep/look:rubiks cube": 8.65,
+      "L05_00:rubiks cube": 7.61,
+      "L05_sweep/look:rubiks cube": 8.41,
+      "L06_00:rubiks cube": 3.86,
+      "L06_sweep/look:rubiks cube": 5.66,
+      "L08_00:rubiks cube": 7.84,
+      "L08_sweep/look:rubiks cube": 7.04,
+      "L09b_00:rubiks cube": 9.34,
+      "L09b_sweep/look:rubiks cube": 9.71,
+      "L10_00:rubiks cube": 7.24,
+      "L10_sweep/look:rubiks cube": 5.79
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "value",
+     "cases": {
+      "L03_00:paper cup": 5.75,
+      "L03_sweep/look:paper cup": 6.69,
+      "L05_00:paper cup": 8.14,
+      "L05_sweep/look:paper cup": 8.13,
+      "L06_00:paper cup": 4.83,
+      "L06_sweep/look:paper cup": 20.79,
+      "L08_00:paper cup": 1.34,
+      "L08_sweep/look:paper cup": 5.26,
+      "L09b_00:paper cup": 3.61,
+      "L09b_sweep/look:paper cup": 4.11,
+      "L10_sweep/look:paper cup": 7.63
+     },
+     "why": {}
+    },
+    "clear bottle": {
+     "type": "value",
+     "cases": {
+      "L03_00:clear bottle": 4.25,
+      "L03_sweep/look:clear bottle": 4.56,
+      "L07_00:clear bottle": 4.03,
+      "L07_sweep/look:clear bottle": 3.96,
+      "L08_00:clear bottle": 1.66,
+      "L08_sweep/look:clear bottle": 2.41,
+      "L09b_00:clear bottle": 3.69,
+      "L09b_sweep/look:clear bottle": 4.05
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "value",
+     "cases": {
+      "L04_00:flashlight lying": 8.34,
+      "L04_sweep/look:flashlight lying": 8.26
+     },
+     "why": {}
+    },
+    "black sock": {
+     "type": "value",
+     "cases": {
+      "L04_00:black sock": 8.32,
+      "L04_sweep/look:black sock": 7.07,
+      "L08_00:black sock": 7.3,
+      "L08_sweep/look:black sock": 7.43,
+      "L10_00:black sock": 4.05,
+      "L10_sweep/look:black sock": 5.63
+     },
+     "why": {}
+    },
+    "yellow ball": {
+     "type": "value",
+     "cases": {
+      "L04_00:yellow ball": 4.51,
+      "L04_sweep/look:yellow ball": 8.32,
+      "L05_00:yellow ball": 3.64,
+      "L05_sweep/look:yellow ball": 3.64,
+      "L08_00:yellow ball": 6.01,
+      "L08_sweep/look:yellow ball": 4.81
+     },
+     "why": {}
+    },
+    "long screw": {
+     "type": "value",
+     "cases": {
+      "L04_00:long screw": 7.31,
+      "L04_sweep/look:long screw": 7.21,
+      "L07_00:long screw": 8.13,
+      "L07_sweep/look:long screw": 8.1
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "value",
+     "cases": {
+      "L07_00:flashlight standing": 9.93,
+      "L07_sweep/look:flashlight standing": 9.65
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "value",
+     "cases": {
+      "L07_00:white ball": 2.42,
+      "L07_sweep/look:white ball": 4.61
+     },
+     "why": {}
+    }
+   },
+   "found_1205": {
+    "can": {
+     "type": "count",
+     "cases": {
+      "20261204_092558:0": true,
+      "20261204_094341:0": true,
+      "20261204_094433:0": true
+     },
+     "why": {}
+    },
+    "cube": {
+     "type": "count",
+     "cases": {
+      "20261204_100427:0": false,
+      "20261204_100515:0": true,
+      "20261204_100739:0": true,
+      "20261204_101125:0": true,
+      "20261204_102104:0": true,
+      "20261204_115815:0": true,
+      "20261204_124121:0": true,
+      "20261205_083621:0": true,
+      "20261205_084856:0": true,
+      "20261205_085723:0": true,
+      "20261205_085836:0": true,
+      "20261205_085930:0": true,
+      "20261205_090034:0": true,
+      "20261205_090126:0": true,
+      "20261205_093505:0": true,
+      "20261205_093944:0": true,
+      "20261205_123907:0": true,
+      "20261205_124507:0": true,
+      "20261205_125244:0": true,
+      "20261205_125352:0": true,
+      "20261205_130518:0": true,
+      "20261205_140944:0": true,
+      "20261205_143406:0": true,
+      "20261205_143820:0": true,
+      "20261205_144228:0": true,
+      "20261205_144618:0": true,
+      "20261205_151459:0": true,
+      "20261205_151642:0": true,
+      "20261205_152031:0": true,
+      "20261205_152928:0": true,
+      "20261205_153237:0": true,
+      "20261205_162334:0": true,
+      "20261205_162545:0": true,
+      "20261205_164130:0": true,
+      "20261205_164839:0": true,
+      "20261205_165139:0": true,
+      "20261205_165715:0": true,
+      "20261205_165958:0": true,
+      "20261205_171028:0": true
+     },
+     "why": {
+      "20261204_100427:0": "not found"
+     }
+    }
+   },
+   "target_1205": {
+    "can": {
+     "type": "count",
+     "cases": {
+      "20261204_092558": true,
+      "20261204_094341": true,
+      "20261204_094433": true
+     },
+     "why": {}
+    },
+    "cube": {
+     "type": "count",
+     "cases": {
+      "20261204_100427": false,
+      "20261204_100515": true,
+      "20261204_100739": false,
+      "20261204_101125": true,
+      "20261204_102104": false,
+      "20261204_115815": true,
+      "20261204_124121": true,
+      "20261205_083621": true,
+      "20261205_084856": true,
+      "20261205_085723": true,
+      "20261205_085836": true,
+      "20261205_085930": true,
+      "20261205_090034": true,
+      "20261205_090126": true,
+      "20261205_093505": true,
+      "20261205_093944": true,
+      "20261205_123907": true,
+      "20261205_124507": true,
+      "20261205_125244": true,
+      "20261205_125352": true,
+      "20261205_130518": true,
+      "20261205_140944": true,
+      "20261205_143406": true,
+      "20261205_143820": true,
+      "20261205_144228": true,
+      "20261205_144618": true,
+      "20261205_151459": true,
+      "20261205_151642": true,
+      "20261205_152031": true,
+      "20261205_152928": true,
+      "20261205_153237": true,
+      "20261205_162334": true,
+      "20261205_162545": true,
+      "20261205_164130": true,
+      "20261205_164839": true,
+      "20261205_165139": true,
+      "20261205_165715": true,
+      "20261205_165958": true,
+      "20261205_171028": true
+     },
+     "why": {
+      "20261204_100427": "obj_1 is no item after tidy",
+      "20261204_100739": "asked (should have chosen)",
+      "20261204_102104": "obj_1 is no item after tidy"
+     }
+    },
+    "(nothing meant)": {
+     "type": "count",
+     "cases": {
+      "20261205_164352": false
+     },
+     "why": {
+      "20261205_164352": "obj_1 is no item after tidy"
+     }
+    }
+   },
+   "bin_1205": {
+    "(bin)": {
+     "type": "count",
+     "cases": {
+      "20261204_092558": true,
+      "20261204_094341": true,
+      "20261204_094433": true,
+      "20261204_100427": false,
+      "20261204_100515": true,
+      "20261204_100739": true,
+      "20261204_101125": true,
+      "20261204_102104": true,
+      "20261204_115815": true,
+      "20261204_124121": true,
+      "20261205_083621": true,
+      "20261205_084856": true,
+      "20261205_085723": true,
+      "20261205_085836": true,
+      "20261205_085930": true,
+      "20261205_090034": true,
+      "20261205_090126": true,
+      "20261205_093505": true,
+      "20261205_093944": true,
+      "20261205_123907": false,
+      "20261205_124507": true,
+      "20261205_125244": true,
+      "20261205_125352": true,
+      "20261205_130518": true,
+      "20261205_140944": true,
+      "20261205_143406": true,
+      "20261205_143820": true,
+      "20261205_144228": false,
+      "20261205_144618": true,
+      "20261205_151459": true,
+      "20261205_151642": true,
+      "20261205_152031": true,
+      "20261205_152928": true,
+      "20261205_153237": true,
+      "20261205_162334": true,
+      "20261205_162545": true,
+      "20261205_164130": true,
+      "20261205_164352": true,
+      "20261205_164839": true,
+      "20261205_165139": true,
+      "20261205_165715": true,
+      "20261205_165958": true,
+      "20261205_171028": true
+     },
+     "why": {
+      "20261204_100427": "bin not found",
+      "20261205_123907": "bin not found",
+      "20261205_144228": "bin not found"
+     }
+    }
+   },
+   "cube_size_mm_1205": {
+    "cube": {
+     "type": "value",
+     "cases": {
+      "20261204_100515": 0.0,
+      "20261204_100739": 2.6,
+      "20261204_101125": 1.0,
+      "20261204_102104": 2.0,
+      "20261204_115815": 2.0,
+      "20261204_124121": 1.4,
+      "20261205_083621": 1.5,
+      "20261205_084856": 1.1,
+      "20261205_085723": 1.6,
+      "20261205_085836": 1.2,
+      "20261205_085930": 1.6,
+      "20261205_090034": 1.4,
+      "20261205_090126": 0.0,
+      "20261205_093505": 1.2,
+      "20261205_093944": 1.0,
+      "20261205_123907": 12.7,
+      "20261205_124507": 1.5,
+      "20261205_125244": 1.7,
+      "20261205_125352": 3.0,
+      "20261205_130518": 3.8,
+      "20261205_140944": 2.6,
+      "20261205_143406": 2.5,
+      "20261205_143820": 1.8,
+      "20261205_144228": 2.5,
+      "20261205_144618": 2.7,
+      "20261205_151459": 2.3,
+      "20261205_151642": 1.7,
+      "20261205_152031": 2.0,
+      "20261205_152928": 3.1,
+      "20261205_153237": 2.3,
+      "20261205_162334": 3.0,
+      "20261205_162545": 4.4,
+      "20261205_164130": 2.3,
+      "20261205_164839": 0.6,
+      "20261205_165139": 0.5,
+      "20261205_165715": 5.4,
+      "20261205_165958": 4.6,
+      "20261205_171028": 3.4
+     },
+     "why": {}
+    }
+   },
+   "centre_mm_1205": {
+    "cube": {
+     "type": "value",
+     "cases": {
+      "20261204_124121": 10.1,
+      "20261205_090126": 1.3,
+      "20261205_124507": 0.6,
+      "20261205_164130": 0.0,
+      "20261205_171028": 0.0
+     },
+     "why": {}
+    }
+   }
+  },
+  "l2": {
+   "rehearse": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": true,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": true,
+      "L03_sweep/look:coke can": false,
+      "L05_00:coke can": false,
+      "L05_sweep/look:coke can": false,
+      "L06_00:coke can": true,
+      "L06_sweep/look:coke can": true,
+      "L08_00:coke can": false,
+      "L08_sweep/look:coke can": false,
+      "L09b_00:coke can": true,
+      "L09b_sweep/look:coke can": false,
+      "L10_00:coke can": true,
+      "L10_sweep/look:coke can": true
+     },
+     "why": {
+      "L03_sweep/look:coke can": "reach",
+      "L05_00:coke can": "too close",
+      "L05_sweep/look:coke can": "too close",
+      "L08_00:coke can": "reach",
+      "L08_sweep/look:coke can": "reach",
+      "L09b_sweep/look:coke can": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": false,
+      "L02_sweep/look:rubiks cube": false,
+      "L03_00:rubiks cube": false,
+      "L03_sweep/look:rubiks cube": false,
+      "L05_00:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": false,
+      "L06_sweep/look:rubiks cube": false,
+      "L08_00:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": false,
+      "L09b_sweep/look:rubiks cube": false,
+      "L10_00:rubiks cube": false,
+      "L10_sweep/look:rubiks cube": false
+     },
+     "why": {
+      "L02_00:rubiks cube": "bin too far",
+      "L02_sweep/look:rubiks cube": "bin too far",
+      "L03_00:rubiks cube": "reach",
+      "L03_sweep/look:rubiks cube": "reach",
+      "L06_00:rubiks cube": "reach",
+      "L06_sweep/look:rubiks cube": "reach",
+      "L09b_00:rubiks cube": "too far",
+      "L09b_sweep/look:rubiks cube": "too far",
+      "L10_00:rubiks cube": "bin too far",
+      "L10_sweep/look:rubiks cube": "bin too far"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": false,
+      "L03_sweep/look:paper cup": false,
+      "L05_00:paper cup": false,
+      "L05_sweep/look:paper cup": false,
+      "L06_00:paper cup": false,
+      "L06_sweep/look:paper cup": false,
+      "L08_00:paper cup": false,
+      "L08_sweep/look:paper cup": false,
+      "L09b_00:paper cup": false,
+      "L09b_sweep/look:paper cup": false,
+      "L10_sweep/look:paper cup": true
+     },
+     "why": {
+      "L03_00:paper cup": "too close",
+      "L03_sweep/look:paper cup": "reach",
+      "L05_00:paper cup": "reach",
+      "L05_sweep/look:paper cup": "reach",
+      "L06_00:paper cup": "reach",
+      "L06_sweep/look:paper cup": "reach",
+      "L08_00:paper cup": "reach",
+      "L08_sweep/look:paper cup": "reach",
+      "L09b_00:paper cup": "reach",
+      "L09b_sweep/look:paper cup": "reach"
+     }
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:black sock": false,
+      "L04_sweep/look:black sock": true,
+      "L08_00:black sock": false,
+      "L08_sweep/look:black sock": false,
+      "L10_00:black sock": false,
+      "L10_sweep/look:black sock": false
+     },
+     "why": {
+      "L04_00:black sock": "reach",
+      "L08_00:black sock": "bin too far",
+      "L08_sweep/look:black sock": "bin too far",
+      "L10_00:black sock": "reach",
+      "L10_sweep/look:black sock": "reach"
+     }
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:flashlight lying": false,
+      "L04_sweep/look:flashlight lying": false
+     },
+     "why": {
+      "L04_00:flashlight lying": "bin too far",
+      "L04_sweep/look:flashlight lying": "reach"
+     }
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:long screw": false,
+      "L04_sweep/look:long screw": false,
+      "L07_00:long screw": false,
+      "L07_sweep/look:long screw": false
+     },
+     "why": {
+      "L04_00:long screw": "reach",
+      "L04_sweep/look:long screw": "reach",
+      "L07_00:long screw": "reach",
+      "L07_sweep/look:long screw": "reach"
+     }
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:yellow ball": true,
+      "L04_sweep/look:yellow ball": true,
+      "L05_00:yellow ball": true,
+      "L05_sweep/look:yellow ball": true,
+      "L08_00:yellow ball": true,
+      "L08_sweep/look:yellow ball": true
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": true,
+      "L07_sweep/look:flashlight standing": true
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:white ball": true,
+      "L07_sweep/look:white ball": true
+     },
+     "why": {}
+    }
+   },
+   "eyes_to_bin": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "L01_00:coke can": true,
+      "L01_sweep/look:coke can": true,
+      "L03_00:coke can": true,
+      "L03_sweep/look:coke can": false,
+      "L05_00:coke can": false,
+      "L05_sweep/look:coke can": false,
+      "L06_00:coke can": true,
+      "L06_sweep/look:coke can": true,
+      "L08_00:coke can": false,
+      "L08_sweep/look:coke can": false,
+      "L09b_00:coke can": true,
+      "L09b_sweep/look:coke can": false,
+      "L10_00:coke can": true,
+      "L10_sweep/look:coke can": true
+     },
+     "why": {
+      "L03_sweep/look:coke can": "reach",
+      "L05_00:coke can": "too close",
+      "L05_sweep/look:coke can": "too close",
+      "L08_00:coke can": "reach",
+      "L08_sweep/look:coke can": "reach",
+      "L09b_sweep/look:coke can": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "L02_00:rubiks cube": false,
+      "L02_sweep/look:rubiks cube": false,
+      "L03_00:rubiks cube": false,
+      "L03_sweep/look:rubiks cube": false,
+      "L05_00:rubiks cube": true,
+      "L05_sweep/look:rubiks cube": true,
+      "L06_00:rubiks cube": false,
+      "L06_sweep/look:rubiks cube": false,
+      "L08_00:rubiks cube": true,
+      "L08_sweep/look:rubiks cube": true,
+      "L09b_00:rubiks cube": false,
+      "L09b_sweep/look:rubiks cube": false,
+      "L10_00:rubiks cube": false,
+      "L10_sweep/look:rubiks cube": false
+     },
+     "why": {
+      "L02_00:rubiks cube": "bin too far",
+      "L02_sweep/look:rubiks cube": "bin too far",
+      "L03_00:rubiks cube": "reach",
+      "L03_sweep/look:rubiks cube": "reach",
+      "L06_00:rubiks cube": "reach",
+      "L06_sweep/look:rubiks cube": "reach",
+      "L09b_00:rubiks cube": "too far",
+      "L09b_sweep/look:rubiks cube": "too far",
+      "L10_00:rubiks cube": "bin too far",
+      "L10_sweep/look:rubiks cube": "bin too far"
+     }
+    },
+    "clear bottle": {
+     "type": "count",
+     "cases": {
+      "L03_00:clear bottle": true,
+      "L03_sweep/look:clear bottle": true,
+      "L07_00:clear bottle": true,
+      "L07_sweep/look:clear bottle": true,
+      "L08_00:clear bottle": true,
+      "L08_sweep/look:clear bottle": true,
+      "L09b_00:clear bottle": true,
+      "L09b_sweep/look:clear bottle": true
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "count",
+     "cases": {
+      "L03_00:paper cup": false,
+      "L03_sweep/look:paper cup": false,
+      "L05_00:paper cup": false,
+      "L05_sweep/look:paper cup": false,
+      "L06_00:paper cup": false,
+      "L06_sweep/look:paper cup": false,
+      "L08_00:paper cup": false,
+      "L08_sweep/look:paper cup": false,
+      "L09b_00:paper cup": false,
+      "L09b_sweep/look:paper cup": false,
+      "L10_00:paper cup": false,
+      "L10_sweep/look:paper cup": true
+     },
+     "why": {
+      "L03_00:paper cup": "too close",
+      "L03_sweep/look:paper cup": "reach",
+      "L05_00:paper cup": "reach",
+      "L05_sweep/look:paper cup": "reach",
+      "L06_00:paper cup": "reach",
+      "L06_sweep/look:paper cup": "reach",
+      "L08_00:paper cup": "reach",
+      "L08_sweep/look:paper cup": "reach",
+      "L09b_00:paper cup": "reach",
+      "L09b_sweep/look:paper cup": "reach",
+      "L10_00:paper cup": "eyes: not offered"
+     }
+    },
+    "black sock": {
+     "type": "count",
+     "cases": {
+      "L04_00:black sock": false,
+      "L04_sweep/look:black sock": true,
+      "L08_00:black sock": false,
+      "L08_sweep/look:black sock": false,
+      "L10_00:black sock": false,
+      "L10_sweep/look:black sock": false
+     },
+     "why": {
+      "L04_00:black sock": "reach",
+      "L08_00:black sock": "bin too far",
+      "L08_sweep/look:black sock": "bin too far",
+      "L10_00:black sock": "reach",
+      "L10_sweep/look:black sock": "reach"
+     }
+    },
+    "flashlight lying": {
+     "type": "count",
+     "cases": {
+      "L04_00:flashlight lying": false,
+      "L04_sweep/look:flashlight lying": false
+     },
+     "why": {
+      "L04_00:flashlight lying": "bin too far",
+      "L04_sweep/look:flashlight lying": "reach"
+     }
+    },
+    "long screw": {
+     "type": "count",
+     "cases": {
+      "L04_00:long screw": false,
+      "L04_sweep/look:long screw": false,
+      "L07_00:long screw": false,
+      "L07_sweep/look:long screw": false
+     },
+     "why": {
+      "L04_00:long screw": "reach",
+      "L04_sweep/look:long screw": "reach",
+      "L07_00:long screw": "reach",
+      "L07_sweep/look:long screw": "reach"
+     }
+    },
+    "yellow ball": {
+     "type": "count",
+     "cases": {
+      "L04_00:yellow ball": true,
+      "L04_sweep/look:yellow ball": true,
+      "L05_00:yellow ball": true,
+      "L05_sweep/look:yellow ball": true,
+      "L08_00:yellow ball": true,
+      "L08_sweep/look:yellow ball": true
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "count",
+     "cases": {
+      "L07_00:flashlight standing": true,
+      "L07_sweep/look:flashlight standing": true
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "count",
+     "cases": {
+      "L07_00:white ball": true,
+      "L07_sweep/look:white ball": true
+     },
+     "why": {}
+    }
+   },
+   "rehearse_s": {
+    "coke can": {
+     "type": "value",
+     "cases": {
+      "L01_00:coke can": 9.6,
+      "L01_sweep/look:coke can": 9.0,
+      "L03_00:coke can": 31.4,
+      "L03_sweep/look:coke can": 4.3,
+      "L05_00:coke can": 31.4,
+      "L05_sweep/look:coke can": 32.4,
+      "L06_00:coke can": 10.3,
+      "L06_sweep/look:coke can": 11.0,
+      "L08_00:coke can": 18.9,
+      "L08_sweep/look:coke can": 18.0,
+      "L09b_00:coke can": 14.0,
+      "L09b_sweep/look:coke can": 6.2,
+      "L10_00:coke can": 22.0,
+      "L10_sweep/look:coke can": 18.4
+     },
+     "why": {}
+    },
+    "rubiks cube": {
+     "type": "value",
+     "cases": {
+      "L02_00:rubiks cube": 2.2,
+      "L02_sweep/look:rubiks cube": 2.2,
+      "L03_00:rubiks cube": 3.8,
+      "L03_sweep/look:rubiks cube": 3.8,
+      "L05_00:rubiks cube": 8.1,
+      "L05_sweep/look:rubiks cube": 8.3,
+      "L06_00:rubiks cube": 3.3,
+      "L06_sweep/look:rubiks cube": 3.4,
+      "L08_00:rubiks cube": 6.4,
+      "L08_sweep/look:rubiks cube": 18.0,
+      "L09b_00:rubiks cube": 3.9,
+      "L09b_sweep/look:rubiks cube": 4.7,
+      "L10_00:rubiks cube": 2.2,
+      "L10_sweep/look:rubiks cube": 2.0
+     },
+     "why": {}
+    },
+    "clear bottle": {
+     "type": "value",
+     "cases": {
+      "L03_00:clear bottle": 9.8,
+      "L03_sweep/look:clear bottle": 10.7,
+      "L07_00:clear bottle": 13.4,
+      "L07_sweep/look:clear bottle": 13.6,
+      "L08_00:clear bottle": 7.9,
+      "L08_sweep/look:clear bottle": 8.6,
+      "L09b_00:clear bottle": 9.6,
+      "L09b_sweep/look:clear bottle": 10.4
+     },
+     "why": {}
+    },
+    "paper cup": {
+     "type": "value",
+     "cases": {
+      "L03_00:paper cup": 29.5,
+      "L03_sweep/look:paper cup": 6.4,
+      "L05_00:paper cup": 6.0,
+      "L05_sweep/look:paper cup": 6.6,
+      "L06_00:paper cup": 7.8,
+      "L06_sweep/look:paper cup": 4.0,
+      "L08_00:paper cup": 4.8,
+      "L08_sweep/look:paper cup": 17.2,
+      "L09b_00:paper cup": 8.2,
+      "L09b_sweep/look:paper cup": 7.9,
+      "L10_sweep/look:paper cup": 8.2
+     },
+     "why": {}
+    },
+    "black sock": {
+     "type": "value",
+     "cases": {
+      "L04_00:black sock": 25.0,
+      "L04_sweep/look:black sock": 12.3,
+      "L08_00:black sock": 1.9,
+      "L08_sweep/look:black sock": 1.9,
+      "L10_00:black sock": 7.3,
+      "L10_sweep/look:black sock": 5.1
+     },
+     "why": {}
+    },
+    "flashlight lying": {
+     "type": "value",
+     "cases": {
+      "L04_00:flashlight lying": 2.1,
+      "L04_sweep/look:flashlight lying": 2.8
+     },
+     "why": {}
+    },
+    "long screw": {
+     "type": "value",
+     "cases": {
+      "L04_00:long screw": 2.3,
+      "L04_sweep/look:long screw": 2.3,
+      "L07_00:long screw": 2.7,
+      "L07_sweep/look:long screw": 2.3
+     },
+     "why": {}
+    },
+    "yellow ball": {
+     "type": "value",
+     "cases": {
+      "L04_00:yellow ball": 26.1,
+      "L04_sweep/look:yellow ball": 9.8,
+      "L05_00:yellow ball": 11.2,
+      "L05_sweep/look:yellow ball": 10.2,
+      "L08_00:yellow ball": 12.7,
+      "L08_sweep/look:yellow ball": 9.0
+     },
+     "why": {}
+    },
+    "flashlight standing": {
+     "type": "value",
+     "cases": {
+      "L07_00:flashlight standing": 8.8,
+      "L07_sweep/look:flashlight standing": 8.7
+     },
+     "why": {}
+    },
+    "white ball": {
+     "type": "value",
+     "cases": {
+      "L07_00:white ball": 10.6,
+      "L07_sweep/look:white ball": 12.2
+     },
+     "why": {}
+    }
+   },
+   "grid": {
+    "coke can": {
+     "type": "count",
+     "cases": {
+      "A2": false,
+      "B4": true,
+      "C1": false,
+      "C3": true,
+      "D2": false,
+      "D6": false
+     },
+     "why": {
+      "A2": "reach",
+      "C1": "reach",
+      "D2": "reach",
+      "D6": "reach"
+     }
+    },
+    "rubiks cube": {
+     "type": "count",
+     "cases": {
+      "A2": false,
+      "B4": true,
+      "C1": true,
+      "C3": false,
+      "D2": true,
+      "D6": true
+     },
+     "why": {
+      "A2": "too far",
+      "C3": "reach"
+     }
+    }
+   }
+  },
+  "agree": {
+   "as_run": {
+    "can": {
+     "type": "count",
+     "cases": {
+      "20261201_111028_can_0": false,
+      "20261201_114939_can_0": false,
+      "20261201_115850_can_0": false,
+      "20261201_120802_can_0": false,
+      "20261201_121407_can_0": true,
+      "20261201_121727_can_0": false,
+      "20261204_095301_obj_2": false,
+      "20261212_113747_obj_3": false
+     },
+     "why": {
+      "20261201_111028_can_0": "twin held, robot didn't",
+      "20261201_114939_can_0": "twin held, robot didn't",
+      "20261201_115850_can_0": "twin held, robot didn't",
+      "20261201_120802_can_0": "twin held, robot didn't",
+      "20261201_121727_can_0": "twin held, robot didn't",
+      "20261204_095301_obj_2": "twin held, robot didn't",
+      "20261212_113747_obj_3": "twin held, robot didn't"
+     }
+    },
+    "white cube": {
+     "type": "count",
+     "cases": {
+      "20261202_043306_cube_0": false,
+      "20261204_121228_obj_2": false,
+      "20261204_125919_obj_2": true,
+      "20261205_090543_obj_4": true,
+      "20261205_125019_obj_3": true
+     },
+     "why": {
+      "20261202_043306_cube_0": "twin held, robot didn't (the robot's grip name is gone: the twin's own grip)",
+      "20261204_121228_obj_2": "twin held, robot didn't"
+     }
+    },
+    "sock": {
+     "type": "count",
+     "cases": {
+      "20261202_061648_sock_0": false
+     },
+     "why": {
+      "20261202_061648_sock_0": "twin held, robot didn't (the robot's grip name is gone: the twin's own grip)"
+     }
+    }
+   }
+  }
+ },
+ "grid": {
+  "coke can/A2": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot5t10: waypoint 0: misses by 65.0 mm). Still holding it.",
+   "grip": "l:side25@-20^35",
+   "picked": true,
+   "secs": 12.0,
+   "error": null
+  },
+  "coke can/B4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side10@+20^23~",
+   "picked": true,
+   "secs": 26.6,
+   "error": null
+  },
+  "coke can/C1": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot0t12: waypoint 0: arm 21 mm from something). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 15.9,
+   "error": null
+  },
+  "coke can/C3": {
+   "ok": true,
+   "why": null,
+   "grip": "l:side25@-65^35",
+   "picked": true,
+   "secs": 22.6,
+   "error": null
+  },
+  "coke can/D2": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 32.8 mm). Still holding it.",
+   "grip": "l:side10@-65^23",
+   "picked": true,
+   "secs": 14.9,
+   "error": null
+  },
+  "coke can/D6": {
+   "ok": false,
+   "why": "drop failed: Can't reach the bin with obj_2 (l:spot3t12: waypoint 0: misses by 49.0 mm). Still holding it.",
+   "grip": "l:side10@-50^35",
+   "picked": true,
+   "secs": 17.6,
+   "error": null
+  },
+  "rubiks cube/A2": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (too far: out of reach for every grip; move the robot ~2 cm closer (or it ~2 cm toward the robot)). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 6.7,
+   "error": null
+  },
+  "rubiks cube/B4": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side40@f1~",
+   "picked": true,
+   "secs": 15.1,
+   "error": null
+  },
+  "rubiks cube/C1": {
+   "ok": true,
+   "why": null,
+   "grip": "r:topb",
+   "picked": true,
+   "secs": 25.0,
+   "error": null
+  },
+  "rubiks cube/C3": {
+   "ok": false,
+   "why": "pick failed: Can't reach obj_2 cleanly (r:side50@f0~: waypoint 0: misses by 52.6 mm). Nothing moved.",
+   "grip": null,
+   "picked": false,
+   "secs": 7.6,
+   "error": null
+  },
+  "rubiks cube/D2": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f1^1",
+   "picked": true,
+   "secs": 20.2,
+   "error": null
+  },
+  "rubiks cube/D6": {
+   "ok": true,
+   "why": null,
+   "grip": "r:side60@f2~",
+   "picked": true,
+   "secs": 25.3,
+   "error": null
+  }
+ },
+ "agree": {
+  "as_run/20261201_111028_can_0": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding can_0.",
+   "twin_grip": "r:side25@+35~",
+   "real_grip": "r:side25@+35~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     64.0,
+     69.7
+    ]
+   ],
+   "real_steps": [],
+   "close": "snap",
+   "joints": "snapshot live3_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261201_114939_can_0": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding can_0.",
+   "twin_grip": "r:side25@+35~",
+   "real_grip": "r:side25@+35~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     64.0,
+     69.6
+    ]
+   ],
+   "real_steps": [
+    [
+     64.0,
+     63.1
+    ],
+    [
+     62.0,
+     61.2
+    ],
+    [
+     60.0,
+     59.3
+    ],
+    [
+     58.0,
+     56.7
+    ],
+    [
+     56.0,
+     55.6
+    ],
+    [
+     54.0,
+     53.4
+    ]
+   ],
+   "close": "snap",
+   "joints": "snapshot live4_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261201_115850_can_0": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding can_0.",
+   "twin_grip": "r:side25@+35~",
+   "real_grip": "r:side25@+35~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     64.0,
+     70.2
+    ]
+   ],
+   "real_steps": [
+    [
+     64.0,
+     63.1
+    ],
+    [
+     62.0,
+     61.2
+    ],
+    [
+     60.0,
+     59.3
+    ],
+    [
+     58.0,
+     56.7
+    ],
+    [
+     56.0,
+     55.6
+    ],
+    [
+     54.0,
+     53.4
+    ]
+   ],
+   "close": "snap",
+   "joints": "snapshot live5_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261201_120802_can_0": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding can_0.",
+   "twin_grip": "r:side10~",
+   "real_grip": "r:side10~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     64.0,
+     73.4
+    ]
+   ],
+   "real_steps": [
+    [
+     64.0,
+     63.1
+    ],
+    [
+     62.0,
+     61.2
+    ],
+    [
+     60.0,
+     59.3
+    ],
+    [
+     58.0,
+     56.7
+    ],
+    [
+     56.0,
+     55.6
+    ],
+    [
+     54.0,
+     53.4
+    ]
+   ],
+   "close": "snap",
+   "joints": "snapshot live5_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261201_121407_can_0": {
+   "kind": "can",
+   "real_held": true,
+   "twin_held": true,
+   "twin_say": "Holding can_0.",
+   "twin_grip": "r:side10~",
+   "real_grip": "r:side10~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     64.0,
+     73.8
+    ]
+   ],
+   "real_steps": [
+    [
+     64.0,
+     65.0
+    ],
+    [
+     62.0,
+     65.0
+    ]
+   ],
+   "close": "snap",
+   "joints": "snapshot live7_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261201_121727_can_0": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding can_0.",
+   "twin_grip": "r:side10~",
+   "real_grip": "r:side10~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     64.0,
+     71.9
+    ]
+   ],
+   "real_steps": [
+    [
+     64.0,
+     63.1
+    ],
+    [
+     62.0,
+     61.2
+    ],
+    [
+     60.0,
+     59.9
+    ],
+    [
+     58.0,
+     56.7
+    ],
+    [
+     56.0,
+     55.6
+    ],
+    [
+     54.0,
+     53.4
+    ]
+   ],
+   "close": "snap",
+   "joints": "snapshot live9_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261202_043306_cube_0": {
+   "kind": "white cube",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding cube_0.",
+   "twin_grip": "r:side60@f0^12~",
+   "real_grip": "r:side25@f0^26~",
+   "pinned": false,
+   "twin_steps": [
+    [
+     73.0,
+     76.6
+    ]
+   ],
+   "real_steps": [
+    [
+     73.0,
+     72.1
+    ],
+    [
+     71.0,
+     70.5
+    ],
+    [
+     69.0,
+     68.4
+    ],
+    [
+     67.0,
+     66.3
+    ],
+    [
+     65.0,
+     63.8
+    ],
+    [
+     63.0,
+     61.8
+    ]
+   ],
+   "close": "snap",
+   "joints": "snapshot live11_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261202_061648_sock_0": {
+   "kind": "sock",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding sock_0.",
+   "twin_grip": "r:side20@+50^13~",
+   "real_grip": "r:side10^26~",
+   "pinned": false,
+   "twin_steps": [
+    [
+     50.0,
+     53.9
+    ]
+   ],
+   "real_steps": [
+    [
+     50.0,
+     49.6
+    ],
+    [
+     48.0,
+     47.9
+    ],
+    [
+     46.0,
+     45.4
+    ],
+    [
+     44.0,
+     43.5
+    ],
+    [
+     42.0,
+     41.6
+    ],
+    [
+     40.0,
+     39.7
+    ]
+   ],
+   "close": "ramp",
+   "joints": "snapshot live14_alljoints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261204_095301_obj_2": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding obj_2.",
+   "twin_grip": "r:side10@+35~",
+   "real_grip": "r:side10@+35~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     58.5,
+     66.1
+    ]
+   ],
+   "real_steps": [
+    [
+     58.5,
+     71.0
+    ]
+   ],
+   "close": "ramp",
+   "joints": "data/robot/grip_tries/can_1204_0953/start_joints.json",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261204_121228_obj_2": {
+   "kind": "white cube",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding obj_2.",
+   "twin_grip": "r:topb",
+   "real_grip": "r:topb",
+   "pinned": true,
+   "twin_steps": [
+    [
+     72.4,
+     77.9
+    ]
+   ],
+   "real_steps": [
+    [
+     72.4,
+     87.4
+    ]
+   ],
+   "close": "ramp",
+   "joints": "log start_joints",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261204_125919_obj_2": {
+   "kind": "white cube",
+   "real_held": true,
+   "twin_held": true,
+   "twin_say": "Holding obj_2.",
+   "twin_grip": "r:topa",
+   "real_grip": "r:topa",
+   "pinned": true,
+   "twin_steps": [
+    [
+     78.4,
+     83.2
+    ]
+   ],
+   "real_steps": [
+    [
+     78.4,
+     92.7
+    ]
+   ],
+   "close": "ramp",
+   "joints": "log start_joints",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261205_090543_obj_4": {
+   "kind": "white cube",
+   "real_held": true,
+   "twin_held": true,
+   "twin_say": "Holding obj_4.",
+   "twin_grip": "r:topa~",
+   "real_grip": "r:topa~",
+   "pinned": true,
+   "twin_steps": [
+    [
+     71.6,
+     77.2
+    ]
+   ],
+   "real_steps": [
+    [
+     71.6,
+     83.2
+    ]
+   ],
+   "close": "ramp",
+   "joints": "log start_joints",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261205_125019_obj_3": {
+   "kind": "white cube",
+   "real_held": true,
+   "twin_held": true,
+   "twin_say": "Holding obj_3.",
+   "twin_grip": "r:topa",
+   "real_grip": "r:topa",
+   "pinned": true,
+   "twin_steps": [
+    [
+     69.5,
+     77.3
+    ]
+   ],
+   "real_steps": [
+    [
+     69.5,
+     82.8
+    ]
+   ],
+   "close": "ramp",
+   "joints": "log start_joints",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  },
+  "as_run/20261212_113747_obj_3": {
+   "kind": "can",
+   "real_held": false,
+   "twin_held": true,
+   "twin_say": "Holding obj_3.",
+   "twin_grip": "l:side20@-35^34",
+   "real_grip": "l:side20@-35^34",
+   "pinned": true,
+   "twin_steps": [
+    [
+     70.2,
+     76.4
+    ]
+   ],
+   "real_steps": [
+    [
+     70.2,
+     70.5
+    ],
+    [
+     68.2,
+     70.5
+    ]
+   ],
+   "close": "ramp",
+   "joints": "log start_joints",
+   "turned_off": [
+    "narrow-stall miss",
+    "hold line",
+    "squeeze past the stall"
+   ],
+   "error": null
+  }
+ }
+}
