@@ -32,7 +32,8 @@ log = logging.getLogger(__name__)
 
 FLAG_ENV = "ROPLAY_FOLLOW_DETECTOR"  # "1": follow's person comes from this detector (+ depth); default off
 MODEL_ENV = "ROPLAY_PERSON_DET_MODEL"  # path to the .onnx (an .engine beside it with the same stem is used if present)
-DEFAULT_MODEL = Path(os.environ.get("ROPLAY_MODELS", Path.home() / "roplay_models")) / "person" / "rfdetr_small_512.onnx"
+MODELS = Path(os.environ.get("ROPLAY_MODELS", Path.home() / "roplay_models")) / "person"
+DEFAULT_MODEL = MODELS / "rfdetr_small_512.onnx"
 PERSON_CLASS = 1  # COCO category id in RF-DETR's logits (its class_names list is 0-based: 'person' at 0 -- not that)
 MIN_SCORE = 0.5  # person score kept (eval 12-22, RF-DETR-S 512: recall 0.985 / 0 false per frame on set B; report)
 MEAN = np.array([0.485, 0.456, 0.406], np.float32)
@@ -139,7 +140,8 @@ class TrtPersonDetector:
         t0 = time.perf_counter()
         h, w = rgb.shape[:2]
         with torch.cuda.stream(self.stream), torch.no_grad():
-            x = torch.from_numpy(np.ascontiguousarray(rgb)).cuda(non_blocking=True).permute(2, 0, 1)[None].float()
+            img = np.require(rgb, np.uint8, ["C", "W"])  # (a read-only / strided frame is copied: torch needs writable)
+            x = torch.from_numpy(img).cuda(non_blocking=True).permute(2, 0, 1)[None].float()
             x = torch.nn.functional.interpolate(x / 255.0, size=self.hw, mode="bilinear", align_corners=False)
             self.buf[self.input].copy_(((x - self.mean) / self.std).to(self.buf[self.input].dtype))
             self.ctx.execute_async_v3(self.stream.cuda_stream)

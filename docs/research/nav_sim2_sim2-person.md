@@ -76,6 +76,10 @@ Taking someone back after more than 0.5 s unseen needs 3 looks, which adds about
 - **CPU load:** only the uint8 frame goes up to the GPU and about 300 floats come back. The embedder crops on the CPU,
   about 0.1 ms per box. The colour stream adds a JPEG decode, about 2–3 ms of CPU.
 - **TensorRT 11 warning:** it dropped the FP16 flag, so build the engines with 10.x (JetPack's).
+- **End to end on the Spark** (`PersonVision.people` on a recorded frame: TensorRT detector + depth lift + OSNet via
+  ONNX Runtime, which had no cuDNN there and so ran on the CPU): 5.9 ms with a person in view (detector 2.6–3.2 ms,
+  embedding 2.9 ms), 2.5 ms with nobody. On the Thor, give OSNet a TensorRT engine too, or it costs ~3 ms of a CPU
+  core per frame whenever someone is in view.
 
 ## What changed (flag `ROPLAY_FOLLOW_DETECTOR=1`; `ROPLAY_FOLLOW_FUSE=veto|or|and|det`; models via `ROPLAY_PERSON_DET_MODEL`, `ROPLAY_PERSON_REID_MODEL`, default `~/roplay_models/person/`)
 - **New modules:**
@@ -128,3 +132,6 @@ While doing this, watch `top` for CPU. If `detect()` spins a core, set CUDA's bl
 - **The re-id stranger rule** rejects someone who looks very unlike the enrolment. A person who changes a lot (puts on
   a coat) is taken back only by the depth rule's points, which carry no embedding.
 - The colour reader (`Rig.head_color`) has not been run on the robot.
+- Spark housekeeping: a first end-to-end attempt ran through a symlink into sim2-realism's `data/twin` and wrote
+  `g2/mj4.0.1/.build.lock` + `xacro_src/` there (a failed g2.xml build; no g2.xml existed in that folder). Left as
+  is (same content their own build makes); the symlink is gone.
