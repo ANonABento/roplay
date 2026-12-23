@@ -248,7 +248,7 @@ class Lockstep:
                 last_key, same_t = key, now
             if (blocked and now - last_t >= self.stall_blocked_s) or (now - last_t >= self.stall_same_s
                                                                       and now - same_t >= self.stall_same_s):
-                self._detach(r, f"{r.name} at {frame.f_code.co_filename.rsplit('/', 1)[-1]}:{frame.f_lineno}")
+                self._detach(r, f"{r.name} at {_where(frame)}")
                 last_t = now
 
     def _detach(self, r: _Part, why: str) -> None:
@@ -260,6 +260,15 @@ class Lockstep:
             self.stalls += 1
             self.stall_log.append(f"{self._now:.2f} {why}")
             self._handoff()
+
+
+def _where(frame, n: int = 5) -> str:
+    """file:line of the top n frames (the stall log)."""
+    out = []
+    while frame is not None and len(out) < n:
+        out.append(f"{frame.f_code.co_filename.rsplit('/', 1)[-1]}:{frame.f_lineno}")
+        frame = frame.f_back
+    return " < ".join(out)
 
 
 def _blocked_in_threading(frame) -> bool:
