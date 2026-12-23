@@ -137,6 +137,7 @@ class GraspSearch(ClearMixin, SolveMixin, ExactMixin, BinMixin, CloserMixin):
         self._chains: Dict[Tuple[str, bytes], ArmChain] = {}
         self._points: Dict[Tuple[str, float], tuple] = {}
         self.last: Optional[Dict] = None  # the last search's report (logging)
+        self._tilt: Optional[Tuple[np.ndarray, np.ndarray]] = None  # the item's tilt (base_link, world), propose's
 
     # --- stage 1 -------------------------------------------------------------------------------------------
     def propose(self, qpos: np.ndarray, item: str, center_world, height: float, width: float,
@@ -149,7 +150,7 @@ class GraspSearch(ClearMixin, SolveMixin, ExactMixin, BinMixin, CloserMixin):
         (x, y, yaw). fit: GrabPlanner's finger fit for a list of GripOptions (kept, as fit_fingers does).
         bin_spots: drop spots (world, at the bin's opening) the held item must also reach. only: just
         that grip (a real run of a rehearsed one), unfiltered."""
-        from roplay.motion.stance import GripOption, Waypoint, model_joint_names  # noqa: F401
+        from roplay.motion.stance import GripOption, Waypoint, item_frame, model_joint_names  # noqa: F401
 
         t0 = time.perf_counter()
         gp, m = self.gp, self.gp.m
@@ -164,6 +165,9 @@ class GraspSearch(ClearMixin, SolveMixin, ExactMixin, BinMixin, CloserMixin):
         to_b = lambda P: (np.asarray(P, float) - tw) @ Rw  # noqa: E731 -- world -> base_link
         cb = to_b(center_world)
         iy = None if item_yaw_world is None else item_yaw_world - base_pose[2]
+        # standing on a tilted top (GrabPlanner.plan's item_up): the item's own frame, base_link and world; its up is
+        # the lift's direction (it slides out along its neighbours' sides, as it stands); level: None, as before
+        tilt_b, self._tilt, up_item = item_frame(gp, Rw)
         ext = tuple(extents) if extents is not None else ((footprint[0], footprint[1], height) if footprint is not None
                                                           else (width, width, height))
         chains = {a: self._chain(a, qpos) for a in arms}
@@ -180,10 +184,10 @@ class GraspSearch(ClearMixin, SolveMixin, ExactMixin, BinMixin, CloserMixin):
                     leans.append(tl)
                     tags.append(f"w{math.degrees(v):+.0f}")
         C = sample(cb, height, width, iy, list(arms), shoulders, footprint if iy is not None else None,
-                   lean_tags=tags)
+                   lean_tags=tags, item_tilt=tilt_b)
         rep["sampled"] = len(C)
         if only is not None:  # a real run of the grip a rehearsal passed with: exactly it, unfiltered (stage 2 checks it)
-            return self._only(C, only, cb, lift, chains, leans, width, fit, rep, t0)
+            return self._only(C, only, cb, lift, chains, leans, width, fit, rep, t0, up_item)
         C = C.take(np.flatnonzero(~near_failed(C.names, avoid)))
         rep["after_avoid"] = len(C)
         T = np.array([leans[k] for k in C.lean]) if len(C) else np.zeros((0, len(t_now)))
@@ -203,8 +207,7 @@ class GraspSearch(ClearMixin, SolveMixin, ExactMixin, BinMixin, CloserMixin):
         fld = _field_for(m, d, item, fld_lo, fld_hi)
         t1 = time.perf_counter()
         a_ = C.R[:, :, 2]
-        up = np.array([0.0, 0.0, 1.0])
-        WP = np.stack([C.grasp - PRE * a_, C.grasp, C.grasp + lift * up], 1)  # (N, 3, 3) base_link
+        WP = np.stack([C.grasp - PRE * a_, C.grasp, C.grasp + lift * up_item], 1)  # (N, 3, 3) base_link
         keep = np.ones(len(C), bool)
         gclear = np.full(len(C), np.inf)
         for ai, arm in enumerate(C.arms):
@@ -218,7 +221,8 @@ class GraspSearch(ClearMixin, SolveMixin, ExactMixin, BinMixin, CloserMixin):
                 Pworld = P @ Rw.T + tw
                 gap = fld(Pworld).min(1)
                 if w == 0:  # the open fingers on the way in keep clear of the item too (the pads may touch it from the grasp on)
-                    gap = np.minimum(gap, _item_sdf(Pworld, center_world, ext, item_yaw_world).min(1) - 0.0)
+                    gap = np.minimum(gap, _item_sdf(Pworld, center_world, ext, item_yaw_world,
+                                                    None if self._tilt is None else self._tilt[1]).min(1) - 0.0)
                 gclear[sel] = np.minimum(gclear[sel], gap)
         from roplay.motion.ik import COLLISION_GAP
 

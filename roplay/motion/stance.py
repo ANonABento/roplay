@@ -53,8 +53,8 @@ from roplay.motion.stance_common import (BASE_JOINTS, CHECK_RIDING_ARMS, FIT_CHU
                                          REACH_SAMPLES, REFINE_MAX, REFINE_STEPS, ROBOT_BODY, TORSO_REFIT_MAX,
                                          TORSO_REFITS, UNSEEN_PLAN_MARGIN, _BODY_GEOMS, Check, GrabPlan, GripOption,
                                          Stance, Waypoint, _blend, _lift_at_least, body_clearance, floor_gap,
-                                         model_joint_names, set_gripper, shift_dir, shift_point, shifted_pose,
-                                         turn_z_to, world_waypoints)
+                                         item_frame, item_tilt_base, model_joint_names, set_gripper, shift_dir, shift_point,
+                                         shifted_pose, tilt_options, turn_z_to, world_waypoints)
 from roplay.motion.stance_fit import FitMixin
 from roplay.motion.stance_reach import ReachMixin
 from roplay.motion.stance_verify import (FREE_MISS, TWIN_ATOL, TWIN_GAP, TWIN_SAMPLES, _free_ik,  # noqa: F401
@@ -203,6 +203,7 @@ class GrabPlanner(FitMixin, ReachMixin):
         self._kind: Optional[str] = None
         self._shape: Optional[str] = None  # the item's shape for the prior: "box" (a yaw) / "cylinder"
         self._roundness: Optional[Tuple[float, float]] = None  # a superquadric item's (e1, e2): the finger fit's shape
+        self._tilt_b: Optional[np.ndarray] = None  # the item's tilt (rotation, base_link) on a tilted top, else None
         self._near: Tuple[str, ...] = ()  # the plan's `near` (things it may come close to): the fit then keeps no floor
         self._skill_grips = False  # the plan's grips come from a skill (their width: the skill's contact width)
         self._min_lift: Optional[float] = None  # a pick's least lift (plan_with lowers a lift blocked overhead to it)
@@ -229,7 +230,7 @@ class GrabPlanner(FitMixin, ReachMixin):
              extents: Optional[Sequence[float]] = None, ride: Sequence[str] = (),
              near: Sequence[str] = (), avoid: Sequence[str] = (), only: Optional[str] = None,
              kind: Optional[str] = None, pose_std: Optional[float] = None,
-             roundness: Optional[Sequence[float]] = None) -> GrabPlan:
+             roundness: Optional[Sequence[float]] = None, item_up: Optional[Sequence[float]] = None) -> GrabPlan:
         """qpos: the scene now (robot at base_pose); item: its body name; width: across the item
         where the fingers close (cylinder diameter / box short side); footprint: a box's x / y
         size in its own frame (lets side grips hold the near end of a long box).
@@ -246,8 +247,12 @@ class GrabPlanner(FitMixin, ReachMixin):
         2 sigma from it on each side (fingers.side_clearance); None = as seen (the twin's truth).
         roundness: an upright superquadric item's (e1, e2) (sim/superquadric.py; the eyes' tier between the
         primitives and a blob): the fingers fit its surface, not its bounding box's; the grip prior takes the
-        primitive it is nearest (round footprint: a cylinder, else a box). None: a box / cylinder."""
+        primitive it is nearest (round footprint: a cylinder, else a box). None: a box / cylinder.
+        item_up: the item's own up (world unit vector) when it stands on a tilted top (the top's normal: the twin stands
+        it there, venue.tilt_normal); its yaw is then about that axis. Grips are sampled, fitted and checked in that
+        frame and lift along it (grasp_search). None: upright, exactly as before."""
         self._kind = kind
+        self._tilt_b = item_tilt_base(item_up, base_pose[2])
         self._near = tuple(near)
         self._skill_grips = skill is not None
         self._roundness = tuple(float(e) for e in roundness) if roundness is not None else None
@@ -262,6 +267,7 @@ class GrabPlanner(FitMixin, ReachMixin):
                               arm_q, arms, max_checks, footprint, skill, extents, ride, near, avoid, only, pose_std)
         finally:
             self._kind = self._shape = self._roundness = None
+            self._tilt_b = None
             self._near = ()
             self._skill_grips = False
             self._min_lift = None
@@ -291,7 +297,7 @@ class GrabPlanner(FitMixin, ReachMixin):
 
             if extents is None:
                 raise ValueError("a skill-driven plan needs the item's extents")
-            base_opts = skill_grip_options(skill, pb, extents, iy)
+            base_opts = skill_grip_options(skill, pb, extents, iy)  # (upright: turned with the item below, its lift too)
             width = max((o.width or 0.0) for o in base_opts) if base_opts else width
         grip = float(min(widest, width + FALLBACK_OPEN_MARGIN_M))  # (grips the finger fit can't place: as before)
         # the item's shape for the finger fit: a box (yaw known) or an upright round item
@@ -328,6 +334,7 @@ class GrabPlanner(FitMixin, ReachMixin):
                 opts = pick_options(pb, height, iy, footprint, face_mount=self._shoulder_base(d, a, base_pose), lift=lift)
                 for o in opts:
                     o.width = width
+            opts = tilt_options(opts, pb, self._tilt_b)  # (on a tilted top: in the item's own frame)
             for o in opts:
                 o.arm = a
                 o.name = f"{a[0]}:{o.name}"
@@ -339,9 +346,9 @@ class GrabPlanner(FitMixin, ReachMixin):
             # every time); fall back to the full set only when nothing shallow fits
             first: List[GripOption] = []
             for a in arms:
-                for o in pick_options(pb, height, iy, footprint, tilts_deg=SHALLOW_TILTS, top_down=False,
-                                      deeper=SHAPE_GRIP_DEEPER, face_mount=self._shoulder_base(d, a, base_pose),
-                                      lift=lift):
+                for o in tilt_options(pick_options(pb, height, iy, footprint, tilts_deg=SHALLOW_TILTS, top_down=False,
+                                                   deeper=SHAPE_GRIP_DEEPER, face_mount=self._shoulder_base(d, a, base_pose),
+                                                   lift=lift), pb, self._tilt_b):
                     o.arm, o.width, o.name = a, width, f"{a[0]}:{o.name}"
                     first.append(o)
             first = fitted(allowed(first))

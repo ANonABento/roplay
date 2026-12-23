@@ -19,9 +19,11 @@ class CloserMixin:
     def _reaches_at(self, cb, height, width, iy, arms, chains, shoulders, footprint, lift, t_now) -> Optional[str]:
         """Does any grip sampled around the item at `cb` (base_link) reach (pre-grasp, grasp, lift; IK only)? The arm
         that does, else None."""
-        C = sample(cb, height, width, iy, list(arms), shoulders, footprint)
+        tilt = self._tilt
+        C = sample(cb, height, width, iy, list(arms), shoulders, footprint, item_tilt=None if tilt is None else tilt[0])
         a_ = C.R[:, :, 2]
-        WP = np.stack([C.grasp - PRE * a_, C.grasp, C.grasp + lift * np.array([0.0, 0.0, 1.0])], 1)
+        WP = np.stack([C.grasp - PRE * a_, C.grasp, C.grasp + lift * (np.array([0.0, 0.0, 1.0]) if tilt is None
+                                                                       else tilt[0][:, 2])], 1)
         for ai, arm in enumerate(C.arms):
             ch = chains[arm]
             sel = np.flatnonzero(C.arm == ai)

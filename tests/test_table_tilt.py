@@ -262,3 +262,108 @@ def test_cal_says_tilt_as_scene_info_not_drift():
     h2 = dict(h, floor_height_mm=-45.0, floor_central_n=25000)
     h2.pop("floor_check_skipped")
     assert [c for c in cal(SimpleNamespace(health=h2)) if c["id"] == "CAL" and c["level"] == "warn"]
+
+
+# --- the planner in the item's own frame (grips sampled, fitted and lifted along the top's normal) ----------------
+def test_item_frame_is_none_on_a_level_top():
+    """No tilt (or a level top): None -- every grip exactly as before. Tilted: a rotation standing z on the top's
+    normal, in base_link (the base's yaw taken out)."""
+    from roplay.motion.stance import item_tilt_base
+
+    assert item_tilt_base(None, 0.3) is None
+    assert item_tilt_base([0.0, 0.0, 1.0], 0.3) is None
+    n = tilt_normal(PITCH, ROLL)
+    for yaw in (0.0, 0.4):
+        T = item_tilt_base(n, yaw)
+        assert np.allclose(T.T @ T, np.eye(3), atol=1e-12) and np.linalg.det(T) == pytest.approx(1.0)
+        c, s = math.cos(yaw), math.sin(yaw)
+        assert np.allclose(np.array([[c, -s, 0], [s, c, 0], [0, 0, 1.0]]) @ T[:, 2], n, atol=1e-12)
+
+
+@pytest.mark.parametrize("yaw", [None, 0.3])
+def test_grips_are_sampled_in_the_items_frame(yaw):
+    """The search's grips around an item on a tilted top are its level grips turned with it about its centre: the same
+    names, a top grip straight down its axis, a side grip's tilt from the top's plane. Level: bit for bit as before."""
+    from roplay.motion.grasp_search import sample
+    from roplay.motion.stance import item_tilt_base
+
+    c = np.array([0.62, -0.10, 0.06])
+    sh = {"right": np.array([0.0, -0.2]), "left": np.array([0.0, 0.2])}
+    fp = None if yaw is None else (0.06, 0.05)
+    lv = sample(c, 0.11, 0.06, yaw, ["right", "left"], sh, fp)
+    again = sample(c, 0.11, 0.06, yaw, ["right", "left"], sh, fp, item_tilt=None)
+    assert again.names == lv.names and np.array_equal(again.R, lv.R) and np.array_equal(again.grasp, lv.grasp)
+    T = item_tilt_base(tilt_normal(PITCH, ROLL), 0.0)
+    tl = sample(c, 0.11, 0.06, yaw, ["right", "left"], sh, fp, item_tilt=T)
+    assert tl.names == lv.names and np.array_equal(tl.tilt, lv.tilt) and np.array_equal(tl.height, lv.height)
+    assert np.allclose(tl.R, np.einsum("ij,njk->nik", T, lv.R), atol=1e-12)
+    assert np.allclose(tl.grasp - c, (lv.grasp - c) @ T.T, atol=1e-12)
+    assert tl.top.any() and np.allclose(tl.R[tl.top][:, :, 2], -T[:, 2], atol=1e-12)  # down the item's own axis
+
+
+def test_hand_made_grips_turn_with_the_item_and_lift_along_its_axis():
+    """GrabPlanner's own families (and a skill's) on a tilted top: waypoints, approach and finger turned about the
+    item's centre; the lift slides the item out along its own axis (beside a neighbour leaning the same way the gap
+    stays the gap: a straight-up lift closes 2 mm in 6.4 cm at 1.8 deg)."""
+    from roplay.motion.stance import item_tilt_base, pick_options, tilt_options
+
+    c = np.array([0.55, -0.12, 0.10])
+    lv = pick_options(c, 0.11, None, None)
+    T = item_tilt_base(tilt_normal(PITCH, ROLL), 0.0)
+    tl = tilt_options(pick_options(c, 0.11, None, None), c, T)
+    assert [o.name for o in tl] == [o.name for o in lv]
+    for a, b in zip(lv, tl):
+        for wa, wb in zip(a.waypoints, b.waypoints):
+            assert np.allclose(wb.pos, c + T @ (np.asarray(wa.pos) - c), atol=1e-12)
+        assert np.allclose(b.rotation(), T @ a.rotation(), atol=1e-12)
+        up = np.asarray(b.waypoints[2].pos) - np.asarray(b.waypoints[1].pos)
+        assert np.allclose(up / np.linalg.norm(up), T[:, 2], atol=1e-12)
+    assert tilt_options(lv, c, None) == lv
+
+
+@needs_model
+def test_finger_fit_is_the_same_in_the_items_frame():
+    """The finger fit of an item on a tilted top, its grips turned with it, is its level fit turned: the same grips
+    kept, the same opening, stall and back-out (what it stands on is its foot's plane, not a level floor)."""
+    from roplay.motion.stance import GrabPlanner, item_tilt_base, pick_options, tilt_options
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.tabletop import to_scene
+
+    r = SimRobot(scene=to_scene(_meas(), 0, fail_safe=False), sensor_noise=False)
+    gp = GrabPlanner(r.profile, r.m, allow_base=False, allow_torso=False, arms=["right"])
+    c, ex, yaw = np.array([0.55, -0.12, 0.10]), (0.06, 0.05, 0.11), 0.3
+
+    def opts():
+        out = pick_options(c, ex[2], yaw, ex[:2])
+        for o in out:
+            o.arm, o.width = "right", 0.05
+        return out
+
+    lv, why_lv = gp.fit_fingers(opts(), c, ex, yaw)
+    T = item_tilt_base(tilt_normal(math.radians(3.0), math.radians(-2.0)), 0.0)
+    gp._tilt_b = T
+    try:
+        tl, why_tl = gp.fit_fingers(tilt_options(opts(), c, T), c, ex, yaw)
+    finally:
+        gp._tilt_b = None
+    assert lv and [o.name for o in tl] == [o.name for o in lv], (why_lv, why_tl)
+    for a, b in zip(lv, tl):
+        assert (b.open_m, b.stall_m, b.back_m) == pytest.approx((a.open_m, a.stall_m, a.back_m), abs=1e-9)
+        for wa, wb in zip(a.waypoints, b.waypoints):
+            assert np.allclose(wb.pos, c + T @ (np.asarray(wa.pos) - c), atol=1e-9)
+
+
+@needs_model
+def test_held_item_bottom_along_its_own_axis():
+    """The hold model (SimSkills.Held: the bottom centre in the hand) and the put-back spot of an item on the tilted
+    top: half its height down its own axis; a level scene's items straight down, as before."""
+    from roplay.sim.robot import SimRobot
+    from roplay.sim.skills import SimSkills
+    from roplay.sim.tabletop import to_scene
+
+    for meas, up in ((_meas(), tilt_normal(PITCH, ROLL)), (_meas(0.0, 0.0), np.array([0.0, 0.0, 1.0]))):
+        sk = SimSkills(SimRobot(scene=to_scene(meas, 0, fail_safe=False), sensor_noise=False), stationary=True,
+                       allow_torso=False)
+        assert (sk._item_up("can_0") is None) == (meas.table.pitch == 0.0)
+        ctr = np.array([0.70, -0.15, 0.85])
+        assert np.allclose(sk._bottom_of("can_0", ctr, (0.066, 0.066, 0.122)), ctr - up * 0.061, atol=1e-12)
