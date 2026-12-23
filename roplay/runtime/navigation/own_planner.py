@@ -63,9 +63,14 @@ SIGMA = (0.10, 0.35)  # m/s, rad/s: the rollouts' noise
 LAMBDA = 0.05  # softmin temperature (m of cost-to-go)
 MARGIN = 0.02  # m: the footprint keeps this from anything (the LiDAR's 2 cm sigma), on top of half a cell (the obstacle
 #                cell's centre is up to res / 2 further than its near face): 4.5 cm in all -- GUESS
+CREEP = 0.0  # m a rollout may come nearer than the base is now, inside MARGIN (sim2-ownnav: 0.01 -- each tick allowed
+#              1 cm more, and the base crept into a wall at its front-left corner, the LiDARs' blind corner, in 8 runs)
 SOFT_CLEAR = 0.25  # m: closer than this costs (W_CLEAR per m^2 per step)
 W_CLEAR = 0.5  # (small: the field's soft cost already keeps to the middle; a big one kept it out of doors)
 W_HEAD = 0.25  # m of cost per rad between the end heading and the field's way on there -- GUESS
+SQUARE_R = 0.15  # m: sim2-ownnav2, a rollout passing closer than this to anything (a door, a gap between tables) ...
+SQUARE_K = 4.0  # ... has its heading term weighted up to (1 + SQUARE_K) x: it squares up to the passage (the field's way
+#                 through it) before it is in it, instead of swinging its corners at the jambs -- GUESS
 W_SPEED = 20.0  # per (m/s over the cap) per step
 W_YAW = 0.3  # m of cost per rad of heading error at the goal (fades in within YAW_NEAR)
 YAW_NEAR = 0.6  # m
@@ -74,6 +79,15 @@ NEAR_R = 0.6  # m: nearer the goal than this, a go-to-point regulator (checked b
 LOOKAHEAD = 0.45  # m along the field's steepest descent: the pure-pursuit candidates' aim point
 YAW_TOL = 0.06  # rad
 STOP_V = 0.08  # m/s: the cap with 5 cm to spare (a crawl); the ceiling with ~0.5 m (speed_cap)
+CRAWL_V = 0.05  # m/s: sim2-ownnav2, the cap with any room past MARGIN (was ~0: the clearance is cell-conservative by up to
+#                 3.5 cm, so a 0.86 m gap read 2.5 cm a side and the base stood in it; a rollout that touches is dropped
+#                 anyway, and the watch's band at 0.05 m/s is 6.5 cm)
+
+
+K_RHO, K_ALPHA, K_BETA = 0.6, 1.6, -0.5  # the polar pose law's gains (stable: K_RHO > 0, K_BETA < 0, K_ALPHA > K_RHO)
+POLAR_TURN_FIRST = 1.2  # rad: the goal further off the heading than this -> turn toward it first (no backward arcs)
+TURN_REFUSED = "turn refused"  # step's `what` when every good command turns over floor the driver won't sweep
+VETO_TRIES = 12  # the best candidates tried against the veto
 
 
 def speed_cap(clear: np.ndarray, v_max: float) -> np.ndarray:
@@ -82,7 +96,7 @@ def speed_cap(clear: np.ndarray, v_max: float) -> np.ndarray:
     d = np.maximum(np.asarray(clear, float) - MARGIN, 0.0)
     # v^2 / (2a) + v L - d = 0  ->  v = a (-L + sqrt(L^2 + 2 d / a))
     v = ACCEL * (-LATENCY_S + np.sqrt(LATENCY_S ** 2 + 2.0 * d / ACCEL))
-    return np.clip(np.maximum(v, np.where(d > 0.02, STOP_V, 0.0)), 0.0, v_max)
+    return np.clip(np.maximum(v, np.where(d > 0.02, STOP_V, np.where(d > 0.0, CRAWL_V, 0.0))), 0.0, v_max)
 
 
 def _rect(front: float, back: float, side: float, step: float = 0.08) -> np.ndarray:
@@ -123,6 +137,12 @@ class Field:
     goal: Tuple[float, float]
     root_off: float  # m between the goal and the cell the field is rooted at (the goal itself not standable: > 0)
     ms: float = 0.0
+    root_xy: Optional[Tuple[float, float]] = None  # the root cell's centre
+
+    def aim(self) -> Tuple[float, float]:
+        """Where the base ends: the goal, or the root when the goal isn't standable (sim2-ownnav2: the regulator drove
+        at an unreachable goal from root_off + NEAR_R away and crawled through a 0.70 m door the field had refused)."""
+        return self.root_xy if self.root_xy is not None and self.root_off > GOAL_TOL else self.goal
 
     def at(self, xy: np.ndarray, arr: np.ndarray, outside: float) -> np.ndarray:
         """arr at world points xy (..., 2) by cell; `outside` off the window."""
@@ -157,7 +177,8 @@ def plan(grid: Grid, start: Tuple[float, float], goal: Tuple[float, float]) -> O
         if 0 <= i < stand.shape[0] and 0 <= j < stand.shape[1] and cl[i, j] > FOOTPRINT[2] * 0.5:
             stand[i, j] = True
     stand[sx, sy] = True
-    lab, _ = ndimage.label(stand, structure=np.ones((3, 3)))
+    lab, _ = ndimage.label(stand)  # (4-connected: grid_dijkstra cuts no corner, an 8-connected label put cells it can't
+    #   reach in the start's set -- sim2-ownnav2: "no way to the place" with the way open)
     mine = lab == lab[sx, sy]
     gi, gj = np.nonzero(mine)
     gx = int(np.clip(g[0], 0, stand.shape[0] - 1))
@@ -169,7 +190,7 @@ def plan(grid: Grid, start: Tuple[float, float], goal: Tuple[float, float]) -> O
     rx, ry = grid.x0 + (root[0] + 0.5) * res, grid.y0 + (root[1] + 0.5) * res
     off = math.dist((rx, ry), goal)
     D = D + off  # (the rest of the way, straight: a goal inside furniture ranks by how near its root gets)
-    return Field(grid, cl, ch, D, (float(goal[0]), float(goal[1])), off, (time.perf_counter() - t0) * 1e3)
+    return Field(grid, cl, ch, D, (float(goal[0]), float(goal[1])), off, (time.perf_counter() - t0) * 1e3, (rx, ry))
 
 
 def _footprint_world(xs: np.ndarray, ys: np.ndarray, th: np.ndarray, pts: np.ndarray) -> np.ndarray:
@@ -194,6 +215,7 @@ class Controller:
     nominal: Optional[np.ndarray] = None  # (H, 2): last plan's controls, shifted
     last: Optional[Rollouts] = None
     idle_s: float = 0.0  # s it has chosen to stand still away from the goal (ESCAPE_S: escape mode)
+    refused: Optional[Tuple[float, float]] = None  # the step's best command the veto refused (None: none)
 
     def _rollout(self, f: Field, pose, v0: float, w0: float, U: np.ndarray, goal_yaw: Optional[float],
                  v_max: float) -> Rollouts:
@@ -210,14 +232,15 @@ class Controller:
         ch = f.at(aw, f.clear_high, 0.0).min(-1) if np.isfinite(f.clear_high).any() else np.full_like(cl, np.inf)
         clear = np.minimum(cl, ch) - f.grid.res * 0.5  # (the nearest obstacle cell's centre is up to half a cell nearer)
         here = self.clear_here(f, pose)
-        hit = (clear < min(MARGIN, here - 0.01)).any(1)  # (starting closer than MARGIN: no nearer still, way out ok)
+        hit = (clear < min(MARGIN, here - CREEP)).any(1)  # (starting closer than MARGIN: no nearer still, way out ok)
         D_end = f.at(np.stack([xs[:, -1], ys[:, -1]], -1), f.D, np.inf)
         cost = np.where(np.isfinite(D_end), D_end, 1e3)
         way = _field_dir(f, xs[:, -1], ys[:, -1])
         ok = np.isfinite(way)
         herr = np.where(ok, np.abs((th[:, -1] - np.where(ok, way, 0.0) + math.pi) % (2 * math.pi) - math.pi), 0.0)
         esc = self.idle_s >= ESCAPE_S  # (stood still too long: the 1.5 s horizon sees no gain in backing out)
-        cost = cost + W_HEAD * (3.0 if esc else 1.0) * herr
+        square = 1.0 + SQUARE_K * np.clip((SQUARE_R - clear.min(1)) / SQUARE_R, 0.0, 1.0)
+        cost = cost + W_HEAD * (3.0 if esc else 1.0) * square * herr
         cost = cost + W_CLEAR * DT * (np.clip(SOFT_CLEAR - clear, 0, None) ** 2).sum(1)
         ahead = np.minimum.accumulate(clear[:, ::-1], 1)[:, ::-1]  # the least clearance from each step on
         over = np.clip(np.abs(v) - speed_cap(ahead, v_max), 0, None)
@@ -274,9 +297,47 @@ class Controller:
             U[:, k, 1] = pw = np.clip(U[:, k, 1], pw - ALPHA * DT, pw + ALPHA * DT)
         return U
 
-    def _regulate(self, f: Field, pose, v_now: float, w_now: float, v_max: float) -> Optional[Tuple[float, float]]:
-        """Near the goal: turn toward it, then drive at it slowing as it nears; None if its rollout touches."""
-        dx, dy = f.goal[0] - pose[0], f.goal[1] - pose[1]
+    def _polar(self, f: Field, pose, v_now: float, w_now: float, v_max: float, goal_yaw: float
+               ) -> Optional[Tuple[float, float]]:
+        """sim2-ownnav2, near a goal with a heading: the polar pose law (Astolfi 1999; K_RHO, K_ALPHA, K_BETA) closed
+        loop over the horizon -- it curves in to arrive facing the goal's heading, instead of driving at the point and
+        turning on the spot there (a 90 deg turn at a lead-in beside a wall: the turn's corners had no room, or the
+        floor they swept nobody had seen). None if its rollout touches."""
+        lat = int(round(LATENCY_S / DT))
+        aim = f.aim()
+        x, y, th, v, w = pose[0], pose[1], pose[2], v_now, w_now
+        U = np.zeros((1, H, 2))
+        for _ in range(lat):
+            th += w * DT
+            x, y = x + v * math.cos(th) * DT, y + v * math.sin(th) * DT
+        for h in range(H):
+            dx, dy = aim[0] - x, aim[1] - y
+            rho = math.hypot(dx, dy)
+            if rho < GOAL_TOL * 0.5:
+                break
+            a = (math.atan2(dy, dx) - th + math.pi) % (2 * math.pi) - math.pi
+            b = (goal_yaw - th - a + math.pi) % (2 * math.pi) - math.pi
+            vt = 0.0 if abs(a) > POLAR_TURN_FIRST else min(v_max, K_RHO * rho + 0.03) * math.cos(a)
+            wt = 1.5 * a if vt == 0.0 else K_ALPHA * a + K_BETA * b
+            v = float(np.clip(vt, v - ACCEL * DT, v + ACCEL * DT))
+            w = float(np.clip(np.clip(wt, -W_MAX * 0.6, W_MAX * 0.6), w - ALPHA * DT, w + ALPHA * DT))
+            U[0, h] = v, w
+            th += w * DT
+            x, y = x + v * math.cos(th) * DT, y + v * math.sin(th) * DT
+        cap = float(speed_cap(np.array([self.clear_here(f, pose)]), v_max)[0]) + 0.02
+        U[0, :, 0] = np.minimum(U[0, :, 0], cap)
+        U = self._limit(U, v_now, w_now, v_max)
+        r = self._rollout(f, pose, v_now, w_now, U, None, v_max)
+        return (float(U[0, 0, 0]), float(U[0, 0, 1])) if np.isfinite(r.cost[0]) else None
+
+    def _regulate(self, f: Field, pose, v_now: float, w_now: float, v_max: float,
+                  goal_yaw: Optional[float] = None) -> Optional[Tuple[float, float]]:
+        """Near the goal: turn toward it, then drive at it slowing as it nears; None if its rollout touches. With a
+        heading to arrive at: the polar law first (_polar), this if its rollout touches."""
+        if goal_yaw is not None and (got := self._polar(f, pose, v_now, w_now, v_max, goal_yaw)) is not None:
+            return got
+        aim = f.aim()
+        dx, dy = aim[0] - pose[0], aim[1] - pose[1]
         e = (math.atan2(dy, dx) - pose[2] + math.pi) % (2 * math.pi) - math.pi
         dg = math.hypot(dx, dy)
         w = float(np.clip(1.5 * e, -W_MAX * 0.6, W_MAX * 0.6))
@@ -311,20 +372,47 @@ class Controller:
                 x, y = x + v * math.cos(th) * DT, y + v * math.sin(th) * DT
         return out
 
+    def _at_goal(self, f: Field, pose, w_now: float, v_max: float, goal_yaw: Optional[float], ok_cmd
+                 ) -> Tuple[float, float, str]:
+        """There: done, or the turn on the spot to the goal's heading (rollout-checked, veto-checked)."""
+        if goal_yaw is None:
+            return 0.0, 0.0, "at goal"
+        e = (goal_yaw - pose[2] + math.pi) % (2 * math.pi) - math.pi
+        if abs(e) <= YAW_TOL:
+            return 0.0, 0.0, "at goal"
+        w = float(np.clip(1.2 * e, -W_MAX * 0.6, W_MAX * 0.6))
+        r = self._rollout(f, pose, 0.0, w_now, np.tile([[0.0, w]], (1, H, 1)), None, v_max)
+        if not np.isfinite(r.cost[0]):
+            return 0.0, 0.0, "stuck"
+        return (0.0, w, "turning to the goal's heading") if ok_cmd(0.0, w) else (0.0, 0.0, TURN_REFUSED)
+
+    @staticmethod
+    def _allowed(Uk: np.ndarray, ok_cmd) -> Optional[np.ndarray]:
+        """The first candidate (best first) whose first command the veto lets through, or None."""
+        for u in Uk:
+            if ok_cmd(float(u[0, 0]), float(u[0, 1])):
+                return u
+        return None
+
     def step(self, f: Field, pose, v_now: float, w_now: float, v_max: float,
-             goal_yaw: Optional[float] = None) -> Tuple[float, float, str]:
-        dg = math.dist(pose[:2], f.goal)
-        if dg <= GOAL_TOL + f.root_off:
+             goal_yaw: Optional[float] = None, veto=None) -> Tuple[float, float, str]:
+        """(v, w, what). `veto(v, w) -> bool` (sim2-ownnav2): False for a first command the driver would refuse (the
+        seen-floor turn rule: a turn over floor nobody saw); the next best allowed candidate is taken instead."""
+        self.refused = None
+        allow = veto or (lambda v, w: True)
+
+        def ok_cmd(v: float, w: float) -> bool:
+            if allow(v, w):
+                return True
+            if self.refused is None:  # (the best command refused: the driver's gaze is asked to look there)
+                self.refused = (v, w)
+            return False
+        dg = math.dist(pose[:2], f.aim())
+        if dg <= GOAL_TOL:
             self.nominal = None
-            if goal_yaw is None:
-                return 0.0, 0.0, "at goal"
-            e = (goal_yaw - pose[2] + math.pi) % (2 * math.pi) - math.pi
-            if abs(e) <= YAW_TOL:
-                return 0.0, 0.0, "at goal"
-            w = float(np.clip(1.2 * e, -W_MAX * 0.6, W_MAX * 0.6))
-            r = self._rollout(f, pose, 0.0, w_now, np.tile([[0.0, w]], (1, H, 1)), None, v_max)
-            return (0.0, w, "turning to the goal's heading") if np.isfinite(r.cost[0]) else (0.0, 0.0, "stuck")
-        if dg <= NEAR_R + f.root_off and (reg := self._regulate(f, pose, v_now, w_now, v_max)) is not None:
+            return self._at_goal(f, pose, w_now, v_max, goal_yaw, ok_cmd)
+        if dg <= NEAR_R and (reg := self._regulate(f, pose, v_now, w_now, v_max, goal_yaw)) is not None \
+                and ok_cmd(*reg):
             self.nominal = None
             return reg[0], reg[1], "closing in"
         U = np.concatenate([self._samples(v_now, w_now, v_max),
@@ -343,6 +431,12 @@ class Controller:
         chk = self._rollout(f, pose, v_now, w_now, Um[None], goal_yaw, v_max)
         if not np.isfinite(chk.cost[0]):
             Um = U[ok][int(np.argmin(c))]
+        if not ok_cmd(float(Um[0, 0]), float(Um[0, 1])):
+            Um = self._allowed(U[ok][np.argsort(c)][:VETO_TRIES], ok_cmd)
+            if Um is None:
+                self.nominal = None
+                self.idle_s += DT
+                return 0.0, 0.0, TURN_REFUSED
         self.nominal = Um
         idle = abs(Um[0, 0]) < 0.02 and abs(Um[0, 1]) < 0.05
         self.idle_s = self.idle_s + DT if idle else 0.0

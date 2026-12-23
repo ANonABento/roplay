@@ -117,3 +117,35 @@ def test_plan_is_fast_enough():
     f = P.plan(g, (0.0, 0.0), (5.0, 0.0))
     assert f is not None and np.isfinite(f.D[g.cell(np.array([0.0, 0.0]))[0], g.cell(np.array([0.0, 0.0]))[1]])
     assert f.ms < 500
+
+
+def test_arrives_facing_the_goal_heading_from_the_side():
+    """sim2-ownnav2: the polar law curves in -- the base comes in beside the goal and ends facing its heading, without
+    a 90 deg turn on the spot at the goal (a lead-in beside a wall had no room for it)."""
+    lo, hi = empty()
+    g = P.Grid(lo, hi, -1.0, -3.0, RES)
+    trace, why, f = drive(g, (0.0, 0.0, 0.0), (1.2, 0.5), goal_yaw=math.pi / 2, steps=500)
+    end = trace[-1]
+    assert why == "at goal"
+    assert math.dist(end[:2], (1.2, 0.5)) <= P.GOAL_TOL + 0.02
+    assert abs((end[2] - math.pi / 2 + math.pi) % (2 * math.pi) - math.pi) <= P.YAW_TOL + 0.02
+
+
+def test_a_vetoed_turn_takes_the_next_allowed_command():
+    """sim2-ownnav2: the driver's seen-floor rule refuses turns faster than 0.1 rad/s here: the step picks a command
+    it allows (or stands, 'turn refused') and remembers the refused one for the gaze."""
+    lo, hi = empty()
+    g = P.Grid(lo, hi, -1.0, -3.0, RES)
+    f = P.plan(g, (0.0, 0.0), (0.0, 2.0))
+    c = P.Controller(rng=np.random.default_rng(0))
+    v, w, why = c.step(f, (0.0, 0.0, 0.0), 0.0, 0.0, 0.3, None, veto=lambda v, w: abs(w) <= 0.1)
+    assert abs(w) <= 0.1
+    assert c.refused is not None and abs(c.refused[1]) > 0.1
+
+
+def test_speed_cap_crawls_with_any_room_past_the_margin():
+    """sim2-ownnav2: with clearance just past MARGIN the cap is CRAWL_V, not ~0 (the cell-conservative clearance left
+    the base standing in a 0.86 m gap)."""
+    assert P.speed_cap(np.array([P.MARGIN + 0.005]), 0.3)[0] == P.CRAWL_V
+    assert P.speed_cap(np.array([P.MARGIN - 0.005]), 0.3)[0] == 0.0
+    assert P.speed_cap(np.array([P.MARGIN + 0.03]), 0.3)[0] >= P.STOP_V

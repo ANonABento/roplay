@@ -60,6 +60,8 @@ class ReplanMixin:
         sm, stall, wzf = smooth.enabled(), smooth.StallWatch(), smooth.WzFilter()
         sq = smooth.Squeeze((smooth.tight_on() or self.tight_now) and sm and not vendor_pad.plain_on())  # nav-doorway
         #   (ROPLAY_NAV_TIGHT=1) / goto2; nav-goto3: none in the plain mode (no vendor envelope to squeeze past)
+        own = bool(getattr(step, "own_checks", False))  # sim2-ownnav2: our planner's leg checks its own swept arc
+        #   (own_watch): no hold gap, no turn guard here (both straight / whole-circle checks the arc disagreed with)
         if not handover:
             self.ticks.clear()
         try:
@@ -138,7 +140,7 @@ class ReplanMixin:
                 if env_on and vx > 0 and not sq.plain and not sq.want_plain and env_pts is not None:
                     env_gap = goto2.envelope_gap(env_pts)  # (nav-goto2: the smart mode's envelope, VENDOR_SIDE a side)
                 if sm and vx > 0 and not stop:  # nav-smooth: never into the vendor's hold; a stall holds too
-                    if sq.held(self.guard.bare_gap()):
+                    if not own and sq.held(self.guard.bare_gap()):
                         stop, why_held = True, "hold gap"
                     elif env_gap <= goto2.ENV_HOLD:
                         stop, why_held = True, "envelope"
@@ -161,7 +163,7 @@ class ReplanMixin:
                     rear_stop = rh.stop
                     if rear_stop:
                         vx = 0.0
-                if getattr(cmd, "mode", "") != "direct" and tb_now and (
+                if getattr(cmd, "mode", "") != "direct" and tb_now and not own and (
                         abs(w) > ARC_GUARD_W or (abs(vx) < 1e-3 and abs(getattr(cmd, "turn", 0.0)) > TURN_GUARD_MIN)):
                     w = 0.0
                 # nav-follow2: the follow's swept turn, every mode ("direct" had no turn guard); go_around keeps the

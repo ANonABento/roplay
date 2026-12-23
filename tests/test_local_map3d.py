@@ -47,12 +47,15 @@ def at(m, xy, band):
 
 
 def test_one_frame_is_not_an_obstacle_two_are():
+    """HIT_MIN frames make an obstacle, one fewer doesn't (sim2-ownnav2: 3; the realistic LiDAR's mixed edge points
+    left count-2 specks all over open floor)."""
     m = L.LocalMap3D()
     speck = np.array([[1.5, 0.3, 0.30]])
-    m.add(0.0, (0, 0, 0), speck, LIDAR_O)
-    assert not m.occupied(0.0).any()
-    m.add(0.1, (0, 0, 0), speck, LIDAR_O)
-    assert m.occupied(0.1).sum() == 1
+    for k in range(L.HIT_MIN - 1):
+        m.add(0.1 * k, (0, 0, 0), speck, LIDAR_O)
+        assert not m.occupied(0.1 * k).any()
+    m.add(0.5, (0, 0, 0), speck, LIDAR_O)
+    assert m.occupied(0.5).sum() == 1
 
 
 def test_table_top_is_in_the_arm_band_not_the_base_band():
@@ -89,8 +92,8 @@ def test_a_person_who_walks_off_is_cleared_by_rays_through_them():
 def test_out_of_view_decays():
     m = L.LocalMap3D(decay_s=5.0)
     b = box_pts(1.0, 1.0, 0.1, 0.1, 0.0, 0.3)
-    m.add(0.0, (0, 0, 0), b, LIDAR_O)
-    m.add(0.1, (0, 0, 0), b, LIDAR_O)
+    for k in range(L.HIT_MIN):
+        m.add(0.1 * k, (0, 0, 0), b, LIDAR_O)
     assert m.occupied(4.0, L.BASE_BAND).any()
     assert not m.occupied(5.2, L.BASE_BAND).any()
 
@@ -111,7 +114,7 @@ def test_depth_floor_noise_makes_no_phantoms():
 def test_low_box_seen_by_depth_is_an_obstacle():
     m = L.LocalMap3D()
     pts = np.vstack([floor_pts(0.4, 2.5, -1, 1, 0.04), box_pts(1.2, 0.0, 0.1, 0.1, 0.0, 0.10, 0.02)])
-    for k in range(2):
+    for k in range(L.HIT_MIN):
         m.add(0.1 * k, (0, 0, 0), pts, CAM_O, kind="depth")
     assert at(m, (1.2, 0.0), L.BASE_BAND) or m.occupied(0.1, L.BASE_BAND)[tuple(m.cell(np.array([1.2, 0.0])))]
 
@@ -119,8 +122,8 @@ def test_low_box_seen_by_depth_is_an_obstacle():
 def test_seen_free_floor_and_not_under_a_box():
     m = L.LocalMap3D()
     pts = np.vstack([floor_pts(0.5, 2.5, -1, 1), box_pts(1.5, 0.5, 0.1, 0.1, 0.0, 0.25)])
-    m.add(0.0, (0, 0, 0), pts, LIDAR_O)
-    m.add(0.1, (0, 0, 0), pts, LIDAR_O)
+    for k in range(L.HIT_MIN):
+        m.add(0.1 * k, (0, 0, 0), pts, LIDAR_O)
     sf = m.seen_free(0.2)
     c = m.cell(np.array([1.0, -0.5]))
     assert sf[c[0], c[1]]
@@ -134,8 +137,8 @@ def test_seen_free_floor_and_not_under_a_box():
 def test_recentre_keeps_things_where_they_are():
     m = L.LocalMap3D()
     b = box_pts(2.0, 1.0, 0.1, 0.1, 0.0, 0.4)
-    m.add(0.0, (0, 0, 0), b, LIDAR_O)
-    m.add(0.1, (0, 0, 0), b, LIDAR_O)
+    for k in range(L.HIT_MIN):
+        m.add(0.1 * k, (0, 0, 0), b, LIDAR_O)
     before = m.points(0.2, L.BASE_BAND)
     m.recentre((2.0, 0.0))
     after = m.points(0.2, L.BASE_BAND)
@@ -146,8 +149,8 @@ def test_pose_moves_points_into_the_map_frame():
     m = L.LocalMap3D()
     b = box_pts(1.0, 0.0, 0.05, 0.05, 0.0, 0.4)
     pose = (1.0, 2.0, math.pi / 2)  # facing +y: 1 m ahead is (1, 3)
-    m.add(0.0, pose, b, LIDAR_O)
-    m.add(0.1, pose, b, LIDAR_O)
+    for k in range(L.HIT_MIN):
+        m.add(0.1 * k, pose, b, LIDAR_O)
     c = m.points(0.2, L.BASE_BAND).mean(0)
     assert math.dist(c, (1.0, 3.0)) < 0.08
 
@@ -155,16 +158,16 @@ def test_pose_moves_points_into_the_map_frame():
 def test_robot_own_box_is_dropped():
     m = L.LocalMap3D()
     arms = box_pts(0.2, 0.0, 0.15, 0.3, 0.9, 1.2)  # the carried arms, inside SELF_BOX
-    m.add(0.0, (0, 0, 0), arms, CAM_O, kind="depth")
-    m.add(0.1, (0, 0, 0), arms, CAM_O, kind="depth")
+    for k in range(L.HIT_MIN):
+        m.add(0.1 * k, (0, 0, 0), arms, CAM_O, kind="depth")
     assert not m.occupied(0.2).any()
 
 
 def test_mask_on_its_own_grid_is_the_same():
     m = L.LocalMap3D()
     pts = table()
-    m.add(0.0, (0, 0, 0), pts, LIDAR_O)
-    m.add(0.1, (0, 0, 0), pts, LIDAR_O)
+    for k in range(L.HIT_MIN):
+        m.add(0.1 * k, (0, 0, 0), pts, LIDAR_O)
     a = m.occupied(0.2, L.ARM_BAND)
     b = m.mask_on(0.2, L.ARM_BAND, m.x0, m.y0, m.shape, m.res)
     assert (a == b).all()
@@ -219,7 +222,7 @@ def test_standing_there_clears_the_base_band_not_the_top():
     m = L.LocalMap3D()
     stale = box_pts(2.1, 0.0, 0.05, 0.05, 0.0, 0.3)  # e.g. feet seen from 2 m back, then the base drove there
     shelf = box_pts(2.1, 0.0, 0.05, 0.05, 1.3, 1.4)  # something high over the same spot stays
-    for k in range(2):
+    for k in range(L.HIT_MIN):
         m.add(0.1 * k, (-2.0, 0.0, 0.0), np.vstack([stale, shelf]), LIDAR_O)
     assert m.occupied(0.2, L.BASE_BAND).any()
     m.mark_driven(0.3, (0.0, 0.0, 0.0))
