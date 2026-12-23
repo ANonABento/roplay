@@ -1,8 +1,8 @@
 {
  "name": "test_v1",
- "frozen": "2026-12-22 16:12",
+ "frozen": "2026-12-22 16:58",
  "generator": {
-  "hash": "0ce4f5af5d33",
+  "hash": "73eec2af2af0",
   "files": [
    "simbench_rooms.py",
    "house_twin.py",
@@ -1714,110 +1714,110 @@
   },
   {
    "task": "follow_to_table",
-   "source": "proc",
+   "source": "pproom",
    "seed": 20000,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "proc",
+   "source": "pproom",
    "seed": 20001,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20056,
+   "source": "pproom",
+   "seed": 20002,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20057,
+   "source": "pproom",
+   "seed": 20003,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "office",
+   "source": "pproom",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "pproom",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "pproom",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "pproom",
+   "seed": 20007,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "pproom",
+   "seed": 20008,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "pproom_wide",
    "seed": 20000,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "office",
+   "source": "pproom_wide",
    "seed": 20001,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "cafe",
-   "seed": 20000,
+   "source": "pproom_wide",
+   "seed": 20002,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "cafe",
-   "seed": 20001,
+   "source": "pproom_wide",
+   "seed": 20003,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "corridor",
-   "seed": 20000,
+   "source": "pproom_wide",
+   "seed": 20004,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "corridor",
-   "seed": 20001,
+   "source": "pproom_wide",
+   "seed": 20005,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "lobby",
-   "seed": 20000,
+   "source": "pproom_wide",
+   "seed": 20006,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "lobby",
-   "seed": 20001,
+   "source": "pproom_wide",
+   "seed": 20007,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "warehouse",
-   "seed": 20000,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "warehouse",
-   "seed": 20001,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "proc2",
-   "seed": 20000,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "proc2",
-   "seed": 20001,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "procthor2",
-   "seed": 20056,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "procthor2",
-   "seed": 20057,
+   "source": "pproom_wide",
+   "seed": 20008,
    "set": "test"
   },
   {
@@ -1938,19 +1938,19 @@
   },
   {
    "task": "follow_to_table",
-   "source": "proc",
+   "source": "pproom",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "pproom_wide",
    "seed": 20050,
    "set": "test"
   },
   {
    "task": "goto",
    "source": "proc",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
    "seed": 20100,
    "set": "test"
   },
@@ -2009,5 +2009,5 @@
    "set": "real"
   }
  ],
- "dropped": 33
+ "dropped": 32
 }
