@@ -108,11 +108,9 @@ class Walker:
             self.t = t
             return
         dt, self.t = t - self.t, t
-        if t < self.start_t or self.k >= len(self.spec.walk):
+        if t < self.start_t or self.k >= len(self.spec.walk) or self._held(t, robot):
             return
         rx, ry = robot[:2]
-        if self._held(t, robot):
-            return
         if self.mode == "lead" and math.dist(self.xy, (rx, ry)) > self.LEAD_WAIT:
             return
         if self.WALK2 and self.mode == "lead":

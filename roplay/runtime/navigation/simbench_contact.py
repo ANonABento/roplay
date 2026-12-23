@@ -96,7 +96,7 @@ class BodyContacts:
     def sample(self, pose, solids: Sequence[Solid], t: float = 0.0) -> BodyHit:
         hit = self.shell.check(pose, solids)
         self.min_clear = min(self.min_clear, hit.clear)
-        touching = hit.clear <= 0.0
+        touching = hit.clear <= 1e-6  # (a voxel centre exactly CONTACT_TOL off a face: touching)
         if touching and self._in is None:
             self.events += 1
             self.parts.append(f"{hit.part}~{hit.what} t={t:.1f} at {pose[0]:.2f},{pose[1]:.2f}")

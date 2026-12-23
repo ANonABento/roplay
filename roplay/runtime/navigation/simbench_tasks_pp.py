@@ -50,6 +50,8 @@ PERSON_SIGMA = 0.10  # m: the robot's idea of where the person stands (the track
 STAGE2_BEHIND = 1.2  # m: where stage 2 starts when the follow failed (behind the person along their last leg)
 POS_TOL, YAW_TOL = 0.10, math.radians(5.0)  # the grade
 LOOK_YAWS = (0.0, 0.6, -0.6, 1.2, -1.2)  # rad: the head looks for the table ahead, then to the sides
+LOOK_PITCHES = (0.45, 0.20)  # rad (+ down): the eyes' look pitch (eyes/twin.LOOK_HEAD_PITCH), then a farther look
+AGREE_M, AGREE_DEG, AGREE_N = 0.25, 10.0, 2  # looks that agree on the table (centre, long axis), and how many it takes
 TABLE_NAME = "ping pong table"
 TOP_NAME = "pp_top"
 WALL_T = 0.10
@@ -76,7 +78,7 @@ WIDE_W = (1.40, 1.80)  # m, an opening (double door / open plan): the variant th
 
 def pp_room(seed: int, door: Tuple[float, float] = DOOR_W, source: str = "pproom"):
     """The ping pong room scenario (module doc). Deterministic by seed."""
-    from roplay.runtime.navigation.simbench_rooms import (WALKER, Door, PersonSpec, Scenario, _wall, _wall_with_doors,
+    from roplay.runtime.navigation.simbench_rooms import (WALKER, Door, PersonSpec, Scenario, _wall_with_doors,
                                                           person_solids)
 
     rng = np.random.default_rng([seed, 2742])
@@ -87,14 +89,7 @@ def pp_room(seed: int, door: Tuple[float, float] = DOOR_W, source: str = "pproom
     B = (Wa + WALL_T, Wa + WALL_T + Wb, 0.0, Hb)
     S: List[Solid] = []
     x_end = B[1]
-    _wall(S, "wall_s", -WALL_T / 2, -WALL_T / 2, x_end + WALL_T / 2, -WALL_T / 2)
-    _wall(S, "wall_na", -WALL_T / 2, Ha + WALL_T / 2, Wa + WALL_T, Ha + WALL_T / 2)
-    _wall(S, "wall_nb", Wa, Hb + WALL_T / 2, x_end + WALL_T / 2, Hb + WALL_T / 2)
-    if abs(Ha - Hb) > 1e-6:  # (the step between the two rooms' north walls)
-        xm = Wa + WALL_T / 2
-        _wall(S, "wall_step", xm, min(Ha, Hb), xm, H)
-    _wall(S, "wall_w", -WALL_T / 2, 0.0, -WALL_T / 2, Ha)
-    _wall(S, "wall_e", x_end + WALL_T / 2, 0.0, x_end + WALL_T / 2, Hb)
+    _outer_walls(S, Wa, Ha, Hb, x_end, H)
     dw = float(rng.uniform(*door))
     top = min(Ha, Hb)
     dc = float(rng.uniform(dw / 2 + 0.6, top - dw / 2 - 0.6))
@@ -106,8 +101,41 @@ def pp_room(seed: int, door: Tuple[float, float] = DOOR_W, source: str = "pproom
     ty = (B[2] + B[3]) / 2 + float(rng.uniform(-0.3, 0.3))
     tyaw = math.radians(float(rng.uniform(-8, 8)))
     _pp_table(S, tx, ty, tyaw, "pp", rng)
-    notes = []
-    if Hb >= 5.6 and rng.random() < 0.5:  # a second table beside it
+    notes = _furnish(S, rng, B, tx, ty, tyaw)
+    # home in A, facing the door roughly
+    hx = float(rng.uniform(0.9, max(1.0, Wa - 2.2)))
+    hy = float(np.clip(dc + rng.uniform(-1.2, 1.2), 0.9, Ha - 0.9))
+    hth = math.atan2(dc - hy, xm - hx) + math.radians(float(rng.uniform(-25, 25)))
+    home = (hx, hy, hth)
+    people = []
+    if rng.random() < 0.5:  # someone watching, by B's far wall
+        px, py = B[1] - 0.6, float(rng.uniform(B[2] + 0.8, B[3] - 0.8))
+        if _clear_of(S, px, py, 0.6):
+            S.extend(person_solids("person0", px, py))
+            people.append(PersonSpec("person0", px, py))
+    S.extend(person_solids(WALKER, x_end + 1.0, H + 1.0))  # (the tasks' walker, parked outside)
+    lms = [Landmark(TABLE_NAME, tx, ty, tyaw, PP_L, PP_W)]
+    house = House([A, B], S, lms, home, {TABLE_NAME: (tx, ty, PP_L / 2, PP_W / 2, PP_TOP)})
+    return Scenario(source, seed, house, {}, doors, people, [], [], [A, B], None, notes)
+
+
+def _outer_walls(S: List[Solid], Wa: float, Ha: float, Hb: float, x_end: float, H: float) -> None:
+    from roplay.runtime.navigation.simbench_rooms import _wall
+
+    _wall(S, "wall_s", -WALL_T / 2, -WALL_T / 2, x_end + WALL_T / 2, -WALL_T / 2)
+    _wall(S, "wall_na", -WALL_T / 2, Ha + WALL_T / 2, Wa + WALL_T, Ha + WALL_T / 2)
+    _wall(S, "wall_nb", Wa, Hb + WALL_T / 2, x_end + WALL_T / 2, Hb + WALL_T / 2)
+    if abs(Ha - Hb) > 1e-6:  # (the step between the two rooms' north walls)
+        xm = Wa + WALL_T / 2
+        _wall(S, "wall_step", xm, min(Ha, Hb), xm, H)
+    _wall(S, "wall_w", -WALL_T / 2, 0.0, -WALL_T / 2, Ha)
+    _wall(S, "wall_e", x_end + WALL_T / 2, 0.0, x_end + WALL_T / 2, Hb)
+
+
+def _furnish(S: List[Solid], rng, B, tx: float, ty: float, tyaw: float) -> List[str]:
+    """Maybe a second table beside the first, chairs on legs along B's walls, a divider across a far corner."""
+    notes: List[str] = []
+    if B[3] - B[2] >= 5.6 and rng.random() < 0.5:  # a second table beside it
         side = 1.0 if ty < (B[2] + B[3]) / 2 else -1.0
         oy = ty + side * (PP_W + float(rng.uniform(1.0, 1.4)))
         if B[2] + PP_W / 2 + 0.6 < oy < B[3] - PP_W / 2 - 0.6:
@@ -130,21 +158,7 @@ def pp_room(seed: int, door: Tuple[float, float] = DOOR_W, source: str = "pproom
         if _clear_of(S, bx, by, 0.9):
             S.append(Solid("barrier", bx, by, 0.6, 0.02, 0.0, 0.70, math.radians(45), rgba=(0.2, 0.3, 0.6, 1.0)))
             notes.append("barrier")
-    # home in A, facing the door roughly
-    hx = float(rng.uniform(0.9, max(1.0, Wa - 2.2)))
-    hy = float(np.clip(dc + rng.uniform(-1.2, 1.2), 0.9, Ha - 0.9))
-    hth = math.atan2(dc - hy, xm - hx) + math.radians(float(rng.uniform(-25, 25)))
-    home = (hx, hy, hth)
-    people = []
-    if rng.random() < 0.5:  # someone watching, by B's far wall
-        px, py = B[1] - 0.6, float(rng.uniform(B[2] + 0.8, B[3] - 0.8))
-        if _clear_of(S, px, py, 0.6):
-            S.extend(person_solids("person0", px, py))
-            people.append(PersonSpec("person0", px, py))
-    S.extend(person_solids(WALKER, x_end + 1.0, H + 1.0))  # (the tasks' walker, parked outside)
-    lms = [Landmark(TABLE_NAME, tx, ty, tyaw, PP_L, PP_W)]
-    house = House([A, B], S, lms, home, {TABLE_NAME: (tx, ty, PP_L / 2, PP_W / 2, PP_TOP)})
-    return Scenario(source, seed, house, {}, doors, people, [], [], [A, B], None, notes)
+    return notes
 
 
 def _clear_of(S, x, y, r) -> bool:
@@ -206,15 +220,28 @@ def _route(sc, rng) -> Optional[Tuple[List[Tuple[float, float]], Tuple[float, fl
 
 
 def t_follow_to_table(rig, rng, log) -> List[Dict]:
-    """The task (module doc)."""
-    from roplay.runtime.navigation.simbench_rooms import WALKER, PersonSpec
-    from roplay.runtime.navigation.simbench_world import Walker, fp_clear
-
-    sc, d, w = rig.sc, rig.d, rig.w
-    got = _route(sc, rng)
+    """The task (module doc): stage 1 the follow, stage 2 the table, its end and the drive (graded even when the
+    follow failed: from where the person would have led it)."""
+    got = _route(rig.sc, rng)
     if got is None:
         return [{"task": "follow_to_table", "status": "skipped", "why": "no walk to the table", "success": None}]
-    walk, start, end_xy = got
+    walk, start, _end = got
+    t0 = rig.w.clock()
+    row, wk = _stage1(rig, rng, walk, start)
+    if not row["follow_ok"]:
+        _as_if_led(rig, wk, walk)
+    row = _stage2(rig, rng, wk, row, log)
+    row["t"] = round(rig.w.clock() - t0, 1)
+    row["success"] = int(bool(row.get("stage2_ok")) and bool(row["follow_ok"]))
+    return [row]
+
+
+def _stage1(rig, rng, walk, start):
+    """The robot's own follow behind a walker leading it to the table; "stop" STOP_AFTER_S after they got there."""
+    from roplay.runtime.navigation.simbench_rooms import WALKER, PersonSpec
+    from roplay.runtime.navigation.simbench_world import Walker
+
+    sc, d, w = rig.sc, rig.d, rig.w
     hx, hy, _ = sc.house.home
     rig.put((hx, hy, math.atan2(start[1] - hy, start[0] - hx)))
     behave = str(rng.choice(["plain", "stop", "turn", "hesitate"]))
@@ -245,80 +272,97 @@ def t_follow_to_table(rig, rng, log) -> List[Dict]:
     seg_f = rig.mon.segment()
     rig.feed.walker = None
     reached = wk.k >= len(walk)
+    gap = math.dist(w.true[:2], wk.xy)
     row: Dict = {"task": "follow_to_table", "behave": behave, "notes": list(sc.notes), "follow_status": fr.status,
                  "follow_why": fr.why[:120], "walker_arrived": int(reached), "t_follow": round(w.clock() - t0, 1),
                  "follow_contacts": seg_f.contacts_robot, "follow_body_contacts": seg_f.body_contacts,
-                 "end_gap": round(math.dist(w.true[:2], wk.xy), 2),
-                 "robot_end": [round(v, 2) for v in w.true], "walker_end": [round(v, 2) for v in wk.xy],
-                 "walker_k": wk.k, "door_w": round(sc.doors[0].width, 3),
+                 "end_gap": round(gap, 2), "robot_end": [round(v, 2) for v in w.true],
+                 "walker_end": [round(v, 2) for v in wk.xy], "walker_k": wk.k, "door_w": round(sc.doors[0].width, 3),
                  "door_dist": round(math.dist(w.true[:2], (sc.doors[0].x, sc.doors[0].y)), 2),
-                 "follow_events": list(fr.events)[-6:], **_follow_share(d)}
-    follow_ok = reached and math.dist(w.true[:2], wk.xy) <= 3.5
-    row["follow_ok"] = int(follow_ok)
-    if not follow_ok:
-        # stage 2 is still graded (the table, the end, the drive): as if the follow had worked -- the person at their
-        # spot, the robot STAGE2_BEHIND m behind them along their last leg, facing them
-        wk.active = False
-        ex, ey = walk[-1]
-        px, py = walk[-2]
-        L = max(math.dist((ex, ey), (px, py)), 1e-6)
-        bx, by = ex + (px - ex) / L * STAGE2_BEHIND, ey + (py - ey) / L * STAGE2_BEHIND
-        rig.sim.move_person(WALKER, ex, ey)
-        wk.xy = (ex, ey)
-        rig.put((bx, by, math.atan2(ey - by, ex - bx)))
-        rig.mon.segment()
-    # the person stays where they stand (they play from there); the robot looks for the table
+                 "follow_events": list(fr.events)[-6:], "follow_ok": int(reached and gap <= 3.5), **_follow_share(d)}
+    return row, wk
+
+
+def _as_if_led(rig, wk, walk) -> None:
+    """Stage 2 from where the follow should have ended: the person at their spot, the robot STAGE2_BEHIND m behind
+    them along their last leg, facing them."""
+    from roplay.runtime.navigation.simbench_rooms import WALKER
+
+    wk.active = False
+    ex, ey = walk[-1]
+    px, py = walk[-2]
+    L = max(math.dist((ex, ey), (px, py)), 1e-6)
+    bx, by = ex + (px - ex) / L * STAGE2_BEHIND, ey + (py - ey) / L * STAGE2_BEHIND
+    rig.sim.move_person(WALKER, ex, ey)
+    wk.xy = (ex, ey)
+    rig.put((bx, by, math.atan2(ey - by, ex - bx)))
+    rig.mon.segment()
+
+
+def _stage2(rig, rng, wk, row: Dict, log) -> Dict:
+    """The look for the table, the end opposite the person, setup_stand on what the eyes saw, go_to; graded on the
+    truth (module doc)."""
+    sc, d, w = rig.sc, rig.d, rig.w
     t1 = w.clock()
     seen, looks = _find_table(rig)
     row.update(looks=looks, t_look=round(w.clock() - t1, 1))
     if seen is None:
-        return [dict(row, status="no table", why="the eyes saw no ping pong table", success=0, stage2_ok=0)]
+        return dict(row, status="no table", why="the eyes saw no ping pong table", stage2_ok=0)
     tx, ty, tyaw = table_truth(sc.house)
     row["table_err_m"] = round(math.dist(rig.to_map((tx, ty)), (seen.x, seen.y)), 3)
     p_true = wk.xy
     noise = rng.normal(0.0, PERSON_SIGMA, 2)
     p_map = rig.to_map((p_true[0] + noise[0], p_true[1] + noise[1]))
-    axis = seen.yaw + (math.pi / 2 if seen.length > seen.depth else 0.0)  # (the long axis: across yaw when length > depth)
+    axis = _axis(seen)
     goal = setup_stand(seen.x, seen.y, axis, p_map)
-    place = _place(seen, goal)
     want = setup_stand(tx, ty, tyaw, p_true)  # world truth
-    top = [s for s in sc.house.solids if s.name == TOP_NAME]
-    mon_top = {"min": math.inf}
-    stop = threading.Event()
-
-    def watch_top():
-        ev = threading.Event()
-        while not stop.is_set():
-            w.wait(ev, 0.05)
-            mon_top["min"] = min(mon_top["min"], fp_clear(w.true, top))
-    th = threading.Thread(target=watch_top, daemon=True)
-    th.start()
+    top_watch = _TopWatch(rig)
     rig.mon.target = TABLE_NAME
     rig.mon.segment()
     t2 = w.clock()
-    nr = d.go_to(goal, threading.Event(), place=place)
-    stop.set()
-    th.join(1.0)
+    nr = d.go_to(goal, threading.Event(), place=_place(seen, goal))
+    top_min = top_watch.close()
     seg = rig.mon.segment()
     rig.mon.target = None
     p = w.true
-    err = math.dist(p[:2], want[:2])
-    yerr = abs(wrap(p[2] - want[2]))
-    # the error along the table's axis (+: too close to the table) and across it
+    err, yerr = math.dist(p[:2], want[:2]), abs(wrap(p[2] - want[2]))
     fx, fy = math.cos(want[2]), math.sin(want[2])
-    along = (p[0] - want[0]) * fx + (p[1] - want[1]) * fy
-    stage2 = (nr.status == "done" and err <= POS_TOL and yerr <= YAW_TOL and mon_top["min"] > 0.0
-          and seg.contacts == 0 and seg.body_contacts == 0)
-    ok = stage2 and follow_ok
+    along = (p[0] - want[0]) * fx + (p[1] - want[1]) * fy  # (+: nearer the table than the spot)
+    ok = (nr.status == "done" and err <= POS_TOL and yerr <= YAW_TOL and top_min > 0.0 and seg.contacts == 0
+          and seg.body_contacts == 0)
     wk.active = False
-    row.update(status=nr.status, why=nr.why[:160], success=int(ok), stage2_ok=int(stage2), pos_err_m=round(err, 3),
-               along_err_m=round(along, 3), yaw_err_deg=round(math.degrees(yerr), 1),
-               top_clear_min=round(mon_top["min"], 3), contacts=seg.contacts, contact_with=seg.contact_with[:4],
-               body_contacts=seg.body_contacts, body_parts=seg.body_parts[:4], min_body_clear=round(seg.min_body_clear, 3),
-               min_clear=round(seg.min_clear, 3), t_drive=round(w.clock() - t2, 1), t=round(w.clock() - t0, 1),
-               events=list(nr.events)[-8:])
-    log(f"[follow_to_table] {row['status']} ok={ok} err={err:.3f} yaw={math.degrees(yerr):.1f} top={mon_top['min']:.3f}")
-    return [row]
+    row.update(status=nr.status, why=nr.why[:160], stage2_ok=int(ok), pos_err_m=round(err, 3),
+               along_err_m=round(along, 3), yaw_err_deg=round(math.degrees(yerr), 1), top_clear_min=round(top_min, 3),
+               contacts=seg.contacts, contact_with=seg.contact_with[:4], body_contacts=seg.body_contacts,
+               body_parts=seg.body_parts[:4], min_body_clear=round(seg.min_body_clear, 3),
+               min_clear=round(seg.min_clear, 3), t_drive=round(w.clock() - t2, 1), events=list(nr.events)[-8:])
+    log(f"[follow_to_table] {nr.status} ok={ok} err={err:.3f} yaw={math.degrees(yerr):.1f} top={top_min:.3f}")
+    return row
+
+
+class _TopWatch:
+    """The base footprint's least clearance to the table top's footprint while it drives (<= 0: under the top)."""
+
+    def __init__(self, rig):
+        self.w = rig.w
+        self.top = [s for s in rig.sc.house.solids if s.name == TOP_NAME]
+        self.min = math.inf
+        self.stop = threading.Event()
+        self.th = threading.Thread(target=self._run, daemon=True)
+        self.th.start()
+
+    def _run(self) -> None:
+        from roplay.runtime.navigation.simbench_world import fp_clear
+
+        ev = threading.Event()
+        while not self.stop.is_set():
+            self.w.wait(ev, 0.05)
+            self.min = min(self.min, fp_clear(self.w.true, self.top))
+
+    def close(self) -> float:
+        self.stop.set()
+        self.th.join(1.0)
+        return self.min
 
 
 def _follow_share(d) -> Dict:
@@ -334,24 +378,50 @@ def _follow_share(d) -> Dict:
 
 
 def _find_table(rig) -> Tuple[Optional[object], int]:
-    """The eyes' ping pong table (map frame) from head looks at the eyes' look pitch, ahead then to the sides."""
+    """The eyes' ping pong table (map frame) from head looks (LOOK_YAWS x LOOK_PITCHES): every look's table, then the
+    largest group that agree (centre within AGREE_M, long axis within AGREE_DEG), averaged. One partial look (a corner
+    from beside the table) gives a confident wrong table (sim2-realism 12-22: 0.6-1.6 m off): no single look is trusted."""
     from roplay.perception.eyes.scene import build_scene
-    from roplay.perception.eyes.twin import LOOK_HEAD_PITCH
     from roplay.runtime.navigation.simbench_people import RobotEyesFeed
     from roplay.runtime.navigation.table_eyes import pingpong_table
 
     eyes = RobotEyesFeed(rig)
     ev = threading.Event()
-    for k, yaw in enumerate(LOOK_YAWS):
-        rig.w.wait(ev, 1.0)  # (the head turns and settles: the maker's ~0.66 rad/s)
-        pose = rig.d.poses.pose()
-        if pose is None:
-            continue
-        f = eyes.frames(rig.w.true, yaw, LOOK_HEAD_PITCH, rgb=True)
-        seen = pingpong_table(build_scene(f), f, pose)
-        if seen is not None:
-            return seen, k + 1
-    return None, len(LOOK_YAWS)
+    got = []
+    n = 0
+    for pitch in LOOK_PITCHES:
+        for yaw in LOOK_YAWS:
+            rig.w.wait(ev, 0.8)  # (the head turns and settles: the maker's ~0.66 rad/s)
+            pose = rig.d.poses.pose()
+            if pose is None:
+                continue
+            n += 1
+            f = eyes.frames(rig.w.true, yaw, pitch, rgb=True)
+            seen = pingpong_table(build_scene(f), f, pose)
+            if seen is not None:
+                got.append(seen)
+    return _agree(got), n
+
+
+def _axis(t) -> float:
+    return (t.yaw + (math.pi / 2 if t.length > t.depth else 0.0)) % math.pi
+
+
+def _agree(tables: List) -> Optional[object]:
+    """The largest group of looks that agree, averaged (None: no look saw a table, or no two agree)."""
+    from roplay.runtime.navigation.places import TableBox
+
+    best: List = []
+    for t in tables:
+        grp = [u for u in tables if math.dist((u.x, u.y), (t.x, t.y)) <= AGREE_M
+               and abs(wrap(2 * (_axis(u) - _axis(t)))) / 2 <= math.radians(AGREE_DEG)]
+        if len(grp) > len(best):
+            best = grp
+    if len(best) < AGREE_N:
+        return None
+    a0 = _axis(best[0])
+    ax = a0 + float(np.mean([wrap(2 * (_axis(u) - a0)) / 2 for u in best]))
+    return TableBox(float(np.mean([u.x for u in best])), float(np.mean([u.y for u in best])), ax, PP_L, PP_W)
 
 
 def _place(seen, goal: Pose):
@@ -359,10 +429,10 @@ def _place(seen, goal: Pose):
     from dataclasses import asdict
 
     from roplay.runtime.navigation.arrive import box_outline, standoff_pose
-    from roplay.runtime.navigation.places import LEFT_END, RIGHT_END, Place, table_spots
+    from roplay.runtime.navigation.places import Place, table_spots
 
-    ends = table_spots(seen, SETUP_STANDOFF)
-    spot = min((LEFT_END, RIGHT_END), key=lambda e: math.dist(ends[e][:2], goal[:2]))
+    spots = table_spots(seen, SETUP_STANDOFF)  # (the face the goal is at: an end of the table, whichever name it has)
+    spot = min(spots, key=lambda e: math.dist(spots[e][:2], goal[:2]))
     return Place(f"{TABLE_NAME} {spot}", goal, "table", [], dict(asdict(seen), spot=spot),
                  standoff=standoff_pose(goal, box_outline(seen)))
 

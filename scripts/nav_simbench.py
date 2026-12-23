@@ -860,10 +860,8 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
             raise RuntimeError(job.get("why"))
         if task == "sweep":
             sc, info = sweep_scenario(job["scene"], seed, 0.05 if job["margin"] is None else job["margin"])
-        elif src in _pp().SOURCES:  # (sim2-realism: the ping pong room, simbench_tasks_pp)
-            sc = _pp().SOURCES[src](seed)
         else:
-            sc = scenario(src, seed, DATA_DIR, CACHE_DIR)
+            sc = _scenario(scenario, src, seed)
         base["scenario"] = sc.name
         rig = Rig(sc, kn, seed=seed, log=log)
         rng = _rng(seed, task + job.get("variant", ""))
@@ -879,12 +877,9 @@ def run_job(job: Dict, verbose: bool = False) -> List[Dict]:
             rows = t_giveway(rig, rng, log)
         elif task == "sweep":
             rows = t_sweep(rig, rng, log, job["scene"], info)
-        elif task in _pp().TASKS:
-            rows = _pp().TASKS[task](rig, rng, log)
         else:
-            raise ValueError(task)
-        if getattr(rig.feed, "stats", None) is not None:  # (sim2-realism: the robot-eyes feed's own numbers)
-            rows = [dict(r, eyes={k: v for k, v in rig.feed.stats.items() if k != "false_xy"}) for r in rows]
+            rows = _extra_task(task, rig, rng, log)
+        rows = _with_eyes(rig, rows)
         if verbose:
             for ln in rig.drv_log[-60:]:
                 print("   drv", ln)
@@ -912,6 +907,28 @@ def _pp():
     from roplay.runtime.navigation import simbench_tasks_pp
 
     return simbench_tasks_pp
+
+
+def _scenario(scenario, src: str, seed: int):
+    """sim2-realism: the ping pong room's sources (simbench_tasks_pp.SOURCES) beside the generator's."""
+    if src in _pp().SOURCES:
+        return _pp().SOURCES[src](seed)
+    return scenario(src, seed, DATA_DIR, CACHE_DIR)
+
+
+def _extra_task(task: str, rig, rng, log) -> List[Dict]:
+    """sim2-realism: the ping pong tasks (simbench_tasks_pp.TASKS)."""
+    if task not in _pp().TASKS:
+        raise ValueError(task)
+    return _pp().TASKS[task](rig, rng, log)
+
+
+def _with_eyes(rig, rows: List[Dict]) -> List[Dict]:
+    """sim2-realism: the robot-eyes feed's own numbers (Knobs.person_eyes "robot") on each row."""
+    st = getattr(rig.feed, "stats", None)
+    if st is None:
+        return rows
+    return [dict(r, eyes={k: v for k, v in st.items() if k != "false_xy"}) for r in rows]
 
 
 def _job_star(a):

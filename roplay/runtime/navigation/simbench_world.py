@@ -105,7 +105,6 @@ class BenchSim(HouseSim):
     """HouseSim with people that move, extra LiDAR range noise, depth noise x k, and every GL render on one thread."""
 
     def __init__(self, house: House, seed: int = 0, noise: float = 1.0, knobs: Optional["Knobs"] = None):
-        from roplay.runtime.navigation.sim_sensors import LidarModel
         from roplay.runtime.navigation.simbench_people import People
 
         kn = knobs or Knobs()
@@ -115,10 +114,7 @@ class BenchSim(HouseSim):
             self.people.bind(self)
         self.noise = noise
         self.extra_sigma = 0.02 * math.sqrt(max(0.0, noise ** 2 - 1.0))  # on top of the profile's 2 cm
-        if kn.sensors == "measured":  # (sim2-realism: the robot's measured depth noise; the LiDAR model)
-            self.depth_model, self.depth_scale = "measured", noise
-            self.lidar_model = LidarModel(scale=kn.lidar_scale, sigma_scale=noise, posture=kn.posture)
-            self.extra_sigma = 0.0
+        self._sensors(kn, noise)
         house_twin.DEPTH_SIGMA_PER_M2 = DEPTH_SIGMA0 * noise  # (process-wide: one episode per process at a time)
         self.gl = ThreadPoolExecutor(1, thread_name_prefix="bench-gl")
         self._gl_thread: Optional[threading.Thread] = None
@@ -135,6 +131,15 @@ class BenchSim(HouseSim):
         else:  # (before: the first box, the left leg, 9 cm off the torso)
             cen = {g: (ss[0].x, ss[0].y) for g, ss in self.groups.items()}
         self._offsets = {g: [(s.x - cen[g][0], s.y - cen[g][1]) for s in ss] for g, ss in self.groups.items()}
+
+    def _sensors(self, kn: "Knobs", noise: float) -> None:
+        """sim2-realism (Knobs.sensors "measured"): the robot's measured depth noise; the LiDAR model."""
+        from roplay.runtime.navigation.sim_sensors import LidarModel
+
+        if kn.sensors == "measured":
+            self.depth_model, self.depth_scale = "measured", noise
+            self.lidar_model = LidarModel(scale=kn.lidar_scale, sigma_scale=noise, posture=kn.posture)
+            self.extra_sigma = 0.0
 
     def _mark(self):
         self._gl_thread = threading.current_thread()
@@ -633,6 +638,17 @@ class BenchHead:
         return [y, 0.0, p]
 
 
+def _eyes_knobs(knobs: Knobs) -> Knobs:
+    """sim2-realism: the robot-eyes feed renders a head frame + two sweeps each 0.1 s of sim time, ~70 ms of wall on the
+    Mac: at 4x the head feed fell to ~1.5 Hz of sim time and the tracker lost everyone -- the clock runs at
+    EYES_SPEEDUP at most with it."""
+    if knobs.person_eyes == "robot" and knobs.speedup > EYES_SPEEDUP:
+        from dataclasses import replace
+
+        return replace(knobs, speedup=EYES_SPEEDUP)
+    return knobs
+
+
 def _bench_gaze_cls():
     from roplay.runtime.navigation.nav_gaze import GazeHead
 
@@ -664,12 +680,7 @@ class Rig:
         from roplay.runtime.navigation import floor_watch as fw
         from roplay.runtime.navigation.real_nav import TrackerSource
 
-        if knobs.person_eyes == "robot" and knobs.speedup > EYES_SPEEDUP:
-            # (sim2-realism: the robot-eyes feed renders a head frame + two sweeps each 0.1 s of sim time, ~70 ms of
-            # wall on the Mac: at 4x the head feed fell to ~1.5 Hz of sim time and the tracker lost everyone)
-            from dataclasses import replace
-
-            knobs = replace(knobs, speedup=EYES_SPEEDUP)
+        knobs = _eyes_knobs(knobs)
         self.sc, self.knobs, self.seed = sc, knobs, seed
         house = sc.house
         self.sim = BenchSim(house, seed=seed, noise=knobs.noise, knobs=knobs)
