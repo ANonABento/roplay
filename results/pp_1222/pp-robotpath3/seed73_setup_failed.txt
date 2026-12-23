@@ -1,0 +1,7 @@
+seed 73 (P2 base, Bsleeve, cap 1.5): rally_eval summary setup_failed after the fix:
+{"balls": 0, "setup_failed": {"73": "no middle zone (zones_for found no blade point); robot touching table_counter"}, "aborts": {}, "faults": [], "per_seed_min": null}
+probe (scratch, same setup as rally_eval's _setup_only): seed 73 zones {}; seed 71 (same args) 3 zones.
+seed 73: right arm commanded TRAVEL but measured j1 -0.842 (want -1.024), j4 +0.307 (want -0.434); torso body_joint2 0.601
+(71: 0.72), body_joint3 -0.255 (71: 0.0); SimRobot base 13 cm forward (0.131, 0.005); contacts gripper_r_inner_link4 /
+gripper_r_outer_link4 against the generated booth's table_counter. zones_for: IK misses 51-63 mm at y = 0 / +-0.3 from
+the tuck, and 0 / 40 random IK seeds give a zone (71: 37 / 40).

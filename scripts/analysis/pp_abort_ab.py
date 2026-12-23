@@ -25,7 +25,7 @@ def _jsons(args) -> list:
     for a in args:
         p = Path(a)
         out += sorted(p.rglob("*.json")) if p.is_dir() else [p]
-    return out
+    return [f for f in out if ".tmp." not in f.name]  # a run still writing
 
 
 def kind(notes: str) -> str:

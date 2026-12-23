@@ -1,0 +1,8 @@
+minjerk 2 gentle rallies identical True ball outcomes identical True 17 17
+minjerk 2 dm rallies identical True ball outcomes identical True 12 12
+minjerk 13 gentle rallies identical True ball outcomes identical True 21 21
+minjerk 13 dm rallies identical True ball outcomes identical True 13 13
+smooth 2 gentle rallies identical True ball outcomes identical True 20 20
+smooth 2 dm rallies identical True ball outcomes identical True 14 14
+smooth 13 gentle rallies identical True ball outcomes identical True 17 17
+smooth 13 dm rallies identical True ball outcomes identical True 14 14

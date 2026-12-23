@@ -366,7 +366,7 @@ def install_route_fallback(rally) -> None:
 
     def route(q_t, zone):
         legs, bad = route0(q_t, zone)
-        if legs is not None or zone not in r.zones:  # pp-robotpath3: no such zone is a refusal, no detour
+        if legs is not None or zone not in getattr(r, "zones", (zone,)):  # pp-robotpath3: no such zone: a refusal, no detour
             return legs, bad
         pos, _ = r.kin.fk(q_t)
         legs2, _ = r._route(r._q_cmd(), q_t, r.table.to_table(pos), f"the {zone} zone (ready blade point)")
