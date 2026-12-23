@@ -19,24 +19,26 @@ import numpy as np
 from scipy import ndimage
 
 from roplay.runtime.navigation.places import Pose
-from roplay.runtime.navigation.table_fit import PP_L, PP_W, VCELL, TableFit, TopEvidence
+from roplay.runtime.navigation.table_fit import OBST_MIN, PP_L, PP_W, VCELL, TableFit, TopEvidence
 
 RES = 0.05  # m
 MARGIN = 2.0  # m round the robot, the goal and the table
-R_OBST = 0.42  # m from anything standing to the base's centre (the side 0.33 + the watch's ~5 cm + noise)
-R_TOP = 0.57  # m from the top's footprint (half-diagonal 0.52 + 5 cm)
+R_OBST = 0.38  # m from anything standing to the base's centre (the side 0.33 + 5 cm; the watch holds nearer)
+R_TOP = 0.48  # m from the top's footprint (the side 0.33 + 15 cm; the soft cost keeps the middle; a turn nearer:
+#               the keep-out stops it)
 R_PERSON = 0.80  # m (their middle: ~0.25 m body + the base's side 0.33 + ~0.2 m)
 UNSEEN_COST = 4.0  # x the step cost on floor no look saw (nor anything on it) within KNOWN_R: seen floor first
 KNOWN_R = 0.30  # m
 START_FREE = 0.35  # m round the start: standable whatever (the base stands there now: a doorway, by a wall)
 GOAL_FREE = 0.25  # m round the goal: the same (it is behind setup_stand, which go_to's own approach checks; a wall
 #                   R_OBST behind it read 3-5 cm near in the head depth's noise refused the plan, rehearsal pproom 0)
-OBST_MIN = 2  # points in a VCELL cell to be something standing
 
 
 def plan_round(fit: TableFit, ev: TopEvidence, pose: Pose, goal_xy: Tuple[float, float],
-               person: Optional[Tuple[float, float]]) -> Optional[List[Tuple[float, float]]]:
-    """The way (map xy points, the start left out) from `pose` to `goal_xy`, or None (no way on what was seen)."""
+               person: Optional[Tuple[float, float]], why: Optional[dict] = None) -> Optional[List[Tuple[float, float]]]:
+    """The way (map xy points, the start left out) from `pose` to `goal_xy`, or None (no way on what was seen:
+    `why["why"]` says which)."""
+    why = {} if why is None else why
     from roplay.runtime.navigation.explore import grid_dijkstra, soft_cost
 
     corners = [fit_corner(fit, sa, sb) for sa in (-1, 1) for sb in (-1, 1)]
@@ -65,10 +67,13 @@ def plan_round(fit: TableFit, ev: TopEvidence, pose: Pose, goal_xy: Tuple[float,
     si, sj = _cell(pose, x0, y0, nx, ny)
     gi, gj = _cell(goal_xy, x0, y0, nx, ny)
     if not stand[si, sj] or not stand[gi, gj]:
+        why["why"] = (f"{'start' if not stand[si, sj] else 'goal'} not standable (clear {clear[gi, gj]:.2f}, top "
+                      f"{top[gi, gj]:.2f})")
         return None
     soft = soft_cost(np.minimum(clear, top)) * np.where(_known(ev, x0, y0, nx, ny), 1.0, UNSEEN_COST)
     D, pred, idx, _ = grid_dijkstra(stand, soft, (si, sj), RES)
     if not np.isfinite(D[gi, gj]):
+        why["why"] = "no way through on the grid"
         return None
     cells = []
     k = int(idx[gi, gj])

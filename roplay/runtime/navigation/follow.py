@@ -171,9 +171,9 @@ class FollowController:
 
     def step(self, t: float, dt: float, pose: Tuple[float, float, float],
              seen: Optional[Tuple[float, float]], aim: Optional[Tuple[float, float]] = None) -> FollowCmd:
-        """`aim` (nav-fix1, follow_trail): a point on the person's own trail to steer for instead of the person (round
-        a door jamb or a table's corner they walked round); the gap, the speed and the head still go by the person.
-        None: straight at the person (as before)."""
+        # `aim` (nav-fix1, follow_trail): a point on the person's own trail to steer for instead of the person (round
+        # a door jamb or a table's corner they walked round); the gap, the speed and the head still go by the person.
+        # None: straight at the person (as before)
         if self.track is None:
             raise RuntimeError("follow: start() first")
         self.desire = 0.0

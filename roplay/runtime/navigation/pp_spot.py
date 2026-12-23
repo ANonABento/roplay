@@ -362,8 +362,11 @@ def _round_and_arrive(d, fit: TableFit, goal: Pose, place, person_xy, cancel: th
     from roplay.runtime.navigation.pp_spot_plan import plan_round
 
     pre = (goal[0] - PRE_BACK * math.cos(goal[2]), goal[1] - PRE_BACK * math.sin(goal[2]))
-    path = plan_round(fit, ev, p, pre, person_xy)  # (a grid plan on what the looks saw; else the lanes)
+    why: dict = {}
+    path = plan_round(fit, ev, p, pre, person_xy, why)  # (a grid plan on what the looks saw; else the lanes)
     how = "plan"
+    if path is None:
+        note(f"pp_spot: no plan ({why.get('why', '?')})")
     if path is None:
         path, how = round_table(fit, p, goal, person_xy, lanes, blocked=lambda x, y: standing_near(ev, x, y)), "lanes"
     if path is None:

@@ -52,6 +52,8 @@ NET_W = 3.0  # a net cell on the rectangle's middle line (+-NET_BAND) is worth t
 NET_BAND, NET_OVER = 0.05, 0.15  # m: the middle line's half width; the net's overhang past each side (ITTF 15.25 cm)
 VCELL = 0.10  # m, the vantage check's grid (floor seen / something standing)
 FLOOR_Z, OBST_TOP = 0.04, 1.9  # m: floor points under FLOOR_Z; standing things up to OBST_TOP
+OBST_RANGE = 3.5  # m from the camera for standing things (the head depth's noise grows as z^2.3: measured)
+OBST_MIN = 4  # points in a VCELL cell to be something standing (single outliers are not)
 VANTAGE_R = 0.50  # m round a vantage: nothing standing, and the floor seen in VANTAGE_FLOOR of the cells
 VANTAGE_FLOOR = 0.4
 VANTAGE_EDGE = 1.3  # m from the top's edge to a vantage (the whole table in a 5-yaw sweep at 1.3-2.5 m)
@@ -88,7 +90,9 @@ class TopEvidence:
         _count(self.above, to_map(pts[z > ABOVE_Z, :2]))
         _count(self.net, to_map(pts[(z > NET_Z[0]) & (z < NET_Z[1]), :2]))
         _count(self.floor, to_map(pts[np.abs(z) < FLOOR_Z, :2]), VCELL)
-        _count(self.obst, to_map(pts[(z >= FLOOR_Z + 0.02) & (z < OBST_TOP), :2]), VCELL)
+        near = np.linalg.norm(pts - cam, axis=1) < OBST_RANGE  # (past it the depth's outliers and flying pixels
+        #                                                         scatter "things" over open floor: rehearsal pproom 0)
+        _count(self.obst, to_map(pts[near & (z >= FLOOR_Z + 0.02) & (z < OBST_TOP), :2]), VCELL)
         if cam[2] > PP_TOP + 0.05:
             lo = np.vstack([pts[z < FREE_BELOW], far_pts[far_pts[:, 2] < FREE_BELOW]])
             t = (cam[2] - PP_TOP) / (cam[2] - lo[:, 2])
@@ -296,7 +300,7 @@ def standing_near(ev: TopEvidence, x: float, y: float, r: float = 0.40) -> bool:
     """Something standing (FLOOR_Z..OBST_TOP: a wall, a chair, a person) seen within `r` of map (x, y)."""
     k = int(math.ceil(r / VCELL))
     i0, j0 = int(math.floor(x / VCELL)), int(math.floor(y / VCELL))
-    return any(ev.obst.get((i0 + di, j0 + dj), 0) >= 2 for di in range(-k, k + 1) for dj in range(-k, k + 1)
+    return any(ev.obst.get((i0 + di, j0 + dj), 0) >= OBST_MIN for di in range(-k, k + 1) for dj in range(-k, k + 1)
                if math.hypot(di, dj) * VCELL <= r)
 
 
@@ -309,7 +313,7 @@ def _clear_floor(ev: TopEvidence, x: float, y: float) -> bool:
             if math.hypot(di, dj) * VCELL > VANTAGE_R:
                 continue
             k = (i0 + di, j0 + dj)
-            if ev.obst.get(k, 0) >= 2:
+            if ev.obst.get(k, 0) >= OBST_MIN:
                 return False
             n += 1
             seen += ev.floor.get(k, 0) > 0
