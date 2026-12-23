@@ -276,10 +276,13 @@ def _where(frame, n: int = 5) -> str:
 
 
 def _on_future(frame) -> bool:
-    """The runner waits on a future's result (an executor thread -- the GL render -- is doing the work)."""
+    """The runner waits on work another thread does: a future's result (the GL render's executor) or Thread.start
+    (the new thread needs the GIL, which a long C call elsewhere -- an EGL context on a loaded host -- can hold for
+    seconds)."""
     f, depth = frame, 0
     while f is not None and depth < 6:
-        if "concurrent" in f.f_code.co_filename and "futures" in f.f_code.co_filename:
+        fn = f.f_code.co_filename
+        if ("concurrent" in fn and "futures" in fn) or (fn.endswith("threading.py") and f.f_code.co_name == "start"):
             return True
         f, depth = f.f_back, depth + 1
     return False

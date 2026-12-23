@@ -36,7 +36,8 @@ HOSTS = {
     "desktop": {"ssh": ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "rlwrld-us-01@100.88.216.90"],
                 "root": "~/roplay_agents", "py": "~/roplay_agents/.venv/bin/python", "max_workers": 4},
 }
-DATA = ("data/procthor10k", "data/robot/nav_1217/map4")
+DATA = ("data/procthor10k", "data/robot/nav_1217/map4",
+        "data/twin/g2/mj4.0.1")  # (the G2 model: follow_to_table's body; built here, the hosts lack third_party)
 
 
 def _ssh(h: dict, cmd: str, check: bool = True, capture: bool = True) -> str:
@@ -94,7 +95,7 @@ def run(h: dict, tag: str, jobs_file: str, workers: int, out: str, label: str, p
     _put(h, jobs_file, rjobs)
     # (the whole backgrounded group's stdio redirected: a `cd && cmd > log &` list keeps ssh's own fds open and
     # ssh waits for it to end)
-    cmd = (f"(cd {code} && MUJOCO_GL=egl PYTHONHASHSEED=0 nohup {h['py']} scripts/nav_simbench.py --jobs {rjobs} "
+    cmd = (f"(cd {code} && MUJOCO_GL=egl PYTHONHASHSEED=0 ROPLAY_TWIN_STALE_OK=1 nohup {h['py']} scripts/nav_simbench.py --jobs {rjobs} "
            f"--workers {workers} --clock lockstep --out {rout} {extra}) < /dev/null > {rlog} 2>&1 & echo started")
     t0 = time.time()
     _ssh(h, f"rm -f {rout}; " + cmd)
