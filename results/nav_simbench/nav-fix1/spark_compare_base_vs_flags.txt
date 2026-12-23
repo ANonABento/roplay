@@ -1,0 +1,92 @@
+3133 bucket x metric comparisons; 541 worse beyond noise
+  WORSE all                                      phantom_per_50m  1.275 -> 7.0441 (noise 0.25)
+  WORSE all                                      false_hold       62.0 -> 70.0 (noise 1.0)
+  WORSE brake=0.5                                phantom_per_50m  1.275 -> 7.0441 (noise 0.25)
+  WORSE brake=0.5                                false_hold       62.0 -> 70.0 (noise 1.0)
+  WORSE brake=0.5|task=doorway/tight             success          0.5 -> 0.3333 (noise 0.0833)
+  WORSE brake=0.5|task=doorway/tight             phantom_per_50m  19.1693 -> 30.6122 (noise 0.25)
+  WORSE brake=0.5|task=doorway/tight             wiggles_per_m    0.1547 -> 0.2099 (noise 0.05)
+  WORSE brake=0.5|task=follow                    phantom_per_50m  2.3554 -> 19.3092 (noise 0.25)
+  WORSE brake=0.5|task=giveway                   success          0.4571 -> 0.3714 (noise 0.0286)
+  WORSE brake=0.5|task=giveway                   phantom_per_50m  0.0 -> 25.6047 (noise 0.25)
+  WORSE brake=0.5|task=goto                      phantom_per_50m  0.8006 -> 1.6124 (noise 0.25)
+  WORSE brake=0.5|task=goto                      false_hold       47.0 -> 55.0 (noise 1.0)
+  WORSE cancel_brake=none                        phantom_per_50m  1.275 -> 7.0441 (noise 0.25)
+  WORSE cancel_brake=none                        false_hold       62.0 -> 70.0 (noise 1.0)
+  WORSE cancel_brake=none|task=doorway/tight     success          0.5 -> 0.3333 (noise 0.0833)
+  WORSE cancel_brake=none|task=doorway/tight     phantom_per_50m  19.1693 -> 30.6122 (noise 0.25)
+  WORSE cancel_brake=none|task=doorway/tight     wiggles_per_m    0.1547 -> 0.2099 (noise 0.05)
+  WORSE cancel_brake=none|task=follow            phantom_per_50m  2.3554 -> 19.3092 (noise 0.25)
+  WORSE cancel_brake=none|task=giveway           success          0.4571 -> 0.3714 (noise 0.0286)
+  WORSE cancel_brake=none|task=giveway           phantom_per_50m  0.0 -> 25.6047 (noise 0.25)
+  WORSE cancel_brake=none|task=goto              phantom_per_50m  0.8006 -> 1.6124 (noise 0.25)
+  WORSE cancel_brake=none|task=goto              false_hold       47.0 -> 55.0 (noise 1.0)
+  WORSE clutter=high                             phantom_per_50m  0.5473 -> 4.6661 (noise 0.25)
+  WORSE clutter=high                             false_hold       18.0 -> 21.0 (noise 1.0)
+  WORSE clutter=high|task=follow                 phantom_per_50m  0.0 -> 15.5925 (noise 0.25)
+  WORSE clutter=high|task=giveway                phantom_per_50m  0.0 -> 16.9109 (noise 0.25)
+  WORSE clutter=high|task=giveway                wiggles_per_m    0.0373 -> 0.2797 (noise 0.05)
+  WORSE clutter=high|task=goto                   phantom_per_50m  0.3628 -> 1.1284 (noise 0.25)
+  WORSE clutter=high|task=goto                   false_hold       12.0 -> 15.0 (noise 1.0)
+  WORSE clutter=low                              phantom_per_50m  1.3013 -> 5.6153 (noise 0.25)
+  WORSE clutter=low|task=follow                  phantom_per_50m  2.9429 -> 17.8224 (noise 0.25)
+  WORSE clutter=low|task=follow                  wiggles_per_m    0.7533 -> 1.0749 (noise 0.05)
+  WORSE clutter=low|task=giveway                 phantom_per_50m  0.0 -> 12.2936 (noise 0.25)
+  WORSE clutter=low|task=goto                    phantom_per_50m  0.9094 -> 1.4699 (noise 0.25)
+  WORSE clutter=mid                              success          0.2797 -> 0.2657 (noise 0.007)
+  WORSE clutter=mid                              contacts         14 -> 21 (noise 0.0)
+  WORSE clutter=mid                              runovers         0 -> 3 (noise 0.0)
+  WORSE clutter=mid                              phantom_per_50m  0.3236 -> 7.6088 (noise 0.25)
+  WORSE clutter=mid                              false_hold       11.0 -> 13.0 (noise 1.0)
+  WORSE clutter=mid|task=follow                  phantom_per_50m  2.3742 -> 8.9233 (noise 0.25)
+  WORSE clutter=mid|task=giveway                 success          0.6 -> 0.3 (noise 0.1)
+  WORSE clutter=mid|task=giveway                 phantom_per_50m  0.0 -> 40.7424 (noise 0.25)
+  WORSE clutter=mid|task=goto                    contacts         13 -> 21 (noise 0.0)
+  WORSE clutter=mid|task=goto                    runovers         0 -> 3 (noise 0.0)
+  WORSE clutter=mid|task=goto                    false_hold       9.0 -> 11.0 (noise 1.0)
+  WORSE dark=high                                success          0.2836 -> 0.2388 (noise 0.0149)
+  WORSE dark=high                                contacts         4 -> 6 (noise 0.0)
+  WORSE dark=high                                phantom_per_50m  0.8377 -> 4.1494 (noise 0.25)
+  WORSE dark=high                                false_hold       8.0 -> 10.0 (noise 1.0)
+  WORSE dark=high|task=follow                    phantom_per_50m  0.0 -> 5.7937 (noise 0.25)
+  WORSE dark=high|task=follow                    wiggles_per_m    2.0621 -> 2.3901 (noise 0.05)
+  WORSE dark=high|task=giveway                   success          0.75 -> 0.25 (noise 0.25)
+  WORSE dark=high|task=giveway                   phantom_per_50m  0.0 -> 31.4183 (noise 0.25)
+  WORSE dark=high|task=goto                      contacts         3 -> 6 (noise 0.0)
+  WORSE dark=high|task=goto                      false_hold       7.0 -> 9.0 (noise 1.0)
+  WORSE dark=low                                 contacts         16 -> 21 (noise 0.0)
+  WORSE dark=low                                 phantom_per_50m  0.3615 -> 7.0356 (noise 0.25)
+  WORSE dark=low                                 false_hold       12.0 -> 14.0 (noise 1.0)
+  WORSE dark=low|task=follow                     phantom_per_50m  2.4307 -> 13.3452 (noise 0.25)
+  WORSE dark=low|task=follow                     wiggles_per_m    1.3534 -> 1.4694 (noise 0.05)
+  better all                                      success          0.2777 -> 0.3013
+  better all                                      contacts         58 -> 46
+  better all                                      runovers         16 -> 5
+  better all                                      following        0.4092 -> 0.6178
+  better all                                      spl              0.3409 -> 0.3692
+  better brake=0.5                                success          0.2777 -> 0.3013
+  better brake=0.5                                contacts         58 -> 46
+  better brake=0.5                                runovers         16 -> 5
+  better brake=0.5                                following        0.4092 -> 0.6178
+  better brake=0.5                                spl              0.3409 -> 0.3692
+  better brake=0.5|task=doorway                   wiggles_per_m    0.447 -> 0.1294
+  better brake=0.5|task=explore_go                contacts         1 -> 0
+  better brake=0.5|task=explore_go                min_clear        -0.076 -> 0.095
+  better brake=0.5|task=explore_go                spl              0.0 -> 0.334
+  better brake=0.5|task=follow                    success          0.2812 -> 0.3438
+  better brake=0.5|task=follow                    contacts         3 -> 0
+  better brake=0.5|task=follow                    min_clear        -0.047 -> 0.014
+  better brake=0.5|task=follow_to_table           success          0.0 -> 0.25
+  better brake=0.5|task=follow_to_table           contacts         2 -> 0
+  better brake=0.5|task=follow_to_table           following        0.2302 -> 0.9663
+  better brake=0.5|task=follow_to_table           min_clear        -1.0 -> 0.008
+  better brake=0.5|task=goto                      success          0.2832 -> 0.3033
+  better brake=0.5|task=goto                      contacts         52 -> 46
+  better brake=0.5|task=goto                      runovers         16 -> 5
+  better brake=0.5|task=goto                      spl              0.3422 -> 0.3693
+  better cancel_brake=none                        success          0.2777 -> 0.3013
+  better cancel_brake=none                        contacts         58 -> 46
+  better cancel_brake=none                        runovers         16 -> 5
+  better cancel_brake=none                        following        0.4092 -> 0.6178
+  better cancel_brake=none                        spl              0.3409 -> 0.3692
+gate: FAIL (hard bars FAIL)

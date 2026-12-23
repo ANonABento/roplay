@@ -38,9 +38,43 @@ our velocity loops; the bench's run-overs at ±1 rad/s are normal_navi's own tur
 the top) or past the near end and back; the as-if-led start is clear of walls; follow contacts/body parts/min gap on
 the row; stage 2 runs `take_spot` (`ROPLAY_PP_SPOT=0`: the old eyes + go_to, for A/B).
 
-## Numbers (lock-step)
+## Numbers (lock-step; paired, same host)
 
-FILLED BELOW
+**follow_to_table, Mac, test_v1 seeds 20000-20009 x pproom / pproom_wide x 3 repeats (60).** Base = the old stage 2
+(eyes + go_to, `ROPLAY_PP_SPOT=0`, no trail) on the same bench (walker route fixed). New = `ROPLAY_FOLLOW_TRAIL=1` +
+take_spot. Rows: `mac_pp_rows.json`.
+
+| bucket | follow ok | table <= 10 cm | stage 2 ok | success | runs w/ contact (follow / stage 2) |
+|---|---|---|---|---|---|
+| pproom (door) base -> new | 0 -> 18 /30 | 19 -> 30 | 0 -> 15 | **0 -> 9** | 0 / 3 -> 2 / 0 |
+| pproom_wide base -> new | 14 -> 27 /30 | 10 -> 30 | 0 -> 21 | **0 -> 19** | 0 / 3 -> 0 / 2 |
+| all | 14 -> 45 | 29 -> 60 | 0 -> 36 | **0 -> 28 /60** | 0 / 6 -> 2 / 2 |
+
+- Table read: 60/60 within 10 cm (fit + net + seen-through), was 29/60.
+- Stage-2 failures left (24): 17 "held 0.0x m from the table top: not going on blind" (the keep-out stops our own
+  drive; safe, not done), 7 "something stayed in the way" (our watch, person / wall near the start).
+- Contacts left: stage 2, pproom_wide 20005 x2 (bumper at the top, 0.10 m/s, then an arm on the net) -- in go_to's
+  final approach after our path; follow, pproom 20050 x2 (an arm on the door wall in follow's back-out / planner
+  handover inside the doorway). Hard bar still fails for follow_to_table on the Mac: 4 runs of 60.
+
+**test_v1 (309 jobs x 1), Spark, base = g2-runtime 2e/12-22 vs branch with ALL three flags on**
+(`spark_compare_base_vs_flags.txt`; `nav_simcard compare` -> **gate FAIL**):
+
+| bucket | base -> flags |
+|---|---|
+| all success | 0.278 -> 0.301 |
+| contacts / run-overs | 58 -> 46 / **16 -> 5** |
+| goto contacts / run-overs | 52 -> 46 / 16 -> 5 |
+| follow contacts / following | 3 -> 0 / 0.41 -> 0.62 (all) |
+| follow_to_table success / contacts | 0/20 -> 5/20 / 2 -> 0 |
+| **phantom stops /50 m** | **1.3 -> 7.0** (follow 2.4 -> 19.3, giveway 0 -> 25.6, doorway/tight 19 -> 31, goto 0.8 -> 1.6) |
+| worse sub-buckets | clutter=mid goto contacts 13 -> 21, run-overs 0 -> 3; dark=low/high contacts up; giveway success 0.46 -> 0.37 |
+
+Reading: the phantom stops come with people moving (follow / give-way) -- most likely WATCH_ACCUM's 0.4 s of old
+person points (a person who walked on still stands in the strip); NAVI_TURN's version here is the floor-watch-only
+one (the first, LiDAR-band one stopped 369 of 1197 goto turns: false holds, fixed before this run). Per-flag runs:
+see "Pending" below. Host note: follow_to_table succeeded 5/20 on the Spark vs 28/60 on the Mac (same code): the
+coordinator's warning about hosts holds.
 
 ## Defaults I propose to flip
 - None yet. `ROPLAY_FOLLOW_TRAIL=1` for the follow-to-table demo only (with PP2 on the robot first).
