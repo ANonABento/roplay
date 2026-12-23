@@ -40,6 +40,48 @@ WARM_ITERS = 2  # LM iterations per new frame from the last fit (cold start: sta
 MODEL_SIGMA_M = 0.0
 
 
+# 12-22 (pp-predict): ROPLAY_BALL_SEGMENT=1 -- the fit's window starts at the ball's launch. The EKF's reversal check
+# (x velocity changing sign) misses a serve: the toss is vertical, so the toss's falling frames and the served ball land
+# in one window, and the spin fit bends the flight to explain both (real replays: absurd spin, the path bouncing twice
+# or checking back, no paddle-plane crossing on 69 of 199 predictions made before the robot-side bounce). With it on,
+# a fit whose residual ACROSS the camera ray (the stereo's precise directions: ~1.5 px, < 1 cm at 4 m; along the ray the
+# depth noise is 0.2-0.8 m) exceeds SEG_M on any frame is redone from later starts; the earliest start that explains
+# its frames within SEG_M is kept, and the frames before it are dropped for good. Off by default.
+SEG_M = 0.05  # m: the largest across-ray residual a window may keep
+SEG_STARTS = 4  # later starts tried per frame (each a cold fit)
+SEG_NOISE_SCALE = 3.5  # the tracker's covariance (0.42 px of disparity) -> the measured ~1.5 px (ekf.REVERSE_K)
+SEG_SIGMAS = 4.0  # a frame with no ray (an isotropic covariance: the twin's eye) may keep this many of its sigmas
+# ROPLAY_BALL_SEGMENT keys: "1" the launch cut alone; "1,reverse" (or "reverse") also the noise-aware reversal (the EKF's
+# two-frame reversal must beat SEG_NOISE_SCALE x the tracker's depth sigma; ekf.REVERSE_K). The twin (rally_eval, cap 2.0,
+# 8 seeds x 12) lost returns with "reverse": an opponent's hit reverses a far ball mostly ALONG the camera ray, so the
+# noise-aware test then waits for the 1 m jump rule (docs/research/pp_1222_pp-predict.md).
+
+
+def segment_keys() -> set:
+    import os
+
+    v = os.environ.get("ROPLAY_BALL_SEGMENT", "")
+    if v in ("", "0", "false"):
+        return set()
+    keys = {k.strip() for k in v.split(",") if k.strip()}
+    return keys | {"1"} if "reverse" in keys else keys
+
+
+def segment_on() -> bool:
+    return "1" in segment_keys()
+
+
+def ray_of(C: np.ndarray) -> np.ndarray:
+    """The camera ray's direction for a stereo sighting: its covariance's largest axis (the tracker's depth sigma)."""
+    w, v = np.linalg.eigh(0.5 * (C + C.T))
+    return v[:, -1] if w[-1] > 2.0 * max(w[-2], 1e-12) else np.zeros(3)
+
+
+def across_ray(d: np.ndarray, rays: np.ndarray) -> np.ndarray:
+    """|residual| with its component along each frame's ray taken out. d, rays (n, 3)."""
+    return np.linalg.norm(d - np.sum(d * rays, axis=1, keepdims=True) * rays, axis=1)
+
+
 def honest_cov_on() -> bool:
     import os
 
@@ -103,11 +145,14 @@ def prior_for(kind: str, ts: np.ndarray, zs: np.ndarray, spin_sigma: float, spin
     ramp = float(np.clip((T - RAMP_T[0]) / (RAMP_T[1] - RAMP_T[0]), 0.0, 1.0))
     if kind == "ramp":
         return mean, spin_sigma * (RAMP_EARLY + (1 - RAMP_EARLY) * ramp)
-    if kind in ("dm", "dm_ramp", "dm_wide"):
+    if kind in ("dm", "dm_ramp", "dm_wide") or kind.startswith("lin:"):
         k = min(len(ts), 6)  # horizontal speed from the first frames (a line: drag is small over 0.2 s)
         A = np.column_stack([np.ones(k), ts[:k] - ts[0]])
         vh = np.linalg.lstsq(A, zs[:k, :2], rcond=None)[0][1] if k >= 2 else np.zeros(2)
         sp = float(np.hypot(*vh))
+        if kind.startswith("lin:"):  # 12-22 (pp-predict): "lin:a,b,s_top,s_side", fitted to the robot's own flights
+            a, b, st, ss = (float(v) for v in kind[4:].split(","))  # (roplay.rally.flight_prior.RealPrior)
+            return np.array([np.clip(a + b * sp, -60.0, 120.0), 0.0]), np.array([st, ss])
         m = np.array([np.clip(DM_TOP[0] + DM_TOP[1] * sp, -60.0, 120.0), 0.0])
         s = np.array(DM_SIGMA if kind != "dm_wide" else DM_WIDE, float)
         if kind == "dm_ramp":
@@ -193,7 +238,8 @@ class SpinAwareEKF(BallEKF):
 
     def __init__(self, prm: Optional[bp.BallParams] = None, spin_sigma: float = SPIN_SIGMA,
                  spin_mean: Optional[Tuple[float, float]] = None, prior: str = "flat",
-                 warm_iters: int = WARM_ITERS, aniso: Optional[bool] = None):
+                 warm_iters: int = WARM_ITERS, aniso: Optional[bool] = None, segment: Optional[bool] = None,
+                 reverse_noise: Optional[bool] = None):
         """aniso: weigh each frame by its full covariance (None: ROPLAY_BALL_HONEST_COV). spin_mean: the spin
         prior's centre (topspin, sidespin) rad/s; None = zero (no game knowledge).
         prior: how the prior moves with the track (`prior_for`: "flat" = fixed, the original; "ramp",
@@ -204,27 +250,35 @@ class SpinAwareEKF(BallEKF):
         self.spin_mean = None if spin_mean is None else np.asarray(spin_mean, float)
         self.prior, self.warm_iters = prior, warm_iters
         self.aniso = honest_cov_on() if aniso is None else bool(aniso)
+        self.segment = segment_on() if segment is None else bool(segment)
+        rv = "reverse" in segment_keys() if reverse_noise is None else bool(reverse_noise)
+        self.noise_scale = SEG_NOISE_SCALE if rv else None  # ekf.REVERSE_K: reversals beat the depth noise
+        self.rays: List[np.ndarray] = []
+        self.seg_cuts = getattr(self, "seg_cuts", 0)
         self.obs: List[Tuple[float, np.ndarray, float]] = []
         self._fit: Optional[Fit] = None
         self._fit_n = -1
 
     def reset(self) -> None:
         prm, ss, sm, pr, wi, an = self.prm, self.spin_sigma, self.spin_mean, self.prior, self.warm_iters, self.aniso
+        sg, rv = self.segment, self.noise_scale is not None
         super().reset()
-        self.__init__(prm, ss, sm, pr, wi, an)
+        self.__init__(prm, ss, sm, pr, wi, an, sg, rv)
 
     def update(self, obs) -> None:
         n_before = self.n_updates
         live_before = self.live
         super().update(obs)
         if not live_before or self.n_updates <= 1 or self.n_updates < n_before:  # new track / reversal / reset
-            self.obs = []
+            self.obs, self.rays = [], []
             self._fit, self._fit_n = None, -1
         if self.t is not None and abs(self.t - obs.stamp_s) < 1e-9:
             C = np.asarray(obs.cov_m2, float)
             self.obs.append((float(obs.stamp_s), np.asarray(obs.pos_table_m, float),
                              C + MODEL_SIGMA_M ** 2 * np.eye(3) if self.aniso else float(np.sqrt(np.trace(C) / 3))))
             self.obs = self.obs[-MAX_OBS:]
+            if self.segment:
+                self.rays = (self.rays + [ray_of(C)])[-MAX_OBS:]
 
     @property
     def fit(self) -> Optional[Fit]:
@@ -242,9 +296,42 @@ class SpinAwareEKF(BallEKF):
             mean, sigma = prior_for(self.prior, ts, zs, self.spin_sigma, self.spin_mean)
             x, rms = fit_track(ts, zs, sg, self.prm, sigma, x0=x0, iters=6 if x0 is None else self.warm_iters,
                                spin_mean=mean)
+            if self.segment and len(self.rays) == len(ts):
+                cut = self._segment(ts, zs, sg, x)
+                if cut is not None:
+                    s0, x, rms = cut
+                    self.obs, self.rays = self.obs[s0:], self.rays[s0:]
+                    self.seg_cuts += 1
+                    ts = ts[s0:]
+                    key = (len(self.obs), self.obs[-1][0])
             spin = x[6:8] @ _spin_basis(x[3:6])
             self._fit, self._fit_s, self._fit_n = Fit(float(ts[0]), x[:3], x[3:6], spin, rms, len(ts)), x[6:8], key
         return self._fit
+
+    def _segment(self, ts, zs, sg, x):
+        """(start, x, rms) of a later window start that explains its frames across the ray within SEG_M, when the
+        whole window does not (ROPLAY_BALL_SEGMENT); None to keep the window."""
+        rays = np.array(self.rays)
+        # per-frame allowance: SEG_M across a known ray; else (no ray) SEG_SIGMAS of the frame's own sigma, at least SEG_M
+        thr = np.where(np.abs(rays).sum(1) > 0, SEG_M, np.maximum(SEG_M, SEG_SIGMAS * (sg if sg.ndim == 1 else 0.0)))
+        t0 = float(ts[0])
+        e_all = (across_ray(_positions(x[None], ts - t0, self.prm)[0] - zs, rays) / thr).max()
+        if e_all <= 1.0:
+            return None
+        n = len(ts)
+        starts = sorted({int(s) for s in np.linspace(1, n - MIN_OBS, SEG_STARTS).round()} - {0})
+        best = None
+        for s0 in starts:
+            if n - s0 < MIN_OBS:
+                continue
+            mean, sigma = prior_for(self.prior, ts[s0:], zs[s0:], self.spin_sigma, self.spin_mean)
+            xs, rms = fit_track(ts[s0:], zs[s0:], sg[s0:], self.prm, sigma, spin_mean=mean)
+            e = (across_ray(_positions(xs[None], ts[s0:] - ts[s0], self.prm)[0] - zs[s0:], rays[s0:]) / thr[s0:]).max()
+            if best is None or e < best[3]:
+                best = (s0, xs, rms, e)
+            if e <= 1.0:
+                break
+        return None if best is None or best[3] > 0.5 * e_all else best[:3]
 
     # --- run 7 (12-08): how sure the prediction is ----------------------------------------------------
     SPREAD_SAMPLES = 24

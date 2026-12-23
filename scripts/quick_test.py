@@ -105,6 +105,14 @@ def py_files() -> Dict[str, Path]:
     return found
 
 
+def facade_of(mod: str, graph: Dict[str, Set[str]]) -> Set[str]:
+    """The module a part belongs to: a change to a part of a split module (roplay/sim/skills_pick.py) reaches as
+    far as a change to the module itself (roplay/sim/skills.py). A facade is an importer of `mod` that also imports
+    every other non-test importer of `mod`: the part is used through it alone. No hop is spent on it."""
+    users = {m for m, imp in graph.items() if mod in imp and not m.startswith("tests.") and m != mod}
+    return {f for f in users if users - {f} <= graph[f]}
+
+
 def related(changed: Iterable[str]) -> Dict[str, List[str]]:
     """test file -> why it is related to the change."""
     mods = py_files()
@@ -123,7 +131,7 @@ def related(changed: Iterable[str]) -> Dict[str, List[str]]:
             continue
         name = p.name
         if p.suffix == ".py" and module_of(p) in mods:
-            reach = {module_of(p)}
+            reach = {module_of(p)} | facade_of(module_of(p), graph)
             frontier = set(reach)
             for _ in range(HOPS):  # modules importing the changed one, and their importers
                 frontier = {m for m, imp in graph.items() if not m.startswith("tests.") and imp & frontier} - reach

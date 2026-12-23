@@ -1,0 +1,678 @@
+{
+ "cells": {
+  "b80": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 85,
+   "faults": 0,
+   "min_table_clear_m": 0.166,
+   "replans": {
+    "re-planned": 39,
+    "re-plan refused: run-up": 216
+   },
+   "fast_plan": null
+  },
+  "fastB45": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 121,
+   "faults": 0,
+   "min_table_clear_m": 0.162,
+   "replans": {
+    "re-planned": 240,
+    "re-plan refused: run-up": 500
+   },
+   "fast_plan": {
+    "jobs": 2973,
+    "pruned": 13784,
+    "exact solves": 5493,
+    "refused": 1530,
+    "planned": 451
+   }
+  },
+  "b15": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 169,
+   "faults": 0,
+   "min_table_clear_m": 0.134,
+   "replans": {
+    "re-planned": 688,
+    "re-plan refused: run-up": 1225
+   },
+   "fast_plan": null
+  },
+  "fastB80": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 84,
+   "faults": 0,
+   "min_table_clear_m": 0.166,
+   "replans": {
+    "re-planned": 12,
+    "re-plan refused: run-up": 233
+   },
+   "fast_plan": {
+    "jobs": 2227,
+    "pruned": 9997,
+    "exact solves": 3185,
+    "refused": 1080,
+    "planned": 233
+   }
+  },
+  "b15u80": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 135,
+   "faults": 0,
+   "min_table_clear_m": 0.149,
+   "replans": {
+    "re-planned": 113,
+    "re-plan refused: run-up": 521
+   },
+   "fast_plan": null
+  },
+  "fastB25": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 144,
+   "faults": 0,
+   "min_table_clear_m": 0.151,
+   "replans": {
+    "re-planned": 321,
+    "re-plan refused: run-up": 704
+   },
+   "fast_plan": {
+    "jobs": 3611,
+    "planned": 579,
+    "exact solves": 6982,
+    "pruned": 16961,
+    "refused": 1875
+   }
+  },
+  "fastA80": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 76,
+   "faults": 0,
+   "min_table_clear_m": 0.166,
+   "replans": {
+    "re-planned": 20,
+    "re-plan refused: run-up": 243
+   },
+   "fast_plan": {
+    "jobs": 2353,
+    "pruned": 12101,
+    "exact solves": 1925,
+    "refused": 1150,
+    "planned": 220
+   }
+  },
+  "fastA25": {
+   "runs": 16,
+   "balls": 480,
+   "returned": 137,
+   "faults": 0,
+   "min_table_clear_m": 0.151,
+   "replans": {
+    "re-planned": 290,
+    "re-plan refused: run-up": 762
+   },
+   "fast_plan": {
+    "jobs": 3721,
+    "planned": 544,
+    "exact solves": 4638,
+    "pruned": 20151,
+    "refused": 1980
+   }
+  },
+  "idb80": {
+   "runs": 1,
+   "balls": 30,
+   "returned": 5,
+   "faults": 0,
+   "min_table_clear_m": 0.219,
+   "replans": {
+    "re-planned": 0,
+    "re-plan refused: run-up": 12
+   },
+   "fast_plan": null
+  }
+ },
+ "paired": {
+  "b15 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 35.2,
+    "base_pct": 17.7,
+    "diff_pts": 17.5,
+    "se_pts": 2.4
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 41.2,
+    "base_pct": 20.4,
+    "diff_pts": 20.8,
+    "se_pts": 3.7
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 29.2,
+    "base_pct": 15.0,
+    "diff_pts": 14.2,
+    "se_pts": 2.9
+   }
+  },
+  "b15u80 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 28.1,
+    "base_pct": 17.7,
+    "diff_pts": 10.4,
+    "se_pts": 2.0
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 30.4,
+    "base_pct": 20.4,
+    "diff_pts": 10.0,
+    "se_pts": 3.3
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 25.8,
+    "base_pct": 15.0,
+    "diff_pts": 10.8,
+    "se_pts": 2.4
+   }
+  },
+  "b15 vs b15u80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 35.2,
+    "base_pct": 28.1,
+    "diff_pts": 7.1,
+    "se_pts": 2.2
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 41.2,
+    "base_pct": 30.4,
+    "diff_pts": 10.8,
+    "se_pts": 1.8
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 29.2,
+    "base_pct": 25.8,
+    "diff_pts": 3.3,
+    "se_pts": 3.7
+   }
+  },
+  "fastA80 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 15.8,
+    "base_pct": 17.7,
+    "diff_pts": -1.9,
+    "se_pts": 1.4
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 20.4,
+    "base_pct": 20.4,
+    "diff_pts": 0.0,
+    "se_pts": 1.4
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 11.2,
+    "base_pct": 15.0,
+    "diff_pts": -3.8,
+    "se_pts": 2.4
+   }
+  },
+  "fastA25 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 28.5,
+    "base_pct": 17.7,
+    "diff_pts": 10.8,
+    "se_pts": 2.3
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 30.4,
+    "base_pct": 20.4,
+    "diff_pts": 10.0,
+    "se_pts": 3.3
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 26.7,
+    "base_pct": 15.0,
+    "diff_pts": 11.7,
+    "se_pts": 3.3
+   }
+  },
+  "fastB80 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 17.5,
+    "base_pct": 17.7,
+    "diff_pts": -0.2,
+    "se_pts": 0.6
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 20.0,
+    "base_pct": 20.4,
+    "diff_pts": -0.4,
+    "se_pts": 1.3
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 15.0,
+    "base_pct": 15.0,
+    "diff_pts": 0.0,
+    "se_pts": 0.0
+   }
+  },
+  "fastB45 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 25.2,
+    "base_pct": 17.7,
+    "diff_pts": 7.5,
+    "se_pts": 2.5
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 28.3,
+    "base_pct": 20.4,
+    "diff_pts": 7.9,
+    "se_pts": 3.8
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 22.1,
+    "base_pct": 15.0,
+    "diff_pts": 7.1,
+    "se_pts": 3.5
+   }
+  },
+  "fastB25 vs b80": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 30.0,
+    "base_pct": 17.7,
+    "diff_pts": 12.3,
+    "se_pts": 1.4
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 32.9,
+    "base_pct": 20.4,
+    "diff_pts": 12.5,
+    "se_pts": 2.3
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 27.1,
+    "base_pct": 15.0,
+    "diff_pts": 12.1,
+    "se_pts": 1.8
+   }
+  },
+  "fastB25 vs b15": {
+   "all": {
+    "n_pairs": 16,
+    "cand_pct": 30.0,
+    "base_pct": 35.2,
+    "diff_pts": -5.2,
+    "se_pts": 1.7
+   },
+   "gentle": {
+    "n_pairs": 8,
+    "cand_pct": 32.9,
+    "base_pct": 41.2,
+    "diff_pts": -8.3,
+    "se_pts": 2.1
+   },
+   "dm": {
+    "n_pairs": 8,
+    "cand_pct": 27.1,
+    "base_pct": 29.2,
+    "diff_pts": -2.1,
+    "se_pts": 2.2
+   }
+  }
+ },
+ "recorded_job_checks": {
+  "check_s2_netb": {
+   "jobs": 150,
+   "agree": 150,
+   "plans_full": 12,
+   "plans_fast": 12,
+   "plans_lost": 0,
+   "plans_gained": 0,
+   "other_diff": 0,
+   "ms_full": {
+    "p50": 56.48,
+    "p90": 130.23,
+    "p99": 176.29,
+    "max": 215.79,
+    "mean": 56.21,
+    "plan": {
+     "n": 12,
+     "p50": 117.78,
+     "p90": 152.87
+    },
+    "off": {
+     "n": 13,
+     "p50": 90.0,
+     "p90": 140.66
+    },
+    "none": {
+     "n": 125,
+     "p50": 10.98,
+     "p90": 120.35
+    }
+   },
+   "ms_fast": {
+    "p50": 7.83,
+    "p90": 37.25,
+    "p99": 91.89,
+    "max": 125.1,
+    "mean": 14.36,
+    "plan": {
+     "n": 12,
+     "p50": 44.42,
+     "p90": 78.68
+    },
+    "off": {
+     "n": 13,
+     "p50": 17.65,
+     "p90": 37.48
+    },
+    "none": {
+     "n": 125,
+     "p50": 4.88,
+     "p90": 21.48
+    }
+   },
+   "fast_stats": {
+    "jobs": 135,
+    "pruned": 787,
+    "exact solves": 120,
+    "refused": 72,
+    "planned": 12
+   },
+   "margins": [
+    {
+     "pre_vel": 1.0,
+     "pre_acc": 1.0,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 36.23,
+     "ms_p90": 85.38
+    },
+    {
+     "pre_vel": 1.05,
+     "pre_acc": 1.15,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 41.72,
+     "ms_p90": 105.04
+    },
+    {
+     "pre_vel": 1.1,
+     "pre_acc": 1.3,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 40.06,
+     "ms_p90": 97.52
+    },
+    {
+     "pre_vel": 1.15,
+     "pre_acc": 1.5,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 48.8,
+     "ms_p90": 122.91
+    },
+    {
+     "pre_vel": 1.25,
+     "pre_acc": 2.0,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 40.27,
+     "ms_p90": 95.27
+    }
+   ]
+  },
+  "check_s7_dm": {
+   "jobs": 180,
+   "agree": 179,
+   "plans_full": 14,
+   "plans_fast": 13,
+   "plans_lost": 1,
+   "plans_gained": 0,
+   "other_diff": 0,
+   "ms_full": {
+    "p50": 1.03,
+    "p90": 38.99,
+    "p99": 89.77,
+    "max": 191.57,
+    "mean": 14.65,
+    "plan": {
+     "n": 14,
+     "p50": 28.45,
+     "p90": 36.08
+    },
+    "off": {
+     "n": 32,
+     "p50": 11.16,
+     "p90": 62.51
+    },
+    "none": {
+     "n": 134,
+     "p50": 0.07,
+     "p90": 37.32
+    }
+   },
+   "ms_fast": {
+    "p50": 0.79,
+    "p90": 24.82,
+    "p99": 93.73,
+    "max": 202.32,
+    "mean": 9.11,
+    "plan": {
+     "n": 14,
+     "p50": 25.55,
+     "p90": 34.35
+    },
+    "off": {
+     "n": 32,
+     "p50": 8.62,
+     "p90": 44.9
+    },
+    "none": {
+     "n": 134,
+     "p50": 0.07,
+     "p90": 13.79
+    }
+   },
+   "fast_stats": {
+    "jobs": 158,
+    "pruned": 546,
+    "exact solves": 108,
+    "refused": 61,
+    "planned": 13
+   },
+   "margins": [
+    {
+     "pre_vel": 1.3,
+     "pre_acc": 2.0,
+     "lost": 1,
+     "outcome_diff": 1,
+     "ms_mean": 9.14,
+     "ms_p90": 24.86
+    },
+    {
+     "pre_vel": 1.5,
+     "pre_acc": 3.0,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 9.26,
+     "ms_p90": 25.94
+    }
+   ]
+  },
+  "check_s2_dm": {
+   "jobs": 136,
+   "agree": 135,
+   "plans_full": 11,
+   "plans_fast": 10,
+   "plans_lost": 1,
+   "plans_gained": 0,
+   "other_diff": 0,
+   "ms_full": {
+    "p50": 2.71,
+    "p90": 39.75,
+    "p99": 71.68,
+    "max": 137.05,
+    "mean": 16.67,
+    "plan": {
+     "n": 11,
+     "p50": 39.63,
+     "p90": 55.52
+    },
+    "off": {
+     "n": 18,
+     "p50": 9.82,
+     "p90": 45.0
+    },
+    "none": {
+     "n": 107,
+     "p50": 0.27,
+     "p90": 36.63
+    }
+   },
+   "ms_fast": {
+    "p50": 1.95,
+    "p90": 26.01,
+    "p99": 65.92,
+    "max": 154.12,
+    "mean": 9.03,
+    "plan": {
+     "n": 11,
+     "p50": 36.12,
+     "p90": 48.15
+    },
+    "off": {
+     "n": 18,
+     "p50": 7.55,
+     "p90": 25.53
+    },
+    "none": {
+     "n": 107,
+     "p50": 0.24,
+     "p90": 11.98
+    }
+   },
+   "fast_stats": {
+    "jobs": 120,
+    "pruned": 543,
+    "exact solves": 70,
+    "refused": 51,
+    "planned": 10
+   },
+   "margins": [
+    {
+     "pre_vel": 1.3,
+     "pre_acc": 2.0,
+     "lost": 1,
+     "outcome_diff": 1,
+     "ms_mean": 8.79,
+     "ms_p90": 25.98
+    },
+    {
+     "pre_vel": 1.5,
+     "pre_acc": 3.0,
+     "lost": 0,
+     "outcome_diff": 0,
+     "ms_mean": 9.73,
+     "ms_p90": 27.37
+    }
+   ]
+  },
+  "check_s2": {
+   "jobs": 150,
+   "agree": 145,
+   "plans_full": 12,
+   "plans_fast": 7,
+   "plans_lost": 5,
+   "plans_gained": 0,
+   "other_diff": 0,
+   "ms_full": {
+    "p50": 92.89,
+    "p90": 187.45,
+    "p99": 239.24,
+    "max": 264.39,
+    "mean": 81.8,
+    "plan": {
+     "n": 12,
+     "p50": 152.81,
+     "p90": 239.87
+    },
+    "off": {
+     "n": 13,
+     "p50": 144.13,
+     "p90": 197.6
+    },
+    "none": {
+     "n": 125,
+     "p50": 15.53,
+     "p90": 181.28
+    }
+   },
+   "ms_fast": {
+    "p50": 10.46,
+    "p90": 47.83,
+    "p99": 126.02,
+    "max": 145.44,
+    "mean": 18.32,
+    "plan": {
+     "n": 12,
+     "p50": 57.17,
+     "p90": 128.03
+    },
+    "off": {
+     "n": 13,
+     "p50": 24.45,
+     "p90": 50.63
+    },
+    "none": {
+     "n": 125,
+     "p50": 7.35,
+     "p90": 26.14
+    }
+   },
+   "fast_stats": {
+    "jobs": 135,
+    "options": 959,
+    "pruned": 873,
+    "refused": 16,
+    "planned": 7
+   }
+  }
+ },
+ "legend": {
+  "b80/b15/b45": "full planner, --plan-async budget 80/15 ms",
+  "b15u80": "first plan 15 ms, re-plan/re-aim jobs 80 ms",
+  "fastA": "fast path, pre-check margins 1.15/1.5 (superseded)",
+  "fastB": "fast path, default margins 1.5/3.0",
+  "fastB80/45/25": "fast path at budget 80/45/25 ms"
+ }
+}

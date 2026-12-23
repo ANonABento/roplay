@@ -56,6 +56,13 @@ VOXEL = 0.05
 NET_POST_M = 0.1525  # the net (and its post) reaches this far past each sideline (ITTF)
 TABLE_MARGIN = 0.06  # m around the table's footprint: its edge in LiDAR range noise (2 cm), the apron
 PADDLE_PAD = 0.04  # m around the paddle's boxes (depth noise + FK)
+# pp-robotpath (12-22), off by default (ROPLAY_WATCH_MOTION_PAD=<s>): the joints a frame is masked with can be 10-30 ms
+# off its capture; at swing speed the paddle moves 4-10 cm in that time, past PADDLE_PAD. With a pad > 0 the robot and
+# the paddle are also masked where they were / will be within +- this many seconds at their speed (the speed from the
+# source's previous frame): PersonWatch.motion_pad_s, scripts/analysis/pp_watch_skew.py
+MOTION_PAD_S = float(os.environ.get("ROPLAY_WATCH_MOTION_PAD", "0") or 0.0)
+MOTION_DT_MAX_S = 0.25  # frames further apart than this give no speed (a gap: no extra mask)
+MOTION_STEPS = (-1.0, -0.5, 0.5, 1.0)  # shares of the pad the extra poses sit at
 
 
 GEO_LOCK = threading.Lock()  # _robot()'s model data is shared: FK from two threads (watch, setup) one at a time
@@ -407,6 +414,8 @@ class PersonWatch:
         # the ball tracker's observations: () -> [(stamp, BallObservation or None)] (StereoTracker / TrackerProc `.seen`);
         # a clump wholly inside a tracked ball's zone is the ball, not a person (ball_explains). None: no ball rule
         self.ball_source = None
+        self.motion_pad_s = MOTION_PAD_S  # (pp-robotpath: 0 = off) the moving-arm mask, see MOTION_PAD_S
+        self._prev_q: Dict[str, tuple] = {}
 
     def _in_paddle(self, p: np.ndarray, pos: np.ndarray, R: Optional[np.ndarray]) -> np.ndarray:
         if R is None:  # no orientation: the sphere the whole paddle fits in (blade + handle: 26 cm)
@@ -498,8 +507,34 @@ class PersonWatch:
                     joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
         """Clumps near the shoulder among base_link points that aren't robot, paddle, table, net, floor or (with a
         source) its learned empty scene."""
+        if self.motion_pad_s > 0 and source is not None:
+            pb, joints_window = self._moving(source, stamp, pb, joints, blade_table, blade_R, joints_window)
         p, _ = self.residual_np(source, pb, joints, blade_table, blade_R, joints_window=joints_window)
         return self.clumps(p, stamp, min_points, min_extent)
+
+    def _moving(self, source: str, stamp: float, pb: np.ndarray, joints: Dict[str, float],
+                blade_table: Optional[np.ndarray], blade_R: Optional[np.ndarray],
+                joints_window: Optional[List[Dict[str, float]]]):
+        """(motion_pad_s > 0) the points without the paddle where it was / will be within +- the pad at its speed, and
+        the joint settings to mask the robot at (the window + the same extrapolation), from this source's last frame."""
+        prev = self._prev_q.get(source)
+        self._prev_q[source] = (stamp, dict(joints), None if blade_table is None else np.asarray(blade_table, float))
+        if prev is None or not 1e-3 < stamp - prev[0] < MOTION_DT_MAX_S:
+            return pb, joints_window
+        dt, pad = stamp - prev[0], self.motion_pad_s
+        v = {j: (joints[j] - prev[1][j]) / dt for j in joints if j in prev[1]}
+        win = joints_window
+        if v and max(abs(x) for x in v.values()) >= 0.05:
+            win = list(joints_window or ()) + [{**joints, **{j: joints[j] + v[j] * k * pad for j in v}}
+                                               for k in MOTION_STEPS]
+        if blade_table is not None and prev[2] is not None and len(pb):
+            vb = (np.asarray(blade_table, float) - prev[2]) / dt
+            p = pb @ self.table.R.T + self.table.t
+            drop = np.zeros(len(pb), bool)
+            for k in MOTION_STEPS:
+                drop |= self._in_paddle(p, np.asarray(blade_table, float) + vb * k * pad, blade_R)
+            pb = pb[~drop]
+        return pb, win
 
     def _engine(self):
         """The GPU engine (roplay.rally.watch_gpu), or None: the numpy path (no CUDA, ROPLAY_WATCH_GPU=0, or after a
@@ -539,6 +574,12 @@ class PersonWatch:
                     blade_table: Optional[np.ndarray] = None, blade_R: Optional[np.ndarray] = None,
                     stamp: float = 0.0, joints_window: Optional[List[Dict[str, float]]] = None) -> List[PersonPoint]:
         """One frame of any source -> its clumps (no state changed). On the GPU when there is one (watch_gpu)."""
+        if self.motion_pad_s > 0:  # (pp-robotpath, flag) the moving-arm mask: points first, then the same steps
+            lidar = source != "head_depth"
+            return self.find_points(self.frame_points(source, data, joints), joints, blade_table, stamp, blade_R,
+                                    min_points=8 if lidar else CLUMP_MIN,
+                                    min_extent=LIDAR_CLUMP_MIN_M if lidar else CLUMP_MIN_M, source=source,
+                                    joints_window=joints_window)
         eng = self._engine()
         if eng is not None:
             try:

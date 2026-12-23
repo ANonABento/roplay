@@ -28,8 +28,11 @@ class GoToMixin:
         """NavTools' go_to: navigate_to, then the dock for a table place (if a docker is given). Under the `standoff`
         arrival (nav4, `arrive.py`, the default): normal_navi to the place's stand-off when it is near furniture, then
         our final approach and the LiDAR dock (`arrive_at`)."""
+        from roplay.runtime.navigation import own_goto
         from roplay.runtime.navigation.arrive import DIRECT, arrive_mode
 
+        if own_goto.own_on():  # sim2-ownnav (ROPLAY_NAV_OWN=1, off): our planner + 3-D map, no normal_navi
+            return own_goto.go_to(self, tuple(goal), cancel, place)  # type: ignore[arg-type]
         if arrive_mode() != DIRECT:
             return self.arrive_at(tuple(goal), cancel, place)  # type: ignore[arg-type]
         r = self.navigate_to(goal, cancel)

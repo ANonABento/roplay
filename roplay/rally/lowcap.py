@@ -770,6 +770,9 @@ class LowCapStroke:
         return self.rally.swing_lib.normals[ch.face]
 
     def _plan(self, ekf, now, lim, lead, bounced, state, t_go, pre=None) -> Tuple[Optional[SwingPlan], str]:
+        fast = getattr(self, "fast", None)  # 12-22 (ROPLAY_RALLY_LEARNED_PLAN, default off): roplay.rally.lowcap_fast
+        if fast is not None and not fast.inside:
+            return fast.plan(self, ekf, now, lim, lead, bounced, state, t_go, pre)
         cands, why = self._candidates(ekf, now, lead, bounced)
         if cands is None:
             self._note(why)
@@ -783,9 +786,13 @@ class LowCapStroke:
             q_old = np.array([last.q_hit[j] for j in self.rally.names])
             opts = sorted(opts, key=lambda c: c.score + self.replan_near * float(
                 np.abs(np.array([c.q_hit[j] for j in self.rally.names]) - q_old).max()) / 0.3)
+        return self._take(opts[:getattr(self, "max_exact", MAX_EXACT)], cands, ekf, now, lim, state, t_go, pre)
+
+    def _take(self, top, cands, ekf, now, lim, state, t_go, pre=None) -> Tuple[Optional[SwingPlan], str]:
+        """_plan's last step (12-22: split out so roplay.rally.lowcap_fast can hand it a shorter list): the exact pose
+        of each screened option in rank order, its stroke, check_plan; the first that passes is the plan."""
         posture = dict(zip(self.rally.names, np.asarray(state[0], float).tolist()))
         why = "no plan"
-        top = opts[:getattr(self, "max_exact", MAX_EXACT)]
         pool = getattr(self, "pool", None)
         exacts = pool.exacts(self, top, cands, lim, posture) if pool is not None and pool.usable(self) \
             else (self._exact(ch, cands, lim, posture) for ch in top)

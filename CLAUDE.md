@@ -26,9 +26,12 @@ scripts/quick_test.sh --pre-deploy   # before anything that moves the robot
 
 - New functions stay under the ruff complexity limits (C901, PLR0912, PLR0915). If you add to a function already over
   them, pull the new logic into a helper instead of growing it.
-- New modules stay under about 800 lines. The big files (`real_nav.py`, `console/server.py`, `sim/skills.py`,
-  `voice/table_live.py`, `motion/stance.py`, `scripts/play_rally_robot.py`) are being split: add new code in a new
-  module next to them, not inside them.
+- New modules stay under about 800 lines. Split modules (`real_nav.py`, `console/server.py`, `sim/skills.py`,
+  `voice/table_live.py`, `motion/grab.py`, `motion/stance.py`, `motion/grasp_search.py`, `perception/eyes/objects.py`)
+  are a small core plus parts beside them (`real_nav_*.py`, `skills_*.py`, `table_*.py`, `grab_*.py`, `stance_*.py`,
+  `grasp_search_*.py`, `objects_*.py`, the console's mixin modules): put new code in the matching part or a new one,
+  not back in the core. A new `grab_*.py` part must be added to `GRIP_FILES` in `roplay/learn/grip_library.py`. A constant set on
+  the core module at run time or by a test must be read through the core module (see each `tests/test_*_split.py`).
 - `sys.path`: scripts keep the one standard line that puts this checkout first (worktrees share one venv). Add no
   other path edits, and do not import one script from another: shared helpers belong in `roplay/`.
 - No bare `except: pass` on robot paths. Catch the narrowest error and log it.

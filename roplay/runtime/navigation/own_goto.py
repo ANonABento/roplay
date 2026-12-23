@@ -1,0 +1,366 @@
+"""go_to by our own planner (sim2-ownnav, 12-22), behind ROPLAY_NAV_OWN=1 (default off: today's go_to, bit for bit).
+
+User 12-22: "investigate the maker's planner, but rip it out and make our own if we can't adjust it"; "combine both
+stereo camera and LiDAR to form a 3D map for the decision maker and path planner, constantly during movement". The
+vendor keeps localisation, SLAM and the map; planning and control are ours:
+
+1. **depart** as today (out of a stand spot first: RealNavDriver._depart);
+2. **our leg to a lead-in LEAD_BACK straight back from the place** (not to a stand-off: the stand-off only exists because
+   normal_navi keeps 0.62 m from furniture; the lead-in is where the base can still turn), in our velocity loop
+   (`_replan_loop`: the gate, the stop word, the dead-man, the watchdog, our forward and
+   rear watches, the turn guard, the seen-sweep rule, the overspeed check -- the last line is unchanged), each tick:
+   - local_map3d fed with both LiDARs and the head depth (the floor watch's lifted frame), every new frame;
+   - every REPLAN_S a cost-to-go field (own_planner.plan) on the replanning core's live costmap (LiDAR 0.05-1.8 m,
+     the floor watch's low points, the static layer when there is one) + the 3-D map's base and arm bands;
+   - the MPPI (own_planner.Controller) for (v, w), the speed limited by clearance;
+3. **the final approach** (RealNavDriver.approach: plain mode, crawl, our watch) for the last centimetres, and the LiDAR
+   dock at a table face, judged as arrive_at judges (ARRIVE_FINE_POS / YAW, or the dock's own verdict).
+
+The vendor mode is whatever `_vel_mode` gives: smart (its check on, its hold ~0.40 m short of things) unless
+ROPLAY_NAV_PLAIN=1. Our planner gets nearer furniture than the smart mode allows, so ROPLAY_NAV_OWN=1 is meant with
+ROPLAY_NAV_PLAIN=1 (the bench runs both); with the smart mode the vendor's hold still applies on top.
+"""
+
+from __future__ import annotations
+
+import math
+import os
+import threading
+from typing import TYPE_CHECKING, List, Optional
+
+import numpy as np
+
+from roplay.runtime.navigation import local_map3d as L
+from roplay.runtime.navigation import own_planner as P
+from roplay.runtime.navigation.places import Pose, wrap
+from roplay.runtime.navigation.real_nav_result import NavResult, _off
+
+if TYPE_CHECKING:
+    from roplay.runtime.navigation.real_nav import RealNavDriver
+
+OWN_ENV = "ROPLAY_NAV_OWN"
+REPLAN_S = 0.5  # s between fields (the costmap's LiDAR layer moves at 10 Hz; the field is ~20-60 ms on a Mac core)
+STUCK_S = 8.0  # s with no free rollout / no way on before the leg ends blocked
+HELD_S = 10.0  # s held by our watch before the leg ends blocked (the person-in-the-way wait: real_nav.WATCH_HOLD_S)
+NEAR_DONE = 1.0  # m: a leg blocked this near the place goes on with the final approach (arrive.APPROACH_MAX 1.05)
+LEAD_BACK = 0.45  # m: our leg ends this far straight back from the place (the corners' turning circle 0.52 m + 0.4 m)
+NARROW_CLEAR = 0.08  # m from the footprint to anything: a passage (the squeeze's watch and crawl)
+MARK_R_HELD = 0.08  # m: each held point's mark (the watch's points are the thing's near face)
+LEG_SPEED_S = 3.0  # s per metre of straight line, + START_S: the leg's time limit (go_around's rule)
+
+
+def own_on(env=None) -> bool:
+    return (os.environ if env is None else env).get(OWN_ENV, "") == "1"
+
+
+class OwnStep:
+    """The step `_replan_loop` calls every TWIST_DT: feed the 3-D map, re-plan, the MPPI's command (a replan.DriveCmd)."""
+
+    def __init__(self, d: "RealNavDriver", cm, goal: Pose):
+        from roplay.runtime.navigation.floor_watch import CAM_PIVOT
+
+        self.d, self.cm, self.goal = d, cm, goal
+        m = getattr(d, "own_map3d", None)  # (kept on the driver across legs: what the way in saw, the way out knows)
+        if m is None:
+            p0 = d.poses.pose()
+            m = L.LocalMap3D(centre=goal[:2] if p0 is None else p0[:2])
+            d.own_map3d = m
+        self.map3d = m
+        self.ctl = P.Controller()
+        self.field: Optional[P.Field] = None
+        self.t_plan = -math.inf
+        self.events: List[str] = []
+        self.seen: dict = {}
+        self.cam = np.asarray(CAM_PIVOT, float)
+        self.stuck_since: Optional[float] = None
+        self.held_since: Optional[float] = None
+        self.w_cmd = 0.0
+        self.v_set = 0.0
+        self.goal_xy = (goal[0], goal[1])  # (the loop: no squeeze starts near it)
+        self.env_cap = False
+        self.core, self.fol = self, self  # (the loop's _replan_room asks core.fol.straight_left)
+        self.plan_ms: List[float] = []
+        self.npts: dict = {}
+        self.narrow = False
+        self.map_ms: List[float] = []
+
+    # --- the loop's hooks ------------------------------------------------------------------------------------------
+    def straight_left(self, x: float, y: float) -> float:
+        return math.dist((x, y), self.goal[:2])
+
+    def set_v(self, v: float) -> None:
+        self.v_set = v
+
+    # --- the map ---------------------------------------------------------------------------------------------------
+    def _feed(self, t: float, pose: Pose) -> None:
+        import time
+
+        from roplay.perception.lidar import mount_transform, scan_to_base
+
+        g = self.d.guard
+        if g is None:
+            return
+        t0 = time.perf_counter()
+        bz = g.watch.base_z
+        for sc in g.scans() or []:
+            key = (sc.name, float(getattr(sc, "stamp", 0.0)))
+            if self.seen.get(sc.name) == key or not len(sc.points):
+                continue
+            self.seen[sc.name] = key
+            p = scan_to_base(sc, g.watch.profile)
+            p[:, 2] += bz
+            o = mount_transform(g.watch.profile, sc.name)[:3, 3] + [0.0, 0.0, bz]
+            self.map3d.add(self.d.clock(), pose, p, o, kind="lidar")
+            self.npts[sc.name] = len(p)
+        fw = g.floor
+        if fw is not None:
+            try:
+                got = fw.source()
+            except Exception as e:  # noqa: BLE001 -- a missing head frame: the LiDARs alone this tick
+                self._note(f"own: no head frame ({e})")
+                got = None
+            if got is not None and self.seen.get("head") != got[0]:
+                self.seen["head"] = got[0]
+                t1 = time.perf_counter()
+                self.map3d.add_depth(self.d.clock(), pose, np.asarray(got[1], float), self.cam)
+                self.npts["head"] = len(got[1])
+                self.npts["head_ms"] = round((time.perf_counter() - t1) * 1e3, 1)
+        self.map_ms.append((time.perf_counter() - t0) * 1e3)
+
+    def _note(self, s: str) -> None:
+        if not self.events or self.events[-1] != s:
+            self.events.append(s)
+
+    def _plan(self, t: float, pose: Pose) -> Optional[P.Field]:
+        gxy = self.cm.fit(pose[:2], self.goal[:2])  # (moves the window so both fit, or pulls the goal in)
+        cm = self.cm
+        now = self.d.clock()  # (the 3-D map lives on the driver's clock across legs; the costmap on the leg's)
+        low = cm.occupied(t) | self.map3d.mask_on(now, L.BASE_BAND, cm.x0, cm.y0, cm.shape, cm.res)
+        high = self.map3d.mask_on(now, L.ARM_BAND, cm.x0, cm.y0, cm.shape, cm.res)
+        unseen = ~self.map3d.seen_on(now, cm.x0, cm.y0, cm.shape, cm.res)
+        f = P.plan(P.Grid(low, high, cm.x0, cm.y0, cm.res, unseen), pose[:2], gxy)
+        if f is not None:
+            self.plan_ms.append(f.ms)
+        return f
+
+    # --- one tick --------------------------------------------------------------------------------------------------
+    def __call__(self, t: float, pose: Pose, watch):
+        from roplay.runtime.navigation.replan import DriveCmd
+
+        self._feed(t, pose)
+        self.map3d.mark_driven(self.d.clock(), pose)
+        if watch.stop and self._mark_held(t, pose, watch):
+            self.t_plan = -math.inf  # (re-plan round what held it now)
+        if self.field is None or t - self.t_plan >= REPLAN_S:
+            self.field, self.t_plan = self._plan(t, pose), t
+        f = self.field
+        dg = math.dist(pose[:2], self.goal[:2])
+        here = None if f is None else f.at(np.array(pose[:2]), f.D, np.inf)
+        if f is None or not np.isfinite(here):
+            return self._stuck(t, dg, "no way to the place on the map")
+        real_goal = math.dist(f.goal, self.goal[:2]) < 1e-6
+        # held by our watch: only turns and reverses are asked for (the loop zeroes a forward twist and, with no turn
+        # asked, the turn too: the MPPI wanting on forever would deadlock against the watch)
+        v_cap = 0.0 if watch.stop else self.d.lim.vx
+        v, w, why = self.ctl.step(f, pose, self.d.v_now, self.w_cmd, v_cap, self.goal[2] if real_goal else None)
+        if why == "at goal" and real_goal:
+            return DriveCmd(0.0, 0.0, "arrived", done=True, status="done", why="at the place", left=dg)
+        if why == "stuck":
+            return self._stuck(t, dg, "no free move (our planner)")
+        self.stuck_since = None
+        if watch.stop:
+            self.held_since = self.held_since if self.held_since is not None else t
+            if t - self.held_since >= HELD_S:
+                return DriveCmd(0.0, 0.0, "held", done=True, status="blocked",
+                                why=f"held by our watch {HELD_S:.0f} s ({watch.distance} m ahead)", left=dg)
+        else:
+            self.held_since = None
+        v = self._narrow(f, pose, v)
+        self.w_cmd = w
+        turn = w * 1.0 if abs(v) < 1e-3 or watch.stop else 0.0  # (on the spot: the driver's turn guard looks at it)
+        return DriveCmd(v, w, why, turn=turn, left=dg)
+
+    def _narrow(self, f: P.Field, pose: Pose, v: float) -> float:
+        """In a passage (the footprint within NARROW_CLEAR of something, a door): the squeeze's watch -- side margin
+        smooth.SQUEEZE_SIDE, the tight stop band -- and its crawl (SQUEEZE_V), as nav-doorway argued them safe; the
+        default watch everywhere else. The 5 cm side margin alone holds a 0.80 m door at the jamb (the first door run)."""
+        from roplay.runtime.navigation import smooth
+        from roplay.runtime.navigation import watch as wmod
+
+        g = self.d.guard
+        if g is None:
+            return v
+        narrow = self.ctl.clear_here(f, pose) < NARROW_CLEAR
+        w = g.watch
+        if narrow != self.narrow:
+            self.narrow = narrow
+            w.side_margin = smooth.SQUEEZE_SIDE if narrow else wmod.SIDE_MARGIN
+            w.stop_band = smooth.tight_stopping_distance if narrow else wmod.stopping_distance
+            self._note(f"own: {'narrow passage: the squeeze watch, crawling' if narrow else 'out of the passage'}")
+        return min(v, smooth.SQUEEZE_V) if narrow else v
+
+    def restore(self) -> None:
+        """The default watch back (the leg ended)."""
+        from roplay.runtime.navigation import watch as wmod
+
+        if self.narrow and self.d.guard is not None:
+            self.d.guard.watch.side_margin = wmod.SIDE_MARGIN
+            self.d.guard.watch.stop_band = wmod.stopping_distance
+        self.narrow = False
+
+    def _mark_held(self, t: float, pose: Pose, watch) -> bool:
+        """Our watch held the base on something: put what held it (its points, base frame) into the costmap as marks
+        for MARK_S, so the field goes round it -- the watch and the planner see the world the same way (a low thing
+        only the floor watch's memory holds, a thing in the watch's strip the map hasn't confirmed). True: marked."""
+        from roplay.runtime.navigation.costmap import MARK_S
+
+        pts = getattr(watch, "points", None)
+        if pts is None or not len(pts):
+            return False
+        pts = np.asarray(pts, float).reshape(-1, 2)
+        key = tuple(np.round(pts.mean(0), 1))
+        if key == getattr(self, "_last_mark", None):
+            return False
+        self._last_mark = key
+        w = L.to_world(np.c_[pts, np.zeros(len(pts))], pose)[:, :2]
+        for xy in w[:: max(1, len(w) // 12)]:
+            self.cm.mark((float(xy[0]), float(xy[1])), MARK_R_HELD, t + MARK_S)
+        self._note(f"own: held by our watch {watch.distance} m ahead: marked for the planner")
+        return True
+
+    def _stuck(self, t: float, dg: float, why: str):
+        from roplay.runtime.navigation.replan import DriveCmd
+
+        self.stuck_since = self.stuck_since if self.stuck_since is not None else t
+        self._note(f"own: {why}")
+        self.w_cmd = 0.0
+        if t - self.stuck_since >= STUCK_S:
+            return DriveCmd(0.0, 0.0, "stuck", done=True, status="blocked", why=why, left=dg)
+        return DriveCmd(0.0, 0.0, "stuck", left=dg)
+
+
+def own_leg(d: "RealNavDriver", goal: Pose, cancel: threading.Event) -> NavResult:
+    """Our planned drive to `goal` (map frame) under every rule go_around has (preflight, a localised map pose, the
+    dead-man and one-mover lock, the vendor's velocity mode by _vel_mode, the loop's watches)."""
+    from roplay.runtime.navigation.real_nav_settings import NOT_LOCALISED, START_S
+
+    d.events = []
+    if why := d.preflight(nav=False):
+        d._note(f"refused: {why}")
+        return NavResult("refused", why, d.poses.pose())
+    if why := d.poses.why_not_localised():
+        return NavResult("refused", f"{NOT_LOCALISED} ({why})", None)
+    took, why = d._own()
+    if why:
+        return NavResult("stopped", why, d.poses.pose())
+    d.poses.begin_drive()
+    r = None
+    step = None
+    try:
+        try:
+            d.v.chassis_control(d._vel_mode())
+        except Exception as e:  # noqa: BLE001
+            d._note(f"velocity mode refused ({e})")
+            return NavResult("refused", f"no velocity mode: {e}", d.poses.pose())
+        d.mode = "smart"
+        p = d.poses.pose()
+        cm = d._costmap(p[:2], map_frame=True)
+        step = OwnStep(d, cm, goal)
+        limit = START_S + LEG_SPEED_S * math.dist(p[:2], goal[:2]) + STUCK_S + HELD_S
+        r = d._replan_loop(cm, step, cancel, d.poses.pose, "going (own planner)", limit)
+        if r.status == "done":
+            q = d.poses.pose()
+            r.off = _off(q, goal) if q is not None else None
+        pm, mm = step.plan_ms, step.map_ms
+        r.events = list(d.events) + r.events + step.events[-10:] + [
+            f"own: plans {len(pm)}, plan ms p50 {np.percentile(pm, 50):.0f}" if pm else "own: no plan",
+            f"own: map ms p50 {np.percentile(mm, 50):.1f} p95 {np.percentile(mm, 95):.1f}" if mm else "own: no map"]
+        d._note(f"own leg {r.status}: {r.why}")
+        return r
+    finally:
+        if step is not None:
+            step.restore()
+        speeds = d.poses.end_drive()
+        if r is not None:
+            r.speeds = speeds
+        d.mode = None
+        d.v_now = 0.0
+        if took:
+            d.gate.release_motion()
+
+
+def lead_in(goal: Pose, back: Optional[float] = None) -> Pose:
+    """The pose LEAD_BACK straight back from the place along its heading, facing it: our leg ends there square, and the
+    final approach drives straight in (a turn on the spot at the place itself, 0.46 m from a face, sweeps the corners
+    0.52 m out: into the furniture -- the first bench runs timed out there)."""
+    b = LEAD_BACK if back is None else back
+    return (goal[0] - b * math.cos(goal[2]), goal[1] - b * math.sin(goal[2]), goal[2])
+
+
+def go_to(d: "RealNavDriver", goal: Pose, cancel: threading.Event, place=None) -> NavResult:
+    """go_to under ROPLAY_NAV_OWN=1 (module doc)."""
+    t0 = d.clock()
+    events: List[str] = []
+    dep = d._depart(cancel)
+    if dep is not None:
+        events += dep.events
+        if dep.status != "done":
+            dep.why = f"couldn't back out of the stand spot first: {dep.why}"
+            return d._arrive_end(dep, events, t0)
+    goal = tuple(goal)  # type: ignore[assignment]
+    lead = lead_in(goal)
+    r = own_leg(d, lead, cancel)
+    events += r.events
+    q = d.poses.pose()
+    if r.status == "blocked" and q is not None and math.dist(q[:2], goal[:2]) <= NEAR_DONE \
+            and not cancel.is_set() and not d._gate_closed():
+        d._note(f"own: held {math.dist(q[:2], goal[:2]):.2f} m from the place: the final approach from here")
+        events.append(d.events[-1])
+        r = NavResult("done", "near enough for the final approach", q, events=[])
+    if r.status != "done":
+        return d._arrive_end(r, events, t0)
+    return _finish(d, goal, cancel, place, r, events, t0)
+
+
+def _finish(d: "RealNavDriver", goal: Pose, cancel: threading.Event, place, r: NavResult, events: List[str],
+            t0: float) -> NavResult:
+    """At the place by our leg: aim at the face, the final approach, the dock, judged as arrive_at judges."""
+    from roplay.runtime.navigation import arrive as ar
+
+    q = d.poses.pose()
+    aimed = False
+    got = d._aim(goal, place)  # (arrive_at's: the face measured from here, the goal put on it)
+    if got is not None:
+        goal, aimed = got[0], True
+    if d.events and d.events[-1].startswith("aim:"):
+        events.append(d.events[-1])
+    if q is not None and (math.dist(q[:2], goal[:2]) > ar.ARRIVE_FINE_POS or abs(wrap(q[2] - goal[2])) >
+                          ar.ARRIVE_FINE_YAW):
+        a = d.approach(goal, cancel)
+        events += a.events
+        if a.status != "done":
+            a.why = f"at the place, but the final approach {a.status}: {a.why}"
+            return d._arrive_end(a, events, t0)
+        r = a
+    docked = None
+    if place is not None and getattr(place, "anchor", None) and d.guard is not None and not aimed:
+        ok, why = d._dock_at(place, cancel)
+        events.append(f"dock: {why}")
+        docked = why if ok else None
+    p = d.poses.pose()
+    res = NavResult("failed", "", p, None, 0.0, r.max_speed, events=[], speeds=r.speeds)
+    if p is None:
+        res.why = "arrived, but no map pose to check it against"
+        return d._arrive_end(res, events, t0)
+    res.off = _off(p, goal)
+    if docked is not None:
+        res.status, res.why = "done", f"{docked}; {res.off[0] * 100:.1f} cm from the place on the map"
+        return d._arrive_end(res, events, t0)
+    ok = res.off[0] <= ar.ARRIVE_FINE_POS and res.off[1] <= ar.ARRIVE_FINE_YAW
+    res.status = "done" if ok else "failed"
+    res.why = (f"arrived {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off" if ok else
+               f"stopped {res.off[0] * 100:.1f} cm / {math.degrees(res.off[1]):.1f} deg off the place")
+    return d._arrive_end(res, events, t0)
+
+
+__all__ = ["OWN_ENV", "OwnStep", "go_to", "own_leg", "own_on"]

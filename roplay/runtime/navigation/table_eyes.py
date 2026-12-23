@@ -28,6 +28,12 @@ from roplay.runtime.navigation.places import Pose, TableBox, table_from_eyes, wr
 
 # ITTF table (roplay.rally.head_depth TABLE_L / TABLE_W / TABLE_TOP; configs/venues/ping_pong_table.yaml)
 PP_LENGTH, PP_WIDTH, PP_TOP = 2.74, 1.525, 0.76
+# sim2-realism (12-22), ROPLAY_PP_END_FIX=1 (off by default): a table seen from an END (both ends of its near edge seen,
+# that edge no longer than PP_WIDTH + END_MARGIN) is an end facing the robot. Before, the depth rule alone called it a
+# long side whenever the view cut the far part short: from the end the eyes put the table 90 deg wrong and ~0.6 m off
+# (nav sim bench, ping pong room: end-on and corner looks; side-on looks were right to 1 cm)
+END_FIX_ENV = "ROPLAY_PP_END_FIX"
+END_MARGIN = 0.2  # m
 PEOPLE_RANGE = 4.0  # m from the camera: the head depth's reach for people (twin: SEE_RANGE is the 5 m of the vendor
 #                     lidar detector; the head D-series camera reads to ~4 m, past the eyes' 2 m planning range)
 TOP_BAND = 0.03  # m around the table top's height: points of the top (eyes' plane noise is ~2 mm in the twin; the
@@ -141,6 +147,8 @@ def pingpong_table(view, frames, robot_pose: Pose) -> Optional[TableBox]:
         return None
     seen_len = ext.hi - ext.lo
     long_side = seen_len > PP_WIDTH + 0.2 or (rect["far_x"] - rect["near_x"]) < PP_LENGTH - 0.3  # the long side faces us
+    if _end_fix_on() and ext.lo_seen and ext.hi_seen and seen_len <= PP_WIDTH + END_MARGIN:
+        long_side = False  # (both ends of a short near edge seen: the table's end faces us)
     depth, length = (PP_WIDTH, PP_LENGTH) if long_side else (PP_LENGTH, PP_WIDTH)
     if ext.lo_seen and ext.hi_seen:
         mid = 0.5 * (ext.lo + ext.hi)
@@ -152,6 +160,12 @@ def pingpong_table(view, frames, robot_pose: Pose) -> Optional[TableBox]:
         return None
     snapped = dict(rect, far_x=rect["near_x"] + depth, y0=mid - length / 2, y1=mid + length / 2)
     return table_from_eyes(snapped, robot_pose)
+
+
+def _end_fix_on() -> bool:
+    import os
+
+    return os.environ.get(END_FIX_ENV, "").strip().lower() in ("1", "true", "on", "yes")
 
 
 def _cut_off(rows: np.ndarray) -> bool:
@@ -180,7 +194,7 @@ def _lidar_top(lidar_xy: np.ndarray, lidar_z: np.ndarray, cells: np.ndarray, lo:
 
 def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Pose = (0.0, 0.0, 0.0),
                 camera_xy: Tuple[float, float] = (0.0, 0.0), uv: Optional[np.ndarray] = None,
-                lidar: Optional[np.ndarray] = None) -> List[Tuple[float, float]]:
+                lidar: Optional[np.ndarray] = None, kinds: Optional[list] = None) -> List[Tuple[float, float]]:
     """People's floor points (map frame) among floor-frame head points (`head_points`), nearest first. `tables` (map
     frame) are left out; `camera_xy`: the head camera over the floor (base frame) for the front-to-middle push.
 
@@ -230,7 +244,7 @@ def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Po
             continue
         if float(np.max(np.ptp(q[:, :2], axis=0))) > PERSON_MAX_WIDE:
             continue
-        out.append(_middle(q, cam))
+        out.append((*_middle(q, cam), "whole"))
     if short:
         # cut off by the view's top: the short clumps within a cell of each other as one (a far person shows only
         # their legs, each its own clump); a body from near the floor up to the view's edge, its height from the LiDAR
@@ -255,8 +269,11 @@ def people_seen(pts: np.ndarray, tables: Sequence[TableBox] = (), robot_pose: Po
             top = _lidar_top(lidar_xy, Lq[:, 2], grp == j, lo)
             if top is None or top > BODY_HIGH or top < PERSON_MIN_TOP or top - z0 < PERSON_MIN_TALL:
                 continue
-            out.append(_middle(q, cam))
-    return sorted(out, key=lambda p: math.dist(p, (x, y)))
+            out.append((*_middle(q, cam), "cut"))
+    out.sort(key=lambda p: math.dist(p[:2], (x, y)))
+    if kinds is not None:
+        kinds[:] = [p[2] for p in out]
+    return [(p[0], p[1]) for p in out]
 
 
 def _groups(labels: np.ndarray, n: int):

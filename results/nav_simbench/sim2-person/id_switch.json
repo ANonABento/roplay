@@ -1,0 +1,13 @@
+{
+ "switch_rate": {
+  "cross/motion": 0.67,
+  "cross/reid": 0.015,
+  "swap/motion": 0.51,
+  "swap/reid": 0.03,
+  "stranger/motion": 1.0,
+  "stranger/reid": 0.0
+ },
+ "seeds": 200,
+ "rates": "person_det_emul.MEASURED (12-22)",
+ "note": "emulated detections; re-id sims fitted to the measured OSNet x0.25 same/different distributions"
+}

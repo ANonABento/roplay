@@ -41,6 +41,11 @@ from roplay.rally import loop_rt
 # and -0.8 (SE 1.1).
 # So up to ~90 ms the budget costs no measurable returns; the robot command keeps its budget above the Thor's p90.
 PLAN_BUDGET_S = 0.05
+# pp-robotpath (12-22): the play stages' default (scripts/play_rally_robot.py --plan-budget): the Thor's own plan p90 --
+# 12-16 budget A/B with loop_rt, 3 planner processes 81 ms (1 / 2 processes 101 / 88; one cold process 74 ms) -- rounded
+# up. 50 ms dropped most of the Thor's plans as late. The twin scorecard keeps PLAN_BUDGET_S (its frozen protocol); the
+# twin A/B for this default (paired seeds, Thor-like plan times through PlanWorker.delay): docs/research/pp_1222_pp-robotpath.md
+THOR_PLAN_BUDGET_S = 0.09
 # The loop thread's GIL turn while a worker thread plans (CPython's default is 5 ms): the loop waits at most about
 # this long for the interpreter after its sleep, well inside a 10 ms tick and the HAL's 15 ms watchdog
 LOOP_SWITCH_S = 0.001
@@ -90,8 +95,13 @@ class WorkerStats:
 class PlanWorker:
     """One planning job at a time beside the control loop (module doc)."""
 
-    def __init__(self, budget_s: float = PLAN_BUDGET_S, mode: str = "thread", update_budget_s: Optional[float] = None):
-        """update_budget_s: the budget of "update" jobs (re-plan / re-aim) when it differs from the first plan's."""
+    def __init__(self, budget_s: float = PLAN_BUDGET_S, mode: str = "thread", update_budget_s: Optional[float] = None,
+                 delay=None):
+        """update_budget_s: the budget of "update" jobs (re-plan / re-aim) when it differs from the first plan's.
+        delay (twin "wall" mode only): another machine's plan time to emulate (pp-robotpath, 12-22), see `charged`."""
+        if delay is not None and mode != "wall":
+            raise ValueError("a plan delay emulates another machine's plan time: the twin's 'wall' mode only")
+        self.delay = PlanDelay.parse(delay) if isinstance(delay, str) else delay
         if mode not in MODES:
             raise ValueError(f"plan worker mode {mode!r}: one of {MODES}")
         if not budget_s > 0 or (update_budget_s is not None and not update_budget_s > 0):
@@ -139,6 +149,8 @@ class PlanWorker:
             t0 = time.perf_counter()
             job.result = fn(job.t_apply)
             job.wall_s = time.perf_counter() - t0
+            if self.delay is not None:
+                job.wall_s = self.delay.charged(job.wall_s)
             self.stats.add(kind, job.wall_s * 1e3)
             if self.mode == "wall" and job.wall_s > budget:
                 job.late = True
@@ -198,9 +210,41 @@ class PlanWorker:
             self._switch0 = None
 
 
-def install(rally, budget_s: float = PLAN_BUDGET_S, mode: str = "thread", update_budget_s: Optional[float] = None) -> PlanWorker:
+class PlanDelay:
+    """The plan time another machine would take (the Thor), charged to twin "wall" jobs in place of this machine's:
+    "lo,hi" ms -> uniform in [lo, hi] (seeded: paired runs draw the same times), "+ms" -> this machine's wall time plus
+    ms, "x<k>" -> this machine's wall time times k. A job charged over its budget is dropped as on the robot."""
+
+    def __init__(self, kind: str, a: float, b: float = 0.0, seed: int = 0):
+        self.kind, self.a, self.b = kind, float(a), float(b)
+        self.rng = np.random.default_rng(seed)
+
+    @classmethod
+    def parse(cls, text: str, seed: int = 0) -> "PlanDelay":
+        t = text.strip()
+        if t.startswith("+"):
+            return cls("add", float(t[1:]) / 1e3)
+        if t.startswith("x"):
+            return cls("scale", float(t[1:]))
+        lo, _, hi = t.partition(",")
+        return cls("uniform", float(lo) / 1e3, float(hi or lo) / 1e3, seed)
+
+    def charged(self, wall_s: float) -> float:
+        if self.kind == "add":
+            return wall_s + self.a
+        if self.kind == "scale":
+            return wall_s * self.a
+        return float(self.rng.uniform(self.a, self.b))
+
+    def __repr__(self) -> str:
+        return {"add": f"+{self.a * 1e3:g} ms", "scale": f"x{self.a:g}"}.get(
+            self.kind, f"uniform {self.a * 1e3:g}-{self.b * 1e3:g} ms")
+
+
+def install(rally, budget_s: float = PLAN_BUDGET_S, mode: str = "thread", update_budget_s: Optional[float] = None,
+            delay=None) -> PlanWorker:
     """Plan beside the loop from now on (rally_play reads rally.plan_worker)."""
-    w = PlanWorker(budget_s, mode, update_budget_s)
+    w = PlanWorker(budget_s, mode, update_budget_s, delay)
     rally.plan_worker = w
     rally.plan_wall_guard = False  # the worker's deadline replaces the in-loop latency guard
     return w
