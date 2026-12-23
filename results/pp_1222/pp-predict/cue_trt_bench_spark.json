@@ -1,0 +1,50 @@
+{
+ "yolox_nano_b1": {
+  "p50_ms": 0.667,
+  "p90_ms": 1.049,
+  "max_ms": 1.805,
+  "iters": 300,
+  "build_s": 14.7
+ },
+ "yolox_nano_b2": {
+  "p50_ms": 0.662,
+  "p90_ms": 0.946,
+  "max_ms": 1.26,
+  "iters": 300,
+  "build_s": 13.2
+ },
+ "rtmpose_m_b1": {
+  "p50_ms": 0.682,
+  "p90_ms": 0.692,
+  "max_ms": 1.24,
+  "iters": 300,
+  "build_s": 11.2
+ },
+ "rtmpose_m_b2": {
+  "p50_ms": 0.81,
+  "p90_ms": 0.827,
+  "max_ms": 1.325,
+  "iters": 300,
+  "build_s": 11.6
+ },
+ "rtmw_m_b1": {
+  "p50_ms": 0.733,
+  "p90_ms": 0.81,
+  "max_ms": 1.277,
+  "iters": 300,
+  "build_s": 14.9
+ },
+ "rtmw_m_b2": {
+  "p50_ms": 0.781,
+  "p90_ms": 0.817,
+  "max_ms": 1.328,
+  "iters": 300,
+  "build_s": 15.8
+ },
+ "rtmo_s_b1": {
+  "error": "RuntimeError: In node 688 with name: Mul_622 and operator: Mul (parseNode): INVALID_NODE: Invalid Node - Mul_622\nITensor::getDimensions: Error Code 4: API Usage Error (Mul_622: ElementWiseOperation PROD must have same input types. But they are of types Float and Half. In validateTypes at /_src/optim"
+ },
+ "rtmo_s_b2": {
+  "error": "RuntimeError: In node 688 with name: Mul_622 and operator: Mul (parseNode): INVALID_NODE: Invalid Node - Mul_622\nITensor::getDimensions: Error Code 4: API Usage Error (Mul_622: ElementWiseOperation PROD must have same input types. But they are of types Float and Half. In validateTypes at /_src/optim"
+ }
+}

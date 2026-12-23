@@ -136,64 +136,85 @@ def chain_times(ch: dict) -> None:
     ch["t_net"] = tn
 
 
+class _Feed:
+    """One predictor over a run's sightings in order, as the robot feeds it (the bounce learner first when on)."""
+
+    def __init__(self, spec: str, learn_dz: bool = True):
+        self.f, self.learner, self.prm = make_pred(spec)
+        self.learn_dz = learn_dz
+        self.track, self.n_prev, self.last_t = 0, 0, None
+
+    def _update(self, t: float, P: np.ndarray, C: np.ndarray, source: str) -> None:
+        from roplay.rally.schemas import BallObservation
+
+        self.f.update(BallObservation(stamp_s=float(t), pos_table_m=P, cov_m2=C, confidence=0.9, source=source))
+        if self.f.n_updates <= 1 or self.f.n_updates < self.n_prev:  # a new track (a reset / reversal)
+            self.track += 1
+        self.n_prev = self.f.n_updates
+
+    def cue(self, t: float, P, C) -> None:
+        self._update(t, np.asarray(P, float), np.asarray(C, float), "cue")
+
+    def sighting(self, lv: dict) -> None:
+        st = float(lv["stamp"])
+        P = np.asarray(lv["P"], float)
+        lr = self.learner
+        if lr is not None:
+            if self.last_t is not None and st - self.last_t > 0.5 and lr.process(self.prm, max_n=3):  # idle: e0 work
+                self.prm.table_e0 = lr.e0()
+            lr.feed(st, P)
+            if self.learn_dz:
+                P = P - np.array([0.0, 0.0, lr.dz()])
+        self.last_t = st
+        self._update(st, P, np.asarray(lv["C"], float), "stereo")
+
+
 def run_pred(spec: str, run: dict, live: List[Optional[dict]], learn_dz: bool = True,
-             windows: Optional[dict] = None) -> List[dict]:
+             windows: Optional[dict] = None, inject: Optional[List[tuple]] = None) -> List[dict]:
     """Every sighting through a fresh predictor; per scored prediction: chain, lead, phase, seen, error. windows: a
     dict to fill with each chain's predictor window (the spin fit's sightings, launch cut included) at its last
-    sighting before the crossing -- the flight as the predictor last saw it, for flight_prior's offline fits."""
-    f, learner, prm = make_pred(spec)
-    track, n_prev, last_t = 0, 0, None
+    sighting before the crossing -- the flight as the predictor last saw it, for flight_prior's offline fits.
+    inject: pseudo-sightings (t, P, C) fed in stamp order before the first real sighting after them (a launch cue)."""
+    fd = _Feed(spec, learn_dz)
+    pending = sorted(inject or [], key=lambda x: x[0])
     tracks: List[int] = []
     preds: List[Optional[tuple]] = []
     seen: List[int] = []
-    from roplay.rally.schemas import BallObservation
-
-    for lv in live:
+    for i, lv in enumerate(live):
         if lv is None:
             tracks.append(-1)
             preds.append(None)
             seen.append(0)
             continue
-        st = float(lv["stamp"])
-        P = np.asarray(lv["P"], float)
-        if learner is not None:
-            if last_t is not None and st - last_t > 0.5 and learner.process(prm, max_n=3):  # idle: deferred e0 work
-                prm.table_e0 = learner.e0()
-            learner.feed(st, P)
-            if learn_dz:
-                P = P - np.array([0.0, 0.0, learner.dz()])
-        last_t = st
-        f.update(BallObservation(stamp_s=st, pos_table_m=P, cov_m2=np.asarray(lv["C"], float), confidence=0.9,
-                                 source="stereo"))
-        if f.n_updates <= 1 or f.n_updates < n_prev:
-            track += 1
-        n_prev = f.n_updates
-        tracks.append(track)
+        while pending and pending[0][0] < float(lv["stamp"]):
+            fd.cue(*pending.pop(0)[:3])
+        fd.sighting(lv)
+        f = fd.f
+        tracks.append(fd.track)
         seen.append(int(f.n_updates))
         preds.append(crossing(f) if f.n_updates >= 2 else None)  # (rally_play.PLAN_AFTER: 2 sightings)
-        ck = run["chain_of"][len(tracks) - 1]
-        if windows is not None and ck is not None and hasattr(f, "obs") and st < run["chains"][str(ck)]["t_cross"]:
+        ck = run["chain_of"][i]
+        if windows is not None and ck is not None and hasattr(f, "obs") and lv["stamp"] < run["chains"][str(ck)]["t_cross"]:
             windows[(run["run"], ck)] = [(o[0], o[1].tolist()) for o in f.obs]
+    return [row for k, ch in run["chains"].items() for row in _score_chain(run, live, int(k), ch, tracks, preds, seen)]
+
+
+def _score_chain(run: dict, live, k: int, ch: dict, tracks, preds, seen) -> List[dict]:
+    """The chain's scored predictions: every sighting of a track the chain's sightings belong to, 0 < lead <= MAX_LEAD."""
+    idx = [i for i, c in enumerate(run["chain_of"]) if c == k]
+    tr = {tracks[i] for i in idx}
+    t_c, P_c = ch["t_cross"], np.asarray(ch["P_cross"], float)
     out = []
-    for k, ch in run["chains"].items():
-        idx = [i for i, c in enumerate(run["chain_of"]) if c == int(k)]
-        if not idx:
+    for i, lv in enumerate(live):
+        if lv is None or tracks[i] not in tr or seen[i] < 2 or not 0 < t_c - float(lv["stamp"]) <= MAX_LEAD:
             continue
-        tr = {tracks[i] for i in idx}
-        t_c, P_c = ch["t_cross"], np.asarray(ch["P_cross"], float)
-        for i, lv in enumerate(live):
-            if lv is None or tracks[i] not in tr or seen[i] < 2:
-                continue
-            lead = t_c - float(lv["stamp"])
-            if not 0 < lead <= MAX_LEAD:
-                continue
-            pc = preds[i]
-            out.append({"run": run["run"], "chain": int(k), "lead": round(lead, 4), "seen": seen[i],
-                        "phase": _phase(float(lv["stamp"]), ch), "on_chain": run["chain_of"][i] == int(k),
-                        "err": None if pc is None else float(np.linalg.norm(pc[1] - P_c)),
-                        "err_y": None if pc is None else float(pc[1][1] - P_c[1]),
-                        "err_z": None if pc is None else float(pc[1][2] - P_c[2]),
-                        "dt": None if pc is None else float(pc[0] - t_c)})
+        pc = preds[i]
+        out.append({"run": run["run"], "chain": k, "lead": round(t_c - float(lv["stamp"]), 4), "seen": seen[i],
+                    "phase": _phase(float(lv["stamp"]), ch), "on_chain": run["chain_of"][i] == k,
+                    "err": None if pc is None else float(np.linalg.norm(pc[1] - P_c)),
+                    "err_y": None if pc is None else float(pc[1][1] - P_c[1]),
+                    "err_z": None if pc is None else float(pc[1][2] - P_c[2]),
+                    "dt": None if pc is None else float(pc[0] - t_c)})
     return out
 
 
@@ -351,6 +372,92 @@ def fit_stage(a, runs: List[dict], lives: dict) -> int:
     return 0
 
 
+L_WR, R_WR = 9, 10  # COCO wrists in RTMW's 133 keypoints
+CUE_LAT_M, CUE_RAY_M = 0.10, 0.5  # the launch cue's sigma across / along the left camera's ray (wrist -> blade; depth)
+
+
+def _ray(calib: dict, T_cam: np.ndarray, uv) -> np.ndarray:
+    """Unit ray (table frame) through a left-image pixel (the rig's rational distortion undone)."""
+    import cv2
+
+    fx, fy, cx, cy = calib["intrinsics"]["left"]["intrinsic"]
+    K = np.array([[fx, 0, cx], [0, fy, cy], [0, 0, 1.0]])
+    D = np.array(calib["intrinsics"]["left"]["distortion"], float)
+    x, y = cv2.undistortPoints(np.array([[uv]], float), K, D)[0, 0]
+    d = T_cam[:3, :3] @ np.array([x, y, 1.0])
+    return d / np.linalg.norm(d)
+
+
+def launch_cues(runs: List[dict], lives: dict, strokes: str, pose_dir: str, truth_dir: str) -> Dict[str, list]:
+    """run -> [(t_hit, P, C, stroke)] from the opponent's pose alone (no ball truth): the bat wrist's image-speed peak
+    in the 20 frames before the stroke's first truth frame is the hit; the launch point is on the left camera's ray
+    through that wrist, at the range of the first live sighting after it (CUE_LAT_M / CUE_RAY_M)."""
+    calib = json.loads((ROOT / "docs" / "research" / "pp_detect_truth_calib.json").read_text())
+    out: Dict[str, list] = {}
+    for st in json.loads(Path(strokes).read_text()):
+        run = next((r for r in runs if r["run"] == st["run"]), None)
+        pf = Path(pose_dir) / st["run"] / "pose.json"
+        if run is None or not pf.exists():
+            continue
+        stamps = np.load(Path(truth_dir) / st["run"] / "cands.npz")["stamps"]
+        fr = {f["i"]: f for f in json.loads(pf.read_text())["frames"] if f["side"] == "l" and f.get("people")}
+        best = None
+        for wr in (L_WR, R_WR):
+            ii = [i for i in range(st["i_first"] - 20, st["i_first"] + 1) if i in fr and i - 1 in fr]
+            for i in ii:
+                a = max(fr[i]["people"], key=lambda p: p["score"])["kp"][wr]
+                b = max(fr[i - 1]["people"], key=lambda p: p["score"])["kp"][wr]
+                v = float(np.hypot(a[0] - b[0], a[1] - b[1]))
+                if best is None or v > best[0]:
+                    best = (v, i, a[:2])
+        if best is None:
+            continue
+        t_h = float(stamps[best[1]])
+        live = lives[st["run"]]
+        nxt = next((lv for lv in live if lv is not None and lv["stamp"] > t_h), None)
+        if nxt is None:
+            continue
+        T_cam = np.asarray(run["T_cam"], float)
+        u = _ray(calib, T_cam, best[2])
+        rng = float(np.linalg.norm(np.asarray(nxt["P"]) - T_cam[:3, 3]))
+        P = T_cam[:3, 3] + u * rng
+        C = CUE_LAT_M ** 2 * np.eye(3) + (CUE_RAY_M ** 2 - CUE_LAT_M ** 2) * np.outer(u, u)
+        out.setdefault(st["run"], []).append((t_h, P, C, st["i_first"]))
+    return out
+
+
+def launch_real(a, runs: List[dict], lives: dict) -> int:
+    """--launch-real STROKES: the base predictor vs the same with the pose launch cue, on the serves' flights, scored
+    by real sightings since the cue's hit time."""
+    cues = launch_cues(runs, lives, a.launch_real, a.pose_dir, a.truth_dir)
+    base = (a.pred or ["spin:seg=1"])[0]
+    res = {"base": base, "cues": sum(len(v) for v in cues.values()), "by_k": {}}
+    rows = {"base": [], "cue": []}
+    for r in runs:
+        cs = cues.get(r["run"], [])
+        if not cs:
+            continue
+        for name, inj in (("base", None), ("cue", [c[:3] for c in cs])):
+            for row in run_pred(base, r, lives[r["run"]], inject=inj):
+                t = r["chains"][str(row["chain"])]["t_cross"] - row["lead"]
+                th = max([c[0] for c in cs if c[0] < t and t - c[0] < 1.5], default=None)
+                if th is None:
+                    continue
+                row["k"] = sum(1 for lv in lives[r["run"]] if lv is not None and th < lv["stamp"] <= t + 1e-6)
+                rows[name].append(row)
+    for k in range(1, 9):
+        ka = [c for c in rows["base"] if c["k"] == k]
+        kb = [c for c in rows["cue"] if c["k"] == k]
+        res["by_k"][k] = {"base": block(ka), "cue": block(kb), "paired": paired(ka, kb)}
+        p = res["by_k"][k]["paired"]
+        print(f"k {k}: base {block(ka)['p50_cm']}/{block(ka)['p90_cm']} nx {block(ka)['no_crossing']} -> cue "
+              f"{block(kb)['p50_cm']}/{block(kb)['p90_cm']} nx {block(kb)['no_crossing']}; paired {p['diff_cm']} +- "
+              f"{p['se_cm']} cm ({p['flights']} flights)")
+    if a.out:
+        Path(a.out).write_text(json.dumps(res, indent=1))
+    return 0
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("flights", help="pp_detect_score --export-flights output")
@@ -360,6 +467,10 @@ def main(argv=None) -> int:
     ap.add_argument("--rows", default=None, help="also write every scored prediction here (json)")
     ap.add_argument("--fit", default=None, help="fit flight_prior.RealPrior to the flights (all + leave-one-run-out) "
                     "into this directory, then score the held-out runs (fit_stage)")
+    ap.add_argument("--launch-real", default=None, help="pp_intent_pose strokes.json: score the pose launch cue on "
+                    "the real serves (launch_real)")
+    ap.add_argument("--pose-dir", default=str(Path.home() / "roplay_data" / "pp_anticipate"))
+    ap.add_argument("--truth-dir", default=str(Path.home() / "roplay_data" / "pp_truth2"))
     ap.add_argument("--cand", action="append", default=None, help="--fit: candidate options added to the base spec, "
                     "{prior} = the held-out run's prior file")
     a = ap.parse_args(argv)
@@ -370,6 +481,8 @@ def main(argv=None) -> int:
         runs = [r for r in runs if r["run"] not in HOLDOUT]
     if a.fit:
         return fit_stage(a, runs, lives)
+    if a.launch_real:
+        return launch_real(a, runs, lives)
     res, all_rows = {}, {}
     for spec in a.pred or ["spin"]:
         rows = [c for r in runs for c in run_pred(spec, r, lives[r["run"]])]

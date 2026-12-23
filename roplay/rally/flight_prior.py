@@ -204,6 +204,30 @@ class RealPrior:
         return cls(params=d.get("params", {}), spin=d.get("spin", {}), note=d.get("note", ""))
 
 
+DEFAULT_FILE = Path(__file__).resolve().parents[2] / "results" / "pp_1222" / "pp-predict" / "real_prior_1216.json"
+
+
+def from_env() -> Optional[RealPrior]:
+    """ROPLAY_BALL_REAL_PRIOR: unset / "0" -> None (the published defaults + the "dm" spin prior: today's robot);
+    "1" -> DEFAULT_FILE (fitted to the 12-16 recordings); else a RealPrior json path. A missing file -> None."""
+    import os
+
+    v = os.environ.get("ROPLAY_BALL_REAL_PRIOR", "")
+    if v in ("", "0", "false"):
+        return None
+    p = DEFAULT_FILE if v == "1" else Path(v)
+    return RealPrior.load(p) if p.exists() else None
+
+
+def apply(rally, rp: RealPrior) -> str:
+    """The prior into a rally: its BallParams fields set in place on rally.ball_prm (the bounce learner holds that
+    object) and its spin prior as rally.spin_prior_kind (rally_play.make_predictor)."""
+    for k, v in rp.params.items():
+        setattr(rally.ball_prm, k, float(v))
+    rally.spin_prior_kind = rp.prior_kind()
+    return f"real-flight prior: {rp.params} spin {rally.spin_prior_kind} ({rp.note})"
+
+
 def fit_real_prior(flights: Sequence[FlightObs], fields_: Sequence[str] = tuple(SHARED), rounds: int = 2,
                    log=print) -> Tuple[RealPrior, dict]:
     prm, fits, trace = fit_shared(flights, bp.BallParams(), rounds, {k: SHARED[k] for k in fields_}, log)

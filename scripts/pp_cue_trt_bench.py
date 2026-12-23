@@ -120,7 +120,7 @@ def main(argv=None) -> int:
                 eng, build_s = build(p, b)
                 r = time_engine(eng, b, a.iters)
                 r["build_s"] = round(build_s, 1)
-            except Exception as e:  # a model the parser / this TensorRT cannot take: reported, the others still run
+            except (RuntimeError, AttributeError, ValueError, ImportError) as e:  # a model the parser / this TensorRT cannot take: reported, the others still run
                 r = {"error": f"{type(e).__name__}: {e}"[:300]}
             out[f"{Path(p).stem}_b{b}"] = r
             print(Path(p).stem, b, r, flush=True)

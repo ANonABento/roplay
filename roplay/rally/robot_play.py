@@ -179,6 +179,12 @@ def configure_returns(rally, ready_file: Path = READY_FILE, ball_params: Optiona
     rally.predictor = "spin"
     rally.spin_prior_kind = SPIN_PRIOR
     rally.ball_prm = bp.BallParams.load(ball_params) if ball_params else bp.BallParams()
+    from roplay.rally import flight_prior
+
+    real_p = flight_prior.from_env()  # 12-22 (pp-predict): ROPLAY_BALL_REAL_PRIOR, off by default
+    real_note = flight_prior.apply(rally, real_p) if real_p is not None else None
+    if real_note:
+        log(f"[returns] {real_note}")
     rally.judge = "clean"
     rally.plan_stats = {}
     rally.feedforward = None  # the robot has no model feedforward: the command leads its plan by LAG_S
@@ -190,7 +196,8 @@ def configure_returns(rally, ready_file: Path = READY_FILE, ball_params: Optiona
     return {"jacobian": JACOBIAN, "jit_warm_s": jit_s, "ready_file": str(ready_file), "ready_note": note, "lib_note": lnote, "lead_s": LEAD_S,
             "correct_partial": CORRECT_PARTIAL, "table_watch": TABLE_WATCH, "plan_frac": PLAN_FRAC,
             "acc": ACC_RAD_S2, "jerk": JERK_RAD_S3, "push_use": PUSH_USE, "reach_margin_m": REACH_MARGIN_M,
-            "predictor": "spin", "spin_prior": SPIN_PRIOR, "ball_params": ball_params or "BallParams() defaults",
+            "predictor": "spin", "spin_prior": rally.spin_prior_kind, "ball_params": ball_params or "BallParams() defaults",
+            "real_prior": real_note,
             "planner": lc}
 
 
