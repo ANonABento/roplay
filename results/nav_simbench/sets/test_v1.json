@@ -1,12 +1,15 @@
 {
  "name": "test_v1",
- "frozen": "2026-12-22 15:59",
+ "frozen": "2026-12-22 16:12",
  "generator": {
-  "hash": "4fd91f239d01",
+  "hash": "0ce4f5af5d33",
   "files": [
    "simbench_rooms.py",
    "house_twin.py",
-   "simbench_room1.py"
+   "simbench_room1.py",
+   "simbench_worlds.py",
+   "simbench_archetypes.py",
+   "simbench_materials.py"
   ],
   "knob_ranges": {
    "physics": {
@@ -21,6 +24,101 @@
     "brake": [
      0.35,
      0.6
+    ]
+   },
+   "world": {
+    "severity": [
+     0.0,
+     1.0
+    ],
+    "rugs": [
+     0,
+     2
+    ],
+    "rug_lip_m": [
+     0.01,
+     0.03
+    ],
+    "sill_m": [
+     0.0,
+     0.02
+    ],
+    "cables": [
+     0,
+     2
+    ],
+    "sunlit": [
+     0,
+     2
+    ],
+    "glass": [
+     0,
+     2
+    ],
+    "mirrors": [
+     0,
+     1
+    ],
+    "dark_share": [
+     0.0,
+     0.5
+    ],
+    "metal_share": [
+     0.0,
+     0.3
+    ],
+    "overhangs": [
+     0,
+     3
+    ],
+    "overhang_out_m": [
+     0.1,
+     0.3
+    ],
+    "thin_legs": [
+     0,
+     3
+    ],
+    "door_leaf_p": [
+     0.0,
+     0.8
+    ],
+    "narrow_m": [
+     0.66,
+     0.92
+    ],
+    "odd": [
+     0,
+     3
+    ],
+    "leaning": [
+     0,
+     1
+    ],
+    "clutter": [
+     0.5,
+     2.0
+    ],
+    "yaw_jitter_deg": [
+     0.0,
+     8.0
+    ],
+    "lidar_tilt_deg": [
+     0.0,
+     1.0
+    ],
+    "floor_slope_deg": [
+     0.0,
+     2.0
+    ],
+    "floor": [
+     "carpet",
+     "concrete",
+     "dark",
+     "glossy",
+     "rug",
+     "tile",
+     "wood"
     ]
    }
   }
@@ -113,294 +211,6 @@
   },
   {
    "task": "goto",
-   "source": "proc",
-   "seed": 20014,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20015,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20016,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20017,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20018,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20019,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20020,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20021,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20022,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20023,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20024,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20025,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20026,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20027,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20028,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20029,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20030,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20031,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20032,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20033,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20034,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20035,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20036,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20037,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20038,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20039,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20040,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20041,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20042,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20043,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20044,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20045,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20046,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20047,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20048,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20049,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20050,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20051,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20052,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20053,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20054,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20055,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20056,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20057,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20058,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20059,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20060,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20061,
-   "set": "test"
-  },
-  {
-   "task": "goto",
    "source": "procthor",
    "seed": 20056,
    "set": "test"
@@ -485,1209 +295,1433 @@
   },
   {
    "task": "goto",
-   "source": "procthor",
-   "seed": 20070,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20071,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20072,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20073,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20074,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20075,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20076,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20077,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20078,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20079,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20080,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20081,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20082,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20083,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20084,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20085,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20086,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20087,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20088,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20089,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20090,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20091,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20092,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20093,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20094,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20095,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20096,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20097,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20098,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20099,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20101,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20102,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20103,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20104,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20105,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20106,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20107,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20108,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20109,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20110,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20111,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20112,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20113,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20114,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20115,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "procthor",
-   "seed": 20116,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
+   "source": "office",
    "seed": 20000,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20001,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20002,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20003,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20004,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20005,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20006,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20007,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20008,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20009,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20010,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20011,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20012,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
+   "task": "goto",
+   "source": "office",
    "seed": 20013,
    "set": "test"
   },
   {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20014,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20015,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20016,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20017,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20018,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20019,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20020,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20021,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20022,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20023,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20024,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20025,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20026,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20027,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20028,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20029,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20030,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20056,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20057,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20058,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20059,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20060,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20061,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20062,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20063,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20064,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20065,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20066,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20067,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20068,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20069,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20070,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20071,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20072,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20073,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20074,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20075,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20076,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20077,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20078,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20079,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20080,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20081,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20082,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20083,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20084,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20085,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20086,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20000,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20001,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20002,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20003,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20004,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20005,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20006,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20007,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20008,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20009,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20010,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20011,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20012,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
+   "task": "goto",
+   "source": "cafe",
    "seed": 20013,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
-   "seed": 20014,
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20000,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
-   "seed": 20015,
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20001,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
-   "seed": 20016,
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20002,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
-   "seed": 20017,
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20003,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "proc",
-   "seed": 20018,
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20004,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20007,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20008,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20009,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20010,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20011,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20012,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20013,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20007,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20008,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20009,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20010,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20011,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20012,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20013,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20007,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20008,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20009,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20010,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20011,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20012,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20007,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20008,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20009,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20010,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20011,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20012,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20056,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20057,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20058,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20059,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20060,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20061,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20062,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20063,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20064,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20065,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20066,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20067,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
+   "task": "goto",
+   "source": "procthor2",
    "seed": 20068,
    "set": "test"
   },
   {
-   "task": "giveway",
-   "source": "procthor",
-   "seed": 20069,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "procthor",
-   "seed": 20070,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "procthor",
-   "seed": 20071,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "procthor",
-   "seed": 20072,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "procthor",
-   "seed": 20073,
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20000,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20001,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20003,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20005,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20009,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20010,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20011,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20012,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20014,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20016,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20017,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20018,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20019,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20020,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20021,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20024,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20056,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20057,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20059,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20061,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20063,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20064,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20065,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20067,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20070,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20071,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20072,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20073,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20074,
-   "variant": "default",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20075,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "procthor",
-   "seed": 20077,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
+   "task": "follow",
    "source": "proc",
    "seed": 20000,
    "set": "test"
   },
   {
-   "task": "explore_go",
+   "task": "follow",
    "source": "proc",
    "seed": 20001,
    "set": "test"
   },
   {
-   "task": "explore_go",
-   "source": "proc",
-   "seed": 20003,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "proc",
-   "seed": 20005,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "procthor",
-   "seed": 20056,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "procthor",
-   "seed": 20057,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "procthor",
-   "seed": 20059,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "procthor",
-   "seed": 20061,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "procthor",
-   "seed": 20063,
-   "set": "test"
-  },
-  {
-   "task": "explore_go",
-   "source": "procthor",
-   "seed": 20064,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "proc",
-   "seed": 20000,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "proc",
-   "seed": 20001,
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
+   "task": "follow",
    "source": "proc",
    "seed": 20002,
    "set": "test"
   },
   {
-   "task": "follow_to_table",
+   "task": "follow",
    "source": "proc",
    "seed": 20003,
    "set": "test"
   },
   {
-   "task": "follow_to_table",
+   "task": "follow",
    "source": "proc",
    "seed": 20004,
    "set": "test"
   },
   {
-   "task": "follow_to_table",
+   "task": "follow",
    "source": "proc",
    "seed": 20005,
    "set": "test"
   },
   {
-   "task": "follow_to_table",
+   "task": "follow",
    "source": "proc",
    "seed": 20006,
    "set": "test"
   },
   {
-   "task": "follow_to_table",
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20057,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20058,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20059,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20060,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20061,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor",
+   "seed": 20062,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "office",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "cafe",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "warehouse",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20005,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "proc2",
+   "seed": 20006,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor2",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor2",
+   "seed": 20057,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor2",
+   "seed": 20058,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor2",
+   "seed": 20059,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor2",
+   "seed": 20060,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "procthor2",
+   "seed": 20061,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
    "source": "proc",
-   "seed": 20007,
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc",
+   "seed": 20004,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor",
+   "seed": 20057,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor",
+   "seed": 20058,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor",
+   "seed": 20059,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "office",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "office",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "office",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "office",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "cafe",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "cafe",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "cafe",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "cafe",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "corridor",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "corridor",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "corridor",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "corridor",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "lobby",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "lobby",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "lobby",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "lobby",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "warehouse",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "warehouse",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "warehouse",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "warehouse",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc2",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc2",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc2",
+   "seed": 20002,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "proc2",
+   "seed": 20003,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor2",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor2",
+   "seed": 20057,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor2",
+   "seed": 20058,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "procthor2",
+   "seed": 20059,
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc",
+   "seed": 20000,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc",
+   "seed": 20001,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc",
+   "seed": 20003,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc",
+   "seed": 20005,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor",
+   "seed": 20056,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor",
+   "seed": 20057,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor",
+   "seed": 20059,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor",
+   "seed": 20061,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "office",
+   "seed": 20000,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "office",
+   "seed": 20002,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "office",
+   "seed": 20005,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "corridor",
+   "seed": 20000,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "corridor",
+   "seed": 20001,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "corridor",
+   "seed": 20002,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "corridor",
+   "seed": 20003,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "corridor",
+   "seed": 20004,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "lobby",
+   "seed": 20000,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "lobby",
+   "seed": 20001,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "lobby",
+   "seed": 20002,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "lobby",
+   "seed": 20003,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "lobby",
+   "seed": 20004,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc2",
+   "seed": 20000,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc2",
+   "seed": 20001,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "proc2",
+   "seed": 20003,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor2",
+   "seed": 20056,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor2",
+   "seed": 20057,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "doorway",
+   "source": "procthor2",
+   "seed": 20059,
+   "variant": "tight",
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "proc",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "proc",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "procthor",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "procthor",
+   "seed": 20057,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "office",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "corridor",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "corridor",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "proc2",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "proc2",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "procthor2",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "explore_go",
+   "source": "procthor2",
+   "seed": 20057,
    "set": "test"
   },
   {
    "task": "follow_to_table",
    "source": "proc",
-   "seed": 20008,
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "proc",
+   "seed": 20001,
    "set": "test"
   },
   {
@@ -1704,44 +1738,140 @@
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20058,
+   "source": "office",
+   "seed": 20000,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20059,
+   "source": "office",
+   "seed": 20001,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20060,
+   "source": "cafe",
+   "seed": 20000,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20061,
+   "source": "cafe",
+   "seed": 20001,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20062,
+   "source": "corridor",
+   "seed": 20000,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20063,
+   "source": "corridor",
+   "seed": 20001,
    "set": "test"
   },
   {
    "task": "follow_to_table",
-   "source": "procthor",
-   "seed": 20064,
+   "source": "lobby",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "lobby",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "warehouse",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "warehouse",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "proc2",
+   "seed": 20000,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "proc2",
+   "seed": 20001,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "procthor2",
+   "seed": 20056,
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
+   "source": "procthor2",
+   "seed": 20057,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc",
+   "seed": 20051,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "office",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "office",
+   "seed": 20051,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "cafe",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "corridor",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "lobby",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "warehouse",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc2",
+   "seed": 20050,
    "set": "test"
   },
   {
@@ -1752,14 +1882,26 @@
   },
   {
    "task": "follow",
-   "source": "proc",
-   "seed": 20051,
+   "source": "office",
+   "seed": 20050,
    "set": "test"
   },
   {
    "task": "follow",
-   "source": "proc",
-   "seed": 20052,
+   "source": "cafe",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "corridor",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "follow",
+   "source": "lobby",
+   "seed": 20050,
    "set": "test"
   },
   {
@@ -1770,95 +1912,46 @@
   },
   {
    "task": "giveway",
-   "source": "proc",
-   "seed": 20051,
+   "source": "office",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "giveway",
+   "source": "cafe",
+   "seed": 20050,
    "set": "test"
   },
   {
    "task": "doorway",
-   "source": "proc",
-   "seed": 20051,
-   "variant": "tight",
-   "set": "test"
-  },
-  {
-   "task": "follow_to_table",
-   "source": "proc",
+   "source": "office",
    "seed": 20050,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20101,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20102,
-   "set": "test"
-  },
-  {
-   "task": "goto",
-   "source": "proc",
-   "seed": 20103,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "proc",
-   "seed": 20101,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "follow",
-   "source": "procthor",
-   "seed": 20101,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "proc",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "giveway",
-   "source": "procthor",
-   "seed": 20100,
-   "set": "test"
-  },
-  {
-   "task": "doorway",
-   "source": "proc",
-   "seed": 20100,
    "variant": "default",
    "set": "test"
   },
   {
    "task": "doorway",
+   "source": "corridor",
+   "seed": 20050,
+   "variant": "default",
+   "set": "test"
+  },
+  {
+   "task": "follow_to_table",
    "source": "proc",
-   "seed": 20101,
-   "variant": "tight",
+   "seed": 20050,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "proc",
+   "seed": 20100,
+   "set": "test"
+  },
+  {
+   "task": "goto",
+   "source": "procthor",
+   "seed": 20100,
    "set": "test"
   },
   {
@@ -1916,5 +2009,5 @@
    "set": "real"
   }
  ],
- "dropped": 29
+ "dropped": 33
 }
