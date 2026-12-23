@@ -119,6 +119,13 @@ class PersonTrack:
         return True
 
 
+def _steer(bearing: float, pose: Tuple[float, float, float], aim: Optional[Tuple[float, float]], moving: bool) -> float:
+    """The bearing the base turns by: to `aim` while driving (follow_trail), else to the person."""
+    if aim is None or not moving:
+        return bearing
+    return wrap(math.atan2(aim[1] - pose[1], aim[0] - pose[0]) - pose[2])
+
+
 class FollowController:
     def __init__(self, limits: Limits = Limits.ceiling()):
         self.lim = limits
@@ -163,7 +170,10 @@ class FollowController:
         return self.v
 
     def step(self, t: float, dt: float, pose: Tuple[float, float, float],
-             seen: Optional[Tuple[float, float]]) -> FollowCmd:
+             seen: Optional[Tuple[float, float]], aim: Optional[Tuple[float, float]] = None) -> FollowCmd:
+        # `aim` (nav-fix1, follow_trail): a point on the person's own trail to steer for instead of the person (round
+        # a door jamb or a table's corner they walked round); the gap, the speed and the head still go by the person.
+        # None: straight at the person (as before)
         if self.track is None:
             raise RuntimeError("follow: start() first")
         self.desire = 0.0
@@ -206,10 +216,10 @@ class FollowController:
             room = min(gap, raw) - PED_STOP - vf * STOP_LAG_S - approach * (STOP_LAG_S + vf / STOP_BRAKE)
             want = min(self.lim.vx, K_GAP * (gap - PED_STOP) + ff,
                        math.sqrt(2 * min(STOP_BRAKE, self.lim.brake) * max(0.0, room)))
-            want *= max(0.0, math.cos(bearing))
+            want *= max(0.0, math.cos(_steer(bearing, pose, aim, self.moving)))
         self.state = FOLLOWING if self.moving else HOLDING
         self.desire = max(0.0, want)
-        w = max(-self.lim.wz, min(self.lim.wz, K_TURN * bearing))
+        w = max(-self.lim.wz, min(self.lim.wz, K_TURN * _steer(bearing, pose, aim, self.moving)))
         if GIVE_WAY_ON and not self.moving:
             # give way (docs/research/nav_backing.md): the person walks in inside the stand-off (or stands closer than
             # GIVE_WAY_NEAR) -> step back, facing them, to the stand-off PED_STOP, then hold. The driver judges

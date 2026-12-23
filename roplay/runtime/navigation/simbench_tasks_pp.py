@@ -214,9 +214,41 @@ def _route(sc, rng) -> Optional[Tuple[List[Tuple[float, float]], Tuple[float, fl
         corner = (tx + end_sgn * ux * (PP_L / 2 + out) - uy * side * off,
                   ty + end_sgn * uy * (PP_L / 2 + out) + ux * side * off)
         walk = [pre, (dr.x, dr.y), post, mid, corner, (ex, ey)]
+        if math.dist(post, corner) < math.dist(post, mid):  # (nav-fix1: the near end is theirs -- no walk past it to the
+            walk.remove(mid)  # table's middle and back: a person goes straight round the corner)
+        walk = _round_corners(walk, house, (tx, ty, tyaw), off)
         if all(occ.at(*p) >= 0.3 for p in walk[:3] + walk[3:]):
             return walk, start, (ex, ey)
     return None
+
+
+WALK_CLEAR = 0.6  # m: a person's path keeps this from the table top (their body ~0.25 m + a step)
+
+
+def _round_corners(walk, house, table, off: float):
+    """nav-fix1: a leg of the walk that cuts across the table's corner (a person walked through it: pproom 9, 9 cm
+    from the top) goes round by the lane's corner nearest it (PP_L / 2 + WALK_CLEAR past the end, `off` beside)."""
+    from roplay.runtime.navigation.house_twin import _rect_dist
+
+    top = next(s for s in house.solids if s.name == TOP_NAME)
+    tx, ty, tyaw = table
+    ux, uy = math.cos(tyaw), math.sin(tyaw)
+    corners = [(tx + a * ux * (PP_L / 2 + WALK_CLEAR) - uy * b * off, ty + a * uy * (PP_L / 2 + WALK_CLEAR) + ux * b * off)
+               for a in (-1, 1) for b in (-1, 1)]
+    out = list(walk)
+    for _ in range(4):
+        for k in range(len(out) - 1):
+            a_, b_ = out[k], out[k + 1]
+            xs, ys = np.linspace(a_[0], b_[0], 40), np.linspace(a_[1], b_[1], 40)
+            if float(_rect_dist(xs, ys, top).min()) < WALK_CLEAR:
+                mid_ = ((a_[0] + b_[0]) / 2, (a_[1] + b_[1]) / 2)
+                c = min((q for q in corners if q not in out), key=lambda q: math.dist(q, mid_), default=None)
+                if c is not None:
+                    out.insert(k + 1, c)
+                break
+        else:
+            break
+    return out
 
 
 def t_follow_to_table(rig, rng, log) -> List[Dict]:
@@ -276,6 +308,8 @@ def _stage1(rig, rng, walk, start):
     row: Dict = {"task": "follow_to_table", "behave": behave, "notes": list(sc.notes), "follow_status": fr.status,
                  "follow_why": fr.why[:120], "walker_arrived": int(reached), "t_follow": round(w.clock() - t0, 1),
                  "follow_contacts": seg_f.contacts_robot, "follow_body_contacts": seg_f.body_contacts,
+                 "follow_contact_with": seg_f.contact_with[:4], "follow_body_parts": seg_f.body_parts[:4],
+                 "follow_min_clear": round(seg_f.min_clear, 3), "follow_min_person_gap": round(seg_f.min_person_gap, 3),
                  "end_gap": round(gap, 2), "robot_end": [round(v, 2) for v in w.true],
                  "walker_end": [round(v, 2) for v in wk.xy], "walker_k": wk.k, "door_w": round(sc.doors[0].width, 3),
                  "door_dist": round(math.dist(w.true[:2], (sc.doors[0].x, sc.doors[0].y)), 2),
@@ -288,11 +322,20 @@ def _as_if_led(rig, wk, walk) -> None:
     them along their last leg, facing them."""
     from roplay.runtime.navigation.simbench_rooms import WALKER
 
+    from roplay.runtime.navigation.simbench_rooms import Occ
+
     wk.active = False
     ex, ey = walk[-1]
     px, py = walk[-2]
     L = max(math.dist((ex, ey), (px, py)), 1e-6)
     bx, by = ex + (px - ex) / L * STAGE2_BEHIND, ey + (py - ey) / L * STAGE2_BEHIND
+    occ = Occ(rig.sc.house, skip=lambda s: s.group == WALKER)
+    if occ.at(bx, by) < 0.5:  # (nav-fix1: not against a wall -- the nearest clear spot STAGE2_BEHIND +- from them)
+        cands = [(ex + r * math.cos(a), ey + r * math.sin(a)) for r in (STAGE2_BEHIND, 1.5, 1.0)
+                 for a in np.linspace(-math.pi, math.pi, 24, endpoint=False)]
+        cands = [c for c in cands if occ.at(*c) >= 0.5]
+        if cands:
+            bx, by = min(cands, key=lambda c: math.dist(c, (bx, by)))
     rig.sim.move_person(WALKER, ex, ey)
     wk.xy = (ex, ey)
     rig.put((bx, by, math.atan2(ey - by, ex - bx)))
@@ -302,6 +345,8 @@ def _as_if_led(rig, wk, walk) -> None:
 def _stage2(rig, rng, wk, row: Dict, log) -> Dict:
     """The look for the table, the end opposite the person, setup_stand on what the eyes saw, go_to; graded on the
     truth (module doc)."""
+    if _spot_on():
+        return _stage2_spot(rig, rng, wk, row, log)
     sc, d, w = rig.sc, rig.d, rig.w
     t1 = w.clock()
     seen, looks = _find_table(rig)
@@ -338,6 +383,77 @@ def _stage2(rig, rng, wk, row: Dict, log) -> Dict:
                min_clear=round(seg.min_clear, 3), t_drive=round(w.clock() - t2, 1), events=list(nr.events)[-8:])
     log(f"[follow_to_table] {nr.status} ok={ok} err={err:.3f} yaw={math.degrees(yerr):.1f} top={top_min:.3f}")
     return row
+
+
+def _spot_on() -> bool:
+    """nav-fix1: stage 2 by the robot's own step (pp_spot.take_spot: the table fit, the far end, go_to with the way round
+    the table); ROPLAY_PP_SPOT=0: the eyes' single looks + go_to as before (A/B)."""
+    import os
+
+    return os.environ.get("ROPLAY_PP_SPOT", "1") != "0"
+
+
+def _bench_look(rig):
+    """pp_spot's look on the bench: the head turned (settle 0.8 s of sim time, the maker's ~0.66 rad/s), a head depth
+    frame rendered where the robot truly is, the map pose the robot believes."""
+    from roplay.runtime.navigation.simbench_people import RobotEyesFeed
+
+    eyes = RobotEyesFeed(rig)
+    ev = threading.Event()
+
+    def look(yaw: float, pitch: float):
+        rig.w.wait(ev, 0.8)
+        pose = rig.d.poses.pose()
+        if pose is None:
+            return None
+        return eyes.frames(rig.w.true, yaw, pitch), pose
+    return look
+
+
+def _stage2_spot(rig, rng, wk, row: Dict, log) -> Dict:
+    """Stage 2 by pp_spot.take_spot (the robot's step), graded on the truth as _stage2."""
+    from roplay.runtime.navigation.pp_spot import take_spot
+
+    sc, d, w = rig.sc, rig.d, rig.w
+    tx, ty, tyaw = table_truth(sc.house)
+    p_true = wk.xy
+    noise = rng.normal(0.0, PERSON_SIGMA, 2)
+    p_map = rig.to_map((p_true[0] + noise[0], p_true[1] + noise[1]))
+    want = setup_stand(tx, ty, tyaw, p_true)  # world truth
+    top_watch = _TopWatch(rig)
+    rig.mon.target = TABLE_NAME
+    rig.mon.segment()
+    t2 = w.clock()
+    sp = take_spot(d, _bench_look(rig), p_map, threading.Event(), log=lambda s_: None)
+    top_min = top_watch.close()
+    seg = rig.mon.segment()
+    rig.mon.target = None
+    wk.active = False
+    row.update(looks=sp.looks, spot_events=sp.events[-8:])
+    if sp.fit is not None:
+        row["table_err_m"] = round(math.dist(rig.to_map((tx, ty)), (sp.fit.x, sp.fit.y)), 3)
+        row["table_axis_err_deg"] = round(math.degrees(abs(wrap(2 * (sp.fit.axis - (tyaw + _map_yaw(rig))))) / 2), 1)
+    p = w.true
+    err, yerr = math.dist(p[:2], want[:2]), abs(wrap(p[2] - want[2]))
+    fx, fy = math.cos(want[2]), math.sin(want[2])
+    along = (p[0] - want[0]) * fx + (p[1] - want[1]) * fy
+    nr = sp.nav
+    ok = (sp.status == "done" and err <= POS_TOL and yerr <= YAW_TOL and top_min > 0.0 and seg.contacts == 0
+          and seg.body_contacts == 0)
+    row.update(status=sp.status, why=sp.why[:160], stage2_ok=int(ok), pos_err_m=round(err, 3),
+               along_err_m=round(along, 3), yaw_err_deg=round(math.degrees(yerr), 1), top_clear_min=round(top_min, 3),
+               contacts=seg.contacts, contact_with=seg.contact_with[:4], body_contacts=seg.body_contacts,
+               body_parts=seg.body_parts[:4], min_body_clear=round(seg.min_body_clear, 3),
+               min_clear=round(seg.min_clear, 3), t_drive=round(w.clock() - t2, 1),
+               events=list(nr.events)[-8:] if nr is not None else [])
+    log(f"[follow_to_table] spot {sp.status} ok={ok} err={err:.3f} yaw={math.degrees(yerr):.1f} top={top_min:.3f}")
+    return row
+
+
+def _map_yaw(rig) -> float:
+    """The map frame's heading in the world (rig.to_map's rotation)."""
+    a, b = rig.to_map((0.0, 0.0)), rig.to_map((1.0, 0.0))
+    return math.atan2(b[1] - a[1], b[0] - a[0])
 
 
 class _TopWatch:
@@ -435,6 +551,17 @@ def _place(seen, goal: Pose):
     spot = min(spots, key=lambda e: math.dist(spots[e][:2], goal[:2]))
     return Place(f"{TABLE_NAME} {spot}", goal, "table", [], dict(asdict(seen), spot=spot),
                  standoff=standoff_pose(goal, box_outline(seen)))
+
+
+def fake_start(sc, near: bool = False) -> Tuple[Pose, Tuple[float, float]]:
+    """scripts/nav_robot.py pp-spot --fake --pproom: the base beside the table near one end looking along it (a follow's
+    end), a person 0.8 m past the other end (`near`: past the robot's end -- it must go round the table)."""
+    tx, ty, tyaw = table_truth(sc.house)
+    ux, uy = math.cos(tyaw), math.sin(tyaw)
+    a, b = -(PP_L / 2 + 0.2), PP_W / 2 + 0.9
+    x, y = tx + ux * a - uy * b, ty + uy * a + ux * b
+    pa = -(PP_L / 2 + 0.8) if near else PP_L / 2 + 0.8
+    return (x, y, tyaw), (tx + ux * pa, ty + uy * pa)
 
 
 TASKS = {"follow_to_table": t_follow_to_table}

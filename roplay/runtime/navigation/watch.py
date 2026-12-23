@@ -219,16 +219,18 @@ class ObstacleWatch:
         return obstacles_2d(allp, self.base_z)
 
     def update(self, scans: Sequence[LidarScan], direction: Sequence[float], speed: float,
-               remaining: float, extra: Optional[np.ndarray] = None) -> Verdict:
+               remaining: float, extra: Optional[np.ndarray] = None, obstacles: Optional[np.ndarray] = None) -> Verdict:
         """One sweep. `direction`: where the base is heading (base frame), `speed` m/s,
         `remaining`: how far the base still means to go on this leg. Obstacles past the leg's end
         (e.g. the table being docked at) don't count. `extra`: more base-frame obstacle xy (the head
         depth's low ones, floor_watch.py), tested on their own (MIN_POINTS of their own) and fused: the
-        nearer distance of the two counts."""
+        nearer distance of the two counts. `obstacles`: the LiDAR obstacle points already made (nav-fix1:
+        watch_accum's sweeps of the last 0.4 s) instead of from `scans`."""
         dist, low = None, False
         self.last_obstacles = None
         if math.hypot(*direction) > 0:
-            self.last_obstacles = self.obstacles(scans)  # (nav-smooth: the vendor-footprint gap reuses them)
+            # (nav-smooth: the vendor-footprint gap reuses them)
+            self.last_obstacles = self.obstacles(scans) if obstacles is None else obstacles
             dist_of = self.distance_fn or strip_distance
             dist = dist_of(self.last_obstacles, direction, side_margin=self.side_margin)
             if extra is not None and len(extra):

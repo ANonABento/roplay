@@ -36,6 +36,9 @@ every stage also rehearses here against the fake vendor GDK (`--fake`), which is
     python scripts/nav_robot.py gaze-g1                      # nav-gaze G1: base still, a low box ahead: each floor look sees it
     ROPLAY_NAV_GAZE=1 python scripts/nav_robot.py follow --secs 60   # nav-gaze G2: follow-me with the gaze
     ROPLAY_NAV_GAZE=1 python scripts/nav_robot.py gaze-g3 --dist 1.5 # nav-gaze G3: drive_path with a left turn (looks in)
+    python scripts/nav_robot.py pp-spot --supervised         # nav-fix1: take your spot at the ping pong table (find it,
+                                                             #  the end away from the person, setup_stand); --end near|far
+    python scripts/nav_robot.py pp-spot --fake --pproom 3    #  rehearsal in the bench's ping pong room twin
 
 Output: $ROPLAY_DATA/nav/<time>_<stage>/summary.json (every pass line, the raw GDK answers, the budgets). Exit 0 only
 if every line passed. Motion stages need a console page open (the dead-man) and the gate opened with START, or
@@ -191,7 +194,9 @@ class Rig:
             self.world = FakeWorld(speedup=args.speedup).start()
             if args.stage not in ("map-start", "map-stop"):
                 self.world.localised = True
-            if getattr(args, "room1", False):  # robot 1's room (room1_twin: a table, a shelf, a conveyor belt)
+            if getattr(args, "pproom", None) is not None:  # nav-fix1: the bench's ping pong room (pp-spot rehearsal)
+                self._fake_pproom(args.pproom)
+            elif getattr(args, "room1", False):  # robot 1's room (room1_twin: a table, a shelf, a conveyor belt)
                 from roplay.runtime.navigation.house_twin import HouseSim
                 from roplay.runtime.navigation.room1_twin import room1
 
@@ -231,6 +236,21 @@ class Rig:
 
         self.v = VendorNav.from_gdk(self.g)
         self._driver: Optional[real_nav.RealNavDriver] = None
+
+    def _fake_pproom(self, seed: int) -> None:
+        """--fake --pproom SEED: the twin of simbench_tasks_pp.pp_room (world = map), the base beside the table looking
+        along it (where a follow leaves it), a person standing past the far end."""
+        from roplay.runtime.navigation.simbench_rooms import WALKER
+        from roplay.runtime.navigation.simbench_tasks_pp import fake_start, pp_room
+        from roplay.runtime.navigation.simbench_world import BenchSim, Knobs
+
+        sc = pp_room(seed)
+        start, person = fake_start(sc, near=getattr(self.args, "end", "auto") == "near")
+        self.sim = BenchSim(sc.house, seed=seed, noise=1.0, knobs=Knobs())  # (the bench's sensors: measured depth noise)
+        self.sim.move_person(WALKER, *person)
+        self.world.scene, self.world.plan_paths = self.sim, True
+        self.world.put(start)
+        self.pp_person = person
 
     def profile(self):
         from roplay.embodiment.profile import load_profile
@@ -1433,6 +1453,47 @@ def st_arrive(rig: Rig, L: Lines, out: Dict) -> None:
     print(f"  info  stand-off {p.standoff}; events: {r.events[-6:]}")
 
 
+def st_pp_spot(rig: Rig, L: Lines, out: Dict) -> None:
+    """nav-fix1: "take your spot at the ping pong table" (roplay/runtime/navigation/pp_spot.py): the head looks round
+    (5 yaws x 2 pitches; a turn of the base / a vantage when unsure), the ITTF table fitted to what was seen and seen
+    through, the end AWAY from the person (seen in the looks; --end near|far by hand), setup_stand there (venue yaml),
+    go_to (stand-off + our approach + dock), and our own way round the table where normal_navi refuses. Base +
+    head move: e-stop in hand, the person standing at their end."""
+    from roplay.runtime.navigation import pp_spot, pp_spot_looks
+
+    d = rig.driver(_lim(rig), supervised=rig.args.supervised)
+    if rig.fake and rig.sim is None:
+        L.add("a ping pong table (robot, or --fake --pproom SEED)", False, True, False)
+        return
+    if rig.fake:
+        look = pp_spot_looks.twin_look(rig.sim, rig.world, rig.wait, d.poses.pose)
+    else:
+        send, read = rig.head_io()
+        look = pp_spot_looks.robot_look(send, read, rig.gate, rig.head_frames(), d.poses.pose, rig.sleep, rig.clock)
+    end = rig.args.end
+
+    def person_from(fit, looks):
+        if end in ("near", "far"):
+            p = d.poses.pose()
+            return pp_spot_looks.end_person(fit, p[:2], end) if p is not None else None
+        return pp_spot.person_at_table(fit, looks)
+    rig.typed.ask("the robot looks round, then drives round the ping pong table to the end away from you; stand at your "
+                  "end, e-stop in hand. Enter")
+    t0 = rig.clock()
+    r, _ = run_job(rig, lambda ev: pp_spot.take_spot(d, look, None, ev, log=print, person_from=person_from))
+    fit = r.fit
+    out["pp_spot"] = {"status": r.status, "why": r.why, "looks": r.looks, "events": r.events, "t": rig.clock() - t0,
+                      "goal": r.goal, "fit": None if fit is None else vars(fit),
+                      "nav": None if r.nav is None else {"status": r.nav.status, "why": r.nav.why,
+                                                         "events": r.nav.events[-10:]}}
+    L.add("the table made out (fit sure)", None if fit is None else round(max(fit.spread_along, fit.spread_across), 3),
+          "spread <= 0.10 m", fit is not None and fit.sure())
+    L.add("at my spot (setup_stand, the end away from you)", f"{r.status}: {r.why}", "done", r.status == "done")
+    if rig.fake and r.goal is not None and rig.world is not None:
+        err = math.dist(rig.world.true[:2], r.goal[:2])
+        L.add("rehearsal: within 10 cm of the goal (truth)", round(err, 3), "<= 0.10", err <= 0.10)
+
+
 def st_back(rig: Rig, L: Lines, out: Dict) -> None:
     """12-21 robot: back straight off `--dist` m (capped at arrive.APPROACH_MAX), heading kept, by our own approach leg
     (plain mode at arrive.APPROACH_SPEED, our watch along the motion, the gate, the dead-man, the stop word). The way
@@ -1755,7 +1816,7 @@ STAGES = {"status": st_status, "map-start": lambda r, L, o: st_map(r, L, o, True
           "places": st_places, "velmode": st_velmode, "brake": st_brake, "track": st_track, "follow": st_follow,
           "explore": st_explore, "look": st_look, "find": st_find, "check": st_check, "speed": st_speed, "floor": st_floor,
           "arrive": st_arrive, "back": st_back, "person-view": st_person_view, "gaze-g0": st_gaze_g0, "gaze-g1": st_gaze_g1,
-          "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live, "doorway": st_doorway}
+          "gaze-g3": st_gaze_g3, "gaze-live": st_gaze_live, "doorway": st_doorway, "pp-spot": st_pp_spot}
 
 
 def main(argv=None) -> int:
@@ -1792,6 +1853,9 @@ def main(argv=None) -> int:
     ap.add_argument("--room1", action="store_true", help="--fake: robot 1's room (room1_twin) with its head camera")
     ap.add_argument("--room1-at", type=float, nargs=3, metavar=("X", "Y", "YAW_DEG"), default=None,
                     help="--fake --room1: where the base starts (world = map; default home)")
+    ap.add_argument("--pproom", type=int, default=None, help="--fake: the bench's ping pong room (seed), for pp-spot")
+    ap.add_argument("--end", default="auto", choices=["auto", "near", "far"],
+                    help="pp-spot: the person's end (auto: seen in the looks; near: the end nearer the robot)")
     ap.add_argument("--room1-can", default="table", choices=["table", "shelf", "conveyor belt", "none"],
                     help="--fake --room1: where the soda can stands")
     args = ap.parse_args(argv)

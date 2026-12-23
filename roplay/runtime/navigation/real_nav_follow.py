@@ -13,6 +13,7 @@ from roplay.runtime.g2 import g2base
 from roplay.runtime.navigation import backing, smooth, vendor_pad
 from roplay.runtime.navigation.base_limits import ARRIVE_POS, PED_ABORT_S, PED_RESUME, PED_STOP
 from roplay.runtime.navigation.follow import FOLLOWING, GIVING_WAY, HOLDING, LOST, LOST_LINE, FollowController
+from roplay.runtime.navigation.follow_trail import PersonTrail, trail_on
 from roplay.runtime.navigation.places import Pose, wrap
 from roplay.runtime.navigation.vendor_nav import PLAIN_MODE, SMART_MODE
 from roplay.runtime.navigation.real_nav_settings import (ARC_K, ARC_V_MIN, BACKOUT_M, BACKOUT_MIN_M, BACKOUT_S,
@@ -118,6 +119,14 @@ class FollowMixin:
                 pts = pts[np.hypot(pts[:, 0] - bx, pts[:, 1] - by) > PERSON_BODY_R]
         return pts
 
+    def _trail_aim(self, trail: Optional[PersonTrail], p: Pose, seen) -> Optional[Tuple[float, float]]:
+        """nav-fix1: the point on the person's trail to steer for (follow_trail; None: straight at them / flag off)."""
+        if trail is None:
+            return None
+        trail.add(seen)
+        self._aim_now = trail.aim(p, seen if seen is not None else self._person_xy)
+        return self._aim_now
+
     def _enrolled_at(self) -> float:
         """When the person was enrolled on the follow's clock (TrackerSource stamps the look that found them; a
         source without a stamp: 0)."""
@@ -164,7 +173,10 @@ class FollowMixin:
         # nav-doorway in follow (nav-overnight): the squeeze through a narrow passage on the way to the person, behind
         # ROPLAY_NAV_TIGHT=1 (off -> exactly as before); the full-height check is the squeeze's own (_squeeze_points: the
         # LiDAR body band 0.05-1.8 m + the floor watch, the carry-pose width)
-        sq = smooth.Squeeze(smooth.tight_on() and sm and self.guard is not None and not vendor_pad.plain_on())
+        # nav-fix1 (ROPLAY_FOLLOW_TRAIL=1): steer along the person's own trail (follow_trail), the squeeze on with it
+        trail = PersonTrail() if trail_on() else None
+        sq = smooth.Squeeze((smooth.tight_on() or trail is not None) and sm and self.guard is not None
+                            and not vendor_pad.plain_on())
         vy, stall_pending = 0.0, False
         self.ticks.clear()
         tick, self._turn_pts = 0, None
@@ -211,7 +223,7 @@ class FollowMixin:
                 if rev_ev is not self.seen_sweep:  # (the driven-only evidence: marked here; the seen sweep's in _sweep_hold)
                     rev_ev.mark_driven(now, p)
                 seen = self.person.update(t, p)
-                cmd = ctl.step(t, dt_tick, p, seen)
+                cmd = ctl.step(t, dt_tick, p, seen, aim=self._trail_aim(trail, p, seen))
                 vx, w = cmd.v, cmd.w
                 if self.v_now > 1e-3 or not self.trail.pts:  # (nav-overnight: only floor driven forward is evidence -- a reverse added its
                     # own poses -- and so did each held tick after one -- and so stretched the trail behind it,
@@ -344,7 +356,7 @@ class FollowMixin:
                 stuck = hit is not None and (why_held in ("watch", "hold gap", "stall") or (
                     sm and smooth.cap(self.guard.bare_gap()) <= smooth.MIN_V + 1e-6))
                 if not (stuck and detour is None and ctl.gap is not None and ctl.gap > PED_RESUME
-                        and cmd.state == FOLLOWING):
+                        and cmd.state == FOLLOWING) or sq.plain or sq.want_plain:  # (nav-fix1: no go-round mid-squeeze)
                     blocked_since = None
                 elif blocked_since is None:
                     blocked_since = now
@@ -437,6 +449,7 @@ class FollowMixin:
                 self._tick(t, p, (vx, vy, w), held=why_held, ahead=None if hit is None else hit.distance,
                            throttle=thr or None, squeeze=("plain" if sq.plain else "wants" if sq.want_plain else None), arc=arced or None,
                            backout=backout is not None or None, detour=detour is not None or None,
+                           aim=None if trail is None or self._aim_now is None else [round(v, 3) for v in self._aim_now],
                            state=str(cmd.state), want=round(cmd.v, 4), desire=round(ctl.desire, 4),
                            **self._person_row(p, cmd))
                 if self.person.head is not None:
