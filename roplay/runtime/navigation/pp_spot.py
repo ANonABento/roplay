@@ -40,7 +40,9 @@ LANE_C = 0.75  # m from the top's edge to the lane round it (base half-diagonal 
 LANE_MIN = 0.55  # m: a side whose lane can't keep this is not taken (a second table beside)
 KEEPOUT_M = 0.05  # m: our route's footprint never nearer the fitted top than this
 KEEP_CLOSING = 0.01  # m: inside KEEPOUT_M, a drive may go on while it gets no nearer than this
-GOTO_CLEAR = 0.15  # m: go_to (its final approach can't see the top) only from at least this far off the top
+TURN_NEED = 0.20  # m off the top for a turn on the spot (the carried arms' corner swings out 0.57 - 0.40 = 0.17 m)
+ESCAPE_M = 0.40  # m: the straight leg away from the top before our way round, when nearer than TURN_NEED
+GOTO_CLEAR = 0.10  # m: go_to (its final approach can't see the top) only from at least this far off the top
 FOOTPRINT_TOP = (0.40, 0.39, 0.40)  # m base_link to front, back, sides at the top's height: watch.FOOTPRINT with the
 #                                     carried arms' 0.37-0.40 m a side (sim2-realism's body model, hips carry: GUESS)
 PERSON_CLEAR = 0.9  # m: the route keeps this far from the person's floor point
@@ -366,6 +368,7 @@ def _round_and_arrive(d, fit: TableFit, goal: Pose, place, person_xy, cancel: th
     p = d.poses.pose()
     if p is None:
         return NavResult("failed", "no map pose for the way round the table")
+    p = _back_from_top(d, fit, p, cancel, note)
     from roplay.runtime.navigation.pp_spot_plan import plan_round
 
     pre = (goal[0] - PRE_BACK * math.cos(goal[2]), goal[1] - PRE_BACK * math.sin(goal[2]))
@@ -389,6 +392,35 @@ def _round_and_arrive(d, fit: TableFit, goal: Pose, place, person_xy, cancel: th
         #                                                    the top drove the bumper under it at 0.1 m/s)
         return NavResult("blocked", f"held {top_clear(fit, q):.2f} m from the table top: not going on blind")
     return d.go_to(goal, cancel, place=place)
+
+
+def _back_from_top(d, fit: TableFit, p: Pose, cancel: threading.Event, note) -> Pose:
+    """A follow leaves the robot by the table, often within a few cm of its top (bench pproom 20001 / 20008: any first
+    move -- a turn swings the carried arms -- put the robot under it). With the top within TURN_NEED: a straight leg
+    first, back (back_off: our rear watch) or ahead (drive_path, heading kept), whichever leaves the top further
+    (ESCAPE_M) -- straight legs only: the top is out of the LiDAR band, a turn here is what touches it."""
+    c = top_clear(fit, p)
+    if c >= TURN_NEED:
+        return p
+    opts = []
+    for sgn in (-1.0, 1.0):
+        q = (p[0] + sgn * ESCAPE_M * math.cos(p[2]), p[1] + sgn * ESCAPE_M * math.sin(p[2]), p[2])
+        opts.append((top_clear(fit, q), sgn, q))
+    best = max(opts)
+    if best[0] <= c + 0.03:
+        return p
+    if best[1] < 0:
+        r = d.back_off(ESCAPE_M, cancel)
+    else:
+        tight0 = getattr(d, "tight_now", False)
+        d.tight_now = True
+        try:
+            r = d.drive_path([(p[0], p[1]), best[2][:2]], cancel, goal_yaw=p[2], abort=keepout(fit))
+        finally:
+            d.tight_now = tight0
+    note(f"pp_spot: {c:.2f} m from the table top: {'back' if best[1] < 0 else 'ahead'} {ESCAPE_M:.2f} m first "
+         f"({r.status})")
+    return d.poses.pose() or p
 
 
 def person_at_table(fit: TableFit, looks: Sequence[Tuple[object, Pose]]) -> Optional[Tuple[float, float]]:

@@ -24,8 +24,8 @@ from roplay.runtime.navigation.table_fit import OBST_MIN, PP_L, PP_W, VCELL, Tab
 RES = 0.05  # m
 MARGIN = 2.0  # m round the robot, the goal and the table
 R_OBST = 0.38  # m from anything standing to the base's centre (the side 0.33 + 5 cm; the watch holds nearer)
-R_TOP = 0.52  # m from the top's footprint and the net (the carried arms' 0.40 a side + 12 cm; the soft cost keeps the middle; a turn nearer:
-#               the keep-out stops it)
+R_TOP = 0.70  # m from the top's footprint and the net: the robot's half-diagonal at the top's height (the base's
+#               front 0.40 x the carried arms' 0.40 a side: 0.57) + 13 cm (0.62 left 5 cm: the keep-out tripped)
 R_PERSON = 0.80  # m (their middle: ~0.25 m body + the base's side 0.33 + ~0.2 m)
 UNSEEN_COST = 4.0  # x the step cost on floor no look saw (nor anything on it) within KNOWN_R: seen floor first
 KNOWN_R = 0.30  # m
