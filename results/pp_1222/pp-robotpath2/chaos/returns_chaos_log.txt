@@ -1,0 +1,27 @@
+>>> RETURNS at 1 rad/s: operator at the e-stop and console (dead-man) page open, feeder behind the far end line, paddle in the sleeve. Start?
+>>> RETURNS 1/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> robot_missed  hits 0 no swing: no contact point in reach (ball path outside the window)
+>>> RETURNS 2/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+[rally-sense] watch head_depth: dead {'why': 'exit -9; no error sent', 'restart': '1/3', 'in_s': 0.5}
+  -> aborted person_in_reach hits 0 a person's watch process dead (head_depth) is 0.00 m from the arm; stopped smoothly in 10 ms and hol
+[rally-sense] watch head_depth: restarted {'restart': '1/3'}
+[rally-sense] watch head_depth: fresh data again {'down_s': 1.75}
+>>> RETURNS 3/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> robot_missed  hits 0 no swing: no contact point in reach (ball path outside the window)
+>>> RETURNS 4/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> aborted person_in_reach hits 0 a person's no lidar_front is 0.00 m from the arm; stopped smoothly in 10 ms and holding
+>>> RETURNS 5/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> robot_missed  hits 0 swung and missed
+>>> RETURNS 6/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> aborted person_in_reach hits 0 a person's no head_depth is 0.00 m from the arm; stopped smoothly in 2 ms and holding
+>>> RETURNS 7/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> robot_missed  hits 0 no swing: no contact point in reach (ball path outside the window)
+>>> RETURNS 8/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> aborted person_in_reach hits 0 a person's no lidar_rear is 0.00 m from the arm; stopped smoothly in 10 ms and holding
+>>> RETURNS 9/9: feed one gentle ball to the robot's forehand (it returns it, then holds)
+  -> robot_missed  hits 0 swung and missed
+>>> back to the TUCK at 1 rad/s
+  PASS  scene_mask: head_depth: masked {'head_depth': 0} cells (0.00 % of the stop sphere); unexplained {'head_depth': 0.0}; lidar_front: masked {'lidar_front': 0} cells (0.00 % of the stop sphere); unexplained {'lidar_front': 0.0}; lidar_rear: masked {'lidar_rear': 0} cells (0.00 % of the stop sphere); unexplained {'lidar_rear': 0.0}  (needs the still scene learned with nobody near (refused if something moves, or if it would hide > 2 % of the stop sphere))
+  PASS  no_faults: 0  (needs 0 (no refusal, trip or safety stop))
+  PASS  watch_age: {'p99_s': {'lidar_front': 0.068, 'lidar_rear': 0.068, 'head_depth': 0.072}, 'keep_s': {'head_depth': 0.161, 'lidar_front': 0.348, 'lidar_rear': 0.351}}  (needs every source's p99 age <= its keep_s)
+  PASS  plan_ms_p90: {'jobs': 46, 'p50': 6.4, 'p90': 22.2, 'max': 53.8, 'late': {}, 'by_kind': {'plan': {'n': 35, 'p50': 6.4, 'p90': 14.6}, 'update': {'n': 11, 'p50': 5.7, 'p90': 23.0}}}  (needs p90 <= 90 ms (the plan budget, --plan-budget: a job over it is dropped))
