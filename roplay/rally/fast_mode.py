@@ -1,7 +1,8 @@
 """Ping pong's fast mode and the twin's what-if knobs (pp-speed, 12-18; docs/research/pp_speed_1218.md).
 
-Two switches (pp-robotpath 12-22: plus the motion switches below), both read once per play process by scripts/play_rally_robot.py (shadow / returns / rally), both default
-off -- with neither set nothing here changes a single number:
+Two switches, both read once per play process by scripts/play_rally_robot.py (shadow / returns / rally), both default
+off -- with neither set nothing here changes a single number. (pp-robotpath 12-22: plus the command-smoothness switches,
+ROPLAY_RALLY_CMDTIME / ROPLAY_RALLY_ACC_CLIP, which default ON in the play stages: MOTION_DEFAULTS.)
 
 - ``ROPLAY_RALLY_FAST=1`` (rally only; robot or twin): the rally's own thresholds that the 12-18 abort anatomy found
   too tight, set to FAST below. It never raises the arm's joint cap (the play's --cap, still refused above
@@ -44,7 +45,11 @@ CMDTIME_ENV = "ROPLAY_RALLY_CMDTIME"
 ACC_CLIP_ENV = "ROPLAY_RALLY_ACC_CLIP"
 ACC_CLIP_RAD_S2 = 30.0  # the clip when on: over the plans' own acceleration (<= robot_play.MAX_PLAY_ACC_RAD_S2 22 with a
 # sampling margin) so a planned stroke is never clipped, far under the steps it removes (single ticks ~390)
-MOTION_DEFAULTS = {"cmdtime": False, "acc_clip": None}  # unset variables (changed only on twin A/B evidence)
+# unset variables: both ON for the play stages since pp-robotpath (12-22 twin A/B, returns at cap 1.5, Thor-like plan
+# time, 0.09 s budget, 10 paired seeds x 10 hand feeds: in-point commanded acceleration max 216 -> 30 rad/s^2, p99.9 140
+# -> 28, returns +0.7 +- 3.2 points; docs/research/pp_1222_pp-robotpath.md). rally_play's module values stay off, so the
+# twin scorecard (rally_eval) is unchanged. ROPLAY_RALLY_CMDTIME=0 / ROPLAY_RALLY_ACC_CLIP=0: the 12-18 behaviour
+MOTION_DEFAULTS = {"cmdtime": True, "acc_clip": ACC_CLIP_RAD_S2}
 
 # what each key sets (module, attribute); "cfg." = the rally's RallyConfig field (the gate shares it)
 RELAX_KEYS = {

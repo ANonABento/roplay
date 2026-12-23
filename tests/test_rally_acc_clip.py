@@ -59,9 +59,9 @@ def test_a_velocity_jump_is_caught_up_smoothly(monkeypatch):
     assert np.all(s[1:] <= path + 1e-9)  # it trails, never leads
 
 
-def test_off_by_default_and_the_switches():
-    assert rp.ACC_CLIP_RAD_S2 is None and rp.UPDATE_AT_CMD is False
-    assert FM.motion_switches({}) == FM.MOTION_DEFAULTS
+def test_the_switches_on_for_play_and_off_in_the_module():
+    assert rp.ACC_CLIP_RAD_S2 is None and rp.UPDATE_AT_CMD is False  # (rally_eval / the scorecard: unchanged)
+    assert FM.motion_switches({}) == FM.MOTION_DEFAULTS == {"cmdtime": True, "acc_clip": FM.ACC_CLIP_RAD_S2}
     assert FM.motion_switches({FM.CMDTIME_ENV: "1", FM.ACC_CLIP_ENV: "on"}) == {"cmdtime": True, "acc_clip": FM.ACC_CLIP_RAD_S2}
     assert FM.motion_switches({FM.ACC_CLIP_ENV: "25"})["acc_clip"] == 25.0
     assert FM.motion_switches({FM.ACC_CLIP_ENV: "0", FM.CMDTIME_ENV: "0"}) == {"cmdtime": False, "acc_clip": None}
