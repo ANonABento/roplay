@@ -2074,6 +2074,7 @@ def cmd_play(a) -> int:
             cfg["end_tuck"] = _safe_tuck(rig, rally, q_tuck, watch, sense)
             print(f"  end: {cfg['end_tuck']}", flush=True)
         term.uninstall()
+        FM.apply_motion({k: v[0] for k, v in cfg["motion"].items()})  # (process-wide: back as they were)
         sense.stop()
         if src is not None:
             src.stop()

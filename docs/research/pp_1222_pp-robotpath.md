@@ -181,6 +181,11 @@ Setup:
   - point them at `replay_sensors` / `timed_stereo` stubs;
   - chaos through `os.kill` on a child pid, a slow-LiDAR source (`slow_lidar_sensors` exists), frozen stamps and a
     late heartbeat.
+
+  Found while reading: **WatchProc never restarts a dead child.** `healthy()` reports "watch process dead", the watch
+  answers with a point at the shoulder forever, the point stops smoothly, and `wait_clear` then times out after 30 s
+  and ends the stage. Failing closed is right, but "recover next point" needs a child restart (with a fresh
+  empty-scene check) in `sense_procs`.
 - **On the robot:**
   - read `plan_jobs.by_kind` p90 in R3 shadow, at 0.09 s;
   - measure the watch's joint-to-depth skew (the JointRecord gap) before turning the motion pad on;
