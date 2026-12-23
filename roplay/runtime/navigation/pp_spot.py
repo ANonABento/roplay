@@ -342,10 +342,13 @@ def _base_moves(d, cancel: threading.Event, note: Callable[[str], None], ev: Top
 
 
 def _drive_ours(d, path, cancel: threading.Event, fit: TableFit, goal_yaw: Optional[float] = None):
-    """drive_path on our path with the squeeze on (arrive's way: the smart mode's envelope holds us between the table
-    and a wall) and the top's keep-out as its abort."""
+    """drive_path on our path with the top's keep-out as its abort, the squeeze OFF: in its plain mode the squeeze
+    drives straight on the heading its line_up squared to a "passage" (smooth.Squeeze, w = 0), not along our path --
+    beside the table that passage was the gap under the top (rehearsal pproom 3: turned to -1.71 rad instead of the
+    path's -2.33 and crawled at the top until the keep-out stopped it 4 cm off). The squeeze's tight_now is restored
+    after (a caller's, e.g. seek's)."""
     tight0 = getattr(d, "tight_now", False)
-    d.tight_now = True
+    d.tight_now = False
     try:
         return d.drive_path(path, cancel, goal_yaw=goal_yaw, abort=keepout(fit))
     finally:
@@ -412,12 +415,7 @@ def _back_from_top(d, fit: TableFit, p: Pose, cancel: threading.Event, note) -> 
     if best[1] < 0:
         r = d.back_off(ESCAPE_M, cancel)
     else:
-        tight0 = getattr(d, "tight_now", False)
-        d.tight_now = True
-        try:
-            r = d.drive_path([(p[0], p[1]), best[2][:2]], cancel, goal_yaw=p[2], abort=keepout(fit))
-        finally:
-            d.tight_now = tight0
+        r = _drive_ours(d, [(p[0], p[1]), best[2][:2]], cancel, fit, goal_yaw=p[2])
     note(f"pp_spot: {c:.2f} m from the table top: {'back' if best[1] < 0 else 'ahead'} {ESCAPE_M:.2f} m first "
          f"({r.status})")
     return d.poses.pose() or p

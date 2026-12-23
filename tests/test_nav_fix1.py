@@ -234,3 +234,25 @@ def test_sweep_accum_keeps_recent_sweeps_in_the_base_frame_now(monkeypatch):
     assert len(got) == 2  # (the same sweep read again: once)
     acc.merge([SimpleNamespace(name="f", stamp=0.6, points=np.zeros((0, 2)))], W)
     assert len(acc.hist) == 1  # (older than ACC_S: dropped)
+
+
+def test_our_drives_round_the_table_run_without_the_squeeze():
+    """Root cause of the pp-spot rehearsal failure (pproom 3, 12-22): with the squeeze on, its plain mode drove
+    straight on its own passage heading toward the top instead of along our path. Every drive of pp_spot's own runs
+    with tight_now False, and a caller's tight_now comes back after."""
+    import threading
+
+    from roplay.runtime.navigation import pp_spot
+
+    seen = []
+
+    class D:
+        tight_now = True
+
+        def drive_path(self, path, cancel, goal_yaw=None, abort=None):
+            seen.append(self.tight_now)
+            return type("R", (), {"status": "done", "why": ""})()
+    d = D()
+    fit = tf.TableFit(0.0, 0.0, 0.0, 0.0, 500, 1.0, 0.0, 0.0)
+    pp_spot._drive_ours(d, [(3.0, 2.0)], threading.Event(), fit)
+    assert seen == [False] and d.tight_now is True
