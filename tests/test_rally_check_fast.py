@@ -100,23 +100,39 @@ def _random_plan(rally, rng):
 
 
 def test_check_plan_same_result_random_swings(rig, monkeypatch):
+    """The whole check_plan (the sample loop: limits, the gate with its batched bounds, the body rule; the worst sample;
+    the stop pose) off vs on, on random swings against tables placed so the paddle passes over, near and clear of
+    them -- the same GateResult field for field."""
     from roplay.rally import swing_check
+    from roplay.rally.geometry import TableFrame
+    from roplay.rally.safety_gate import SafetyGate
     from roplay.rally.swing import Limits, check_plan
 
     rng = np.random.default_rng(22)
     lim = Limits(2.0, 22.0, 500.0)
-    kinds = {}
-    for _ in range(200):
-        plan = _random_plan(rig, rng)
-        monkeypatch.setattr(swing_check, "ENABLED", False)
-        a = check_plan(plan, rig, lim)
-        monkeypatch.setattr(swing_check, "ENABLED", True)
-        b = check_plan(plan, rig, lim)
-        assert (a.ok, a.reason, a.detail) == (b.ok, b.reason, b.detail)
-        assert a.table_clearance == b.table_clearance and a.net_clearance == b.net_clearance
-        kinds[a.reason] = kinds.get(a.reason, 0) + 1
-    # the body rule is exercised, and some swings pass
-    assert kinds.get("robot_refused", 0) >= 10 and kinds.get("none", 0) >= 10, kinds
+    kinds, finite_worst = {}, 0
+    table0, gate0 = rig.table, rig.gate
+    try:
+        for k in range(360):
+            if k % 40 == 0:  # a new table: in front at different heights / distances, or far away
+                t = np.array([rng.uniform(-2.3, -1.6), rng.uniform(-0.3, 0.5), rng.uniform(-0.9, -0.5)])
+                rig.table = TableFrame(np.eye(3), t)
+                rig.gate = SafetyGate(rig.cfg, rig.kin, rig.table)
+            plan = _random_plan(rig, rng)
+            body = k % 7 != 0
+            monkeypatch.setattr(swing_check, "ENABLED", False)
+            a = check_plan(plan, rig, lim, body=body)
+            monkeypatch.setattr(swing_check, "ENABLED", True)
+            b = check_plan(plan, rig, lim, body=body)
+            assert (a.ok, a.reason, a.detail) == (b.ok, b.reason, b.detail)
+            assert a.table_clearance == b.table_clearance and a.net_clearance == b.net_clearance
+            kinds[a.reason] = kinds.get(a.reason, 0) + 1
+            finite_worst += a.ok and np.isfinite(a.table_clearance)
+    finally:
+        rig.table, rig.gate = table0, gate0
+    # every rule is exercised, and swings pass (some with the paddle over the table: the worst sample matters)
+    assert kinds.get("robot_refused", 0) >= 10 and kinds.get("none", 0) >= 20, kinds
+    assert kinds.get("too_close_to_table", 0) >= 10 and finite_worst >= 5, (kinds, finite_worst)
 
 
 def test_off_by_default():

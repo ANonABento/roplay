@@ -1,5 +1,5 @@
-"""check_plan's per-sample body check, faster, with the same verdicts (12-22, pp-learnplan2). Default off:
-``ROPLAY_CHECK_FAST=1`` (or ``swing_check.ENABLED = True``) turns it on.
+"""check_plan's sample loop, faster, with the same answer (12-22, pp-learnplan2). Default off: ``ROPLAY_CHECK_FAST=1``
+(or ``swing_check.ENABLED = True``) turns it on; check_plan then runs `samples` here (not on the planner pool).
 
 Where check_plan's time went (recorded robot-path jobs, Mac): per 5 ms sample ~170 us, of which the body gap ~120
 (`Rally.body_gap`: a second FK of the same pose, then `ik.min_gap` and `paddle_arm_gap`, each building the pairs'
@@ -22,8 +22,16 @@ pairs' mj_geomDistance (a convex solver accurate to ~1e-6 m), can't be under `ne
 accuracy (far below 0.1 mm); tests/test_rally_check_fast.py checks the verdicts against the original on every sample
 of recorded plans and on a large random pose set, and the whole check_plan result on recorded and perturbed plans.
 
-Nothing else in check_plan changes: the joint limits, the gate (FAST_MARGIN, SWING_EDGE_M), the sample times, the order
-of the checks and the stop-from-contact pose are the same code.
+The gate (`samples`, per chunk of CHUNK samples): its FK stays MuJoCo's (the body rule reads the posed data), but the
+corner math (corners, over-the-table clearance, net, distance to the table's body) runs batched for the chunk, widened by
+GATE_EPS (1e-9 m; the two forms differ by ~1e-15). A sample those bounds clear on every rule passes the gate; any other
+runs SafetyGate.pose itself (its exact result, reason and message). The worst sample (the result of a passing plan) is
+SafetyGate.pose's on the candidates whose lower bound is under every sample's upper bound (and sample 0), taken first-
+lowest in sample order as the loop does. Checks per sample in the loop's order: joint limits (position_violations,
+unchanged), gate, body; the first failure in sample order is returned.
+
+Nothing else in check_plan changes: the rules and their margins (FAST_MARGIN, SWING_EDGE_M, the body need), the sample
+times, and the stop-from-contact pose are the same code.
 """
 
 from __future__ import annotations
@@ -155,3 +163,88 @@ def body_ok(kin, rally_body_gap, q, need: float) -> Optional[float]:
         return None
     g = rally_body_gap(q)
     return None if g >= need else g
+
+
+# --- the whole sample loop (12-22): the gate's corner math batched per chunk, exact where it could matter ---------------
+CHUNK = 32  # samples per batch (a failing plan still stops within a chunk of its first failure)
+GATE_EPS = 1e-9  # m: the batched corner math vs the gate's own (both ~1e-15 apart); bounds are widened by this
+
+
+def _gate_bounds(gate, P: np.ndarray, R: np.ndarray, margin: float, edge: Optional[float]):
+    """For samples with blade centres P (k, 3) and rotations R (k, 3, 3), base frame: (sure, lo, hi) -- sure[i]: the
+    gate's rules certainly pass (SafetyGate.pose with `margin`, `edge`); lo / hi: bounds on its table clearance."""
+    from roplay.rally.geometry import TABLE_X, TABLE_Y, paddle_corners
+
+    cfg, tb = gate.cfg, gate.table
+    key = id(cfg)
+    if getattr(gate, "_fast_L", (None,))[0] != key:
+        gate._fast_L = (key, paddle_corners(np.zeros(3), np.eye(3), cfg))  # the parts' corners in the blade frame
+    L = gate._fast_L[1]
+    C = P[:, None, :] + np.einsum("cj,kij->kci", L, R)  # (k, corners, 3), base frame
+    C = C @ tb.R.T + tb.t  # table frame
+    e = GATE_EPS
+    ax, ay, z = np.abs(C[..., 0]), np.abs(C[..., 1]), C[..., 2]
+    maybe = (ax <= TABLE_X + e) & (ay <= TABLE_Y + e)
+    surely = (ax <= TABLE_X - e) & (ay <= TABLE_Y - e)
+    lo = np.where(maybe, z, np.inf).min(axis=1) - e
+    hi = np.where(surely, z, np.inf).min(axis=1) + e
+    net = -C[..., 0].max(axis=1) - e
+    sure = (lo >= cfg.table_clearance_m + margin) & (net >= cfg.net_clearance_m + margin)
+    if edge is not None:
+        lo3, hi3 = np.array([-TABLE_X, -TABLE_Y, -0.025]), np.array([TABLE_X, TABLE_Y, 0.0])
+        td = np.linalg.norm(np.maximum(0.0, np.maximum(lo3 - C, C - hi3)), axis=2).min(axis=1) - e
+        sure &= td >= edge
+    return sure, lo, hi
+
+
+def samples(plan, rally, need: Optional[float], margin: float, edge: Optional[float]):
+    """check_plan's sample loop (joint limits, the gate, the body rule; every 5 ms from t_start, in order) with the
+    same answer: (the first failure's GateResult or None, the worst sample's GateResult -- the first with the lowest
+    table clearance, as check_plan's loop keeps it). The gate runs exactly (SafetyGate.pose) on every sample its
+    batched bounds can't clear and on the candidates for the worst; the body rule through body_ok."""
+    from roplay.rally.safety_gate import GateResult
+    from roplay.robot.safety import position_violations
+
+    kin, gate, names = rally.kin, rally.gate, rally.names
+    ts, t = [], plan.t_start
+    while t <= plan.t_end + 1e-9:
+        ts.append(t)
+        t += 0.005
+    qs = [plan.at(t, names) for t in ts]
+    los, his = [], []
+    for c0 in range(0, len(qs), CHUNK):
+        part = range(c0, min(c0 + CHUNK, len(qs)))
+        P, R, body = [], [], []
+        for k in part:
+            pos, Rb = kin.fk(qs[k])
+            P.append(pos)
+            R.append(Rb)
+            body.append(None if need is None else body_ok(kin, rally.body_gap, qs[k], need))
+        sure, lo, hi = _gate_bounds(gate, np.array(P), np.array(R), margin, edge)
+        for i, k in enumerate(part):
+            bad = position_violations(kin.profile, qs[k])
+            if bad:
+                return GateResult(False, "out_of_reach", "swing passes a joint limit: " + bad[0]), None
+            if not sure[i]:
+                r = gate.pose(qs[k], margin, edge=edge)
+                if not r.ok:
+                    return r, None
+            if body[i] is not None:
+                g = body[i]
+                return GateResult(False, "robot_refused", f"swing passes {g * 1e3:.0f} (IK units) from the robot's body "
+                                  f"at +{ts[k] - plan.t_start:.2f} s ({'after' if ts[k] > plan.t_contact else 'before'} "
+                                  "contact)"), None
+        los.append(lo)
+        his.append(hi)
+    if not qs:
+        return None, None
+    lo, hi = np.concatenate(los), np.concatenate(his)
+    # the worst: the exact minimum is among the samples whose lower bound is under every sample's upper bound (and
+    # sample 0, the loop's pick when no corner is ever over the table)
+    cands = sorted({0} | set(np.flatnonzero((lo <= hi.min()) & np.isfinite(lo)).tolist()))
+    worst = None
+    for k in cands:
+        r = gate.pose(qs[k], margin, edge=edge)
+        if worst is None or r.table_clearance < worst.table_clearance:
+            worst = r
+    return None, worst
