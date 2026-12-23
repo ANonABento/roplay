@@ -42,7 +42,7 @@ OWN_ENV = "ROPLAY_NAV_OWN"
 REPLAN_S = 0.5  # s between fields (the costmap's LiDAR layer moves at 10 Hz; the field is ~20-60 ms on a Mac core)
 STUCK_S = 8.0  # s with no free rollout / no way on before the leg ends blocked
 HELD_S = 10.0  # s held by our watch before the leg ends blocked (the person-in-the-way wait: real_nav.WATCH_HOLD_S)
-NEAR_DONE = 0.6  # m: a leg blocked this near the place goes on with the final approach (APPROACH_MAX covers it)
+NEAR_DONE = 1.0  # m: a leg blocked this near the place goes on with the final approach (arrive.APPROACH_MAX 1.05)
 LEAD_BACK = 0.45  # m: our leg ends this far straight back from the place (the corners' turning circle 0.52 m + 0.4 m)
 MARK_R_HELD = 0.08  # m: each held point's mark (the watch's points are the thing's near face)
 LEG_SPEED_S = 3.0  # s per metre of straight line, + START_S: the leg's time limit (go_around's rule)
@@ -279,7 +279,7 @@ def go_to(d: "RealNavDriver", goal: Pose, cancel: threading.Event, place=None) -
     r = own_leg(d, lead, cancel)
     events += r.events
     q = d.poses.pose()
-    if r.status == "blocked" and q is not None and math.dist(q[:2], lead[:2]) <= NEAR_DONE \
+    if r.status == "blocked" and q is not None and math.dist(q[:2], goal[:2]) <= NEAR_DONE \
             and not cancel.is_set() and not d._gate_closed():
         d._note(f"own: held {math.dist(q[:2], goal[:2]):.2f} m from the place: the final approach from here")
         events.append(d.events[-1])
